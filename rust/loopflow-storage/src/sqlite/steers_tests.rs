@@ -755,7 +755,7 @@ fn a_cleared_conversation_becomes_the_selection_and_receives_steers() {
 }
 
 #[test]
-fn a_cleared_conversation_is_what_reconnect_resumes_on_the_same_account() {
+fn a_cleared_conversation_replaces_saved_history_on_its_first_turn() {
     let (_home, store, adapter) = fixture();
     let session = store.session("session").unwrap().unwrap();
     let input = session.artifact_key.clone().unwrap();
@@ -774,15 +774,25 @@ fn a_cleared_conversation_is_what_reconnect_resumes_on_the_same_account() {
     store
         .with_provider_context(&adapter, "cleared", CLEAR, || Ok(()))
         .unwrap();
+    assert_eq!(
+        store
+            .input_provider_session(&input)
+            .unwrap()
+            .unwrap()
+            .agent_session
+            .as_str(),
+        "native"
+    );
+    store
+        .with_provider_context(&adapter, "cleared", NativeBoundary::SavedTurn, || Ok(()))
+        .unwrap();
     let resumed = store.input_provider_session(&input).unwrap().unwrap();
     assert_eq!(resumed.agent_session.as_str(), "cleared");
     assert_eq!(resumed.account_id, Some(account));
 }
 
-/// Antigravity names its conversation at its first start, and a held terminal
-/// leaves no launcher to publish it afterwards.
 #[test]
-fn a_start_names_what_reconnect_resumes_when_the_launch_named_nothing() {
+fn startup_selects_a_live_thread_but_only_a_turn_saves_it() {
     let (_home, store, adapter) = fixture();
     let session = store.session("session").unwrap().unwrap();
     let input = session.artifact_key.unwrap();
@@ -794,6 +804,10 @@ fn a_start_names_what_reconnect_resumes_when_the_launch_named_nothing() {
             NativeBoundary::Select { source: "startup" },
             || Ok(()),
         )
+        .unwrap();
+    assert!(store.input_provider_session(&input).unwrap().is_none());
+    store
+        .with_provider_context(&adapter, "reported", NativeBoundary::SavedTurn, || Ok(()))
         .unwrap();
     let resumed = store.input_provider_session(&input).unwrap().unwrap();
     assert_eq!(resumed.agent_session.as_str(), "reported");

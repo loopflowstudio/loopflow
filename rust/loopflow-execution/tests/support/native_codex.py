@@ -406,8 +406,20 @@ def _server(endpoint: str, home: Path) -> None:
                     elif method == "config/read":
                         result = _inherited(home)
                     elif method == "turn/start":
-                        if (home / "run-hooks").exists() and thread in starts:
-                            _session_start(home, server_config, thread, starts.pop(thread))
+                        if (home / "run-hooks").exists():
+                            if thread in starts:
+                                _session_start(home, server_config, thread, starts.pop(thread))
+                            for group in server_config.get("hooks", {}).get("UserPromptSubmit", []):
+                                for hook in group["hooks"]:
+                                    subprocess.run(
+                                        ["/bin/sh", "-c", hook["command"]],
+                                        input=json.dumps({
+                                            "hook_event_name": "UserPromptSubmit",
+                                            "session_id": thread,
+                                        }),
+                                        text=True, capture_output=True, check=True,
+                                        timeout=hook["timeout"],
+                                    )
                         with lock:
                             turn = {
                                 "id": f"turn-{len(turns)}",

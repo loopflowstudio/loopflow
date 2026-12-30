@@ -185,14 +185,17 @@ pub fn resume(
     )?;
     let mut turn = cli.process_options();
     turn.agent = Some(resolved.agent.to_string());
-    let message = if session.captured.is_some()
-        && session.provider.as_deref() != Some(resolved.agent.harness.as_str())
-    {
-        let request =
-            loopflow_execution::ops::session::conversation_log::continuation(store, session)?;
-        format!("{request}\n\n{message}")
+    let prefix = if resolved.resume_token.is_some() {
+        None
+    } else if session.provider.as_deref() != Some(resolved.agent.harness.as_str()) {
+        loopflow_execution::ops::session::conversation_log::continuation(store, session)?
+            .or_else(|| session.request.clone())
     } else {
-        message.to_owned()
+        session.request.clone()
+    };
+    let message = match prefix.filter(|text| !text.trim().is_empty()) {
+        Some(request) => format!("{request}\n\n{message}"),
+        None => message.to_owned(),
     };
     turn.resume = Some(session.id.to_string());
     turn.skill_input = None;
@@ -961,6 +964,7 @@ fn begin_process_runtime(
         LfProcessRuntime::continue_with_context(
             session,
             spec,
+            built.agent_config.resume_token.as_ref(),
             &built.context,
             AgentProcessRequest::from_prepared(&built.agent_config)?,
         )

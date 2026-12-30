@@ -25,6 +25,8 @@ pub enum NativeBoundary<'a> {
         source: &'a str,
     },
     Turn,
+    /// A provider turn that confirms the selected conversation has history.
+    SavedTurn,
 }
 
 /// What a steer addressed to a Work is saved on.

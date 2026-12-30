@@ -704,3 +704,40 @@ fn bare_pi_names_its_thread_and_resumes_it_by_that_id() {
         .windows(2)
         .any(|a| a == ["--session", file.to_str().unwrap()]));
 }
+
+#[test]
+fn native_pi_selects_its_file_before_it_saves_history() -> anyhow::Result<()> {
+    let home = tempfile::tempdir()?;
+    let owner = crate::harness::admit_for_test(home.path());
+    let store = &owner.store;
+    let adapter = store.reserve_steer_adapter(&owner.session, &owner.attachment)?;
+    let session = store.session(&owner.session)?.unwrap();
+    let input = session.input_key()?;
+    let file = home.path().join("conversation.jsonl");
+    let report = |kind| {
+        super::pi::observe_native(
+            store,
+            &adapter,
+            &json!({"type": kind, "sessionFile": file, "openTools": 0, "pendingInput": 0}),
+        )
+    };
+    report("session_start")?;
+    report("ui_prompt_start")?;
+    assert_eq!(
+        store.session_thread(&owner.session)?.unwrap().as_str(),
+        file.to_str().unwrap()
+    );
+    assert!(store.input_provider_session(input)?.is_none());
+
+    std::fs::write(&file, r#"{"type":"session","id":"fixture"}"#)?;
+    report("ui_prompt_end")?;
+    assert_eq!(
+        store
+            .input_provider_session(input)?
+            .unwrap()
+            .agent_session
+            .as_str(),
+        file.to_str().unwrap()
+    );
+    Ok(())
+}

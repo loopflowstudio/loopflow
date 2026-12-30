@@ -23,36 +23,60 @@ const EXCERPT_TAIL_CHARS: usize = 14_000;
 
 /// Read the history before preparing a provider change or releasing its terminal.
 pub fn read(store: &SqliteStore, session: &LfSession) -> Result<String> {
-    Ok(render(&turns(store, session)?))
+    Ok(render(&required_turns(store, session)?))
 }
 
-fn turns(store: &SqliteStore, session: &LfSession) -> Result<Vec<Turn>> {
+fn required_turns(store: &SqliteStore, session: &LfSession) -> Result<Vec<Turn>> {
+    let reference = store
+        .input_provider_session(session.input_key()?)?
+        .ok_or_else(|| {
+            anyhow!(
+                "Session {} has no native conversation to continue",
+                session.id
+            )
+        })?;
+    turns(store, session, &reference.agent_session)
+}
+
+fn turns(
+    store: &SqliteStore,
+    session: &LfSession,
+    thread: &loopflow_model::id::AgentSessionId,
+) -> Result<Vec<Turn>> {
     let id = &session.id;
     let from = session.provider.as_deref().unwrap_or_default();
     let harness = HarnessKind::parse(from)
         .ok_or_else(|| anyhow!("Session {id} has no {from} history another provider can read"))?;
-    let reference = store
-        .input_provider_session(session.input_key()?)?
-        .ok_or_else(|| anyhow!("Session {id} has no native conversation to continue"))?;
-    let thread = &reference.agent_session;
     let located = crate::transcript::locate(store, harness, thread, &session.cwd)?;
     let crate::transcript::Located::Found { source, .. } = located else {
-        bail!("The {from} transcript of Session {id} ({thread}) was not found. Keep this conversation open and retry after {from} saves its first turn.");
+        if super::agent_running(store, session)? {
+            bail!("The {from} transcript of Session {id} ({thread}) was not found. Keep this conversation open and retry after {from} saves its first turn.");
+        }
+        bail!("The {from} transcript of Session {id} ({thread}) was not found.");
     };
     transcript::read(harness, &source)
 }
 
 /// Save the current conversation and return the first turn for another provider.
-pub fn continuation(store: &SqliteStore, session: &LfSession) -> Result<String> {
+pub fn continuation(store: &SqliteStore, session: &LfSession) -> Result<Option<String>> {
+    let Some(thread) =
+        crate::transcript::saved_thread(store, session, None, &super::resume_diagnostic)?
+    else {
+        return Ok(None);
+    };
+    let turns = turns(store, session, &thread)?;
+    if turns.is_empty() {
+        return Ok(None);
+    }
     let from = session.provider.as_deref().unwrap_or_default();
-    continue_from(session, from, &read(store, session)?)
+    continue_from(session, from, &render(&turns)).map(Some)
 }
 
 /// [`continuation`] for a run moving providers by itself. None while the
 /// agent has said and done nothing: there is no work to pick up, and the
 /// run's own prompt says more than an excerpt of it.
 pub fn continuation_of_work(store: &SqliteStore, session: &LfSession) -> Result<Option<String>> {
-    let turns = turns(store, session)?;
+    let turns = required_turns(store, session)?;
     let worked = turns.iter().flat_map(|turn| &turn.items).any(|item| {
         matches!(
             item,

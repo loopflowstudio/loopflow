@@ -52,6 +52,10 @@ with (Path(os.environ["LF_HOME"]) / "matrix-argv.jsonl").open("a") as log:
 {record}
 if "--version" in sys.argv: print("fixture"); sys.exit(0)
 if "-p" not in sys.argv:
+    thread = sys.argv[sys.argv.index("--session-id") + 1]
+    project = Path(os.environ.get("CLAUDE_CONFIG_DIR", Path.home() / ".claude")) / "projects/fixture"
+    project.mkdir(parents=True, exist_ok=True)
+    (project / (thread + ".jsonl")).touch()
     (Path(os.environ["LF_HOME"]) / "matrix-stdin").write_text(sys.stdin.read())
     sys.exit(0)
 thread = "matrix-" + uuid.uuid4().hex
@@ -88,7 +92,12 @@ for line in sys.stdin:
         &format!(
             r#"#!/usr/bin/python3
 {record}
-if "--mode" not in sys.argv and "LF_PROVIDER_CONTEXT" not in os.environ: sys.exit(0)
+if "--mode" not in sys.argv and "LF_PROVIDER_CONTEXT" not in os.environ:
+    thread = sys.argv[sys.argv.index("--session-id") + 1]
+    project = Path(os.environ.get("PI_CODING_AGENT_DIR", Path.home() / ".pi/agent")) / "sessions/fixture"
+    project.mkdir(parents=True, exist_ok=True)
+    (project / ("fixture_" + thread + ".jsonl")).touch()
+    sys.exit(0)
 {}
 "#,
             include_str!("testdata/pi_rpc.py")
@@ -235,6 +244,11 @@ fn check_prepared_providers(
             )?;
             let prepared = provider.client;
             let recording = provider.exit;
+            assert_eq!(
+                store.input_provider_session(&key)?.is_some(),
+                kind == HarnessKind::Codex,
+                "{kind:?}: only the remote Codex server has already saved a thread"
+            );
             assert!(store
                 .lf_process(&recording.attachment.launcher_lf_process_id)?
                 .is_none());
@@ -771,11 +785,8 @@ fn held_codex_with_a_saved_empty_thread_sends_its_first_prompt() {
             .map(LfProcessRuntime::new)?;
             capture.claim_session_attachment()?;
             let recording = Recording::from_runtime(&capture)?;
-            recording.store.record_session_agent_session(
-                &recording.session,
-                &recording.attachment,
-                &"saved-empty-thread".into(),
-            )?;
+            let thread = "saved-empty-thread".into();
+            crate::session_record::write_provider_session(&capture.artifact_dir(), &thread, None)?;
             let config = AgentConfig {
                 agent: crate::config::Agent::parse("codex").unwrap(),
                 cwd: Some(home.into()),
@@ -783,13 +794,12 @@ fn held_codex_with_a_saved_empty_thread_sends_its_first_prompt() {
                 env: capture.environment(),
                 ..crate::agent::AgentConfig::default()
             };
-            // Native launch recovers the stored thread even when the entry has no explicit resume token.
             let launch = Launch {
                 harness: crate::harness::launcher(HarnessKind::Codex),
                 config: &config,
                 kind: LaunchKind::WorkSession,
                 recording: &recording,
-                start: Start::New,
+                start: Start::Resume { thread: &thread },
                 context_file: None,
             };
             let outcome = super::native_session::run(

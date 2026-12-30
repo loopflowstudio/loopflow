@@ -1922,7 +1922,9 @@ while IFS= read -r frame; do printf '\033[2J\033[H%b' "$frame"; done < "$1""#
                 db.execute_batch(
                     "CREATE TABLE session_message(id TEXT PRIMARY KEY, session_id TEXT NOT NULL,
                         type TEXT NOT NULL, seq INTEGER NOT NULL, time_updated INTEGER NOT NULL, data TEXT NOT NULL);
-                     CREATE UNIQUE INDEX session_message_session_seq_idx ON session_message(session_id, seq);",
+                     CREATE UNIQUE INDEX session_message_session_seq_idx ON session_message(session_id, seq);
+                     CREATE TABLE session_v2(id TEXT PRIMARY KEY);
+                     INSERT INTO session_v2 VALUES('thread');",
                 ).unwrap();
                 db.execute(
                     "INSERT INTO session_message VALUES('user','thread','user',0,1000,?1)",

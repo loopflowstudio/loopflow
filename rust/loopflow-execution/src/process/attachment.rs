@@ -50,6 +50,7 @@ pub(crate) fn resume_session_attachment(
 pub(crate) fn claim_session_input(
     store: &SqliteStore,
     next: LfSession,
+    resume_thread: Option<&AgentSessionId>,
     expected: Option<&SessionAttachment>,
     process: &LfProcessId,
     close: impl FnOnce() -> StoreResult<bool>,
@@ -59,7 +60,14 @@ pub(crate) fn claim_session_input(
     let resume = store.begin_session_transfer(&next.id, expected)?;
     let previous = prepare_resume(store, &resume, None, close)?;
     let start = current_start(process);
-    resume.claim_input(next, process, previous, start.as_ref(), &caller)
+    resume.claim_input(
+        next,
+        resume_thread,
+        process,
+        previous,
+        start.as_ref(),
+        &caller,
+    )
 }
 
 pub fn claim_session_attachment(

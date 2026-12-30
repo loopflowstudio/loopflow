@@ -1,0 +1,159 @@
+<h1>Concept Review: Loopflow Mobile Work Identity &amp; Workspace Placement</h1>
+
+<p><strong>Area &amp; setup:</strong> Loopflow Mobile’s Work-identity and Workspace-placement seam across <code>LoopflowMobile</code>, <code>LoopflowiOS</code>, and the shared <code>ServedRead</code> / <code>RegistryQuery</code> reads consumed by <code>LoopflowMac</code>. Serves one person carrying an iPhone paired over Tailscale to a laptop while Work runs and moves between the laptop and an always-on second Machine (<code>mini</code>).</p>
+
+<section data-region="review-targets">
+  <h2>Review targets</h2>
+  <p>Pre-code plan review (<code>HEAD</code> sits on base <code>e90d0ab690</code> with no production diff yet; <code>plan.md</code> has no <code>## Review targets</code> section). Clear conceptual fixes below have been applied directly to <code>.lf/scratch/plan.md</code> and recorded in <code>.lf/scratch/questions.md</code> so <code>implement</code> can act immediately.</p>
+</section>
+
+<section data-region="domain-alignment">
+  <h2>Domain vs. code concepts</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Domain concept</th>
+        <th>Current code</th>
+        <th>Alignment &amp; mismatch</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Work identity (<code>WorkId</code>)</strong></td>
+        <td><code>MobileWorkRow.id</code>, <code>Work.id</code>, and most <code>ServedRead.work*</code> cases use <code>WorkId</code>; <code>MobileWork.id</code>, <code>WorkFilesTree.issue</code>, <code>SessionTranscriptStream.Route.work</code>, <code>MobilePanelDeck.modes</code>, <code>RemoteMobileClient</code> methods, <code>WorkListView.active</code>, and four <code>ServedRead</code> cases (<code>workShow</code>, <code>workProof</code>, <code>runShow</code>, <code>repoPath</code>) still pass raw <code>String</code>.</td>
+        <td><strong>Split identity.</strong> Forces repeated <code>WorkId(work.id)</code> rewraps and <code>.rawValue</code> unwraps across panels and views. The draft plan fixed <code>workShow</code> and <code>workProof</code>, but missed <code>ServedRead.runShow</code> (already wrapped by <code>RegistryQuery.runShow(_:work:)</code>), <code>ServedRead.repoPath</code> / <code>repositoryPath</code>, and <code>TerminalReplies</code>.</td>
+      </tr>
+      <tr>
+        <td><strong>Work’s Workspace placement</strong> (owning Machine + open Workspace address)</td>
+        <td><code>TaskCheckout(machine: String, workspace: Workspace?)</code> in <code>TaskCheckout.swift</code>, plus ad-hoc <code>(WorkspaceId, machine: String)</code> tuples in <code>TaskCheckout.swift</code> and <code>WorkFilesTree.swift</code>, alongside <code>Loopflow.WorkspaceAddress</code>.</td>
+        <td><strong>Biggest mismatch.</strong> Renaming to <code>WorkCheckout</code> preserves the retired noun <em>Checkout</em> (<code>docs/view-ontology.md</code> §2 retires Checkout in favor of <strong>Workspace</strong>), duplicates <code>WorkspaceAddress</code>, and holds a 13-field <code>Workspace</code> DTO whose <code>Equatable</code> check restarts <code>workspace.files.watch</code> whenever unrelated PR, landing, CI, or run metadata changes.</td>
+      </tr>
+      <tr>
+        <td><strong>Work not started on owning Machine</strong></td>
+        <td><code>TaskNotStarted</code> (<code>"No Workspace yet."</code>) thrown by <code>RemoteMobileClient</code> and caught by <code>TerminalLink</code> to render <code>.notStarted</code> without conflating unreachable Machines.</td>
+        <td><strong>Aligned after rename</strong> → <code>WorkNotStarted</code>. Distinct control-flow behavior mirroring <code>ServerError.notStarted</code>; must survive.</td>
+      </tr>
+      <tr>
+        <td><strong>On-device terminal reply recovery</strong></td>
+        <td><code>TerminalReplies(cache:task: String)</code> and <code>SessionTranscriptCache.File.terminal(String)</code> keep raw <code>String</code> even though every caller holds a <code>WorkId</code>.</td>
+        <td><strong>Unnecessary boundary leak.</strong> <code>Record.task: String</code> can stay untouched for byte-identical on-disk JSON and filenames (<code>terminal-&lt;hex&gt;.json</code>) while <code>TerminalReplies</code> and <code>File.terminal</code> take <code>WorkId</code>, eliminating 3 <code>.rawValue</code> unwraps.</td>
+      </tr>
+      <tr>
+        <td><strong>Shared chat &amp; session <code>task: String?</code> seam</strong></td>
+        <td><code>SessionContinuityController</code>, <code>SessionLiveTailController</code>, <code>ChatDraftFile</code>, <code>ServedRead.session*</code>, and <code>ServerOperation.session*</code> take <code>task: String?</code>.</td>
+        <td><strong>Deliberate boundary (separate outcome).</strong> Shared with Desktop and persisted <code>PendingSessionSteer</code> files; <code>SessionTranscriptStream</code> and <code>RemoteMobileClient</code> convert <code>work.rawValue</code> at this edge.</td>
+      </tr>
+      <tr>
+        <td><strong>Wire creation &amp; deep-link DTOs</strong></td>
+        <td><code>TaskCreateReceipt.CreatedTask.id</code>, <code>CreationLookup.taskId</code>, and <code>WorkLink.Target.taskId</code> decode as <code>String</code> / <code>String?</code>.</td>
+        <td><strong>Deliberate boundary (separate outcome).</strong> Shared with Desktop and pinned in <code>DTOFixtureTests</code>; wrapped once via <code>WorkId(...)</code> at Mobile entry.</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section data-region="biggest-mismatch">
+  <h2>Biggest mismatch: <code>TaskCheckout</code> keeps a retired noun and over-captures <code>Workspace</code></h2>
+  <p>In the two-Machine setup (phone → laptop → <code>mini</code>), only two files touch <code>TaskCheckout</code>: <code>TaskCheckout.swift</code> itself and <code>WorkFilesTree.swift</code>. Neither ever reads <code>Workspace.branch</code>, <code>path</code>, <code>pullRequest</code>, <code>landing</code>, <code>ciIncident</code>, or <code>primaryRunId</code>—both only need the owning <code>machine</code> and the open <code>WorkspaceId</code> (i.e. <code>Loopflow.WorkspaceAddress</code> once started).</p>
+  <p>Because <code>TaskCheckout</code> stores the full 13-field <code>Workspace?</code> DTO, <code>WorkFilesTree.follow()</code>’s <code>if current == watched</code> check fires whenever planning advances and any PR, CI, landing, or <code>primaryRunId</code> field updates on the same open Workspace—cancelling and restarting <code>workspace.files.watch</code> for a Work that never moved.</p>
+
+  <lf-component name="before-after">
+    <div slot="before">
+      <h3>Before (current code / draft plan’s <code>WorkCheckout</code>)</h3>
+      <p>Keeps the retired <em>Checkout</em> noun, duplicates <code>WorkspaceAddress</code> with <code>(WorkspaceId, machine: String)</code> tuples, and compares the entire <code>Workspace</code> DTO in <code>WorkFilesTree.follow()</code>.</p>
+      <lf-file path="swift/LoopflowMobile/TaskCheckout.swift" lines="1-42">
+        <lf-note line="6">Holds the entire 13-field <code>Workspace</code> DTO even though every caller only reads <code>workspace.id</code>.</lf-note>
+        <lf-note line="25">Ad-hoc tuple duplicating <code>Loopflow.WorkspaceAddress</code>.</lf-note>
+      </lf-file>
+      <lf-file path="swift/LoopflowMobile/WorkFilesTree.swift" lines="125-150">
+        <lf-note line="135">Compares full <code>Workspace?</code> equality: PR/landing/CI/run updates cancel and restart <code>watchFiles</code> on an unmoved Workspace.</lf-note>
+      </lf-file>
+    </div>
+    <div slot="after">
+      <h3>After (recommended — applied to <code>plan.md</code>)</h3>
+      <p>Replace <code>TaskCheckout</code> with <code>WorkPlacement</code> (<code>WorkPlacement.swift</code>) holding only <code>(machine: String, workspace: WorkspaceId?)</code> and deriving <code>Loopflow.WorkspaceAddress?</code>. Reuse <code>WorkspaceAddress</code> directly in <code>RemoteMobileClient</code> and <code>WorkFilesTree</code>.</p>
+      <lf-file path="swift/Loopflow/Models/ViewAddress.swift" lines="118-129">
+        <lf-note line="119">Shared canonical address type already used by <code>RegistryQuery.watchFiles</code> and <code>MobileReviewView</code>.</lf-note>
+      </lf-file>
+      <pre><code>// Proposed: swift/LoopflowMobile/WorkPlacement.swift
+public struct WorkPlacement: Equatable, Sendable {
+    public let machine: String
+    public let workspace: WorkspaceId?
+
+    public var address: WorkspaceAddress? {
+        workspace.map { WorkspaceAddress(workspace: $0, machine: machine) }
+    }
+}
+
+public struct WorkNotStarted: LocalizedError {
+    public var errorDescription: String? { "No Workspace yet." }
+}
+
+extension RemoteMobileClient {
+    public func placement(for work: WorkId) async throws -&gt; WorkPlacement {
+        let owner = try await query.workDetail(work).work.owner?.machineId ?? savedMachine.machineID
+        let workspaces = try await query.workspaces(of: work, machine: owner)
+        return WorkPlacement(machine: owner, workspace: workspaces.first { $0.endedAt == nil }?.id)
+    }
+
+    private func workspaceAddress(for work: WorkId) async throws -&gt; WorkspaceAddress {
+        guard let address = try await placement(for: work).address else { throw WorkNotStarted() }
+        return address
+    }
+}</code></pre>
+      <p><strong>What changes for <code>WorkFilesTree</code>:</strong> <code>current == watched</code> compares only <code>(machine, workspace: WorkspaceId?)</code>; <code>workspace()</code> returns <code>WorkspaceAddress?</code>; <code>watchFiles(_ address: WorkspaceAddress)</code> takes the shared address type; unstarted Works still record <code>machineID = current.machine</code> before a Workspace opens.</p>
+    </div>
+  </lf-component>
+</section>
+
+<section data-region="secondary-seams">
+  <h2>Additional seams inspected on disk</h2>
+  <p>Two <code>ServedRead</code> cases on the same <code>RegistryQuery</code> boundary already have typed Rust wire definitions (<code>RunShow { work_id: Option&lt;WorkId&gt; }</code> and <code>RepoPath { id: RepositoryId }</code>) and only force <code>.rawValue</code> unwraps in Swift:</p>
+  <lf-file path="swift/Loopflow/Services/RegistryQuery.swift" lines="435-445">
+    <lf-note line="440"><code>RegistryQuery.runShow</code> already takes <code>work: WorkId</code> and only unwraps <code>.rawValue</code> because <code>ServedRead.runShow</code> still takes <code>task: String?</code>.</lf-note>
+  </lf-file>
+  <lf-file path="swift/Loopflow/Services/RegistryQuery.swift" lines="643-650">
+    <lf-note line="646">Both production callers (<code>WorkPanelsView.swift:285</code> and <code>LiveWorkTransport.swift:86</code>) already hold a <code>WorkId</code> and unwrap <code>.rawValue</code> solely for this call.</lf-note>
+  </lf-file>
+  <lf-file path="swift/LoopflowMobile/TerminalReplies.swift" lines="20-39">
+    <lf-note line="35">Accepting <code>work: WorkId</code> here while keeping <code>Record.task: String</code> preserves byte-identical recovery files on device and drops 3 <code>.rawValue</code> unwraps.</lf-note>
+  </lf-file>
+</section>
+
+<section data-region="findings">
+  <h2>Findings &amp; open questions</h2>
+
+  <lf-component name="decision" id="f1" title="Reshape TaskCheckout into WorkPlacement over WorkspaceId / WorkspaceAddress" recommendation="Fix here">
+    <p><strong>Scope:</strong> <em>This work</em> (low cost, 2 files touched inside <code>LoopflowMobile</code>; zero external callers; reversible). Applied directly to <code>plan.md</code>.</p>
+    <p>Retires the <em>Checkout</em> noun per <code>docs/view-ontology.md</code> §2, reuses <code>Loopflow.WorkspaceAddress</code> instead of <code>(WorkspaceId, machine: String)</code> tuples, and fixes spurious <code>workspace.files.watch</code> restarts on PR/CI/run metadata updates.</p>
+  </lf-component>
+
+  <lf-component name="decision" id="f2" title="Convert ServedRead.runShow and ServedRead.repoPath / repositoryPath to WorkId" recommendation="Fix here">
+    <p><strong>Scope:</strong> <em>This work</em> (low cost, ~4 call sites across <code>RegistryQuery</code>, <code>WorkPanelsView</code>, <code>LiveWorkTransport</code>, and tests; zero wire change). Applied directly to <code>plan.md</code>.</p>
+    <p>Matches Rust’s typed <code>RunShow</code> / <code>RepoPath</code> reads and eliminates the last two <code>.rawValue</code> unwraps on <code>RegistryQuery</code> reads inside <code>WorkPanelsView</code> and <code>LiveWorkTransport</code>.</p>
+  </lf-component>
+
+  <lf-component name="decision" id="f3" title="Type TerminalReplies and SessionTranscriptCache.File.terminal on WorkId while keeping Record.task on disk" recommendation="Fix here">
+    <p><strong>Scope:</strong> <em>This work</em> (low cost, internal to <code>LoopflowMobile</code> + 3 test files; byte-identical filenames and JSON). Applied directly to <code>plan.md</code>.</p>
+    <p>Keeps persisted <code>Record.task: String</code> and <code>terminal-&lt;hex&gt;.json</code> paths unchanged while removing <code>.rawValue</code> unwraps at <code>RemoteMobileClient</code> and <code>SessionChatTests</code>.</p>
+  </lf-component>
+
+  <lf-component name="decision" id="f4" title="Widen the string-interpolation audit regex in plan.md" recommendation="Fix here">
+    <p><strong>Scope:</strong> <em>This work</em> (zero code cost; verification check update). Applied directly to <code>plan.md</code>.</p>
+    <p>Because <code>WorkId</code> does not conform to <code>CustomStringConvertible</code>, <code>"\(work)"</code> silently produces <code>"WorkId(rawValue: ...)"</code>. The draft plan’s <code>rg '\\\([^)]*\.id\)'</code> missed bare <code>\(work)</code> interpolations such as <code>shellID(work:)</code>; widened to audit both <code>.id</code> and bare <code>work</code> interpolations.</p>
+  </lf-component>
+
+  <lf-component name="decision" id="f5" title="Convert shared Loopflow chat &amp; session RPCs (task: String? → work: WorkId?)" recommendation="File Task">
+    <p><strong>Scope:</strong> <em>Separate outcome</em> (medium cost — spans <code>Loopflow</code>, <code>LoopflowMac</code>, <code>SessionContinuityController</code>, <code>SessionLiveTailController</code>, <code>ChatDraftFile</code>, <code>ServerOperation</code>, and protocol/chat test suites). Recorded under <code>## Deferred findings</code> in <code>plan.md</code>.</p>
+    <p>Keeps Desktop and persisted <code>PendingSessionSteer</code> out of this Mobile-focused PR while leaving a clean boundary in <code>SessionTranscriptStream</code> and <code>RemoteMobileClient</code>.</p>
+  </lf-component>
+
+  <lf-component name="decision" id="f6" title="Type TaskCreateReceipt.CreatedTask.id, CreationLookup.taskId, and WorkLink.Target.taskId as WorkId" recommendation="File Task">
+    <p><strong>Scope:</strong> <em>Separate outcome</em> (medium cost — shared wire DTOs pinned in <code>DTOFixtureTests</code> and consumed by Desktop). Recorded under <code>## Deferred findings</code> in <code>plan.md</code>.</p>
+    <p>Mobile currently normalizes these once at entry (<code>MobileWork.init(_ created:)</code>, <code>MobileSubmissions.resolveReceipt</code>, <code>MobileDeckView.openDeepLink</code>).</p>
+  </lf-component>
+
+  <p><strong>Speculative note (not a fix):</strong> <em>Should <code>WorkId</code> and sibling <code>ContractIdentities</code> conform to <code>CustomStringConvertible</code>?</em> Worth evaluating separately if <code>\(id)</code> bugs ever recur; intentionally not changed here so all ID newtypes stay uniform and explicit <code>.rawValue</code> boundaries remain visible in review.</p>
+
+  <p><strong>Irreversible choices:</strong> None. No wire payload, SQLite schema, or on-device cache format changes in this Task, and all renamed Swift symbols are module-internal or app-internal.</p>
+</section>

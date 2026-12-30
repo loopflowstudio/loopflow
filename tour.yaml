@@ -1,0 +1,13 @@
+at: 066a1afe405700d41e7c94e8500216012cda0c7f
+first:
+  - path: docs/work.md
+    why: Behavior as documented
+  - path: rust/loopflow-storage/src/sqlite/work_review.rs
+    why: Review query listing hosted unbound pages
+  - path: rust/loopflow-storage/src/sqlite/sessions.rs
+    why: Shared Session-under-Work candidates
+  - path: rust/loopflow/tests/served_reads.rs
+    why: Served and CLI coverage
+hide:
+  - path: docs/surfaces.md
+    why: Doc wording follow-through

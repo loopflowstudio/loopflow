@@ -38,23 +38,14 @@ final class MobileWorkCreationTests: XCTestCase {
             MobileNewWorkView(model: model, onFinish: { _ in XCTFail("No Task was requested") })
         }
         try await capture(view, name: "new-work-storage-recovery") { [self] window in
-            let clock = ContinuousClock()
-            let presentedDeadline = clock.now + .seconds(3)
-            while window.rootViewController?.presentedViewController == nil && clock.now < presentedDeadline {
-                try await Task.sleep(for: .milliseconds(10))
-            }
+            try await Self.until(for: .seconds(3)) { window.rootViewController?.presentedViewController != nil }
             let sheet = try XCTUnwrap(window.rootViewController?.presentedViewController)
-            let protectedDeadline = clock.now + .seconds(3)
-            while !sheet.isModalInPresentation && clock.now < protectedDeadline {
-                try await Task.sleep(for: .milliseconds(10))
-            }
+            try await Self.until(for: .seconds(3)) { sheet.isModalInPresentation }
+            try await Self.until { sheet.transitionCoordinator == nil }
             XCTAssertTrue(sheet.isModalInPresentation, "A swipe must not discard instructions that failed to save")
             try FileManager.default.removeItem(at: draftURL)
             XCTAssertTrue(model.saveDraft())
-            let savedDeadline = clock.now + .seconds(3)
-            while sheet.isModalInPresentation && clock.now < savedDeadline {
-                try await Task.sleep(for: .milliseconds(10))
-            }
+            try await Self.until(for: .seconds(3)) { !sheet.isModalInPresentation }
             XCTAssertFalse(sheet.isModalInPresentation, "Saving restores ordinary sheet dismissal")
             let restored = client.creation(submissions(client))
             XCTAssertEqual(restored.draft.text, "Keep this unsaved idea on screen")
@@ -255,7 +246,6 @@ final class MobileWorkCreationTests: XCTestCase {
                 XCTAssertEqual(client.requests.count, 1)
                 XCTAssertEqual(model.destinations?.canCreate, false)
                 XCTAssertEqual(model.draft.text, "Check the invoice totals.")
-                try await Task.sleep(for: .milliseconds(250))
             }
             let picker = NavigationStack { MobileRepositoryPicker(model: model) }
                 .environment(\.theme, theme).environment(\.palette, theme.palette)
@@ -317,7 +307,6 @@ final class MobileWorkCreationTests: XCTestCase {
             let search = try XCTUnwrap(window.firstView(UITextField.self))
             XCTAssertTrue(search.becomeFirstResponder())
             search.insertText("experiments")
-            try await Task.sleep(for: .milliseconds(250))
         }
         client.repositories = []
         try await capture(NavigationStack { MobileRepositoryPicker(model: model) },
@@ -602,7 +591,6 @@ final class MobileWorkCreationTests: XCTestCase {
                     assertTyping(instructions, .prose)
                     await model.submit { _ in XCTFail() }
                     XCTAssertEqual(model.agentChoices, client.agents)
-                    try await Task.sleep(for: .milliseconds(250))
                 }
             }
         }

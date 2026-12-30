@@ -12,6 +12,15 @@ uv run python scripts/test_ios.py --screenshots \
   -only-testing:LoopflowiOSTests/SessionChatTests/testMobileReviewScreens
 ```
 
+In `interact`, use `Self.until` to wait for fetches, sheet transitions and
+scrolls. A still frame can precede a delayed update. For checkout snapshots,
+call `showTurnDiffs()` on `HeldServer`. By default it returns an empty list.
+
+The harness suppresses the software keyboard and blinking cursors, then waits
+for 600 ms of identical pixels. After 4 s without settling, the test fails by
+capture name. `--screenshots` exports the last frame with the other PNGs and
+returns the failing exit code.
+
 To capture recovery, add another SessionChatTests selector. Find the current
 methods with `rg 'func test.*(Offline|Recovered|Hold|Winner)' swift/LoopflowiOSTests/SessionChatTests.swift`.
 

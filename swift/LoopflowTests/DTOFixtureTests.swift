@@ -2,6 +2,9 @@ import Foundation
 import Testing
 
 @testable import Loopflow
+#if os(macOS)
+@testable import struct LoopflowMac.ServerConnectionReading
+#endif
 
 /// Wire-shape fixtures for the `lf` and per-Wave listener contracts consumed by
 /// the Mac app.
@@ -47,6 +50,16 @@ struct DTOFixtureTests {
         #expect(receipts.first?.kind == "work.create")
         try requireKeys(CreationLookup.self, in: objects[0], ["task_id", "session_id", "artifact_key", "result", "launch"])
     }
+
+    #if os(macOS)
+    @Test func serverConnectionRoundTripsAndRequiresNullableKeys() throws {
+        let fixture = try loadFixture("server_connection_reading_ended_replaced.json")
+        let reading = try roundTrip(ServerConnectionReading.self, fixture)
+        #expect(reading.state == .ended)
+        #expect(reading.close == .replaced)
+        try requireKeys(ServerConnectionReading.self, in: fixture, ["message", "close"])
+    }
+    #endif
 
     @Test func sessionImageSavedRoundTripsAndRequiresEveryField() throws {
         try check(SessionImageSaved.self, [loadFixture("session_image_saved.json")], name: "image saved")

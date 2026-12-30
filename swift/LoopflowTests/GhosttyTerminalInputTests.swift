@@ -776,13 +776,13 @@ struct GhosttyTerminalInputTests {
         try await waitForTerminal(view) { terminalViewport(view).contains("history-80") }
         let socket = try String(contentsOf: directory.appendingPathComponent("socket"), encoding: .utf8)
         let relay = try ServerConnectionTests.Relay(path: socket)
-        try relay.publish(generation: 1, state: "connected")
+        try relay.publish(generation: 1, state: .connected)
         try await waitForTerminal(view) { view.connectionAcceptsInput }
         try #require(window.makeFirstResponder(view))
 
-        for state in ["reconnecting", "unavailable"] {
+        for state in [ServerConnectionReading.State.reconnecting, .unavailable] {
             try relay.publish(generation: 2, state: state, nativeReady: false)
-            try await waitForTerminal(view) { view.connectionReading.state.rawValue == state }
+            try await waitForTerminal(view) { view.connectionReading.state == state }
             try view.press("\u{f702}", 123, .option)
             try view.press("\u{f702}", 123, .command)
             try view.press("\u{7f}", 51, .command)
@@ -802,7 +802,7 @@ struct GhosttyTerminalInputTests {
             #expect(NSPasteboard.general.string(forType: .string)?.contains("history-80") == true)
         }
         try copyHistory()
-        try relay.publish(generation: 2, state: "connected")
+        try relay.publish(generation: 2, state: .connected)
         try await waitForTerminal(view) { view.connectionAcceptsInput }
         // The first byte the child ever receives must be the live keystroke.
         try view.press("x", 7)

@@ -649,11 +649,9 @@ draft intact so an idle provider can shut down on schedule
 
 An empty pane shows a spinner after a short delay. An open **TUI** or
 **Shell** keeps its screen, selection, and focus through a connection loss or
-terminal close. For example, if `lf restart -a codex` replaces a Session's
-terminal while its **TUI** pane is open, Desktop keeps the last screen visible
-and shows the close reason with **Reattach** so you can finish reading or
-copying before switching to the new viewer. You can still
-[scroll, find, and copy](surfaces.md#copy-in-terminal-panes).
+terminal close. If `lf restart -a codex` replaces the Session terminal, you can
+still [scroll, find, and copy](surfaces.md#copy-in-terminal-panes) on the
+last screen before clicking **Reattach**.
 The bar disappears when the terminal is live again.
 
 | Message | What to do |
@@ -661,9 +659,10 @@ The bar disappears when the terminal is live again.
 | **Reconnecting…** | Leave the pane open. Desktop catches up on buffered output automatically. |
 | **Terminal unavailable** | Click **Reattach** to open a fresh Session viewer, or choose **Chat** or **Open in…** in the pane header. |
 | **Session unavailable** or **Shell unavailable** | Click **Retry connection** to try the same terminal again. |
-| **Session terminal replaced; reattach by Session.** | A restart, agent switch, or handoff started a new terminal for this Session. Click **Reattach** to attach to the replacement viewer, or switch to **Chat**. |
-| **Session terminal retired; resume when needed.** | The terminal was retired (for example when its Task completed or was unassigned). Click **Reattach** to resume the Session in a fresh viewer, or leave the pane to release it. |
-| **Session ended.** or **Shell ended** | Copy what you need from the final screen. Switch to **Chat** or leave the Session pane to release it. In Shell, **New shell** replaces only the ended tab (including after a Task completes or unassigns). |
+| **Session terminal replaced; reattach by Session.** | Click **Reattach** to join the new terminal after a restart, agent switch, or handoff. |
+| **Session terminal retired; resume when needed.** | Click **Reattach** to resume the Session after Task completion or unassignment. |
+| **Session ended.** | Copy what you need from the final screen, then switch to **Chat** or leave the pane. |
+| **Shell ended** | **New shell** replaces only the ended tab, even after Task completion or unassignment. |
 | **Terminal disconnected.** or **Connection status unavailable** | The process may still be running. Click **Reattach** to open a fresh viewer. If **Reattach** is missing in a Session, switch to **Chat** or use **Open in…**. |
 
 Retry and reattach leave running Flows and providers untouched and never replay

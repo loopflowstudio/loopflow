@@ -43,7 +43,6 @@ impl Connector {
 pub struct Status {
     path: PathBuf,
     attempts: u32,
-    generation: u64,
     connected_once: bool,
     reading: Reading,
     stream: Option<UnixStream>,
@@ -84,7 +83,6 @@ impl Status {
         std::env::var_os("LF_SERVER_STATUS").map(|path| Self {
             path: path.into(),
             attempts: 0,
-            generation: 0,
             connected_once: false,
             reading: Reading {
                 generation: 0,
@@ -101,7 +99,6 @@ impl Status {
     }
 
     fn publish(&mut self, state: State, close: Option<CloseReason>, message: Option<&str>) {
-        self.reading.generation = self.generation;
         self.reading.state = state;
         self.reading.close = close;
         self.reading.message = message.map(str::to_owned);
@@ -258,7 +255,7 @@ impl Status {
         initial: bool,
         input: &mut super::RelayInput,
     ) -> Result<Option<(UnixStream, bool)>> {
-        self.generation += 1;
+        self.reading.generation += 1;
         self.reading.native_ready = false;
         let waiting = if self.connected_once {
             State::Reconnecting

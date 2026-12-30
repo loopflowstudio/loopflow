@@ -330,7 +330,7 @@ struct WorkReviewTests {
             #expect(comments.items == [note] && comments.deliveries.isEmpty)
             let relay = try ServerConnectionTests.Relay(path: String(contentsOf: socket, encoding: .utf8))
             defer { withExtendedLifetime(relay) {} }
-            try relay.publish(generation: 1, state: "connected")
+            try relay.publish(generation: 1, state: .connected)
             try await waitForTerminal(view) { view.connectionAcceptsInput }
             let status = view.programStatus
             status.receive(.report(.init(state: .blocked, id: nil, kind: .question, progress: nil,

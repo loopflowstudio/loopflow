@@ -893,7 +893,7 @@ struct OffscreenSnapshotHarnessTests {
             }
             if let exit {
                 if let close = exit.close {
-                    try relay.publish(generation: 2, state: "ended",
+                    try relay.publish(generation: 2, state: .ended,
                                       message: scene == .endedTUI ? nil : exit.message, close: close)
                 }
                 try fixture.exitRelay()
@@ -901,7 +901,7 @@ struct OffscreenSnapshotHarnessTests {
                 let action = view.retryConnection.isHidden ? nil : view.retryConnection.title
                 try #require(action == exit.action)
             } else {
-                try relay.publish(generation: 2, state: "reconnecting", nativeReady: false)
+                try relay.publish(generation: 2, state: .reconnecting, nativeReady: false)
                 try await waitForTerminal(view) { view.connectionReading.state == .reconnecting }
             }
             host.layoutSubtreeIfNeeded()
@@ -1607,7 +1607,7 @@ final class WorkWindowSnapshotFixture {
             return terminalViewport(view).contains(line)
         }
         let relay = try ServerConnectionTests.Relay(path: String(contentsOf: relayPath, encoding: .utf8))
-        try relay.publish(generation: 1, state: "connected")
+        try relay.publish(generation: 1, state: .connected)
         try await waitForTerminal(view) { view.connectionAcceptsInput }
         return relay
     }

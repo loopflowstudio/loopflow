@@ -496,13 +496,13 @@ struct WorkListView: View {
 
     private func pendingRow(_ item: PendingCreation) -> some View {
         let request = item.submission
-        let status: TaskRowStatus = switch item.state {
+        let status: WorkListRowStatus = switch item.state {
         case .sending: .pending("Starting…")
         case .waiting: .pending("Waiting for \(request.machineName)")
         case .refused(let reason): .pending("Not started", reason: reason)
         case .unconfirmed(let explanation): .pending("Start unconfirmed", reason: explanation)
         }
-        let row = TaskRow(id: item.id.uuidString, title: request.displayTitle, identifier: nil, status: status)
+        let row = WorkListRow(id: item.id.uuidString, title: request.displayTitle, identifier: nil, status: status)
         return Group {
             if case .refused = item.state {
                 row.opening { creation = feed.creation(retrying: request) }
@@ -519,7 +519,7 @@ struct WorkListView: View {
 
     func link(_ row: MobileWorkRow) -> some View {
         let parent = feed.browsingTree ? feed.tree?.parentRollup(row.id) : nil
-        let status = parent?.strongest.map(TaskRowStatus.init) ?? row.status
+        let status = parent?.strongest.map(WorkListRowStatus.init) ?? row.status
         let context: String? = if case .unavailable(let reason) = status {
             feed.submissions.note(for: row.id) ?? reason
         } else if parent == nil {
@@ -529,9 +529,9 @@ struct WorkListView: View {
         return Button {
             if parent != nil { stepIn(row.id) } else { open(MobileWork(row)) }
         } label: {
-            TaskRow(id: row.id.rawValue, title: title, identifier: row.identifier, status: status,
-                    auto: row.auto, context: context,
-                    openCount: parent?.open, selected: row.id == active)
+            WorkListRow(id: row.id.rawValue, title: title, identifier: row.identifier, status: status,
+                        auto: row.auto, context: context,
+                        openCount: parent?.open, selected: row.id == active)
                 .contentShape(Rectangle())
                 .accessibilityElement(children: .combine)
         }

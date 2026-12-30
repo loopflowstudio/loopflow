@@ -1247,7 +1247,7 @@ final class WorkFeedTests: XCTestCase {
         XCTAssertEqual(subscribed.count, 2, "a filter asks the Machine nothing")
     }
 
-    func testTaskRowShowsWhatTheMachineSaysOfIt() async throws {
+    func testWorkListRowShowsWhatTheMachineSaysOfIt() async throws {
         let id = "HOME_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: id)
         let client = server.client()
@@ -1268,7 +1268,8 @@ final class WorkFeedTests: XCTestCase {
         let timestamp = try XCTUnwrap(cached.unread)
         XCTAssertTrue(timestamp.hasPrefix("as of "))
         let row = try list.link(cached).inspect()
-        _ = try row.find(text: "Unavailable")
+        let condition = try row.find(text: "Unavailable")
+        XCTAssertEqual(try condition.accessibilityIdentifier(), "work-row-condition-\(live.id.rawValue)")
         _ = try row.find(text: timestamp)
         XCTAssertThrowsError(try row.find(text: "review"))
     }

@@ -1,11 +1,13 @@
 # 8511c3 open questions (headless assumptions)
 
-1. Membership rule: replaced the brief's "persist or cache via observe::derived" with a pure
-   SQL prefix join on stored `agent_sessions.cwd` × live `workspaces.path`, used by both
-   MachineState and the Session reading. Assumption: stored `cwd` and `workspaces.path` use the
-   same (canonical) spelling. If they can differ (`/var` vs `/private/var`), canonicalize at
-   write time in `admit_session_workspace` rather than reintroducing a read-time filesystem probe.
-2. Moved `workspace_id` from `Session` onto `SessionStatus` (one place) instead of duplicating.
-   This is a wire break for `lf session --json` consumers outside the repo, if any exist.
-3. Accepted divergence: a cwd inside an unregistered nested git repo under a Workspace now maps
-   to the outer Workspace (the git rule gave null).
+1. **Wire location & protocol revision 59 (irreversible once shipped):**
+   - **1a (chosen):** Move `workspace_id` from `Session` onto `SessionStatus` (one canonical place, `session.status.workspace_id`), delete top-level `Session.workspace_id`, and bump server protocol `REVISION` / `MIN_REVISION` `58 → 59` (with `release/unreleased/session-status-workspace-id.md`) so mixed-version laptop + peer Machine pairs fail cleanly at handshake with `incompatible` rather than mid-stream on JSON decode.
+   - **1b (rejected):** Keep top-level `Session.workspace_id` duplicated beside `SessionStatus.workspace_id`. Adding `SessionStatus.workspace_id` still requires protocol rev 59 under strict `deny_unknown_fields` / `contractFields`, so duplication buys no compatibility while leaving two wire places for one fact.
+2. **Membership rule & write-time path normalization:**
+   - Replaced the brief's "persist or cache via `observe::derived`" with a pure SQL `WITH RECURSIVE` ancestor-seek (`session_workspace_sql`) over `agent_sessions.cwd` × live `workspaces.path` (`workspaces_live_path` point seeks, zero scans), shared by `machine_sessions` and `SessionSummary` (`read_summary`).
+   - Normalize real `cwd` paths outside the SQLite lock via `canonicalize_with_missing_tail` (with trailing-slash strip fallback for synthetic test paths) at Session creation/relocation boundaries, and strip trailing slashes on `workspaces.path` writes. Pre-existing open Sessions written through macOS symlinks before this PR may read `workspace_id: null` until restarted or relocated (no backfill migration).
+3. **Nested git repos:**
+   - Accepted divergence from the old `git::worktree_root` rule: a `cwd` inside an unregistered nested git repository beneath a live Workspace maps to the outer Workspace (the old git rule returned `null`).
+4. **Cross-bound Workspace Sessions & ordering in Desktop:**
+   - `WorkTreeProjection` indexes all Sessions on a Machine by `workspaceId` (across both `work.sessions` and `unboundSessions`), so an unbound chat Session running inside a bound Workspace (or vice versa) appears on that Workspace's page rather than being filtered out by `workId`.
+   - On a bound Workspace page, own-Work Sessions sort ahead of cross-bound/unbound Sessions, and `primarySession(for: workId)` promotes to index 0 when present in that Workspace so opening a Workspace mounts its primary conversation first.

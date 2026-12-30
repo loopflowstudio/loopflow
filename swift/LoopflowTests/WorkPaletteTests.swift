@@ -214,6 +214,63 @@ struct WorkPaletteTests {
         ])
     }
 
+    @Test("Selection visibility groups identical stages and tints in surface order")
+    func textSelectionAliases() throws {
+        var colors = try #require(ThemeDefinition.builtins.first { $0.name == "Contrast" }).palette.definition
+        colors.textSelectionFill = colors.stage
+        colors.diffRemoved = colors.diffAdded
+        let errors = colors.readabilityErrors
+        #expect(errors.contains(
+            "App text selection on desk, stage, unfocused stage requires 1.25:1 contrast (#000000 on #000000)."
+        ))
+        #expect(errors.contains(
+            "App text selection on selected diff line on stage, selected diff line on unfocused stage requires 1.2:1 contrast (#3D3512 on #3D3512)."
+        ))
+        #expect(errors.contains(
+            "App text selection on added line on stage, added line on unfocused stage, " +
+            "removed line on stage, removed line on unfocused stage requires 1.2:1 contrast (#001E00 on #001E00)."
+        ))
+    }
+
+    @Test("An opaque selection reports one selected ink failure across all Desktop backgrounds")
+    func opaqueTextSelection() {
+        var colors = LoopflowPalette.light.definition
+        colors.textSelectionFill = ThemeRGB(0)
+        colors.textSelectionInk = colors.textSelectionFill
+        let errors = colors.readabilityErrors.filter { $0.hasPrefix("App selected text on ") }
+        #expect(errors == [
+            "App selected text on desk, stage, unfocused stage, surface, code well, request tint, added word, removed word, " +
+            "added line on stage, added line on unfocused stage, removed line on stage, removed line on unfocused stage, " +
+            "selected diff line on stage, selected diff line on unfocused stage, cursor row on stage, cursor row on unfocused stage " +
+            "requires 4.5:1 contrast (#000000 on #000000)."
+        ])
+    }
+
+    @Test("Invalid opacity reports an error and clamps row and cursor colors",
+          arguments: [(-0.2, 0.0), (1.5, 1.0)])
+    func rowOpacityLimits(invalid: Double, limit: Double) {
+        var colors = LoopflowPalette.light.definition
+        colors.selectionFill = ThemePaint(rgb: ThemeRGB(0x888888), opacity: limit)
+        colors.textSelectionFill = colors.stage
+        let errors = colors.readabilityErrors
+        let backgrounds = colors.selectedTextBackgrounds
+        colors.selectionFill.opacity = invalid
+        #expect(colors.readabilityErrors == errors + ["App paint opacity must be between 0 and 1."])
+        #expect(colors.selectedTextBackgrounds == backgrounds)
+    }
+
+    @Test("Matching diff fills report each unreadable ink once")
+    func diffWordAliases() {
+        var colors = LoopflowPalette.light.definition
+        colors.diffAdded = colors.text
+        colors.diffRemoved = colors.text
+        let errors = colors.readabilityErrors.filter { $0.hasPrefix("App text on ") || $0.hasPrefix("App secondary text on ") }
+        #expect(errors == [
+            "App text on added word, removed word requires 4.5:1 contrast (#171615 on #171615).",
+            "App secondary text on added word, removed word requires 4.5:1 contrast (#565551 on #171615).",
+        ])
+    }
+
     @Test("A selected diff line groups identical stages and keeps the well separate")
     func selectedDiffLineAliases() throws {
         var colors = try #require(ThemeDefinition.builtins.first { $0.name == "Contrast" }).palette.definition

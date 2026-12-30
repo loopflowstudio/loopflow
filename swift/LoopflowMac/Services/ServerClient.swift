@@ -297,7 +297,7 @@ final class UnixSocketCarrier: ServerCarrier, @unchecked Sendable {
             while offset < buffer.count {
                 let sent = Darwin.write(fd, buffer.baseAddress!.advanced(by: offset), buffer.count - offset)
                 if sent < 0 && errno == EINTR { continue }
-                guard sent > 0 else { throw RegistryQueryError(ServerLink.disconnected) }
+                guard sent > 0 else { throw RegistryQueryError(lost: .disconnected) }
                 offset += sent
             }
         }
@@ -369,14 +369,14 @@ private struct LineReader {
             scanned = buffer.count
             guard buffer.count <= limit else { throw RegistryQueryError("Server message exceeds \(limit >> 20) MiB") }
             if ended {
-                guard buffer.isEmpty else { throw RegistryQueryError(ServerLink.disconnected) }
+                guard buffer.isEmpty else { throw RegistryQueryError(lost: .disconnected) }
                 return nil
             }
             var chunk = [UInt8](repeating: 0, count: 65536)
             let received = chunk.withUnsafeMutableBytes { Darwin.read(fd, $0.baseAddress!, $0.count) }
             if received < 0 {
                 if errno == EINTR { continue }
-                throw RegistryQueryError(ServerLink.disconnected)
+                throw RegistryQueryError(lost: .disconnected)
             }
             if received == 0 { ended = true; continue }
             buffer.append(contentsOf: chunk[..<received])

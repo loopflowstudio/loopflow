@@ -12,7 +12,7 @@ use anyhow::{anyhow, bail, Context, Result};
 pub mod packet;
 
 use crate::durable::TaskExecutionSource;
-use crate::machine::task::TaskLookup;
+use crate::machine::task::require_task;
 use crate::session::LfSession;
 use crate::store::SharedStore;
 use loopflow_model::durable::{Machine, MachineId, RepositoryId, TaskOwnership};
@@ -42,12 +42,7 @@ pub fn move_session(id: &str, target: &str, run: ContinueRun) -> Result<()> {
         relay(&store, &session, &target).await.map(|()| None)
     })?;
     if let Some((task, session)) = task {
-        move_task(
-            TaskLookup::Exact(&task),
-            target,
-            Some(session.as_str()),
-            run,
-        )?;
+        move_task(&task, target, Some(session.as_str()), run)?;
     }
     Ok(())
 }
@@ -94,7 +89,7 @@ pub type ContinueRun = fn(&WorkId, Option<&str>) -> Result<crate::engine::task::
 /// Task arrives, through `run`. `conversation` is the Session it carries;
 /// `None` carries the Task's own conversation.
 pub fn move_task(
-    lookup: TaskLookup<'_>,
+    work: &WorkId,
     target: &str,
     conversation: Option<&str>,
     run: ContinueRun,
@@ -105,7 +100,7 @@ pub fn move_task(
                 .await?
                 .ok_or_else(|| anyhow!("no Loopflow registry on this machine; run `lf doctor`"))?,
         );
-        relay_task(&store, lookup, target, conversation).await
+        relay_task(&store, work, target, conversation).await
     })?;
     if let Some(stopped) = stopped {
         stopped.resume(run);
@@ -164,11 +159,11 @@ impl StoppedRun {
 /// same command carries it on.
 async fn relay_task(
     store: &SharedStore,
-    lookup: TaskLookup<'_>,
+    work: &WorkId,
     target: &str,
     conversation: Option<&str>,
 ) -> Result<(TaskOwnership, Option<StoppedRun>)> {
-    let task = lookup.require(store).await?;
+    let task = require_task(store, work).await?;
     let local = crate::store::machines::local_machine(&store.sqlite)?.id;
     let target = match crate::ops::task_ownership::resolve_machine(&store.sqlite, target) {
         Ok(target) => target,
@@ -428,7 +423,7 @@ async fn send_task(
     conversation: Option<&str>,
 ) -> Result<Move> {
     if *source == crate::store::machines::local_machine(&store.sqlite)?.id {
-        return packet::send_task(store, TaskLookup::Exact(&task.id), to, conversation).await;
+        return packet::send_task(store, &task.id, to, conversation).await;
     }
     let bytes = send_from(source, repository, task, to, conversation, None).await?;
     Move::decode(&bytes).context("read the moved Task")

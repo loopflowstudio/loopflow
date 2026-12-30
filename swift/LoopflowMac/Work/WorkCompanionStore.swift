@@ -26,11 +26,6 @@ extension ViewAddress.Target {
 }
 
 extension WorkTreeProjection {
-    func boundCheckout(_ files: WorkspaceAddress?) -> WorkspaceAddress? {
-        guard let files, workID(for: files.place) != nil else { return nil }
-        return files
-    }
-
     func checkouts(for place: ViewAddress.Place) -> [WorkspaceAddress] {
         if case .workspace(let machine, let id) = place {
             guard let report = workspace(place), report.value.endedAt == nil else { return [] }

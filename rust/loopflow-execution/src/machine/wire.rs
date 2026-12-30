@@ -19,9 +19,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 62 requires Work IDs on tracker claims and rental placement.
-pub const REVISION: u32 = 62;
-pub const MIN_REVISION: u32 = 62;
+/// Revision 63 addresses file snapshots and watches by Workspace alone.
+pub const REVISION: u32 = 63;
+pub const MIN_REVISION: u32 = 63;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);

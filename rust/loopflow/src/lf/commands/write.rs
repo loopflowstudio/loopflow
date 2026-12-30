@@ -791,9 +791,8 @@ writes! {
         content,
         ..
     } => {
-        let content = super::mutation::read_task_draft(&mut content.as_bytes())?;
         let workspace = loopflow_execution::ops::workspace::live(workspace_id)?;
-        loopflow_execution::ops::task::task_save(&workspace, path, revision, &content)?
+        loopflow_execution::ops::task::task_save(&workspace.path, path, revision, content)?
     },
 
     /// `lf -b [--agent <agent>] graph <name> [message]`, started detached: the

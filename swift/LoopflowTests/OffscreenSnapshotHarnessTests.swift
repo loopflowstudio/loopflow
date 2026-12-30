@@ -129,6 +129,7 @@ struct OffscreenSnapshotHarnessTests {
         case land = "LoopflowMac.WorkWindowView · Ready to land"
         case overview = "LoopflowMac.WorkWindowView · Repository Overview"
         case unboundSession = "LoopflowMac.WorkWindowView · Unbound Session"
+        case unboundSessionFile = "LoopflowMac.WorkWindowView · Unbound Session File"
         case unboundSessionBrief = "LoopflowMac.WorkWindowView · Unbound Session Brief"
         case review = "LoopflowMac.WorkWindowView · Review"
         case reviewRevert = "LoopflowMac.WorkWindowView · Review revert"
@@ -255,6 +256,7 @@ struct OffscreenSnapshotHarnessTests {
             desktop(.workflow, "work-workflow", .narrow),
             desktop(.overview, "work-overview"),
             desktop(.unboundSession, "work-unbound-session"),
+            desktop(.unboundSessionFile, "work-unbound-session-file"),
             desktop(.unboundSessionBrief, "work-unbound-session-brief"),
             Surface(group: "desktop", name: "work-review", scene: .review,
                     viewports: WorkWindowViewport.allCases.map(\.dimensions)),
@@ -398,7 +400,7 @@ struct OffscreenSnapshotHarnessTests {
         var snapshots = previous
         let reviewPage = Surface.reviewPages.contains { $0.scene == surface.scene }
         let includePage = reviewPage || surface.stage != nil
-            || [.overview, .unboundSession, .unboundSessionBrief, .reviewUnavailable,
+            || [.overview, .unboundSession, .unboundSessionFile, .unboundSessionBrief, .reviewUnavailable,
                 .sessionFailure, .sessionTerminalFailure, .shellCloseFailure].contains(surface.scene)
         try await WorkWindowSnapshotFixture.use(includePage: includePage, stage: surface.stage) { fixture in
             if let checkout = surface.checkout {
@@ -429,7 +431,7 @@ struct OffscreenSnapshotHarnessTests {
                 let window = try #require(fixture.page)
                 let repository = try #require(window.store.projection.catalog.first { $0.work.isRepository })
                 window.navigate(to: .init(place: .work(repository.id), target: .brief))
-            case .unboundSession, .unboundSessionBrief:
+            case .unboundSession, .unboundSessionFile, .unboundSessionBrief:
                 let window = try #require(fixture.page)
                 let transport = try #require(window.store.transport as? WorkFixtureTransport)
                 let session = try #require(window.store.projection.unboundSessions.first)
@@ -441,7 +443,13 @@ struct OffscreenSnapshotHarnessTests {
                 let place = ViewAddress.Place.session(machineId: session.machine, id: session.value.id)
                 try await transport.setSessionWorkspace(checkout.value.id, for: session.value.id, on: session.machine)
                 try await awaitWorkChange { window.store.projection.session(place)?.value.workspaceId == checkout.value.id }
-                window.navigate(to: .init(place: place, target: surface.scene == .unboundSessionBrief ? .brief : .files))
+                let target: ViewAddress.Target = switch surface.scene {
+                case .unboundSessionBrief: .brief
+                case .unboundSessionFile: .file(machineId: session.machine, workspace: checkout.value.id,
+                                                path: CompanionFixture.path, line: 3, revision: nil)
+                default: .files
+                }
+                window.navigate(to: .init(place: place, target: target))
             case .review, .reviewRevert, .reviewEmpty, .reviewUnavailable:
                 try await fixture.seedReview(surface.scene)
             case .repoScope, .workScope, .nestedScope, .collapsedScope:
@@ -560,13 +568,17 @@ struct OffscreenSnapshotHarnessTests {
                         await fixture.seedTranscripts(in: window, transcript: CompanionFixture.pageTranscript(path: path))
                         bitmap = try await renderMounted(WorkWindowView(window: window), press: nil, visible: path,
                             size: size, theme: theme, density: density, alsoVisible: "Workspace")
-                    } else if [.overview, .unboundSession].contains(surface.scene) {
+                    } else if [.overview, .unboundSession, .unboundSessionFile].contains(surface.scene) {
                         let window = try #require(fixture.page)
                         await fixture.seedTranscripts(in: window)
-                        let repository = surface.scene == .overview
+                        let companion = switch surface.scene {
+                        case .overview: "Review"
+                        case .unboundSessionFile: "import Foundation"
+                        default: "README.md"
+                        }
                         bitmap = try await renderMounted(WorkWindowView(window: window),
-                            press: nil, visible: repository ? "Overview" : "Brief", size: size,
-                            theme: theme, density: density, alsoVisible: repository ? "Review" : "README.md")
+                            press: nil, visible: surface.scene == .overview ? "Overview" : "Brief", size: size,
+                            theme: theme, density: density, alsoVisible: companion)
                     } else if [.agents, .agentsExpanded, .children].contains(surface.scene) {
                         let workWindow = try #require(fixture.page)
                         await fixture.seedTranscripts(in: workWindow)
@@ -1154,7 +1166,7 @@ struct OffscreenSnapshotHarnessTests {
                     }]}
                     </script>
                     """
-                let file = TaskFileSnapshot(recoveries: [], issueIdentifier: "LOO-1", taskId: WorkId("snapshot"),
+                let file = TaskFileSnapshot(recoveries: [],
                                             path: path, content: html, data: nil, state: .text,
                                             revision: "snapshot", readOnlyReason: nil, sizeBytes: UInt64(html.utf8.count))
                 let page = try #require(ReviewPage.read(file))

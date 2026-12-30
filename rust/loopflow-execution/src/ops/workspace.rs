@@ -38,32 +38,24 @@ use loopflow_storage::sqlite::machine_state::WorkspaceFacts;
 
 /// A live Workspace on this Machine: the checkout its ID names.
 pub fn live(id: &WorkspaceId) -> anyhow::Result<WorkspaceRecord> {
-    let path = crate::store::database_path_from_env()?;
-    let record = if path.try_exists()? {
-        crate::store::opening::open_read_only_validated(&path)?.live_workspace(id)?
-    } else {
-        None
-    };
-    record.ok_or_else(|| {
-        crate::engine::Error::new(
-            crate::engine::ErrorCode::NotFound,
-            format!("Workspace {id} was not found"),
-        )
-        .with(serde_json::json!({ "workspace_id": id }))
-        .into()
-    })
+    let (_, record) = open_live(id)?;
+    Ok(record)
 }
 
-/// File snapshots, saves and invalidations carry a required Work ID.
-pub(super) fn file_owner(workspace: &WorkspaceRecord) -> OpsResult<&WorkId> {
-    workspace.work_id.as_ref().ok_or_else(|| {
-        crate::engine::Error::new(
-            crate::engine::ErrorCode::Invalid,
-            "Opening files, saving and live updates require a Workspace bound to Work.",
-        )
-        .with(serde_json::json!({ "workspace_id": workspace.id }))
-        .into()
-    })
+pub(super) fn open_live(id: &WorkspaceId) -> anyhow::Result<(SqliteStore, WorkspaceRecord)> {
+    let path = crate::store::database_path_from_env()?;
+    if path.try_exists()? {
+        let store = crate::store::opening::open_read_only_validated(&path)?;
+        if let Some(record) = store.live_workspace(id)? {
+            return Ok((store, record));
+        }
+    }
+    Err(crate::engine::Error::new(
+        crate::engine::ErrorCode::NotFound,
+        format!("Workspace {id} was not found"),
+    )
+    .with(serde_json::json!({ "workspace_id": id }))
+    .into())
 }
 
 /// All live managed Workspaces on this Machine. No Git or GitHub reads.

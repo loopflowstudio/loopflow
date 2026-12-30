@@ -355,14 +355,16 @@ pub enum TaskFileState {
 )]
 pub struct TaskFileSnapshot {
     pub recoveries: Vec<TaskFileRecovery>,
-    pub issue_identifier: String,
-    pub task_id: WorkId,
     pub path: String,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub content: Option<String>,
     /// A `binary` file's bytes, base64, up to `MAX_BINARY_DATA_BYTES`.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub data: Option<String>,
     pub state: TaskFileState,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub revision: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub read_only_reason: Option<String>,
     pub size_bytes: u64,
 }
@@ -425,17 +427,6 @@ pub fn file_store() -> OpsResult<SqliteStore> {
     };
     SqliteStore::open_read_only(&path, crate::store::token_key::encryption_key)
         .map_err(|error| task_error(format!("cannot read Task registry: {error}")))
-}
-
-fn workspace_checkout(
-    record: &loopflow_storage::sqlite::workspaces::WorkspaceRecord,
-) -> OpsResult<TaskCheckout> {
-    let task_id = super::workspace::file_owner(record)?;
-    Ok(TaskCheckout {
-        issue_identifier: file_store()?.work_label(task_id).map_err(task_error)?,
-        task_id: task_id.clone(),
-        worktree: record.path.clone(),
-    })
 }
 
 pub fn file_context(store: &SqliteStore, issue: &str) -> OpsResult<TaskCheckout> {

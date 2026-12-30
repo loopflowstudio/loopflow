@@ -468,7 +468,7 @@ workflow alongside it.
   toggle icon (**⌘\\**) lives in the top `32 pt` zone clear of the window
   buttons, alongside the quiet `‹ <parent>` back link when scoped.
 - **Command Palette.** Press **⌘K** to search app-wide across Work,
-  Conversations, Companion modes, files in the active bound Workspace and
+  Conversations, Companion modes, files in the active Workspace and
   available commands. **Esc** returns focus to the previous pane or terminal.
   - **⌘K** lists only Work that matches directly. Exact tracker identifiers
     and Work IDs come first, ahead of recent visits and commands, before
@@ -559,19 +559,19 @@ workflow alongside it.
     or Session, Changes defaults to its Machine when the Work has a checkout
     there. Changes needs a bound Work and cannot distinguish two of its active
     Workspaces on the same Machine.
-  - **Files (⌥⌘3)** loads folders as you expand them. Press **⌘P** to search
-    filenames, click a file reference in Chat, or **⌘-click** a checkout path
-    in a Session TUI or Shell pane to jump to the cited line. The reader flags
-    binary, missing and truncated files and drafts retained after an incomplete
-    save. Files and Shell use the Session’s own live Workspace. A bound
-    Session without one falls back to its Work’s live checkouts.
+  - **Files (⌥⌘3)** works in any live Workspace, including one opened from
+    an unbound Session. Expand folders to browse, press **⌘P** or **⌘K** to
+    find a file, or follow a file reference in Chat. **⌘-click** a checkout
+    path in a Session TUI or Shell pane to jump to the cited line. The reader
+    flags binary, missing and truncated files.
 
-    You can browse and search filenames in any Workspace. Opening files,
-    following live edits and finding files through **⌘K** require a bound
-    Workspace. The Session itself can be unbound. If the file watch fails
-    or takes over two seconds to start, **Files** shows **Live updates
-    unavailable** and keeps the tree browsable. Live updates resume
-    automatically when watching recovers or a missing checkout returns.
+    Files and Shell use the Session’s own live Workspace. A bound Session
+    without one falls back to its Work’s live checkouts. Binding or unbinding
+    a Workspace keeps the file open and live updates running.
+
+    If the watch fails or takes over two seconds to start, **Files** shows
+    **Live updates unavailable** and keeps the tree browsable. Updates resume
+    automatically when the watch recovers or a missing checkout returns.
   - **Workflow (⌥⌘4)** lists executed steps in order with status, exit
     codes, errors and links to conversations and checkpoints. Choose an
     earlier workflow to inspect its steps.

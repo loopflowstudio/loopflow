@@ -706,7 +706,7 @@ private struct WorkSessionPane: View {
         let projection = window.store.projection
         let choices = projection.checkouts(for: address.place).filter { $0.machine == address.machine }
         let files = choices.count == 1 ? choices.first : nil
-        let pageFiles = projection.boundCheckout(files)
+        let pageFiles = files.flatMap { projection.workID(for: $0.place) != nil ? $0 : nil }
         let forkTurn = key.task.map { task -> SessionChatActions.ForkTurn in
             { afterOID in
                 try await query.forkTurn(session: key.sessionId, task: task, machine: key.machineId, afterOID: afterOID)

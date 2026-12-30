@@ -11,3 +11,6 @@
 - After moving owner lookup to WorkWindow, no caller uses the owner returned by boundCheckout. Return only WorkspaceAddress and adjust the palette consumer.
 - The first screenshot showed “Laptop” three times. Keep evidence on the Session status line and show it inside the Workspace facet only on multi-Machine Work pages. The standalone Workspace page already has a Machine line.
 - Compress treats the unused WorkTreeProjection.machine(for:) as superseded by Place.machineId. A repository search found no callers. Keep the Session’s reported Workspace address on its Machine report so Brief, Files, and Session indexing agree even when a checkout ends.
+
+## CI repair (8311dd5)
+- The failing Chat test passed locally on Swift 6.2.3. CI used Swift 6.3.3 and reported an unmatched view search at the test declaration. Scope inspection to the reply's Markdown rows and tap the code row's button by type, since the icon-only label's title can be hidden from the inspector.

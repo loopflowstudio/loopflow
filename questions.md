@@ -40,3 +40,8 @@
    every Review (real case: 7 compiled pages in `lucaisawesome-ac8c7555/repo`).
    Alternative: list Repository Sessions under their Repository Work in
    `machine_sessions` first — a `machine.state` change, kept as a separate outcome.
+
+6. **Review fixture.** Reused the fixture repository as the unbound Workspace
+   and wrote the HTML directly, just as the retained-page fixture does. The
+   adjacent Review test already runs `lf page build` and checks source exclusion
+   and title extraction. The retention case checks served and CLI results.

@@ -170,34 +170,28 @@ struct WorkDesktopNavigationTests {
         }
     }
 
-    @Test func sessionPageLinksOpenTheOwnerUnlessAlreadyInScope() async throws {
-        try await withLiveFixture { window, transport in
+    @Test(arguments: [false, true])
+    func sessionPageLinksOpenTheOwnerUnlessAlreadyInScope(bound: Bool) async throws {
+        try await withFixture { window, transport in
             let machine = await transport.localMachine()
             let state = try #require(window.store.machines[machine]?.state)
             let work = try #require(state.works.first)
             let checkout = try #require(work.workspaces.first)
-            let session = try #require(state.unboundSessions.first)
+            let session = try #require(bound ? work.sessions.first : state.unboundSessions.first)
             let place = ViewAddress.Place.session(machineId: machine, id: session.id)
-            try await transport.setSessionWorkspace(checkout.id, for: session.id, on: machine)
-            try await awaitWorkChange { window.store.projection.session(place)?.value.workspaceId == checkout.id }
             let path = ".lf/scratch/design.html"
-            let link = TerminalHyperlink.page(path: path, fragment: "topic:7")
-            let files = WorkWindow.LinkFiles.workspace(place: place, machine: machine, workspace: checkout.id)
-            let target = ViewAddress.Target.page(machineId: machine, workspace: checkout.id, path: path, fragment: "topic:7")
 
             window.navigate(to: .init(place: place, target: .files))
-            window.openLink(link, files: files)
-            #expect(window.canvas == .work(work.workId))
-            #expect(window.restoringVisit.target == target)
-            window.step(.back)
-            #expect(window.canvas == place)
-            #expect(window.restoringVisit.target == .files)
-
-            try await transport.bindSession(session.id, on: machine, to: work.workId)
-            try await awaitWorkChange { window.store.projection.workID(for: place) == work.workId }
-            window.openLink(link, files: files)
-            #expect(window.canvas == place)
-            #expect(window.restoringVisit.target == target)
+            window.openLink(.page(path: path, fragment: "topic:7"),
+                            files: .workspace(place: place, machine: machine, workspace: checkout.id))
+            #expect(window.canvas == (bound ? place : .work(work.workId)))
+            #expect(window.restoringVisit.target == .page(machineId: machine, workspace: checkout.id,
+                                                          path: path, fragment: "topic:7"))
+            if !bound {
+                window.step(.back)
+                #expect(window.canvas == place)
+                #expect(window.restoringVisit.target == .files)
+            }
         }
     }
 

@@ -385,11 +385,10 @@ final class WorkWindow {
 
     private func pagePlace(machine: String, workspace: WorkspaceId?) -> ViewAddress.Place? {
         let projection = store.projection
-        let scope = projection.workID(for: canvas)
         guard let workspace, let owner = projection.workID(for: .workspace(machineId: machine, id: workspace)) else {
-            return scope == nil ? nil : canvas
+            return companionWork == nil ? nil : canvas
         }
-        if let scope, projection.includes(owner, under: scope) { return canvas }
+        if let companionWork, projection.includes(owner, under: companionWork) { return canvas }
         return .work(owner)
     }
 

@@ -384,8 +384,8 @@ struct WorkTreeProjection: Sendable {
             } else {
                 unbound.append(status)
             }
-            if let id = status.value.workspaceId {
-                byPlace[.workspace(machineId: status.machine, id: id), default: []].append(address)
+            if let workspace = status.workspacePlace {
+                byPlace[workspace, default: []].append(address)
             }
         }
     }
@@ -1017,15 +1017,6 @@ struct WorkTreeProjection: Sendable {
         machines[id]?.displayName ?? MachineReport.unnamed
     }
 
-    /// The Machine a selection lives on: its own, or the first Machine reporting the Work.
-    func machine(for selection: ViewAddress.Place) -> String? {
-        switch selection {
-        case .portfolio: nil
-        case .workspace(let machine, _), .session(let machine, _): machine
-        case .work(let id): states[id]?.first?.machine
-        }
-    }
-
     func work(for address: SessionAddress) -> WorkId? {
         sessionIndex.byAddress[address]?.work
     }
@@ -1059,6 +1050,12 @@ struct WorkTreeProjection: Sendable {
 
     static func isAttachable(_ session: SessionStatus) -> Bool {
         session.state == .active || session.state == .detached
+    }
+}
+
+extension WorkTreeProjection.Report where Value == SessionStatus {
+    var workspacePlace: ViewAddress.Place? {
+        value.workspaceId.map { .workspace(machineId: machine, id: $0) }
     }
 }
 

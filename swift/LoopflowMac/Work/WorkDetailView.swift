@@ -156,8 +156,7 @@ struct WorkDetailView: View {
                     workspaceFacet(report)
                 } else if let report = window.store.projection.session(selection) {
                     WorkFacet("Session") { sessionLine(report.value, evidence: workEvidence(report)) }
-                    if let id = report.value.workspaceId,
-                       let workspace = window.store.projection.workspace(.workspace(machineId: report.machine, id: id)) {
+                    if let place = report.workspacePlace, let workspace = window.store.projection.workspace(place) {
                         workspaceFacet(workspace)
                     }
                     if report.machine == window.store.localMachineId, window.store.projection.workID(for: selection) == nil { bindFacet }

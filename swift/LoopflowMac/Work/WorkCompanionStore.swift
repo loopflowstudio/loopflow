@@ -36,8 +36,8 @@ extension WorkTreeProjection {
             guard let report = workspace(place), report.value.endedAt == nil else { return [] }
             return [.init(workspace: id, machine: machine)]
         }
-        if let session = session(place), let id = session.value.workspaceId {
-            let checkout = checkouts(for: .workspace(machineId: session.machine, id: id))
+        if let workspace = session(place)?.workspacePlace {
+            let checkout = checkouts(for: workspace)
             if !checkout.isEmpty { return checkout }
         }
         guard let work = workID(for: place) else { return [] }
@@ -64,8 +64,7 @@ struct ChangesScope {
     init(_ choices: [WorkspaceAddress], requested: String?, preferred: String? = nil) {
         let groups = Dictionary(grouping: choices, by: \.machine)
         machines = groups.keys.sorted()
-        let available = preferred.flatMap { groups[$0] == nil ? nil : $0 }
-        let selected = requested ?? available ?? (machines.count == 1 ? machines.first : nil)
+        let selected = requested ?? (machines.count == 1 ? machines.first : preferred)
         guard let selected, let matches = groups[selected], let first = matches.first else {
             machine = nil
             destination = .chooseMachine

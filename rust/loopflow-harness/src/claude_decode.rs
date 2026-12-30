@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use crate::fact::{self, Decoded, ProviderFact, ProviderTurn, Signal};
 use crate::lf_tag::LfTagParser;
 use loopflow_model::chat::types::{
-    ConversationEvent, ConversationItem, FileEdit, Lifecycle, TurnUsage,
+    ConversationEvent, ConversationItem, FileEdit, Lifecycle, TurnUsage, UNANSWERED_QUESTION,
 };
 
 /// One persistent Claude process's stream.
@@ -21,6 +21,7 @@ pub struct ClaudeDecoder {
     pending: VecDeque<ProviderTurn>,
     /// Backgrounded tasks are still running.
     background: bool,
+    failed_question: bool,
     state: ReaderState,
 }
 
@@ -56,6 +57,41 @@ impl ClaudeDecoder {
         let Ok(value) = serde_json::from_str::<Value>(line) else {
             return Ok(Vec::new());
         };
+        // A denied question can be followed by another assistant message
+        // and a successful result. Neither belongs to a new request.
+        let echo = match (
+            value["type"].as_str(),
+            value["session_id"].as_str(),
+            value["uuid"].as_str(),
+        ) {
+            (Some("user"), Some(thread), Some(request)) if self.outbound.remove(request) => {
+                Some(ProviderTurn {
+                    thread: thread.into(),
+                    turn: request.to_owned(),
+                })
+            }
+            _ => None,
+        };
+        if self.failed_question && echo.is_none() {
+            return Ok(Vec::new());
+        }
+        if let Some(asked) = self.state.question(&value) {
+            let message =
+                crate::redact::sanitize_error_message(&fact::unanswered_question("Claude", &asked));
+            self.failed_question = true;
+            self.background = false;
+            self.state = ReaderState::default();
+            return Ok(vec![
+                ConversationEvent::Error {
+                    code: UNANSWERED_QUESTION.into(),
+                    message: message.clone(),
+                    evidence: None,
+                }
+                .into(),
+                ProviderFact::Activity(Signal::Yielded(false)).into(),
+                fact::question_failure(self.pending.pop_front(), &message),
+            ]);
+        }
         if let Some(reason) = turn_rejection(&value) {
             return Ok(vec![ProviderFact::TurnRejected { reason }.into()]);
         }
@@ -67,25 +103,16 @@ impl ClaudeDecoder {
             self.background = !tasks.is_empty();
         }
         let mut out = fact::activity(signals);
-        if value["type"] == "user" {
-            if let (Some(thread), Some(request)) =
-                (value["session_id"].as_str(), value["uuid"].as_str())
-            {
-                if self.outbound.remove(request) {
-                    let turn = ProviderTurn {
-                        thread: thread.into(),
-                        turn: request.to_owned(),
-                    };
-                    out.push(
-                        ProviderFact::TurnAnswered {
-                            turn: turn.clone(),
-                            request: request.to_owned(),
-                        }
-                        .into(),
-                    );
-                    self.pending.push_back(turn);
+        if let Some(turn) = echo {
+            self.failed_question = false;
+            out.push(
+                ProviderFact::TurnAnswered {
+                    request: turn.turn.clone(),
+                    turn: turn.clone(),
                 }
-            }
+                .into(),
+            );
+            self.pending.push_back(turn);
         }
         let ended = process_line(&value, turn_id, &mut out, &mut self.state);
         // Backgrounded tasks still running: Claude starts its own turn when
@@ -126,14 +153,16 @@ impl ClaudeDecoder {
     }
 }
 
-/// What one line says about availability. Partial messages arrive wrapped as
-/// `{"type":"stream_event","event":…}`.
-fn signals(line: &Value) -> Vec<Signal> {
-    let event = if line["type"] == "stream_event" {
+fn stream_event(line: &Value) -> &Value {
+    if line["type"] == "stream_event" {
         &line["event"]
     } else {
-        line
-    };
+        line.pointer("/stream_event/event").unwrap_or(line)
+    }
+}
+
+fn signals(line: &Value) -> Vec<Signal> {
+    let event = stream_event(line);
     let blocks = |kind: &str, id: &str| -> Vec<String> {
         event["message"]["content"]
             .as_array()
@@ -225,6 +254,36 @@ impl ToolUseState {
 }
 
 impl ReaderState {
+    fn question(&self, line: &Value) -> Option<String> {
+        if !line["parent_tool_use_id"].is_null() {
+            return None;
+        }
+        let event = stream_event(line);
+        let input = match event["type"].as_str()? {
+            "assistant" => &message_content(event)?
+                .iter()
+                .find(|block| block["type"] == "tool_use" && block["name"] == "AskUserQuestion")?
+                ["input"],
+            "control_request"
+                if event["request"]["subtype"] == "can_use_tool"
+                    && event["request"]["tool_name"] == "AskUserQuestion" =>
+            {
+                &event["request"]["input"]
+            }
+            "content_block_stop" => {
+                let tool = self.tool_blocks.get(&(event["index"].as_u64()? as usize))?;
+                if tool.name != "AskUserQuestion" {
+                    return None;
+                }
+                return Some(fact::question_text(
+                    &tool.parsed_input().unwrap_or_default(),
+                ));
+            }
+            _ => return None,
+        };
+        Some(fact::question_text(input))
+    }
+
     fn track_tool(
         &mut self,
         index: usize,
@@ -367,10 +426,7 @@ impl ReaderState {
 /// Only an explicit rejection refuses the current turn. Utilization and reset
 /// snapshots do not establish whether the provider accepted its input.
 fn turn_rejection(value: &Value) -> Option<String> {
-    let event = value
-        .get("stream_event")
-        .and_then(|stream| stream.get("event"))
-        .unwrap_or(value);
+    let event = stream_event(value);
     if event.get("type").and_then(Value::as_str)? != "rate_limit_event" {
         return None;
     }
@@ -401,10 +457,7 @@ fn process_line(
     out: &mut Vec<Decoded>,
     state: &mut ReaderState,
 ) -> Option<Lifecycle> {
-    let event = value
-        .get("stream_event")
-        .and_then(|stream| stream.get("event"))
-        .unwrap_or(value);
+    let event = stream_event(value);
 
     let event_type = event.get("type").and_then(Value::as_str)?;
     // Subagent traffic has its own context window and conversation; only lines
@@ -439,7 +492,8 @@ fn process_line(
             if block_type == "tool_use" {
                 let tool_id = block.get("id").and_then(Value::as_str)?;
                 let tool_name = block.get("name").and_then(Value::as_str)?;
-                if state.track_tool(index, tool_id, tool_name, None) {
+                if main && state.track_tool(index, tool_id, tool_name, block.get("input").cloned())
+                {
                     let item = infer_item(tool_name, tool_id, None);
                     out.push(Decoded::from(ConversationEvent::ItemStarted {
                         turn_id: turn_id.to_string(),
@@ -475,7 +529,7 @@ fn process_line(
                         }));
                     }
                 }
-                "input_json_delta" => {
+                "input_json_delta" if main => {
                     if let (Some(idx), Some(json_chunk)) =
                         (index, delta.get("partial_json").and_then(Value::as_str))
                     {
@@ -846,6 +900,83 @@ mod tests {
             decoded.extend(decoder.decode(&line.to_string(), "turn").unwrap());
         }
         fact::fact_lines(&decoded)
+    }
+
+    #[test]
+    fn question_ends_the_request_before_control_or_result() {
+        let lines = fact::trace("claude_question.ndjson");
+        for source in ["assistant", "control_request"] {
+            let mut decoder = ClaudeDecoder::default();
+            decoder.outbound(lines[1]["uuid"].as_str().unwrap());
+            let mut failed = false;
+            for line in &lines {
+                if source == "control_request" && line["type"] == "assistant" && !failed {
+                    continue;
+                }
+                let decoded = decoder.decode(&line.to_string(), "runner").unwrap();
+                if failed {
+                    assert!(decoded.is_empty());
+                } else if line["type"] == source {
+                    assert!(matches!(
+                        decoded.first(),
+                        Some(Decoded::Display(ConversationEvent::Error { code, message, .. }))
+                            if code == UNANSWERED_QUESTION && message.contains("red or blue?")
+                    ));
+                    assert!(matches!(
+                        decoded.last(),
+                        Some(Decoded::Fact(ProviderFact::TurnCompleted {
+                            turn: Some(_),
+                            status: Lifecycle::Failed,
+                            ..
+                        }))
+                    ));
+                    failed = true;
+                    decoder.outbound("next");
+                }
+            }
+            assert!(failed);
+            assert!(decoder.interrupt_pending().is_empty());
+            assert!(!decoder
+                .decode(
+                    r#"{"type":"user","uuid":"next","session_id":"thread"}"#,
+                    "next"
+                )
+                .unwrap()
+                .is_empty());
+        }
+    }
+
+    #[test]
+    fn streamed_question_waits_for_complete_input() {
+        let mut decoder = ClaudeDecoder::default();
+        let mut hear = |event: Value| {
+            decoder
+                .decode(
+                    &json!({"type":"stream_event","event":event}).to_string(),
+                    "runner",
+                )
+                .unwrap()
+        };
+        hear(
+            json!({"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"ask","name":"AskUserQuestion","input":{}}}),
+        );
+        for part in [
+            r#"{"questions":[{"question":"First?"},"#,
+            r#"{"question":"Second?"}]}"#,
+        ] {
+            hear(
+                json!({"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":part}}),
+            );
+        }
+        let end = hear(json!({"type":"content_block_stop","index":1}));
+        assert!(matches!(
+            &end[..],
+            [
+                Decoded::Display(ConversationEvent::Error { message, .. }),
+                Decoded::Fact(ProviderFact::Activity(Signal::Yielded(false))),
+                Decoded::Fact(ProviderFact::TurnCompleted { status: Lifecycle::Failed, .. })
+            ] if message.ends_with("First? Second?")
+        ));
     }
 
     #[test]

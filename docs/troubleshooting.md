@@ -34,6 +34,7 @@ lf machine state --json                      # primary Runs and Workspaces acros
 | Symptom | Command |
 |---|---|
 | Task is waiting for your input | `lf resume <ID>` |
+| Headless step stopped on an agent question | `lf steer <ID> "<answer>"` then `lf run <ID>` |
 | Run is heading the wrong way | `lf steer <ID> "address the latest feedback"` |
 | Need to stop it right now | `lf run pause <RUN_ID> --stop` |
 | Need to hold the Flow and keep talking to the Task | `lf run pause <RUN_ID>` (`lf run <ID>` to resume) |

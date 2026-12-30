@@ -1297,7 +1297,11 @@ impl super::Launcher for loopflow_harness::Claude {
             owned,
         )
     }
-    fn classify_failure(&self, code: &str, message: &str) -> Option<crate::agent::AgentFailure> {
+    fn classify_provider_failure(
+        &self,
+        code: &str,
+        message: &str,
+    ) -> Option<crate::agent::AgentFailure> {
         crate::agent::provider_failure(code, message)
     }
     fn reach(&self, endpoints: &Endpoints) -> Option<Reach> {

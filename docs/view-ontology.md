@@ -251,7 +251,7 @@ and a parent shows its children.
   the strongest live status in the subtree (including failure), the open
   descendant count and a chevron. Tap the row to step in or the scope title to
   open the parent.
-- **Filter or search.** `TaskFeed` lists matching descendants. All results open
+- **Filter or search.** `WorkFeed` lists matching descendants. All results open
   directly, without counts or chevrons.
 - **Agents.** `AgentsGrid` starts folded to one `AgentsHeading` at every level.
   Tap the heading to show live descendants in place, most pressing first,
@@ -269,7 +269,7 @@ and `LandedDetail` with in-panel back navigation (`‹ All N` / `Back to landed
 Work`). Nested readers use `MobileSheetContainerView`.
 
 On link loss or a failed read, each feed shows its last data until it gets
-a reading on the current link. `TaskFeed.tree` uses the same cached tree as
+a reading on the current link. `WorkFeed.tree` uses the same cached tree as
 an offline launch. Live row status, **Agents**, Run controls, **Review**, and
 **Reconnect** wait for the tree to refresh. The last Run identity keeps
 **Brief** and **Workflow** open. **Waiting** shows the last report from
@@ -412,7 +412,7 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `Perf.swift` | Performance signposts | `non-view` |
 | `SessionChatContainerView.swift` | Mode (Session Chat transcript and reply receipts) | `not yet` |
 | `SessionTerminal.swift` | Mode (Session TUI container and takeover) | `not yet` |
-| `TaskFilesTreeView.swift` | Mode (Workspace directory tree) | `not yet` |
-| `TaskListView.swift` | Place (Mobile scoped Work list, embedded Agents grid, pending creations, filters and completion sheets) | `not yet` |
-| `TaskWorkspaceView.swift` | Chat and Companion panels with nested readers | `framed` |
 | `TerminalView.swift` | UIKit terminal view & software accessory bar | `non-view` |
+| `WorkFilesTreeView.swift` | Mode (Workspace directory tree) | `not yet` |
+| `WorkListView.swift` | Place (Mobile scoped Work list, embedded Agents grid, pending creations, filters and completion sheets) | `not yet` |
+| `WorkPanelsView.swift` | Chat and Companion panels with nested readers | `framed` |

@@ -29,10 +29,10 @@ final class MobileTerminal {
         mode = .confirming(session)
     }
 
-    func open(_ target: TerminalTarget, client: RemoteMobileClient, task: MobileTask) {
+    func open(_ target: TerminalTarget, client: RemoteMobileClient, work: MobileWork) {
         close()
-        if case .session = target { Perf.opening(task.id) }
-        mode = .open(TerminalLink(client: client, task: task, target: target, timing: .init(begin: { event in
+        if case .session = target { Perf.opening(work.id) }
+        mode = .open(TerminalLink(client: client, work: work, target: target, timing: .init(begin: { event in
             switch event {
             case .opening(let task):
                 Perf.takeOpening(task) ?? Perf.begin("return_session", scenario: "remote_attach")
@@ -48,8 +48,7 @@ final class MobileTerminal {
     }
 }
 
-/// One terminal of a Task, its Session or its shell: the live terminal, and a
-/// reply field under your thumb.
+/// A live Session or shell for the open Work, with a reply field under your thumb.
 struct TerminalView: View {
     let link: TerminalLink
     let replyTitle: (TerminalAddress) -> MetaText

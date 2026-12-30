@@ -11,7 +11,7 @@ extension MachineMenu {
     static var fixture: Self { Self(themeProblem: nil, changeAddress: {}, forget: {}) }
 }
 
-extension TaskFeed {
+extension WorkFeed {
     var liveMachines: Set<String> {
         Set(machines.compactMap { $0.value.stateReach.isLive ? $0.key : nil })
     }
@@ -472,7 +472,7 @@ actor HeldServer: ServerCarrier {
             answer(id, result: try emptyContinuity(for: operation))
         case "request" where kind == "steer.send":
             sessionSteers.append(try JSONDecoder().decode(JSONValue.self, from: message))
-            let url = try XCTUnwrap(Bundle(for: TaskFeedTests.self)
+            let url = try XCTUnwrap(Bundle(for: WorkFeedTests.self)
                 .url(forResource: "steer_sent", withExtension: "json", subdirectory: "server"))
             let receipt = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
             answer(id, result: try XCTUnwrap(receipt["result"]))
@@ -502,7 +502,7 @@ actor HeldServer: ServerCarrier {
         case "request" where kind == "run.ls":
             answer(id, result: ["entries": [Any](), "next": NSNull()])
         case "request" where kind == "run.show":
-            let url = try XCTUnwrap(Bundle(for: TaskFeedTests.self)
+            let url = try XCTUnwrap(Bundle(for: WorkFeedTests.self)
                 .url(forResource: "run_got", withExtension: "json", subdirectory: "server"))
             let response = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
             var run = try XCTUnwrap(response["result"] as? [String: Any])
@@ -634,7 +634,7 @@ actor HeldServer: ServerCarrier {
             ])
         case "request" where kind == "session.turn_diffs":
             turnDiffReads.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
-            let url = try XCTUnwrap(Bundle(for: TaskFeedTests.self)
+            let url = try XCTUnwrap(Bundle(for: WorkFeedTests.self)
                 .url(forResource: "session_turn_diffs_answer", withExtension: "json", subdirectory: "server"))
             let response = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
             answer(id, result: try XCTUnwrap(response["result"]))
@@ -712,8 +712,8 @@ actor HeldServer: ServerCarrier {
 }
 
 @MainActor
-final class TaskFeedTests: XCTestCase {
-    private func identifiers(_ feed: TaskFeed) -> [String] {
+final class WorkFeedTests: XCTestCase {
+    private func identifiers(_ feed: WorkFeed) -> [String] {
         feed.shown(in: WorkId(HeldServer.repository)).rows.compactMap(\.identifier)
     }
 
@@ -754,7 +754,7 @@ final class TaskFeedTests: XCTestCase {
 
         let link = try await client.connection()
         let replacement = server.client()
-        let staleMenu = try root.inspect().find(TaskListView.self).actualView()
+        let staleMenu = try root.inspect().find(WorkListView.self).actualView()
         root.connection.connect(replacement)
         let reopened = try root.inspect().find(MobileDeckView.self).actualView().feed
         try staleMenu.inspect().find(button: "Forget Machine").tap()
@@ -868,7 +868,7 @@ final class TaskFeedTests: XCTestCase {
         let id = "HOME_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: id, run: "waiting")
         let client = server.client()
-        let feed = TaskFeed(client: client)
+        let feed = WorkFeed(client: client)
         defer { try? feed.forget() }
         let watch = Task { await feed.ready.follow(client) }
         let work = WorkId(HeldServer.task(1))
@@ -893,7 +893,7 @@ final class TaskFeedTests: XCTestCase {
         feed.invalidate()
         let returned = try HeldServer(machineID: id)
         await returned.recordAnswer()
-        let reopened = TaskFeed(client: returned.client())
+        let reopened = WorkFeed(client: returned.client())
         let receipt = try XCTUnwrap(reopened.ready.receipt(for: target))
         XCTAssertEqual(receipt.state, .unconfirmed("continue"))
         await reopened.start()
@@ -909,7 +909,7 @@ final class TaskFeedTests: XCTestCase {
 
     func testPendingPauseReplacesTheWorkingWord() async throws {
         let server = try HeldServer(machineID: "HOME_\(UUID().uuidString.lowercased())", run: "running")
-        let feed = TaskFeed(client: server.client())
+        let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
         try await until { feed.loaded }
@@ -932,7 +932,7 @@ final class TaskFeedTests: XCTestCase {
     func testAHeldTaskStaysStoppedWhileRunIsPending() async throws {
         let machineID = "HOME_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: machineID, paused: true)
-        let feed = TaskFeed(client: server.client())
+        let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
         try await until { identifiers(feed).count == 3 }
@@ -955,7 +955,7 @@ final class TaskFeedTests: XCTestCase {
     func testWorkAndReviewWaitForAReadingOnTheNewLinkEvenWhenNothingChanged() async throws {
         let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())", run: "running")
         await server.showQuestion(on: 2, pagePath: "study.html")
-        let feed = TaskFeed(client: server.client())
+        let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         let repo = WorkId(HeldServer.repository)
         let work = WorkId(HeldServer.task(1))
@@ -1001,7 +1001,7 @@ final class TaskFeedTests: XCTestCase {
     func testMachineNamesDistinguishPairedFromOtherUnnamedMachines() async throws {
         let paired = "home_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: paired)
-        let feed = TaskFeed(client: server.client())
+        let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         XCTAssertEqual(feed.machineName(paired.uppercased()), "the paired Machine")
         XCTAssertEqual(feed.machineName("unreported"), "another Machine")
@@ -1039,7 +1039,7 @@ final class TaskFeedTests: XCTestCase {
         let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())", run: "waiting")
         await server.showQuestion(on: 1, pagePath: "study.html")
         await server.setPeerOnline(true)
-        let feed = TaskFeed(client: server.client())
+        let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
         try await until { feed.liveMachines.contains("mini") }
@@ -1070,7 +1070,7 @@ final class TaskFeedTests: XCTestCase {
 
     func testFailedFleetReadingKeepsReportsCachedUntilTheMachineIsLive() async throws {
         let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())")
-        let feed = TaskFeed(client: server.client())
+        let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         let machine = feed.client.machineID
         await feed.start()
@@ -1102,7 +1102,7 @@ final class TaskFeedTests: XCTestCase {
     func testInlineReconnectWaitsForFreshTasksAndPinsTheRefusingPeer() async throws {
         let server = try HeldServer(machineID: "HOME_\(UUID().uuidString.lowercased())")
         await server.showArchive(foundAt: ["/src/moved"], source: .peer)
-        let feed = TaskFeed(client: server.client())
+        let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
         try await until { feed.loaded }
@@ -1152,7 +1152,7 @@ final class TaskFeedTests: XCTestCase {
         let id = "HOME_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: id, paused: true)
         let client = server.client()
-        let feed = TaskFeed(client: client)
+        let feed = WorkFeed(client: client)
         let root = MobileDeckView(feed: feed, machineMenu: .fixture)
         try root.inspect().find(button: "Work").tap()
         defer { try? feed.forget() }
@@ -1161,8 +1161,8 @@ final class TaskFeedTests: XCTestCase {
         let row = try XCTUnwrap(feed.shown(in: WorkId(HeldServer.repository)).rows.first)
         XCTAssertEqual(feed.shown(in: nil).rows.map(\.id), [WorkId(HeldServer.repository)])
         XCTAssertTrue(feed.shown(in: WorkId("other-repository")).rows.isEmpty)
-        root.deck.select(MobileTask(row))
-        let workspace = try root.inspect().find(TaskWorkspaceView.self).actualView()
+        root.deck.select(MobileWork(row))
+        let workspace = try root.inspect().find(WorkPanelsView.self).actualView()
         XCTAssertNoThrow(try workspace.inspect().find(SessionChatView.self))
         XCTAssertThrowsError(try workspace.inspect().find(TerminalView.self))
 
@@ -1192,18 +1192,18 @@ final class TaskFeedTests: XCTestCase {
 
     func testSetAsideTaskIsAvailableByIDOnly() async throws {
         let server = try HeldServer(machineID: "HOME_\(UUID().uuidString.lowercased())")
-        let feed = TaskFeed(client: server.client())
+        let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
         try await until { feed.loaded }
         XCTAssertEqual(feed.tree?.repositories, [WorkId(HeldServer.repository)])
-        let archived = try await feed.client.task(id: HeldServer.task(4))
+        let archived = try await feed.client.work(id: HeldServer.task(4))
         XCTAssertEqual(archived.title, "Archived study")
     }
 
     func testEachFilterReadsTheTreeAlreadyHeld() async throws {
         let server = try HeldServer(machineID: "HOME_\(UUID().uuidString.lowercased())")
-        let feed = TaskFeed(client: server.client())
+        let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
         try await until { identifiers(feed).count == 3 }
@@ -1232,20 +1232,20 @@ final class TaskFeedTests: XCTestCase {
         let id = "HOME_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: id)
         let client = server.client()
-        let feed = TaskFeed(client: client)
+        let feed = WorkFeed(client: client)
         defer { try? feed.forget() }
         await feed.start()
         try await until { feed.loaded }
-        let task = try XCTUnwrap(feed.shown(in: WorkId(HeldServer.repository)).rows.first)
-        let list = TaskListView(feed: feed, machineMenu: .fixture,
+        let live = try XCTUnwrap(feed.shown(in: WorkId(HeldServer.repository)).rows.first)
+        let list = WorkListView(feed: feed, machineMenu: .fixture,
                                 open: { _ in }, scope: nil, active: nil, agentsExpanded: .constant(false), stepIn: { _ in })
-        XCTAssertEqual(try list.link(task).inspect().find(text: "review").string(), "review")
+        XCTAssertEqual(try list.link(live).inspect().find(text: "review").string(), "review")
         let idle = try XCTUnwrap(feed.row(WorkId(HeldServer.task(2))))
         XCTAssertEqual(idle.state, .idle)
         XCTAssertNil(idle.status)
 
         feed.pendingChanges.linkLost()
-        let cached = try XCTUnwrap(feed.row(task.id))
+        let cached = try XCTUnwrap(feed.row(live.id))
         let timestamp = try XCTUnwrap(cached.unread)
         XCTAssertTrue(timestamp.hasPrefix("as of "))
         let row = try list.link(cached).inspect()
@@ -1258,13 +1258,13 @@ final class TaskFeedTests: XCTestCase {
         let server = try HeldServer(machineID: "HOME_\(UUID().uuidString.lowercased())")
         await server.nestWork()
         await server.recordAnswer(reopenOn: 1)
-        let feed = TaskFeed(client: server.client())
+        let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
         try await until { feed.loaded }
         let parent = try XCTUnwrap(feed.shown(in: WorkId("project_flow")).rows.first)
         XCTAssertEqual(parent.context, "Waiting for approval.")
-        let list = TaskListView(feed: feed, machineMenu: .fixture,
+        let list = WorkListView(feed: feed, machineMenu: .fixture,
                                 open: { _ in }, scope: WorkId("project_flow"), active: nil,
                                 agentsExpanded: .constant(false), stepIn: { _ in })
         XCTAssertEqual(try list.link(parent).inspect().find(text: "Waiting").string(), "Waiting")
@@ -1274,7 +1274,7 @@ final class TaskFeedTests: XCTestCase {
     func testCompleteHidesTheRowBeforeTheMachineAnswers() async throws {
         let machineID = "HOME_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: machineID)
-        let feed = TaskFeed(client: server.client())
+        let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
         try await until { identifiers(feed) == ["LOO-1", "LOO-2", "LOO-3"] }
@@ -1306,7 +1306,7 @@ final class TaskFeedTests: XCTestCase {
     func testASwipedParentStaysUntilAskedWhatHappensToItsChildren() async throws {
         let machineID = "HOME_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: machineID, openChildren: [1: 3])
-        let feed = TaskFeed(client: server.client())
+        let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
         try await until { identifiers(feed) == ["LOO-1", "LOO-2", "LOO-3"] }
@@ -1321,8 +1321,8 @@ final class TaskFeedTests: XCTestCase {
 
         feed.completing = nil
         let deck = MobileDeckView(feed: feed, machineMenu: .fixture)
-        deck.deck.select(MobileTask(parent))
-        try deck.inspect().find(TaskWorkspaceView.self).find(button: "Complete Work").tap()
+        deck.deck.select(MobileWork(parent))
+        try deck.inspect().find(WorkPanelsView.self).find(button: "Complete Work").tap()
         XCTAssertEqual(feed.completing?.identifier, "LOO-2")
         XCTAssertNil(feed.notices.current)
         let stillUnasked = await server.writes
@@ -1340,12 +1340,12 @@ final class TaskFeedTests: XCTestCase {
     func testASwipedLeafSendsNoChildren() async throws {
         let machineID = "HOME_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: machineID, openChildren: [1: 3])
-        let feed = TaskFeed(client: server.client())
+        let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
         try await until { identifiers(feed).count == 3 }
         let row = feed.shown(in: WorkId(HeldServer.repository)).rows[0]
-        let leaf = MobileTaskRow(id: row.id, title: row.title)
+        let leaf = MobileWorkRow(id: row.id, title: row.title)
         feed.complete(leaf)
         XCTAssertNil(feed.completing)
         XCTAssertEqual(feed.notices.current?.text, "Completed Session input study")
@@ -1360,7 +1360,7 @@ final class TaskFeedTests: XCTestCase {
         let machineID = "HOME_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: machineID)
         await server.refuse("its PR #12 is open")
-        let feed = TaskFeed(client: server.client())
+        let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
         try await until { identifiers(feed).count == 3 }

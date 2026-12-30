@@ -4,8 +4,8 @@ import Testing
 
 @MainActor
 struct MobilePanelDeckTests {
-    private func task(session: String? = "chat") -> MobileTask {
-        var row = MobileTask(MobileTaskRow(id: WorkId("task_1"), title: "Task"))
+    private func work(session: String? = "chat") -> MobileWork {
+        var row = MobileWork(MobileWorkRow(id: WorkId("task_1"), title: "Task"))
         row.primarySession = session
         return row
     }
@@ -18,9 +18,9 @@ struct MobilePanelDeckTests {
         #expect(deck.resting == .list)
         #expect(!deck.isDragging)
 
-        deck.select(task(session: nil))
+        deck.select(work(session: nil))
         #expect(deck.resting == .companion)
-        deck.select(task())
+        deck.select(work())
         #expect(deck.resting == .chat)
     }
 
@@ -75,7 +75,7 @@ struct MobilePanelDeckTests {
         let deck = MobilePanelDeck()
         for level: WorkId? in [nil, WorkId("repo_studio")] {
             deck.setAgentsExpanded(true, at: level)
-            deck.select(task())
+            deck.select(work())
             #expect(!deck.agentsExpanded(at: level))
         }
     }
@@ -96,33 +96,33 @@ struct MobilePanelDeckTests {
     @Test func homeStartsOnWaitingAndModesStayWithTheirWork() {
         let deck = MobilePanelDeck()
         #expect(deck.homePage == .waiting)
-        deck.select(task())
+        deck.select(work())
         #expect(deck.homePage == .work)
         deck.mode = .workflow
-        deck.select(MobileTask(MobileTaskRow(id: WorkId("other"), title: "Other")))
+        deck.select(MobileWork(MobileWorkRow(id: WorkId("other"), title: "Other")))
         #expect(deck.mode == .brief)
-        deck.select(task())
+        deck.select(work())
         #expect(deck.mode == .workflow)
     }
 
     @Test func repositoryShowsOverviewForHiddenModesAndRestoresReview() {
         let deck = MobilePanelDeck()
-        let repository = MobileTask(MobileTaskRow(id: WorkId("repo_studio"), title: "Studio"))
+        let repository = MobileWork(MobileWorkRow(id: WorkId("repo_studio"), title: "Studio"))
         deck.select(repository)
         deck.mode = .files
         #expect(deck.mode == .brief)
         deck.mode = .review
-        deck.select(task())
+        deck.select(work())
         deck.mode = .changes
         deck.select(repository)
         #expect(deck.mode == .review)
-        deck.select(task())
+        deck.select(work())
         #expect(deck.mode == .changes)
     }
 
     @Test func resizingDuringADragPreservesTravelAlreadyMade() {
         let deck = MobilePanelDeck()
-        deck.select(task())
+        deck.select(work())
         deck.drag(deltaX: -100, width: 400)
         #expect(deck.position == 0.25)
         deck.drag(deltaX: -40, width: 800)
@@ -142,7 +142,7 @@ struct MobilePanelDeckTests {
 
     @Test func dragClampsAndPredictionCannotSkipAPanel() {
         let deck = MobilePanelDeck()
-        deck.select(task())
+        deck.select(work())
         deck.rest(on: .list)
         deck.drag(deltaX: -1500, width: 300)
         #expect(deck.position == 1)

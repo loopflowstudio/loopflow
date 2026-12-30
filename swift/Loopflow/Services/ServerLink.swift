@@ -61,8 +61,8 @@ public actor ServerLink {
     /// A lost connection: requests in flight have unknown outcomes, not failures.
     public static let disconnected = "Server disconnected; refresh state before retrying a command"
     public static let closed = "Server connection closed"
-    public static let unanswered = "Loopflow server did not answer in time; check `lf server status`"
-    static let handshakeExpired = "Loopflow server did not answer within 10s; check `lf server status`"
+    public static let unanswered = "Loopflow server did not answer in time; check lf server status"
+    static let handshakeExpired = "Loopflow server did not answer within 10s; check lf server status"
 
     /// Whether `error` lost the connection before an answer arrived, so a
     /// change sent again under its request ID still runs once.

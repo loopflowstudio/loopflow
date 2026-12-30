@@ -991,8 +991,10 @@ struct ServerProtocolTests {
     }
 
     @Test func missingRequiredFieldsDoNotBecomeDefaults() {
-        #expect(throws: (any Error).self) {
-            try ServerMessage(line: Data(#"{"type":"reading","id":"x"}"#.utf8))
+        #expect {
+            try ServerMessage(line: Data(#"{"type":"reading","id":"x","frame":{}}"#.utf8))
+        } throws: { error in
+            FailureText(error) == .sentence("Update the client. The server omitted this field", machine: "resume")
         }
         #expect(throws: (any Error).self) {
             try ServerMessage(line: Data(#"{"type":"welcome","revision":5}"#.utf8))
@@ -1002,6 +1004,14 @@ struct ServerProtocolTests {
         }
         #expect(throws: (any Error).self) {
             try ServerMessage(line: Data(#"{"type":"bridged"}"#.utf8))
+        }
+    }
+
+    @Test func invalidStringFieldNamesTheKeySeparately() {
+        #expect {
+            try ServerMessage(line: Data(#"{"type":"error","code":"invalid","message":42,"data":null,"revisions":null}"#.utf8))
+        } throws: { error in
+            FailureText(error) == .sentence("Update the client. This server field must be a string", machine: "message")
         }
     }
 }

@@ -395,7 +395,7 @@ public struct RegistryQuery: Sendable {
         },
         subscribeRead: (@Sendable (ServedRead) -> ServerWatch<ServerSubscriptionUpdate>)? = nil,
         run: @escaping RegistryRunner = { args, _ in
-            throw RegistryQueryError("`lf \(args.joined(separator: " "))` runs only on the Machine")
+            throw RegistryQueryError("This command runs only on the Machine", machine: "lf \(args.joined(separator: " "))")
         }
     ) {
         self.serve = serve

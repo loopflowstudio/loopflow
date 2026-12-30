@@ -664,7 +664,10 @@ struct OffscreenSnapshotHarnessTests {
         let settings = SettingsWindow(navigation: .constant(SettingsNavigation(pane: .appearance)),
                                       appearance: appearance, checkout: nil)
         if scene == .themeEditorErrors {
-            appearance.editTheme { palette, _ in palette.diffRemoved = palette.text }
+            appearance.editTheme { palette, _ in
+                // Readable on the stage, too faint on its tinted insets.
+                palette.textTertiary = palette.stage.readable(on: [palette.stage], dark: palette.isDark, ratio: 5)
+            }
             let errors = appearance.draftErrors
             try #require(errors.count >= 2)
             return try await renderMounted(settings, press: nil, visible: "Theme cannot be applied", size: size,

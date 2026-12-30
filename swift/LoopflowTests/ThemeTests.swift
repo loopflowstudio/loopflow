@@ -328,7 +328,7 @@ struct ThemeTests {
 
             store.editTheme { palette, _ in palette.warningInk = palette.background }
             #expect(!store.canApply)
-            #expect(store.draftErrors.contains { $0.contains("selected status glyph") })
+            #expect(store.draftErrors.contains { $0.hasPrefix("App selected row warning ink on desk ") })
             store.editTheme { palette, _ in palette.warningInk = ThemeRGB(0x7A4A00) }
             #expect(store.canApply)
             let preview = store.selectedTheme
@@ -897,7 +897,7 @@ struct ThemeTests {
         let selected = colors.selectionFill.over(colors[ground])
         #expect(colors.accentInk.contrast(selected) < 3)
         #expect(store.draftErrors == [
-            "App selected row focus ring requires 3.0:1 contrast (\(ink) on \(selected.css))."
+            "App selected row focus ring on \(ground.name) requires 3.0:1 contrast (\(ink) on \(selected.css))."
         ])
         #expect(!store.canApply)
 
@@ -911,7 +911,7 @@ struct ThemeTests {
         let store = AppearanceStore(paths: .temporary(), systemDark: false)
         try store.importTheme("background=\(background)\nforeground=\(foreground)\nloopflow-selection-opacity=\(opacity)")
         #expect(store.selectedTheme.palette.definition.selectionFill.opacity == opacity)
-        #expect(store.draftErrors.contains { $0.contains("selected row text") })
+        #expect(store.draftErrors.contains { $0.hasPrefix("App selected row text on ") })
         #expect(!store.canApply)
     }
 
@@ -937,7 +937,7 @@ struct ThemeTests {
         let store = AppearanceStore(paths: .temporary(), systemDark: false)
         try store.importTheme("background=ffffff\nforeground=000000\nloopflow-text=#606060\nloopflow-accent-ink=#38547B")
         #expect(!store.canApply)
-        #expect(store.draftErrors.contains { $0.contains("selected diff line text") })
+        #expect(store.draftErrors.contains { $0.hasPrefix("App selected diff line text on code well ") })
         store.editTheme { palette, _ in palette.text = ThemeRGB(0x242424) }
         #expect(store.canApply)
     }

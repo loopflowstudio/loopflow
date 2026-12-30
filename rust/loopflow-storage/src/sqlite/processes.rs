@@ -88,6 +88,7 @@ impl SessionTransfer<'_> {
     pub fn claim_input(
         self,
         next: crate::session::LfSession,
+        resume_thread: Option<&AgentSessionId>,
         process: &LfProcessId,
         previous: PreviousAgentDisposition,
         start: Option<&AttachingLf>,
@@ -101,6 +102,7 @@ impl SessionTransfer<'_> {
             super::sessions::claim_session_input_in(
                 tx,
                 next,
+                resume_thread,
                 self.expected.as_ref(),
                 process,
                 start,
@@ -134,6 +136,13 @@ impl SessionTransfer<'_> {
         super::sessions::require_current_actor_in(&tx, session, caller)?;
         require_attachment_in(&tx, session, expected)?;
         let now = time::OffsetDateTime::now_utc().unix_timestamp();
+        // The former thread goes to the log. Never clear a saved thread merely
+        // because a new harness omitted it.
+        let previous_thread: Option<String> = tx.query_row(
+            "SELECT provider_thread FROM agent_sessions WHERE id=?1",
+            [session],
+            |row| row.get(0),
+        )?;
         end_agent_in(&tx, session, &expected.agent_process_id, now, !reserved)?;
         let next = attach_in(
             &tx,
@@ -144,13 +153,6 @@ impl SessionTransfer<'_> {
                 .as_ref()
                 .expect("attachment is owned"),
             start,
-        )?;
-        // The former thread goes to the log. Never clear a saved thread merely
-        // because a new harness omitted it.
-        let previous_thread: Option<String> = tx.query_row(
-            "SELECT provider_thread FROM agent_sessions WHERE id=?1",
-            [session],
-            |row| row.get(0),
         )?;
         tx.execute(
             "UPDATE agent_sessions SET provider_thread=?2 WHERE id=?1",
@@ -611,6 +613,7 @@ pub(super) fn attach_in(
     // once more. A moved conversation stays moved.
     tx.execute(
         "UPDATE agent_sessions SET agent_process_id=?2,agent_launcher_lf_process_id=?3,
+            provider_thread=(SELECT provider_thread FROM session_inputs WHERE seq=current_capture),
             agent_started_at=?4,agent_pid=NULL,agent_os_started_at=NULL,agent_ended_at=NULL,
             agent_exit_code=NULL,idle_stopped_at=NULL,agent_spawn_state='reserved',agent_command=NULL,
             agent_interactive=interactive,agent_endpoint=NULL,agent_inbox=NULL,agent_socket=NULL,

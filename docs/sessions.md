@@ -259,12 +259,13 @@ next: lf session transcript session_675c · lf session steers session_675c
   recently active first. Repeated deaths back off from 1 minute up to 30
   minutes and stop after 5 attempts without a finished turn or step, printing
   the command to restart manually (which resets the counter).
-- **Missing transcripts and disposable history.** A launch can end before the
-  provider saves anything (`claude` missing from `PATH`, a failed login or trust
-  prompt, a crash, Ctrl+C before you typed), or the transcript can be deleted.
-  Opening it again, from the server, `lf resume` or a pane, starts a fresh
-  thread with its original request; the old thread stays in
-  `lf session ls --finished`.
+- **Missing transcripts and disposable history.** If a launch ends before
+  the provider saves history, `lf session ls`, `lf resume --explain`, and
+  Desktop show **Try again**. Reopening or forking the Session starts a
+  fresh thread with the original request, if any.
+  If a saved Claude or Codex transcript expires or disappears, reopening
+  the Session or running `lf -b steer` reports the loss and starts fresh.
+  Pi reports an error if its saved conversation file disappears.
   Loopflow creates `~/.lf/history.db` when it first records a turn or Session
   observation. Reading Work leaves the file absent and reports local spend as
   unavailable until then.
@@ -273,8 +274,9 @@ next: lf session transcript session_675c · lf session steers session_675c
   locking `history.db` degrades missing live usage to `null` (never `0`) without
   preventing Session resume, Run admission, checkpoint replies, or steers, and
   recreating `history.db` starts a new generation so prior synced hourly rollups
-  stay intact instead of being retracted to zero. A saved conversation always
-  resumes its thread; if the provider refuses, the Session stays as it was.
+  stay intact instead of being retracted to zero. A saved conversation with an
+  intact transcript always resumes its thread; if the provider refuses, the
+  Session stays as it was.
 
   ```bash
   lf resume 7f3a2c
@@ -577,7 +579,13 @@ and print the reply in the calling terminal:
 
 ```bash
 lf -b steer <session> "now add the migration test"
+lf -b -a codex steer <session> "now add the migration test"  # switch harnesses for this turn
 ```
+
+`lf -b steer` resumes the saved thread. Switching harnesses with `-a` starts
+a new thread from the conversation log. In either case, if the provider
+never saved history or the Claude or Codex transcript is missing, the new
+thread gets the original request (if any) followed by your message.
 
 On a running Session this saves the steer and returns immediately. Only a
 worker’s own Flow can continue its finished step this way.

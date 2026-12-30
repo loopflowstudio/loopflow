@@ -452,13 +452,19 @@ fn read_news(
     let store = loopflow_execution::store::open_sqlite(&path)?;
     let event = input["hook_event_name"].as_str().unwrap_or("SessionStart");
     let boundary = match event {
+        "UserPromptSubmit" => NativeBoundary::SavedTurn,
         "SessionStart" => NativeBoundary::Select {
             source: input["source"].as_str().unwrap_or("startup"),
         },
         // Fires for subagents too, so it only fills a missing selection.
         _ => NativeBoundary::Activate { source: event },
     };
-    if unrecorded && matches!(boundary, NativeBoundary::Select { .. }) {
+    if unrecorded
+        && matches!(
+            boundary,
+            NativeBoundary::Select { .. } | NativeBoundary::SavedTurn
+        )
+    {
         store.with_provider_context(adapter, thread, boundary, || Ok(()))?;
     }
     // The prompt hook or the extension's first in-turn read confirms the

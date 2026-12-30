@@ -90,32 +90,64 @@ pub(crate) fn adopt_native_at(
     Ok(())
 }
 
-/// Whether `provider` can no longer resume conversation `id`: neither its
-/// native home nor the home it ran in holds the transcript, as after a crash
-/// that took the provider down before it wrote one. Only Claude and Codex
-/// keep transcripts lf finds; another provider's thread is never lost.
-pub fn thread_lost(
+/// Resume a recorded input or a native conversation with a transcript.
+/// A live selection alone can predate the first turn.
+pub(crate) fn saved_thread(
     store: &SqliteStore,
-    provider: &str,
+    session: &crate::session::LfSession,
+    launch: Option<(&BTreeMap<String, String>, &Path)>,
+    progress: &dyn Fn(String),
+) -> Result<Option<AgentSessionId>> {
+    let Some(key) = session.artifact_key.as_deref() else {
+        return Ok(None);
+    };
+    let provider = session
+        .provider
+        .as_deref()
+        .and_then(HarnessKind::parse)
+        .and_then(|kind| crate::harness::launcher(kind).provider());
+    let thread = match store.input_provider_session(key)? {
+        Some(reference) => reference.agent_session,
+        None if provider.is_some() => match store.session_thread(&session.id)? {
+            Some(selected) => selected,
+            // Claude can save the launch's assigned ID without a hook.
+            None if provider == Some(Provider::Claude) => crate::harness::assigned_thread(key)?,
+            None => return Ok(None),
+        },
+        None => return Ok(None),
+    };
+    // Only Claude and Codex recover missing transcripts by starting over.
+    // Pi must still refuse a missing saved file.
+    if let Some(provider) = provider {
+        if !native_thread_exists(store, provider, &thread, launch)? {
+            progress(format!(
+                "This conversation has no saved {provider} transcript; starting it again from its first request."
+            ));
+            return Ok(None);
+        }
+    }
+    Ok(Some(thread))
+}
+
+/// Check both the launch home and the account home used by older launches.
+pub(crate) fn native_thread_exists(
+    store: &SqliteStore,
+    provider: Provider,
     id: &AgentSessionId,
     launch: Option<(&BTreeMap<String, String>, &Path)>,
 ) -> Result<bool> {
-    let provider = match provider {
-        "claude" => Provider::Claude,
-        "codex" => Provider::Codex,
-        _ => return Ok(false),
-    };
-    let harness = HarnessKind::parse(provider.as_str()).expect("native provider has a harness");
+    let harness = crate::harness::from_provider(provider).expect("native provider has a harness");
     let home = launch.map_or_else(
         || native_home(provider),
         |(env, cwd)| native_home_in(provider, env, cwd),
     );
     if transcript(harness, &home, id.as_str()).is_some() {
-        return Ok(false);
+        return Ok(true);
     }
     Ok(conversation_home(store, provider, id)?
+        .filter(|previous| previous != &home)
         .and_then(|home| transcript(harness, &home, id.as_str()))
-        .is_none())
+        .is_some())
 }
 
 /// Why a recorded conversation has no readable transcript here.
@@ -253,8 +285,9 @@ mod tests {
             } else {
                 format!("sessions/2026/11/15/rollout-2026-11-15T10-00-00-{ID}.jsonl")
             };
-            let lost = |id: &str| thread_lost(&store, provider.as_str(), &id.into(), None).unwrap();
-            assert!(lost(ID), "no home holds it yet");
+            let exists =
+                |id: &str| native_thread_exists(&store, provider, &id.into(), None).unwrap();
+            assert!(!exists(ID), "no home holds it yet");
             let source = old.join(&relative);
             fs::create_dir_all(source.parent().unwrap()).unwrap();
             fs::write(
@@ -262,9 +295,9 @@ mod tests {
                 format!(r#"{{"type":"session_meta","payload":{{"id":"{ID}"}}}}"#),
             )
             .unwrap();
-            assert!(!lost(ID), "the home it ran in holds it");
+            assert!(exists(ID), "the home it ran in holds it");
             adopt_native(provider, &ID.into()).unwrap();
-            assert!(!lost(ID), "the native home holds it");
+            assert!(exists(ID), "the native home holds it");
             assert_eq!(
                 fs::read(native.join(&relative)).unwrap(),
                 fs::read(&source).unwrap()
@@ -294,8 +327,7 @@ mod tests {
             assert_eq!(fs::read(native.join(&relative)).unwrap(), retained);
             let missing = "0199a213-81c0-7800-8aa1-bbab2a035a54";
             store.record_account_home_conversation(provider, missing, "old");
-            assert!(lost(missing));
-            assert!(!thread_lost(&store, "pi", &missing.into(), None).unwrap());
+            assert!(!exists(missing));
             assert!(adopt_native(provider, &missing.into())
                 .unwrap_err()
                 .to_string()

@@ -27,6 +27,14 @@ if os.environ.get("LF_LAUNCH_STEERS"):
     if provider == "claude":
         text = sys.stdin.read()
         thread = option("--session-id")
+        subprocess.run(
+            hook + ["--moment", "start"],
+            text=True,
+            check=True,
+            input=json.dumps({
+                "session_id": thread, "hook_event_name": "SessionStart", "source": "startup",
+            }),
+        )
         event = "UserPromptSubmit"
         hook += ["--moment", "tool"]
     elif provider == "pi":

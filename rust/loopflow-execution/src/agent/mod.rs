@@ -756,13 +756,6 @@ fn run_admitted_agent(
     if launch.output_schema.is_some() && !capabilities.output_schema {
         eprintln!("warning: Loopflow native response-schema enforcement is Claude-specific; using ordinary provider output (Graph output validation still applies)");
     }
-    if launch.resume_token.is_none() {
-        if let Some(runtime) = &process.runtime {
-            launch.resume_token = runtime.conversation_resume_token().map_err(|error| {
-                CoreError::ExecutionFailed(format!("conversation recovery failed: {error}"))
-            })?;
-        }
-    }
     let harness = launch.agent.harness.as_str();
     let model = launch.agent.model.clone();
     let implicit_runtime = if process.runtime.is_none() {
@@ -781,11 +774,6 @@ fn run_admitted_agent(
         runtime.claim_session_attachment().map_err(|error| {
             CoreError::ExecutionFailed(format!("conversation admission failed: {error}"))
         })?;
-        if launch.resume_token.is_none() {
-            launch.resume_token = runtime.conversation_resume_token().map_err(|error| {
-                CoreError::ExecutionFailed(format!("conversation recovery failed: {error}"))
-            })?;
-        }
         launch.env.extend(runtime.environment());
         runtime.mark_spawn_requested();
     }

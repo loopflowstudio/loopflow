@@ -320,11 +320,7 @@ impl Recording {
             .store
             .session(&self.session)?
             .ok_or_else(|| anyhow::anyhow!("admitted Session is missing"))?;
-        let key = session
-            .artifact_key
-            .ok_or_else(|| anyhow::anyhow!("admitted Session has no capture"))?;
-        let raw = key.strip_prefix("run_").unwrap_or(&key);
-        Ok(uuid::Uuid::parse_str(raw)?.to_string().into())
+        assigned_thread(session.input_key()?)
     }
 
     pub fn from_runtime(runtime: &crate::process::LfProcessRuntime) -> Result<Self> {
@@ -332,6 +328,11 @@ impl Recording {
             .recording()
             .ok_or_else(|| anyhow::anyhow!("invocation has not claimed its Session attachment"))
     }
+}
+
+pub(crate) fn assigned_thread(key: &str) -> Result<AgentSessionId> {
+    let raw = key.strip_prefix("run_").unwrap_or(key);
+    Ok(uuid::Uuid::parse_str(raw)?.to_string().into())
 }
 
 /// Native CLI for a provider; API-only services have no corresponding harness.

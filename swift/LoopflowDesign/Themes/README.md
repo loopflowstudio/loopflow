@@ -48,7 +48,7 @@ The editor lists each repair under the theme name. Catppuccin Latte includes
 this cursor repair.
 
 ```text
-Repaired: cursor-text #EFF1F5 was 2.34:1 on #DC8A78; now #333547.
+Repaired: cursor-text #EFF1F5 was 2.33:1 on #DC8A78; now #333547.
 ```
 
 - `foreground` moves toward white or black until it reads on `background`.
@@ -61,16 +61,27 @@ Repaired: cursor-text #EFF1F5 was 2.34:1 on #DC8A78; now #333547.
 Explicit `loopflow-` colors stay as written. If they fail readability checks,
 the editor disables **Apply**. For example, in Loopflow Light,
 `loopflow-warning-ink = #966300` stays readable on white panes and the desk
-but drops to 4.23:1 on raised controls.
+but falls short on raised controls.
 
 ```text
-App warning ink on raised surface requires 4.5:1 contrast (#966300 on #E9E9E6).
+App warning ink on raised surface has 4.22:1 contrast; requires 4.5:1 (#966300 on #E9E9E6).
 ```
 
-Each contrast check groups surfaces by their color after blending.
-In Loopflow Light, one error can name `stage, background, surface`.
-Link text needs 4.5:1 contrast on the desk and both stages.
-Tertiary text needs 4.5:1 on `code well` and `request tint`.
+Terminal and app contrast errors use one format: the owner (`Terminal` or
+`App`), the failing ink or selection and ground, the measured ratio rounded
+down to two decimals, the required threshold, and the hex pair. Repair
+diagnostics round measured ratios down the same way. Terminal checks name the
+editor fields (`foreground on background`, `selection text on selection`,
+`cursor text on cursor`) and require 4.5:1.
+
+```text
+Terminal cursor text on cursor has 1.00:1 contrast; requires 4.5:1 (#DC8A78 on #DC8A78).
+```
+
+App checks group surfaces by their color after blending. In Loopflow Light,
+one error can name `stage, background, surface`. Link text needs 4.5:1
+contrast on the desk and both stages. Tertiary text needs 4.5:1 on
+`code well` and `request tint`.
 
 ## Derived app roles
 
@@ -118,7 +129,7 @@ Adding `loopflow-accent-ink = #acb2ba` makes the focus ring too faint on
 bordered rows. Choose a lighter ink or omit the key to let Loopflow derive it.
 
 ```text
-App selected row focus ring on surface requires 3.0:1 contrast (#ACB2BA on #5E5E69).
+App selected row focus ring on surface has 2.99:1 contrast; requires 3:1 (#ACB2BA on #5E5E69).
 ```
 
 With the default tint, derived colors can keep rows readable through 45%
@@ -128,10 +139,10 @@ contrast falls short.
 
 Explicit `loopflow-` colors stay fixed. In Loopflow Dark, raising opacity to
 18% keeps the desk and stage readable but drops secondary text on bordered rows
-to 4.32:1. Desktop disables **Apply** and reports the failing blend.
+below 4.5:1. Desktop disables **Apply** and reports the failing blend.
 
 ```text
-App selected row secondary text on surface requires 4.5:1 contrast (#C9C6C1 on #555657).
+App selected row secondary text on surface has 4.31:1 contrast; requires 4.5:1 (#C9C6C1 on #555657).
 ```
 
 ### Text selection
@@ -166,10 +177,10 @@ document’s Loopflow Light or Dark appearance. Browsers and Desktop honor
 On Mobile, WebKit ignores `::selection` and blends at 20% in both appearances.
 
 In Loopflow Light, `loopflow-text-selection-fill = #e5e5e2` reaches 1.26:1
-on white Desktop surfaces but only 1.14:1 on both Mobile code wells.
+on white Desktop surfaces but falls short on both Mobile code wells.
 
 ```text
-App Mobile text selection on stage code well, background code well requires 1.25:1 contrast (#E5E5E2 on #F3F3F3).
+App Mobile text selection on stage code well, background code well has 1.13:1 contrast; requires 1.25:1 (#E5E5E2 on #F3F3F3).
 ```
 
 | Background | Selection against background | Text on selection |
@@ -227,10 +238,10 @@ Both inks need 4.5:1 contrast on added and removed words. Body text also
 needs 4.5:1 on the note tint (`selected diff line`) over both stages and
 the code well. Import adjusts midtone backgrounds to keep derived colors
 readable. In Loopflow Light, `loopflow-diff-added = #74b47e` keeps primary
-text readable (7.38:1) but drops secondary text to 3.05:1.
+text readable (7.38:1) but drops secondary text below 4.5:1.
 
 ```text
-App secondary text on added word requires 4.5:1 contrast (#565551 on #74B47E).
+App secondary text on added word has 3.04:1 contrast; requires 4.5:1 (#565551 on #74B47E).
 ```
 
 For missing keys, including in older themes, Desktop tints the stage toward

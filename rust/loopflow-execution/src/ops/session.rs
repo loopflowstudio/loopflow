@@ -1231,13 +1231,9 @@ pub async fn open(
         return self::fork(store, &target, resume, viewer).await;
     }
     if !resume {
-        if invocation_intent(
-            &target,
-            &current_summary(store, &target.id)?,
-            false,
-            false,
-            false,
-        ) == NewThread
+        let summary = current_summary(store, &target.id)?;
+        if summary.has_provider_history
+            && invocation_intent(&target, &summary, false, false, false) == NewThread
         {
             conversation_log::read(&store.sqlite, &target)?;
         }
@@ -1338,8 +1334,7 @@ pub(super) fn invocation_intent(
 ) -> SessionResumeIntent {
     if !fork
         && !prepare_only
-        && summary.has_provider_history
-        && (rollover || handoff_agent(session).is_some())
+        && (handoff_agent(session).is_some() || (rollover && summary.has_provider_history))
     {
         return SessionResumeIntent::NewThread;
     }

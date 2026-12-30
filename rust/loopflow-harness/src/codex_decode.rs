@@ -616,12 +616,24 @@ fn completion(thread: &AgentSessionId, turn: &Value, out: &mut Vec<Decoded>) {
     );
 }
 
+/// Server requests that cannot be answered with an approval decision, even
+/// when a repeated request produces no new display event.
+pub fn is_question_request(method: &str) -> bool {
+    matches!(
+        method,
+        "item/tool/requestUserInput" | "mcpServer/elicitation/request"
+    )
+}
+
 fn question(method: &str, params: &Value) -> Option<String> {
     let item = &params["item"];
     match method {
-        "item/tool/requestUserInput" => Some(fact::question_text(params)),
-        "mcpServer/elicitation/request" => {
-            Some(params["message"].as_str().unwrap_or_default().to_owned())
+        method if is_question_request(method) => {
+            Some(if method == "mcpServer/elicitation/request" {
+                params["message"].as_str().unwrap_or_default().to_owned()
+            } else {
+                fact::question_text(params)
+            })
         }
         "item/started" | "item/completed"
             if item["type"] == "agentMessage"

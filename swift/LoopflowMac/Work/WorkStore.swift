@@ -362,7 +362,7 @@ final class WorkStore {
                 address.id == session && (target.executionMachine == nil || address.machine == target.executionMachine)
             }
             if matches.count == 1, let address = matches.first {
-                return ViewAddress(place: .session(machineId: address.machine, id: address.id))
+                return ViewAddress(place: address.place)
             }
         }
         let work = try await target.workID(using: query)

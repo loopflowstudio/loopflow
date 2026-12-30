@@ -90,7 +90,6 @@ struct WorkFilesView: View {
     let companion: WorkCompanionStore
     let files: WorkspaceAddress
     let query: RegistryQuery
-    let bound: Bool
     @State private var tree: WorkFilesTreeStore
     @State private var term = ""
     @State private var results: Reading<TaskFileInventory> = .loading
@@ -98,8 +97,7 @@ struct WorkFilesView: View {
     @State private var watchAttempt = 0
     @FocusState private var searching: Bool
 
-    init(window: WorkWindow, companion: WorkCompanionStore, files: WorkspaceAddress, query: RegistryQuery, bound: Bool) {
-        self.bound = bound
+    init(window: WorkWindow, companion: WorkCompanionStore, files: WorkspaceAddress, query: RegistryQuery) {
         self.window = window
         self.companion = companion
         self.files = files
@@ -107,11 +105,14 @@ struct WorkFilesView: View {
         _tree = State(initialValue: WorkFilesTreeStore(files: files, query: query))
     }
 
+    private var bound: Bool { window.store.projection.boundCheckout(files) != nil }
+
     var body: some View {
+        let bound = self.bound
         let watch = bound ? Watch(attempt: watchAttempt, failure: window.store.machineUnavailability(files.machine)) : nil
         VStack(alignment: .leading, spacing: Spacing.sm) {
             if !bound {
-                MetaLine([.init("Opening files and following edits require a bound Work.")])
+                MetaLine([.init("Opening files and following edits require a bound Workspace.")])
             } else if let failure = tree.failure {
                 InlineCallout("Live updates unavailable", failure: failure) {
                     Button("Retry") {

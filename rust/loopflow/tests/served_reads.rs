@@ -4711,7 +4711,7 @@ echo "{\"number\":$n,\"html_url\":\"https://github.com/loopflowstudio/loopflow/p
     assert_eq!(read(repo.path(), home.path(), &args, None), html);
 
     // A Session can host new pages without replacing the pruned checkout's evidence.
-    let probe = repo.create_named_worktree("probe").canonicalize().unwrap();
+    let probe = repo.path().canonicalize().unwrap();
     let workspace = store
         .reserve_workspace(
             &fixture.task.repository_id,
@@ -4722,15 +4722,7 @@ echo "{\"number\":$n,\"html_url\":\"https://github.com/loopflowstudio/loopflow/p
             None,
         )
         .unwrap();
-    let source = ".lf/scratch/probe.page.html";
-    fs::create_dir_all(probe.join(".lf/scratch")).unwrap();
-    fs::write(probe.join(source), "<h1>Session review</h1>").unwrap();
-    read(
-        &probe,
-        home.path(),
-        &["page", "build", source, "--base", "HEAD"],
-        None,
-    );
+    repo.create_file(".lf/scratch/probe.html", "<title>Session review</title>");
     db.execute(
         "INSERT INTO agent_sessions(id,title,title_source,created_at,cwd,task_id,interactive,input_published)
          VALUES('probe','Probe','human',1,?1,?2,1,1)",

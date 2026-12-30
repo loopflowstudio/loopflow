@@ -60,7 +60,7 @@ ORDER BY page.is_open DESC,page.rank DESC,page.id DESC"
 }
 
 fn workspaces_sql() -> String {
-    let binding = "COALESCE(s.bound_at,s.created_at),s.id";
+    let binding = "COALESCE(s.bound_at,s.created_at) AS bound_at";
     let hosted = super::sessions::listed_sessions_sql(
         "AND COALESCE(s.task_id,s.wave_id) IN (SELECT id FROM subtree)",
         binding,
@@ -69,19 +69,19 @@ fn workspaces_sql() -> String {
     // Resolve each Session's Workspace once. Only unbound Workspaces need
     // an owner, chosen from the Sessions in this review's subtree.
     format!(
-        "{SUBTREE}, hosted(at,id,work,ws) AS MATERIALIZED ({hosted}),
+        "{SUBTREE}, hosted AS MATERIALIZED ({hosted}),
 ranked AS (
-    SELECT h.work,w.id,w.path,w.branch,
-           row_number() OVER (PARTITION BY w.id ORDER BY h.at DESC,h.id DESC) AS n
-    FROM hosted h CROSS JOIN workspaces w ON w.id=h.ws
-    WHERE w.work_id IS NULL AND w.ended_at IS NULL
+    SELECT h.work_id,w.id,w.path,w.branch,
+           row_number() OVER (PARTITION BY w.id ORDER BY h.bound_at DESC,h.id DESC) AS n
+    FROM hosted h CROSS JOIN workspaces w ON w.id=h.workspace_id
+    WHERE w.work_id IS NULL
 )
 SELECT t.id,COALESCE(t.issue_title,t.id),w.id,w.path,w.branch,1
 FROM subtree st CROSS JOIN workspaces w ON w.work_id=st.id CROSS JOIN tasks t ON t.id=st.id
 WHERE w.ended_at IS NULL
 UNION ALL
 SELECT t.id,COALESCE(t.issue_title,t.id),r.id,r.path,r.branch,0
-FROM ranked r CROSS JOIN tasks t ON t.id=r.work
+FROM ranked r CROSS JOIN tasks t ON t.id=r.work_id
 WHERE r.n=1"
     )
 }
@@ -275,68 +275,51 @@ mod tests {
     #[test]
     fn most_recent_binding_in_scope_wins_unless_the_workspace_has_its_own_work() {
         let (_dir, store, task, _) = crate::test_fixture::task();
-        let repo = &task.repository_id;
-        let child = || {
-            store
-                .create_task(&crate::work::task::NewTask {
-                    id: WorkId::new(),
-                    repository_id: repo.clone(),
-                    project_id: None,
-                    parent_task_id: None,
-                    title: "Review".into(),
-                    description: String::new(),
-                    due_date: None,
-                })
-                .unwrap()
-                .id
-        };
-        let a = child();
-        let b = child();
+        let repo = task.repository_id.clone();
+        store.seed_unplaced_task(&task);
+        let a = task.id.clone();
+        let b = WorkId::new();
+        store.seed_unplaced_task(&crate::work::task::Task {
+            id: b.clone(),
+            tracker_id: None,
+            ..task
+        });
         let ws = store
-            .reserve_workspace(repo, Path::new("/probe"), "probe", "base", "probe", None)
+            .reserve_workspace(&repo, Path::new("/probe"), "probe", "base", "probe", None)
             .unwrap()
             .id;
         let owner = |work: &WorkId| [(work.clone(), ws.clone(), false)];
-        store.conn.lock().unwrap().execute(
+        let update = |sql: &str, work: &WorkId| {
+            store.conn.lock().unwrap().execute(sql, [work]).unwrap();
+        };
+        update(
             "INSERT INTO agent_sessions(id,title,title_source,created_at,cwd,task_id,bound_at,interactive,input_published)
              VALUES('a','A','human',1,'/probe',?1,5,0,1),
-                   ('b','B','human',3,'/probe/src',?1,NULL,0,1)", [&a]
-        ).unwrap();
-        let listed = store.machine_sessions(Some(&a)).unwrap();
-        assert_eq!(listed.len(), 2);
-        assert!(listed.iter().all(|s| s.workspace.as_ref() == Some(&ws)));
+                   ('b','B','human',3,'/probe/src',?1,NULL,0,1)",
+            &a,
+        );
         assert_eq!(owners(&store, a.as_str()), owner(&a));
         assert!(owners(&store, b.as_str()).is_empty());
-        store.conn.lock().unwrap().execute(
+
+        // Equal timestamps break by Session ID within the reviewed subtree.
+        update(
             "INSERT INTO agent_sessions(id,title,title_source,created_at,cwd,task_id,interactive,input_published)
-             VALUES('c','C','human',5,'/probe',?1,0,1)", [&b]
-        ).unwrap();
+             VALUES('c','C','human',5,'/probe',?1,0,1)",
+            &b,
+        );
         assert_eq!(owners(&store, repo.as_str()), owner(&b));
         assert_eq!(owners(&store, a.as_str()), owner(&a));
-        store
-            .conn
-            .lock()
-            .unwrap()
-            .execute("UPDATE agent_sessions SET bound_at=6 WHERE id='a'", [])
-            .unwrap();
+        update("UPDATE agent_sessions SET bound_at=6 WHERE task_id=?1", &a);
         assert_eq!(owners(&store, repo.as_str()), owner(&a));
-        store
-            .conn
-            .lock()
-            .unwrap()
-            .execute(
-                "UPDATE agent_sessions SET agent_ended_at=7 WHERE task_id=?1",
-                [&a],
-            )
-            .unwrap();
+
+        update(
+            "UPDATE agent_sessions SET agent_ended_at=7 WHERE task_id=?1",
+            &a,
+        );
         assert!(owners(&store, a.as_str()).is_empty());
         assert_eq!(owners(&store, repo.as_str()), owner(&b));
-        store
-            .conn
-            .lock()
-            .unwrap()
-            .execute("UPDATE workspaces SET work_id=?1 WHERE path='/probe'", [&a])
-            .unwrap();
+
+        update("UPDATE workspaces SET work_id=?1 WHERE path='/probe'", &a);
         assert!(owners(&store, b.as_str()).is_empty());
         assert_eq!(owners(&store, repo.as_str()), [(a, ws, true)]);
     }

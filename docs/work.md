@@ -380,25 +380,22 @@ includes open Work. Use the ID at the end of each open row with
 [JSON response](../tests/fixtures/dto/contract_work_review.json) combines synced
 landings with details from the answering Machine without contacting GitHub.
 
-- `pages` lists compiled HTML in `.lf/scratch/` newest first from live
-  Workspaces bound to Work in the subtree and live unbound Workspaces hosting a
-  Session listed in `machine.state` under a Task or Wave in the subtree (such as
-  `probe` above, hosting a Session bound to `Record the run`). Source files
-  ending in `.page.html` stay out of the list. Each row includes `title` from
-  the page’s `<title>` tag, which `lf page build` writes from the first `<h1>`.
-  Review reads only the first 4 KiB. If the title is missing, incomplete, empty,
-  or equal to the file stem, the value is `null`. Plain output leads with the
-  title when present and falls back to the path alone when untitled.
-  - **Ownership and lifetime:** a bound Workspace’s pages always belong to that
-    Workspace’s Work. In an unbound Workspace, pages belong to the hosted
-    Session’s Task or Wave—when several listed Sessions in the reviewed subtree
-    share one unbound Workspace, each page appears once under the most recently
-    bound Session’s Work—and disappear when the Session leaves that Work’s
-    listed Sessions (for example, when a headless Session exits or an
-    interactive Session closes) or the Workspace ends. Repository-scoped
-    Sessions are unbound Sessions and host no pages, though reviewing a
-    repository still lists pages hosted by Sessions of its descendant Waves and
-    Tasks.
+- `pages` lists compiled HTML in live Workspaces’ `.lf/scratch/` directories,
+  newest first. Source files ending in `.page.html` stay out of the list.
+  - A bound Workspace’s Work owns its pages. In the example, `probe` is
+    unbound. Its pages appear under **Record the run** because a Session in
+    `probe` is bound to that Task. A Wave Session works the same way.
+    Repository-scoped Sessions have no such binding.
+  - If several listed Sessions share an unbound Workspace, each page appears
+    once under the most recently bound Session’s Work in the reviewed subtree.
+    Pages stay visible while the Workspace is live and at least one Session
+    remains listed under a Task or Wave there. A parked interactive Session
+    can keep pages visible. A headless Session stops doing so when it exits.
+  - Each row includes `title` from the page’s `<title>` tag, which `lf page build`
+    writes from the first `<h1>`. Review reads only the first 4 KiB. If the title
+    is missing, incomplete, empty, or equal to the file stem, the value is
+    `null`. Plain output leads with the title when present and falls back to
+    the path alone when untitled.
 - `landed` lists Work with merged PRs, open rows first. Completed, canceled
   and abandoned Work and rows without a planning state have `open: false`.
   Each group sorts by synced `merged_at` or, if missing, completion time,
@@ -406,11 +403,9 @@ landings with details from the answering Machine without contacting GitHub.
   order. For display, `landed_at` uses the first available time among synced
   merge, local merge, completion and last update. Without local PR data,
   `body` and `merge_commit` are null.
-- While the answering Machine has a live bound Workspace for a landed Work, its
-  pages appear only in top-level `pages`. After the last bound Workspace closes,
-  `landed[].pages` lists the copies retained on that Machine with the same
-  required-nullable `title` (even if an unbound Workspace still hosts a listed
-  Session for that Work in top-level `pages`).
+- `landed[].pages` lists retained copies once the Work’s last bound Workspace
+  on that Machine closes. Each copy has the same required-nullable `title`.
+  Pages from unbound Workspaces can still appear in top-level `pages`.
 - `landed_next` gives the Work ID to pass to `--after`, or null at the end.
   `--limit` applies to landings only and defaults to 50, clamped to 1–200.
 - `follow_ups` lists follow-ups and reverts filed for the returned landings,
@@ -430,12 +425,11 @@ one of these options and omit the list flags `--limit` and `--after`.
   [`body.state`](../tests/fixtures/dto/contract_work_review_pr.json) is
   `available` with `text`, `empty`, or `unavailable` with a `reason`.
 
-Loopflow copies compiled HTML from bound checkouts into
-`$LF_HOME/review/<work_id>/` at merge and refreshes it before retirement or
-pruning removes the checkout. Pages in unbound Workspaces are not retained
-after their Session or Workspace ends. Embed screenshots as `data:` URIs to
-keep them readable after pruning. Loopflow skips separate image files and pages
-over 8 MiB, and retains up to 64 MiB per Work.
+At merge, Loopflow copies compiled HTML only from bound checkouts into
+`$LF_HOME/review/<work_id>/`. It refreshes the copies before retirement or
+pruning removes the checkout. Embed screenshots as `data:` URIs to keep them
+readable after pruning. Loopflow skips separate image files and pages over
+8 MiB, and retains up to 64 MiB per Work.
 [History retention](config.md#loopflow-history-retention) counts from each
 page’s original modification time.
 

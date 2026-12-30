@@ -179,8 +179,8 @@ can also display captures stamped by `lf page build`.
 
 Passing a raw `*.page.html` source to `lf page show` exits with the
 `lf page build` command instead of serving uncompiled tags. When a Task's PR
-merges, Loopflow copies compiled `.lf/scratch/**/*.html` pages into
-`~/.lf/review/<work_id>/` so they stay readable on the landed PR in
+merges, Loopflow copies compiled `.lf/scratch/**/*.html` pages from its bound
+checkout into `~/.lf/review/<work_id>/` so they stay readable on the landed PR in
 **Companion → Review** and `lf work review`. Loopflow refreshes the copies
 before retirement or pruning removes the checkout. See [retention limits and
 embedded images](work.md#review-pages-and-landed-work).
@@ -578,9 +578,9 @@ workflow alongside it.
     for the selected Work or repository and its descendants across
     reporting Machines. Press **⇧⌘↩** to zoom. At 720 pt or wider the list
     stays beside the detail. In a narrower pane, use **‹ All N** to go back.
-    - **Review pages** lists compiled HTML from `.lf/scratch/` in live
-      Workspaces bound to the subtree—and live unbound Workspaces hosting a
-      listed Session for a Task or Wave in the subtree—newest first. Titled
+    - **Review pages** lists compiled HTML from live Workspaces’ `.lf/scratch`
+      newest first, including [pages from unbound Workspaces](work.md#review-pages-and-landed-work)
+      with a Session bound to a Task or Wave in the subtree. Titled
       pages show the H1 above the filename. Untitled pages show the filename.
       Comments, choices and confirmed actions go to the page’s Work. Each row
       counts queued notes, marks and answers (`2 notes`). On a descendant page,
@@ -845,11 +845,10 @@ Checkpoint · ship-review                         Steer instead
   **Open full page** to answer in **Companion → Review**. Both queue the
   note on the same Work.
 
-  On Desktop, the Workspace’s Work owns the page. If the Workspace is
-  unbound, the Session’s Task or Wave owns it instead, and the page stays in
-  that Work’s **Companion → Review** list while the Session remains listed
-  under the Work and the Workspace stays live. If neither is bound, Chat shows
-  no card.
+  On Desktop, the Workspace’s Work owns the page. In an unbound Workspace,
+  the Session’s Task or Wave owns it. Find the page again in
+  **Companion → Review** while the Session stays listed and the Workspace stays live.
+  If neither is bound, Chat shows no card.
 
   If the Session belongs to the page’s Work, your next Chat message sends
   the note. Otherwise, once a note is queued, the card names the destination,

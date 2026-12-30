@@ -939,7 +939,7 @@ mod tests {
         process: loopflow_model::id::LfProcessId,
         _environment: crate::test_ambient::EnvGuard,
         _ambient: crate::test_ambient::EnvGuard,
-        _lock: std::sync::MutexGuard<'static, ()>,
+        _lock: loopflow_test_support::EnvLockGuard,
     }
 
     impl StandInClaude {

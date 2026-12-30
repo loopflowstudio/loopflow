@@ -2660,7 +2660,7 @@ mod tests {
     struct CheckFixture {
         directory: tempfile::TempDir,
         path: Option<OsString>,
-        _lock: std::sync::MutexGuard<'static, ()>,
+        _lock: loopflow_test_support::EnvLockGuard,
     }
 
     impl CheckFixture {

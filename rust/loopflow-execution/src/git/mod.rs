@@ -1529,6 +1529,8 @@ mod tests {
     fn commit_supplies_fallback_identity_when_none_configured() {
         // Isolate from the developer's global/system git identity so the
         // no-identity path (as on a CI runner) is exercised deterministically.
+        let _env =
+            crate::test_ambient::EnvGuard::clear(&["GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"]);
         std::env::set_var("GIT_CONFIG_GLOBAL", "/dev/null");
         std::env::set_var("GIT_CONFIG_SYSTEM", "/dev/null");
 

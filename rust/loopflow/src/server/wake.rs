@@ -1254,7 +1254,7 @@ mod tests {
     // Fields drop in order. Restore LF_HOME before another test can take the lock.
     struct PinnedLfHome {
         _guard: crate::test_ambient::EnvGuard,
-        _lock: std::sync::MutexGuard<'static, ()>,
+        _lock: loopflow_test_support::EnvLockGuard,
     }
 
     fn pin_lf_home(home: &Path) -> PinnedLfHome {

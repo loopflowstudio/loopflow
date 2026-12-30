@@ -44,7 +44,7 @@ struct Table {
     task: Task,
     runtime: tokio::runtime::Runtime,
     home: SessionHome,
-    _lock: std::sync::MutexGuard<'static, ()>,
+    _lock: loopflow_test_support::EnvLockGuard,
 }
 
 impl Table {

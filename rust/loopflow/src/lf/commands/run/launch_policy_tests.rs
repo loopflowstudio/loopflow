@@ -22,7 +22,7 @@ struct Table {
     store: SharedStore,
     home: SessionHome,
     _settings: EnvGuard,
-    _lock: std::sync::MutexGuard<'static, ()>,
+    _lock: loopflow_test_support::EnvLockGuard,
 }
 
 /// What reached the provider: the resolved config and its argv.

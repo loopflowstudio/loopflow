@@ -432,7 +432,7 @@ pub struct EnvGuard {
     _ambient: ambient::EnvGuard,
     _bin: TempDir,
     _lf_home: TempDir,
-    _lock: std::sync::MutexGuard<'static, ()>,
+    _lock: loopflow_test_support::EnvLockGuard,
 }
 
 impl EnvGuard {

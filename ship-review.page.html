@@ -1,0 +1,144 @@
+<h1>LOO-1008 ship review — Resume headless turns only from saved provider threads</h1>
+<p>PR <a href="https://github.com/loopflowstudio/loopflow/pull/2456">#2456</a> · 32 files (+752 / −278) · no schema migrations, no wire DTO changes, no Swift UI changes.</p>
+
+<section data-region="what-changes">
+<h2>What changes for the person</h2>
+<p>A conversation whose provider never saved history — crashed launch, missing binary, refused trust prompt, Ctrl+C before typing, or killed holder — no longer leaves a phantom resume thread behind.</p>
+<ul>
+  <li><strong>Truthful inventory:</strong> <code>lf session ls</code>, <code>lf resume --explain</code>, and Desktop show <strong>Try again</strong> (or <strong>Start conversation</strong>) instead of <strong>Open here</strong>, directly from SQLite with zero filesystem probes.</li>
+  <li><strong>Headless turns recover instead of failing:</strong> <code>lf -b steer &lt;session&gt; "&lt;text&gt;"</code> starts a fresh provider thread instead of passing <code>--resume &lt;unsaved&gt;</code> and failing with <code>No conversation found</code>. Switching harnesses with <code>lf -b -a &lt;other&gt; steer &lt;session&gt; "&lt;text&gt;"</code> starts cleanly on <code>&lt;other&gt;</code> instead of failing in <code>conversation_log</code>.</li>
+  <li><strong>Original request preserved:</strong> when no saved thread exists (or a Claude/Codex transcript expired or disappeared), both interactive opens (<code>lf resume</code>, <code>lf resume --fork</code>, restart) and <code>lf -b steer</code> carry <code>session.request</code> (if present) before the new message.</li>
+  <li><strong>Pi refusal preserved:</strong> an unsaved Pi launch allows a fresh headless turn, while a previously <em>saved</em> Pi conversation whose <code>.jsonl</code> file was later deleted still fails explicitly (<code>Pi conversation file is missing</code>).</li>
+</ul>
+
+<p>Exercise the full CLI recovery contract locally (stand-in Claude, Codex, Pi, and OpenCode, including <code>SIGKILL</code> of the Pi holder and expired transcripts):</p>
+<pre><code>env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
+  cargo test -p loopflow --test session_launch_contract -- \
+  a_headless_turn_on_an_unsaved_conversation pi_native_failed_start \
+  pi_unsaved_start opencode_startup_failure --test-threads=2 &lt; /dev/null</code></pre>
+
+<h3>Server dependency &amp; startup cost</h3>
+<table>
+<thead><tr><th>Invocation</th><th>Machine server stopped?</th><th>Where time is spent on this change</th></tr></thead>
+<tbody>
+<tr><td><code>lf -b steer &lt;session&gt; "&lt;text&gt;"</code> (same or <code>-a &lt;other&gt;</code>)</td><td><strong>Works stopped</strong> (runs in calling CLI via <code>steer_turn</code> → <code>run::resume</code>)</td><td>Zero probe when <code>session_inputs.provider_thread IS NULL</code>; one local transcript stat in <code>native_thread_exists</code> for saved Claude/Codex (plus legacy account home only if absent from launch home).</td></tr>
+<tr><td><code>lf resume &lt;session&gt;</code> / bare <code>lf -i</code></td><td><strong>Works stopped</strong> (server-stopped Claude hooks use <code>lf __context-block</code> → <code>read_news</code> with <code>NativeBoundary::Turn</code>; hookless launches record at exit)</td><td>Same single stat on saved Claude/Codex; exit check short-circuits on one SQLite read when a turn hook already recorded the thread.</td></tr>
+<tr><td><code>lf session ls</code> / <code>lf resume --explain</code></td><td><strong>Works stopped</strong> (reads SQLite directly)</td><td>Zero filesystem probes; <code>has_provider_history</code> reads <code>session_inputs.provider_thread IS NOT NULL</code> only.</td></tr>
+<tr><td>Managed Pi (<code>session.boundary</code>), Codex app-server turn capture, background <code>lf steer</code> wakes</td><td><strong>Needs Machine server</strong></td><td>Steady-state <code>with_provider_context(Turn)</code> stays read-only after turn 1 (one extra <code>JOIN session_inputs</code> check in the existing query, no write lock).</td></tr>
+</tbody>
+</table>
+</section>
+
+<section data-region="how-it-works">
+<h2>How it works</h2>
+<p>Two existing SQLite columns now carry two distinct facts with zero schema changes: <code>session_inputs.provider_thread</code> holds the <strong>saved</strong> resumable thread, and <code>agent_sessions.provider_thread</code> holds only the live process's <strong>selected</strong> thread. Nothing resumes from the selection.</p>
+
+<div class="lf-split">
+<div class="lf-sticky">
+<lf-map group="node">
+  <lf-node key="hooks" title="Hooks &amp; Pi observer" kicker="Turn boundary" delta="startup selects only" diff="changed"></lf-node>
+  <lf-node key="exit" title="Exit fallback" kicker="harness/exit.rs" delta="records hookless file" diff="added"></lf-node>
+  <lf-node key="saved" title="session_inputs.provider_thread" kicker="Single source of truth" delta="drives has_provider_history"></lf-node>
+  <lf-node key="resolve" title="saved_thread &amp; run::resume" kicker="Resume resolver" delta="one reader, carries request" diff="changed"></lf-node>
+  <lf-node key="admit" title="Admission carry-forward" kicker="attach_in / claim_session_input_in" delta="resets selection atomically" diff="changed"></lf-node>
+  <lf-tier label="Writers">hooks exit</lf-tier>
+  <lf-tier label="Saved state">saved</lf-tier>
+  <lf-tier label="Next launch">resolve admit</lf-tier>
+  <lf-edge from="hooks" to="saved" diff="changed"></lf-edge>
+  <lf-edge from="exit" to="saved" diff="added"></lf-edge>
+  <lf-edge from="saved" to="resolve" diff="changed"></lf-edge>
+  <lf-edge from="saved" to="admit" diff="changed"></lf-edge>
+</lf-map>
+</div>
+
+<div>
+<section data-panel="node:hooks">
+<h3>Hooks &amp; Pi observer — startup selects, turns save</h3>
+<p>Pre-spawn writes for <code>ThreadName::Assigned</code> launches are removed from <code>native_session.rs</code> (Codex remote keeps its pre-spawn write because <code>open_native</code> already ran <code>thread/start</code>). In <code>steers.rs</code>, <code>SessionStart</code> with <code>source: "startup" | "clear"</code> updates only <code>agent_sessions.provider_thread</code>; only <code>NativeBoundary::Turn</code> and <code>Select { source: "resume" | "fork" }</code> write <code>session_inputs.provider_thread</code>. Pi's <code>observe_native</code> gates <code>NativeBoundary::Turn</code> on <code>persisted(&amp;thread)</code>.</p>
+<lf-diff path="rust/loopflow-storage/src/sqlite/steers.rs" lines="55-95">
+  <lf-note line="62">Steady-state turns check both selection and saved input in one read query, keeping turn 2+ off the write lock.</lf-note>
+  <lf-note line="84">Startup and /clear no longer populate session_inputs.provider_thread before any turn happens.</lf-note>
+</lf-diff>
+</section>
+
+<section data-panel="node:exit">
+<h3>Exit fallback — records a fact, never repairs selection</h3>
+<p>Bare or hookless launches can persist a transcript without firing a turn hook. At exit, <code>record_saved_thread</code> checks whether <code>session_inputs.provider_thread</code> is still unset and, if the transcript exists on disk (via <code>native_thread_exists</code> for Claude/Codex or <code>locate_transcript</code> for Pi/OpenCode/Antigravity, with OpenCode now verifying <code>session_v2</code>), records it under the exiting attachment. Exit never touches <code>agent_sessions.provider_thread</code>.</p>
+<lf-diff path="rust/loopflow-execution/src/harness/exit.rs" lines="58-112">
+  <lf-note line="88">Typed launcher.provider() separates Claude/Codex account-home checks from locate_transcript — no string match remains after 67423f609.</lf-note>
+  <lf-note line="98">Guarded by with_session_attachment so a late exit from a replaced process cannot overwrite a takeover's input.</lf-note>
+</lf-diff>
+</section>
+
+<section data-panel="node:saved">
+<h3>Two columns, zero schema changes</h3>
+<table>
+<thead><tr><th>Column</th><th>Meaning</th><th>Writers</th><th>Readers</th></tr></thead>
+<tbody>
+<tr><td><code>session_inputs.provider_thread</code></td><td>Saved, resumable provider thread</td><td>Turn boundary (<code>Turn</code> / <code>resume</code> / <code>fork</code>), headless <code>system/init</code>, admission carry-forward, exit file check, Codex remote <code>open_native</code></td><td><code>transcript::saved_thread</code>, <code>has_provider_history</code> (<code>lf session ls</code>, Desktop)</td></tr>
+<tr><td><code>agent_sessions.provider_thread</code></td><td>Live process selection while attached</td><td><code>attach_in</code> (resets from current input), <code>with_provider_context</code>, live observers</td><td>Wakes, live model switch, authority checks, <code>agent_session_id</code> wire field (never resumed from)</td></tr>
+</tbody>
+</table>
+<p><code>LfProcessRuntime::conversation_resume_token</code> and its launch-time fallbacks are deleted.</p>
+</section>
+
+<section data-panel="node:resolve">
+<h3>One resolver &amp; fresh-thread request prefix</h3>
+<p>Interactive openers (<code>prepare_input</code>, <code>create_thread</code>, <code>fork</code>) and headless turns (<code>resolve_session_config</code>, <code>conversation_log::continuation</code>) all call <code>transcript::saved_thread</code>. When no saved thread exists, <code>run::resume</code> prefixes <code>session.request</code> before the steer message.</p>
+<lf-diff path="rust/loopflow-execution/src/transcript/mod.rs" lines="92-121">
+  <lf-note line="107">Only Claude and Codex return None when the transcript file is gone; Pi keeps its saved path so validate_resume refuses a deleted file.</lf-note>
+</lf-diff>
+<lf-diff path="rust/loopflow/src/lf/commands/run.rs" lines="185-202">
+  <lf-note line="190">Cross-harness falls back to session.request when continuation is None (unsaved or 0-turn history), instead of failing.</lf-note>
+</lf-diff>
+</section>
+
+<section data-panel="node:admit">
+<h3>Admission resets selection and carries saved threads forward</h3>
+<p>Every launch runs <code>attach_in</code>, which sets <code>agent_sessions.provider_thread</code> from the current input's saved thread (clearing any stale selection even after a <code>SIGKILL</code> that skipped exit code). When a headless turn appends a new input, <code>claim_session_input_in</code> writes <code>resume_thread</code> onto the new input inside the same transaction so a turn that dies before <code>system/init</code> still stays resumable.</p>
+<lf-diff path="rust/loopflow-storage/src/sqlite/processes.rs" lines="610-625">
+  <lf-note line="615">One SQL statement guarantees a stale selection from a crashed or killed launch cannot survive into the next launch.</lf-note>
+</lf-diff>
+<lf-diff path="rust/loopflow-storage/src/sqlite/sessions.rs" lines="952-969">
+  <lf-note line="958">Carry-forward keeps Turn 1's saved thread on Turn 2's input even if Turn 2 fails before the provider starts.</lf-note>
+</lf-diff>
+</section>
+</div>
+</div>
+</section>
+
+<section data-region="trade-offs">
+<h2>Trade-offs &amp; security</h2>
+<ul>
+  <li><strong>Reset selection at admission instead of exit:</strong> exit code never runs after <code>SIGKILL</code>. If a killed managed Pi holder left a phantom path in <code>agent_sessions.provider_thread</code>, Pi's next <code>session_start</code> (<code>NativeBoundary::Activate</code>) would be rejected unless admission cleared the selection first. Resetting in <code>attach_in</code> covers every launch path with or without exit settlement.</li>
+  <li><strong>SQLite-only <code>lf session list</code> over filesystem sweeps:</strong> pre-fix databases that recorded a thread without a transcript still show <strong>Open here</strong> in the list until opened once. Avoiding per-Session filesystem probes keeps the busiest inventory read fast and purely in SQLite.</li>
+  <li><strong>Prefix <code>session.request</code> on unsaved headless turns:</strong> matches interactive <code>lf resume</code> and restart, preserving context when a prepared or forked conversation failed before saving and gets steered with a short follow-up like <code>"try again"</code>.</li>
+  <li><strong>Pi deleted-file refusal kept intact:</strong> unlike Claude and Codex, Pi 1.3.0 silently creates a blank thread on a missing <code>--session</code> path, so <code>saved_thread</code> leaves saved Pi paths intact for <code>validate_resume</code> to refuse explicitly.</li>
+  <li><strong>Security &amp; deeper review:</strong> touches no auth, credentials, Modal/Daytona forwarding, telemetry, outbound network, schema migrations, or wire DTOs — neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed.</li>
+</ul>
+</section>
+
+<section data-region="outside-findings">
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Failed cross-provider turn followed by a plain retry" recommendation="File Task">
+<p>If <code>lf -b -a codex steer &lt;session&gt; "continue"</code> runs on a saved Claude conversation and dies before Codex's <code>system/init</code>, the Session's latest input is now on <code>codex</code> with <code>provider_thread = NULL</code>. A subsequent plain <code>lf -b steer &lt;session&gt; "retry"</code> sees matching providers with no saved thread, so it carries <code>session.request</code> rather than importing the earlier Claude transcript (which is still on disk and named by the prior input). Not a regression — the same sequence lost the log before this branch — and fixable by importing from the nearest saved input when the current one has none.</p>
+<p><button data-lf='{"kind":"work.create","title":"Import from nearest saved input after a failed cross-provider turn"}'>File Task</button></p>
+</lf-component>
+
+<h3>Dropped</h3>
+<ul>
+  <li><strong>Pre-fix rows reading "Open here" until opened once:</strong> accepted limit; opening once recovers via <code>saved_thread</code>, and avoiding per-Session filesystem probes keeps <code>lf session list</code> SQLite-only.</li>
+  <li><strong><code>UserPromptSubmit</code> records slightly before the transcript file lands:</strong> <code>native_thread_exists</code> recovers Claude/Codex on read, OpenCode's <code>--session</code> creates when absent, and Pi gates on <code>persisted(&amp;thread)</code>.</li>
+  <li><strong>String-matched harness checks in <code>thread_lost</code> / <code>exit.rs</code>:</strong> already resolved in <code>67423f609</code> via typed <code>launcher.provider()</code> and <code>native_thread_exists</code>; unifying account-home lookup into all five <code>Launcher</code> impls is not worth the churn.</li>
+  <li><strong>Selection writes in <code>replace_input_in</code> / <code>replace_session_input_prepared</code> overwritten at admission:</strong> harmless between input replacement and the next launch; deleting them adds churn across storage callers and tests for no visible gain.</li>
+  <li><strong>Pass 3 manual DB-mutation error on interactive Codex:</strong> artifact of manually overwriting both thread columns while an interactive attachment was settling; the committed Codex rollout-loss test passes.</li>
+</ul>
+
+<h3>Open choice</h3>
+<div data-choice="f1" data-label="1. Failed cross-provider turn retry">
+  <p><strong>1.</strong> After a failed cross-provider turn (e.g. <code>lf -b -a codex steer</code> dying before Codex starts on a saved Claude conversation), should a plain <code>lf -b steer</code> import the earlier saved Claude log?</p>
+  <button data-value="1a">1a. File follow-up Task to import from the nearest saved input (Recommended)</button>
+  <button data-value="1b">1b. Drop — keep falling back to session.request unless seen in practice</button>
+</div>
+</section>

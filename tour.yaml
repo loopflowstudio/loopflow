@@ -1,12 +1,26 @@
 at: 67423f6098c34a6a0ad18e8bab56ad6d26a8b73b
 first:
   - path: docs/sessions.md
-    why: Documents the behavior
+    why: Documents unsaved-launch and headless steer recovery
+  - path: rust/loopflow-execution/src/transcript/mod.rs
+    why: Canonical saved_thread resolver and native_thread_exists
+  - path: rust/loopflow-storage/src/sqlite/processes.rs
+    why: Admission resets selection from current input
+  - path: rust/loopflow-storage/src/sqlite/sessions.rs
+    why: Headless admission carries resume_thread onto new input
   - path: rust/loopflow-storage/src/sqlite/steers.rs
-    why: Saved-thread selection and admission
-  - path: rust/loopflow-execution/src/agent/session.rs
-    why: Resume only from saved provider threads
+    why: Startup and /clear select without saving history
+  - path: rust/loopflow-execution/src/harness/exit.rs
+    why: Exit records hookless transcripts under exiting attachment
+  - path: rust/loopflow-execution/src/harness/native_session.rs
+    why: Drops pre-spawn writes for assigned threads
   - path: rust/loopflow-execution/src/harness/pi.rs
-    why: Pi fails on missing session file
+    why: Gates Pi turn recording on persisted file
+  - path: rust/loopflow-execution/src/agent/session.rs
+    why: Headless config resolves resume_token via saved_thread
+  - path: rust/loopflow/src/lf/commands/run.rs
+    why: Carries session.request when no thread is saved
+  - path: rust/loopflow-execution/src/ops/session/conversation_log.rs
+    why: Cross-provider continuation reads saved_thread only
   - path: rust/loopflow/tests/session_launch_contract.rs
-    why: CLI-level recovery contract
+    why: CLI recovery contract across harnesses and crashes

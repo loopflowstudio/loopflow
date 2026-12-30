@@ -629,10 +629,15 @@ final class SessionChatTests: XCTestCase {
             selection.target = .page(machineId: "mini", workspace: nil, path: "study.html")
             let view = fixture.review($selection.target).ground(.stage).scene(theme)
             try await capture(view, name: "review-peer-away-list-\(theme.name)", width: 375) { window in
-                let page = try await Self.reviewPage(in: window)
+                // The layout and navigation checks only need a mounted browser.
+                func laidOutBrowser() -> WKWebView? {
+                    window.firstView(WKWebView.self) { $0.bounds.height > 0 }
+                }
+                try await Self.until { laidOutBrowser() != nil }
+                let page = try XCTUnwrap(laidOutBrowser())
                 let height = page.bounds.height
                 await fixture.server.setPeerOnline(false)
-                try await Self.until { page.bounds.height < height }
+                try await Self.until { page.window === window && page.bounds.height < height }
                 selection.target = .review
                 try await Self.until { page.window == nil }
             }

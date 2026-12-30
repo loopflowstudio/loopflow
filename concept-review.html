@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Concept Review: Loopflow Mobile Work Identity &amp; Workspace Placement</title>
+<title>Concept Review: Loopflow Mobile Work Identity &amp; Workspace Placement (Built at b5c41215ad)</title>
 <style>
 /* Written by scripts/theme_catalogue.py from Loopflow Light and Loopflow Dark. Do not edit.
  * Override individual properties in .lf/theme.css. */
@@ -1151,13 +1151,49 @@ button.lf-mark-number {
 </head>
 <body>
 <main class="lf-page">
-<h1>Concept Review: Loopflow Mobile Work Identity &amp; Workspace Placement</h1>
+<h1>Concept Review: Loopflow Mobile Work Identity &amp; Workspace Placement (Built at <code>b5c41215ad</code>)</h1>
 
-<p><strong>Area &amp; setup:</strong> Loopflow Mobile’s Work-identity and Workspace-placement seam across <code>LoopflowMobile</code>, <code>LoopflowiOS</code>, and the shared <code>ServedRead</code> / <code>RegistryQuery</code> reads consumed by <code>LoopflowMac</code>. Serves one person carrying an iPhone paired over Tailscale to a laptop while Work runs and moves between the laptop and an always-on second Machine (<code>mini</code>).</p>
+<p><strong>Area &amp; setup:</strong> Loopflow Mobile’s Work-identity and Workspace-placement seam across <code>LoopflowMobile</code>, <code>LoopflowiOS</code>, and the shared <code>ServedRead</code> / <code>RegistryQuery</code> Work and Workspace reads consumed by <code>LoopflowMac</code>. Serves one person carrying an iPhone paired over Tailscale to a laptop while Work runs and moves between the laptop and an always-on second Machine (<code>mini</code>).</p>
 
 <section data-region="review-targets">
-  <h2>Review targets</h2>
-  <p>Pre-code plan review (<code>HEAD</code> sits on base <code>e90d0ab690</code> with no production diff yet; <code>plan.md</code> has no <code>## Review targets</code> section). Clear conceptual fixes below have been applied directly to <code>.lf/scratch/plan.md</code> and recorded in <code>.lf/scratch/questions.md</code> so <code>implement</code> can act immediately.</p>
+  <h2>Review targets &amp; outcome verification</h2>
+  <p><code>plan.md</code> had no open <code>## Review targets</code> (the pre-code plan review applied its conceptual fixes directly to <code>plan.md</code> before implementation). Checked against built <code>HEAD</code> (<code>b5c41215ad</code> over base <code>e90d0ab690</code>, spanning <code>2a8face756</code>, <code>87505ebcb9</code>, and <code>b5c41215ad</code>):</p>
+  <table>
+    <thead>
+      <tr>
+        <th>Target</th>
+        <th>Status</th>
+        <th>Evidence at <code>HEAD</code></th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Every Work identity in <code>LoopflowMobile</code> &amp; <code>LoopflowiOS</code> is <code>WorkId</code>; zero <code>WorkId(work.id)</code> / <code>WorkId(issue)</code> / <code>WorkId($0)</code> rewraps</td>
+        <td><strong>Met</strong></td>
+        <td><code>rg</code> sweep returns 0 hits across <code>LoopflowMobile</code>, <code>LoopflowiOS</code>, <code>LoopflowTests</code>, and <code>LoopflowiOSTests</code>. Only three entry-point <code>WorkId(...)</code> normalizations remain (<code>MobileWork.init(_ created:)</code>, <code>MobileDeckView.savedScope</code>, <code>MobileDeckView.openDeepLink</code>, plus <code>MobileSubmissions.resolveReceipt</code> via <code>map(WorkId.init)</code>).</td>
+      </tr>
+      <tr>
+        <td><code>TaskCheckout</code> &amp; <code>TaskNotStarted</code> retired; <code>WorkFilesTree.follow()</code> compares only <code>(machine, workspace: WorkspaceId?)</code></td>
+        <td><strong>Met</strong></td>
+        <td><code>TaskCheckout.swift</code> moved to <code>WorkPlacement.swift</code> (internal <code>WorkPlacement</code> + <code>WorkNotStarted</code>, zero typealiases). <code>MobileControlConnectionTests.placementStaysTheSameWhenPullRequestMetadataChanges</code> verifies PR metadata changes keep <code>WorkPlacement</code> equal so <code>workspace.files.watch</code> does not restart.</td>
+      </tr>
+      <tr>
+        <td><code>WorkspaceAddress</code> reused directly on Workspace file reads &amp; watches</td>
+        <td><strong>Met</strong></td>
+        <td><code>87505ebcb9</code> unified <code>RegistryQuery.workspaceFiles</code>, <code>workspaceFile</code>, <code>workspaceFind</code>, and <code>watchFiles</code> onto <code>WorkspaceAddress</code> across <code>Loopflow</code>, <code>LoopflowMac</code>, <code>LoopflowMobile</code>, and <code>LoopflowiOS</code>, and collapsed <code>WorkFilesTree.found</code> into <code>address: WorkspaceAddress?</code>.</td>
+      </tr>
+      <tr>
+        <td><code>ServedRead.workShow</code>, <code>.workProof</code>, <code>.runShow</code>, and <code>.repoPath</code> speak <code>WorkId</code> with identical wire JSON</td>
+        <td><strong>Met</strong></td>
+        <td>All four cases and their <code>RegistryQuery</code> wrappers take <code>WorkId</code>; <code>LiveWorkTransport</code> and <code>SettingsProjects</code> drop <code>.rawValue</code> unwraps and type <code>repositoryPaths: [WorkId: String]</code>.</td>
+      </tr>
+      <tr>
+        <td>String interpolations &amp; persisted keys emit raw string bytes (never <code>WorkId(rawValue: ...)</code>)</td>
+        <td><strong>Met</strong></td>
+        <td>Every interpolation match in <code>LoopflowMobile</code> / <code>LoopflowiOS</code> uses <code>.rawValue</code> (<code>RemoteMobileClient.shellID</code> → <code>"mobile-\(work.rawValue)"</code>, <code>WorkPanelsView.sessionsFailed</code>, <code>WorkListView.complete</code>). <code>TerminalReplies.Record.task: String</code> and <code>terminal-&lt;hex&gt;.json</code> filenames stay byte-identical.</td>
+      </tr>
+    </tbody>
+  </table>
 </section>
 
 <section data-region="domain-alignment">
@@ -1166,236 +1202,324 @@ button.lf-mark-number {
     <thead>
       <tr>
         <th>Domain concept</th>
-        <th>Current code</th>
+        <th>Built code at <code>HEAD</code></th>
         <th>Alignment &amp; mismatch</th>
       </tr>
     </thead>
     <tbody>
       <tr>
         <td><strong>Work identity (<code>WorkId</code>)</strong></td>
-        <td><code>MobileWorkRow.id</code>, <code>Work.id</code>, and most <code>ServedRead.work*</code> cases use <code>WorkId</code>; <code>MobileWork.id</code>, <code>WorkFilesTree.issue</code>, <code>SessionTranscriptStream.Route.work</code>, <code>MobilePanelDeck.modes</code>, <code>RemoteMobileClient</code> methods, <code>WorkListView.active</code>, and four <code>ServedRead</code> cases (<code>workShow</code>, <code>workProof</code>, <code>runShow</code>, <code>repoPath</code>) still pass raw <code>String</code>.</td>
-        <td><strong>Split identity.</strong> Forces repeated <code>WorkId(work.id)</code> rewraps and <code>.rawValue</code> unwraps across panels and views. The draft plan fixed <code>workShow</code> and <code>workProof</code>, but missed <code>ServedRead.runShow</code> (already wrapped by <code>RegistryQuery.runShow(_:work:)</code>), <code>ServedRead.repoPath</code> / <code>repositoryPath</code>, and <code>TerminalReplies</code>.</td>
+        <td><code>MobileWork.id</code>, <code>WorkFilesTree.work</code>, <code>SessionTranscriptStream.work</code>, <code>MobilePanelDeck.modes</code>, <code>RemoteMobileClient</code> methods, <code>WorkListView.active</code>, <code>AgentsGrid.active</code>, <code>TerminalReplies</code>, <code>Perf.openings</code>, and all Work-scoped <code>ServedRead</code> / <code>RegistryQuery</code> reads use <code>WorkId</code>.</td>
+        <td><strong>Aligned.</strong> Dead wrappers (<code>WorkPanelsView.workID</code>, <code>Route.task</code>, <code>RemoteMobileClient.primarySession(work:)</code>) are deleted. Remaining <code>.rawValue</code> conversions sit strictly at wire, persistence, clipboard/notice key, and shared-chat edges.</td>
       </tr>
       <tr>
-        <td><strong>Work’s Workspace placement</strong> (owning Machine + open Workspace address)</td>
-        <td><code>TaskCheckout(machine: String, workspace: Workspace?)</code> in <code>TaskCheckout.swift</code>, plus ad-hoc <code>(WorkspaceId, machine: String)</code> tuples in <code>TaskCheckout.swift</code> and <code>WorkFilesTree.swift</code>, alongside <code>Loopflow.WorkspaceAddress</code>.</td>
-        <td><strong>Biggest mismatch.</strong> Renaming to <code>WorkCheckout</code> preserves the retired noun <em>Checkout</em> (<code>docs/view-ontology.md</code> §2 retires Checkout in favor of <strong>Workspace</strong>), duplicates <code>WorkspaceAddress</code>, and holds a 13-field <code>Workspace</code> DTO whose <code>Equatable</code> check restarts <code>workspace.files.watch</code> whenever unrelated PR, landing, CI, or run metadata changes.</td>
+        <td><strong>Workspace address &amp; Work placement</strong></td>
+        <td><code>WorkPlacement(machine: String, workspace: WorkspaceId?)</code> derives <code>WorkspaceAddress?</code>; <code>RegistryQuery.workspaceFiles</code> / <code>workspaceFile</code> / <code>workspaceFind</code> / <code>watchFiles</code> all accept <code>WorkspaceAddress</code> across Desktop and Mobile.</td>
+        <td><strong>Core seam aligned; minor adjacent split remains.</strong> Inside Mobile, three representations still coexist for different needs: <code>WorkPlacement</code> (narrow watch identity), <code>MobileWorkRow.workspace: (machine: String, workspace: Workspace)?</code> (carries <code>branch</code> / <code>pullRequest</code> for menus), and <code>MobileWork.workspace: WorkspaceIdentity?</code> (path-based checkout for <code>MobileLinks</code>). Lower-level <code>ServedRead.workspace*</code> (optional <code>machine: String?</code>) and internal <code>RemoteMobileClient.shell(work:)</code> still unpack <code>(workspace, machine)</code>.</td>
       </tr>
       <tr>
         <td><strong>Work not started on owning Machine</strong></td>
-        <td><code>TaskNotStarted</code> (<code>"No Workspace yet."</code>) thrown by <code>RemoteMobileClient</code> and caught by <code>TerminalLink</code> to render <code>.notStarted</code> without conflating unreachable Machines.</td>
-        <td><strong>Aligned after rename</strong> → <code>WorkNotStarted</code>. Distinct control-flow behavior mirroring <code>ServerError.notStarted</code>; must survive.</td>
+        <td>Internal <code>WorkNotStarted</code> (<code>"No Workspace yet."</code>) thrown by <code>RemoteMobileClient.workspaceAddress(for:)</code> and caught by <code>TerminalLink</code> to enter <code>.notStarted</code>.</td>
+        <td><strong>Aligned.</strong> Mirrors <code>ServerError.notStarted</code> without conflating unreachable Machines.</td>
       </tr>
       <tr>
         <td><strong>On-device terminal reply recovery</strong></td>
-        <td><code>TerminalReplies(cache:task: String)</code> and <code>SessionTranscriptCache.File.terminal(String)</code> keep raw <code>String</code> even though every caller holds a <code>WorkId</code>.</td>
-        <td><strong>Unnecessary boundary leak.</strong> <code>Record.task: String</code> can stay untouched for byte-identical on-disk JSON and filenames (<code>terminal-&lt;hex&gt;.json</code>) while <code>TerminalReplies</code> and <code>File.terminal</code> take <code>WorkId</code>, eliminating 3 <code>.rawValue</code> unwraps.</td>
+        <td><code>TerminalReplies(cache:work: WorkId)</code> and <code>SessionTranscriptCache.File.terminal(WorkId)</code> speak <code>WorkId</code> in memory while serializing <code>Record.task: String</code> and hashing <code>work.rawValue</code>.</td>
+        <td><strong>Aligned.</strong> Zero migration risk; preserves byte-identical recovery files on device.</td>
       </tr>
       <tr>
         <td><strong>Shared chat &amp; session <code>task: String?</code> seam</strong></td>
-        <td><code>SessionContinuityController</code>, <code>SessionLiveTailController</code>, <code>ChatDraftFile</code>, <code>ServedRead.session*</code>, and <code>ServerOperation.session*</code> take <code>task: String?</code>.</td>
-        <td><strong>Deliberate boundary (separate outcome).</strong> Shared with Desktop and persisted <code>PendingSessionSteer</code> files; <code>SessionTranscriptStream</code> and <code>RemoteMobileClient</code> convert <code>work.rawValue</code> at this edge.</td>
+        <td><code>SessionTranscriptStream</code> unwraps <code>work?.rawValue</code> at 10 call sites to <code>SessionContinuityController</code>, <code>SessionLiveTailController</code>, <code>ChatDraftFile</code>, <code>ServedRead.session*</code>, and <code>RegistryQuery.session*</code>; <code>RemoteMobileClient</code> unwraps <code>work.rawValue</code> for <code>ServerOperation.sessionAttach</code> / <code>.sessionOpen</code>.</td>
+        <td><strong>Largest remaining mismatch (separate outcome).</strong> Shared with Desktop and persisted <code>PendingSessionSteer</code> files; cleanly quarantined to <code>SessionTranscriptStream</code> and <code>RemoteMobileClient</code> in this PR.</td>
       </tr>
       <tr>
         <td><strong>Wire creation &amp; deep-link DTOs</strong></td>
-        <td><code>TaskCreateReceipt.CreatedTask.id</code>, <code>CreationLookup.taskId</code>, and <code>WorkLink.Target.taskId</code> decode as <code>String</code> / <code>String?</code>.</td>
-        <td><strong>Deliberate boundary (separate outcome).</strong> Shared with Desktop and pinned in <code>DTOFixtureTests</code>; wrapped once via <code>WorkId(...)</code> at Mobile entry.</td>
+        <td><code>TaskCreateReceipt.CreatedTask.id</code>, <code>CreationLookup.taskId</code>, and <code>WorkLink.Target.taskId</code> remain <code>String</code> / <code>String?</code>.</td>
+        <td><strong>Deliberate boundary (separate outcome).</strong> Shared with Desktop and pinned in <code>DTOFixtureTests</code>; normalized once into <code>WorkId</code> at Mobile entry.</td>
       </tr>
     </tbody>
   </table>
 </section>
 
 <section data-region="biggest-mismatch">
-  <h2>Biggest mismatch: <code>TaskCheckout</code> keeps a retired noun and over-captures <code>Workspace</code></h2>
-  <p>In the two-Machine setup (phone → laptop → <code>mini</code>), only two files touch <code>TaskCheckout</code>: <code>TaskCheckout.swift</code> itself and <code>WorkFilesTree.swift</code>. Neither ever reads <code>Workspace.branch</code>, <code>path</code>, <code>pullRequest</code>, <code>landing</code>, <code>ciIncident</code>, or <code>primaryRunId</code>—both only need the owning <code>machine</code> and the open <code>WorkspaceId</code> (i.e. <code>Loopflow.WorkspaceAddress</code> once started).</p>
-  <p>Because <code>TaskCheckout</code> stores the full 13-field <code>Workspace?</code> DTO, <code>WorkFilesTree.follow()</code>’s <code>if current == watched</code> check fires whenever planning advances and any PR, CI, landing, or <code>primaryRunId</code> field updates on the same open Workspace—cancelling and restarting <code>workspace.files.watch</code> for a Work that never moved.</p>
+  <h2>Resolved core mismatch &amp; largest remaining boundary</h2>
+  <p><strong>Resolved in this branch:</strong> Replacing <code>TaskCheckout(machine: String, workspace: Workspace?)</code> with internal <code>WorkPlacement(machine: String, workspace: WorkspaceId?)</code> and unifying <code>RegistryQuery</code> Workspace reads onto <code>WorkspaceAddress</code> eliminated the retired <em>Checkout</em> noun, removed ad-hoc <code>(WorkspaceId, machine: String)</code> tuples across Desktop and Mobile, and stopped PR/CI/run metadata churn from restarting <code>workspace.files.watch</code>.</p>
 
   <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-      <h3>Before (current code / draft plan’s <code>WorkCheckout</code>)</h3>
-      <p>Keeps the retired <em>Checkout</em> noun, duplicates <code>WorkspaceAddress</code> with <code>(WorkspaceId, machine: String)</code> tuples, and compares the entire <code>Workspace</code> DTO in <code>WorkFilesTree.follow()</code>.</p>
-      <div class="lf-codeblock" data-path="swift/LoopflowMobile/TaskCheckout.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/TaskCheckout.swift</span><span class="lf-codeblock-range">:1-42</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1"><td class="lf-ln lf-ln-single">1</td><td>import Foundation</td></tr>
-<tr class="lf-code-row" data-line="2"><td class="lf-ln lf-ln-single">2</td><td>import Loopflow</td></tr>
-<tr class="lf-code-row" data-line="3"><td class="lf-ln lf-ln-single">3</td><td></td></tr>
-<tr class="lf-code-row" data-line="4"><td class="lf-ln lf-ln-single">4</td><td>/// Where a Task&#39;s files and shell are: the Machine that runs it, and its</td></tr>
-<tr class="lf-code-row" data-line="5"><td class="lf-ln lf-ln-single">5</td><td>/// Workspace there once it has one.</td></tr>
-<tr class="lf-code-row" data-line="6"><td class="lf-ln lf-ln-single">6</td><td>public struct TaskCheckout: Equatable, Sendable {</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">Holds the entire 13-field <code>Workspace</code> DTO even though every caller only reads <code>workspace.id</code>.</td></tr>
-<tr class="lf-code-row" data-line="7"><td class="lf-ln lf-ln-single">7</td><td>    public let machine: String</td></tr>
-<tr class="lf-code-row" data-line="8"><td class="lf-ln lf-ln-single">8</td><td>    public let workspace: Workspace?</td></tr>
-<tr class="lf-code-row" data-line="9"><td class="lf-ln lf-ln-single">9</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="10"><td class="lf-ln lf-ln-single">10</td><td></td></tr>
-<tr class="lf-code-row" data-line="11"><td class="lf-ln lf-ln-single">11</td><td>/// A Task with no Workspace yet, so nothing to read or open.</td></tr>
-<tr class="lf-code-row" data-line="12"><td class="lf-ln lf-ln-single">12</td><td>public struct TaskNotStarted: LocalizedError {</td></tr>
-<tr class="lf-code-row" data-line="13"><td class="lf-ln lf-ln-single">13</td><td>    public var errorDescription: String? { &quot;No Workspace yet.&quot; }</td></tr>
-<tr class="lf-code-row" data-line="14"><td class="lf-ln lf-ln-single">14</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="15"><td class="lf-ln lf-ln-single">15</td><td></td></tr>
-<tr class="lf-code-row" data-line="16"><td class="lf-ln lf-ln-single">16</td><td>extension RemoteMobileClient {</td></tr>
-<tr class="lf-code-row" data-line="17"><td class="lf-ln lf-ln-single">17</td><td>    /// The Work&#39;s owner names the Machine; that Machine names its open Workspace.</td></tr>
-<tr class="lf-code-row" data-line="18"><td class="lf-ln lf-ln-single">18</td><td>    /// An unreachable owner throws, so it never reads as Not started.</td></tr>
-<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>    public func checkout(task: String) async throws -&gt; TaskCheckout {</td></tr>
-<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>        let owner = try await query.workDetail(task).work.owner?.machineId ?? savedMachine.machineID</td></tr>
-<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>        let workspaces = try await query.workspaces(of: WorkId(task), machine: owner)</td></tr>
-<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>        return TaskCheckout(machine: owner, workspace: workspaces.first { $0.endedAt == nil })</td></tr>
-<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td></td></tr>
-<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>    private func workspace(task: String) async throws -&gt; (WorkspaceId, machine: String) {</td></tr>
+      <h3>Before (<code>e90d0ab690</code>)</h3>
+      <p><code>TaskCheckout</code> held the 13-field <code>Workspace</code> DTO, unpacked <code>(WorkspaceId, machine: String)</code> tuples, and caused <code>WorkFilesTree.follow()</code> to restart file watches on unrelated metadata updates.</p>
+      <div class="lf-codeblock" data-path="swift/LoopflowMobile/TaskCheckout.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/TaskCheckout.swift</span><span class="lf-codeblock-range">:1-42 at base</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="1"><td class="lf-ln lf-ln-single">1</td><td>import Foundation</td></tr>
+<tr class="lf-code-row" data-old-line="2"><td class="lf-ln lf-ln-single">2</td><td>import Loopflow</td></tr>
+<tr class="lf-code-row" data-old-line="3"><td class="lf-ln lf-ln-single">3</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="4"><td class="lf-ln lf-ln-single">4</td><td>/// Where a Task&#39;s files and shell are: the Machine that runs it, and its</td></tr>
+<tr class="lf-code-row" data-old-line="5"><td class="lf-ln lf-ln-single">5</td><td>/// Workspace there once it has one.</td></tr>
+<tr class="lf-code-row" data-old-line="6"><td class="lf-ln lf-ln-single">6</td><td>public struct TaskCheckout: Equatable, Sendable {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">Held the full 13-field <code>Workspace</code> DTO even though callers only needed <code>workspace.id</code>.</td></tr>
+<tr class="lf-code-row" data-old-line="7"><td class="lf-ln lf-ln-single">7</td><td>    public let machine: String</td></tr>
+<tr class="lf-code-row" data-old-line="8"><td class="lf-ln lf-ln-single">8</td><td>    public let workspace: Workspace?</td></tr>
+<tr class="lf-code-row" data-old-line="9"><td class="lf-ln lf-ln-single">9</td><td>}</td></tr>
+<tr class="lf-code-row" data-old-line="10"><td class="lf-ln lf-ln-single">10</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="11"><td class="lf-ln lf-ln-single">11</td><td>/// A Task with no Workspace yet, so nothing to read or open.</td></tr>
+<tr class="lf-code-row" data-old-line="12"><td class="lf-ln lf-ln-single">12</td><td>public struct TaskNotStarted: LocalizedError {</td></tr>
+<tr class="lf-code-row" data-old-line="13"><td class="lf-ln lf-ln-single">13</td><td>    public var errorDescription: String? { &quot;No Workspace yet.&quot; }</td></tr>
+<tr class="lf-code-row" data-old-line="14"><td class="lf-ln lf-ln-single">14</td><td>}</td></tr>
+<tr class="lf-code-row" data-old-line="15"><td class="lf-ln lf-ln-single">15</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="16"><td class="lf-ln lf-ln-single">16</td><td>extension RemoteMobileClient {</td></tr>
+<tr class="lf-code-row" data-old-line="17"><td class="lf-ln lf-ln-single">17</td><td>    /// The Work&#39;s owner names the Machine; that Machine names its open Workspace.</td></tr>
+<tr class="lf-code-row" data-old-line="18"><td class="lf-ln lf-ln-single">18</td><td>    /// An unreachable owner throws, so it never reads as Not started.</td></tr>
+<tr class="lf-code-row" data-old-line="19"><td class="lf-ln lf-ln-single">19</td><td>    public func checkout(task: String) async throws -&gt; TaskCheckout {</td></tr>
+<tr class="lf-code-row" data-old-line="20"><td class="lf-ln lf-ln-single">20</td><td>        let owner = try await query.workDetail(task).work.owner?.machineId ?? savedMachine.machineID</td></tr>
+<tr class="lf-code-row" data-old-line="21"><td class="lf-ln lf-ln-single">21</td><td>        let workspaces = try await query.workspaces(of: WorkId(task), machine: owner)</td></tr>
+<tr class="lf-code-row" data-old-line="22"><td class="lf-ln lf-ln-single">22</td><td>        return TaskCheckout(machine: owner, workspace: workspaces.first { $0.endedAt == nil })</td></tr>
+<tr class="lf-code-row" data-old-line="23"><td class="lf-ln lf-ln-single">23</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="24"><td class="lf-ln lf-ln-single">24</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="25"><td class="lf-ln lf-ln-single">25</td><td>    private func workspace(task: String) async throws -&gt; (WorkspaceId, machine: String) {</td></tr>
 <tr class="lf-line-note" data-notes><td colspan="2">Ad-hoc tuple duplicating <code>Loopflow.WorkspaceAddress</code>.</td></tr>
-<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>        let checkout = try await checkout(task: task)</td></tr>
-<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>        guard let workspace = checkout.workspace else { throw TaskNotStarted() }</td></tr>
-<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>        return (workspace.id, checkout.machine)</td></tr>
-<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td></td></tr>
-<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>    /// One file of the Task&#39;s checkout, or its version at commit `at`.</td></tr>
-<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>    public func file(task: String, path: String, maxBytes: UInt64? = nil) async throws -&gt; TaskFileSnapshot {</td></tr>
-<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>        let (workspace, machine) = try await workspace(task: task)</td></tr>
-<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>        return try await query.workspaceFile(workspace, machine: machine, path: path, maxBytes: maxBytes)</td></tr>
-<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td></td></tr>
-<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>    /// The phone&#39;s one shell in a Task&#39;s Workspace.</td></tr>
-<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>    func shell(task: String) async throws -&gt; (WorkspaceId, machine: String, shellID: String) {</td></tr>
-<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>        let (workspace, machine) = try await workspace(task: task)</td></tr>
-<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>        return (workspace, machine, Self.shellID(task: task))</td></tr>
-<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>}</td></tr>
-</tbody></table></div></div>
-      <div class="lf-codeblock" data-path="swift/LoopflowMobile/WorkFilesTree.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/WorkFilesTree.swift</span><span class="lf-codeblock-range">:125-150</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="125"><td class="lf-ln lf-ln-single">125</td><td>                guard let fleet = frame.body else {</td></tr>
-<tr class="lf-code-row" data-line="126"><td class="lf-ln lf-ln-single">126</td><td>                    unavailable = frame.unavailable ?? .sentence(&quot;Live file observation unavailable&quot;)</td></tr>
-<tr class="lf-code-row" data-line="127"><td class="lf-ln lf-ln-single">127</td><td>                    continue</td></tr>
-<tr class="lf-code-row" data-line="128"><td class="lf-ln lf-ln-single">128</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="129"><td class="lf-ln lf-ln-single">129</td><td>                let next = placement(fleet.machines)</td></tr>
-<tr class="lf-code-row" data-line="130"><td class="lf-ln lf-ln-single">130</td><td>                if next == seen { continue }</td></tr>
-<tr class="lf-code-row" data-line="131"><td class="lf-ln lf-ln-single">131</td><td>                do {</td></tr>
-<tr class="lf-code-row" data-line="132"><td class="lf-ln lf-ln-single">132</td><td>                    let current = try await client.checkout(task: issue)</td></tr>
-<tr class="lf-code-row" data-line="133"><td class="lf-ln lf-ln-single">133</td><td>                    try Task.checkCancellation()</td></tr>
-<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>                    seen = next</td></tr>
-<tr class="lf-code-row" data-line="135"><td class="lf-ln lf-ln-single">135</td><td>                    found = current</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">Compares full <code>Workspace?</code> equality: PR/landing/CI/run updates cancel and restart <code>watchFiles</code> on an unmoved Workspace.</td></tr>
-<tr class="lf-code-row" data-line="136"><td class="lf-ln lf-ln-single">136</td><td>                    if current == watched { continue }</td></tr>
-<tr class="lf-code-row" data-line="137"><td class="lf-ln lf-ln-single">137</td><td>                    files?.cancel()</td></tr>
-<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td>                    files = nil</td></tr>
-<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>                    watched = current</td></tr>
-<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>                    if let workspace = current.workspace {</td></tr>
-<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>                        files = Task { [weak self] in await self?.watchFiles(workspace.id, machine: current.machine) }</td></tr>
-<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>                    } else {</td></tr>
-<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>                        machineID = current.machine</td></tr>
-<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>                        checkout = nil</td></tr>
-<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>                        revision = nil</td></tr>
-<tr class="lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td>                        unavailable = nil</td></tr>
-<tr class="lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td>                        notStarted = true</td></tr>
-<tr class="lf-code-row" data-line="148"><td class="lf-ln lf-ln-single">148</td><td>                        listings = [:]</td></tr>
-<tr class="lf-code-row" data-line="149"><td class="lf-ln lf-ln-single">149</td><td>                    }</td></tr>
-<tr class="lf-code-row" data-line="150"><td class="lf-ln lf-ln-single">150</td><td>                } catch is CancellationError {</td></tr>
+<tr class="lf-code-row" data-old-line="26"><td class="lf-ln lf-ln-single">26</td><td>        let checkout = try await checkout(task: task)</td></tr>
+<tr class="lf-code-row" data-old-line="27"><td class="lf-ln lf-ln-single">27</td><td>        guard let workspace = checkout.workspace else { throw TaskNotStarted() }</td></tr>
+<tr class="lf-code-row" data-old-line="28"><td class="lf-ln lf-ln-single">28</td><td>        return (workspace.id, checkout.machine)</td></tr>
+<tr class="lf-code-row" data-old-line="29"><td class="lf-ln lf-ln-single">29</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="30"><td class="lf-ln lf-ln-single">30</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="31"><td class="lf-ln lf-ln-single">31</td><td>    /// One file of the Task&#39;s checkout, or its version at commit `at`.</td></tr>
+<tr class="lf-code-row" data-old-line="32"><td class="lf-ln lf-ln-single">32</td><td>    public func file(task: String, path: String, maxBytes: UInt64? = nil) async throws -&gt; TaskFileSnapshot {</td></tr>
+<tr class="lf-code-row" data-old-line="33"><td class="lf-ln lf-ln-single">33</td><td>        let (workspace, machine) = try await workspace(task: task)</td></tr>
+<tr class="lf-code-row" data-old-line="34"><td class="lf-ln lf-ln-single">34</td><td>        return try await query.workspaceFile(workspace, machine: machine, path: path, maxBytes: maxBytes)</td></tr>
+<tr class="lf-code-row" data-old-line="35"><td class="lf-ln lf-ln-single">35</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="36"><td class="lf-ln lf-ln-single">36</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="37"><td class="lf-ln lf-ln-single">37</td><td>    /// The phone&#39;s one shell in a Task&#39;s Workspace.</td></tr>
+<tr class="lf-code-row" data-old-line="38"><td class="lf-ln lf-ln-single">38</td><td>    func shell(task: String) async throws -&gt; (WorkspaceId, machine: String, shellID: String) {</td></tr>
+<tr class="lf-code-row" data-old-line="39"><td class="lf-ln lf-ln-single">39</td><td>        let (workspace, machine) = try await workspace(task: task)</td></tr>
+<tr class="lf-code-row" data-old-line="40"><td class="lf-ln lf-ln-single">40</td><td>        return (workspace, machine, Self.shellID(task: task))</td></tr>
+<tr class="lf-code-row" data-old-line="41"><td class="lf-ln lf-ln-single">41</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="42"><td class="lf-ln lf-ln-single">42</td><td>}</td></tr>
 </tbody></table></div></div>
     
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-      <h3>After (recommended — applied to <code>plan.md</code>)</h3>
-      <p>Replace <code>TaskCheckout</code> with <code>WorkPlacement</code> (<code>WorkPlacement.swift</code>) holding only <code>(machine: String, workspace: WorkspaceId?)</code> and deriving <code>Loopflow.WorkspaceAddress?</code>. Reuse <code>WorkspaceAddress</code> directly in <code>RemoteMobileClient</code> and <code>WorkFilesTree</code>.</p>
-      <div class="lf-codeblock" data-path="swift/Loopflow/Models/ViewAddress.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Models/ViewAddress.swift</span><span class="lf-codeblock-range">:118-129</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="118"><td class="lf-ln lf-ln-single">118</td><td>/// The Workspace ID is local to its Machine.</td></tr>
-<tr class="lf-code-row" data-line="119"><td class="lf-ln lf-ln-single">119</td><td>public struct WorkspaceAddress: Hashable, Codable, Sendable {</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">Shared canonical address type already used by <code>RegistryQuery.watchFiles</code> and <code>MobileReviewView</code>.</td></tr>
-<tr class="lf-code-row" data-line="120"><td class="lf-ln lf-ln-single">120</td><td>    public let workspace: WorkspaceId</td></tr>
-<tr class="lf-code-row" data-line="121"><td class="lf-ln lf-ln-single">121</td><td>    public let machine: String</td></tr>
-<tr class="lf-code-row" data-line="122"><td class="lf-ln lf-ln-single">122</td><td></td></tr>
-<tr class="lf-code-row" data-line="123"><td class="lf-ln lf-ln-single">123</td><td>    public init(workspace: WorkspaceId, machine: String) {</td></tr>
-<tr class="lf-code-row" data-line="124"><td class="lf-ln lf-ln-single">124</td><td>        self.workspace = workspace</td></tr>
-<tr class="lf-code-row" data-line="125"><td class="lf-ln lf-ln-single">125</td><td>        self.machine = machine</td></tr>
-<tr class="lf-code-row" data-line="126"><td class="lf-ln lf-ln-single">126</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="127"><td class="lf-ln lf-ln-single">127</td><td></td></tr>
-<tr class="lf-code-row" data-line="128"><td class="lf-ln lf-ln-single">128</td><td>    public var place: ViewAddress.Place { .workspace(machineId: machine, id: workspace) }</td></tr>
-<tr class="lf-code-row" data-line="129"><td class="lf-ln lf-ln-single">129</td><td>}</td></tr>
+      <h3>After (<code>b5c41215ad</code>)</h3>
+      <p><code>WorkPlacement</code> carries only <code>(machine, workspace: WorkspaceId?)</code>, derives <code>WorkspaceAddress?</code>, and feeds the shared <code>RegistryQuery</code> <code>WorkspaceAddress</code> reads directly.</p>
+      <div class="lf-codeblock" data-path="swift/LoopflowMobile/WorkPlacement.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/WorkPlacement.swift</span><span class="lf-codeblock-range">:1-40</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="1"><td class="lf-ln lf-ln-single">1</td><td>import Foundation</td></tr>
+<tr class="lf-code-row" data-line="2"><td class="lf-ln lf-ln-single">2</td><td>import Loopflow</td></tr>
+<tr class="lf-code-row" data-line="3"><td class="lf-ln lf-ln-single">3</td><td></td></tr>
+<tr class="lf-code-row" data-line="4"><td class="lf-ln lf-ln-single">4</td><td>/// The Machine that runs a Work and its open Workspace, once it has one.</td></tr>
+<tr class="lf-code-row" data-line="5"><td class="lf-ln lf-ln-single">5</td><td>struct WorkPlacement: Equatable, Sendable {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">Narrow placement identity: PR/CI/run changes leave equality intact.</td></tr>
+<tr class="lf-code-row" data-line="6"><td class="lf-ln lf-ln-single">6</td><td>    let machine: String</td></tr>
+<tr class="lf-code-row" data-line="7"><td class="lf-ln lf-ln-single">7</td><td>    let workspace: WorkspaceId?</td></tr>
+<tr class="lf-code-row" data-line="8"><td class="lf-ln lf-ln-single">8</td><td></td></tr>
+<tr class="lf-code-row" data-line="9"><td class="lf-ln lf-ln-single">9</td><td>    var address: WorkspaceAddress? {</td></tr>
+<tr class="lf-code-row" data-line="10"><td class="lf-ln lf-ln-single">10</td><td>        workspace.map { WorkspaceAddress(workspace: $0, machine: machine) }</td></tr>
+<tr class="lf-code-row" data-line="11"><td class="lf-ln lf-ln-single">11</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="12"><td class="lf-ln lf-ln-single">12</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="13"><td class="lf-ln lf-ln-single">13</td><td></td></tr>
+<tr class="lf-code-row" data-line="14"><td class="lf-ln lf-ln-single">14</td><td>struct WorkNotStarted: LocalizedError {</td></tr>
+<tr class="lf-code-row" data-line="15"><td class="lf-ln lf-ln-single">15</td><td>    var errorDescription: String? { &quot;No Workspace yet.&quot; }</td></tr>
+<tr class="lf-code-row" data-line="16"><td class="lf-ln lf-ln-single">16</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="17"><td class="lf-ln lf-ln-single">17</td><td></td></tr>
+<tr class="lf-code-row" data-line="18"><td class="lf-ln lf-ln-single">18</td><td>extension RemoteMobileClient {</td></tr>
+<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>    /// An unreachable owner throws, so it never reads as Not started.</td></tr>
+<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>    func placement(for work: WorkId) async throws -&gt; WorkPlacement {</td></tr>
+<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>        let owner = try await query.workDetail(work).work.owner?.machineId ?? machineID</td></tr>
+<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>        let workspaces = try await query.workspaces(of: work, machine: owner)</td></tr>
+<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>        return WorkPlacement(machine: owner, workspace: workspaces.first { $0.endedAt == nil }?.id)</td></tr>
+<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td></td></tr>
+<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>    private func workspaceAddress(for work: WorkId) async throws -&gt; WorkspaceAddress {</td></tr>
+<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>        guard let address = try await placement(for: work).address else { throw WorkNotStarted() }</td></tr>
+<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>        return address</td></tr>
+<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td></td></tr>
+<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>    public func file(work: WorkId, path: String, maxBytes: UInt64? = nil) async throws -&gt; TaskFileSnapshot {</td></tr>
+<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>        let address = try await workspaceAddress(for: work)</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">Calls <code>query.workspaceFile(address, ...)</code> directly without unpacking.</td></tr>
+<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>        return try await query.workspaceFile(address, path: path, maxBytes: maxBytes)</td></tr>
+<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td></td></tr>
+<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>    func shell(work: WorkId) async throws -&gt; (workspace: WorkspaceId, machine: String, shellID: String) {</td></tr>
+<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>        let address = try await workspaceAddress(for: work)</td></tr>
+<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>        return (address.workspace, address.machine, Self.shellID(work: work))</td></tr>
+<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>}</td></tr>
 </tbody></table></div></div>
-      <pre><code>// Proposed: swift/LoopflowMobile/WorkPlacement.swift
-public struct WorkPlacement: Equatable, Sendable {
-    public let machine: String
-    public let workspace: WorkspaceId?
-
-    public var address: WorkspaceAddress? {
-        workspace.map { WorkspaceAddress(workspace: $0, machine: machine) }
-    }
-}
-
-public struct WorkNotStarted: LocalizedError {
-    public var errorDescription: String? { "No Workspace yet." }
-}
-
-extension RemoteMobileClient {
-    public func placement(for work: WorkId) async throws -&gt; WorkPlacement {
-        let owner = try await query.workDetail(work).work.owner?.machineId ?? savedMachine.machineID
-        let workspaces = try await query.workspaces(of: work, machine: owner)
-        return WorkPlacement(machine: owner, workspace: workspaces.first { $0.endedAt == nil }?.id)
-    }
-
-    private func workspaceAddress(for work: WorkId) async throws -&gt; WorkspaceAddress {
-        guard let address = try await placement(for: work).address else { throw WorkNotStarted() }
-        return address
-    }
-}</code></pre>
-      <p><strong>What changes for <code>WorkFilesTree</code>:</strong> <code>current == watched</code> compares only <code>(machine, workspace: WorkspaceId?)</code>; <code>workspace()</code> returns <code>WorkspaceAddress?</code>; <code>watchFiles(_ address: WorkspaceAddress)</code> takes the shared address type; unstarted Works still record <code>machineID = current.machine</code> before a Workspace opens.</p>
     
   </div>
 </div>
 
-</section>
 
-<section data-region="secondary-seams">
-  <h2>Additional seams inspected on disk</h2>
-  <p>Two <code>ServedRead</code> cases on the same <code>RegistryQuery</code> boundary already have typed Rust wire definitions (<code>RunShow { work_id: Option&lt;WorkId&gt; }</code> and <code>RepoPath { id: RepositoryId }</code>) and only force <code>.rawValue</code> unwraps in Swift:</p>
-  <div class="lf-codeblock" data-path="swift/Loopflow/Services/RegistryQuery.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/RegistryQuery.swift</span><span class="lf-codeblock-range">:435-445</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="435"><td class="lf-ln lf-ln-single">435</td><td>    public func runLs(work: WorkId, machine: String?, after: RunId? = nil) async throws -&gt; RunList {</td></tr>
-<tr class="lf-code-row" data-line="436"><td class="lf-ln lf-ln-single">436</td><td>        try await serve(.runLs(work: work, machine: machine, after: after, limit: 20)).decode(RunList.self)</td></tr>
-<tr class="lf-code-row" data-line="437"><td class="lf-ln lf-ln-single">437</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="438"><td class="lf-ln lf-ln-single">438</td><td></td></tr>
-<tr class="lf-code-row" data-line="439"><td class="lf-ln lf-ln-single">439</td><td>    public func runShow(_ id: RunId, work: WorkId, machine: String?) async throws -&gt; Run {</td></tr>
-<tr class="lf-code-row" data-line="440"><td class="lf-ln lf-ln-single">440</td><td>        try await serve(.runShow(id, task: work.rawValue, machine: machine)).decode(Run.self)</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2"><code>RegistryQuery.runShow</code> already takes <code>work: WorkId</code> and only unwraps <code>.rawValue</code> because <code>ServedRead.runShow</code> still takes <code>task: String?</code>.</td></tr>
-<tr class="lf-code-row" data-line="441"><td class="lf-ln lf-ln-single">441</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="442"><td class="lf-ln lf-ln-single">442</td><td></td></tr>
-<tr class="lf-code-row" data-line="443"><td class="lf-ln lf-ln-single">443</td><td>    private func write&lt;T: Decodable&gt;(_ command: ServedWrite, as type: T.Type = T.self) async throws -&gt; T {</td></tr>
-<tr class="lf-code-row" data-line="444"><td class="lf-ln lf-ln-single">444</td><td>        try await ReadOutput(operate(.command(command))).decode(type)</td></tr>
-<tr class="lf-code-row" data-line="445"><td class="lf-ln lf-ln-single">445</td><td>    }</td></tr>
+  <h3>Unified <code>WorkspaceAddress</code> &amp; <code>WorkId</code> seams in the diff</h3>
+  <div class="lf-codeblock" data-path="swift/Loopflow/Services/RegistryQuery.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/RegistryQuery.swift</span><span class="lf-codeblock-range">:605-642</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -605,16 +605,16 @@ public struct RegistryQuery: Sendable {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="605" data-line="605"><td class="lf-ln lf-ln-old">605</td><td class="lf-ln lf-ln-new">605</td><td class="lf-sign"> </td><td>        try await serve(.workspaceLs(work: work, machine: machine)).decode(WorkspaceList.self).workspaces</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="606" data-line="606"><td class="lf-ln lf-ln-old">606</td><td class="lf-ln lf-ln-new">606</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="607" data-line="607"><td class="lf-ln lf-ln-old">607</td><td class="lf-ln lf-ln-new">607</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="608"><td class="lf-ln lf-ln-old">608</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    func watchFiles(_ address: WorkspaceAddress) throws -&gt; ServerWatch&lt;SubscriptionFrame&lt;TaskFilesRevision&gt;&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="608"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">608</td><td class="lf-sign">+</td><td>    public func watchFiles(_ address: WorkspaceAddress) throws -&gt; ServerWatch&lt;SubscriptionFrame&lt;TaskFilesRevision&gt;&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="609" data-line="609"><td class="lf-ln lf-ln-old">609</td><td class="lf-ln lf-ln-new">609</td><td class="lf-sign"> </td><td>        try watch(.workspaceFilesWatch(address.workspace, machine: address.machine))</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4"><code>watchFiles</code>, <code>workspaceFiles</code>, <code>workspaceFile</code>, and <code>workspaceFind</code> now all take <code>WorkspaceAddress</code> across Desktop and Mobile.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="610" data-line="610"><td class="lf-ln lf-ln-old">610</td><td class="lf-ln lf-ln-new">610</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="611" data-line="611"><td class="lf-ln lf-ln-old">611</td><td class="lf-ln lf-ln-new">611</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="612" data-line="612"><td class="lf-ln lf-ln-old">612</td><td class="lf-ln lf-ln-new">612</td><td class="lf-sign"> </td><td>    /// One page of a Workspace directory&#39;s immediate entries, directories first;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="613" data-line="613"><td class="lf-ln lf-ln-old">613</td><td class="lf-ln lf-ln-new">613</td><td class="lf-sign"> </td><td>    /// `cursor` is the previous page&#39;s `nextCursor`. The empty path is the root.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="614"><td class="lf-ln lf-ln-old">614</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    public func workspaceFiles(_ workspace: WorkspaceId, machine: String?, directory: String,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="615"><td class="lf-ln lf-ln-old">615</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                               cursor: String? = nil) async throws -&gt; TaskDirectory {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="616"><td class="lf-ln lf-ln-old">616</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        try await serve(.workspaceFilesLs(workspace, machine: machine, path: directory.isEmpty ? &quot;.&quot; : directory,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="617"><td class="lf-ln lf-ln-old">617</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                                            cursor: cursor, showIgnored: false)).decode(TaskDirectory.self)</td></tr>
+<tr class="lf-add lf-code-row" data-line="614"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">614</td><td class="lf-sign">+</td><td>    public func workspaceFiles(_ address: WorkspaceAddress, directory: String, cursor: String? = nil) async throws -&gt; TaskDirectory {</td></tr>
+<tr class="lf-add lf-code-row" data-line="615"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">615</td><td class="lf-sign">+</td><td>        try await serve(.workspaceFilesLs(address.workspace, machine: address.machine,</td></tr>
+<tr class="lf-add lf-code-row" data-line="616"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">616</td><td class="lf-sign">+</td><td>                                          path: directory.isEmpty ? &quot;.&quot; : directory, cursor: cursor, showIgnored: false))</td></tr>
+<tr class="lf-add lf-code-row" data-line="617"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">617</td><td class="lf-sign">+</td><td>            .decode(TaskDirectory.self)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="618" data-line="618"><td class="lf-ln lf-ln-old">618</td><td class="lf-ln lf-ln-new">618</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="619" data-line="619"><td class="lf-ln lf-ln-old">619</td><td class="lf-ln lf-ln-new">619</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="620" data-line="620"><td class="lf-ln lf-ln-old">620</td><td class="lf-ln lf-ln-new">620</td><td class="lf-sign"> </td><td>    /// One Work&#39;s complete patch, or the patch for a selected changed file.</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -625,16 +625,16 @@ public struct RegistryQuery: Sendable {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="625" data-line="625"><td class="lf-ln lf-ln-old">625</td><td class="lf-ln lf-ln-new">625</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="626" data-line="626"><td class="lf-ln lf-ln-old">626</td><td class="lf-ln lf-ln-new">626</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="627" data-line="627"><td class="lf-ln lf-ln-old">627</td><td class="lf-ln lf-ln-new">627</td><td class="lf-sign"> </td><td>    /// One file of a Workspace, read on the Machine that holds it.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="628"><td class="lf-ln lf-ln-old">628</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    public func workspaceFile(_ workspace: WorkspaceId, machine: String?, path: String, at: String? = nil,</td></tr>
+<tr class="lf-add lf-code-row" data-line="628"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">628</td><td class="lf-sign">+</td><td>    public func workspaceFile(_ address: WorkspaceAddress, path: String, at: String? = nil,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="629" data-line="629"><td class="lf-ln lf-ln-old">629</td><td class="lf-ln lf-ln-new">629</td><td class="lf-sign"> </td><td>                              maxBytes: UInt64? = nil) async throws -&gt; TaskFileSnapshot {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="630"><td class="lf-ln lf-ln-old">630</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        try await serve(.workspaceFileRead(workspace, machine: machine, path: path, at: at, maxBytes: maxBytes))</td></tr>
+<tr class="lf-add lf-code-row" data-line="630"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">630</td><td class="lf-sign">+</td><td>        try await serve(.workspaceFileRead(address.workspace, machine: address.machine, path: path, at: at, maxBytes: maxBytes))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="631" data-line="631"><td class="lf-ln lf-ln-old">631</td><td class="lf-ln lf-ln-new">631</td><td class="lf-sign"> </td><td>            .decode(TaskFileSnapshot.self)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="632" data-line="632"><td class="lf-ln lf-ln-old">632</td><td class="lf-ln lf-ln-new">632</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="633" data-line="633"><td class="lf-ln lf-ln-old">633</td><td class="lf-ln lf-ln-new">633</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="634" data-line="634"><td class="lf-ln lf-ln-old">634</td><td class="lf-ln lf-ln-new">634</td><td class="lf-sign"> </td><td>    /// Matching paths across a Workspace.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="635"><td class="lf-ln lf-ln-old">635</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    public func workspaceFind(_ workspace: WorkspaceId, machine: String?, query: String? = nil,</td></tr>
+<tr class="lf-add lf-code-row" data-line="635"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">635</td><td class="lf-sign">+</td><td>    public func workspaceFind(_ address: WorkspaceAddress, query: String? = nil,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="636" data-line="636"><td class="lf-ln lf-ln-old">636</td><td class="lf-ln lf-ln-new">636</td><td class="lf-sign"> </td><td>                              limit: UInt? = nil) async throws -&gt; TaskFileInventory {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="637"><td class="lf-ln lf-ln-old">637</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        try await serve(.workspaceFilesFind(workspace, machine: machine, query: query, limit: limit))</td></tr>
+<tr class="lf-add lf-code-row" data-line="637"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">637</td><td class="lf-sign">+</td><td>        try await serve(.workspaceFilesFind(address.workspace, machine: address.machine, query: query, limit: limit))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="638" data-line="638"><td class="lf-ln lf-ln-old">638</td><td class="lf-ln lf-ln-new">638</td><td class="lf-sign"> </td><td>            .decode(TaskFileInventory.self)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="639" data-line="639"><td class="lf-ln lf-ln-old">639</td><td class="lf-ln lf-ln-new">639</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="640" data-line="640"><td class="lf-ln lf-ln-old">640</td><td class="lf-ln lf-ln-new">640</td><td class="lf-sign"> </td><td></td></tr>
 </tbody></table></div></div>
-  <div class="lf-codeblock" data-path="swift/Loopflow/Services/RegistryQuery.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/RegistryQuery.swift</span><span class="lf-codeblock-range">:643-650</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="643"><td class="lf-ln lf-ln-single">643</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="644"><td class="lf-ln lf-ln-single">644</td><td></td></tr>
-<tr class="lf-code-row" data-line="645"><td class="lf-ln lf-ln-single">645</td><td>    /// The checkout this Machine holds for a repository.</td></tr>
-<tr class="lf-code-row" data-line="646"><td class="lf-ln lf-ln-single">646</td><td>    public func repositoryPath(_ id: String) async throws -&gt; String {</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">Both production callers (<code>WorkPanelsView.swift:285</code> and <code>LiveWorkTransport.swift:86</code>) already hold a <code>WorkId</code> and unwrap <code>.rawValue</code> solely for this call.</td></tr>
-<tr class="lf-code-row" data-line="647"><td class="lf-ln lf-ln-single">647</td><td>        try await serve(.repoPath(id: id)).decode(String.self)</td></tr>
-<tr class="lf-code-row" data-line="648"><td class="lf-ln lf-ln-single">648</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="649"><td class="lf-ln lf-ln-single">649</td><td></td></tr>
-<tr class="lf-code-row" data-line="650"><td class="lf-ln lf-ln-single">650</td><td>    public func works(root: WorkId? = nil, depth: UInt32? = nil) async throws -&gt; [Work] {</td></tr>
+  <div class="lf-codeblock" data-path="swift/LoopflowMobile/WorkFilesTree.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/WorkFilesTree.swift</span><span class="lf-codeblock-range">:105-166</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -107,14 +102,12 @@ public final class WorkFilesTree {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="107" data-line="102"><td class="lf-ln lf-ln-old">107</td><td class="lf-ln lf-ln-new">102</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="108" data-line="103"><td class="lf-ln lf-ln-old">108</td><td class="lf-ln lf-ln-new">103</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="109" data-line="104"><td class="lf-ln lf-ln-old">109</td><td class="lf-ln lf-ln-new">104</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="110"><td class="lf-ln lf-ln-old">110</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    /// Follow the Work&#39;s checkout until cancelled. The first reading is the</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="111"><td class="lf-ln lf-ln-old">111</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    /// tree already read; a later revision, Machine or checkout re-reads it.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="112"><td class="lf-ln lf-ln-old">112</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    /// A Work without a checkout shows **No Workspace yet**, and Files fills in once it</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="113"><td class="lf-ln lf-ln-old">113</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    /// has one. An outage keeps what was listed and says which Machine is away.</td></tr>
+<tr class="lf-add lf-code-row" data-line="105"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">105</td><td class="lf-sign">+</td><td>    /// Follow the Workspace until cancelled. Files fills in when a Workspace</td></tr>
+<tr class="lf-add lf-code-row" data-line="106"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">106</td><td class="lf-sign">+</td><td>    /// opens. An outage keeps the last listing and names the Machine that is away.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="114" data-line="107"><td class="lf-ln lf-ln-old">114</td><td class="lf-ln lf-ln-new">107</td><td class="lf-sign"> </td><td>    public func follow() async {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="115" data-line="108"><td class="lf-ln lf-ln-old">115</td><td class="lf-ln lf-ln-new">108</td><td class="lf-sign"> </td><td>        let machines = client.observeMachines(status: nil)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="116" data-line="109"><td class="lf-ln lf-ln-old">116</td><td class="lf-ln lf-ln-new">109</td><td class="lf-sign"> </td><td>        var files: Task&lt;Void, Never&gt;?</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="117"><td class="lf-ln lf-ln-old">117</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        var watched: TaskCheckout?</td></tr>
+<tr class="lf-add lf-code-row" data-line="110"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">110</td><td class="lf-sign">+</td><td>        var watched: WorkPlacement?</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="118" data-line="111"><td class="lf-ln lf-ln-old">118</td><td class="lf-ln lf-ln-new">111</td><td class="lf-sign"> </td><td>        var seen: [String]?</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="119" data-line="112"><td class="lf-ln lf-ln-old">119</td><td class="lf-ln lf-ln-new">112</td><td class="lf-sign"> </td><td>        defer {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="120" data-line="113"><td class="lf-ln lf-ln-old">120</td><td class="lf-ln lf-ln-new">113</td><td class="lf-sign"> </td><td>            machines.cancel()</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -126,19 +119,19 @@ public final class WorkFilesTree {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="126" data-line="119"><td class="lf-ln lf-ln-old">126</td><td class="lf-ln lf-ln-new">119</td><td class="lf-sign"> </td><td>                    unavailable = frame.unavailable ?? .sentence(&quot;Live file observation unavailable&quot;)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="127" data-line="120"><td class="lf-ln lf-ln-old">127</td><td class="lf-ln lf-ln-new">120</td><td class="lf-sign"> </td><td>                    continue</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="128" data-line="121"><td class="lf-ln lf-ln-old">128</td><td class="lf-ln lf-ln-new">121</td><td class="lf-sign"> </td><td>                }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="129"><td class="lf-ln lf-ln-old">129</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                let next = placement(fleet.machines)</td></tr>
+<tr class="lf-add lf-code-row" data-line="122"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">122</td><td class="lf-sign">+</td><td>                let next = placementInputs(fleet.machines)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="130" data-line="123"><td class="lf-ln lf-ln-old">130</td><td class="lf-ln lf-ln-new">123</td><td class="lf-sign"> </td><td>                if next == seen { continue }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="131" data-line="124"><td class="lf-ln lf-ln-old">131</td><td class="lf-ln lf-ln-new">124</td><td class="lf-sign"> </td><td>                do {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="132"><td class="lf-ln lf-ln-old">132</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    let current = try await client.checkout(task: issue)</td></tr>
+<tr class="lf-add lf-code-row" data-line="125"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">125</td><td class="lf-sign">+</td><td>                    let current = try await client.placement(for: work)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="133" data-line="126"><td class="lf-ln lf-ln-old">133</td><td class="lf-ln lf-ln-new">126</td><td class="lf-sign"> </td><td>                    try Task.checkCancellation()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="134" data-line="127"><td class="lf-ln lf-ln-old">134</td><td class="lf-ln lf-ln-new">127</td><td class="lf-sign"> </td><td>                    seen = next</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="135"><td class="lf-ln lf-ln-old">135</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    found = current</td></tr>
+<tr class="lf-add lf-code-row" data-line="128"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">128</td><td class="lf-sign">+</td><td>                    address = current.address</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4"><code>WorkFilesTree</code> keeps <code>address: WorkspaceAddress?</code> and compares <code>WorkPlacement</code> equality before touching <code>watchFiles(address)</code>.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="136" data-line="129"><td class="lf-ln lf-ln-old">136</td><td class="lf-ln lf-ln-new">129</td><td class="lf-sign"> </td><td>                    if current == watched { continue }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="137" data-line="130"><td class="lf-ln lf-ln-old">137</td><td class="lf-ln lf-ln-new">130</td><td class="lf-sign"> </td><td>                    files?.cancel()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="138" data-line="131"><td class="lf-ln lf-ln-old">138</td><td class="lf-ln lf-ln-new">131</td><td class="lf-sign"> </td><td>                    files = nil</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="139" data-line="132"><td class="lf-ln lf-ln-old">139</td><td class="lf-ln lf-ln-new">132</td><td class="lf-sign"> </td><td>                    watched = current</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="140"><td class="lf-ln lf-ln-old">140</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    if let workspace = current.workspace {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="141"><td class="lf-ln lf-ln-old">141</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        files = Task { [weak self] in await self?.watchFiles(workspace.id, machine: current.machine) }</td></tr>
+<tr class="lf-add lf-code-row" data-line="133"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">133</td><td class="lf-sign">+</td><td>                    if let address {</td></tr>
+<tr class="lf-add lf-code-row" data-line="134"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">134</td><td class="lf-sign">+</td><td>                        files = Task { [weak self] in await self?.watchFiles(address) }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="142" data-line="135"><td class="lf-ln lf-ln-old">142</td><td class="lf-ln lf-ln-new">135</td><td class="lf-sign"> </td><td>                    } else {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="143" data-line="136"><td class="lf-ln lf-ln-old">143</td><td class="lf-ln lf-ln-new">136</td><td class="lf-sign"> </td><td>                        machineID = current.machine</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="144" data-line="137"><td class="lf-ln lf-ln-old">144</td><td class="lf-ln lf-ln-new">137</td><td class="lf-sign"> </td><td>                        checkout = nil</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -154,7 +147,7 @@ public final class WorkFilesTree {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="154" data-line="147"><td class="lf-ln lf-ln-old">154</td><td class="lf-ln lf-ln-new">147</td><td class="lf-sign"> </td><td>                    files?.cancel()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="155" data-line="148"><td class="lf-ln lf-ln-old">155</td><td class="lf-ln lf-ln-new">148</td><td class="lf-sign"> </td><td>                    files = nil</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="156" data-line="149"><td class="lf-ln lf-ln-old">156</td><td class="lf-ln lf-ln-new">149</td><td class="lf-sign"> </td><td>                    watched = nil</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="157"><td class="lf-ln lf-ln-old">157</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    found = nil</td></tr>
+<tr class="lf-add lf-code-row" data-line="150"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">150</td><td class="lf-sign">+</td><td>                    address = nil</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="158" data-line="151"><td class="lf-ln lf-ln-old">158</td><td class="lf-ln lf-ln-new">151</td><td class="lf-sign"> </td><td>                    unavailable = machineConnectionMessage(error)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="159" data-line="152"><td class="lf-ln lf-ln-old">159</td><td class="lf-ln lf-ln-new">152</td><td class="lf-sign"> </td><td>                }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="160" data-line="153"><td class="lf-ln lf-ln-old">160</td><td class="lf-ln lf-ln-new">153</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -165,10 +158,10 @@ public final class WorkFilesTree {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="165" data-line="158"><td class="lf-ln lf-ln-old">165</td><td class="lf-ln lf-ln-new">158</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="166" data-line="159"><td class="lf-ln lf-ln-old">166</td><td class="lf-ln lf-ln-new">159</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="167" data-line="160"><td class="lf-ln lf-ln-old">167</td><td class="lf-ln lf-ln-new">160</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="161"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">161</td><td class="lf-sign">+</td><td>    private func watchFiles(_ address: WorkspaceAddress) async {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="171" data-line="162"><td class="lf-ln lf-ln-old">171</td><td class="lf-ln lf-ln-new">162</td><td class="lf-sign"> </td><td>        do {</td></tr>
+<tr class="lf-add lf-code-row" data-line="163"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">163</td><td class="lf-sign">+</td><td>            let watch = try client.query.watchFiles(address)</td></tr>
+<tr class="lf-add lf-code-row" data-line="164"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">164</td><td class="lf-sign">+</td><td>            defer { watch.cancel() }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="172" data-line="165"><td class="lf-ln lf-ln-old">172</td><td class="lf-ln lf-ln-new">165</td><td class="lf-sign"> </td><td>            for try await reading in watch.updates {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="173" data-line="166"><td class="lf-ln lf-ln-old">173</td><td class="lf-ln lf-ln-new">166</td><td class="lf-sign"> </td><td>                if Task.isCancelled { return }</td></tr>
 </tbody></table></div></div>
-  <div class="lf-codeblock" data-path="swift/LoopflowMobile/TerminalReplies.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/TerminalReplies.swift</span><span class="lf-codeblock-range">:20-39</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td></td></tr>
-<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>    private struct Record: Codable {</td></tr>
-<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>        let machineID: String</td></tr>
-<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>        let task: String</td></tr>
-<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>        var drafts: [TerminalAddress: String] = [:]</td></tr>
-<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>        var attempts: [Attempt] = []</td></tr>
-<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td></td></tr>
-<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>    private var cache: SessionTranscriptCache?</td></tr>
-<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>    private let task: String</td></tr>
-<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>    private var record: Record?</td></tr>
-<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>    private var inFlight: Set&lt;UUID&gt; = []</td></tr>
-<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>    public private(set) var warning: String?</td></tr>
-<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td></td></tr>
-<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>    init(cache: SessionTranscriptCache?, task: String) {</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">Accepting <code>work: WorkId</code> here while keeping <code>Record.task: String</code> preserves byte-identical recovery files on device and drops 3 <code>.rawValue</code> unwraps.</td></tr>
-<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>        self.cache = cache</td></tr>
-<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>        self.task = task</td></tr>
-<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>        retryStorage()</td></tr>
-<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>    }</td></tr>
+
+  <h3>Largest remaining mismatch in the area (deferred)</h3>
+  <p><code>SessionTranscriptStream</code> now holds a typed <code>WorkId?</code>, exposing the single remaining <code>task: String?</code> boundary cleanly in one place (10 <code>work?.rawValue</code> unwraps into shared <code>Loopflow</code> chat/session APIs):</p>
+  <div class="lf-codeblock" data-path="swift/LoopflowMobile/SessionTranscriptStream.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/SessionTranscriptStream.swift</span><span class="lf-codeblock-range">:45-55</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>    @ObservationIgnored private lazy var continuity = SessionContinuityController(</td></tr>
+<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>        model: model, query: client.query, session: sessionID, task: work?.rawValue, device: &quot;iPhone&quot;</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">Shared <code>SessionContinuityController</code> and <code>SessionLiveTailController</code> still accept <code>task: String?</code>.</td></tr>
+<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>    )</td></tr>
+<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>    @ObservationIgnored private lazy var liveTail = SessionLiveTailController(</td></tr>
+<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>        model: model, query: client.query, session: sessionID, task: work?.rawValue</td></tr>
+<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td>    )</td></tr>
+<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td>    fileprivate var liveTailVisible = true {</td></tr>
+<tr class="lf-code-row" data-line="52"><td class="lf-ln lf-ln-single">52</td><td>        didSet {</td></tr>
+<tr class="lf-code-row" data-line="53"><td class="lf-ln lf-ln-single">53</td><td>            if reader != nil, liveTailVisible != oldValue { liveTail.setVisible(liveTailVisible) }</td></tr>
+<tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>    }</td></tr>
+</tbody></table></div></div>
+  <div class="lf-codeblock" data-path="swift/LoopflowMobile/SessionTranscriptStream.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/SessionTranscriptStream.swift</span><span class="lf-codeblock-range">:300-335</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="300"><td class="lf-ln lf-ln-single">300</td><td>    func persistDraft() { draftFile?.flush() }</td></tr>
+<tr class="lf-code-row" data-line="301"><td class="lf-ln lf-ln-single">301</td><td></td></tr>
+<tr class="lf-code-row" data-line="302"><td class="lf-ln lf-ln-single">302</td><td>    public func loadTurnDiffs() async throws -&gt; [SessionTurnDiff] {</td></tr>
+<tr class="lf-code-row" data-line="303"><td class="lf-ln lf-ln-single">303</td><td>        try await client.query.sessionTurnDiffs(session: sessionID, task: work?.rawValue, machine: route.machine)</td></tr>
+<tr class="lf-code-row" data-line="304"><td class="lf-ln lf-ln-single">304</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="305"><td class="lf-ln lf-ln-single">305</td><td></td></tr>
+<tr class="lf-code-row" data-line="306"><td class="lf-ln lf-ln-single">306</td><td>    public func forkTurn(afterOID: String) async throws -&gt; TurnFork {</td></tr>
+<tr class="lf-code-row" data-line="307"><td class="lf-ln lf-ln-single">307</td><td>        try await client.query.forkTurn(session: sessionID, task: work?.rawValue, machine: route.machine, afterOID: afterOID)</td></tr>
+<tr class="lf-code-row" data-line="308"><td class="lf-ln lf-ln-single">308</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="309"><td class="lf-ln lf-ln-single">309</td><td></td></tr>
+<tr class="lf-code-row" data-line="310"><td class="lf-ln lf-ln-single">310</td><td>    public func loadHarnessCatalog(machine: String, refresh: Bool) async throws -&gt; HarnessCatalog {</td></tr>
+<tr class="lf-code-row" data-line="311"><td class="lf-ln lf-ln-single">311</td><td>        try await client.query.harnessCatalog(machine: machine, refresh: refresh)</td></tr>
+<tr class="lf-code-row" data-line="312"><td class="lf-ln lf-ln-single">312</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="313"><td class="lf-ln lf-ln-single">313</td><td></td></tr>
+<tr class="lf-code-row" data-line="314"><td class="lf-ln lf-ln-single">314</td><td>    public func switchAgent(_ agent: String, confirmRestart: Bool) async throws -&gt; SessionSwitchResult {</td></tr>
+<tr class="lf-code-row" data-line="315"><td class="lf-ln lf-ln-single">315</td><td>        guard isLive else { throw RegistryQueryError(&quot;Wait for a live transcript.&quot;) }</td></tr>
+<tr class="lf-code-row" data-line="316"><td class="lf-ln lf-ln-single">316</td><td>        return try await client.query.switchSession(id: sessionID, task: work?.rawValue, machine: route.machine, agent: agent,</td></tr>
+<tr class="lf-code-row" data-line="317"><td class="lf-ln lf-ln-single">317</td><td>                                                    confirmRestart: confirmRestart)</td></tr>
+<tr class="lf-code-row" data-line="318"><td class="lf-ln lf-ln-single">318</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="319"><td class="lf-ln lf-ln-single">319</td><td></td></tr>
+<tr class="lf-code-row" data-line="320"><td class="lf-ln lf-ln-single">320</td><td>    public func saveImage(_ image: ChatImagePayload) async throws -&gt; ChatAttachment {</td></tr>
+<tr class="lf-code-row" data-line="321"><td class="lf-ln lf-ln-single">321</td><td>        guard isLive else { throw RegistryQueryError(&quot;Wait for a live transcript.&quot;) }</td></tr>
+<tr class="lf-code-row" data-line="322"><td class="lf-ln lf-ln-single">322</td><td>        return try await image.upload(session: sessionID, task: work?.rawValue, machine: route.machine, using: client.query)</td></tr>
+<tr class="lf-code-row" data-line="323"><td class="lf-ln lf-ln-single">323</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="324"><td class="lf-ln lf-ln-single">324</td><td></td></tr>
+<tr class="lf-code-row" data-line="325"><td class="lf-ln lf-ln-single">325</td><td>    /// A held submission keeps this action until the first live transcript.</td></tr>
+<tr class="lf-code-row" data-line="326"><td class="lf-ln lf-ln-single">326</td><td>    public var steer: SessionChatModel.Steer {</td></tr>
+<tr class="lf-code-row" data-line="327"><td class="lf-ln lf-ln-single">327</td><td>        { [weak self] body, requestID, delivery in</td></tr>
+<tr class="lf-code-row" data-line="328"><td class="lf-ln lf-ln-single">328</td><td>            guard let self else { throw SessionChatModel.SteerRejected(&quot;The Session closed.&quot;) }</td></tr>
+<tr class="lf-code-row" data-line="329"><td class="lf-ln lf-ln-single">329</td><td>            guard isLive else { throw SessionChatModel.SteerRejected(&quot;Wait for a live transcript.&quot;) }</td></tr>
+<tr class="lf-code-row" data-line="330"><td class="lf-ln lf-ln-single">330</td><td>            guard let pending = try draftFile?.prepareSteer(body: body, requestID: requestID, task: work?.rawValue, delivery: delivery) else {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2"><code>ChatDraftFile.prepareSteer</code> persists <code>PendingSessionSteer</code> recovery files keyed with <code>task: String?</code>; migrating this belongs in a cross-platform Task.</td></tr>
+<tr class="lf-code-row" data-line="331"><td class="lf-ln lf-ln-single">331</td><td>                throw SessionChatModel.SteerRejected(&quot;The Session closed.&quot;)</td></tr>
+<tr class="lf-code-row" data-line="332"><td class="lf-ln lf-ln-single">332</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="333"><td class="lf-ln lf-ln-single">333</td><td>            guard pending.machineID == client.machineID else {</td></tr>
+<tr class="lf-code-row" data-line="334"><td class="lf-ln lf-ln-single">334</td><td>                throw SessionChatModel.SteerRejected(&quot;Reconnect the original Machine to resend.&quot;)</td></tr>
+<tr class="lf-code-row" data-line="335"><td class="lf-ln lf-ln-single">335</td><td>            }</td></tr>
 </tbody></table></div></div>
 </section>
 
@@ -1404,14 +1528,14 @@ extension RemoteMobileClient {
 
   <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Reshape TaskCheckout into WorkPlacement over WorkspaceId / WorkspaceAddress</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">Built Mobile WorkId &amp; WorkPlacement refactor meets all conceptual targets</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-    <p><strong>Scope:</strong> <em>This work</em> (low cost, 2 files touched inside <code>LoopflowMobile</code>; zero external callers; reversible). Applied directly to <code>plan.md</code>.</p>
-    <p>Retires the <em>Checkout</em> noun per <code>docs/view-ontology.md</code> §2, reuses <code>Loopflow.WorkspaceAddress</code> instead of <code>(WorkspaceId, machine: String)</code> tuples, and fixes spurious <code>workspace.files.watch</code> restarts on PR/CI/run metadata updates.</p>
+    <p><strong>Scope:</strong> <em>This work</em> — already complete at <code>b5c41215ad</code>; no blocking conceptual issues found. Keep <code>plan.md</code> synced to the post-<code>compress</code> signatures (done).</p>
+    <p><code>WorkId</code> flows cleanly across <code>LoopflowMobile</code>, <code>LoopflowiOS</code>, and <code>RegistryQuery</code>; <code>WorkPlacement</code> / <code>WorkspaceAddress</code> unify Workspace file reads and watches across Desktop and Mobile; <code>RemoteMobileClient.primarySession(work:)</code> dead wrapper is gone; <code>WorkFeedTests</code> stub accepts remote <code>"mini"</code> file reads.</p>
   </div>
-  <div data-choice="f1" data-label="Reshape TaskCheckout into WorkPlacement over WorkspaceId / WorkspaceAddress">
+  <div data-choice="f1" data-label="Built Mobile WorkId &amp; WorkPlacement refactor meets all conceptual targets">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1421,14 +1545,14 @@ extension RemoteMobileClient {
 
   <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Convert ServedRead.runShow and ServedRead.repoPath / repositoryPath to WorkId</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">Convert shared Loopflow chat &amp; session RPCs (task: String? → work: WorkId?)</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-    <p><strong>Scope:</strong> <em>This work</em> (low cost, ~4 call sites across <code>RegistryQuery</code>, <code>WorkPanelsView</code>, <code>LiveWorkTransport</code>, and tests; zero wire change). Applied directly to <code>plan.md</code>.</p>
-    <p>Matches Rust’s typed <code>RunShow</code> / <code>RepoPath</code> reads and eliminates the last two <code>.rawValue</code> unwraps on <code>RegistryQuery</code> reads inside <code>WorkPanelsView</code> and <code>LiveWorkTransport</code>.</p>
+    <p><strong>Scope:</strong> <em>Separate outcome</em> (medium cost — spans <code>Loopflow</code>, <code>LoopflowMac</code>, <code>SessionContinuityController</code>, <code>SessionLiveTailController</code>, <code>ChatDraftFile</code> / <code>PendingSessionSteer</code>, <code>ServedRead.session*</code>, and <code>ServerOperation.session*</code>). Recorded under <code>## Deferred findings</code> in <code>plan.md</code>.</p>
+    <p>Removes the last 10 <code>work?.rawValue</code> unwraps in <code>SessionTranscriptStream</code> and the 2 in <code>RemoteMobileClient</code> without expanding this PR into Desktop chat and persisted steer-draft files.</p>
   </div>
-  <div data-choice="f2" data-label="Convert ServedRead.runShow and ServedRead.repoPath / repositoryPath to WorkId">
+  <div data-choice="f2" data-label="Convert shared Loopflow chat &amp; session RPCs (task: String? → work: WorkId?)">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1438,14 +1562,14 @@ extension RemoteMobileClient {
 
   <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Type TerminalReplies and SessionTranscriptCache.File.terminal on WorkId while keeping Record.task on disk</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">Type TaskCreateReceipt.CreatedTask.id, CreationLookup.taskId, and WorkLink.Target.taskId as WorkId</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-    <p><strong>Scope:</strong> <em>This work</em> (low cost, internal to <code>LoopflowMobile</code> + 3 test files; byte-identical filenames and JSON). Applied directly to <code>plan.md</code>.</p>
-    <p>Keeps persisted <code>Record.task: String</code> and <code>terminal-&lt;hex&gt;.json</code> paths unchanged while removing <code>.rawValue</code> unwraps at <code>RemoteMobileClient</code> and <code>SessionChatTests</code>.</p>
+    <p><strong>Scope:</strong> <em>Separate outcome</em> (medium cost — shared wire DTOs pinned in <code>DTOFixtureTests</code> and consumed by Desktop). Recorded under <code>## Deferred findings</code> in <code>plan.md</code>.</p>
+    <p>Mobile currently wraps each once at entry (<code>MobileWork.init(_ created:)</code>, <code>MobileSubmissions.resolveReceipt</code>, <code>MobileDeckView.openDeepLink</code>).</p>
   </div>
-  <div data-choice="f3" data-label="Type TerminalReplies and SessionTranscriptCache.File.terminal on WorkId while keeping Record.task on disk">
+  <div data-choice="f3" data-label="Type TaskCreateReceipt.CreatedTask.id, CreationLookup.taskId, and WorkLink.Target.taskId as WorkId">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1455,31 +1579,14 @@ extension RemoteMobileClient {
 
   <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Widen the string-interpolation audit regex in plan.md</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-    <p><strong>Scope:</strong> <em>This work</em> (zero code cost; verification check update). Applied directly to <code>plan.md</code>.</p>
-    <p>Because <code>WorkId</code> does not conform to <code>CustomStringConvertible</code>, <code>"\(work)"</code> silently produces <code>"WorkId(rawValue: ...)"</code>. The draft plan’s <code>rg '\\\([^)]*\.id\)'</code> missed bare <code>\(work)</code> interpolations such as <code>shellID(work:)</code>; widened to audit both <code>.id</code> and bare <code>work</code> interpolations.</p>
-  </div>
-  <div data-choice="f4" data-label="Widen the string-interpolation audit regex in plan.md">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-  <div class="lf-decision" data-decision-id="f5">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Convert shared Loopflow chat &amp; session RPCs (task: String? → work: WorkId?)</span>
+    <span class="lf-decision-title">Consolidate remaining Workspace-location shapes (MobileWorkRow.workspace, MobileWork.workspace, RemoteMobileClient.shell, LiveWorkTransport.observeFiles)</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-    <p><strong>Scope:</strong> <em>Separate outcome</em> (medium cost — spans <code>Loopflow</code>, <code>LoopflowMac</code>, <code>SessionContinuityController</code>, <code>SessionLiveTailController</code>, <code>ChatDraftFile</code>, <code>ServerOperation</code>, and protocol/chat test suites). Recorded under <code>## Deferred findings</code> in <code>plan.md</code>.</p>
-    <p>Keeps Desktop and persisted <code>PendingSessionSteer</code> out of this Mobile-focused PR while leaving a clean boundary in <code>SessionTranscriptStream</code> and <code>RemoteMobileClient</code>.</p>
+    <p><strong>Scope:</strong> <em>Separate outcome</em> (low–medium cost — internal to <code>LoopflowMobile</code> / <code>LoopflowiOS</code> / <code>LoopflowMac</code>; no wire change). Recorded under <code>## Deferred findings</code> in <code>plan.md</code>.</p>
+    <p><code>RemoteMobileClient.shell(work:)</code> still unpacks <code>WorkspaceAddress</code> into <code>(workspace: WorkspaceId, machine: String, shellID: String)</code>, <code>LiveWorkTransport.observeFiles(_:on:)</code> takes separate <code>WorkspaceId</code> + <code>String</code>, and <code>MobileWork</code> / <code>MobileWorkRow</code> keep path-based <code>WorkspaceIdentity</code> alongside <code>(machine, workspace: Workspace)</code>. Worth folding only when touching terminal/link routing.</p>
   </div>
-  <div data-choice="f5" data-label="Convert shared Loopflow chat &amp; session RPCs (task: String? → work: WorkId?)">
+  <div data-choice="f4" data-label="Consolidate remaining Workspace-location shapes (MobileWorkRow.workspace, MobileWork.workspace, RemoteMobileClient.shell, LiveWorkTransport.observeFiles)">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1487,29 +1594,12 @@ extension RemoteMobileClient {
 </div>
 
 
-  <div class="lf-decision" data-decision-id="f6">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Type TaskCreateReceipt.CreatedTask.id, CreationLookup.taskId, and WorkLink.Target.taskId as WorkId</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
-  </div>
-  <div class="lf-decision-body">
-    <p><strong>Scope:</strong> <em>Separate outcome</em> (medium cost — shared wire DTOs pinned in <code>DTOFixtureTests</code> and consumed by Desktop). Recorded under <code>## Deferred findings</code> in <code>plan.md</code>.</p>
-    <p>Mobile currently normalizes these once at entry (<code>MobileWork.init(_ created:)</code>, <code>MobileSubmissions.resolveReceipt</code>, <code>MobileDeckView.openDeepLink</code>).</p>
-  </div>
-  <div data-choice="f6" data-label="Type TaskCreateReceipt.CreatedTask.id, CreationLookup.taskId, and WorkLink.Target.taskId as WorkId">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
+  <p><strong>Speculative note (not a fix):</strong> <em>Should <code>WorkId</code> and sibling <code>ContractIdentities</code> conform to <code>CustomStringConvertible</code>?</em> Kept unchanged so all ID newtypes remain uniform and explicit <code>.rawValue</code> boundaries stay visible in review; revisit only if <code>"\(id)"</code> bugs recur.</p>
 
-
-  <p><strong>Speculative note (not a fix):</strong> <em>Should <code>WorkId</code> and sibling <code>ContractIdentities</code> conform to <code>CustomStringConvertible</code>?</em> Worth evaluating separately if <code>\(id)</code> bugs ever recur; intentionally not changed here so all ID newtypes stay uniform and explicit <code>.rawValue</code> boundaries remain visible in review.</p>
-
-  <p><strong>Irreversible choices:</strong> None. No wire payload, SQLite schema, or on-device cache format changes in this Task, and all renamed Swift symbols are module-internal or app-internal.</p>
+  <p><strong>Irreversible choices:</strong> None. Zero wire-format, SQLite schema, or on-device cache-format changes shipped on this branch, and all renamed Swift symbols are internal to the apps.</p>
 </section>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"b06c34"},"steer":{"kind":"work","work_id":"b06c34aa-3b30-8f14-ae05-397e6c667700"},"operations":[],"images":[],"base":"e90d0ab690b044fa099010ab35554e92a16a1852","head":"e90d0ab690","path":".lf/scratch/concept-review.html","build_id":"42b3648d3472f8a4","controls":[{"kind":"choice","id":"f1","label":"Reshape TaskCheckout into WorkPlacement over WorkspaceId / WorkspaceAddress","reference":"`.lf/scratch/concept-review.html` § Reshape TaskCheckout into WorkPlacement over WorkspaceId / WorkspaceAddress: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Convert ServedRead.runShow and ServedRead.repoPath / repositoryPath to WorkId","reference":"`.lf/scratch/concept-review.html` § Convert ServedRead.runShow and ServedRead.repoPath / repositoryPath to WorkId: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Type TerminalReplies and SessionTranscriptCache.File.terminal on WorkId while keeping Record.task on disk","reference":"`.lf/scratch/concept-review.html` § Type TerminalReplies and SessionTranscriptCache.File.terminal on WorkId while keeping Record.task on disk: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Widen the string-interpolation audit regex in plan.md","reference":"`.lf/scratch/concept-review.html` § Widen the string-interpolation audit regex in plan.md: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"Convert shared Loopflow chat & session RPCs (task: String? → work: WorkId?)","reference":"`.lf/scratch/concept-review.html` § Convert shared Loopflow chat & session RPCs (task: String? → work: WorkId?): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"Type TaskCreateReceipt.CreatedTask.id, CreationLookup.taskId, and WorkLink.Target.taskId as WorkId","reference":"`.lf/scratch/concept-review.html` § Type TaskCreateReceipt.CreatedTask.id, CreationLookup.taskId, and WorkLink.Target.taskId as WorkId: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":59,"min_revision":59}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"b06c34"},"steer":{"kind":"work","work_id":"b06c34aa-3b30-8f14-ae05-397e6c667700"},"operations":[],"images":[],"base":"e90d0ab690b044fa099010ab35554e92a16a1852","head":"b5c41215ad","path":".lf/scratch/concept-review.html","build_id":"b3430345c21ab6f9","controls":[{"kind":"choice","id":"f1","label":"Built Mobile WorkId & WorkPlacement refactor meets all conceptual targets","reference":"`.lf/scratch/concept-review.html` § Built Mobile WorkId & WorkPlacement refactor meets all conceptual targets: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Convert shared Loopflow chat & session RPCs (task: String? → work: WorkId?)","reference":"`.lf/scratch/concept-review.html` § Convert shared Loopflow chat & session RPCs (task: String? → work: WorkId?): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Type TaskCreateReceipt.CreatedTask.id, CreationLookup.taskId, and WorkLink.Target.taskId as WorkId","reference":"`.lf/scratch/concept-review.html` § Type TaskCreateReceipt.CreatedTask.id, CreationLookup.taskId, and WorkLink.Target.taskId as WorkId: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Consolidate remaining Workspace-location shapes (MobileWorkRow.workspace, MobileWork.workspace, RemoteMobileClient.shell, LiveWorkTransport.observeFiles)","reference":"`.lf/scratch/concept-review.html` § Consolidate remaining Workspace-location shapes (MobileWorkRow.workspace, MobileWork.workspace, RemoteMobileClient.shell, LiveWorkTransport.observeFiles): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":59,"min_revision":59}}</script>
 <script>
 (function () {
   "use strict";

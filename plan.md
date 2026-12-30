@@ -58,8 +58,11 @@ Passing means:
 | `RemoteMobileClient.repliesByTask` | **survives** (reshaped → `repliesByWork: [WorkId: TerminalReplies]`) | In-memory cache of `TerminalReplies` keyed by `WorkId`. |
 | `WorkListView.active` / `AgentsGrid.active` / `agentJumpTarget(active:)` | **survives** (reshaped `String?` → `WorkId?`) | Matches `deck.work?.id` directly without `row.id.rawValue == active`. |
 | `TerminalLink.TimingObserver.Event.opening` / `Perf.openings` | **survives** (reshaped `task: String` → `work: WorkId`, `[WorkId: Interaction]`) | In-memory correlation key for attach timing; never serialized to the JSON journal. |
-| `TaskCheckout` (`TaskCheckout.swift`) & `RemoteMobileClient.checkout(task:)` | **deleted** (replaced by `WorkPlacement` in `WorkPlacement.swift` & `placement(for work:)`) | Retires the obsolete *Checkout* noun (`docs/view-ontology.md` §2). Reshaped from `(machine: String, workspace: Workspace?)` to `(machine: String, workspace: WorkspaceId?)` with derived `var address: WorkspaceAddress?`, reusing `Loopflow.WorkspaceAddress` instead of ad-hoc tuples and stopping `WorkFilesTree.follow()` from restarting `workspace.files.watch` on unrelated `Workspace` PR/CI/run metadata updates. No typealias retained. |
-| `TaskNotStarted` | **deleted** (renamed → `WorkNotStarted`) | Distinct error when a Work's owning Machine has no open Workspace (`"No Workspace yet."`), mirroring `ServerError.notStarted`. Caught by `TerminalLink` to enter `.notStarted`. No typealias retained. |
+| `TaskCheckout` (`TaskCheckout.swift`) & `RemoteMobileClient.checkout(task:)` | **deleted** (replaced by internal `WorkPlacement` in `WorkPlacement.swift` & `placement(for work:)`) | Retires the obsolete *Checkout* noun (`docs/view-ontology.md` §2). Reshaped from `(machine: String, workspace: Workspace?)` to `(machine: String, workspace: WorkspaceId?)` with derived `var address: WorkspaceAddress?`, reusing `Loopflow.WorkspaceAddress` instead of ad-hoc tuples and stopping `WorkFilesTree.follow()` from restarting `workspace.files.watch` on unrelated `Workspace` PR/CI/run metadata updates. Tightened to internal in `87505ebcb9`. No typealias retained. |
+| `TaskNotStarted` | **deleted** (renamed → internal `WorkNotStarted`) | Distinct error when a Work's owning Machine has no open Workspace (`"No Workspace yet."`), mirroring `ServerError.notStarted`. Caught by `TerminalLink` to enter `.notStarted`. Tightened to internal in `87505ebcb9`. No typealias retained. |
+| `RemoteMobileClient.primarySession(work:)` | **deleted** | Single-caller public wrapper removed in `87505ebcb9`; `MobileRemoteWorkTests` reads `client.work(id: work.id).primarySession`. |
+| `WorkFilesTree.found` | **collapsed** → `WorkFilesTree.address: WorkspaceAddress?` | Keeps only the active `WorkspaceAddress?` for `load`/`more` guards (`87505ebcb9`); `follow()` keeps `watched: WorkPlacement?` locally. |
+| `RegistryQuery.workspaceFiles` / `workspaceFile` / `workspaceFind` / `watchFiles` | **survives** (reshaped `(_ workspace: WorkspaceId, machine: String?)` → `(_ address: WorkspaceAddress)`) | Unified onto `Loopflow.WorkspaceAddress` across Desktop (`WorkFilesView`, `WorkPalette`, `WorkReviewView`, `WorkSessionDeckView`, `WorkWindow`), shared `PageReader`, and Mobile (`WorkPlacement`, `WorkFilesTree`, `MobileReviewView`) in `87505ebcb9`. |
 | `ServedRead.workShow` / `RegistryQuery.workDetail(_:)` | **survives** (reshaped `String` → `WorkId`) | Matches Rust's `WorkShow { work_id: WorkId }`; `WorkId` encodes as a single JSON string (identical wire bytes). `workDetail(selector:directory:)` stays `String` (selector/name, not ID). |
 | `ServedRead.workProof` / `RegistryQuery.workProof(work:machine:)` | **survives** (reshaped `String` → `WorkId`) | Matches Rust's `WorkProof { work_id: WorkId }`; drops `.rawValue` unwraps in `LiveWorkTransport` and `MobileReviewView` and avoids adding two more in `WorkPanelsView`. |
 | `ServedRead.runShow` | **survives** (reshaped `task: String?` → `work: WorkId?`) | Matches Rust's `RunShow { work_id: Option<WorkId> }`; drops `work.rawValue` inside `RegistryQuery.runShow(_:work:machine:)`. |
@@ -103,22 +106,25 @@ case repoPath(id: WorkId)
 public func workDetail(_ work: WorkId) async throws -> WorkDetail
 public func workProof(work: WorkId, machine: String? = nil) async throws -> WorkProof
 public func repositoryPath(_ id: WorkId) async throws -> String
+public func watchFiles(_ address: WorkspaceAddress) throws -> ServerWatch<SubscriptionFrame<TaskFilesRevision>>
+public func workspaceFiles(_ address: WorkspaceAddress, directory: String, cursor: String? = nil) async throws -> TaskDirectory
+public func workspaceFile(_ address: WorkspaceAddress, path: String, at: String? = nil, maxBytes: UInt64? = nil) async throws -> TaskFileSnapshot
+public func workspaceFind(_ address: WorkspaceAddress, query: String? = nil, limit: UInt? = nil) async throws -> TaskFileInventory
 
 // swift/LoopflowMobile/WorkPlacement.swift (git mv from TaskCheckout.swift)
-public struct WorkPlacement: Equatable, Sendable {
-    public let machine: String
-    public let workspace: WorkspaceId?
-    public var address: WorkspaceAddress? { workspace.map { WorkspaceAddress(workspace: $0, machine: machine) } }
+struct WorkPlacement: Equatable, Sendable {
+    let machine: String
+    let workspace: WorkspaceId?
+    var address: WorkspaceAddress? { workspace.map { WorkspaceAddress(workspace: $0, machine: machine) } }
 }
-public struct WorkNotStarted: LocalizedError
-public func placement(for work: WorkId) async throws -> WorkPlacement
+struct WorkNotStarted: LocalizedError
+func placement(for work: WorkId) async throws -> WorkPlacement
 private func workspaceAddress(for work: WorkId) async throws -> WorkspaceAddress
 public func file(work: WorkId, path: String, maxBytes: UInt64? = nil) async throws -> TaskFileSnapshot
-func shell(work: WorkId) async throws -> (WorkspaceId, machine: String, shellID: String)
+func shell(work: WorkId) async throws -> (workspace: WorkspaceId, machine: String, shellID: String)
 
 // swift/LoopflowMobile/RemoteMobileClient.swift
 public func terminalReplies(for work: WorkId) -> TerminalReplies
-public func primarySession(work: WorkId) async throws -> String?
 func terminalAttachment(_ terminal: TerminalTarget, work: WorkId, isCurrent: () -> Bool) async throws -> RemoteAttachment
 func start(_ terminal: TerminalTarget, work: WorkId, size: TerminalGeometry, progress: @escaping @Sendable (String) -> Void = { _ in }) async throws
 static func shellID(work: WorkId) -> String { "mobile-\(work.rawValue)" }
@@ -132,7 +138,7 @@ case terminal(WorkId)
 public init(client: RemoteMobileClient, work: WorkId)
 
 // swift/LoopflowMobile/SessionTranscriptStream.swift
-enum Route: Equatable { case work(WorkId), machine(String); var work: WorkId? … }
+fileprivate enum Route { case work(WorkId), machine(String); var work: WorkId? … }
 public func stream(for sessionID: String, work: WorkId) -> SessionTranscriptStream
 
 // swift/LoopflowMobile/MobileAgents.swift
@@ -162,6 +168,9 @@ static func takeOpening(_ work: WorkId) -> Interaction?
 ## Passes
 
 1–2. Built together in `2a8face756` — typed Work IDs, WorkPlacement and shared file watch. 31 focused Swift tests and 6 Simulator tests passed. The Files capture now exercises the listing and watch. Inspected 32 Simulator PNGs in `.lf/scratch/screenshots/` and 21 shared Mobile PNGs in `.lf/scratch/offscreen/` across all three themes. Full Swift and iOS suites deferred to the gate.
+3. Compressed in `87505ebcb9` — unified `RegistryQuery.workspaceFiles`, `workspaceFile`, `workspaceFind`, and `watchFiles` onto `WorkspaceAddress` across Desktop and Mobile, collapsed `WorkFilesTree.found` into `address: WorkspaceAddress?`, tightened `WorkPlacement` / `WorkNotStarted` / `placement(for:)` to internal, and removed the dead `RemoteMobileClient.primarySession(work:)` public wrapper.
+4. QA fixed in `b5c41215ad` — updated `HeldServer.fileWorkspace` in `WorkFeedTests` to accept `"mini"` alongside the paired `machineID` for remote-machine file watch/list fixtures.
+5. Built `concept-review` at `b5c41215ad` — refreshed `.lf/scratch/concept-review.page.html` against `HEAD`, verified all planned invariants and `rg` sweeps hold with zero blocking conceptual mismatches, synced `plan.md` to post-`compress` signatures, and recorded remaining Workspace-location consolidation under `## Deferred findings`. Advance.
 
 ## Visual Intent
 
@@ -176,4 +185,5 @@ No visual change intended; this is a pure type, placement-shape, and naming refa
 
 - **Shared `Loopflow` chat & session RPC `task: String?` seam (separate outcome, medium cost):** `SessionContinuityController`, `SessionLiveTailController`, `ChatDraftFile` (`PendingSessionSteer`), `ServedRead.session*` / `.steerGet` / `.creationGet` / `.harnessCatalog`, and `ServerOperation.session*` still accept `task: String?`. Converting those touches Desktop and persisted `PendingSessionSteer` recovery files and belongs in its own Task.
 - **Shared wire DTO Work IDs (separate outcome, medium cost):** `TaskCreateReceipt.CreatedTask.id`, `CreationLookup.taskId`, and `WorkLink.Target.taskId` decode as `String` / `String?` and are shared with Desktop and pinned in `DTOFixtureTests`. Mobile wraps them once at entry.
+- **Adjacent Workspace-location shapes (separate outcome, low–medium cost):** `RemoteMobileClient.shell(work:)` still unpacks `WorkspaceAddress` into `(workspace: WorkspaceId, machine: String, shellID: String)`, `LiveWorkTransport.observeFiles(_:on:)` still takes separate `WorkspaceId` + `String`, and Mobile retains path-based `WorkspaceIdentity` (`MobileWork.workspace`, used by `MobileLinks`) alongside `MobileWorkRow.workspace: (machine: String, workspace: Workspace)?` and internal `WorkPlacement`. Worth consolidating only when touching terminal/link routing.
 - **Note — `WorkId` string interpolation safety:** `WorkId` and sibling `ContractIdentities` intentionally omit `CustomStringConvertible` so `.rawValue` conversions stay explicit, but Swift silently accepts `"\(work)"` via `String(describing:)`. Worth revisiting across `ContractIdentities` only if interpolation mistakes recur in practice.

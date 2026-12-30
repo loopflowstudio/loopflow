@@ -108,16 +108,11 @@ impl Turn {
                 // `run` cancels a question itself and tells the model to go on
                 // with assumptions; a worker's question ends its turn instead.
                 if part["tool"] == "question" && status != Lifecycle::Completed {
-                    let asked: Vec<&str> = part["state"]["input"]["questions"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|question| question["question"].as_str())
-                        .collect();
+                    let asked = crate::fact::question_text(&part["state"]["input"]);
                     self.asked = true;
                     out.extend(self.fail_as(
                         loopflow_model::chat::types::UNANSWERED_QUESTION,
-                        &crate::fact::unanswered_question("OpenCode", &asked.join(" ")),
+                        &crate::fact::unanswered_question("OpenCode", &asked),
                     ));
                 }
             }

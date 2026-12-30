@@ -363,7 +363,11 @@ impl super::Launcher for loopflow_harness::OpenCode {
             })
             .collect()
     }
-    fn classify_failure(&self, code: &str, message: &str) -> Option<crate::agent::AgentFailure> {
+    fn classify_provider_failure(
+        &self,
+        code: &str,
+        message: &str,
+    ) -> Option<crate::agent::AgentFailure> {
         // "Insufficient balance. This request is pay-as-you-go, billed to
         // OpenCode Models credits." and, for a model it has no route to,
         // "Model unavailable: opencode/<name>" (2.0.32). OpenCode retries a

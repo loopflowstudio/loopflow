@@ -582,8 +582,8 @@ type. An already open, idle conversation wakes once its prompt is empty,
 leaving drafts, menus, and dialogs untouched.
 
 Usage counts the conversation lf started, not its subagents. A plain `agy`
-conversation is not listed in `lf session ls`. Native response schemas, turn
-limits and `--effort` are unavailable.
+conversation is not listed in `lf session ls`. Headless question detection,
+native response schemas, turn limits and `--effort` are unavailable.
 
 ### Supported harnesses
 

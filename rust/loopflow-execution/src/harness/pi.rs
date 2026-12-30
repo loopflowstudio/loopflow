@@ -741,12 +741,13 @@ impl super::Launcher for loopflow_harness::Pi {
             owned,
         )
     }
-    fn classify_failure(&self, code: &str, message: &str) -> Option<crate::agent::AgentFailure> {
+    fn classify_provider_failure(
+        &self,
+        code: &str,
+        message: &str,
+    ) -> Option<crate::agent::AgentFailure> {
         match code {
-            "pi_extension_error"
-            | "pi_protocol_error"
-            | "pi_empty_turn"
-            | loopflow_model::chat::types::UNANSWERED_QUESTION => None,
+            "pi_extension_error" | "pi_protocol_error" | "pi_empty_turn" => None,
             _ => failure_code(code).or_else(|| failure_code(pi_decode::classify(message)?.code())),
         }
     }

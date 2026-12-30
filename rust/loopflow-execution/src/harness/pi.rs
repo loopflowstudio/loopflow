@@ -314,6 +314,19 @@ impl Driver {
         let stdout = child.stdout.take().expect("Pi stdout was piped");
         let stderr = child.stderr.take().expect("Pi stderr was piped");
         self.child = Some(child);
+        // Signal cleanup exits the process without waiting for the reader to
+        // see EOF. Settle the open turn before that exit can lose its receipt.
+        let state = Arc::downgrade(&self.state);
+        crate::agent::register_interrupt_cleanup(move || {
+            let Some(state) = state.upgrade() else { return };
+            let mut state = state.lock().expect("Pi state lock poisoned");
+            if let Some(mut turn) = state.turn.take() {
+                let decoded = turn.finish(Lifecycle::Interrupted, None);
+                if let Err(error) = state.record(&decoded) {
+                    tracing::warn!(%error, "could not retain Pi interruption");
+                }
+            }
+        });
         self.reader = Some(self.spawn_reader(stdout));
         let info = self.startup_state(stderr).await.map_err(launch_error)?;
         let file = info["sessionFile"]

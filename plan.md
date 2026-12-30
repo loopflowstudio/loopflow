@@ -26,11 +26,13 @@ uv run python scripts/loopflow-dev.py screenshots
 | Noun | Verdict | Role / justification |
 |---|---|---|
 | `SessionStatus.workspaceId` | survives | Server-resolved canonical live enclosing `WorkspaceId?` on every Session status (landed in #2426). |
-| `WorkTreeProjection.checkouts(for:)` | survives | Single checkout-resolution query for `.workspace`, `.session`, and `.work`. Gains the `.session` branch checking `session(place)?.value.workspaceId` first, then falling back to `workID(for: place)`. |
-| `WorkTreeProjection.workID(for:)` | survives (reused) | Already resolves a Workspace's binding via `workID(for: files.place)`; reused in `WorkDetailView`, `WorkPalette`, and `WorkSessionPane` so no new `isBound(_:)` helper is needed. |
+| `WorkTreeProjection.checkouts(for:)` | survives | Single checkout-resolution query for `.workspace`, `.session`, and `.work`. Checks `session(place)?.value.workspaceId` first, then falls back to `workID(for: place)`. |
+| `WorkTreeProjection.boundCheckout(_:)` | **added (survives)** | Single owner of the Workspace-binding / `file_owner` lookup `(files, owner)?` shared by `WorkFilesView`, `WorkPalette`, and `WorkSessionPane`. |
+| `WorkTreeProjection.SessionAddress.place` | **added (survives)** | Single constructor for `.session(machineId:id:)` across `WorkPalette`, `WorkSessionDeckView`, and `WorkStore`. |
 | `WorkSessionPresentation.key` (`SessionTranscriptKey`) | survives | Existing canonical Session routing tuple `(machineId, sessionId, task)` from `WorkSessionDeckStore.transcriptKey`; now also drives `forkTurn`. |
-| `WorkSessionPane.checkoutFiles(_:)` | **deleted** | Subsumed by `WorkTreeProjection.checkouts(for: .session)` filtered to `address.machine`. Only caller was `chatActions`. |
-| `WorkSessionPane.sessionFiles` | collapsed (private property) | 3-line same-Machine single-choice filter over `checkouts(for: .session(machineId: address.machine, id: address.id))` (replaces `work.flatMap(checkoutFiles)`). Zero public surface. |
+| `WorkSessionPane.checkoutFiles(_:)` | **deleted** | Subsumed by `WorkTreeProjection.checkouts(for: address.place)` filtered to `address.machine`. Only caller was `chatActions`. |
+| `WorkSessionPane.sessionFiles` | **collapsed (inlined)** | Inlined into 2 local lines in `chatActions`; zero helper surface. |
+| `WorkFilesView.init(..., bound: Bool)` | **deleted** | Derived internally from `boundCheckout(files)` so callers cannot pass Place binding again. |
 | `WorkSessionPane.work` | survives (narrowed) | Still drives page-scoped UI (`WorkAgentsDrawer`, tracker `referencePrefixes`, `openChanges`, `readPatch`, and Review inclusion check in `openPage`). No longer drives Session checkout lookup or `forkTurn`. |
 
 Migration-only pieces: none.
@@ -150,6 +152,8 @@ Carried for `ship-review` (separate outcomes outside this PR's Swift-only routin
   1. `WorkWindow.openLink` (`WorkWindow.swift:366`) routes clicked `.page(...)` links to `place: canvas`, which falls back to Brief on an unbound Session page even when the enclosing Workspace is bound.
   2. `WorkDetailView.changes` (`WorkDetailView.swift:94`) defaults Machine from `workspace(selection)?.machine` (`nil` on `.session`) instead of `projection.machine(for: selection)`.
   3. `WorkDetailView.brief` (`WorkDetailView.swift:159`) on `.session` does not show or link to the Session's enclosing Workspace (`status.value.workspaceId`).
+  4. `WorkFilesView.swift:114` pre-existing browse-only hint reads `"Opening files and following edits require a bound Work."` while `docs/surfaces.md` and server `workspace::file_owner` say a bound Workspace (noticeable on a bound Session running inside an unbound Workspace).
+- **Code hygiene note (non-blocking):** `WorkFilesView` computes `private let bound: Bool` in `init` rather than as a computed property inside `body`. Production `WorkDetailView.body` observes `window.store.projection` and refreshes `WorkFilesView` when a Workspace binds; deriving `bound` in `body` would remove that parent-observation reliance if `WorkFilesView` is ever mounted standalone.
 - **Speculative note:** On a bound Workspace page (`WS.workId == W1`) showing a cross-bound Session (`S.work == W2`), `ChatPageCard` uses `model.review` (`reviewQueues[W2]`) while opening the full page in `WorkReviewView` uses `reviewQueues[W1]`. Not worth changing unless cross-bound Sessions authoring review pages in another Work's checkout becomes a real workflow.
 
 ## Visual Intent

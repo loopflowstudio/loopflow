@@ -1,12 +1,53 @@
 <h1>Concept Review — Desktop Session, Workspace &amp; Work Routing (77b9b2)</h1>
 
-<p><strong>Area &amp; setup:</strong> Desktop Session checkout, Companion Files, Command Palette, Chat actions, and turn-fork routing (<code>swift/LoopflowMac/Work/</code>), serving a personal laptop paired with an always-on Machine (or a single Mac) where bound and unbound Workspaces and Sessions coexist—including unbound Sessions inside bound Workspaces, bound Sessions inside unbound Workspaces, and cross-bound Sessions viewed from a Workspace page.</p>
+<p><strong>Area &amp; setup:</strong> Desktop Session checkout, Companion Files, Command Palette, Workspace Shell, Chat actions, and turn-fork routing (<code>swift/LoopflowMac/Work/</code>), serving a personal laptop paired with an always-on Machine (or a single Mac) where bound and unbound Workspaces and Sessions coexist—including unbound Sessions inside bound Workspaces, bound Sessions inside unbound Workspaces, and cross-bound Sessions viewed from a Workspace or Session page.</p>
 
-<p><strong>Review stage:</strong> Pre-implementation plan review at base <code>6deb2419aa</code> (zero code diff yet; no <code>## Review targets</code> in <code>plan.md</code>). Clear conceptual fixes have been applied directly to <code>.lf/scratch/plan.md</code> for the next <code>implement</code> pass.</p>
+<p><strong>Review stage:</strong> Built review at <code>b5f5efae47</code> against base <code>6deb2419aa</code>. All plan-phase conceptual fixes landed cleanly across <code>623340e62f</code> and <code>b5f5efae47</code>; zero blocking mismatches remain.</p>
+
+<section data-region="review-targets">
+  <h2>1. Review targets &amp; outcome verification</h2>
+  <p><code>.lf/scratch/plan.md</code> carried no open <code>## Review targets</code> (pre-implementation review fixes were applied directly to the plan). Checking every intended outcome at <code>b5f5efae47</code>:</p>
+  <table>
+    <thead>
+      <tr>
+        <th>Outcome</th>
+        <th>Status</th>
+        <th>Evidence at <code>b5f5efae47</code></th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Unbound Session page with live Workspace populates Files, Shell (<code>⌘J</code> / palette), and Chat <code>@file</code> completion</td>
+        <td><strong>Met</strong></td>
+        <td><code>WorkTreeProjection.checkouts(for:)</code> checks <code>session(place)?.value.workspaceId</code> before <code>workID(for: place)</code>; <code>WorkDetailView</code>, <code>WorkShellDock</code>, <code>WorkPalette</code>, and <code>WorkSessionPane</code> all flow through it.</td>
+      </tr>
+      <tr>
+        <td>File open, live watch, and <code>⌘K</code> file search gate on Workspace binding (matching server <code>workspace::file_owner</code>)</td>
+        <td><strong>Met</strong></td>
+        <td>Single helper <code>WorkTreeProjection.boundCheckout(_:)</code> drives <code>WorkFilesView</code> (parameter removed so callers cannot pass Place binding), <code>WorkPalette.open(.search)</code>, and <code>WorkSessionPane</code> page actions.</td>
+      </tr>
+      <tr>
+        <td>Chat <code>readPage</code> / <code>openPage</code> require a bound Workspace and route outside-scope pages to <code>.work(owner)</code></td>
+        <td><strong>Met</strong></td>
+        <td><code>WorkSessionPane.chatActions</code> gates both on <code>pageFiles = projection.boundCheckout(files)</code> and checks <code>projection.includes(owner, under: work)</code> to match <code>WorkReviewView.linkedOwner</code>.</td>
+      </tr>
+      <tr>
+        <td>Turn-diff <strong>Fork</strong> appears only for local bound Sessions and routes via Session’s own Work and Machine</td>
+        <td><strong>Met</strong></td>
+        <td><code>WorkSessionPane.chatActions</code> derives <code>forkTurn</code> from <code>presentation.key.task</code> and <code>presentation.key.machineId</code>, and hides it when <code>remote || key.task == nil</code>.</td>
+      </tr>
+      <tr>
+        <td>Multi-checkout bound Session narrows to its own live <code>workspaceId</code> and falls back when absent or ended</td>
+        <td><strong>Met</strong></td>
+        <td><code>checkouts(for: .session)</code> delegates to <code>checkouts(for: .workspace)</code> (which requires <code>endedAt == nil</code>) and falls through to <code>workID(for: place)</code> when empty.</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
 
 <section data-region="domain-model">
-  <h2>1. Domain vs. code concepts</h2>
-  <p>PR #2426 placed <code>SessionStatus.workspace_id</code> on every Session in <code>MachineState</code>, making a three-way domain distinction explicit for the first time in Desktop. Previously, every checkout resolved for a Place came through <code>workID(for: place)</code>, so the Place’s Work, the Session’s Work, and the Workspace’s Work accidentally coincided. Once <code>checkouts(for: .session)</code> resolves from <code>SessionStatus.workspaceId</code>, those three bindings diverge.</p>
+  <h2>2. Domain vs. code concepts</h2>
+  <p>Before this branch, Desktop conflated three distinct bindings because every checkout resolved for a Place came through <code>workID(for: place)</code>. At <code>b5f5efae47</code>, the three owners are separated cleanly and match the server contracts:</p>
 
   <div class="lf-split">
     <div class="lf-sticky">
@@ -15,18 +56,18 @@
           Page scope: Companion modes, Agents drawer, tracker prefixes, page Changes/diff.
         </lf-node>
         <lf-node key="session" title="Session Work &amp; Machine" kicker="presentation.key" diff="changed">
-          Conversation binding: transcript, review queue, switchSession, upload, sessionTurnDiffs, forkTurn.
+          Conversation identity: transcript, review queue, switchSession, upload, sessionTurnDiffs, forkTurn.
         </lf-node>
-        <lf-node key="workspace" title="Workspace Work" kicker="workID(for: files.place)" diff="changed">
+        <lf-node key="workspace" title="Workspace Work" kicker="boundCheckout(_:)" diff="added">
           Checkout binding: server file_owner gate (file.read, file.save, files.watch) and Review linkedOwner.
         </lf-node>
-        <lf-node key="files" title="Files &amp; Palette" kicker="WorkDetailView · WorkPalette" diff="changed">
-          Needs Workspace Work for read/watch &amp; ⌘K file open; Plan left Place Work.
+        <lf-node key="files" title="Files, Shell &amp; Palette" kicker="WorkFilesView · WorkPalette" diff="changed">
+          checkouts(for:) resolves Workspace; boundCheckout(_:) gates file read/watch and ⌘K file search.
         </lf-node>
         <lf-node key="chat" title="Chat Actions" kicker="WorkSessionPane" diff="changed">
-          @file needs any live Workspace; readPage/openPage need Workspace Work; forkTurn needs Session Work.
+          @file uses any live Workspace; readPage/openPage use boundCheckout; forkTurn uses presentation.key.
         </lf-node>
-        <lf-tier label="Three Bindings">place session workspace</lf-tier>
+        <lf-tier label="Three Owners">place session workspace</lf-tier>
         <lf-tier label="Desktop Consumers">chat files</lf-tier>
         <lf-edge from="place" to="chat" style="dashed"/>
         <lf-edge from="session" to="chat" diff="changed"/>
@@ -39,166 +80,86 @@
       <section data-panel="concept:place">
         <h3>Place Work — <code>workID(for: selection)</code></h3>
         <p>Names the Work the current window Place represents: <code>.work(W) → W</code>, <code>.workspace(M, WS) → WS.workId</code>, <code>.session(M, S) → S.work</code>.</p>
-        <p><strong>Owns:</strong> Companion mode availability (<code>Brief/Files</code> vs. all 5 modes), <code>WorkAgentsDrawer</code>, tracker <code>referencePrefixes</code>, and page-scoped <code>openChanges</code> / <code>readPatch</code>.</p>
-        <p><strong>Does not own:</strong> a Session’s own checkout, a Session’s fork target, or whether a resolved Workspace allows file reads and live file watches.</p>
+        <p><strong>Owns:</strong> Companion mode strip (<code>Brief/Files</code> vs. all 5 modes), <code>WorkAgentsDrawer</code>, tracker <code>referencePrefixes</code>, page-scoped <code>openChanges</code> / <code>readPatch</code>, and Review inclusion scope in <code>openPage</code>.</p>
       </section>
 
       <section data-panel="concept:session">
         <h3>Session Work &amp; Machine — <code>presentation.key</code></h3>
-        <p>Canonical routing tuple <code>SessionTranscriptKey(machineId, sessionId, task)</code> built by <code>WorkSessionDeckStore.transcriptKey</code>. Already drives transcript reads, <code>model.review</code>, <code>switchSession</code>, image upload, and <code>sessionTurnDiffs</code>.</p>
-        <p><strong>Server contract:</strong> <code>session.turn_fork</code> runs <code>OnMachineOrWork</code> and requires <code>record.task_id</code>—an unbound Session always fails with <em>“Session &lt;id&gt; has no Work to fork from”</em>. Passing <code>key.task</code> and <code>key.machineId</code> routes forks to the Session’s own Work and Machine; gating the Fork button on <code>!remote &amp;&amp; key.task != nil</code> avoids offering a guaranteed-to-fail button on unbound Sessions.</p>
+        <p>Canonical routing tuple <code>SessionTranscriptKey(machineId, sessionId, task)</code> built by <code>WorkSessionDeckStore.transcriptKey</code>. Now owns <code>forkTurn</code> alongside transcript reads, <code>model.review</code>, <code>switchSession</code>, image upload, and <code>sessionTurnDiffs</code>.</p>
         <lf-file path="rust/loopflow-execution/src/ops/turn_fork.rs" lines="44-50">
           <lf-note line="48">Server refuses any Session without its own bound Work.</lf-note>
         </lf-file>
       </section>
 
       <section data-panel="concept:workspace">
-        <h3>Workspace Work — <code>workID(for: files.place)</code></h3>
-        <p>Server authorization for file snapshots, saves, and live watches belongs to the <strong>Workspace</strong>, not the Place or Session:</p>
+        <h3>Workspace Work — <code>boundCheckout(_:)</code></h3>
+        <p>Single Desktop mirror of server <code>workspace::file_owner</code>. Returning <code>(files: WorkspaceAddress, owner: WorkId)?</code> eliminates three inline binding checks and removes <code>WorkFilesView</code>’s caller-supplied <code>bound: Bool</code> parameter so callers cannot pass Place binding again.</p>
+        <lf-diff path="swift/LoopflowMac/Work/WorkCompanionStore.swift" lines="28-46">
+          <lf-note line="29">Single owner for Workspace binding across Files, Palette, and Chat page actions.</lf-note>
+          <lf-note line="39">Session Place resolves its live workspaceId before falling back to its Work’s checkouts.</lf-note>
+        </lf-diff>
         <lf-file path="rust/loopflow-execution/src/ops/workspace.rs" lines="58-67">
-          <lf-note line="59">Both workspace.file.read and workspace.files.watch call file_owner(&amp;workspace).</lf-note>
+          <lf-note line="59">Both workspace.file.read and workspace.files.watch gate on workspace.work_id.</lf-note>
         </lf-file>
-        <p><code>WorkTreeProjection.workID(for: files.place)</code> already returns <code>workspace(files.place)?.value.workId</code>—no new method or noun is needed.</p>
       </section>
 
       <section data-panel="concept:files">
-        <h3>Files &amp; Command Palette</h3>
-        <p><code>WorkTreeProjection.checkouts(for: .session)</code> resolves <code>session(place)?.value.workspaceId</code> before falling back to <code>workID(for: place)</code>. That unlocks Files and Shell on unbound Session pages and narrows multi-checkout bound Session pages.</p>
-        <p>Because a Session’s binding and its Workspace’s binding are independent, both <code>WorkDetailView.filesMode</code> and <code>WorkPalette.open(.search)</code> must check <code>workID(for: files.place) != nil</code> instead of <code>workID(for: selection) != nil</code>.</p>
+        <h3>Files, Shell &amp; Command Palette</h3>
+        <p><code>WorkFilesView</code> derives <code>bound</code> from <code>boundCheckout(files)</code>; <code>WorkPalette.open(.search)</code> gates <code>checkout</code> through the same call. <code>WorkShellDock</code> and <code>WorkPalette.open(.shell)</code> pick up `.session` checkout resolution automatically via <code>checkouts(for:)</code>.</p>
+        <lf-diff path="swift/LoopflowMac/Work/WorkFilesView.swift" lines="90-107">
+          <lf-note line="102">Derived from the resolved Workspace instead of passed by the parent.</lf-note>
+        </lf-diff>
+        <lf-diff path="swift/LoopflowMac/Work/WorkPalette.swift" lines="181-189">
+          <lf-note line="186">Unbound Workspaces stay out of ⌘K file search; unbound Sessions in bound Workspaces unlock it.</lf-note>
+        </lf-diff>
       </section>
 
       <section data-panel="concept:chat">
         <h3>Chat Actions — <code>WorkSessionPane</code></h3>
-        <p><code>chatActions</code> currently uses one value (<code>work.flatMap(checkoutFiles)</code>) for three capabilities with different requirements:</p>
-        <ul>
-          <li><strong><code>@file</code> completion</strong> (<code>workspace.files.find</code>): works on any live Workspace (bound or unbound).</li>
-          <li><strong><code>readPage</code> / <code>openPage</code></strong> (<code>workspace.file.read</code> + <code>WorkReviewView</code>): requires a <strong>bound</strong> Workspace (<code>workID(for: files.place) != nil</code>), and <code>openPage</code> must navigate to <code>.work(owner)</code> when the current Place’s Work does not include that Workspace’s owner.</li>
-          <li><strong><code>forkTurn</code></strong> (<code>session.turn_fork</code>): requires a local <strong>bound</strong> Session (<code>!remote &amp;&amp; key.task != nil</code>) routed via <code>key.task</code> and <code>key.machineId</code>.</li>
-        </ul>
+        <p><code>chatActions</code> keeps the distinction between disk-mutating local checkout access (<code>self.checkout</code>, strictly the Session’s own live <code>workspaceId</code> for <code>!shell</code>, <code>$skill</code>, and local image saves) and read-only checkout resolution (<code>checkouts(for: address.place)</code> for <code>@file</code>, narrowed by <code>boundCheckout</code> for <code>readPage</code> / <code>openPage</code>).</p>
+        <lf-diff path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="709-754">
+          <lf-note line="713">Same-Machine single-choice lookup for @file completion across bound and unbound Workspaces.</lf-note>
+          <lf-note line="715">readPage and openPage require a bound Workspace so ChatPageCard never hits file_owner or a dead Review view.</lf-note>
+          <lf-note line="716">forkTurn routes through presentation.key (Session task + Machine pin) and hides when unbound.</lf-note>
+          <lf-note line="749">Navigates to .work(owner) when the Workspace’s owner lies outside the current Place’s Review scope.</lf-note>
+        </lf-diff>
       </section>
     </div>
   </div>
-
-  <table>
-    <thead>
-      <tr>
-        <th>Domain fact</th>
-        <th>HEAD</th>
-        <th>Draft plan</th>
-        <th>Aligned model (updated in <code>plan.md</code>)</th>
-      </tr>
-    </thead>
-    <tbody>
-      <tr>
-        <td>Checkout(s) for a Session Place</td>
-        <td>Only via <code>workID(for: .session)</code> (empty for unbound Sessions)</td>
-        <td><code>SessionStatus.workspaceId</code> first, fallback to <code>workID(for: place)</code></td>
-        <td>Matches plan — single query <code>checkouts(for:)</code>.</td>
-      </tr>
-      <tr>
-        <td>Can read / watch / ⌘K-open files in resolved checkout</td>
-        <td>Place’s <code>workID(for: selection) != nil</code> (accidentally equal to Workspace binding)</td>
-        <td>Unchanged — still checks Place’s <code>workID</code> / <code>companionWork</code> (<strong>breaks</strong> on mismatched Session/Workspace)</td>
-        <td>Workspace’s <code>workID(for: files.place) != nil</code> (matches server <code>file_owner</code>).</td>
-      </tr>
-      <tr>
-        <td>Chat <code>@file</code> vs. <code>readPage</code> / <code>openPage</code></td>
-        <td>All gated on page <code>work.flatMap(checkoutFiles)</code></td>
-        <td>All wired to <code>sessionFiles</code> (breaks <code>readPage</code>/<code>openPage</code> on unbound or cross-Work checkouts)</td>
-        <td><code>@file</code> uses <code>sessionFiles</code>; <code>readPage</code>/<code>openPage</code> require bound Workspace and route to <code>.work(owner)</code> when outside page scope.</td>
-      </tr>
-      <tr>
-        <td>Turn-diff <strong>Fork</strong></td>
-        <td><code>task: work?.rawValue, machine: nil</code>; shown when <code>!remote</code></td>
-        <td><code>task: key.task, machine: key.machineId</code>; still shown when <code>key.task == nil</code></td>
-        <td><code>task: key.task, machine: key.machineId</code> and hidden when <code>remote || key.task == nil</code>.</td>
-      </tr>
-    </tbody>
-  </table>
 </section>
 
 <section data-region="biggest-mismatch">
-  <h2>2. Biggest mismatch &amp; recommendation</h2>
-  <p><strong>Mismatch:</strong> In the draft plan, <code>checkouts(for: .session)</code> breaks the accidental equality between a Session’s Work and its Workspace’s Work, while <code>WorkDetailView.filesMode</code> and <code>WorkPalette.open(.search)</code> still test the <em>Place’s</em> Work instead of the <em>resolved Workspace’s</em> Work.</p>
-
-  <p>What a person actually sees under the draft plan:</p>
-  <ul>
-    <li><strong>Bound Session inside an unbound Workspace</strong> (e.g. a bound conversation started in a scratch worktree): opening <strong>Files</strong> immediately displays a red <em>“Live updates unavailable”</em> callout (server refuses <code>workspace.files.watch</code> via <code>file_owner</code>), and clicking any file row or <code>⌘K</code> hit fails with <em>“Opening files, saving and live updates require a Workspace bound to Work.”</em></li>
-    <li><strong>Unbound Session inside a bound Workspace</strong> (e.g. a quick unbound chat started in an active Task checkout): <strong>Files</strong> displays <em>“Opening files and following edits require a bound Work”</em>, disables every file row, disables <code>⌘K</code> file search, and ignores clicked file links from Chat/TUI—even though the Workspace is bound and the server allows reads and live watches.</li>
-  </ul>
+  <h2>3. Biggest resolved mismatch (base vs. <code>HEAD</code>)</h2>
+  <p>At base <code>6deb2419aa</code>, Desktop gated Files, <code>⌘K</code> file search, Chat actions, and turn-fork routing on the Place’s Work (<code>workID(for: selection)</code>). Unbound Session pages showed <em>“No Workspace yet”</em> even when running inside a live checkout, and once Session checkout lookup bypassed <code>workID(for:)</code>, Place-gated file access and Fork would have broken on mismatched Session/Workspace pairs. At <code>b5f5efae47</code>, every consumer routes from its actual owner.</p>
 
   <lf-component name="before-after">
     <div slot="before">
-      <p><strong>HEAD / Draft plan</strong> — gates file reading, live watching, and <code>⌘K</code> file open on the Place’s Work (<code>workID(for: selection)</code> / <code>companionWork</code>):</p>
-      <lf-file path="swift/LoopflowMac/Work/WorkDetailView.swift" lines="121-145">
-        <lf-note line="124">Reads the Session’s Work, not the resolved Workspace’s Work.</lf-note>
-        <lf-note line="140">Passes true for a bound Session in an unbound Workspace, and false for an unbound Session in a bound Workspace.</lf-note>
+      <p><strong>Base <code>6deb2419aa</code></strong> — Place Work stood in for Workspace binding and Session routing:</p>
+      <lf-file path="swift/LoopflowMac/Work/WorkDetailView.swift" lines="121-145" rev="base">
+        <lf-note line="124">Read Place Work instead of the resolved Workspace’s binding.</lf-note>
       </lf-file>
-      <lf-file path="swift/LoopflowMac/Work/WorkPalette.swift" lines="183-186">
-        <lf-note line="184">Uses companionWork (Place’s Work) instead of the resolved Workspace’s binding.</lf-note>
-      </lf-file>
-    </div>
-    <div slot="after">
-      <p><strong>Recommended (applied to <code>plan.md</code>)</strong> — gate on the resolved Workspace’s own binding via existing <code>projection.workID(for: files.place)</code> (4 lines, zero new nouns):</p>
-      <pre><code>// WorkDetailView.swift — filesMode
-if let files = chosen {
-    let bound = window.store.projection.workID(for: files.place) != nil
-    WorkFilesView(window: window, companion: companion,
-                  files: files, query: query, bound: bound)
-        .id(files)
-}
-
-// WorkPalette.swift — open(.search)
-let candidate = workWindow.canShowCompanion(.files)
-    ? workWindow.companion(for: place).resolve(projection.checkouts(for: place)) : nil
-checkout = candidate.flatMap { projection.workID(for: $0.place) == nil ? nil : $0 }</code></pre>
-      <p>Every existing invariant holds (including <code>unboundWorkspaceOffersNoFileOpenResults</code>, because an unbound Workspace has <code>workID(for: files.place) == nil</code>), and both mismatched Session/Workspace cases match server <code>file_owner</code>.</p>
-    </div>
-  </lf-component>
-</section>
-
-<section data-region="chat-actions-mismatch">
-  <h2>3. Second mismatch — Chat page actions &amp; unbound Fork</h2>
-  <p>In <code>WorkSessionPane.chatActions</code>, using <code>sessionFiles</code> identically for <code>@file</code> completion, <code>readPage</code>, and <code>openPage</code> breaks when a bound Session runs in an unbound or cross-bound Workspace: <code>model.review</code> is non-nil (keyed by <code>key.task</code>), so <code>ChatPageCard</code> renders, calls <code>workspace.file.read</code> (refused on unbound Workspaces), and clicking <em>Open full page</em> either bounces to <strong>Brief</strong> (no Review mode on unbound Workspaces) or shows <em>“This page is no longer available”</em> (cross-Work checkout fails <code>WorkReviewView.linkedOwner</code>). Separately, keeping <code>forkTurn: remote ? nil : forkTurn</code> renders a clickable <strong>Fork</strong> button on unbound Sessions viewed from a bound Workspace page even though <code>turn_fork</code> deterministically refuses them.</p>
-
-  <lf-component name="before-after">
-    <div slot="before">
-      <p><strong>HEAD</strong> — <code>WorkSessionPane.chatActions</code> &amp; <code>forkTurn</code>:</p>
-      <lf-file path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="709-795">
-        <lf-note line="712">Gated on page work, breaking unbound Sessions and cross-bound Sessions.</lf-note>
-        <lf-note line="740">Always navigates inside selection; bounces to Brief on unbound Workspace pages or fails linkedOwner on cross-Work Session pages.</lf-note>
-        <lf-note line="783">Offers Fork even when key.task == nil (guaranteed server refusal).</lf-note>
-        <lf-note line="788">Passes page work and machine: nil instead of presentation.key.</lf-note>
+      <lf-file path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="783-805" rev="base">
+        <lf-note line="788">Passed page work and machine: nil instead of presentation.key.</lf-note>
       </lf-file>
     </div>
     <div slot="after">
-      <p><strong>Recommended (applied to <code>plan.md</code>)</strong> — separate <code>sessionFiles</code> (any live Workspace for <code>@file</code>) from <code>pageFiles</code> (bound Workspace for <code>readPage</code> / <code>openPage</code>), and gate <code>forkTurn</code> on <code>!remote &amp;&amp; key.task != nil</code>:</p>
-      <pre><code>let files = sessionFiles
-let pageFiles = files.flatMap { address in
-    window.store.projection.workID(for: address.place).map { (address: address, owner: $0) }
-}
-// readPage / openPage gated on pageFiles:
-openPage: pageFiles.map { page in
-    { path in
-        let place = work.map { window.store.projection.includes(page.owner, under: $0) } == true
-            ? selection : .work(page.owner)
-        window.navigate(to: .init(place: place, target: .page(machineId: page.address.machine,
-            workspace: page.address.workspace, path: path)))
-    }
-}
-// .file completion uses `files` (works on bound &amp; unbound Workspaces)
-// forkTurn: remote || key.task == nil ? nil : forkTurn
-private func forkTurn(afterOID: String) async throws -&gt; TurnFork {
-    let key = presentation.key
-    return try await deck.query.forkTurn(session: key.sessionId, task: key.task,
-                                         machine: key.machineId, afterOID: afterOID)
-}</code></pre>
+      <p><strong>Committed <code>b5f5efae47</code></strong> — Checkout lookup, Workspace binding, and Session routing each have one owner:</p>
+      <lf-file path="swift/LoopflowMac/Work/WorkCompanionStore.swift" lines="28-49">
+        <lf-note line="29">Single Workspace-binding check shared by Files, Palette, and Chat.</lf-note>
+        <lf-note line="39">Resolves SessionStatus.workspaceId before falling back to Work checkouts.</lf-note>
+      </lf-file>
+      <lf-file path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="709-725">
+        <lf-note line="716">Fork is nil when key.task == nil and sends key.task + key.machineId.</lf-note>
+      </lf-file>
     </div>
   </lf-component>
+
+  <p><strong>Rendered surface:</strong> On an unbound Session page inside a live unbound Workspace, Files now lists the checkout tree browse-only instead of <em>“No Workspace yet”</em>:</p>
+  <img src="screenshots/desktop-work-unbound-session-wide-loopflow-dark.png" alt="Unbound Session page showing Companion Files populated from SessionStatus.workspaceId in Loopflow Dark">
 </section>
 
 <section data-region="noun-inventory">
-  <h2>4. Noun inventory verdict</h2>
+  <h2>4. Noun inventory verdict (at <code>b5f5efae47</code>)</h2>
   <table>
     <thead>
       <tr>
@@ -216,60 +177,64 @@ private func forkTurn(afterOID: String) async throws -&gt; TurnFork {
       <tr>
         <td><code>WorkTreeProjection.checkouts(for:)</code></td>
         <td>Survives</td>
-        <td>Single checkout-resolution query across <code>.workspace</code>, <code>.session</code>, and <code>.work</code>; gains the <code>.session</code> branch.</td>
+        <td>Single checkout-resolution query across <code>.workspace</code>, <code>.session</code>, and <code>.work</code>.</td>
       </tr>
       <tr>
-        <td><code>WorkTreeProjection.workID(for:)</code></td>
-        <td>Survives (reused)</td>
-        <td>Already resolves a Workspace’s binding via <code>workID(for: files.place)</code>; avoids introducing an <code>isBound(_:)</code> wrapper.</td>
+        <td><code>WorkTreeProjection.boundCheckout(_:)</code></td>
+        <td><strong>Added (survives)</strong></td>
+        <td>Single owner of the Workspace-binding / <code>file_owner</code> check across <code>WorkFilesView</code>, <code>WorkPalette</code>, and <code>WorkSessionPane</code>; eliminates caller-supplied <code>bound: Bool</code>.</td>
+      </tr>
+      <tr>
+        <td><code>WorkTreeProjection.SessionAddress.place</code></td>
+        <td><strong>Added (survives)</strong></td>
+        <td>Single constructor for <code>.session(machineId:id:)</code> across <code>WorkPalette</code>, <code>WorkSessionDeckView</code>, and <code>WorkStore</code>.</td>
       </tr>
       <tr>
         <td><code>WorkSessionPresentation.key</code></td>
         <td>Survives</td>
-        <td>Existing canonical <code>(machineId, sessionId, task)</code> Session routing tuple; now also owns <code>forkTurn</code>.</td>
+        <td>Canonical <code>(machineId, sessionId, task)</code> Session routing tuple; now also owns <code>forkTurn</code>.</td>
       </tr>
       <tr>
         <td><code>WorkSessionPane.checkoutFiles(_:)</code></td>
         <td><strong>Deleted</strong></td>
-        <td>Only caller was <code>chatActions</code>; subsumed by <code>checkouts(for: .session)</code>.</td>
+        <td>Subsumed by <code>checkouts(for: address.place)</code>.</td>
       </tr>
       <tr>
-        <td><code>WorkSessionPane.sessionFiles</code></td>
-        <td>Collapsed (private helper)</td>
-        <td>3-line same-Machine single-choice filter over <code>checkouts(for: .session)</code>; zero public surface.</td>
+        <td><code>WorkSessionPane.sessionFiles</code> (draft plan)</td>
+        <td><strong>Collapsed (inlined)</strong></td>
+        <td>2 local lines inside <code>chatActions</code>; no private helper property needed.</td>
+      </tr>
+      <tr>
+        <td><code>WorkFilesView.init(..., bound: Bool)</code></td>
+        <td><strong>Deleted</strong></td>
+        <td>Derived internally from <code>boundCheckout(files)</code> so callers cannot pass Place binding.</td>
       </tr>
       <tr>
         <td><code>WorkSessionPane.work</code></td>
         <td>Survives (narrowed)</td>
-        <td>Owns page-scoped UI (<code>WorkAgentsDrawer</code>, tracker <code>referencePrefixes</code>, <code>openChanges</code>, <code>readPatch</code>, Review inclusion check).</td>
+        <td>Owns page-scoped UI (<code>WorkAgentsDrawer</code>, tracker <code>referencePrefixes</code>, <code>openChanges</code>, <code>readPatch</code>, Review scope check in <code>openPage</code>).</td>
       </tr>
     </tbody>
   </table>
 </section>
 
 <section data-region="findings">
-  <h2>5. Findings &amp; open questions</h2>
-  <p>No irreversible choices: this change is Swift-only with zero wire, SQLite, or Rust changes. All assumptions are reversible and recorded in <code>.lf/scratch/questions.md</code>.</p>
+  <h2>5. Findings &amp; deferred items</h2>
+  <p>Zero findings block shipping; no irreversible choices exist (Swift-only change with zero Rust, SQLite, or wire changes). Below-bar polish and separate outcomes are recorded under <code>## Deferred findings</code> in <code>.lf/scratch/plan.md</code> for <code>ship-review</code>:</p>
 
-  <lf-component name="decision" id="f1" title="Gate Files &amp; ⌘K file search on Workspace binding (workID(for: files.place)), not Place binding" recommendation="Fix here">
-    <p><strong>Scope:</strong> <em>this work</em> (small — ~4 lines across <code>WorkDetailView.swift</code> and <code>WorkPalette.swift</code>, already applied to <code>plan.md</code>). Prevents red watch/read errors on bound Sessions in unbound Workspaces and unlocks file opening on unbound Sessions in bound Workspaces.</p>
+  <lf-component name="decision" id="f1" title="Unbound Workspace file reads &amp; live watch (workspace::file_owner)" recommendation="File Task">
+    <p><strong>Scope:</strong> <em>separate outcome</em> (medium — wire revision across Rust, Desktop, and Mobile). <code>rust/loopflow-execution/src/ops/workspace.rs:59</code> requires <code>workspace.work_id.is_some()</code> because <code>TaskFileSnapshot</code> and <code>TaskFilesRevision</code> carry a required Work ID. Relaxing it would let unbound Workspaces and Sessions open files and follow live edits directly.</p>
   </lf-component>
 
-  <lf-component name="decision" id="f2" title="Separate sessionFiles (@file) from bound pageFiles (readPage/openPage) and hide Fork when key.task == nil" recommendation="Fix here">
-    <p><strong>Scope:</strong> <em>this work</em> (small — ~8 lines in <code>WorkSessionDeckView.swift</code>, already applied to <code>plan.md</code>). Eliminates dead <code>ChatPageCard</code> links on unbound/cross-Work checkouts and avoids rendering a guaranteed-to-fail Fork button on unbound Sessions.</p>
+  <lf-component name="decision" id="f2" title="Workspace-keyed turn diffs (workspace.diff) for unbound Workspaces" recommendation="File Task">
+    <p><strong>Scope:</strong> <em>separate outcome</em> (medium — new Rust read + Swift client). <code>work.diff</code> and <code>work.changes</code> require a <code>WorkId</code>, so a bound Session running inside an unbound Workspace cannot expand <code>ChatTurnDiffCard</code> or open Changes until a <code>WorkspaceId</code>-keyed diff endpoint exists.</p>
   </lf-component>
 
-  <lf-component name="decision" id="f3" title="Allow workspace.file.read and workspace.files.watch on unbound Workspaces" recommendation="File Task">
-    <p><strong>Scope:</strong> <em>separate outcome</em> (medium — protocol revision + Rust/Desktop/Mobile DTOs). Today <code>workspace::file_owner</code> requires <code>workspace.work_id</code> only because <code>TaskFileSnapshot</code> and <code>TaskFilesRevision</code> carry a required Work ID. Dropping that requirement would let unbound Workspaces and Sessions open files and follow live edits directly.</p>
+  <lf-component name="decision" id="f3" title="Session page polish: clickable .page links, Changes Machine default, Brief Workspace link, and Files hint copy" recommendation="File Task">
+    <p><strong>Scope:</strong> <em>separate outcome</em> (small — 4 minor UX gaps outside this routing brief): (1) <code>WorkWindow.openLink</code> routes <code>.page</code> links to <code>canvas</code>, falling back to Brief on unbound Session pages even when the Workspace is bound; (2) <code>WorkDetailView.changes</code> defaults Machine from <code>workspace(selection)?.machine</code> (<code>nil</code> on <code>.session</code>) rather than <code>machine(for: selection)</code>; (3) <code>WorkDetailView.brief</code> on <code>.session</code> does not link to the enclosing Workspace; (4) pre-existing browse-only hint in <code>WorkFilesView.swift:114</code> says <em>“require a bound Work”</em> where <code>docs/surfaces.md</code> and server <code>file_owner</code> say <em>“bound Workspace”</em> (noticeable on a bound Session inside an unbound Workspace).</p>
   </lf-component>
 
-  <lf-component name="decision" id="f4" title="Workspace-keyed turn diffs (workspace.diff) for unbound Workspaces" recommendation="File Task">
-    <p><strong>Scope:</strong> <em>separate outcome</em> (medium — new Rust read + Swift client). <code>work.diff</code> and <code>work.changes</code> require a <code>WorkId</code>, so a bound Session running in an unbound Workspace cannot expand turn diff cards or open Changes. Keeping <code>readPatch</code> / <code>openChanges</code> gated on page <code>work</code> is right until <code>workspace.diff</code> exists.</p>
-  </lf-component>
+  <p><strong>Code hygiene note (non-blocking):</strong> <code>WorkFilesView</code> stores <code>private let bound: Bool</code> computed in <code>init</code> rather than as a computed property inside <code>body</code>. In production <code>WorkDetailView.body</code> reads <code>window.store.projection</code> and refreshes <code>WorkFilesView</code> whenever a Workspace binds, so it is safe today; deriving <code>bound</code> in <code>body</code> would remove that parent-observation reliance if <code>WorkFilesView</code> is ever mounted standalone.</p>
 
-  <lf-component name="decision" id="f5" title="Session page polish: clickable .page links in WorkWindow.openLink, Changes Machine default, and Brief Workspace card" recommendation="File Task">
-    <p><strong>Scope:</strong> <em>separate outcome</em> (small — 3 minor UX gaps outside this routing brief): (1) <code>WorkWindow.openLink</code> routes <code>.page</code> links to <code>canvas</code>, falling back to Brief on unbound Session pages even when the Workspace is bound; (2) <code>WorkDetailView.changes</code> defaults Machine from <code>workspace(selection)?.machine</code> (<code>nil</code> on <code>.session</code>) rather than <code>machine(for: selection)</code>; (3) <code>WorkDetailView.brief</code> on <code>.session</code> does not link to the enclosing Workspace.</p>
-  </lf-component>
-
-  <p><strong>Speculative note (not a fix):</strong> On a bound Workspace page (<code>WS.workId == W1</code>) showing a cross-bound Session (<code>S.work == W2</code>), <code>ChatPageCard</code> reads/writes <code>model.review</code> (<code>reviewQueues[W2]</code>) while opening the full page in <code>WorkReviewView</code> reads/writes <code>reviewQueues[W1]</code>. Left as a note unless cross-bound Sessions authoring review pages inside another Work’s checkout becomes a real workflow.</p>
+  <p><strong>Speculative note (not a fix):</strong> On a bound Workspace page (<code>WS.workId == W1</code>) showing a cross-bound Session (<code>S.work == W2</code>), <code>ChatPageCard</code> reads/writes <code>model.review</code> (<code>reviewQueues[W2]</code>) while opening the full page in <code>WorkReviewView</code> reads/writes <code>reviewQueues[W1]</code>. Leave alone unless cross-bound Sessions authoring review pages in another Work’s checkout becomes a real workflow.</p>
 </section>

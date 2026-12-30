@@ -1,0 +1,16 @@
+<h1>QA — Session checkout routing (77b9b2)</h1>
+<h2>Ran</h2>
+<ul>
+<li>Focused Swift suites (WorkCompanionTests, WorkDesktopNavigationTests, WorkPaletteShellTests, WorkShellDockTests) on the post-compress code: 71 tests passed (<code>desktop-final.log</code>).</li>
+<li>Offscreen screenshots in Dark, Light and Terracotta. I inspected the Dark <code>work-unbound-session</code> capture.</li>
+</ul>
+<h2>Scenario: unbound Session in a live, unbound Workspace</h2>
+<p>Files lists the Workspace's checkout (Sources, README.md). The only remaining text is the browse-only hint: "Opening files and following edits require a bound Work." No raw paths or IDs appear, and the titlebar and pane edges align.</p>
+<img src="screenshots/desktop-work-unbound-session-wide-loopflow-dark.png" style="max-width:100%">
+<h2>Not reached</h2>
+<ul>
+<li>No real-app click-through (isolated Dev bundle, ⌘J Shell, fork action). These paths are covered by the tests above only.</li>
+<li>I didn't inspect the Light and Terracotta PNGs individually. They come from the same fixture.</li>
+</ul>
+<h2>Still broken</h2>
+<p>Nothing found. Turn diffs for unbound-Workspace Sessions stay deferred (see questions.md #4).</p>

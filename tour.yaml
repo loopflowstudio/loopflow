@@ -1,0 +1,13 @@
+at: 1c589bb92a2c92b71ff8319d4b09a05bbc779b68
+first:
+  - path: docs/surfaces.md
+    why: Session-owned Workspace contract
+  - path: swift/LoopflowMac/Work/WorkCompanionStore.swift
+    why: Resolves checkout from SessionStatus.workspaceId
+  - path: swift/LoopflowMac/Work/WorkSessionDeckView.swift
+    why: Chat actions and forkTurn routing
+  - path: swift/LoopflowMac/Work/WorkFilesView.swift
+  - path: swift/LoopflowMac/Work/WorkPalette.swift
+  - path: swift/LoopflowTests/
+    why: Tests for routing and gating
+hide: []

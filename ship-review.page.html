@@ -1,0 +1,120 @@
+<h1>Ship review: List bound-Session unbound-Workspace pages in <code>work.review</code></h1>
+
+<p>Task <code>56ab82</code> · PR #2467 (follow-up to <code>f992fe</code> / PR #2460, choice 1a). No SQLite migration, no wire DTO change, and no Swift production UI change. On this Machine today, the live store has one listed <code>(Work, unbound Workspace)</code> pair (a dormant Wave Session in a <code>wave-*</code> Workspace) with zero compiled pages, so zero new rows appear immediately at merge until a page is built there or in a hand-created unbound Workspace.</p>
+
+<section data-region="changes">
+<h2>What changes for the person</h2>
+
+<p>Previously, a review page built inside an unbound Workspace (<code>work_id IS NULL</code>) could be opened from a Chat card while staying invisible in <code>lf work review</code>, Desktop <strong>Companion → Review</strong>, and Mobile <strong>Review</strong>. Now <code>work.review</code> and <code>lf work review</code> list compiled <code>.lf/scratch/**/*.html</code> pages from live unbound Workspaces hosting a listed Session bound to a Task or Wave in the reviewed subtree.</p>
+
+<pre><code>$ lf work review flow
+Review pages (3)
+  Ship review · .lf/scratch/ship-review.html · Record the run · record-run
+  Probe findings · .lf/scratch/probe.html · Record the run · probe
+  .lf/scratch/notes.html · Record the run · record-run</code></pre>
+
+<p>Inspect listed pages and their owning Work and Workspace on any Work or Wave:</p>
+
+<pre><code>lf work review &lt;work&gt; --json | jq '.pages[] | {work_id, workspace_id, workspace_branch, path, title}'</code></pre>
+
+<ul>
+  <li><strong>Ownership matches Desktop Chat:</strong> a bound Workspace's Work always owns its pages, even if another Work's Session runs inside it. Otherwise, the most recently bound listed Session (<code>COALESCE(bound_at, created_at) DESC, id DESC</code>) in the reviewed subtree owns the unbound Workspace's pages.</li>
+  <li><strong>Lifetime matches <code>machine.state</code>:</strong> pages stay visible while the Workspace is live and at least one listed Session remains under a Task or Wave there. A parked interactive Session keeps pages visible; a headless Session stops hosting when its agent exits; Repository-scoped Sessions host nothing.</li>
+  <li><strong>Landed retention stays intact:</strong> <code>landed[].pages</code> lists retained copies from <code>$LF_HOME/review/&lt;work_id&gt;/</code> once the Work's last <em>bound</em> Workspace closes, even if an unbound Workspace is hosting new live pages in top-level <code>pages</code>.</li>
+  <li><strong>Desktop &amp; Mobile:</strong> listed rows open in the reader and queue comments on <code>listed?.work</code> with no client wire change; Chat cards for unbound Workspaces now point back to <strong>Companion → Review</strong>.</li>
+</ul>
+</section>
+
+<section data-region="how-it-works">
+<h2>How it works</h2>
+
+<p>One SQL builder now defines which Sessions are listed under a Work for both <code>machine.state</code> and <code>work.review</code>. The wire contract is unchanged.</p>
+
+<table>
+  <thead>
+    <tr><th>Piece</th><th>Location</th><th>Role for future work</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>listed_sessions_sql</code></td>
+      <td><code>rust/loopflow-storage/src/sqlite/sessions.rs</code></td>
+      <td>Shared open + dormant Session query; resolves owner via <code>COALESCE(s.task_id, s.wave_id)</code> and closest live Workspace via <code>session_workspace_sql("s")</code>.</td>
+    </tr>
+    <tr>
+      <td><code>ReviewWorkspace.bound</code></td>
+      <td><code>rust/loopflow-storage/src/sqlite/work_review.rs</code></td>
+      <td>Distinguishes bound Workspaces (<code>true</code>) from Session-hosted unbound Workspaces (<code>false</code>) in storage without widening the wire DTO.</td>
+    </tr>
+    <tr>
+      <td><code>WorkReview</code> / <code>ReviewPageRow</code></td>
+      <td><code>loopflow-model</code> (unchanged)</td>
+      <td><code>work_id</code> names the owning Work and <code>workspace_id</code> already resolves live unbound Workspaces in <code>workspace.file.read</code>.</td>
+    </tr>
+    <tr>
+      <td><code>ops::work::review</code></td>
+      <td><code>rust/loopflow-execution/src/ops/work.rs</code></td>
+      <td>Suppresses <code>landed[].pages</code> only for Works with a <code>bound</code> live Workspace, while walking scratch pages across all returned Workspaces.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>1. Shared listed-Session definition</h3>
+<lf-diff path="rust/loopflow-storage/src/sqlite/sessions.rs" lines="518-578">
+  <lf-note line="524">Matches <code>machine.state</code>: covers Tasks and Waves, yields <code>NULL</code> for Repository Sessions so they host nothing.</lf-note>
+  <lf-note line="535">Dormant arm keeps parked interactive Sessions hosting; exited headless Sessions leave both <code>machine.state</code> and Review together.</lf-note>
+</lf-diff>
+
+<h3>2. Ranked unbound Workspaces in <code>work_review</code></h3>
+<lf-diff path="rust/loopflow-storage/src/sqlite/work_review.rs" lines="15-90">
+  <lf-note line="18">Added internally so <code>ops::work::review</code> knows which Workspaces suppress retained <code>landed[].pages</code>.</lf-note>
+  <lf-note line="72"><code>AS MATERIALIZED</code> runs <code>session_workspace_sql("s")</code> once per matched Session instead of three times; <code>IN (SELECT id FROM subtree)</code> seeks <code>machine_session_candidates</code> via bloom filter (guarded by <code>work_review_seeks_sessions_in_the_subtree</code>).</lf-note>
+  <lf-note line="75"><code>WHERE w.work_id IS NULL</code> filters before ranking so foreign Sessions inside a bound Workspace never compete, and <code>row_number()</code> emits at most one row per unbound Workspace per call.</lf-note>
+</lf-diff>
+
+<h3>3. Preserving retained pages after bound checkouts close</h3>
+<lf-diff path="rust/loopflow-execution/src/ops/work.rs" lines="38-55">
+  <lf-note line="43">Only bound Workspaces suppress <code>landed[].pages</code>; Session-hosted unbound Workspaces add live rows without hiding pruned-checkout evidence.</lf-note>
+</lf-diff>
+</section>
+
+<section data-region="tradeoffs">
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Per-subtree vs global ranking for shared unbound Workspaces:</strong> <code>hosted</code> is scoped to the reviewed <code>subtree</code>. Reviewing child <code>T1</code> alone lists the page under <code>T1</code> (matching <code>T1</code>'s Chat card), while reviewing a common ancestor picks the most recently bound Work so <code>(machine, workspace, path)</code> never collides client-side. Ranking globally would drop <code>T1</code>'s page from <code>T1</code>'s own Review while Chat still opens it there.</li>
+  <li><strong>SQL candidate set vs OS PID probe:</strong> <code>work.review</code> stays a pure SQLite + scratch read with no OS process calls, sharing the exact SQL candidate set of <code>machine_sessions</code>. An active Session whose process crashed without recording <code>agent_ended_at</code> remains a host until reconciled (zero such rows on the live store).</li>
+  <li><strong>No wire DTO change:</strong> brief mentioned widening the DTO, but <code>ReviewPageRow.work_id</code> and <code>workspace_id</code> already carry the owner and unbound Workspace with no UI consumer needing a hosted-by-Session badge.</li>
+  <li><strong>Intentional limits:</strong> unbound-Workspace pages are not copied to <code>$LF_HOME/review/&lt;work_id&gt;/</code> at merge (bound checkouts only); Review mode is not added to the Unbound Workspace row itself; Mobile direct-linked un-listed sibling pages in unbound Workspaces still fall back to bound Workspaces only (listed pages work via <code>listed?.work</code>).</li>
+  <li><strong>Security &amp; schema review:</strong> touches no auth, secrets, credential forwarding, outbound traffic, migrations, or wire contracts. Scratch reads remain confined inside each Workspace by <code>git::scratch::checked_path</code>. Neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed.</li>
+</ul>
+</section>
+
+<section data-region="findings">
+<h2>Outside findings &amp; open questions</h2>
+
+<lf-component name="decision" id="f1" title="1. Repository Session pages have no Review home" recommendation="File Task">
+  <p>Repository-scoped Sessions have neither <code>task_id</code> nor <code>wave_id</code> and travel under <code>unbound_sessions</code> in <code>machine.state</code>, so pages in their <code>repo</code> Workspace appear in no Work's Review. Live store evidence: seven compiled pages sit in <code data-no-check>lucaisawesome-ac8c7555/repo</code> beside a dormant Repository Session.</p>
+  <p>Fixing this means deciding that Repository Sessions are listed under their Repository Work in <code>machine_sessions</code> (a <code>machine.state</code> behavior change across CLI, Desktop, and Mobile), after which this branch's query lists their pages with no further change.</p>
+  <p><button type="button" data-lf='{"kind":"work.create","title":"List Repository-scoped Sessions under Repository Work in machine.state"}'>File Task now</button></p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Bind Wave Workspaces at creation instead of hosting via Sessions" recommendation="Drop">
+  <p>Every real host on this Machine today is a Loopflow-created <code>wave-*</code> Workspace with <code>work_id IS NULL</code> (three total; one dormant and listed, two ended). Binding Wave Workspaces at creation would list and retain their pages through the bound arm with no Session join.</p>
+  <p>That would not cover hand-made <code>lf worktree create</code> + <code>lf session bind</code> (recorded direction from <code>f992fe</code> f1 choice 1a) and would change what <code>works[].workspaces</code> means for a Wave. Recommendation: keep 1a and drop.</p>
+</lf-component>
+
+<h3>Dropped</h3>
+<ul>
+  <li><strong>Headless Session exit removes hosted pages:</strong> matches Chat (the Session leaves <code>machine.state</code> when <code>agent_ended_at</code> is set); zero historical cases — revisit only if <code>lf --ws &lt;unbound&gt; -b &lt;review skill&gt;</code> bound to a Task becomes common.</li>
+  <li><strong>Child vs ancestor Review owner difference on a shared unbound Workspace:</strong> deterministic <code>row_number</code> tie-break tested and documented; zero cases on the live store.</li>
+  <li><strong>No landing retention for unbound-Workspace pages:</strong> pages vanish when the Session or Workspace ends; bound-checkout retention stays documented in <code>docs/work.md</code>.</li>
+  <li><strong>Mobile un-listed sibling links in unbound Workspaces:</strong> listed pages work via <code>listed?.work</code>; direct-linked un-listed siblings still fall back to <code>MobileWorkList.reviewOwner</code> (bound Workspaces only).</li>
+  <li><strong><code>listed_sessions_sql</code> takes per-arm column lists as strings:</strong> clean for two callers (<code>machine_sessions</code>, <code>workspaces_sql</code>); revisit if a third reader appears.</li>
+</ul>
+
+<h3>Open questions</h3>
+<ol>
+  <li><strong>Repository Session pages (<code>f1</code>):</strong> <strong>1a (Recommended)</strong> File a Task to list Repository-scoped Sessions under their Repository Work in <code>machine.state</code> (surfacing the 7 pages in <code data-no-check>lucaisawesome-ac8c7555/repo</code>), or <strong>1b</strong> Drop and keep Repository Sessions under <code>unbound_sessions</code> with no Review home?</li>
+  <li><strong>Wave Workspace binding (<code>f2</code>):</strong> <strong>2a (Recommended)</strong> Drop and keep Session-hosted unbound Workspaces per <code>f992fe</code> choice 1a, or <strong>2b</strong> File a Task to bind Loopflow-created <code>wave-*</code> Workspaces to their Wave at creation (giving them Review and landing retention via the bound arm)?</li>
+</ol>
+</section>

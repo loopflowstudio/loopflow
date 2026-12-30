@@ -103,12 +103,7 @@ Pass 2 complete (1268811cf) — Pi launch and RPC failures reach Graph routing, 
 
 Pass 3 complete (9a4bbceda) — gated SessionObserved on the saved file and verified replay, routing and both databases. 4 integration and 29 driver/conformance tests passed, plus formatting, repository rules and architecture.
 
-## Review targets
-
-1. **Lazy `ProviderFact::SessionObserved` when Pi creates its `sessionFile` during a turn (`rust/loopflow-execution/src/harness/pi.rs`, `testdata/pi_rpc.py`, `pi_tests.rs`):**
-   - Commit `9a4bbceda` gated `SessionObserved` in `start_process()` on `self.agent_session()` (`Path::is_file()`), but never emits `SessionObserved` once Pi creates the file during `prompt`/turn execution. On real Pi 1.3.0/1.12.0 (which creates `sessionFile` lazily after `prompt`), every fresh headless Pi run completes with `agent_sessions.provider_thread = NULL` and no `session_threads` row in `loopflow.db`, breaking `lf resume`, Desktop inspection, and owned-transcript lookup.
-   - **Checkable behavior:** Hold the reserved `sessionFile` as `pending_session: Option<AgentSessionId>` on `pi::State` and emit `ProviderFact::SessionObserved(thread)` once (clearing `pending_session`) inside `observe_persisted_session()` called from both `start_process()` and `State::record()` as soon as `Path::new(path).is_file()` is true.
-   - **Checkable test:** Add a test in `pi_tests.rs` (using a lazy-creation mode in `testdata/pi_rpc.py` that creates the JSONL file only when handling `prompt`, not before `get_state`) asserting: (a) right after `start()`, `pi.agent_session()` is `None` and `store.session_thread(&recording.session)` is `None`; (b) after the turn completes and the file exists, `pi.agent_session()` is `Some(path)` and `store.session_thread(&recording.session)` is `Some(path)`; and (c) existing unpersisted-failure / `agent_tests` retry tests still pass unchanged.
+Pass 4 complete (37cc452f2) — reproduced the missing thread after lazy file creation and recorded it once at startup or during turn recording. All 16 Pi driver and 4 Pi integration tests passed.
 
 ## Deferred findings
 

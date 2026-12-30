@@ -17,7 +17,7 @@ extension TerminalCarrier {
 /// One control connection to the Machine while the app is in use, opened on
 /// first use and reopened after a loss; terminals get connections of their own.
 @MainActor
-public final class RemoteMobileClient: MobileTaskCreationClient {
+public final class RemoteMobileClient: MobileWorkCreationClient {
     public let savedMachine: SavedMachine
     /// Where its control connections open.
     private let endpoint: ServerEndpoint
@@ -240,7 +240,7 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         )))
     }
 
-    public func create(_ submission: MobileTaskSubmission) async throws -> TaskCreated {
+    public func create(_ submission: MobileWorkSubmission) async throws -> TaskCreated {
         guard submission.machineID == machineID else {
             throw RegistryQueryError("Reconnect the original Machine to recover this request.")
         }

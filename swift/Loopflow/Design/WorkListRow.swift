@@ -1,7 +1,7 @@
 import LoopflowDesign
 import SwiftUI
 
-public enum TaskRowStatus: Equatable, Sendable {
+public enum WorkListRowStatus: Equatable, Sendable {
     case execution(word: String, mark: StatusDot.Mark, sentence: String?)
     case pending(String, reason: String? = nil)
     case unavailable(String)
@@ -39,11 +39,11 @@ public enum TaskRowStatus: Equatable, Sendable {
     }
 }
 
-public struct TaskRow: View {
+public struct WorkListRow: View {
     let id: String
     let title: String
     let identifier: String?
-    let status: TaskRowStatus?
+    let status: WorkListRowStatus?
     let auto: Bool
     let context: String?
     let openCount: Int?
@@ -51,7 +51,7 @@ public struct TaskRow: View {
     @Environment(\.palette) private var palette
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    public init(id: String, title: String, identifier: String?, status: TaskRowStatus?,
+    public init(id: String, title: String, identifier: String?, status: WorkListRowStatus?,
                 auto: Bool = false, context: String? = nil, openCount: Int? = nil, selected: Bool = false) {
         self.id = id
         self.title = title
@@ -82,7 +82,7 @@ public struct TaskRow: View {
             HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
                 if let identifier {
                     Text(verbatim: identifier)
-                        .accessibilityIdentifier("work-task-id-\(id)")
+                        .accessibilityIdentifier("work-row-id-\(id)")
                 }
                 if let status {
                     let detail = Text(verbatim: status.detail ?? "")
@@ -90,12 +90,12 @@ public struct TaskRow: View {
                         .foregroundStyle(status.tone?.ink(in: palette) ?? palette.textSecondary)
                         .help(detail)
                         .accessibilityHint(detail)
-                        .accessibilityIdentifier("work-task-condition-\(id)")
+                        .accessibilityIdentifier("work-row-condition-\(id)")
                 }
                 if auto {
                     Text("Auto")
                         .help("Auto is on: the run continues through breakpoints and lands the Task")
-                        .accessibilityIdentifier("work-task-auto-\(id)")
+                        .accessibilityIdentifier("work-row-auto-\(id)")
                 }
                 if let context, !typeSize.isAccessibilitySize {
                     Text(context)
@@ -117,7 +117,7 @@ public struct TaskRow: View {
                     .foregroundStyle(palette.textSecondary)
                     .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                     .allowsHitTesting(false)
-                    .accessibilityIdentifier("work-task-ask-\(id)")
+                    .accessibilityIdentifier("work-row-ask-\(id)")
             }
         }
         .padding(.vertical, Spacing.sm)
@@ -132,7 +132,7 @@ public struct TaskRow: View {
             Button(action: action) { Color.clear.contentShape(Rectangle()) }
                 .buttonStyle(.plain)
                 .accessibilityLabel(title)
-                .accessibilityIdentifier("task-row-open-\(id)")
+                .accessibilityIdentifier("work-row-open-\(id)")
         }
     }
 }

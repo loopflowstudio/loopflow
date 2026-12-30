@@ -1,0 +1,771 @@
+[0/1] Planning build
+Building for debugging...
+[0/8] Write sources
+[2/8] Write swift-version--58304C5D6DBC2206.txt
+[3/7] Linking LoopflowMac
+[4/7] Applying LoopflowMac
+[6/16] Compiling LoopflowTests UninheritedPipeTests.swift
+[7/16] Compiling LoopflowTests WindowFrameInvariantTests.swift
+[8/16] Compiling LoopflowTests VerbatimTypingTests.swift
+[9/16] Compiling LoopflowTests WorkAttentionTests.swift
+[10/16] Compiling LoopflowTests WaveOriginTests.swift
+[11/16] Compiling LoopflowTests WorkAdmissionVerticalSliceTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/swift/LoopflowTests/WorkAdmissionVerticalSliceTests.swift:19:13: warning: initialization of immutable value 'directory' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 17 |         let task = try #require(created["task"] as? [String: Any])
+ 18 |         let work = try #require(task["id"] as? String)
+ 19 |         let directory = fixture.repo.path
+    |             `- warning: initialization of immutable value 'directory' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 20 |         let request = RunAdmitRequest(creationId: "req-1", workId: work,
+ 21 |                                       flow: .named(name: "proof"), from: "review", agent: nil, approve: false)
+[12/16] Compiling LoopflowTests TwoMachines.swift
+[13/16] Compiling LoopflowTests ThemeWorkflowTests.swift
+[14/49] Compiling LoopflowTests ChromaBudgetTests.swift
+[15/51] Compiling LoopflowTests HarnessModelSwitcherTests.swift
+[16/51] Compiling LoopflowTests LaunchRefusalsTests.swift
+[17/51] Compiling LoopflowTests LiveWorkTransportTests.swift
+[18/53] Compiling LoopflowTests DesignCatalogView.swift
+[19/53] Compiling LoopflowTests DesktopAppDelegateReopenTests.swift
+[20/53] Compiling LoopflowTests Fixtures.swift
+[21/54] Compiling LoopflowTests AppAppearanceTests.swift
+[22/55] Compiling LoopflowTests MobileControlConnectionTests.swift
+[23/55] Compiling LoopflowTests MobileReadyTests.swift
+[24/55] Compiling LoopflowTests MobileRemoteWorkTests.swift
+[25/55] Compiling LoopflowTests SessionConnectionProofTests.swift
+[26/55] Compiling LoopflowTests SessionTranscriptStoreTests.swift
+[27/55] Compiling LoopflowTests WorkMemoryViewTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/swift/LoopflowTests/WorkMemoryViewTests.swift:12:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+10 |     @Test func savingAFocusedEditorKeepsTheNoteVerbatimWithoutACheckout() async throws {
+11 |         LoopflowDesign.bootstrapLoopflowApp()
+12 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+   |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+13 |         let fixture = try WorkCLIFixture()
+14 |         defer { try? FileManager.default.removeItem(at: fixture.root) }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/swift/LoopflowTests/WorkOutlinerRegressionTests.swift:646:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+644 |     private func mountWindow<V: View>(_ view: V, size: CGSize = CGSize(width: 1150, height: 740)) -> (NSWindow, NSView) {
+645 |         _ = NSApplication.shared
+646 |         NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+647 |         let host = NSHostingView(rootView: view.transaction { $0.disablesAnimations = true })
+648 |         let window = NSWindow(
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[28/55] Compiling LoopflowTests WorkOutlinerRegressionTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/swift/LoopflowTests/WorkMemoryViewTests.swift:12:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+10 |     @Test func savingAFocusedEditorKeepsTheNoteVerbatimWithoutACheckout() async throws {
+11 |         LoopflowDesign.bootstrapLoopflowApp()
+12 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+   |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+13 |         let fixture = try WorkCLIFixture()
+14 |         defer { try? FileManager.default.removeItem(at: fixture.root) }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/swift/LoopflowTests/WorkOutlinerRegressionTests.swift:646:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+644 |     private func mountWindow<V: View>(_ view: V, size: CGSize = CGSize(width: 1150, height: 740)) -> (NSWindow, NSView) {
+645 |         _ = NSApplication.shared
+646 |         NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+647 |         let host = NSHostingView(rootView: view.transaction { $0.disablesAnimations = true })
+648 |         let window = NSWindow(
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[29/55] Compiling LoopflowTests ChatShellRunnerTests.swift
+[30/55] Compiling LoopflowTests ContextSettingsWorkflowTests.swift
+[31/55] Compiling LoopflowTests DTOFixtureTests.swift
+[32/55] Compiling LoopflowTests TerminalRepliesTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/swift/LoopflowTests/WorkCompanionTests.swift:784:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+782 |     @MainActor static func mount<Content: View>(_ view: Content, width: CGFloat = 650,
+783 |                                                 height: CGFloat = 760) -> (NSWindow, NSHostingView<Content>) {
+784 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+785 |         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: width, height: height),
+786 |                               styleMask: .borderless, backing: .buffered, defer: false)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[33/55] Compiling LoopflowTests WorkCompanionTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/swift/LoopflowTests/WorkCompanionTests.swift:784:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+782 |     @MainActor static func mount<Content: View>(_ view: Content, width: CGFloat = 650,
+783 |                                                 height: CGFloat = 760) -> (NSWindow, NSHostingView<Content>) {
+784 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+785 |         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: width, height: height),
+786 |                               styleMask: .borderless, backing: .buffered, defer: false)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[34/55] Compiling LoopflowTests WorkPaletteTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/swift/LoopflowTests/WorkPaletteTests.swift:218:40: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+214 | 
+215 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+216 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+217 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+218 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+    |                                        `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+219 |         let hover = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: false)
+220 |         let press = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: true)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/swift/LoopflowTests/WorkPaletteTests.swift:219:41: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+214 | 
+215 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+216 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+217 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+218 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+219 |         let hover = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: false)
+    |                                         `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+220 |         let press = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: true)
+221 |         #expect(rest == palette.surface)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/swift/LoopflowTests/WorkPaletteTests.swift:220:41: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+214 | 
+215 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+216 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+217 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+218 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+219 |         let hover = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: false)
+220 |         let press = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: true)
+    |                                         `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+221 |         #expect(rest == palette.surface)
+222 |         #expect(hover == palette.surfaceMuted)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+macro expansion #expect:1:52: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+`- /Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/swift/LoopflowTests/WorkPaletteTests.swift:224:103: note: expanded code originates here
+214 | 
+215 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+216 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+217 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+218 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+    :
+222 |         #expect(hover == palette.surfaceMuted)
+223 |         #expect(press == palette.surfaceElement)
+224 |         #expect(LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: true) == press)
+    |         `- note: in expansion of macro 'expect' here
+    +--- macro expansion #expect ---------------------------------------
+    |1 | Testing.__checkBinaryOperation(LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: true),{ $0 == $1() },press,expression: .__fromBinaryOperation(.__fromSyntaxNode("LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: true)"),"==",.__fromSyntaxNode("press")),comments: [],isRequired: false,sourceLocation: Testing.SourceLocation.__here()).__expected()
+    |  |                                                    `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+    +-------------------------------------------------------------------
+225 |         #expect(0 < abs(hover.luminance - rest.luminance))
+226 |         #expect(abs(hover.luminance - rest.luminance) < abs(press.luminance - rest.luminance))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[35/55] Compiling LoopflowTests WorkShellDockTests.swift
+[36/55] Compiling LoopflowTests WorkWindowBehaviorTests.swift
+[37/55] Compiling LoopflowTests WorkDesktopNavigationTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/swift/LoopflowTests/WorkDesktopNavigationTests.swift:882:13: warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 879 |         let png = try dropPNG()
+ 880 |         let provider = NSItemProvider()
+ 881 |         provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { reply in
+     |                                                                                                           `- note: calls to parameter 'reply' from outside of its actor context are implicitly asynchronous
+ 882 |             reply(png, nil)
+     |             `- warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 883 |             return nil
+ 884 |         }
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[38/55] Compiling LoopflowTests WorkDesktopTerminalTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/swift/LoopflowTests/WorkDesktopNavigationTests.swift:882:13: warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 879 |         let png = try dropPNG()
+ 880 |         let provider = NSItemProvider()
+ 881 |         provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { reply in
+     |                                                                                                           `- note: calls to parameter 'reply' from outside of its actor context are implicitly asynchronous
+ 882 |             reply(png, nil)
+     |             `- warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 883 |             return nil
+ 884 |         }
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[39/55] Compiling LoopflowTests ProgramStatusTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/swift/LoopflowTests/RepositoriesTests.swift:536:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+534 |     @MainActor private func mountCheckout(_ store: RepositoriesStore, _ report: CheckoutReport,
+535 |                                           manuallyListed: Bool = false) -> (NSWindow, NSView) {
+536 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+537 |         let row = RepositoryCheckout(store: store, title: report.label, report: report, manuallyListed: manuallyListed)
+538 |         let host = NSHostingView(rootView: row)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[40/55] Compiling LoopflowTests RepositoriesTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/swift/LoopflowTests/RepositoriesTests.swift:536:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+534 |     @MainActor private func mountCheckout(_ store: RepositoriesStore, _ report: CheckoutReport,
+535 |                                           manuallyListed: Bool = false) -> (NSWindow, NSView) {
+536 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+537 |         let row = RepositoryCheckout(store: store, title: report.label, report: report, manuallyListed: manuallyListed)
+538 |         let host = NSHostingView(rootView: row)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[41/55] Compiling LoopflowTests WorkScopeTests.swift
+[42/55] Compiling LoopflowTests WorkScopesTests.swift
+[43/55] Compiling LoopflowTests WorkDesktopTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/swift/LoopflowTests/WorkDesktopTests.swift:128:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 126 |             }
+ 127 | 
+ 128 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+     |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 129 |             let frame = NSRect(x: 0, y: 0, width: 700, height: 800)
+ 130 |             let page = WorkDetailView(window: workWindow, selection: .work(work))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/swift/LoopflowTests/WorkDesktopTests.swift:633:19: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 631 |             defer { window.resignKey(); window.contentView = nil }
+ 632 |             window.makeKey()
+ 633 |             NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+     |                   `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 634 |             window.layoutIfNeeded()
+ 635 |             workWindow.focusCheckpoint(stop)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/swift/LoopflowTests/WorkDesktopTests.swift:918:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 916 |             status.receive(.report(prompt), incarnation: status.incarnation)
+ 917 | 
+ 918 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+     |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 919 |             let host = NSHostingView(rootView: WorkWindowView(window: workWindow))
+ 920 |             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/swift/LoopflowTests/WorkDesktopTests.swift:1084:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1082 | 
+1083 |     private func mountOutliner(_ workWindow: WorkWindow) -> (NSWindow, NSView) {
+1084 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+     |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1085 |         let frame = NSRect(x: 0, y: 0, width: 1000, height: 800)
+1086 |         let host = NSHostingView(rootView: WorkOutlinerView(window: workWindow))
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[44/55] Compiling LoopflowTests WorkLinkTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/swift/LoopflowTests/WorkDesktopTests.swift:128:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 126 |             }
+ 127 | 
+ 128 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+     |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 129 |             let frame = NSRect(x: 0, y: 0, width: 700, height: 800)
+ 130 |             let page = WorkDetailView(window: workWindow, selection: .work(work))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/swift/LoopflowTests/WorkDesktopTests.swift:633:19: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 631 |             defer { window.resignKey(); window.contentView = nil }
+ 632 |             window.makeKey()
+ 633 |             NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+     |                   `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 634 |             window.layoutIfNeeded()
+ 635 |             workWindow.focusCheckpoint(stop)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/swift/LoopflowTests/WorkDesktopTests.swift:918:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 916 |             status.receive(.report(prompt), incarnation: status.incarnation)
+ 917 | 
+ 918 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+     |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 919 |             let host = NSHostingView(rootView: WorkWindowView(window: workWindow))
+ 920 |             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/swift/LoopflowTests/WorkDesktopTests.swift:1084:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1082 | 
+1083 |     private func mountOutliner(_ workWindow: WorkWindow) -> (NSWindow, NSView) {
+1084 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+     |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1085 |         let frame = NSRect(x: 0, y: 0, width: 1000, height: 800)
+1086 |         let host = NSHostingView(rootView: WorkOutlinerView(window: workWindow))
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[45/55] Compiling LoopflowTests SessionTranscriptStreamTests.swift
+[46/55] Compiling LoopflowTests TerminalFeedbackTests.swift
+[47/55] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1411:24: warning: no calls to throwing functions occur within 'try' expression
+1409 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1410 |             }
+1411 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1412 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1413 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/swift/LoopflowTests/TerminalFeedbackTests.swift:146:13: warning: no calls to throwing functions occur within 'try' expression
+144 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+145 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+146 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+147 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+148 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/swift/LoopflowTests/TerminalFeedbackTests.swift:151:13: warning: no calls to throwing functions occur within 'try' expression
+149 |         }
+150 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+151 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+152 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+153 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/swift/LoopflowTests/TerminalFeedbackTests.swift:239:13: warning: no calls to throwing functions occur within 'try' expression
+237 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+238 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+239 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+240 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+241 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/swift/LoopflowTests/TerminalFeedbackTests.swift:244:13: warning: no calls to throwing functions occur within 'try' expression
+242 |         }
+243 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+244 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+245 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+246 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[48/55] Compiling LoopflowTests WorkPortfolioTests.swift
+[49/55] Compiling LoopflowTests WorkReviewTests.swift
+[50/55] Compiling LoopflowTests OffscreenSnapshotHarnessTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:897:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 895 |                                alsoVisible: String? = nil,
+ 896 |                                capture: (@MainActor (NSView) async throws -> NSBitmapImageRep)? = nil) async throws -> NSBitmapImageRep {
+ 897 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 898 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+ 899 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1379:44: warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1377 |             return nil
+1378 |         }
+1379 |         store.expandedReply = try #require(replies.first)
+     |                                            `- warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1380 |     }
+1381 | 
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[51/55] Compiling LoopflowTests PendingChangesTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:897:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 895 |                                alsoVisible: String? = nil,
+ 896 |                                capture: (@MainActor (NSView) async throws -> NSBitmapImageRep)? = nil) async throws -> NSBitmapImageRep {
+ 897 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 898 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+ 899 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1379:44: warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1377 |             return nil
+1378 |         }
+1379 |         store.expandedReply = try #require(replies.first)
+     |                                            `- warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1380 |     }
+1381 | 
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[52/55] Compiling LoopflowTests SessionChatModelTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/swift/LoopflowTests/SessionChatViewTests.swift:1532:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1530 |     private func host(_ view: some View, width: CGFloat = 680) -> NSWindow {
+1531 |         _ = NSApplication.shared
+1532 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1533 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: 540),
+1534 |                               styleMask: .titled, backing: .buffered, defer: false)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[53/55] Compiling LoopflowTests SessionChatViewTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/swift/LoopflowTests/SessionChatViewTests.swift:1532:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1530 |     private func host(_ view: some View, width: CGFloat = 680) -> NSWindow {
+1531 |         _ = NSApplication.shared
+1532 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1533 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: 540),
+1534 |                               styleMask: .titled, backing: .buffered, defer: false)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[54/57] Compiling LoopflowSwiftPackageTests runner.swift
+[55/57] Emitting module LoopflowSwiftPackageTests
+[55/57] Write Objects.LinkFileList
+[56/57] Linking LoopflowSwiftPackageTests
+Build complete! (125.29s)
+[0/1] Planning build
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Offscreen UI snapshots" started.
+◇ Test captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "mobile", name: "chat", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.chat, viewports: [(name: "compact", width: 390, height: 844)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.work, viewports: [(name: "narrow", width: 900, height: 720), (name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "settings", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.settings, viewports: [(name: "window", width: 960, height: 620)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "settings-theme-editor", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.themeEditor, viewports: [(name: "window", width: 960, height: 620)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "theme-banner", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.themeBanner, viewports: [(name: "narrow", width: 900, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "theme-problems", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.themeProblems, viewports: [(name: "window", width: 960, height: 1840)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "chat-restored-draft", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.restoredDraft, viewports: [(name: "narrow", width: 520, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "chat-sent-draft", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.sentDraft, viewports: [(name: "narrow", width: 520, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "portfolio", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.portfolio, viewports: [(name: "narrow", width: 900, height: 720), (name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "portfolio-all-records", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.allRecords, viewports: [(name: "narrow", width: 900, height: 720), (name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "portfolio-unread", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.unread, viewports: [(name: "narrow", width: 900, height: 720), (name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "brief-children", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.children, viewports: [(name: "narrow", width: 900, height: 720), (name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "repositories", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.repositories, viewports: [(name: "wide", width: 1440, height: 900), (name: "narrow", width: 820, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "repositories-empty", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.repositoriesEmpty, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "repositories-missing", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.checkoutLocal, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "repositories-locate", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.checkoutPeer, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "repositories-reconnect", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.checkoutReconnect, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "repositories-candidates", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.checkoutCandidates, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "repositories-shared", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.checkoutShared, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "repositories-last", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.checkoutLast, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "refused-continue", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.refusedContinue, viewports: [(name: "narrow", width: 440, height: 560)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "refused-retry", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.refusedRetry, viewports: [(name: "narrow", width: 440, height: 560)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "refused-answer", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.refusedAnswer, viewports: [(name: "narrow", width: 440, height: 560)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "refused-cached", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.cachedAnswer, viewports: [(name: "narrow", width: 440, height: 560)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "checkpoint", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.checkpoint, viewports: [(name: "narrow", width: 520, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "mobile", name: "checkpoint", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.checkpoint, viewports: [(name: "compact", width: 390, height: 844)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "page-card", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.pageCard, viewports: [(name: "narrow", width: 520, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "mobile", name: "page-card", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.pageCard, viewports: [(name: "compact", width: 390, height: 844)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "pinned-diff", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.pinnedDiff, viewports: [(name: "narrow", width: 520, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "mobile", name: "pinned-diff", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.pinnedDiff, viewports: [(name: "compact", width: 390, height: 844)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "provenance", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.provenance, viewports: [(name: "narrow", width: 520, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "mobile", name: "provenance", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.provenance, viewports: [(name: "compact", width: 390, height: 844)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "index-all", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.indexAll, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "scope-repository", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.repoScope, viewports: [(name: "narrow", width: 900, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "scope-work", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.workScope, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "scope-nested", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.nestedScope, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-agents", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.agents, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-agents-expanded", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.agentsExpanded, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "scope-collapsed", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.collapsedScope, viewports: [(name: "narrow", width: 900, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "stage-1-fresh-repo", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.fresh, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "stage-2-live-workspace", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.live, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "stage-3-task-kickoff", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.kickoff, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "stage-3-empty-changes", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.clean, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "stage-4-mid-task-checkpoint-diff", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.changes, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "stage-5-ready-to-land", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.land, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-files", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.files, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "file-recovery", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.fileRecovery, viewports: [(name: "narrow", width: 560, height: 520)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-workflow", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.workflow, viewports: [(name: "narrow", width: 900, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-overview", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.overview, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-unbound-session", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.unboundSession, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-review", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.review, viewports: [(name: "narrow", width: 900, height: 720), (name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-review-revert", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.reviewRevert, viewports: [(name: "narrow", width: 900, height: 720), (name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-review-empty", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.reviewEmpty, viewports: [(name: "narrow", width: 900, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-review-unavailable", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.reviewUnavailable, viewports: [(name: "narrow", width: 900, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-palette", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.palette, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-palette-disambiguated", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.disambiguated, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-shell", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.shell, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+[GhosttyManager] CoreVideo display link unavailable (-6661); using timer rendering
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "tui-queued-notes", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.queuedTUI, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "tui-queued-notes-checkpoint", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.queuedCheckpointTUI, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "stale-tui", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.staleTUI, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "stale-shell", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.staleShell, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "ended-shell", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.endedShell, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "stale-changes", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.staleChanges, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-review-held", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.reviewHeld, viewports: [(name: "narrow", width: 520, height: 720), (name: "wide", width: 1000, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-review-unread", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.reviewUnread, viewports: [(name: "narrow", width: 520, height: 720), (name: "wide", width: 1000, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-review-read-failure", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.reviewReadFailure, viewports: [(name: "narrow", width: 520, height: 720), (name: "wide", width: 1000, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-area", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.workArea, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "routing-failure", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.routingFailure, viewports: [(name: "pane", width: 440, height: 380)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "pane-failures", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.paneFailures, viewports: [(name: "pane", width: 440, height: 560)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "session-failure", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.sessionFailure, viewports: [(name: "pane", width: 640, height: 620)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "shell-close-failure", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.shellCloseFailure, viewports: [(name: "pane", width: 640, height: 260)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "file-access", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.fileAccess, viewports: [(name: "per-folder", width: 760, height: 560), (name: "granted", width: 760, height: 560), (name: "binary", width: 760, height: 560)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "chat", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.chat, viewports: [(name: "narrow", width: 520, height: 720), (name: "wide", width: 960, height: 720), (name: "terminal-prompt", width: 520, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "shortcuts", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.shortcuts, viewports: [(name: "window", width: 520, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "switcher", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.picker, viewports: [(name: "popover", width: 360, height: 520), (name: "filter", width: 360, height: 520)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "mobile", name: "switcher", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.picker, viewports: [(name: "compact", width: 390, height: 844)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "mobile", name: "task-rows", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1137ab5e4).Scene.taskRows, viewports: [(name: "compact", width: 390, height: 844)]) to captureRequestedSnapshots(surface:) started.
+✔ Test captureRequestedSnapshots(surface:) with 77 test cases passed after 129.498 seconds.
+✔ Suite "Offscreen UI snapshots" passed after 129.498 seconds.
+✔ Test run with 1 test in 1 suite passed after 129.499 seconds.
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-brief-children-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-brief-children-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-brief-children-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-brief-children-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-brief-children-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-brief-children-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-chat-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-chat-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-chat-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-chat-restored-draft-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-chat-restored-draft-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-chat-restored-draft-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-chat-sent-draft-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-chat-sent-draft-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-chat-sent-draft-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-chat-terminal-prompt-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-chat-terminal-prompt-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-chat-terminal-prompt-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-chat-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-chat-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-chat-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-checkpoint-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-checkpoint-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-checkpoint-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-ended-shell-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-ended-shell-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-ended-shell-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-file-access-binary-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-file-access-binary-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-file-access-binary-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-file-access-granted-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-file-access-granted-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-file-access-granted-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-file-access-per-folder-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-file-access-per-folder-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-file-access-per-folder-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-file-recovery-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-file-recovery-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-file-recovery-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-index-all-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-index-all-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-index-all-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-page-card-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-page-card-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-page-card-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-pane-failures-pane-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-pane-failures-pane-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-pane-failures-pane-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-pinned-diff-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-pinned-diff-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-pinned-diff-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-portfolio-all-records-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-portfolio-all-records-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-portfolio-all-records-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-portfolio-all-records-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-portfolio-all-records-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-portfolio-all-records-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-portfolio-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-portfolio-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-portfolio-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-portfolio-unread-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-portfolio-unread-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-portfolio-unread-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-portfolio-unread-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-portfolio-unread-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-portfolio-unread-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-portfolio-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-portfolio-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-portfolio-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-provenance-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-provenance-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-provenance-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-refused-answer-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-refused-answer-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-refused-answer-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-refused-cached-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-refused-cached-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-refused-cached-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-refused-continue-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-refused-continue-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-refused-continue-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-refused-retry-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-refused-retry-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-refused-retry-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-repositories-candidates-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-repositories-candidates-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-repositories-candidates-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-repositories-empty-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-repositories-empty-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-repositories-empty-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-repositories-last-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-repositories-last-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-repositories-last-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-repositories-locate-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-repositories-locate-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-repositories-locate-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-repositories-missing-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-repositories-missing-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-repositories-missing-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-repositories-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-repositories-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-repositories-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-repositories-reconnect-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-repositories-reconnect-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-repositories-reconnect-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-repositories-shared-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-repositories-shared-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-repositories-shared-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-repositories-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-repositories-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-repositories-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-routing-failure-pane-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-routing-failure-pane-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-routing-failure-pane-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-scope-collapsed-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-scope-collapsed-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-scope-collapsed-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-scope-nested-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-scope-nested-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-scope-nested-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-scope-repository-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-scope-repository-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-scope-repository-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-scope-work-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-scope-work-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-scope-work-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-session-failure-pane-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-session-failure-pane-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-session-failure-pane-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-settings-theme-editor-window-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-settings-theme-editor-window-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-settings-theme-editor-window-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-settings-window-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-settings-window-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-settings-window-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-shell-close-failure-pane-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-shell-close-failure-pane-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-shell-close-failure-pane-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-shortcuts-window-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-shortcuts-window-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-shortcuts-window-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-stage-1-fresh-repo-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-stage-1-fresh-repo-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-stage-1-fresh-repo-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-stage-2-live-workspace-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-stage-2-live-workspace-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-stage-2-live-workspace-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-stage-3-empty-changes-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-stage-3-empty-changes-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-stage-3-empty-changes-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-stage-3-task-kickoff-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-stage-3-task-kickoff-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-stage-3-task-kickoff-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-stage-4-mid-task-checkpoint-diff-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-stage-4-mid-task-checkpoint-diff-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-stage-4-mid-task-checkpoint-diff-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-stage-5-ready-to-land-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-stage-5-ready-to-land-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-stage-5-ready-to-land-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-stale-changes-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-stale-changes-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-stale-changes-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-stale-shell-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-stale-shell-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-stale-shell-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-stale-tui-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-stale-tui-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-stale-tui-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-switcher-filter-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-switcher-filter-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-switcher-filter-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-switcher-popover-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-switcher-popover-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-switcher-popover-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-theme-banner-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-theme-banner-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-theme-banner-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-theme-problems-window-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-theme-problems-window-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-theme-problems-window-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-tui-queued-notes-checkpoint-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-tui-queued-notes-checkpoint-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-tui-queued-notes-checkpoint-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-tui-queued-notes-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-tui-queued-notes-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-tui-queued-notes-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-agents-expanded-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-agents-expanded-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-agents-expanded-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-agents-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-agents-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-agents-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-area-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-area-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-area-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-files-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-files-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-files-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-overview-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-overview-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-overview-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-palette-disambiguated-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-palette-disambiguated-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-palette-disambiguated-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-palette-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-palette-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-palette-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-review-empty-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-review-empty-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-review-empty-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-review-held-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-review-held-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-review-held-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-review-held-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-review-held-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-review-held-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-review-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-review-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-review-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-review-read-failure-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-review-read-failure-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-review-read-failure-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-review-read-failure-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-review-read-failure-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-review-read-failure-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-review-revert-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-review-revert-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-review-revert-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-review-revert-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-review-revert-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-review-revert-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-review-unavailable-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-review-unavailable-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-review-unavailable-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-review-unread-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-review-unread-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-review-unread-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-review-unread-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-review-unread-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-review-unread-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-review-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-review-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-review-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-shell-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-shell-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-shell-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-unbound-session-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-unbound-session-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-unbound-session-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-workflow-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-workflow-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/desktop-work-workflow-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/mobile-chat-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/mobile-chat-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/mobile-chat-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/mobile-checkpoint-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/mobile-checkpoint-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/mobile-checkpoint-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/mobile-page-card-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/mobile-page-card-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/mobile-page-card-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/mobile-pinned-diff-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/mobile-pinned-diff-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/mobile-pinned-diff-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/mobile-provenance-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/mobile-provenance-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/mobile-provenance-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/mobile-switcher-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/mobile-switcher-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/mobile-switcher-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/mobile-task-rows-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/mobile-task-rows-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/mobile-task-rows-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/.lf/scratch/offscreen/manifest.json

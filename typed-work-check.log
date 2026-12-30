@@ -1,0 +1,99 @@
+Another instance of SwiftPM (PID: 7405) is already running using '/Users/jack/.lf/workspaces/loopflow-306e2db2/b06c34-migrate-loopflowmobile-string/swift/.build', waiting until that process has finished execution...[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-29 20:32:53.387.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-29 20:32:53.388.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-29 20:32:53.388.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-29 20:32:53.388.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Design discipline" started.
+◇ Test "The design module owns visuals independently of app and renderer modules" started.
+✔ Test "The design module owns visuals independently of app and renderer modules" passed after 0.050 seconds.
+◇ Test "No view draws a leading-edge stripe" started.
+✔ Test "No view draws a leading-edge stripe" passed after 0.636 seconds.
+◇ Test "Shared and app views set every font from the ramp" started.
+✔ Test "Shared and app views set every font from the ramp" passed after 0.545 seconds.
+◇ Test "LoopflowMac draws every empty or failed pane as StateView" started.
+✔ Test "LoopflowMac draws every empty or failed pane as StateView" passed after 0.054 seconds.
+◇ Test "Loopflow and LoopflowMac take every font size, padding, spacing and radius from the design system" started.
+✔ Test "Loopflow and LoopflowMac take every font size, padding, spacing and radius from the design system" passed after 0.566 seconds.
+◇ Test "Loopflow, LoopflowMac and LoopflowiOS draw buttons from LoopflowButtonStyle" started.
+✔ Test "Loopflow, LoopflowMac and LoopflowiOS draw buttons from LoopflowButtonStyle" passed after 0.131 seconds.
+◇ Test "Desktop and Mobile Work views compose strictly from shared Design controls" started.
+✔ Test "Desktop and Mobile Work views compose strictly from shared Design controls" passed after 0.088 seconds.
+◇ Test "InputField owns SwiftUI text input with one external Mobile selection tint caller" started.
+✔ Test "InputField owns SwiftUI text input with one external Mobile selection tint caller" passed after 1.194 seconds.
+◇ Test "Work frame composition uses the scaffold and framed panes" started.
+✔ Test "Work frame composition uses the scaffold and framed panes" passed after 1.143 seconds.
+◇ Test "Serif is reserved for reading pages and repository titles" started.
+✔ Test "Serif is reserved for reading pages and repository titles" passed after 0.130 seconds.
+◇ Test "Ghostty routes terminal focus through GhosttyMetalView.requestFocus" started.
+✔ Test "Ghostty routes terminal focus through GhosttyMetalView.requestFocus" passed after 0.025 seconds.
+◇ Test "LoopflowiOS draws buttons, states and spacing from the shared design" started.
+✔ Test "LoopflowiOS draws buttons, states and spacing from the shared design" passed after 0.044 seconds.
+✔ Suite "Design discipline" passed after 4.614 seconds.
+◇ Suite DesignRatchetTests started.
+◇ Test countsMatchReviewedBaselines() started.
+✔ Test countsMatchReviewedBaselines() passed after 0.049 seconds.
+✔ Suite DesignRatchetTests passed after 0.049 seconds.
+◇ Suite MobileAgentsTests started.
+◇ Test jumpTargetsTheRowContainingTheActiveTileOrTheHeading() started.
+✔ Test jumpTargetsTheRowContainingTheActiveTileOrTheHeading() passed after 0.001 seconds.
+✔ Suite MobileAgentsTests passed after 0.001 seconds.
+◇ Suite MobileControlConnectionTests started.
+◇ Test placementStaysTheSameWhenPullRequestMetadataChanges() started.
+✔ Test placementStaysTheSameWhenPullRequestMetadataChanges() passed after 0.003 seconds.
+◇ Test expiredTerminalTicketRetriesAttachOnlyOnce(next:) started.
+◇ Test case passing 1 argument next → "redeem" to expiredTerminalTicketRetriesAttachOnlyOnce(next:) started.
+◇ Test case passing 1 argument next → "expired_again" to expiredTerminalTicketRetriesAttachOnlyOnce(next:) started.
+◇ Test case passing 1 argument next → "closed" to expiredTerminalTicketRetriesAttachOnlyOnce(next:) started.
+◇ Test case passing 1 argument next → "ended" to expiredTerminalTicketRetriesAttachOnlyOnce(next:) started.
+✔ Test expiredTerminalTicketRetriesAttachOnlyOnce(next:) with 4 test cases passed after 0.009 seconds.
+✔ Suite MobileControlConnectionTests passed after 0.013 seconds.
+◇ Suite MobilePanelDeckTests started.
+◇ Test homeStartsOnWaitingAndModesStayWithTheirWork() started.
+✔ Test homeStartsOnWaitingAndModesStayWithTheirWork() passed after 0.001 seconds.
+◇ Test repositoryShowsOverviewForHiddenModesAndRestoresReview() started.
+✔ Test repositoryShowsOverviewForHiddenModesAndRestoresReview() passed after 0.001 seconds.
+✔ Suite MobilePanelDeckTests passed after 0.001 seconds.
+◇ Suite "RegistryQuery" started.
+◇ Test repositoryPathPreservesCheckoutWhitespace() started.
+✔ Test repositoryPathPreservesCheckoutWhitespace() passed after 0.001 seconds.
+◇ Test "Served reads encode as Rust's Read" started.
+✔ Test "Served reads encode as Rust's Read" passed after 0.001 seconds.
+✔ Suite "RegistryQuery" passed after 0.001 seconds.
+◇ Suite RepositoriesTests started.
+◇ Test sharedCardKeepsBothCheckoutsAndMissingNoticesFollowTheirMachines() started.
+✔ Test sharedCardKeepsBothCheckoutsAndMissingNoticesFollowTheirMachines() passed after 0.086 seconds.
+✔ Suite RepositoriesTests passed after 0.086 seconds.
+◇ Suite ServerProtocolTests started.
+◇ Test workProofRequestsAndPartialReceiptsMatchTheWire() started.
+✔ Test workProofRequestsAndPartialReceiptsMatchTheWire() passed after 0.001 seconds.
+◇ Test plainRequestsMatchTheSharedFixtures() started.
+✔ Test plainRequestsMatchTheSharedFixtures() passed after 0.002 seconds.
+◇ Test workReadAndRunAdmissionMatchTheRustRequests() started.
+✔ Test workReadAndRunAdmissionMatchTheRustRequests() passed after 0.001 seconds.
+◇ Test workOperationsMatchTheWire() started.
+✔ Test workOperationsMatchTheWire() passed after 0.006 seconds.
+✔ Suite ServerProtocolTests passed after 0.009 seconds.
+◇ Suite SessionTranscriptStreamTests started.
+◇ Test reviewNotesFollowWorkUntilThePairingIsInvalidated() started.
+✔ Test reviewNotesFollowWorkUntilThePairingIsInvalidated() passed after 0.001 seconds.
+◇ Test readyOpensAndPagesTheReportedMachineTranscript() started.
+✔ Test readyOpensAndPagesTheReportedMachineTranscript() passed after 0.251 seconds.
+◇ Test modelSwitchUsesTheTaskRouteAndKeepsTheSavedPhoneDraft() started.
+✔ Test modelSwitchUsesTheTaskRouteAndKeepsTheSavedPhoneDraft() passed after 0.296 seconds.
+✔ Suite SessionTranscriptStreamTests passed after 0.549 seconds.
+◇ Suite "Terminal links" started.
+◇ Test filesStayInTheWorkspace() started.
+✔ Test filesStayInTheWorkspace() passed after 0.001 seconds.
+✔ Suite "Terminal links" passed after 0.001 seconds.
+◇ Suite TerminalRepliesTests started.
+◇ Test coldRestoreAndDismissAreLocalToTheWorkAndPairing() started.
+✔ Test coldRestoreAndDismissAreLocalToTheWorkAndPairing() passed after 0.015 seconds.
+◇ Test unreadableAndMismatchedFilesBlockSendingUntilReadSucceeds() started.
+✔ Test unreadableAndMismatchedFilesBlockSendingUntilReadSucceeds() passed after 0.004 seconds.
+✔ Suite TerminalRepliesTests passed after 0.020 seconds.
+✔ Test run with 31 tests in 11 suites passed after 5.347 seconds.

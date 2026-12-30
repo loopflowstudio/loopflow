@@ -1,0 +1,15 @@
+at: 358c4a1fd8cf80f155d0c50f0415d757ab23b758
+first:
+  - path: swift/LoopflowMobile/WorkPlacement.swift
+    why: Replaces TaskCheckout; stores WorkspaceId
+  - path: swift/LoopflowMobile/RemoteMobileClient.swift
+    why: placement(for:) and work: labels
+  - path: swift/Loopflow/Services/RegistryQuery.swift
+    why: Typed WorkId reads, watchFiles exposed
+  - path: swift/LoopflowMobile/WorkFilesTree.swift
+    why: Follows WorkspaceAddress without watch restarts
+hide:
+  - path: swift/LoopflowTests/
+    why: Test call-site updates
+  - path: swift/LoopflowiOSTests/
+    why: Test call-site updates

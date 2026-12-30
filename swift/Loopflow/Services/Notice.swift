@@ -45,9 +45,7 @@ public struct Notice: Identifiable {
 public final class NoticeCenter {
     public static let eventLifetime = Duration.seconds(6)
 
-    public private(set) var event: Notice? {
-        didSet { held = false }
-    }
+    public private(set) var event: Notice?
     @ObservationIgnored private var held = false
     /// Standing conditions, oldest first; one per key.
     public private(set) var conditions: [Notice] = []
@@ -63,6 +61,7 @@ public final class NoticeCenter {
         switch notice.kind {
         case .event:
             event = notice
+            held = false
             posted += 1
         case .condition:
             if let index = conditions.firstIndex(where: { $0.key == notice.key }) {

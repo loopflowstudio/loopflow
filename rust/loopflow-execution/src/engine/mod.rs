@@ -285,13 +285,10 @@ impl Error {
             INSPECT.to_owned()
         } else if what.ends_with(INSPECT) {
             what.to_owned()
+        } else if what.ends_with(SENTENCE_END) {
+            format!("{what} {INSPECT}")
         } else {
-            let separator = if what.ends_with(SENTENCE_END) {
-                " "
-            } else {
-                ". "
-            };
-            format!("{what}{separator}{INSPECT}")
+            format!("{what}. {INSPECT}")
         };
         Self {
             code: ErrorCode::OutcomeUnknown,

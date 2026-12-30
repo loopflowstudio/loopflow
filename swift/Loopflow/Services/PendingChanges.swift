@@ -115,25 +115,21 @@ public final class PendingChanges {
             } catch {
                 release(false)
                 guard !invalidated else { return }
-                let failure = error as? ServerError
-                let unconfirmed = failure?.mayHaveHappened == true || error is CancellationError
+                let server = error as? ServerError
+                let cancelled = error is CancellationError
+                let unconfirmed = server?.mayHaveHappened == true || cancelled
                 let shownInline = write.launchWork.flatMap { refusals?.take(error, for: $0) }
                 if shownInline != true {
-                    let structured = (error as? any StructuredError)?.failure
-                    let lead = unconfirmed ? "\(subject) may not have been \(verb)" : "\(subject) couldn't be \(verb)"
-                    let sentence: String? = if let structured {
-                        structured.sentence
-                    } else if unconfirmed {
-                        nil
-                    } else {
-                        describe?(error) ?? error.localizedDescription
+                    let detail = cancelled ? nil : failureText(for: error)
+                    var text = unconfirmed ? "\(subject) may not have been \(verb)" : "\(subject) couldn't be \(verb)"
+                    if let sentence = detail?.sentence {
+                        text += (unconfirmed ? ". " : ": ") + sentence
                     }
-                    let text = sentence.map { unconfirmed ? "\(lead). \($0)" : "\(lead): \($0)" } ?? lead
-                    notices.post(Notice(text, machine: structured?.machine, key: requestID, action: show))
+                    notices.post(Notice(text, machine: detail?.machine, key: requestID, action: show))
                 }
                 refused()
-                recordAnswer(failure?.revisions, for: requestID)
-                if unconfirmed || failure?.revisions != nil { await answered() }
+                recordAnswer(server?.revisions, for: requestID)
+                if unconfirmed || server?.revisions != nil { await answered() }
                 return
             }
             release(true)
@@ -163,6 +159,10 @@ public final class PendingChanges {
         deliveries.removeAll()
         tails.removeAll()
         changes.removeAll()
+    }
+
+    private func failureText(for error: any Error) -> FailureText {
+        (error as? any StructuredError)?.failure ?? .sentence(describe?(error) ?? error.localizedDescription)
     }
 
     /// The server remembers keyed answers for one day from execution.

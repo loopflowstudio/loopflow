@@ -1028,22 +1028,13 @@ struct OffscreenSnapshotHarnessTests {
         let view = WorkMemoryView(repository: WorkId("repo_demo"), work: WorkId("task_probe"),
                                   name: "Release checklist", query: query)
             .transaction { $0.disablesAnimations = true }
-        return try await renderMounted(view, press: nil, visible: "No notes on this Work or its ancestors.",
+        return try await renderMounted(view, press: nil, visible: "Add note",
                                        size: size, theme: theme, density: density, capture: { host in
-            try await host.pressAX("Add note")
-            try await host.waitForAX("Save note")
-            let editor = try #require(host.firstDescendant(ofType: NSTextView.self) { $0.isEditable && !$0.isFieldEditor })
-            try #require(host.window?.makeFirstResponder(editor) == true)
-            editor.insertText(note, replacementRange: editor.selectedRange())
-            try await eventually("Save note enabled") {
-                host.window?.layoutIfNeeded()
-                return host.axElement("Save note")?.value(forKey: "accessibilityEnabled") as? Bool == true
-            }
-            try await host.pressAX("Save note")
+            try await host.submitMemoryNote(note)
             try await host.waitForAX("Note may not have been saved. \(guidance)")
             try await host.waitForAX(diagnostic)
             try await host.waitForAX("Local · Release checklist")
-            #expect(host.firstDescendant(ofType: NSTextView.self) { $0.isEditable && !$0.isFieldEditor }?.string == note)
+            #expect(host.memoryEditor?.string == note)
             return try OffscreenSnapshot.bitmap(of: host)
         })
     }

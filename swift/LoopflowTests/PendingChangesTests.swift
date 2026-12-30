@@ -386,16 +386,17 @@ struct PendingChangesTests {
         let changes = changes()
         let diagnostic = "database is locked"
         let reason = "Refresh Work."
-        let errors: [(any Error, String?)] = [
-            (ServerError(code: "conflict", failure: .sentence(reason, machine: diagnostic), data: .null), reason),
-            (ServerError(code: "unavailable", failure: .machine(diagnostic), data: .null), nil),
-            (RegistryQueryError(reason, machine: diagnostic), reason),
+        let explained = "LOO-2 couldn't be completed: Refresh Work."
+        let refusals: [(any Error, String)] = [
+            (ServerError(code: "conflict", failure: .sentence(reason, machine: diagnostic), data: .null), explained),
+            (ServerError(code: "unavailable", failure: .machine(diagnostic), data: .null), "LOO-2 couldn't be completed"),
+            (RegistryQueryError(reason, machine: diagnostic), explained),
         ]
-        for (error, sentence) in errors {
+        for (error, expected) in refusals {
             let submit = complete(changes)
             await machine.fail(error)
             await submit.value
-            #expect(notices.current?.text == "LOO-2 couldn't be completed" + (sentence.map { ": \($0)" } ?? ""))
+            #expect(notices.current?.text == expected)
             #expect(notices.current?.machine == diagnostic)
         }
     }

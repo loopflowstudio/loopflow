@@ -1,0 +1,162 @@
+<h1>Ship review: Structured close reason on <code>LF_SERVER_STATUS</code> (0bd99c)</h1>
+
+<p><strong>PR:</strong> <a href="https://github.com/loopflowstudio/loopflow/pull/2442">#2442</a> · <strong>Head:</strong> <code>21618ca3dd</code> · <strong>Flow:</strong> <code>desktop</code> · <strong>Recommendation:</strong> <strong>advance</strong> (CI in progress, 0 failing; code, docs, wire fixture, and rendered screenshots verified across themes).</p>
+
+<h2>What changes for the person</h2>
+
+<p>When a hosted Session terminal closes because it was replaced or retired, Desktop keeps the last terminal screen readable and copyable and now offers an immediate <strong>Reattach</strong> button in the existing <code>36pt</code> connection bar. Normal exits stay quiet with no button, and closed or retired Workspace Shells keep their own wording and <strong>New shell</strong> action.</p>
+
+<table>
+  <thead>
+    <tr><th>Pane &amp; close event</th><th>Bar message</th><th>Action button</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Session replaced (<code>lf restart</code>, agent switch, handoff)</td><td><code>Session terminal replaced; reattach by Session.</code></td><td><strong>Reattach</strong> (joins replacement terminal immediately)</td></tr>
+    <tr><td>Session retired (Task completed or unassigned)</td><td><code>Session terminal retired; resume when needed.</code></td><td><strong>Reattach</strong> (resumes Session locally or remotely)</td></tr>
+    <tr><td>Session finished (normal exit)</td><td><code>Session ended.</code></td><td>None (final screen stays selectable/copyable)</td></tr>
+    <tr><td>Workspace Shell closed / retired / finished</td><td><code>Shell ended</code> (no Session prose)</td><td><strong>New shell</strong> after child exit (never <strong>Reattach</strong>)</td></tr>
+  </tbody>
+</table>
+
+<p><strong>Try it:</strong> Open a Session pane in Desktop (TUI mode), then replace its terminal from another shell:</p>
+<pre><code>lf restart -a codex</code></pre>
+<p>The pane keeps its last output, displays <code>Session terminal replaced; reattach by Session.</code> with <strong>Reattach</strong>, and clicking <strong>Reattach</strong> attaches a fresh viewer (<code>lf session resume &lt;session&gt;</code> locally; <code>lf open --machine &lt;m&gt; --session &lt;s&gt; --here</code> remotely) without replaying keystrokes or touching running providers.</p>
+
+<h3>Rendered UI verification (Dark, Light, and Terracotta)</h3>
+
+<p>Inspected all 9 offscreen QA captures from <code>.lf/scratch/screenshots/</code> across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and <strong>Terracotta</strong> (<code>replaced-tui</code>, <code>ended-tui</code>, and <code>ended-shell</code>):</p>
+<ul>
+  <li><strong>Pane alignment:</strong> The <code>36pt</code> <code>connectionBar</code> overlay sits flush beneath the pane header with zero pane shift or terminal resize.</li>
+  <li><strong>Control styling:</strong> Reuses the existing native AppKit label and trailing <code>NSButton</code> over <code>theme.terminal.background</code>; clean contrast and zero clipping in all three themes.</li>
+  <li><strong>Hierarchy:</strong> Retained terminal output stays dominant; replaced Sessions pair the status line with one trailing <strong>Reattach</strong> button; finished Sessions collapse the button completely; ended Shells show <code>Shell ended</code> + <strong>New shell</strong> in the bottom dock.</li>
+  <li><strong>No leaked internals:</strong> Zero raw terminal/session IDs or filesystem paths appear in headers, bars, or dock tabs across all three themes.</li>
+</ul>
+
+<div role="tablist" aria-label="Theme captures">
+  <button data-show="theme:dark">Loopflow Dark</button>
+  <button data-show="theme:light">Loopflow Light</button>
+  <button data-show="theme:terracotta">Terracotta</button>
+</div>
+
+<section data-panel="theme:dark">
+  <p><strong>Loopflow Dark:</strong> Replaced Session TUI (<code>Reattach</code>), Ended Session TUI (no button), and Ended Shell (<code>New shell</code>).</p>
+  <p><img src="screenshots/desktop-replaced-tui-wide-loopflow-dark.png" alt="Replaced Session TUI showing Session terminal replaced message and Reattach button in Loopflow Dark"/></p>
+  <p><img src="screenshots/desktop-ended-tui-wide-loopflow-dark.png" alt="Ended Session TUI showing Session ended with no button in Loopflow Dark"/></p>
+  <p><img src="screenshots/desktop-ended-shell-wide-loopflow-dark.png" alt="Ended Shell dock showing Shell ended and New shell button in Loopflow Dark"/></p>
+</section>
+
+<section data-panel="theme:light">
+  <p><strong>Loopflow Light:</strong> Replaced Session TUI (<code>Reattach</code>), Ended Session TUI (no button), and Ended Shell (<code>New shell</code>).</p>
+  <p><img src="screenshots/desktop-replaced-tui-wide-loopflow-light.png" alt="Replaced Session TUI showing Session terminal replaced message and Reattach button in Loopflow Light"/></p>
+  <p><img src="screenshots/desktop-ended-tui-wide-loopflow-light.png" alt="Ended Session TUI showing Session ended with no button in Loopflow Light"/></p>
+  <p><img src="screenshots/desktop-ended-shell-wide-loopflow-light.png" alt="Ended Shell dock showing Shell ended and New shell button in Loopflow Light"/></p>
+</section>
+
+<section data-panel="theme:terracotta">
+  <p><strong>Terracotta:</strong> Replaced Session TUI (<code>Reattach</code>), Ended Session TUI (no button), and Ended Shell (<code>New shell</code>).</p>
+  <p><img src="screenshots/desktop-replaced-tui-wide-terracotta.png" alt="Replaced Session TUI showing Session terminal replaced message and Reattach button in Terracotta"/></p>
+  <p><img src="screenshots/desktop-ended-tui-wide-terracotta.png" alt="Ended Session TUI showing Session ended with no button in Terracotta"/></p>
+  <p><img src="screenshots/desktop-ended-shell-wide-terracotta.png" alt="Ended Shell dock showing Shell ended and New shell button in Terracotta"/></p>
+</section>
+
+<h2>How it works</h2>
+
+<p>Structured close reasons flow from the held-terminal host (<code>hosted.rs</code>) through the Rust relay and <code>LF_SERVER_STATUS</code> Unix socket into Desktop's Swift decoder and terminal connection bar.</p>
+
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map group="layer">
+      <lf-node key="relay" title="relay.rs" kicker="Rust relay" diff="changed">Routes <code>Tag::Close</code> by <code>TicketView</code>; isolates Shell prose and passes <code>Some(close.reason)</code>.</lf-node>
+      <lf-node key="wire" title="connection.rs + DTO" kicker="Wire contract" diff="changed">Typed <code>State</code>, required-nullable <code>close</code>, dead <code>transition</code> removed.</lf-node>
+      <lf-node key="swift-wire" title="ServerConnection.swift" kicker="Swift mirror" diff="changed">Strict required-nullable <code>Codable</code>; preserves <code>.ended</code> across exit races.</lf-node>
+      <lf-node key="ghostty" title="GhosttyTerminalView.swift" kicker="Bar action" diff="changed">Single <code>(state, close)</code> + <code>isShellPane</code> switch owns <strong>Reattach</strong> vs <strong>New shell</strong>.</lf-node>
+      <lf-tier label="Relay">relay</lf-tier>
+      <lf-tier label="Wire">wire</lf-tier>
+      <lf-tier label="Desktop">swift-wire ghostty</lf-tier>
+      <lf-edge from="relay" to="wire"/>
+      <lf-edge from="wire" to="swift-wire"/>
+      <lf-edge from="swift-wire" to="ghostty"/>
+    </lf-map>
+  </div>
+  <div>
+    <section data-panel="layer:relay">
+      <h3>1. Relay close routing (<code>relay.rs</code>)</h3>
+      <p><code>view()</code> takes <code>target: Option&lt;TicketView&lt;'_&gt;&gt;</code>. When <code>Tag::Close</code> arrives, Shell views suppress Session prose and emit <code>"Shell ended"</code>, while Session views publish <code>Some(close.reason)</code> with their existing close message. Both local and remote relays skip CLI auto-reattach when <code>LF_SERVER_STATUS</code> is set.</p>
+      <lf-diff path="rust/loopflow-execution/src/transport/relay.rs" lines="569-595">
+        <lf-note line="573">Shell close frames skip Session retirement prose so retired Workspace Shells publish <code>"Shell ended"</code> cleanly.</lf-note>
+        <lf-note line="583">Every close frame now sends its structured <code>CloseReason</code> instead of forcing Desktop to guess from prose.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="layer:wire">
+      <h3>2. Wire contract (<code>connection.rs</code> &amp; DTO fixture)</h3>
+      <p><code>connection::Reading</code> replaces stringly-typed state with a 5-variant <code>State</code> enum, adds required-nullable <code>close: Option&lt;CloseReason&gt;</code> (cleared on every non-ended <code>publish()</code>), and removes dead <code>transition</code> + <code>current_transition()</code> (which previously opened SQLite on every local connect). Non-close-frame callers in <code>transport.rs</code> and <code>connection.rs:322</code> pass <code>None</code>.</p>
+      <lf-file path="tests/fixtures/dto/server_connection_reading_ended_replaced.json" lines="1-7"/>
+      <lf-diff path="rust/loopflow-execution/src/transport/connection.rs" lines="54-110">
+        <lf-note line="72">Required-nullable in both Rust and Swift; missing keys fail decoding instead of silently defaulting to <code>null</code>.</lf-note>
+        <lf-note line="103">Resetting <code>close</code> on every <code>publish()</code> guarantees a later generation never carries a stale close reason.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="layer:swift-wire">
+      <h3>3. Strict Swift decoder (<code>ServerConnection.swift</code>)</h3>
+      <p><code>ServerConnectionReading</code> mirrors the 5 keys with explicit <code>Codable</code> conformance in an extension (keeping the 5-argument memberwise initializer). Absent <code>message</code> or <code>close</code> throws, which <code>ServerConnection.readStatus</code> turns into <code>statusUnavailable()</code> (pausing input and offering Reattach). <code>relayExited()</code> preserves an already-received <code>.ended</code> reading, and late <code>.ended</code> readings still apply after exit.</p>
+      <lf-diff path="swift/LoopflowMac/Services/ServerConnection.swift" lines="7-61">
+        <lf-note line="50"><code>decode(Close?.self, forKey: .close)</code> fails if the key is omitted while accepting explicit JSON <code>null</code>.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="layer:ghostty">
+      <h3>4. Action derivation (<code>GhosttyTerminalView.swift</code>)</h3>
+      <p><code>GhosttyMetalView.connectionAction</code> is the single owner of bar buttons. Checking <code>(.ended, _) where isShellPane</code> first guarantees retired Shells always map to <strong>New shell</strong> after <code>childExited</code>, while <code>replaced</code> and <code>retired</code> Sessions show <strong>Reattach</strong> immediately.</p>
+      <lf-diff path="swift/LoopflowMac/Services/Ghostty/GhosttyTerminalView.swift" lines="560-567">
+        <lf-note line="563">Shell panes take precedence on <code>.ended</code> so Task completion/unassign never shows <strong>Reattach</strong> on a Shell.</lf-note>
+        <lf-note line="564">Session <strong>Reattach</strong> appears immediately without waiting for Ghostty child exit.</lf-note>
+      </lf-diff>
+    </section>
+  </div>
+</div>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Dropping dead <code>Reading.transition</code> &amp; <code>current_transition()</code>:</strong> Desktop stopped reading <code>transition</code> in <code>7487986a30</code> and launches its matched bundled <code>lf</code>. Removing it eliminates an unnecessary SQLite open on every local terminal connect, trims <code>Connector::Local</code> to <code>TerminalId</code>, and keeps the new wire fixture free of dead fields. <em>Trade-off:</em> Desktop and <code>lf</code> must ship together — reading status from a pre-change <code>lf</code> binary fails strict decoding into <code>statusUnavailable()</code> (which still offers <strong>Reattach</strong>).</li>
+  <li><strong>No <code>ServerConnectionReading.reopensBySession</code> helper:</strong> <code>ServerConnectionReading</code> is shared with Shell panes, where a Session-only predicate would return <code>true</code> on retired Shells. Switching directly on <code>(state, close)</code> with <code>isShellPane</code> in <code>GhosttyMetalView.connectionAction</code> removes that trap.</li>
+  <li><strong>Retired Sessions offer Reattach after Task completion:</strong> Intentional match with <code>docs/sessions.md</code> — clicking <strong>Reattach</strong> deliberately resumes the Session if wanted, while finished Sessions (<code>CloseReason::Finished</code>) show no button.</li>
+  <li><strong>Security &amp; protocol boundaries:</strong> <code>LF_SERVER_STATUS</code> stays a local Unix socket in a <code>0o700</code> per-surface directory (<code>0o600</code> mode, <code>getpeereid == getuid</code>) outside <code>server_schema.json</code> and SQLite. No auth, secret, credential-forwarding, or network boundaries change, so <code>lf security-review</code> is not needed. If reconnect recovery expands further, run <code>lf tech-review</code> to map the full transport/reconnect contract.</li>
+</ul>
+
+<h2>Outside findings &amp; open questions</h2>
+
+<section data-region="findings">
+  <lf-component name="decision" id="f1" title="1. Preserve Session Reattach across disconnected replacements and startup errors" recommendation="File Task">
+    <p>Two related non-<code>Tag::Close</code> paths in <code>transport</code>/<code>connection</code> still call <code>ended(None, ...)</code> and hide <strong>Reattach</strong> on a recoverable Session (bundled into one Task):</p>
+    <ul>
+      <li><strong>Replaced while disconnected/asleep (~50 lines + tests):</strong> If a remote Machine replaces a Session terminal while a laptop is offline, <code>Tag::Close</code> never arrives. Reconnect asks <code>conversation.rs:252</code> for the old <code>terminal_id</code>, receives <code>NotFound</code> → <code>Ok(None)</code>, and <code>connection.rs:322</code> publishes <code>ended(None, None)</code> (no <strong>Reattach</strong>) even though a replacement terminal is live. Symmetrically, <code>Connector::Local</code> loops 8 retries into <code>unavailable</code> on <code>Answered::Ended</code> instead of recognizing replacement.</li>
+      <li><strong>Pre-attach startup failures (~15 lines + test):</strong> <code>transport.rs:306</code> (<code>open_held_session</code>) calls <code>desktop.ended(None, Some(error))</code> on open errors, which suppresses <code>relayExited</code> and hides <strong>Reattach</strong> instead of reporting <code>unavailable</code>.</li>
+    </ul>
+    <p><button data-lf='{"kind":"work.create","title":"Preserve Session Reattach across disconnected replacements and startup errors"}'>File bundled Task</button></p>
+  </lf-component>
+</section>
+
+<h3>Dropped (below bar)</h3>
+<ul>
+  <li><strong>Pre-existing <code>piped_resume_json_runs_here_and_returns_once</code> broken-pipe flake:</strong> Failed once under full-suite load during QA and passed in isolation; untouched by this diff.</li>
+  <li><strong>Duplicate Session close line on stderr (<code>relay.rs:588-594</code>):</strong> Matches <code>origin/main</code> and keeps copied terminal scrollback self-explanatory.</li>
+  <li><strong><code>Some(TicketView::Shell)</code> vs <code>route.connector.shell()</code> in <code>relay.rs:573,585</code>:</strong> Both agree whenever <code>route</code> exists, and <code>target</code> is required for the CLI (<code>route == None</code>) path.</li>
+</ul>
+
+<h3>Open questions</h3>
+
+<div data-choice="q1" data-label="1. Bundled follow-up Task (f1)">
+  <p><strong>1.</strong> How should we handle the two non-<code>Tag::Close</code> recovery gaps in <code>f1</code>?</p>
+  <button data-value="1a">1a — File one bundled Task for both disconnected-replacement detection and startup-error state (recommended)</button>
+  <button data-value="1b">1b — File only disconnected-replacement detection</button>
+  <button data-value="1c">1c — Drop both</button>
+</div>
+
+<div data-choice="q2" data-label="2. Reattach on retired Sessions">
+  <p><strong>2.</strong> Confirm retired Sessions offering <strong>Reattach</strong> after Task completion:</p>
+  <button data-value="2a">2a — Keep Reattach on retired Sessions as documented in docs/sessions.md (recommended)</button>
+  <button data-value="2b">2b — Restrict Reattach to replaced Sessions only</button>
+</div>

@@ -1,17 +1,35 @@
 at: 21618ca3dd0548d99e22777f49032dbf69bda7e4
 first:
-  - path: rust/loopflow-execution/src/transport/connection.rs
-    why: Reading DTO gains structured close
-  - path: rust/loopflow-execution/src/transport/relay.rs
-    why: Close tag maps to reading
-  - path: swift/LoopflowMac/Services/ServerConnection.swift
-    why: Swift decoder mirror
-  - path: swift/LoopflowMac/Services/Ghostty/GhosttyTerminalView.swift
-    why: Reattach decision
-  - path: tests/fixtures/dto/server_connection_reading_ended_replaced.json
-    why: Pinned wire shape
   - path: docs/sessions.md
-    why: User-facing behavior
+    why: User-facing close messages and Reattach rules
+  - path: tests/fixtures/dto/server_connection_reading_ended_replaced.json
+    why: Pinned cross-language LF_SERVER_STATUS wire shape
+  - path: rust/loopflow-execution/src/transport/connection.rs
+    why: Typed State, required-nullable close, dead transition dropped
+  - path: rust/loopflow-execution/src/transport/relay.rs
+    why: Tag::Close maps close reason and isolates Shell prose
+  - path: rust/loopflow-execution/src/transport.rs
+    why: Non-close-frame ended callers pass None
+  - path: swift/LoopflowMac/Services/ServerConnection.swift
+    why: Strict required-nullable Codable wire mirror
+  - path: swift/LoopflowMac/Services/Ghostty/GhosttyTerminalView.swift
+    why: Single connectionAction switch for Reattach vs New shell
+  - path: rust/loopflow/tests/transport_tests.rs
+    why: End-to-end Rust status relay close-reason tests
+  - path: swift/LoopflowTests/DTOFixtureTests.swift
+    why: Cross-language fixture round-trip and required-key checks
+  - path: swift/LoopflowTests/ServerConnectionTests.swift
+    why: Swift status decoding and exit/reading race tests
+  - path: swift/LoopflowTests/WorkDesktopTests.swift
+    why: Session Reattach behavior on replaced and retired closes
+  - path: swift/LoopflowTests/WorkShellDockTests.swift
+    why: Retired Shell keeps New shell and never offers Reattach
+  - path: swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift
+    why: Replaced and ended Session TUI snapshot scenes
 hide:
-  - path: swift/LoopflowTests/
-    why: Test fixture fallout
+  - path: swift/LoopflowTests/DesktopTerminalFixtures.swift
+    why: Mechanical close:null fixture update
+  - path: swift/LoopflowTests/GhosttyTerminalInputTests.swift
+    why: Mechanical close:null and enum test updates
+  - path: swift/LoopflowTests/WorkReviewTests.swift
+    why: Mechanical enum update on test relay publish

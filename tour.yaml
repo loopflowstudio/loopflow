@@ -1,0 +1,10 @@
+at: 380cfb2dde8008b4bbe239d0e3a8be48a21a0447
+first:
+  - path: docs/server.md
+    why: Intended watch fallback behavior
+  - path: rust/loopflow-execution/src/observe/fs.rs
+    why: Watch readiness and fallback
+  - path: rust/loopflow-execution/src/ops/task/workspace.rs
+    why: Task Files publish and checkout recovery
+  - path: rust/loopflow/src/server/subscriptions.rs
+    why: Subscription wait handling

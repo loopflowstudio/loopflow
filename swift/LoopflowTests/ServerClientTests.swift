@@ -7,6 +7,49 @@ import Testing
 
 @Suite(.serialized)
 struct ServerClientTests {
+    @Test(arguments: LinkLoss.allCases)
+    func linkLossSurvivesDiagnosticsButCannotBeInferredFromText(_ loss: LinkLoss) {
+        let plain = RegistryQueryError(lost: loss)
+        let detailed = RegistryQueryError(lost: loss, machine: "Connection reset by peer")
+        #expect(plain.message == loss.sentence)
+        #expect(detailed.failure == .sentence(loss.sentence, machine: "Connection reset by peer"))
+        #expect(ServerLink.lostLink(plain))
+        #expect(ServerLink.lostLink(detailed))
+        #expect(!ServerLink.lostLink(RegistryQueryError(loss.sentence)))
+        #expect(!ServerLink.lostLink(RegistryQueryError(machine: loss.sentence)))
+        #expect(!ServerLink.lostLink(RegistryQueryError(failure: plain.failure)))
+    }
+
+    @Test func linkLossExcludesClientCloseAndServerReplies() {
+        #expect(ServerLink.lostLink(POSIXError(.ECONNRESET)))
+        #expect(!ServerLink.lostLink(URLError(.badURL)))
+        #expect(!ServerLink.lostLink(RegistryQueryError(ServerLink.closed)))
+        #expect(!ServerLink.lostLink(ServerError(code: "unavailable", message: LinkLoss.disconnected.sentence, data: .null)))
+    }
+
+    @Test func expiredTransferReportsTheTimeoutThatClosedTheCarrier() async throws {
+        struct StalledCarrier: ServerCarrier {
+            let messages = AsyncThrowingStream<Data, any Error>.makeStream()
+            func send(_ message: Data) async throws {}
+            func receive() async throws -> Data? {
+                var iterator = messages.stream.makeAsyncIterator()
+                return try await iterator.next()
+            }
+            func close() async { messages.continuation.finish(throwing: POSIXError(.ECONNRESET)) }
+        }
+        let carrier = StalledCarrier()
+        do {
+            _ = try await ServerLink.bounded(.zero, carrier, expired: .unanswered) {
+                try await carrier.receive()
+            }
+            Issue.record("A stalled transfer returned")
+        } catch let error as RegistryQueryError {
+            #expect(error.loss == .unanswered)
+            #expect(error.message == LinkLoss.unanswered.sentence)
+            #expect(ServerLink.lostLink(error))
+        }
+    }
+
     @Test func reopeningRepositoriesSharesOnlyThePendingAgentDiscovery() async throws {
         let peer = try ServerPeer()
         let requests = Mutex(0)
@@ -50,7 +93,7 @@ struct ServerClientTests {
         let transport = LiveWorkTransport(location: location)
         var fleet = transport.observeFleet().makeAsyncIterator()
         #expect(try await fleet.next()?.failure?.machine?.contains("Offline at launch") == true)
-        #expect(try await fleet.next()?.failure == .sentence(ServerLink.disconnected))
+        #expect(try await fleet.next()?.failure == .sentence(LinkLoss.disconnected.sentence))
         let baseline = try loadFixtureData("contract_fleet_known.json")
         first.serve { message, respond in
             if message["type"] as? String == "mark" {
@@ -98,10 +141,10 @@ struct ServerClientTests {
         }
         defer { watch.cancel() }
         var frames = watch.updates.makeAsyncIterator()
-        #expect(try await frames.next()?.unavailable == .sentence(ServerLink.disconnected))
+        #expect(try await frames.next()?.unavailable == .sentence(LinkLoss.disconnected.sentence))
         #expect(try await frames.next()?.unavailable == .machine(POSIXError(.ECONNREFUSED).localizedDescription))
         #expect(try await frames.next()?.body == "current")
-        #expect(try await frames.next()?.unavailable == .sentence(ServerLink.disconnected))
+        #expect(try await frames.next()?.unavailable == .sentence(LinkLoss.disconnected.sentence))
         #expect(try await frames.next()?.body == "current")
         #expect(opens.get() == 4)
     }
@@ -133,7 +176,7 @@ struct ServerClientTests {
         }
         defer { watch.cancel() }
         var frames = watch.updates.makeAsyncIterator()
-        #expect(try await frames.next()?.unavailable == .sentence(ServerLink.unanswered))
+        #expect(try await frames.next()?.unavailable == .sentence(LinkLoss.unanswered.sentence))
         #expect(receivedSubscribe.get())
         do {
             _ = try await frames.next()
@@ -519,7 +562,8 @@ struct ServerClientTests {
             _ = try await query.repositoryPath(WorkId("repo_fixture"))
             Issue.record("An unanswered read returned")
         } catch {
-            #expect(error.localizedDescription == ServerLink.unanswered)
+            #expect(error.localizedDescription == LinkLoss.unanswered.sentence)
+            #expect(ServerLink.lostLink(error))
         }
         #expect(try await query.customizeGraph("code", cwd: "/r") == "/r/.lf/graphs/code.yaml")
         await link.close()
@@ -540,6 +584,7 @@ struct ServerClientTests {
                 Issue.record("A request outlived its connection")
             } catch {
                 #expect(error.localizedDescription.contains("Server disconnected"))
+                #expect(ServerLink.lostLink(error))
             }
         }
         peer.serve { message, respond in
@@ -591,7 +636,7 @@ struct ServerClientTests {
         // Only the newest confirmation needs replay; it answers every earlier request.
         for id in UInt64(1)...100 { subscription.checkpoint(id) }
         let outage = try #require(try await frames.next())
-        #expect(outage.unavailable == .sentence(ServerLink.disconnected))
+        #expect(outage.unavailable == .sentence(LinkLoss.disconnected.sentence))
         let confirmed = try #require(try await frames.next())
         #expect(confirmed.body == "confirmed")
         #expect(confirmed.answers == 100)
@@ -610,7 +655,7 @@ struct ServerClientTests {
         let attempts = Mutex(0)
         let subscription = ServerLink.subscribe(.workLs()) {
             switch attempts.increment() {
-            case 2, 3: throw ServerWatchUnavailable(.sentence(ServerLink.disconnected))
+            case 2, 3: throw ServerWatchUnavailable(.sentence(LinkLoss.disconnected.sentence))
             default: return try await ServerLink.open(.unix(path: peer.path))
             }
         }.frames(String.self)
@@ -640,7 +685,7 @@ struct ServerClientTests {
         #expect(baseline.body == "baseline")
         #expect(baseline.answers == nil)
         let outage = try #require(try await frames.next())
-        #expect(outage.unavailable == .sentence(ServerLink.disconnected))
+        #expect(outage.unavailable == .sentence(LinkLoss.disconnected.sentence))
         let confirmed = try #require(try await frames.next())
         #expect(confirmed.body == "baseline")
         #expect(confirmed.answers == 0)
@@ -658,6 +703,7 @@ struct ServerClientTests {
             Issue.record("A stalled handshake produced a reading")
         } catch {
             #expect(error.localizedDescription == "Loopflow server did not answer within 10s; check lf server status")
+            #expect(ServerLink.lostLink(error))
         }
         let elapsed = Date().timeIntervalSince(started)
         #expect(elapsed >= 9 && elapsed < 20, "waited \(elapsed)s")

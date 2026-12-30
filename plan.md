@@ -23,7 +23,7 @@ uv run python scripts/loopflow-dev.py screenshots --skip-build
 
 Expected:
 - All filtered tests pass (including `DesignDisciplineTests` and `DesignRatchetTests`).
-- In `.lf/scratch/screenshots/`, `session-failure-pane-*.png` shows `"The Machine closed this Session’s feed."` in Atkinson `meta` above mono `transport: stream reset`, and `shell-close-failure-pane-*.png` shows `"It may have happened; refresh before retrying."` in Atkinson `meta` above mono `transport: connection lost` — inspected directly in Loopflow Dark, Loopflow Light, and Terracotta.
+- In `.lf/scratch/screenshots/`, `desktop-session-failure-pane-*.png` shows `"The Machine closed this Session’s feed."` in Atkinson `meta` above mono `transport: stream reset`, and `desktop-shell-close-failure-pane-*.png` shows `"It may have happened; refresh before retrying."` in Atkinson `meta` above mono `transport: connection lost` — inspected directly in Loopflow Dark, Loopflow Light, and Terracotta.
 - Closing grep `grep -rn 'machine: .*tone: .failure' swift/LoopflowMac swift/Loopflow` reports exactly the never-an-`Error` callers listed under **What goes**, plus `ThemeChooser.swift:20,23` (`AppearanceStore`, deferred).
 - Closing grep `grep -rn 'localizedDescription' swift/LoopflowMac/Views/MachineConnections.swift swift/LoopflowMac/Views/SettingsTargetPicker.swift swift/LoopflowMac/Views/MobileSettings.swift swift/LoopflowMac/Repositories/RepositoryCheckout.swift` reports nothing.
 
@@ -140,28 +140,13 @@ Explicitly excluded (unchanged):
 - **Visual verification.** Update two existing offscreen snapshot fixtures so rendered PNGs prove the guidance/diagnostic split:
   - `sessionFailureSnapshots` (`OffscreenSnapshotHarnessTests.swift:771`): throw `RegistryQueryError("The Machine closed this Session’s feed.", machine: "transport: stream reset")`.
   - `.shellCloseFailure` (`OffscreenSnapshotHarnessTests.swift:420`): throw `ServerError(code: "outcome_unknown", message: "transport: connection lost", data: .null)`.
-  Render via `uv run python scripts/loopflow-dev.py screenshots --skip-build` and inspect `session-failure-pane-*.png` and `shell-close-failure-pane-*.png` in Loopflow Dark, Loopflow Light, and Terracotta. `SessionChatView.turnDiffFailure` reuses the already-rendered `ProofOfWorkStrip` layout and adds no new snapshot scene.
+  Render via `uv run python scripts/loopflow-dev.py screenshots --skip-build` and inspect `desktop-session-failure-pane-*.png` and `desktop-shell-close-failure-pane-*.png` in Loopflow Dark, Loopflow Light, and Terracotta. `SessionChatView.turnDiffFailure` reuses the already-rendered `ProofOfWorkStrip` layout and adds no new snapshot scene.
 
 ## Passes
 
-1. **Session deck, transcript paging, shell dock, pinned tests, and snapshot fixtures.**
-   - Migrate `WorkSessionDeckView` (`SessionNotice.Reason.failed`, `PaneNotice.openViewerFailed`, `PaneNotice.insertNotesFailed`), `SessionTranscriptStore.pagingFailure`, and `WorkShellDockStore.Viewer.Close.failed` + `WorkShellDockView`.
-   - Update `WorkDesktopTests.swift:827,843-857` (pass `.machine(...)`, plus add an authored `.sentence("Install Ghostty.", machine: error)` case asserting `detail == "Install Ghostty."` and `machine == error` — the regression guard against re-flattening).
-   - Update `WorkShellDockTests.swift:43` (`.failed(.machine("Offline"))`, plus add an `outcome_unknown` close assertion checking `detail == ServerError.uncertainOutcome` and `machine == "Offline"`).
-   - Update the two snapshot fixtures in `OffscreenSnapshotHarnessTests.swift:420,771`.
-   - Run targeted tests to verify the highest-risk pinned sites first.
-
-2. **Settings, Repositories, WorkDetail, LandedDetail, MachineFileAccess, and SessionChatView.**
-   - Migrate `ScopedSettingsModel.RowError` (`message` → `failure`) + `ScopedSettingRow` + `SettingsSearch`.
-   - Migrate `RepositoriesStore.curationError` + `RepositoriesWindowView`, `RepositorySettings.saveError` + `RepositorySetup`.
-   - Migrate `WorkDetailView.detailError`, `LandedDetail` (`readError`, `failure`, `FollowUpForm.failure`), and `MachineFileAccess`.
-   - Migrate the six sites the Task list missed: `LoopflowApp.openingError` + `WorkspaceOpeningFeedback`, `RepositoryCheckout.failure`, `SettingsTargetPicker.error`, `MachineConnectionChecks.failure`, `MachineConnectionHealth.error`, `MobileSetup.error` (no test pins any of their strings; `SettingsWorkflowTests:425-445` and `MobilePairingTests` exercise the types).
-   - Migrate `SessionChatView.turnDiffFailure` onto `FailureText` + `FailureText.inlineText` (preserving `SessionChatViewTests.failedDiffRefreshKeepsThePreviousCardUntilRetry`).
-
-3. **Full verification, screenshot inspection, and closing grep.**
-   - Build and run `WorkDesktopTests|WorkShellDockTests|FailureTextTests|RepositoriesTests|SessionChatViewTests|SettingsWorkflowTests|DesignDisciplineTests|DesignRatchetTests`.
-   - Render screenshots with `uv run python scripts/loopflow-dev.py screenshots --skip-build` and inspect `session-failure-pane-*.png` and `shell-close-failure-pane-*.png` in Loopflow Dark, Loopflow Light, and Terracotta.
-   - Run `grep -rn 'machine: .*tone: .failure' swift/LoopflowMac swift/Loopflow` and confirm only the never-an-`Error` callers and `ThemeChooser.swift:20,23` remain; run the `localizedDescription` grep from **Outcome & demo**.
+1. Built in `0fa38a344a`. Session feed, pane, transcript paging and shell callouts preserve FailureText. Three focused tests passed, including uncertain shell close.
+2. Built in `cabdf54c7e`. Remaining callouts and chat migrated, including the test-only RowError readers in SettingsWorkflowTests and ContextSettingsWorkflowTests. 25 focused tests passed, including design checks, separate chat text through retry, and Mobile pairing.
+3. Verified at `cabdf54c7e`. Inspected all six planned PNGs from 297 renders, confirming separate guidance, mono diagnostic and Retry in each theme. Closing greps match the exclusions plus the adapter itself. Broader suites deferred to gate.
 
 ## Deferred findings
 

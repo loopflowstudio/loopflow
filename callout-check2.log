@@ -1,0 +1,126 @@
+[0/1] Planning build
+Building for debugging...
+[0/5] Write sources
+[1/5] Write swift-version--58304C5D6DBC2206.txt
+[3/7] Emitting module LoopflowMac
+[4/8] Compiling LoopflowTests ContextSettingsWorkflowTests.swift
+[5/8] Compiling LoopflowTests DesignCatalogSnapshotTests.swift
+[6/8] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/7ea427-migrate-remaining-direct/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1465:24: warning: no calls to throwing functions occur within 'try' expression
+1463 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1464 |             }
+1465 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1466 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1467 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/7ea427-migrate-remaining-direct/swift/LoopflowTests/TerminalFeedbackTests.swift:146:13: warning: no calls to throwing functions occur within 'try' expression
+144 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+145 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+146 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+147 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+148 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/7ea427-migrate-remaining-direct/swift/LoopflowTests/TerminalFeedbackTests.swift:151:13: warning: no calls to throwing functions occur within 'try' expression
+149 |         }
+150 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+151 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+152 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+153 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/7ea427-migrate-remaining-direct/swift/LoopflowTests/TerminalFeedbackTests.swift:239:13: warning: no calls to throwing functions occur within 'try' expression
+237 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+238 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+239 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+240 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+241 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/7ea427-migrate-remaining-direct/swift/LoopflowTests/TerminalFeedbackTests.swift:244:13: warning: no calls to throwing functions occur within 'try' expression
+242 |         }
+243 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+244 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+245 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+246 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[6/8] Write Objects.LinkFileList
+[7/8] Linking LoopflowSwiftPackageTests
+Build complete! (10.44s)
+Test Suite 'Selected tests' started at 2026-12-30 06:10:53.918.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-30 06:10:53.919.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-30 06:10:53.919.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-30 06:10:53.919.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Settings navigation and preferences" started.
+◇ Suite SessionChatViewTests started.
+◇ Suite ContextSettingsWorkflowTests started.
+◇ Suite FailureTextTests started.
+◇ Suite DesignRatchetTests started.
+◇ Suite RepositoriesTests started.
+◇ Test scopedEditsAndPromoteRoundTripThroughTheServer() started.
+◇ Test failedDiffRefreshKeepsThePreviousCardUntilRetry() started.
+◇ Test errorOriginDeterminesWhereTheSameStringAppears() started.
+◇ Suite MobilePairingTests started.
+◇ Test repositoryOverridesClearToTheInheritedValueAndJumpToTheCheckout() started.
+◇ Test manualListPreservesEveryDisplayedLocalCheckoutBeforeRemoval() started.
+◇ Test setupSeparatesTrackerAndCheckoutRows() started.
+◇ Suite "Design discipline" started.
+◇ Test peerRecoveryKeepsLocalMembershipAndRefusalsStayWithTheRow() started.
+◇ Test uncertainWriteKeepsItsDiagnosticVerbatim() started.
+◇ Test pairingCodeFollowsTheSameFreshStatusAsThePane() started.
+◇ Test countsMatchReviewedBaselines() started.
+◇ Test "No view draws a leading-edge stripe" started.
+◇ Test "Shared and app views set every font from the ramp" started.
+◇ Test "Ghostty routes terminal focus through GhosttyMetalView.requestFocus" started.
+◇ Test "InputField owns SwiftUI text input with one external Mobile selection tint caller" started.
+◇ Test "LoopflowiOS draws buttons, states and spacing from the shared design" started.
+◇ Test "Work frame composition uses the scaffold and framed panes" started.
+◇ Test "Serif is reserved for reading pages and repository titles" started.
+◇ Test "LoopflowMac draws every empty or failed pane as StateView" started.
+◇ Test "The design module owns visuals independently of app and renderer modules" started.
+◇ Test "Desktop and Mobile Work views compose strictly from shared Design controls" started.
+◇ Test "Loopflow, LoopflowMac and LoopflowiOS draw buttons from LoopflowButtonStyle" started.
+◇ Test "Loopflow and LoopflowMac take every font size, padding, spacing and radius from the design system" started.
+◇ Test personalCheckoutKeepsItsDestinationThroughValidationAndGlobalMachineEdits() started.
+✔ Test uncertainWriteKeepsItsDiagnosticVerbatim() passed after 0.001 seconds.
+✔ Test errorOriginDeterminesWhereTheSameStringAppears() passed after 0.008 seconds.
+✔ Suite FailureTextTests passed after 0.008 seconds.
+✔ Test countsMatchReviewedBaselines() passed after 0.054 seconds.
+✔ Suite DesignRatchetTests passed after 0.054 seconds.
+✔ Test "Ghostty routes terminal focus through GhosttyMetalView.requestFocus" passed after 0.057 seconds.
+✔ Test "LoopflowiOS draws buttons, states and spacing from the shared design" passed after 0.090 seconds.
+✔ Test "LoopflowMac draws every empty or failed pane as StateView" passed after 0.092 seconds.
+✔ Test "The design module owns visuals independently of app and renderer modules" passed after 0.101 seconds.
+✔ Test "Desktop and Mobile Work views compose strictly from shared Design controls" passed after 0.147 seconds.
+✔ Test "Serif is reserved for reading pages and repository titles" passed after 0.185 seconds.
+✔ Test "Loopflow, LoopflowMac and LoopflowiOS draw buttons from LoopflowButtonStyle" passed after 0.185 seconds.
+✔ Test "Shared and app views set every font from the ramp" passed after 0.952 seconds.
+✔ Test pairingCodeFollowsTheSameFreshStatusAsThePane() passed after 1.004 seconds.
+✔ Suite MobilePairingTests passed after 1.004 seconds.
+✔ Test "Loopflow and LoopflowMac take every font size, padding, spacing and radius from the design system" passed after 1.073 seconds.
+✔ Test manualListPreservesEveryDisplayedLocalCheckoutBeforeRemoval() passed after 1.149 seconds.
+✔ Test "No view draws a leading-edge stripe" passed after 1.155 seconds.
+✔ Test setupSeparatesTrackerAndCheckoutRows() passed after 1.216 seconds.
+✔ Test repositoryOverridesClearToTheInheritedValueAndJumpToTheCheckout() passed after 1.262 seconds.
+✔ Test peerRecoveryKeepsLocalMembershipAndRefusalsStayWithTheRow() passed after 1.276 seconds.
+✔ Suite RepositoriesTests passed after 1.276 seconds.
+✔ Test failedDiffRefreshKeepsThePreviousCardUntilRetry() passed after 1.316 seconds.
+✔ Suite SessionChatViewTests passed after 1.316 seconds.
+✔ Test "Work frame composition uses the scaffold and framed panes" passed after 1.730 seconds.
+✔ Test "InputField owns SwiftUI text input with one external Mobile selection tint caller" passed after 1.797 seconds.
+✔ Suite "Design discipline" passed after 1.797 seconds.
+✔ Test personalCheckoutKeepsItsDestinationThroughValidationAndGlobalMachineEdits() passed after 5.981 seconds.
+◇ Test fileAccessOffersSystemSettingsUnlessGrantedOrUnlinked() started.
+✔ Test fileAccessOffersSystemSettingsUnlessGrantedOrUnlinked() passed after 0.050 seconds.
+◇ Test machineRowsShowAnUnansweredConnectionAndAnEndedRental() started.
+✔ Test scopedEditsAndPromoteRoundTripThroughTheServer() passed after 7.577 seconds.
+✔ Suite ContextSettingsWorkflowTests passed after 7.578 seconds.
+✔ Test machineRowsShowAnUnansweredConnectionAndAnEndedRental() passed after 3.298 seconds.
+✔ Suite "Settings navigation and preferences" passed after 9.330 seconds.
+✔ Test run with 25 tests in 8 suites passed after 9.331 seconds.

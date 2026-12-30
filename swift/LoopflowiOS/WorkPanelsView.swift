@@ -564,10 +564,9 @@ struct WorkPanelsView: View {
             machine: row?.owner ?? workspace?.machineId,
             pullRequest: row?.workspace?.workspace.pullRequest?.url,
             links: links,
-            readPage: { path, maxBytes in
+            pages: ChatPages(comments: feed.reviewQueues[work.id], read: { path, maxBytes in
                 try await client.file(work: work.id, path: path, maxBytes: maxBytes)
-            },
-            openPage: { path in
+            }, open: { path in
                 if inSheet { sheet.push(.reviewPage(path: path)) }
                 else {
                     guard let placement = row?.workspace else {
@@ -578,7 +577,7 @@ struct WorkPanelsView: View {
                     deck.mode = .review
                     showPanel(.companion)
                 }
-            }, readPatch: { before, after in
+            }), readPatch: { before, after in
                 try await client.query.workDiff(work: work.id, base: before, head: after, machine: workspace?.machineId)
             }, visible: visible)
     }

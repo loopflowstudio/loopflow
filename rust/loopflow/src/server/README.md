@@ -86,6 +86,11 @@ and `target.task_id`. Every field on `CreationAnswer`, `CreationTask`, and
 `workspace.files.find` returns `TaskFileInventory` with two required fields,
 `paths` and `truncated`. Search includes ignored files under `.lf/scratch/`.
 
+For [`workspace.files.watch`](../../../../docs/server.md#watching-workspace-files),
+release the blocking thread, cache lock and `Materializing` permit before
+waiting for installation. Marks, joins and unrelated planning writes may
+replay a refusal but must preserve its retry deadline.
+
 Work operations use typed IDs. `run.show`, `steer.get`, `steer.retract`, and
 Session-addressed operations carry their ID alongside required-nullable
 `work_id` and `machine`. `run.pause`, `run.continue`, and `run.answer` use

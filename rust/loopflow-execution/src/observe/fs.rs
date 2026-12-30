@@ -92,6 +92,26 @@ pub struct FsWatchGuard {
     keys: Vec<u64>,
 }
 
+impl FsWatchGuard {
+    // A replacement at the same path must retire the old native watch even
+    // when unregister and re-register coalesce into a single reconcile.
+    pub(crate) fn invalidate(&self) {
+        if let Some(watcher) = self.watcher.upgrade() {
+            let mut watches = watcher.watches.lock().expect("fs watches");
+            let FsWatches {
+                registrations,
+                stale,
+                ..
+            } = &mut *watches;
+            for key in &self.keys {
+                if let Some(watch) = registrations.get(key) {
+                    stale.extend(watch.paths.roots().cloned());
+                }
+            }
+        }
+    }
+}
+
 impl Drop for FsWatchGuard {
     fn drop(&mut self) {
         if let Some(watcher) = self.watcher.upgrade() {
@@ -213,6 +233,7 @@ struct FsWatches {
     checkouts: HashMap<PathBuf, CheckoutWatch>,
     registrations: HashMap<u64, Watch>,
     next_id: u64,
+    stale: HashSet<PathBuf>,
 }
 
 // On preparation failure remember the checkout and .git stamps. Neighbor
@@ -495,6 +516,41 @@ fn prepare_checkouts(watches: &Mutex<FsWatches>, cache: &Weak<Cache>) {
     watches.checkouts.retain(|path, _| held.contains(path));
 }
 
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support {
+    use super::{Arc, HashMap, Mutex, Path, PathBuf};
+    use std::sync::LazyLock;
+
+    type BeforeInstall = Arc<dyn Fn() -> Result<(), String> + Send + Sync>;
+    static HOOKS: LazyLock<Mutex<HashMap<PathBuf, BeforeInstall>>> =
+        LazyLock::new(Default::default);
+
+    #[derive(Debug)]
+    pub struct WatchFault(PathBuf);
+
+    impl WatchFault {
+        pub fn new(
+            path: &Path,
+            hook: impl Fn() -> Result<(), String> + Send + Sync + 'static,
+        ) -> Self {
+            let path = path.canonicalize().unwrap();
+            HOOKS.lock().unwrap().insert(path.clone(), Arc::new(hook));
+            Self(path)
+        }
+    }
+
+    impl Drop for WatchFault {
+        fn drop(&mut self) {
+            HOOKS.lock().unwrap().remove(&self.0);
+        }
+    }
+
+    pub(super) fn before_install(path: &Path) -> Result<(), String> {
+        let hook = HOOKS.lock().unwrap().get(path).cloned();
+        hook.map_or(Ok(()), |hook| hook())
+    }
+}
+
 fn reconcile_watches<W: RootWatcher>(
     watches: &Mutex<FsWatches>,
     cache: &Weak<Cache>,
@@ -502,21 +558,38 @@ fn reconcile_watches<W: RootWatcher>(
     installed: &mut HashSet<PathBuf>,
 ) {
     prepare_checkouts(watches, cache);
-    let wanted: HashSet<_> = watches
-        .lock()
-        .expect("fs watches")
-        .all()
-        .flat_map(|watch| watch.paths.roots().cloned())
-        .collect();
+    let (wanted, stale) = {
+        let mut watches = watches.lock().expect("fs watches");
+        let stale = std::mem::take(&mut watches.stale);
+        for watch in watches.all_mut() {
+            if watch.paths.roots().any(|root| stale.contains(root)) {
+                watch.state = WatchState::Pending;
+            }
+        }
+        let wanted: HashSet<_> = watches
+            .all()
+            .flat_map(|watch| watch.paths.roots().cloned())
+            .collect();
+        (wanted, stale)
+    };
     let mut failures = HashMap::new();
     match backend {
         Ok(backend) => {
-            for path in installed.difference(&wanted) {
+            for path in installed
+                .iter()
+                .filter(|path| !wanted.contains(*path) || stale.contains(*path))
+            {
                 if let Err(error) = backend.unwatch_root(path) {
                     tracing::debug!(root = %path.display(), %error, "Could not remove filesystem watch");
                 }
             }
+            installed.retain(|path| !stale.contains(path));
             for path in wanted.difference(installed) {
+                #[cfg(any(test, feature = "test-support"))]
+                if let Err(error) = test_support::before_install(path) {
+                    failures.insert(path.clone(), error);
+                    continue;
+                }
                 if let Err(error) = backend.watch_root(path) {
                     failures.insert(path.clone(), error);
                 }
@@ -656,6 +729,9 @@ fn route_fs_events(
     {
         let watches = watches.lock().expect("fs watches");
         for watch in watches.all() {
+            if watch.state != WatchState::Installed {
+                continue;
+            }
             if rescan || scopes.iter().any(|path| watch.paths.overlaps(path)) {
                 routed.rescan(watch, error);
                 continue;

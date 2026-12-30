@@ -20,6 +20,8 @@ use loopflow_harness::{
 };
 
 mod fs;
+#[cfg(any(test, feature = "test-support"))]
+pub use fs::test_support::WatchFault;
 mod models;
 mod tracked;
 pub(crate) use tracked::tracked;

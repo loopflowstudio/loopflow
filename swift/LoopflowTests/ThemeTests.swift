@@ -820,14 +820,23 @@ struct ThemeTests {
         let source = "background=\(background)\nforeground=\(foreground)"
         for opacity in [0, 0.03, 0.07, 0.20, 0.30, 0.40, 0.45, 0.49] where opacity <= limit {
             let theme = try imported("\(source)\nloopflow-selection-opacity=\(opacity)").theme
-            let palette = theme.palette.definition
-            #expect(palette.selectionFill.opacity == opacity)
+            #expect(theme.palette.definition.selectionFill.opacity == opacity)
             #expect(theme.readabilityErrors.isEmpty, "Opacity \(opacity)")
-            for ground in Ground.selectedRow {
-                let row = palette.selectionFill.over(palette[ground])
-                #expect(palette.accentInk.contrast(row) >= 3, "Opacity \(opacity) on \(ground)")
-            }
         }
+    }
+
+    @Test func selectedRowFocusRingBlocksApplyUntilAccentReads() throws {
+        let store = AppearanceStore(paths: .temporary(), systemDark: true)
+        let source = "background=1e1e2e\nforeground=8c8fa1\nloopflow-selection-opacity=0.30"
+        try store.importTheme("\(source)\nloopflow-accent-ink=#ACB2BA")
+        #expect(store.draftErrors == [
+            "Personal: App selected row focus ring requires 3.0:1 contrast (#ACB2BA on #5E5E69)."
+        ])
+        #expect(!store.canApply)
+
+        try store.importTheme(source)
+        #expect(store.draftErrors.isEmpty)
+        #expect(store.canApply)
     }
 
     @Test(arguments: [("000000", "808080", 0.46), ("ffffff", "171615", 0.50)])

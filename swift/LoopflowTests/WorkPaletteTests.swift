@@ -117,6 +117,22 @@ struct WorkPaletteTests {
         ])
     }
 
+    @Test("Focus ink can pass on every plain ground and fail on a single selected row", arguments: [false, true])
+    func selectedRowFocusRing(dark: Bool) throws {
+        let source = dark ? "background=1e1e2e\nforeground=8c8fa1" : "background=ffffff\nforeground=171615"
+        let data = Data("\(source)\nloopflow-selection-opacity=0.30".utf8)
+        var colors = try ThemeFile.parse(data, name: "Focus").theme.palette.definition
+        colors.accentInk = dark ? ThemeRGB(0xACB2BA) : ThemeRGB(0x3F5A7F)
+        for ground in Ground.allCases {
+            #expect(colors.accentInk.contrast(colors[ground]) >= 4.5)
+        }
+        let selected = colors.selectionFill.over(dark ? colors.surface : colors.desk)
+        #expect(colors.accentInk.contrast(selected) < 3)
+        #expect(colors.readabilityErrors == [
+            "App selected row focus ring requires 3.0:1 contrast (\(colors.accentInk.css) on \(selected.css))."
+        ])
+    }
+
     @Test("A stage shared with a sheet or bordered surface reports each failure once", arguments: [false, true])
     func selectedRowAliases(dark: Bool) {
         var colors = (dark ? LoopflowPalette.dark : .light).definition
@@ -124,6 +140,9 @@ struct WorkPaletteTests {
         let selected = colors.selectionFill.over(colors.stage)
         let errors = colors.readabilityErrors
         #expect(errors.contains { $0.hasPrefix("App selected row secondary text") && $0.contains(selected.css) })
+        if dark {
+            #expect(errors.contains { $0.hasPrefix("App selected row focus ring") && $0.contains(selected.css) })
+        }
         #expect(Set(errors).count == errors.count)
     }
 

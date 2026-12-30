@@ -32,6 +32,14 @@ impl TurnError {
         self.code
     }
 
+    pub fn event(&self) -> ConversationEvent {
+        ConversationEvent::Error {
+            code: self.code.into(),
+            message: self.message.clone(),
+            evidence: None,
+        }
+    }
+
     pub fn model(message: &str) -> Self {
         Self::new(
             classify(message).map_or("pi_model_error", Failure::code),
@@ -341,11 +349,7 @@ impl Turn {
             self.error = None;
         }
         if let Some(error) = &self.error {
-            out.push(ConversationEvent::Error {
-                code: error.code.into(),
-                message: error.message.clone(),
-                evidence: None,
-            });
+            out.push(error.event());
         }
         facts.push(
             ProviderFact::TurnCompleted {
@@ -475,6 +479,23 @@ mod tests {
         })
     }
 
+    fn assert_settled(events: &[Decoded], status: Lifecycle, failure: Option<Failure>) {
+        use ConversationEvent::{Error, TurnCompleted};
+        let terminal: Vec<_> = events
+            .iter()
+            .filter_map(|event| match event {
+                Decoded::Display(event @ (Error { .. } | TurnCompleted { .. })) => Some(event),
+                _ => None,
+            })
+            .collect();
+        let (actual, code) = match terminal.as_slice() {
+            [Error { code, .. }, TurnCompleted { status, .. }] => (*status, Some(code.as_str())),
+            [TurnCompleted { status, .. }] => (*status, None),
+            _ => panic!("unexpected terminal events: {terminal:?}"),
+        };
+        assert_eq!((actual, code), (status, failure.map(Failure::code)));
+    }
+
     // Trimmed Pi RPC probe events, plus a synthetic answer quoting diagnostics.
     #[test]
     fn only_the_settled_failure_is_reported_before_completion() {
@@ -501,31 +522,13 @@ mod tests {
             let events: Vec<_> = trace
                 .lines()
                 .flat_map(|line| turn.event(&serde_json::from_str(line).unwrap()))
-                .filter_map(|d| match d {
-                    Decoded::Display(
-                        e @ (ConversationEvent::Error { .. }
-                        | ConversationEvent::TurnCompleted { .. }),
-                    ) => Some(e),
-                    _ => None,
-                })
                 .collect();
-            if let Some(failure) = expected {
-                assert!(
-                    matches!(events.as_slice(), [
-                    ConversationEvent::Error { code, .. },
-                    ConversationEvent::TurnCompleted { status: Lifecycle::Failed, .. }
-                ] if code == failure.code()),
-                    "{events:?}"
-                );
+            let status = if expected.is_some() {
+                Lifecycle::Failed
             } else {
-                assert!(matches!(
-                    events.as_slice(),
-                    [ConversationEvent::TurnCompleted {
-                        status: Lifecycle::Completed,
-                        ..
-                    }]
-                ));
-            }
+                Lifecycle::Completed
+            };
+            assert_settled(&events, status, expected);
         }
     }
 
@@ -548,21 +551,8 @@ mod tests {
                 &json!({"type":"agent_settled","aborted":status == Lifecycle::Interrupted}),
             ));
             assert!(!format!("{events:?}").contains("sensitive"));
-            let errors: Vec<_> = events
-                .iter()
-                .filter_map(|e| match e {
-                    Decoded::Display(ConversationEvent::Error { code, .. }) => Some(code.as_str()),
-                    _ => None,
-                })
-                .collect();
-            assert!(
-                matches!(events.last(), Some(Decoded::Display(ConversationEvent::TurnCompleted {status: actual, ..})) if *actual == status)
-            );
-            if status == Lifecycle::Failed {
-                assert_eq!(errors, [CredentialInvalidated.code()]);
-            } else {
-                assert!(errors.is_empty());
-            }
+            let failure = (status == Lifecycle::Failed).then_some(CredentialInvalidated);
+            assert_settled(&events, status, failure);
         }
     }
 

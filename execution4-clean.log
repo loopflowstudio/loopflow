@@ -1,0 +1,17 @@
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/6a74fe-unify-rust-taskid/rust/loopflow-storage)
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/6a74fe-unify-rust-taskid/rust/loopflow-model)
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/6a74fe-unify-rust-taskid/rust/loopflow-definitions)
+   Compiling loopflow-test-support v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/6a74fe-unify-rust-taskid/rust/loopflow-test-support)
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/6a74fe-unify-rust-taskid/rust/loopflow-harness)
+   Compiling loopflow-terminal v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/6a74fe-unify-rust-taskid/rust/loopflow-terminal)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/6a74fe-unify-rust-taskid/rust/loopflow-execution)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 48.65s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-3266acb5c546a0f8)
+
+running 3 tests
+test machine::wire::tests::checkout_missing_matches_the_shared_refusal ... ok
+test machine::wire::tests::shared_server_fixtures_decode_and_round_trip_without_defaults ... ok
+test ops::pr_landing::tests::overlapping_check_returns_while_canceled_repair_retains_its_lock ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 2070 filtered out; finished in 0.24s
+

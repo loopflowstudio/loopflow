@@ -1,0 +1,13 @@
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/6a74fe-unify-rust-taskid/rust/loopflow-execution)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 40.26s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-20d41e532f2d94fc)
+
+running 5 tests
+test machine::wire::tests::checkout_missing_matches_the_shared_refusal ... ok
+test machine::wire::tests::shared_server_fixtures_decode_and_round_trip_without_defaults ... ok
+test ops::pr_landing::tests::overlapping_check_returns_while_canceled_repair_retains_its_lock ... ok
+test ops::session::workspace::tests::cards_and_machine_follow_the_same_live_workspace ... ok
+test ops::task::adoption::tests::binding_selects_the_task_conversation ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 2068 filtered out; finished in 1.46s
+

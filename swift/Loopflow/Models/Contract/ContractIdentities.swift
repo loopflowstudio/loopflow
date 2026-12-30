@@ -5,6 +5,7 @@ public struct AgentSessionId: RawRepresentable, Codable, Sendable, Hashable {
     public init(rawValue: String) { self.rawValue = rawValue }
 }
 
+/// Nominal wire identity; format validation lives at the server boundary so short-literal test fixtures stay valid.
 public struct WorkId: Codable, Hashable, Sendable {
     public let rawValue: String
 

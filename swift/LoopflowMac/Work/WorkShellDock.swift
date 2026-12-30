@@ -8,7 +8,7 @@ import SwiftUI
 @MainActor @Observable
 final class WorkShellDockStore {
     struct Viewer {
-        enum Close: Equatable { case pending, failed(String) }
+        enum Close: Equatable { case pending, failed(FailureText) }
         var create = false
         var close: Close?
     }
@@ -75,7 +75,7 @@ final class WorkShellDockStore {
         } catch let error as ServerError where error.code == .notFound && error.data["shell_id"] == .string("\(checkout.workspace.rawValue).\(id)") {
             // The owning Machine confirmed that this tab has no shell.
         } catch {
-            viewers[id]?.close = .failed(error.localizedDescription)
+            viewers[id]?.close = .failed(FailureText(error))
             return
         }
         tabs.removeAll { $0 == id }
@@ -175,7 +175,7 @@ struct WorkShellDockView: View {
                     }
                 }
                 if case .failed(let error) = close {
-                    InlineCallout("Could not confirm shell closure", machine: error, tone: .failure) {
+                    InlineCallout("Could not confirm shell closure", failure: error) {
                         Button("Retry") { Task { await dock.close(id) } }
                     }.padding([.horizontal, .top], Spacing.paneInset)
                 }

@@ -32,7 +32,7 @@ struct SettingsTargetPicker: View {
     @State private var entries: [Entry] = []
     @State private var graph: String?
     @State private var steps: [Step] = []
-    @State private var error: String?
+    @State private var error: FailureText?
 
     var body: some View {
         DisclosureGroup("Skill or Graph step", isExpanded: $expanded) {
@@ -56,7 +56,7 @@ struct SettingsTargetPicker: View {
                     }
                 }
             }
-            if let error { InlineCallout("Launch targets unavailable", machine: error, tone: .failure) }
+            if let error { InlineCallout("Launch targets unavailable", failure: error) }
         }
         .task(id: expanded ? checkout : nil) {
             guard expanded else { return }
@@ -65,7 +65,7 @@ struct SettingsTargetPicker: View {
                 if Task.isCancelled { return }
                 self.entries = entries
                 error = nil
-            } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+            } catch { if !Task.isCancelled { self.error = FailureText(error) } }
         }
         .task(id: graph) {
             steps = []
@@ -74,7 +74,7 @@ struct SettingsTargetPicker: View {
                 let value = try await ServerClient.read(.configShow(directory: checkout, skill: nil,
                     flow: graph, step: nil), location: model.location).decode([Step].self)
                 if !Task.isCancelled { steps = value; error = nil }
-            } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+            } catch { if !Task.isCancelled { self.error = FailureText(error) } }
         }
     }
 }

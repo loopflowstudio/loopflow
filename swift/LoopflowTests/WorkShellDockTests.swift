@@ -38,14 +38,16 @@ struct WorkShellDockTests {
             #expect(await transport.shellStarts == [first])
             await dock.close(second)
             #expect(dock.selected == first && dock.tabs == [first])
-            await transport.failShellClose(ServerError(code: "unavailable", message: "Offline", data: .null))
-            await dock.close(first)
-            #expect(workWindow.shellDock === dock && dock.viewers[first]?.close == .failed("Offline"))
             let view = WorkShellDockView(window: workWindow, dock: dock, id: first, focused: true,
                                          visible: true, destinationSwitcher: nil)
-            let callout = try view.inspect().find(InlineCallout<Button<Text>>.self).actualView()
-            #expect(callout.sentence == "Could not confirm shell closure")
-            #expect(callout.machine == "Offline" && callout.detail == nil && callout.tone == .failure)
+            for (code, guidance) in [("unavailable", nil), ("outcome_unknown", ServerError.uncertainOutcome)] {
+                await transport.failShellClose(ServerError(code: code, message: "Offline", data: .null))
+                await dock.close(first)
+                #expect(workWindow.shellDock === dock)
+                let callout = try view.inspect().find(InlineCallout<Button<Text>>.self).actualView()
+                #expect(callout.sentence == "Could not confirm shell closure" && callout.tone == .failure)
+                #expect(callout.machine == "Offline" && callout.detail == guidance)
+            }
             await transport.failShellClose(nil)
             await dock.close(first)
             #expect(await transport.closedShells == [second, first])

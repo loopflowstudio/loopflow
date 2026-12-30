@@ -41,7 +41,7 @@ struct ContextSettingsWorkflowTests {
         func set(_ key: String, _ value: String) async throws {
             let address = try await declaration(key)
             let saved = await model.apply(.set(value), to: address, notices: notices, manager: nil)
-            try #require(saved, "\(model.errors.values.first?.message ?? "Save failed")")
+            try #require(saved, "\(model.errors.values.first?.failure.line ?? "Save failed")")
         }
         func cliValue(_ key: String) async throws -> JSONValue {
             let output = try await lf.run(["config", "get", key, "--json", "--local"])

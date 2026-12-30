@@ -17,8 +17,7 @@ struct WorkDetailView: View {
     @State private var memoryRevision = 0
     @FocusState private var detailFocused: Bool
     @Environment(\.palette) private var palette
-    @State private var detail: WorkDetail?
-    @State private var detailError: String?
+    @State private var detail = Reading<WorkDetail>.loading
     @State private var showBind = false
 
     private var work: Work? {
@@ -189,15 +188,8 @@ struct WorkDetailView: View {
         }
         .task(id: DetailRead(work: work?.id, memoryRevision: memoryRevision)) {
             guard let id = work?.id else { return }
-            do {
-                let value = try await window.store.detail(for: id)
-                guard !Task.isCancelled else { return }
-                detail = value
-                detailError = nil
-            } catch {
-                guard !Task.isCancelled else { return }
-                detailError = error.localizedDescription
-            }
+            let next = await detail.refreshed { [store = window.store] in try await store.detail(for: id) }
+            if !Task.isCancelled { detail = next }
         }
         .sheet(isPresented: $showBind) {
             WorkBindSheet(window: window, selection: selection)
@@ -213,11 +205,11 @@ struct WorkDetailView: View {
         if let reference = work.shortName ?? work.repository?.remoteUrl, reference != work.title {
             MetaLine([.init(reference)])
         }
-        if let detailError {
-            InlineCallout("Work details unavailable", machine: detailError, tone: .failure)
+        if let failure = detail.failure {
+            InlineCallout("Work details unavailable", failure: failure)
         }
-        if let detail, !detail.brief.isEmpty {
-            WorkFacet("Brief") { Text(detail.brief).textSelection(.enabled) }
+        if let brief = detail.value?.brief, !brief.isEmpty {
+            WorkFacet("Brief") { Text(brief).textSelection(.enabled) }
         }
         let reports = window.store.projection.states[work.id] ?? []
         let children = window.store.projection.children(of: work.id)
@@ -252,7 +244,7 @@ struct WorkDetailView: View {
         if !children.isEmpty {
             WorkChildrenView(window: window, work: work.id, children: children)
         }
-        if let detail { WorkPlanningFacets(window: window, detail: detail) }
+        if let detail = detail.value { WorkPlanningFacets(window: window, detail: detail) }
     }
 
     private struct ProofRevision: Equatable {

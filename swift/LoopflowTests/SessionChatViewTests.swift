@@ -148,7 +148,7 @@ struct SessionChatViewTests {
         let actions = actions(readTurnDiffs: {
             reads += 1
             if reads == 1 { return [diff] }
-            if reads == 2 { throw URLError(.notConnectedToInternet) }
+            if reads == 2 { throw RegistryQueryError("Reconnect to the Machine.", machine: "transport: EOF") }
             return [diff, next]
         })
         model.apply(.available(ChatTranscript(source: .read, turns: [original])))
@@ -160,6 +160,9 @@ struct SessionChatViewTests {
         let retry = "Retry checkout snapshots"
         try await settle(window, "failed checkout refresh") { element(retry, in: window) != nil }
         #expect(element(label, in: window) != nil)
+        #expect(element("Could not read checkout snapshots.", in: window) != nil)
+        #expect(element("Reconnect to the Machine.", in: window) != nil)
+        #expect(element("transport: EOF", in: window) != nil)
         try press(retry, in: window)
         try await settle(window, "both snapshots after retry") {
             element(label, in: window) != nil && element(ChatTurnDiffCard.summary(next), in: window) != nil

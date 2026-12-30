@@ -133,7 +133,7 @@ final class RepositoriesStore {
     var expandedReply: WaitingStop.ID?
     private(set) var continuing: Set<WorkId> = []
     private(set) var changing = false
-    var curationError: String?
+    var curationError: FailureText?
     private(set) var order: [WorkId] = []
     var window = UsageWindow.hours24
     @ObservationIgnored private var generation = 0
@@ -216,7 +216,7 @@ final class RepositoriesStore {
     func change(_ changes: RepositoryChange...) async {
         curationError = nil
         do { try await apply(changes, on: nil) }
-        catch { curationError = error.localizedDescription }
+        catch { curationError = FailureText(error) }
     }
 
     func change(_ change: RepositoryChange, on report: CheckoutReport) async throws {

@@ -105,7 +105,7 @@ struct LoopflowApp: App {
     @Environment(\.openWindow) private var openWindow
     @State private var snapshotError: String?
     @State private var showSnapshotError = false
-    @State private var openingError: String?
+    @State private var openingError: FailureText?
     @State private var linkRequest = 0
     @State private var didOpenCaptureView = false
     @State private var didSelectLaunchRepo = false
@@ -297,7 +297,7 @@ struct LoopflowApp: App {
     @MainActor
     private func reportOpeningError(_ error: Error) {
         guard !(error is CancellationError) else { return }
-        openingError = error.localizedDescription
+        openingError = FailureText(error)
         openWindow(id: "open-work")
     }
 
@@ -338,13 +338,13 @@ private struct ConsoleCommands: Commands {
 }
 
 private struct WorkspaceOpeningFeedback: View {
-    @Binding var error: String?
+    @Binding var error: FailureText?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         VStack(alignment: .leading) {
             if let error {
-                InlineCallout("Work did not open.", machine: error, tone: .failure) {
+                InlineCallout("Work did not open.", failure: error) {
                     Button("OK") { self.error = nil; dismiss() }
                 }
             } else {

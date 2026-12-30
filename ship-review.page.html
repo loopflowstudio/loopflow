@@ -1,0 +1,162 @@
+<h1>Ship review: Move <code>WorkListRow</code> and <code>WorkListRowStatus</code> into <code>LoopflowMobile</code></h1>
+<p>PR #2454 · HEAD <code>f839b63926</code> against base <code>62df58f2ea</code>. Follow-up from Task <code>f6bf66</code> (PR #2450) ship-review f1.</p>
+
+<h2>What changes for the person</h2>
+<p>Nothing visible changes on Desktop or Mobile. <code>LoopflowMac</code> no longer compiles or links the phone-only Work-list row (<code>nm</code> on the rebuilt Desktop binary reports zero <code>WorkListRow</code> or <code>LoopflowMobile</code> symbols), while the phone's Work list renders pixel-for-pixel the same.</p>
+<p>Verify no shared or Desktop target references the row:</p>
+<pre><code>test -z "$(rg -l 'WorkListRow' swift/Loopflow swift/LoopflowMac)"</code></pre>
+
+<h3>Rendered visual verification (Dark, Light, and Terracotta)</h3>
+<p>Inspected all six rendered PNGs across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and the non-default bundled <strong>Terracotta</strong> theme (both offscreen snapshots and iOS Simulator captures):</p>
+<ul>
+<li><strong>Offscreen snapshots</strong> (<code>mobile-work-list-rows-compact-*.png</code>): byte-identical (<code>cmp -s</code>) to base <code>62df58f2ea</code> in all three themes. Five rows (<code>LOO-1 Working Auto</code>, <code>LOO-2 Waiting</code> in warning ink, <code>LOO-3 Unavailable</code>, <code>LOO-4 Failed</code> in failure ink, <code>LOO-5</code> idle) stack cleanly above the hairline divider and <code>StateView</code> empty block; primary titles lead in <code>Typography.text</code>, metadata recedes in <code>Typography.meta</code> secondary ink, zero leading-edge bars or pill chrome, and no leaked internal IDs or raw paths.</li>
+<li><strong>iOS Simulator captures</strong> (<code>work-pausing-*.png</code>): full phone Work list links and renders <code>LoopflowMobile.WorkListRow</code> inside <code>LoopflowiOS</code> across Dark, Light, and Terracotta. Pane and card alignment hold across the <code>InputField</code> search bar, <code>Agents</code> grid, selected <code>Session input study</code> row (<code>selectionFill</code> background without stripes), secondary status lines, and disclosure footer; every control uses <code>LoopflowDesign</code> styling with no leaked internal IDs or raw paths.</li>
+</ul>
+
+<div data-region="offscreen-renders">
+<h4>Offscreen row snapshots (byte-identical to base <code>62df58f2ea</code>)</h4>
+<figure>
+<img src="screenshots/mobile-work-list-rows-compact-loopflow-dark.png" alt="Offscreen WorkListRow snapshot in Loopflow Dark">
+<figcaption>Loopflow Dark — offscreen <code>mobile-work-list-rows-compact</code></figcaption>
+</figure>
+<figure>
+<img src="screenshots/mobile-work-list-rows-compact-loopflow-light.png" alt="Offscreen WorkListRow snapshot in Loopflow Light">
+<figcaption>Loopflow Light — offscreen <code>mobile-work-list-rows-compact</code></figcaption>
+</figure>
+<figure>
+<img src="screenshots/mobile-work-list-rows-compact-terracotta.png" alt="Offscreen WorkListRow snapshot in Terracotta">
+<figcaption>Terracotta — offscreen <code>mobile-work-list-rows-compact</code></figcaption>
+</figure>
+</div>
+
+<div data-region="simulator-renders">
+<h4>iOS Simulator captures (<code>LoopflowiOS</code> linking <code>LoopflowMobile.WorkListRow</code>)</h4>
+<figure>
+<img src="screenshots/work-pausing-Loopflow-Dark.png" alt="iOS Simulator Work list in Loopflow Dark">
+<figcaption>Loopflow Dark — Simulator <code>work-pausing</code></figcaption>
+</figure>
+<figure>
+<img src="screenshots/work-pausing-Loopflow-Light.png" alt="iOS Simulator Work list in Loopflow Light">
+<figcaption>Loopflow Light — Simulator <code>work-pausing</code></figcaption>
+</figure>
+<figure>
+<img src="screenshots/work-pausing-Terracotta.png" alt="iOS Simulator Work list in Terracotta">
+<figcaption>Terracotta — Simulator <code>work-pausing</code></figcaption>
+</figure>
+</div>
+
+<h2>How it works</h2>
+<p>The Swift module graph itself did not change (<code>LoopflowMobile</code> already depended on <code>Loopflow</code> and <code>LoopflowDesign</code> in <code>swift/Package.swift</code> and <code>swift/project.yml</code>). Moving <code>WorkListRow.swift</code> across the module boundary removes it from <code>LoopflowMac</code>'s dependency closure and brings the phone's row view alongside its producer <code>MobileWorkRow</code>.</p>
+
+<div class="lf-split">
+<div class="lf-sticky">
+<lf-map group="mod">
+<lf-node key="design" title="LoopflowDesign" kicker="Primitives">Pure tokens, fonts, themes, and controls.</lf-node>
+<lf-node key="loopflow" title="Loopflow" kicker="Shared" diff="changed">Domain models and shared adapters; drops WorkListRow.</lf-node>
+<lf-node key="mac" title="LoopflowMac" kicker="Desktop">Links Loopflow and LoopflowDesign only.</lf-node>
+<lf-node key="mobile" title="LoopflowMobile" kicker="Phone shared" diff="changed" delta="+1 view">Now owns WorkListRow and WorkListRowStatus.</lf-node>
+<lf-node key="ios" title="LoopflowiOS" kicker="iOS app">Hosts WorkListView and UIKit/Ghostty glue.</lf-node>
+<lf-tier label="Primitives">design</lf-tier>
+<lf-tier label="Shared">loopflow</lf-tier>
+<lf-tier label="Platform">mac mobile</lf-tier>
+<lf-tier label="iOS App">ios</lf-tier>
+<lf-edge from="loopflow" to="design"/>
+<lf-edge from="mac" to="loopflow"/>
+<lf-edge from="mobile" to="loopflow"/>
+<lf-edge from="ios" to="mobile"/>
+</lf-map>
+</div>
+<div>
+<section data-panel="mod:design">
+<h3><code>LoopflowDesign</code></h3>
+<p>Unchanged. Holds visual tokens, typography ramp, 24 bundled themes, and pure controls such as <code>StateView</code>, <code>StatusDot</code>, and Desktop's <code>WorkRow</code>. Zero imports of <code>Loopflow</code> or <code>LoopflowMobile</code>.</p>
+</section>
+<section data-panel="mod:loopflow">
+<h3><code>Loopflow</code></h3>
+<p><code>swift/Loopflow/Design/WorkListRow.swift</code> is moved out via <code>git mv</code> with no compatibility alias or re-export. Shared adapters stay put, including <code>WorkExecution+StatusMark.swift</code> (read by Desktop's sidebar, outliner, detail, and agents drawer as well as the phone row).</p>
+</section>
+<section data-panel="mod:mac">
+<h3><code>LoopflowMac</code></h3>
+<p>Depends on <code>Loopflow</code> and <code>LoopflowDesign</code> only. Drops <code>WorkListRow</code> and <code>WorkListRowStatus</code> automatically with zero code edits in <code>swift/LoopflowMac/</code>.</p>
+</section>
+<section data-panel="mod:mobile">
+<h3><code>LoopflowMobile</code></h3>
+<p>Gains <code>swift/LoopflowMobile/Design/WorkListRow.swift</code> with one added line (<code>import Loopflow</code> for <code>WorkExecution</code>). <code>MobileWorkRow.status</code>, <code>WorkListRowStatus</code>, and <code>WorkListRow</code> now live in one SwiftPM target testable on macOS.</p>
+</section>
+<section data-panel="mod:ios">
+<h3><code>LoopflowiOS</code></h3>
+<p>Already imports <code>LoopflowMobile</code>; <code>WorkListView.swift</code> and <code>AgentsGrid.swift</code> keep compiling with zero edits.</p>
+</section>
+</div>
+</div>
+
+<h3>Moved row and adapter boundary</h3>
+<lf-component name="before-after">
+<div slot="before">
+<p>Before (<code>swift/Loopflow/Design/WorkListRow.swift</code> at base <code>62df58f2ea</code>):</p>
+<lf-file path="swift/Loopflow/Design/WorkListRow.swift" lines="1-12" rev="base"></lf-file>
+</div>
+<div slot="after">
+<p>After (<code>swift/LoopflowMobile/Design/WorkListRow.swift</code> at <code>f839b63926</code>):</p>
+<lf-file path="swift/LoopflowMobile/Design/WorkListRow.swift" lines="1-13" changes="inline"></lf-file>
+</div>
+</lf-component>
+
+<h3>Static checks and module ownership guards</h3>
+<lf-diff path="swift/LoopflowTests/DesignDisciplineTests.swift" lines="8-18">
+<lf-note line="11"><code>phoneTargets</code> brings <code>LoopflowMobile</code> under both phone-only rules alongside <code>LoopflowiOS</code>.</lf-note>
+<lf-note line="13"><code>viewTargets</code> becomes the default directory list for all-views rules, replacing eight repeated literals.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/LoopflowTests/WorkPaletteTests.swift" lines="1-8">
+<lf-note line="3">Scoped imports pin both public types to <code>LoopflowMobile</code> so moving either back to <code>Loopflow</code> fails compilation.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift" lines="106-114">
+<lf-note line="110">Updates the free-text snapshot manifest label to match actual owning modules (<code>LoopflowMobile</code> + <code>LoopflowDesign</code>).</lf-note>
+</lf-diff>
+
+<lf-diff path="DESIGN.md" lines="1-8">
+<lf-note line="5">Documents the split between shared adapters in <code>swift/Loopflow/Design/</code> and phone-only adapters in <code>swift/LoopflowMobile/Design/</code> (mirrored in <code>swift/README.md</code> and <code>swift/LoopflowiOS/README.md</code>).</lf-note>
+</lf-diff>
+
+<h3>Conventions future work builds on</h3>
+<table>
+<tr><th>Surface</th><th>Contract</th></tr>
+<tr><td><code>swift/LoopflowMobile/Design/</code></td><td>Domain-adapter folder for phone-only SwiftUI views. Both <code>DesignRatchetTests</code> and <code>DesignDisciplineTests</code> recognize <code>/Design/</code> as the domain-adapter boundary.</td></tr>
+<tr><td><code>LoopflowMobile.WorkListRow</code> &amp; <code>WorkListRowStatus</code></td><td>Public API, accessibility IDs (<code>work-row-*</code>), and absent/pending/unavailable states unchanged.</td></tr>
+<tr><td><code>DesignDisciplineTests</code> target groups</td><td><code>phoneTargets</code>, <code>appTargets</code>, and <code>viewTargets</code> define static-check coverage once at the top of the suite.</td></tr>
+</table>
+
+<h2>Trade-offs &amp; security</h2>
+<ul>
+<li><strong><code>LoopflowMobile/Design/</code> over target root:</strong> The Task brief said "into <code>swift/LoopflowMobile/</code> beside <code>MobileWorkRow</code>". Filing under <code>Design/</code> keeps the domain-adapter exemption the file had under <code>Loopflow/Design/</code>, mirrors <code>Loopflow/Design/</code> and <code>LoopflowMac/Design/</code>, and leaves <code>LoopflowMobile</code>'s ratchet baseline at all zeros (moving to the root would raise three counters in <code>design_ratchet_baseline.json</code>). Reversible in one <code>git mv</code>.</li>
+<li><strong><code>LoopflowMobile</code> over <code>LoopflowiOS</code>:</strong> <code>LoopflowiOS</code> is an Xcode-only target absent from <code>swift/Package.swift</code>. Keeping the row in <code>LoopflowMobile</code> preserves headless macOS testing in <code>WorkPaletteTests</code> and <code>OffscreenSnapshotHarnessTests</code>.</li>
+<li><strong>Phone rules follow the row:</strong> Besides the six view rules <code>WorkListRow</code> already answered to in <code>Loopflow</code>, <code>workUsesSharedControls</code> and <code>thePhoneUsesTheSharedButtonStateViewAndSteps</code> now scan <code>LoopflowMobile</code> (zero violations today).</li>
+<li><strong>Security &amp; contracts:</strong> No auth, secrets, transport, persistence, SQLite schema, wire DTO, or release/install code changed. Neither <code>lf security-review</code> nor <code>lf tech-review</code> is warranted.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Three row nouns: WorkRow, MobileWorkRow, WorkListRow" recommendation="Drop">
+<p><code>LoopflowDesign.WorkRow</code> is Desktop's outliner row view, <code>LoopflowMobile.MobileWorkRow</code> is the phone's row data, and <code>LoopflowMobile.WorkListRow</code> is the phone's row view. Now that the two phone types share <code>LoopflowMobile</code>, they differ by one word. Renaming touches ~40 call sites across <code>LoopflowMobile</code>, <code>LoopflowiOS</code>, and three test files while accessibility IDs and snapshot names stay fixed. Recommend dropping unless the overlap is actively tripping work.</p>
+<div data-choice="f1" data-label="1. Align phone row naming">
+<button data-value="1a">1a · Drop — keep MobileWorkRow and WorkListRow as named (Recommended)</button>
+<button data-value="1b">1b · File Task — rename to align phone row data and view nouns</button>
+</div>
+<button data-lf='{"kind":"work.create","title":"Align phone Work row naming between MobileWorkRow and WorkListRow"}'>File follow-up Task</button>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Keep LoopflowMobile/Design/WorkListRow.swift vs move to target root" recommendation="Drop">
+<p>The brief phrased the destination as "into <code>swift/LoopflowMobile/</code> beside <code>MobileWorkRow</code>". Keeping <code>Design/</code> preserves the domain-adapter category and zero ratchet baseline; moving to the root requires raising three baseline counters (<code>plainButtonStyle</code>, <code>rectangle</code>, <code>palette</code>) in <code>swift/LoopflowTests/Fixtures/design_ratchet_baseline.json</code>.</p>
+<div data-choice="f2" data-label="2. File location inside LoopflowMobile">
+<button data-value="2a">2a · Drop — keep swift/LoopflowMobile/Design/WorkListRow.swift (Recommended)</button>
+<button data-value="2b">2b · Move to swift/LoopflowMobile/WorkListRow.swift and raise ratchet baseline</button>
+</div>
+</lf-component>
+
+<p><strong>Dropped (no action):</strong></p>
+<ul>
+<li><code>LoopflowMobile</code> gains its first <code>import SwiftUI</code> — architectural consequence of keeping phone views macOS-testable outside Xcode-only <code>LoopflowiOS</code>; documented in <code>swift/LoopflowiOS/README.md</code>.</li>
+<li>Splitting <code>WorkListRowStatus</code> to the target root while leaving <code>WorkListRow</code> in <code>Design/</code> — keeping one file preserves <code>git mv</code> history and keeps the status vocabulary beside its sole view.</li>
+</ul>

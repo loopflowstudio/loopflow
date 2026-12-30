@@ -52,3 +52,7 @@ Assumed **no** (plan as written, matching #2442). Reversible. The alternative â€
 The server can resolve a Machine-installed Claude even when the viewer has a minimal PATH. An invalid interpreter also failed to end the relay in the fixture. The open-failure test uses the existing session_open_failure_answers_once_and_leaves_no_live_terminal setup, placing a file at context-deliveries to get a real SessionOpen failure before attach.
 
 The narrow window shows only the focused pane. showCompanion(.brief) selected Brief and left the TUI unmounted, so the snapshot now focuses the terminal and waits for its TUI control.
+
+## 8. Local end and restart coverage
+
+Desktop needs only the registry answer. Keep the store lookup for callers that need exit details. Use the existing offline exit in held_session_survives_server_restart to check Desktop and CLI against one provider exit. Both viewers passed together.

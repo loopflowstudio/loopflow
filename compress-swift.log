@@ -1,0 +1,75 @@
+[0/1] Planning build
+Building for debugging...
+[0/6] Write sources
+[1/6] Write swift-version--58304C5D6DBC2206.txt
+[3/8] Emitting module LoopflowMac
+[4/8] Compiling LoopflowMac GhosttyTerminalView.swift
+[4/9] Write Objects.LinkFileList
+[5/9] Linking LoopflowMac
+[6/9] Applying LoopflowMac
+[8/10] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/3acb5d-preserve-session-reattach/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1470:24: warning: no calls to throwing functions occur within 'try' expression
+1468 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1469 |             }
+1470 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1471 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1472 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/3acb5d-preserve-session-reattach/swift/LoopflowTests/TerminalFeedbackTests.swift:146:13: warning: no calls to throwing functions occur within 'try' expression
+144 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+145 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+146 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+147 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+148 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/3acb5d-preserve-session-reattach/swift/LoopflowTests/TerminalFeedbackTests.swift:151:13: warning: no calls to throwing functions occur within 'try' expression
+149 |         }
+150 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+151 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+152 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+153 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/3acb5d-preserve-session-reattach/swift/LoopflowTests/TerminalFeedbackTests.swift:239:13: warning: no calls to throwing functions occur within 'try' expression
+237 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+238 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+239 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+240 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+241 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/3acb5d-preserve-session-reattach/swift/LoopflowTests/TerminalFeedbackTests.swift:244:13: warning: no calls to throwing functions occur within 'try' expression
+242 |         }
+243 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+244 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+245 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+246 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[8/10] Write Objects.LinkFileList
+[9/10] Linking LoopflowSwiftPackageTests
+Build complete! (13.46s)
+Test Suite 'Selected tests' started at 2026-12-30 05:21:59.139.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-30 05:21:59.140.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-30 05:21:59.140.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-30 05:21:59.140.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite WorkShellDockTests started.
+◇ Suite WorkDesktopTests started.
+➜ Test shellKeepsItsScreenUntilExplicitReplacement(ended:) skipped: "Optional display-session diagnostic"
+◇ Test sessionTerminalPostConnectReattach(loss:) started.
+✔ Suite WorkShellDockTests passed after 0.001 seconds.
+◇ Test case passing 1 argument loss → .statusLoss to sessionTerminalPostConnectReattach(loss:) started.
+◇ Test case passing 1 argument loss → .relayExit to sessionTerminalPostConnectReattach(loss:) started.
+◇ Test case passing 1 argument loss → .ended(nil) to sessionTerminalPostConnectReattach(loss:) started.
+◇ Test case passing 1 argument loss → .ended(Optional(LoopflowMac.ServerConnectionReading.Close.replaced)) to sessionTerminalPostConnectReattach(loss:) started.
+◇ Test case passing 1 argument loss → .ended(Optional(LoopflowMac.ServerConnectionReading.Close.retired)) to sessionTerminalPostConnectReattach(loss:) started.
+[GhosttyManager] CoreVideo display link unavailable (-6661); using timer rendering
+✔ Test sessionTerminalPostConnectReattach(loss:) with 5 test cases passed after 2.312 seconds.
+✔ Suite WorkDesktopTests passed after 2.313 seconds.
+✔ Test run with 2 tests in 2 suites passed after 2.313 seconds.

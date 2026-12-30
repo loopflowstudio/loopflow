@@ -7,7 +7,7 @@ One indivisible change, shipped in one PR on the `desktop` flow. ~25 production 
 A Desktop Session TUI pane keeps **Reattach** whenever the viewer cannot prove the person watched the Session finish — specifically:
 
 1. **Remote terminal gone on reconnect.** Laptop slept or network dropped; the remote terminal was replaced, retired, or finished while disconnected (`Tag::Close` never arrived). Reconnect's `session.attach` returns `NotFound` (`terminal_id`), `Connector::Remote` returns `Ok(None)`, and `connection.rs` now publishes `ended` with `close: null` and `"Session terminal ended while disconnected; reattach to continue."`. Desktop shows the message with **Reattach** instead of a buttonless `"Session ended."`.
-2. **Local terminal gone on reconnect.** Server restarted after the terminal ended. `Connector::Local` now maps `registry::connect`'s `ErrorCode::NotFound` (`Answered::Ended`) directly to `Ok(None)` instead of retrying 8 times (~13 s) into `"Session unavailable … Retry connection"` on a dead terminal. Desktop immediately shows the message with **Reattach**.
+2. **Local terminal gone on reconnect.** Server restarted after the terminal ended. `Connector::Local` now gets `Ok(None)` directly from `registry::connect_if_hosted` on `Answered::Ended` instead of retrying 8 times (~13 s) into `"Session unavailable … Retry connection"` on a dead terminal. Desktop immediately shows the message with **Reattach**.
 3. **Pre-attach open failure.** `open_held_session` (`transport.rs:306`) keeps publishing `ended` with `close: null` and the open error as `message`. Under Desktop's rule, `close: null` keeps **Reattach** alongside the error instead of stranding the pane with no button.
 
 **What stays unchanged:** an observed `Tag::Close { reason: Finished }` stays buttonless (`"Session ended."`); `replaced` and `retired` keep their existing messages and **Reattach**; Shell panes keep **New shell** on any `ended` state; healthy panes show zero chrome.
@@ -24,7 +24,7 @@ A Desktop Session TUI pane keeps **Reattach** whenever the viewer cannot prove t
 
 **Headless acceptance check:**
 ```bash
-env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test transport_tests server_status_unobserved_local_end_stops_retrying < /dev/null
+env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test transport_tests -- held_session_survives_server_restart server_status_terminal_gone_before_first_attach server_status_open_failure_reports_its_error < /dev/null
 swift test --disable-sandbox --package-path swift --filter 'WorkDesktopTests/sessionTerminalPostConnectReattach|WorkShellDockTests/shellKeepsItsScreenUntilExplicitReplacement|ServerConnectionTests'
 ```
 
@@ -84,53 +84,9 @@ Migration-only pieces: **none** (wire format and DTO fixture `tests/fixtures/dto
 | **CLI bare Chat** (`lf <skill>` / `lf resume <bare>` in TTY without `LF_SERVER_STATUS`/`LF_VIEWER_STREAM`) | `session_kind` → `LaunchKind::Chat` | Runs provider directly in caller TTY, bypassing held terminal transport; unaffected. |
 | **Providers / harnesses** (Claude, Codex, Pi, OpenCode) | All share `registry` + `connection` + `GhosttyMetalView` | Identical behavior across all harnesses. |
 
-### Exact code edits
+### Implementation after compression
 
-1. **[connection.rs](file:///Users/jack/.lf/workspaces/loopflow-306e2db2/3acb5d-preserve-session-reattach/rust/loopflow-execution/src/transport/connection.rs)**
-   - In `Connector::attach`:
-     ```rust
-     Self::Local(terminal) => match super::registry::connect(terminal) {
-         // A server answered: the terminal has ended. Retrying cannot help.
-         Err(error) if error.is::<crate::engine::Error>() => Ok(None),
-         result => result.map(Some),
-     },
-     ```
-     Same predicate as `reconnect_held` (`relay.rs:896`), so "the server answered" has one definition; `registry::connect` returns an `engine::Error` only for `Answered::Ended`. (`registry::Waiting`, `registry::OtherRevision`, and unreachable server stay errors so transient outages keep retrying and revision skew keeps its installation-check copy.)
-   - In `Status::connect`, `Ok(None)` arm:
-     ```rust
-     const UNOBSERVED_END: &str =
-         "Session terminal ended while disconnected; reattach to continue.";
-     const ENDED_BEFORE_ATTACH: &str =
-         "Session terminal ended; reattach to continue.";
-     ```
-     ```rust
-     Ok(None) => {
-         let message = if connector.shell() {
-             "Shell ended"
-         } else if self.connected_once {
-             UNOBSERVED_END
-         } else {
-             ENDED_BEFORE_ATTACH
-         };
-         self.ended(None, Some(message));
-         return Ok(None);
-     }
-     ```
-2. **[GhosttyTerminalView.swift](file:///Users/jack/.lf/workspaces/loopflow-306e2db2/3acb5d-preserve-session-reattach/swift/LoopflowMac/Services/Ghostty/GhosttyTerminalView.swift)**
-   - In `GhosttyMetalView.connectionAction`:
-     ```swift
-     switch (connectionReading.state, connectionReading.close) {
-     case (.unavailable, _) where serverConnection.canRetry: ("Retry connection", serverConnection.retry)
-     case (.ended, _) where isShellPane: childExited ? recovery?.newShell.map { ("New shell", $0) } : nil
-     case (.ended, .finished): nil
-     case (.unavailable, _), (.ended, _): recovery.map { ("Reattach", $0.reattach) }
-     default: nil
-     }
-     ```
-3. **[docs/sessions.md](file:///Users/jack/.lf/workspaces/loopflow-306e2db2/3acb5d-preserve-session-reattach/docs/sessions.md)** *(edited in `write-docs`)*
-   - Updated the reconnect intro example and message table under `## Name, bind, and Desktop reconnect` to document **Session terminal ended while disconnected; reattach to continue.** / **Session terminal ended; reattach to continue.**, open errors on the connection bar (both keeping **Reattach**), and the contrast with connected **Session ended.** while keeping **Session unavailable** (**Retry connection**).
-
----
+Desktop uses `registry::connect_if_hosted`, where only `Answered::Ended` returns `Ok(None)`. CLI callers still use `registry::connect` to get the recorded exit code and provider. The two viewers share the outage in `held_session_survives_server_restart`. Swift switches on state and only checks the close reason for an ended Session.
 
 ## Boundaries & security
 

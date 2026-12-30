@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 import WebKit
 import XCTest
+@testable import LoopflowiOS
 
 enum TypingTraits { case raw, literal, prose }
 
@@ -64,7 +65,7 @@ extension XCTestCase {
                                       interact: (UIWindow) async throws -> Void) async throws -> UIImage {
         try await withWindow(view, width: 390) { window in
             try await interact(window)
-            let image = try await render(window)
+            let image = try await render(window, name: name)
             saveScreenshot(image, name: name)
             return image
         }
@@ -73,6 +74,9 @@ extension XCTestCase {
     private func withWindow<Content: View, Value>(_ view: Content, width: CGFloat,
                                                   run: (UIWindow) async throws -> Value) async throws -> Value {
         let controller = UIHostingController(rootView: view)
+        // The test window doesn't draw the software keyboard. Keep its safe area
+        // out of the host and out of nested navigation controllers.
+        controller.safeAreaRegions = .container
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previous = scene.keyWindow
         let window = UIWindow(windowScene: scene)
@@ -85,17 +89,23 @@ extension XCTestCase {
         }
         controller.view.frame = window.bounds
         controller.view.layoutIfNeeded()
-        // Let SwiftUI install its navigation and safe-area layout.
+        // Give SwiftUI time to mount navigation and inputs before interact runs.
         try await Task.sleep(for: .milliseconds(250))
+        func suppressKeyboard(in view: UIView) {
+            if let field = view as? UITextField { field.inputView = UIView() }
+            if let text = view as? UITextView { text.inputView = UIView() }
+            for child in view.subviews { suppressKeyboard(in: child) }
+        }
+        suppressKeyboard(in: window)
         return try await run(window)
     }
 
     func capture(_ window: UIWindow, name: String) async throws {
         guard savesScreenshots else { return }
-        saveScreenshot(try await render(window), name: name)
+        saveScreenshot(try await render(window, name: name), name: name)
     }
 
-    private func render(_ window: UIWindow) async throws -> UIImage {
+    private func render(_ window: UIWindow, name: String) async throws -> UIImage {
         var overlay: UIImageView?
         defer { overlay?.removeFromSuperview() }
         // UIKit omits WebKit's out-of-process drawing surface from drawHierarchy.
@@ -122,9 +132,48 @@ extension XCTestCase {
             browser.addSubview(snapshot)
             overlay = snapshot
         }
-        return UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
-            XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
+        freezeMotion(in: window)
+        return try await settledFrame(window, name: name)
+    }
+
+    private func freezeMotion(in view: UIView) {
+        (view as? UIStandardTextCursorView)?.isBlinking = false
+        if let terminal = view as? GhosttySurfaceView {
+            // Disable cursor blinking and select a steady block.
+            terminal.feed(Data("\u{1b}[?12l\u{1b}[2 q".utf8))
+            terminal.prepareFrame()
         }
+        for child in view.subviews { freezeMotion(in: child) }
+    }
+
+    private func settledFrame(_ window: UIWindow, name: String) async throws -> UIImage {
+        let renderer = UIGraphicsImageRenderer(bounds: window.bounds)
+        func frame() -> UIImage {
+            renderer.image { _ in
+                XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
+            }
+        }
+
+        // Glass shadows can pause between updates even after navigation completes.
+        let deadline = ContinuousClock.now + .seconds(4)
+        var image = frame()
+        var pixels = try XCTUnwrap(image.cgImage?.dataProvider?.data)
+        var unchangedSince = ContinuousClock.now
+        while true {
+            try await Task.sleep(for: .milliseconds(16))
+            image = frame()
+            let next = try XCTUnwrap(image.cgImage?.dataProvider?.data)
+            let now = ContinuousClock.now
+            guard now <= deadline else { break }
+            if next != pixels {
+                pixels = next
+                unchangedSince = now
+            } else if now - unchangedSince >= .milliseconds(600) {
+                return image
+            }
+        }
+        XCTFail("\(name) is still changing after 4 s. Freeze the animation or wait for it in interact.")
+        return image
     }
 
     private func saveScreenshot(_ image: UIImage, name: String) {

@@ -278,15 +278,17 @@ final class SessionTerminalTests: XCTestCase {
                         XCTAssertEqual(workspace.sheet.top, .fileReference(.init(path: "AGENTS.md", line: 12)))
                         try await self.until { workspace.sheet.top == .file(path: "AGENTS.md", line: 12) }
                         try await self.until { workspace.terminal.link == nil }
+                        try await Self.until { await server.fileReads.contains { $0.path == "AGENTS.md" } }
                     case .diff:
                         self.tap(controller, row: 10)
                         try await self.until { workspace.sheet.top == .diff(path: "src/changed.swift", line: 42) }
                     }
-                    try await Task.sleep(for: .milliseconds(500))
-                }
-                if scene == .file {
-                    let reads = await server.fileReads
-                    XCTAssertTrue(reads.contains { $0.path == "AGENTS.md" })
+                    if scene != .notice {
+                        try await Self.until {
+                            guard let sheet = window.rootViewController?.presentedViewController else { return false }
+                            return sheet.transitionCoordinator == nil
+                        }
+                    }
                 }
             }
         }

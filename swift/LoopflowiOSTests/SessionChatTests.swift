@@ -1114,7 +1114,9 @@ final class SessionChatTests: XCTestCase {
             (ThemeDefinition.light, DynamicTypeSize.large, 17, "Light"),
             (.dark, .large, 17, "Dark"),
             (terracotta, .large, 17, "Terracotta"),
-            (.light, .large, 30, "last"),
+            // At .large the content behind the toolbar makes its glass shadow
+            // oscillate even at the final scroll offset. Keep two columns with wrapped titles.
+            (.light, .xLarge, 30, "last"),
             (.dark, .accessibility3, 17, "large"),
         ] {
             let root = try await agentsDeck(scope: HeldServer.repository)
@@ -1151,7 +1153,7 @@ final class SessionChatTests: XCTestCase {
                 try await Self.until {
                     guard let presented = expandedList()?.layer.presentation() else { return false }
                     let frame = presented.convert(presented.bounds, to: window.layer.presentation())
-                    return abs(frame.midX - window.bounds.midX) < 1
+                    return frame.midX == window.bounds.midX
                 }
                 let list = try XCTUnwrap(expandedList(), name)
                 XCTAssertGreaterThan(list.contentOffset.y, 0, name)

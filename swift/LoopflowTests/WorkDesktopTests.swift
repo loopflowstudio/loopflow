@@ -842,15 +842,15 @@ struct WorkDesktopTests {
 
     @Test func paneNoticesCarryToneAndMachineText() {
         let error = "transport: access denied\n  (exit 1)"
-        let cases: [(PaneNotice, String, String?, String?, CalloutTone)] = [
-            (.openViewerFailed(error), "Could not open viewer", nil, error, .failure),
-            (.insertNotesFailed(error), "Could not insert notes", nil, error, .failure),
-            (.waitForTerminal, "Wait for the terminal to open before inserting notes.", nil, nil, .neutral),
+        let cases: [(PaneNotice, String, String?, CalloutTone)] = [
+            (.openViewerFailed(error), "Could not open viewer", error, .failure),
+            (.insertNotesFailed(error), "Could not insert notes", error, .failure),
+            (.waitForTerminal, "Wait for the terminal to open before inserting notes.", nil, .neutral),
         ]
-        for (notice, sentence, detail, machine, tone) in cases {
+        for (notice, sentence, machine, tone) in cases {
             let callout = notice.callout
             #expect(callout.sentence == sentence)
-            #expect(callout.detail == detail)
+            #expect(callout.detail == nil)
             #expect(callout.machine == machine)
             #expect(callout.tone == tone)
         }
@@ -970,7 +970,7 @@ struct WorkDesktopTests {
         try await withLiveFixture(query: RegistryQuery()) { window, transport in
             let first = "relay: dial tcp: refused"
             let second = "relay: permission denied"
-            let page = try await failedSessionTerminal(window, transport, messages: [first, second])
+            let page = try await failedSessionTerminal(window, transport, message: first)
             let comments = try #require(window.reviewComments(for: page.selection))
             comments.syncPage(path: "review.html", buildID: "1", state: .null, items: ["Check retry"])
             let (panel, host) = CompanionFixture.mount(page, width: 640, height: 620)
@@ -984,11 +984,15 @@ struct WorkDesktopTests {
             #expect(insert.value(forKey: "accessibilityHelp") as? String == "Reattach the terminal before inserting notes")
             #expect(await transport.attachmentCalls == 1)
 
+            // A native startup failure leaves a cached attachment behind.
+            let address = try #require(window.deck.existingPanes(for: page.selection)?.focused)
+            _ = try #require(try await window.deck.attachment(for: address, from: window.store))
+            await transport.failAttachments([ServerError(code: "internal", message: second, data: .null)])
             try await host.pressAX("Reattach")
             try await host.expectMachineError(second)
             #expect(host.axElement(first) == nil)
             #expect(host.axElement("Reattach") != nil)
-            #expect(await transport.attachmentCalls == 2)
+            #expect(await transport.attachmentCalls == 3)
 
             try await host.pressAX("Chat")
             try await eventually("Chat replaces the failed terminal") {
@@ -996,19 +1000,6 @@ struct WorkDesktopTests {
                 return host.axElement("Terminal unavailable") == nil && host.axElement("TUI") != nil
             }
             #expect(comments.items.count == 1)
-        }
-    }
-
-    @Test func sessionTerminalFailureDetachDiscardsCachedAttachment() async throws {
-        try await withLiveFixture { window, transport in
-            let studio = try #require(window.store.machines.first { $0.value.name == "Studio Mac" }?.key)
-            let address = WorkTreeProjection.SessionAddress(machine: studio, id: "session_work_fixture")
-            let deck = window.deck
-            deck.setMode(.tui, for: address, model: nil)
-            _ = try #require(try await deck.attachment(for: address, from: window.store))
-            deck.detach(address)
-            _ = try #require(try await deck.attachment(for: address, from: window.store))
-            #expect(await transport.attachmentCalls == 2)
         }
     }
 
@@ -1160,13 +1151,13 @@ func failedRouting(_ window: WorkWindow, _ transport: WorkFixtureTransport) asyn
 }
 
 @MainActor
-func failedSessionTerminal(_ window: WorkWindow, _ transport: WorkFixtureTransport, messages: [String]) async throws -> WorkPage {
+func failedSessionTerminal(_ window: WorkWindow, _ transport: WorkFixtureTransport, message: String) async throws -> WorkPage {
     let studio = try #require(window.store.machines.first { $0.value.name == "Studio Mac" }?.key)
     let address = WorkTreeProjection.SessionAddress(machine: studio, id: "session_work_fixture")
     let selection = ViewAddress.Place.session(machineId: studio, id: address.id)
     window.navigate(to: .init(place: selection))
     window.deck.setMode(.tui, for: address, model: nil)
-    await transport.failAttachments(messages.map { ServerError(code: "internal", message: $0, data: .null) })
+    await transport.failAttachments([ServerError(code: "internal", message: message, data: .null)])
     return WorkPage(window: window, selection: selection)
 }
 

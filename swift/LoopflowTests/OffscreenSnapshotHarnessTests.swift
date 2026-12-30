@@ -488,7 +488,7 @@ struct OffscreenSnapshotHarnessTests {
                         let window = try #require(fixture.page)
                         let transport = try #require(window.store.transport as? WorkFixtureTransport)
                         let message = "relay: dial tcp: refused"
-                        let page = try await failedSessionTerminal(window, transport, messages: [message])
+                        let page = try await failedSessionTerminal(window, transport, message: message)
                         bitmap = try await renderMounted(page, press: nil, visible: message, size: size,
                                                          theme: theme, density: density, alsoVisible: "Reattach")
                     } else if let peer {

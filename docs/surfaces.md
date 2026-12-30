@@ -1205,11 +1205,10 @@ Work, Session, **Chat** or **TUI** mode, and keyboard focus.
   can keep reading and copying. When the same terminal reconnects, buffered
   output arrives without moving your place in scrollback or clearing your
   selection.
-- If a Session **TUI** cannot attach or start (for example, a refused relay
-  connection), its pane shows **Terminal unavailable**, the selectable error,
-  and **Reattach** while keeping the pane header so **Chat** and **Open in…**
-  still work. Clicking **Reattach** clears the failed attachment and opens a
-  fresh viewer; if it fails again, the new error replaces the previous one.
+- **Terminal unavailable** means the Session **TUI** could not attach or
+  start. Copy the error or click **Reattach** to open a fresh viewer. If
+  that fails, the new error replaces the old one. **Chat** and **Open in…**
+  stay available in the pane header.
 - **Chat** keeps your transcript visible. You can edit your draft, including
   quotes and file references, while you wait to send it.
 - If a **Session feed** fails, its pane shows the error and **Retry**. Look in

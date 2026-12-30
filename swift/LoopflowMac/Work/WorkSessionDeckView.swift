@@ -475,7 +475,6 @@ private struct WorkSessionPane: View {
     @State private var chatHost = UUID()
     @State private var steerFocus = 0
     @State private var terminalState: TerminalState = .opening
-    @State private var attempt = 0
     @State private var notice: PaneNotice?
     @State private var insertion: Task<Void, Never>?
     @State private var completions = SessionChatCompletions()
@@ -860,29 +859,28 @@ private struct WorkSessionPane: View {
 
     private enum TerminalState {
         case opening
-        case attached(WorkTerminalAttachment)
+        case attached(WorkTerminalAttachment, mount: UUID)
         case failed(FailureText)
     }
 
     private func terminal() -> some View {
-        let current = attempt
-        return VStack(spacing: 0) {
+        VStack(spacing: 0) {
             switch terminalState {
             case .opening:
-                SessionOpeningView(screen: nil)
+                SessionOpeningView().task { await attach() }
             case .failed(let failure):
                 StateView("Terminal unavailable", failure: failure) {
                     Button("Reattach") {
                         deck.detach(address)
-                        resetTerminal()
+                        terminalState = .opening
                     }
                 }
-            case .attached(let attachment):
+            case .attached(let attachment, let mount):
                 GhosttyTerminalView(attachment: attachment, terminal: address.terminal, surfacePool: deck.surfaces,
                     isFocused: terminalFocused,
                     onSurfaceCreated: {
                         Task {
-                            guard attempt == current else { return }
+                            guard case .attached(_, mount) = terminalState else { return }
                             if case .waitForTerminal = notice { notice = nil }
                             if let status = deck.surfaces.programStatus(for: address.terminal) {
                                 deck.trackProgramStatus(status, for: address)
@@ -891,30 +889,23 @@ private struct WorkSessionPane: View {
                     },
                     onSurfaceFailed: { error in
                         Task {
-                            guard attempt == current else { return }
+                            guard case .attached(_, mount) = terminalState else { return }
                             terminalFailed(error)
                         }
                     },
                     onFocus: { focus(true) },
                     chatModel: presentation.transcript?.model, onOpenLink: openLink)
-                    .id(current)
                     .padding(Spacing.paneInset)
             }
         }
-        .task(id: current) { await attach() }
         .onDisappear {
             cancelInsertion()
             switch notice {
             case .waitForTerminal, .insertNotesFailed: notice = nil
             case .openViewerFailed, nil: break
             }
-            resetTerminal()
+            terminalState = .opening
         }
-    }
-
-    private func resetTerminal() {
-        attempt += 1
-        terminalState = .opening
     }
 
     private func attach() async {
@@ -922,7 +913,7 @@ private struct WorkSessionPane: View {
             let attachment = try await deck.attachment(for: address, from: window.store)
             try Task.checkCancellation()
             if let attachment {
-                terminalState = .attached(attachment)
+                terminalState = .attached(attachment, mount: UUID())
             } else if deck.mode(for: address) == .tui {
                 terminalFailed(.sentence("Use Open in… to try another viewer."))
             }

@@ -17,7 +17,7 @@ struct WorkAdmissionVerticalSliceTests {
         let task = try #require(created["task"] as? [String: Any])
         let work = try #require(task["id"] as? String)
         let directory = fixture.repo.path
-        let request = RunAdmitRequest(creationId: "req-1", workId: work,
+        let request = RunAdmitRequest(creationId: "req-1", workId: WorkId(work), machine: nil,
                                       flow: .named(name: "proof"), from: "review", agent: nil, approve: false)
         func sql(_ query: String) async throws -> String {
             try await fixture.run(["-readonly", fixture.root.appending(path: "loopflow.db").path, query],
@@ -65,7 +65,7 @@ struct WorkAdmissionVerticalSliceTests {
                                              "--request-id", "req-1", "--json"])
             #expect(try RegistryQuery.decode(RunAdmitResult.self, from: cli) == recovered)
             #expect(recovered.creationId == request.creationId)
-            #expect(recovered.workId.rawValue == work)
+            #expect(recovered.workId == request.workId)
             #expect("\(recovered.workspace.id.rawValue)|\(recovered.runId.rawValue)" == committed)
             #expect(recovered.workspace.primaryRunId == recovered.runId)
             #expect(recovered.state == .waiting && recovered.sentence.contains("review"))
@@ -76,7 +76,7 @@ struct WorkAdmissionVerticalSliceTests {
             #expect(worktrees.contains("worktree \(recovered.workspace.path)\n"))
 
             for (id, from) in [("req-1", nil), ("fresh-request", "review")] as [(String, String?)] {
-                let conflicting = RunAdmitRequest(creationId: id, workId: work,
+                let conflicting = RunAdmitRequest(creationId: id, workId: request.workId, machine: nil,
                                                   flow: .named(name: "proof"), from: from, agent: nil, approve: false)
                 do {
                     _ = try await desktop.admitRun(conflicting)

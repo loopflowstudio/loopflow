@@ -1119,7 +1119,7 @@ struct OffscreenSnapshotHarnessTests {
                     }]}
                     </script>
                     """
-                let file = TaskFileSnapshot(recoveries: [], issueIdentifier: "LOO-1", taskId: "snapshot",
+                let file = TaskFileSnapshot(recoveries: [], issueIdentifier: "LOO-1", taskId: WorkId("snapshot"),
                                             path: path, content: html, data: nil, state: .text,
                                             revision: "snapshot", readOnlyReason: nil, sizeBytes: UInt64(html.utf8.count))
                 let page = try #require(ReviewPage.read(file))

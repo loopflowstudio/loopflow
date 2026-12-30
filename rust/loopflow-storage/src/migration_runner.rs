@@ -5001,7 +5001,7 @@ mod tests {
         conn.execute_batch(
             r#"INSERT INTO creation_receipts
                (request_id,kind,fingerprint,run,task_id,milestone,result,created_at,updated_at)
-               VALUES ('retry','task.create','original',0,'removed','filed',
+               VALUES ('retry','task.create','original',0,'task_0123456789ab40008000000000000001','filed',
                        '{"task":{"linear_id":"issue"}}',1,2),
                       ('other','session.new','other',0,NULL,'stopping',NULL,1,2)"#,
         )

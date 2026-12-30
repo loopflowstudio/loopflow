@@ -40,6 +40,7 @@ struct WorkLinkTests {
         })
         let target = try RegistryQuery.decode(WorkLink.Target.self, from: """
             {"kind":"wave","repo_path":"/studio","repo_id":"\(repo.rawValue)",
+             "task":null,"task_id":null,"session":null,"execution_machine":null,
              "wave":"\(path)","path":null,"line":null}
             """)
         return try await target.workID(using: query)

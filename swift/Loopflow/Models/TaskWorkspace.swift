@@ -182,7 +182,7 @@ public struct TaskFileRecovery: Decodable, Sendable, Hashable, Identifiable {
 public struct TaskFileSnapshot: Decodable, Sendable, Hashable {
     public let recoveries: [TaskFileRecovery]
     public let issueIdentifier: String
-    public let taskId: String
+    public let taskId: WorkId
     public let path: String
     public let content: String?
     /// A `binary` file's bytes (base64 on the wire), up to 16 MiB; nil over that and for other states.
@@ -192,7 +192,7 @@ public struct TaskFileSnapshot: Decodable, Sendable, Hashable {
     public let readOnlyReason: String?
     public let sizeBytes: UInt64
 
-    public init(recoveries: [TaskFileRecovery], issueIdentifier: String, taskId: String, path: String,
+    public init(recoveries: [TaskFileRecovery], issueIdentifier: String, taskId: WorkId, path: String,
                 content: String?, data: Data?, state: TaskFileState, revision: String?, readOnlyReason: String?,
                 sizeBytes: UInt64) {
         self.recoveries = recoveries; self.issueIdentifier = issueIdentifier; self.taskId = taskId

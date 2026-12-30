@@ -722,16 +722,17 @@ struct ServerProtocolTests {
 
 
     @Test func workReadAndRunAdmissionMatchTheRustRequests() throws {
+        let work = WorkId("task_00000000000040008000000000000001")
         let read = ServerClientMessage.request(id: "wg-1", operation: .read(
-            .workShow(work: WorkId("task_00000000000040008000000000000001"))), idempotencyKey: nil)
-        let request = RunAdmitRequest(creationId: "req-1", workId: "task_00000000000040008000000000000001",
+            .workShow(work: work)), idempotencyKey: nil)
+        let request = RunAdmitRequest(creationId: "req-1", workId: work, machine: nil,
                                       flow: .named(name: "deliver"), from: nil, agent: nil, approve: false)
         let write = ServerClientMessage.request(id: "run-1", operation: .command(.runAdmit(request)),
                                                 idempotencyKey: nil)
         #expect(try encoded(read) == value("work_show"))
         #expect(try encoded(write) == value("run_admit"))
         let flow = "- cmd: help task\n- checkpoint: review\n"
-        let ephemeral = ServedWrite.runAdmit(RunAdmitRequest(creationId: "req-2", workId: "task_00000000000040008000000000000001",
+        let ephemeral = ServedWrite.runAdmit(RunAdmitRequest(creationId: "req-2", workId: work, machine: nil,
             flow: .inline(yaml: flow), from: nil, agent: nil, approve: false))
         var inline = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(ephemeral)) as? [String: Any])
         inline.removeValue(forKey: "kind")

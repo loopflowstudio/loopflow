@@ -465,7 +465,8 @@ struct WorkDesktopNavigationTests {
             let url = try #require(URL(string: "loopflow://fixture/task/example?path=Sources/Main.swift&line=42"))
             let response = """
                 [{"label":"File","url":"\(url)","markdown":"","fallback_argv":[],
-                  "target":{"kind":"task","repo_path":"/example","task_id":"\(work.rawValue)",
+                  "target":{"kind":"task","repo_path":"/example","repo_id":null,"task":null,"wave":null,
+                            "task_id":"\(work.rawValue)",
                             "session":null,"execution_machine":"\(report.machine)","path":"Sources/Main.swift","line":42},
                   "conversation":"unknown","route":{"host":null,"reason":""}}]
                 """
@@ -1145,7 +1146,8 @@ struct WorkDesktopNavigationTests {
             let sessionLink = try #require(URL(string: pageLink.absoluteString + "?session=\(session.id)"))
             let response = """
                 [{"label":"Example","url":"\(pageLink)","markdown":"","fallback_argv":[],
-                  "target":{"kind":"task","repo_path":"/example","task_id":"\(work.rawValue)",
+                  "target":{"kind":"task","repo_path":"/example","repo_id":null,"task":null,"wave":null,
+                            "task_id":"\(work.rawValue)",
                             "session":"\(session.id)","execution_machine":"\(session.machine)","path":null,"line":null},
                   "conversation":"unknown","route":{"host":null,"reason":""}}]
                 """

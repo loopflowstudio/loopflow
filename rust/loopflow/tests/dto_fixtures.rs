@@ -1035,6 +1035,19 @@ fn work_links_carry_readable_labels_routes_and_conversation_relation() {
         ConversationRelation::OtherConversation
     );
     assert!(links[0].target.execution_machine.is_some());
+    assert_required_keys(
+        &links[0].target,
+        &[
+            "repo_id",
+            "task",
+            "task_id",
+            "wave",
+            "session",
+            "execution_machine",
+            "path",
+            "line",
+        ],
+    );
     assert!(links[0].route.host.is_none());
     assert_eq!(links[1].conversation, ConversationRelation::Unknown);
     assert!(links[1].url.contains("?repository="));
@@ -1050,11 +1063,6 @@ fn work_links_carry_readable_labels_routes_and_conversation_relation() {
     let mut missing: serde_json::Value = serde_json::from_str(json).unwrap();
     missing[0]["route"].as_object_mut().unwrap().remove("host");
     assert!(serde_json::from_value::<Vec<WorkLink>>(missing).is_err());
-    for key in ["path", "line"] {
-        let mut missing: serde_json::Value = serde_json::from_str(json).unwrap();
-        missing[0]["target"].as_object_mut().unwrap().remove(key);
-        assert!(serde_json::from_value::<Vec<WorkLink>>(missing).is_err());
-    }
 }
 
 #[test]
@@ -1352,7 +1360,30 @@ fn task_create_answers_with_the_conversation_without_a_planning_row() {
         Some("Server has 64 connections; retry shortly")
     );
     assert_eq!(answers[1].launch_error, None);
-    assert_required_keys(&answers[1], &["session", "parent", "launch_error"]);
+    assert_required_keys(
+        &answers[1],
+        &[
+            "graph",
+            "session_id",
+            "session",
+            "parent",
+            "launch_error",
+            "worktree",
+            "branch",
+        ],
+    );
+    assert_required_keys(
+        &answers[1].task,
+        &[
+            "short_name",
+            "parent_id",
+            "state",
+            "graph",
+            "pr",
+            "next",
+            "runs_on",
+        ],
+    );
     assert_eq!(
         serde_json::to_value(&answers).unwrap(),
         serde_json::from_str::<serde_json::Value>(json).unwrap()
@@ -1381,6 +1412,10 @@ fn creation_recovery_dispositions_round_trip() {
     let json = include_str!("../../../tests/fixtures/dto/creation_lookup.json");
     let receipts: Vec<CreationReceipt> = serde_json::from_str(json).unwrap();
     assert_eq!(receipts[0].kind, "work.create");
+    assert_eq!(
+        receipts[0].task_id.as_ref().unwrap().as_str(),
+        receipts[0].result.as_ref().unwrap()["task"]["id"]
+    );
     assert_required_keys(
         &receipts[0],
         &["task_id", "session_id", "artifact_key", "result", "launch"],

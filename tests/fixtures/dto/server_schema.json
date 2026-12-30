@@ -2098,9 +2098,13 @@
           ]
         },
         "task_id": {
-          "type": [
-            "string",
-            "null"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkId"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "updated_at": {
@@ -6029,9 +6033,13 @@
               "type": "boolean"
             },
             "work_id": {
-              "type": [
-                "string",
-                "null"
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
               ]
             }
           },
@@ -7195,11 +7203,15 @@
               ]
             },
             "work_id": {
-              "description": "Look up this Work's current route only if no origin is known.",
-              "type": [
-                "string",
-                "null"
-              ]
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Look up this Work's current route only if no origin is known."
             }
           },
           "required": [
@@ -18186,7 +18198,7 @@
           "type": "string"
         },
         "work": {
-          "type": "string"
+          "$ref": "#/$defs/WorkId"
         }
       },
       "required": [
@@ -19324,16 +19336,20 @@
           ]
         },
         "repo_id": {
-          "type": [
-            "string",
-            "null"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkId"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "repo_path": {
           "type": "string"
         },
         "session": {
-          "description": "An explicit Session selection; ordinary Work links leave it absent.",
+          "description": "An explicit Session selection; ordinary Work links leave it null.",
           "type": [
             "string",
             "null"
@@ -19347,9 +19363,13 @@
           ]
         },
         "task_id": {
-          "type": [
-            "string",
-            "null"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkId"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "wave": {
@@ -22298,8 +22318,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 60,
-  "x-revision": 60,
+  "x-min-revision": 61,
+  "x-revision": 61,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

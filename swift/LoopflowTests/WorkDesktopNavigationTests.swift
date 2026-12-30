@@ -161,13 +161,7 @@ struct WorkDesktopNavigationTests {
             let model = try #require(window.deck.transcripts.store(for: key)?.model)
             #expect(model.review == nil)
             let path = ".lf/scratch/design.html"
-            let command = ChatItem(key: .init(sourceGen: "agent", recordLocator: "1", partOrdinal: 0),
-                content: .tool(name: "exec", effect: .runs, status: .completed,
-                               subject: .init(kind: .command, text: "lf page show \(path)"),
-                               input: nil, output: nil, duration: nil))
-            let turn = ChatTurn(key: command.key, conversation: .init(harness: "codex", agentSessionID: session.id),
-                                state: .ended, items: [command])
-            model.apply(.available(ChatTranscript(source: .read, turns: [turn])))
+            model.apply(.available(CompanionFixture.pageTranscript(path: path)))
             let (mounted, host) = CompanionFixture.mount(SessionChatView(model: model, actions: actions))
             defer { mounted.contentView = nil }
             try await host.pressAX(path)

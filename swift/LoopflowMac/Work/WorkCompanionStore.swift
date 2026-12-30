@@ -61,10 +61,11 @@ struct ChangesScope {
     let machine: String?
     let destination: Destination
 
-    init(_ choices: [WorkspaceAddress], requested: String?) {
+    init(_ choices: [WorkspaceAddress], requested: String?, preferred: String? = nil) {
         let groups = Dictionary(grouping: choices, by: \.machine)
         machines = groups.keys.sorted()
-        let selected = requested ?? (machines.count == 1 ? machines.first : nil)
+        let available = preferred.flatMap { groups[$0] == nil ? nil : $0 }
+        let selected = requested ?? available ?? (machines.count == 1 ? machines.first : nil)
         guard let selected, let matches = groups[selected], let first = matches.first else {
             machine = nil
             destination = .chooseMachine

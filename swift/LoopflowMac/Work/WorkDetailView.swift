@@ -91,8 +91,7 @@ struct WorkDetailView: View {
 
     @ViewBuilder private func changes(_ work: WorkId, machine: String?, turn: ViewAddress.Turn?) -> some View {
         let choices = window.store.projection.checkouts(for: .work(work))
-        let workspace = window.store.projection.workspace(selection)
-        let scope = ChangesScope(choices, requested: machine ?? workspace?.machine)
+        let scope = ChangesScope(choices, requested: machine, preferred: selection.machineId)
         if choices.isEmpty {
             StateView("No Workspace yet")
         } else {
@@ -156,8 +155,11 @@ struct WorkDetailView: View {
                     Text(workEvidence(report)).foregroundStyle(palette.textSecondary)
                     workspaceFacet(report)
                 } else if let report = window.store.projection.session(selection) {
-                    Text(workEvidence(report)).foregroundStyle(palette.textSecondary)
                     WorkFacet("Session") { sessionLine(report.value, evidence: workEvidence(report)) }
+                    if let id = report.value.workspaceId,
+                       let workspace = window.store.projection.workspace(.workspace(machineId: report.machine, id: id)) {
+                        workspaceFacet(workspace)
+                    }
                     if report.machine == window.store.localMachineId, window.store.projection.workID(for: selection) == nil { bindFacet }
                 } else {
                     Text("No Machine reports this selection.")
@@ -300,10 +302,11 @@ struct WorkDetailView: View {
 
     private func workspaceFacet(_ report: WorkTreeProjection.Report<Workspace>) -> some View {
         let workspace = report.value
+        let place = ViewAddress.Place.workspace(machineId: report.machine, id: workspace.id)
         return WorkFacet("Workspace") {
-            Text(workEvidence(report)).metadataStyle(palette)
-            if case .work = selection {
-                Button { window.navigate(to: .init(place: .workspace(machineId: report.machine, id: workspace.id))) } label: {
+            if case .work = selection { Text(workEvidence(report)).metadataStyle(palette) }
+            if selection != place {
+                Button { window.navigate(to: .init(place: place)) } label: {
                     HStack(spacing: Spacing.xs) {
                         Text(workspace.branch).contentStrongFont()
                         Image(systemName: "chevron.right")
@@ -330,7 +333,7 @@ struct WorkDetailView: View {
                 Text("Failing checks · \(ci.failingChecks.joined(separator: ", "))")
                     .foregroundStyle(palette.textSecondary)
             }
-            WorkspaceActionsView(window: window, selection: .workspace(machineId: report.machine, id: workspace.id))
+            WorkspaceActionsView(window: window, selection: place)
         }
     }
 

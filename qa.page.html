@@ -1,0 +1,10 @@
+<h1>QA: Reattach after unobserved Session end</h1>
+<h2>Walked</h2>
+<ul>
+<li>Rust transport tests (real server + holder): restart with provider exit while offline, terminal gone before first attach, open failure keeps its error. 3/3 pass.</li>
+<li>Swift: sessionTerminalPostConnectReattach, shell dock replacement, ServerConnectionTests. 12/12 pass.</li>
+<li>Rendered screenshots (Dark/Light/Terracotta, narrow and wide) of desktop-disconnected-end-tui: message "Session terminal ended while disconnected; reattach to continue." with Reattach, retained screen visible, no stock controls, no leaked IDs. Inspected Terracotta wide and Light narrow.</li>
+</ul>
+<h2>Fixes</h2><p>None needed.</p>
+<h2>Not reached</h2><p>Live Desktop app against a real stopped server (display host needed). Covered by the headless tests above.</p>
+<h2>Still broken</h2><p>Nothing found.</p>

@@ -123,9 +123,10 @@ Passes 1–2 complete in `2a35a7bfcc`. All six Rust status tests passed, includi
 
 ## Deferred findings
 
-For `ship-review`; none blocks `implement`. Source: `.lf/scratch/concept-review.page.html`.
+For `ship-review`. The built concept review (pass 1, at `b5998baff4`) found the model holds and raised no Review targets; the three Rust acceptance tests passed at HEAD (`.lf/scratch/transport-check4.log`). Source: `.lf/scratch/concept-review.page.html`.
+
+- **Reattach after an open error repeats the open (note).** It fails the same way until the cause is fixed; `docs/sessions.md` says so. A distinct label would be a second noun for one action.
 
 - **Observed finish is the one ended state without Reattach (challenge to a kept constraint).** After this Task the button tracks what the viewer saw: finished-while-asleep offers **Reattach**, finished-while-watching does not. Mobile offers **Start it again** on every ended Session (`swift/LoopflowiOS/TerminalView.swift:96`). Alternative: delete `case (.ended, .finished): nil` so every ended Session pane offers Reattach and Desktop stops reading `close` for the button. #2442 kept "finished: still no button", so the plan keeps it. Cost later: one Swift line, one test argument, one docs row.
 - **Desktop drops the recorded exit code (note, separate outcome, ~15 lines).** Local `NotFound` carries `exit_code`/`provider`; the CLI prints the provider exit line for a non-zero code (`finish_local_view`). `Ok(None)` replaces today's "the agent in terminal … exited with 1" with the generic unobserved-end copy.
 - **`State::Ended` means "final reading from this relay"** (it also carries an open that never produced a terminal). Name is narrower than its use; a rename is a wire migration with no behavior. Note only.
-- **Dropped from Pass 1:** the remote test that stubbed the reconnect closure with `|| Ok(None)`; it reached only the arm the local test already covers through real code.

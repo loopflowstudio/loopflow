@@ -162,10 +162,10 @@ after rebuilding. In **Chat** on Mac and iPhone, a compiled
 page referenced by a turn's `lf page build` or `lf page show` (or historical
 `lf page open`) call renders as an
 inline card built from the page's `#lf-page` stamp (`controls`) without parsing
-HTML. Picking an option in the card writes to the same saved selection state as
-the full page—so choices made inline appear selected when you click **Open full
-page** (opening **Companion → Review**), and the reverse—and adds the note to
-your next message. Pages built
+HTML. Picking an option in the card writes to the same saved selection state and
+comment queue as the full page—so choices made inline appear selected when you
+click **Open full page** (opening **Companion → Review**), and the reverse—and
+adds the note to the page owner’s next message. Pages built
 without `controls` in their stamp, missing files, or files larger than 256 KiB
 appear as plain links. If `lf server` stops or restarts while a
 page is open in a browser (or a stale URL fails to reconnect), the page shows a
@@ -842,13 +842,25 @@ Checkpoint · ship-review                         Steer instead
   after a disconnect.
 - **Inline `lf page` cards.** When a turn runs `lf page build` or
   `lf page show` (formerly `lf page open`), Chat shows the choices from the
-  compiled page’s `#lf-page` controls. Picking one queues a note for your
-  next message. **Open full page** opens **Companion → Review** on Desktop
-  and Mobile. Choices stay in sync when Chat and Review share the same Work.
-  On Desktop, a bound Session keeps its choices even when you open Chat from
-  the unbound Workspace row. The page opens under the Session’s Work without
-  appearing in its Review list. An unbound Session shows just a clickable
-  path in a bound Workspace. If neither is bound, Chat shows no card.
+  compiled page’s `#lf-page` controls. Picking one queues a note on the page’s
+  owning Work—the Workspace’s Work first, falling back to the Session’s Work
+  when the Workspace is unbound—so inline choices and **Companion → Review**
+  always stay in sync via **Open full page**.
+
+  When the Workspace belongs to a different Work than the Session (or the
+  Session is unbound in a bound Workspace), picking an option queues the note
+  on the Workspace’s Work and shows where it will go:
+
+  ```text
+  1 note goes with your next message in Auth rollout   Open
+  ```
+
+  Click **Open** to switch to that Work and send the note. When the Session’s
+  own Work owns the page—including a bound Session viewed from an unbound
+  Workspace row, where the page opens under the Session’s Work without
+  appearing in its Review list—the note rides with this Chat’s next message
+  with no footer. If neither the Session nor its Workspace is bound, Chat
+  shows no card.
 - **Per-turn checkout diff cards.** After turns where tracked or untracked
   checkout files changed between turn-boundary snapshots, Chat inserts a
   collapsed card labelled **Checkout changes observed between snapshots · N

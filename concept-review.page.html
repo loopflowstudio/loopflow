@@ -4,15 +4,18 @@
   Area: how Rust names a Work, from what a person types, through SQLite, routing
   between Machines, and the wire to Desktop and Mobile. Setup served: one laptop
   and one always-on hub (<code>mini</code>), each with its own store, plus a phone.
-  This is a <strong>built review</strong> of the branch at <code>41f0a32d88</code>:
-  four passes plus a compress pass, 252 files.
+  This is a <strong>built review</strong> of the branch at <code>1ca6b5b0d1</code>:
+  four passes, a CI fixture fix and two compress passes, 256 files. The first
+  built review ran at <code>41f0a32d88</code>; this one re-reads what changed since.
 </p>
 
 <p>
   Verdict: <strong>advance</strong>. The code now has the concept the domain has.
   One new noun (<code>TaskLookup</code>) arrived during the build without an
   inventory entry; it follows recorded direction and is deferred with a concrete
-  way to delete it. Nothing here is irreversible: stored bytes do not change.
+  way to delete it. Since the last review, storage writes stopped re-parsing
+  their own IDs and three SQLite test fixtures took real Work IDs; neither moved
+  a concept. Nothing here is irreversible: stored bytes do not change.
 </p>
 
 <section data-region="concepts">
@@ -87,15 +90,15 @@
       <tr><td>No <code>TaskId</code> in code, docs, fixtures</td><td>Met</td><td>Grep run in this review: zero hits.</td></tr>
       <tr>
         <td>No <code>WorkId</code> → str → <code>WorkId</code> round trips</td><td>Met</td>
-        <td>40 remaining <code>WorkId::parse(x.as_str())</code> hits read in this review; each converts a <code>RepositoryId</code>, <code>WaveId</code> or <code>ProjectId</code>, and most sit in test modules.</td>
+        <td>56 <code>WorkId::parse(x.as_str())</code> hits at HEAD (40 at the last review; compress moved Wave and repository conversions out to the callers). Each one read here converts a <code>RepositoryId</code>, <code>WaveId</code> or <code>ProjectId</code>; over half sit in test modules.</td>
       </tr>
-      <tr><td>Repository rules on protocol 62</td><td>Met</td><td><code>scripts/check_repo_rules.py</code> run in this review: passed.</td></tr>
+      <tr><td>Repository rules on protocol 62</td><td>Met</td><td><code>scripts/check_repo_rules.py</code> re-run at HEAD: passed. <code>REVISION</code> and <code>MIN_REVISION</code> are 62.</td></tr>
       <tr><td>Selector helper below routing deleted</td><td>Met</td><td><code>addressed_task</code> has no hits; <code>is_routable_task</code> is the exact check the plan named.</td></tr>
       <tr>
         <td>Focused Rust tests and real-store parity</td><td>Met, from the QA pass</td>
-        <td><code>.lf/scratch/qa.page.html</code>, written after the compress commit: model id, storage children, DTO fixtures and work_route tests pass; identical Work ID sets against the installed <code>lf</code> on copies of the laptop store (3,075 tasks) and the mini store (2,836). Not re-run here.</td>
+        <td><code>.lf/scratch/qa.page.html</code>, written after the compress commit: model id, storage children, DTO fixtures and work_route tests pass; identical Work ID sets against the installed <code>lf</code> on copies of the laptop store (3,075 tasks) and the mini store (2,836). Those ran before the last two commits. Re-run here after them: <code>cargo test -p loopflow-storage --lib sqlite::tracker_actions::</code>, 14 passed. The full storage and execution suites and a parity re-run belong to QA (question 14).</td>
       </tr>
-      <tr><td>Swift DTO round trips</td><td>Deferred to gate / CI</td><td>80 Swift tests passed in Pass 3; QA did not reach them after compress, and compress touched no Swift.</td></tr>
+      <tr><td>Swift DTO round trips</td><td>Deferred to gate / CI</td><td>80 Swift tests passed in Pass 3. Neither compress pass touched Swift; the merge from <code>main</code> brought Swift renames that this branch does not own. PR #2453 shows no check runs for HEAD yet.</td></tr>
     </tbody>
   </table>
 </section>
@@ -200,11 +203,30 @@
   <lf-component name="decision" id="b5" title="RepositoryId, ProjectId and WaveId stay lenient" recommendation="File Task">
     <p><strong>Separate outcome, small each. Carried.</strong></p>
     <p>
-      The 40 surviving <code>WorkId::parse(x.as_str())</code> conversions are all
+      The 56 surviving <code>WorkId::parse(x.as_str())</code> conversions are all
       these. <code>WorkSelector::id()</code>'s opaque-ID fallback is dead for the
       same reason and goes in the same follow-up.
     </p>
     <lf-file path="rust/loopflow-model/src/id.rs" lines="91-94"></lf-file>
+  </lf-component>
+
+  <lf-component name="decision" id="b7" title="Plan exchange values still carry Work IDs as text" recommendation="File Task">
+    <p><strong>Separate outcome, small to medium. New in this pass.</strong></p>
+    <p>
+      <code>WorkValue::TaskParent</code>, <code>CommentTask</code>,
+      <code>ProjectWave</code> and <code>TaskProject</code> hold IDs as
+      <code>String</code>, read from SQLite as text, while
+      <code>MemoryOwner</code> beside them is a <code>WorkId</code>. The released
+      multi-table writer is keyed by table name and string ID for the same
+      reason: it also writes Waves, Projects, comments and memories. The second
+      compress pass gave Task writes a typed path (<code>enqueue_edit</code> with
+      an owner) and left this one as the entry for released records. Typing the
+      values changes what a Machine accepts from a peer's plan exchange, so it
+      wants its own look at both stores. A person sees nothing different today.
+    </p>
+    <lf-file path="rust/loopflow-storage/src/sqlite/tracker_actions.rs" lines="459-490">
+      <lf-note line="471">The one place a Task ID is still parsed from text inside storage; the table name picks the owner kind.</lf-note>
+    </lf-file>
   </lf-component>
 
   <lf-component name="decision" id="b6" title="Protocol 62 is forced by a schema name" recommendation="Drop">
@@ -243,5 +265,6 @@
   <p>None that block. Follow-ups worth filing after this lands:</p>
   <button data-lf='{"kind":"work.create","title":"Resolve work move, session move and ssh --task selectors with addressed_work and delete TaskLookup"}'>File: delete TaskLookup</button>
   <button data-lf='{"kind":"work.create","title":"Collapse kind-tagged Work refs (WorkRef, ChildRef, ActionOwner) onto WorkId"}'>File: collapse kind-tagged refs</button>
+  <button data-lf='{"kind":"work.create","title":"Type Work IDs inside plan exchange values (TaskParent, CommentTask, ProjectWave, TaskProject)"}'>File: type plan exchange IDs</button>
   <button data-lf='{"kind":"work.create","title":"Make RepositoryId, ProjectId and WaveId strict and drop WorkSelector opaque-ID fallback"}'>File: strict RepositoryId / ProjectId / WaveId</button>
 </section>

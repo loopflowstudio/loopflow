@@ -1157,15 +1157,18 @@ button.lf-mark-number {
   Area: how Rust names a Work, from what a person types, through SQLite, routing
   between Machines, and the wire to Desktop and Mobile. Setup served: one laptop
   and one always-on hub (<code>mini</code>), each with its own store, plus a phone.
-  This is a <strong>built review</strong> of the branch at <code>41f0a32d88</code>:
-  four passes plus a compress pass, 252 files.
+  This is a <strong>built review</strong> of the branch at <code>1ca6b5b0d1</code>:
+  four passes, a CI fixture fix and two compress passes, 256 files. The first
+  built review ran at <code>41f0a32d88</code>; this one re-reads what changed since.
 </p>
 
 <p>
   Verdict: <strong>advance</strong>. The code now has the concept the domain has.
   One new noun (<code>TaskLookup</code>) arrived during the build without an
   inventory entry; it follows recorded direction and is deferred with a concrete
-  way to delete it. Nothing here is irreversible: stored bytes do not change.
+  way to delete it. Since the last review, storage writes stopped re-parsing
+  their own IDs and three SQLite test fixtures took real Work IDs; neither moved
+  a concept. Nothing here is irreversible: stored bytes do not change.
 </p>
 
 <section data-region="concepts">
@@ -1240,15 +1243,15 @@ button.lf-mark-number {
       <tr><td>No <code>TaskId</code> in code, docs, fixtures</td><td>Met</td><td>Grep run in this review: zero hits.</td></tr>
       <tr>
         <td>No <code>WorkId</code> → str → <code>WorkId</code> round trips</td><td>Met</td>
-        <td>40 remaining <code>WorkId::parse(x.as_str())</code> hits read in this review; each converts a <code>RepositoryId</code>, <code>WaveId</code> or <code>ProjectId</code>, and most sit in test modules.</td>
+        <td>56 <code>WorkId::parse(x.as_str())</code> hits at HEAD (40 at the last review; compress moved Wave and repository conversions out to the callers). Each one read here converts a <code>RepositoryId</code>, <code>WaveId</code> or <code>ProjectId</code>; over half sit in test modules.</td>
       </tr>
-      <tr><td>Repository rules on protocol 62</td><td>Met</td><td><code>scripts/check_repo_rules.py</code> run in this review: passed.</td></tr>
+      <tr><td>Repository rules on protocol 62</td><td>Met</td><td><code>scripts/check_repo_rules.py</code> re-run at HEAD: passed. <code>REVISION</code> and <code>MIN_REVISION</code> are 62.</td></tr>
       <tr><td>Selector helper below routing deleted</td><td>Met</td><td><code>addressed_task</code> has no hits; <code>is_routable_task</code> is the exact check the plan named.</td></tr>
       <tr>
         <td>Focused Rust tests and real-store parity</td><td>Met, from the QA pass</td>
-        <td><code>.lf/scratch/qa.page.html</code>, written after the compress commit: model id, storage children, DTO fixtures and work_route tests pass; identical Work ID sets against the installed <code>lf</code> on copies of the laptop store (3,075 tasks) and the mini store (2,836). Not re-run here.</td>
+        <td><code>.lf/scratch/qa.page.html</code>, written after the compress commit: model id, storage children, DTO fixtures and work_route tests pass; identical Work ID sets against the installed <code>lf</code> on copies of the laptop store (3,075 tasks) and the mini store (2,836). Those ran before the last two commits. Re-run here after them: <code>cargo test -p loopflow-storage --lib sqlite::tracker_actions::</code>, 14 passed. The full storage and execution suites and a parity re-run belong to QA (question 14).</td>
       </tr>
-      <tr><td>Swift DTO round trips</td><td>Deferred to gate / CI</td><td>80 Swift tests passed in Pass 3; QA did not reach them after compress, and compress touched no Swift.</td></tr>
+      <tr><td>Swift DTO round trips</td><td>Deferred to gate / CI</td><td>80 Swift tests passed in Pass 3. Neither compress pass touched Swift; the merge from <code>main</code> brought Swift renames that this branch does not own. PR #2453 shows no check runs for HEAD yet.</td></tr>
     </tbody>
   </table>
 </section>
@@ -1504,7 +1507,7 @@ button.lf-mark-number {
   <div class="lf-decision-body">
     <p><strong>Separate outcome, small each. Carried.</strong></p>
     <p>
-      The 40 surviving <code>WorkId::parse(x.as_str())</code> conversions are all
+      The 56 surviving <code>WorkId::parse(x.as_str())</code> conversions are all
       these. <code>WorkSelector::id()</code>'s opaque-ID fallback is dead for the
       same reason and goes in the same follow-up.
     </p>
@@ -1516,6 +1519,69 @@ button.lf-mark-number {
 </tbody></table></div></div>
   </div>
   <div data-choice="b5" data-label="RepositoryId, ProjectId and WaveId stay lenient">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+  <div class="lf-decision" data-decision-id="b7">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">Plan exchange values still carry Work IDs as text</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
+  </div>
+  <div class="lf-decision-body">
+    <p><strong>Separate outcome, small to medium. New in this pass.</strong></p>
+    <p>
+      <code>WorkValue::TaskParent</code>, <code>CommentTask</code>,
+      <code>ProjectWave</code> and <code>TaskProject</code> hold IDs as
+      <code>String</code>, read from SQLite as text, while
+      <code>MemoryOwner</code> beside them is a <code>WorkId</code>. The released
+      multi-table writer is keyed by table name and string ID for the same
+      reason: it also writes Waves, Projects, comments and memories. The second
+      compress pass gave Task writes a typed path (<code>enqueue_edit</code> with
+      an owner) and left this one as the entry for released records. Typing the
+      values changes what a Machine accepts from a peer's plan exchange, so it
+      wants its own look at both stores. A person sees nothing different today.
+    </p>
+    <div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/tracker_actions.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/tracker_actions.rs</span><span class="lf-codeblock-range">:459-490</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="459"><td class="lf-ln lf-ln-single">459</td><td>/// Resolve the owner of a released planning record.</td></tr>
+<tr class="lf-code-row" data-line="460"><td class="lf-ln lf-ln-single">460</td><td>pub(super) fn enqueue_record_change(</td></tr>
+<tr class="lf-code-row" data-line="461"><td class="lf-ln lf-ln-single">461</td><td>    conn: &amp;Connection,</td></tr>
+<tr class="lf-code-row" data-line="462"><td class="lf-ln lf-ln-single">462</td><td>    table: &amp;str,</td></tr>
+<tr class="lf-code-row" data-line="463"><td class="lf-ln lf-ln-single">463</td><td>    id: &amp;str,</td></tr>
+<tr class="lf-code-row" data-line="464"><td class="lf-ln lf-ln-single">464</td><td>    value: &amp;WorkValue,</td></tr>
+<tr class="lf-code-row" data-line="465"><td class="lf-ln lf-ln-single">465</td><td>) -&gt; StoreResult&lt;()&gt; {</td></tr>
+<tr class="lf-code-row" data-line="466"><td class="lf-ln lf-ln-single">466</td><td>    // Skip local-only fields before looking up their tracker owner.</td></tr>
+<tr class="lf-code-row" data-line="467"><td class="lf-ln lf-ln-single">467</td><td>    if ActionKind::of(value).is_none() {</td></tr>
+<tr class="lf-code-row" data-line="468"><td class="lf-ln lf-ln-single">468</td><td>        return Ok(());</td></tr>
+<tr class="lf-code-row" data-line="469"><td class="lf-ln lf-ln-single">469</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="470"><td class="lf-ln lf-ln-single">470</td><td>    let (owner, comment) = match table {</td></tr>
+<tr class="lf-code-row" data-line="471"><td class="lf-ln lf-ln-single">471</td><td>        &quot;tasks&quot; =&gt; (ActionOwner::Task(WorkId::parse(id)?), None),</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">The one place a Task ID is still parsed from text inside storage; the table name picks the owner kind.</td></tr>
+<tr class="lf-code-row" data-line="472"><td class="lf-ln lf-ln-single">472</td><td>        &quot;projects&quot; =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="473"><td class="lf-ln lf-ln-single">473</td><td>            let work = conn.query_row(&quot;SELECT wave_id FROM projects WHERE id=?1&quot;, [id], |row| {</td></tr>
+<tr class="lf-code-row" data-line="474"><td class="lf-ln lf-ln-single">474</td><td>                row.get(0)</td></tr>
+<tr class="lf-code-row" data-line="475"><td class="lf-ln lf-ln-single">475</td><td>            })?;</td></tr>
+<tr class="lf-code-row" data-line="476"><td class="lf-ln lf-ln-single">476</td><td>            (ActionOwner::Project(work), None)</td></tr>
+<tr class="lf-code-row" data-line="477"><td class="lf-ln lf-ln-single">477</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="478"><td class="lf-ln lf-ln-single">478</td><td>        // A comment goes out on its Task, behind the Task&#39;s creation.</td></tr>
+<tr class="lf-code-row" data-line="479"><td class="lf-ln lf-ln-single">479</td><td>        &quot;task_comments&quot; =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="480"><td class="lf-ln lf-ln-single">480</td><td>            let task = conn.query_row(</td></tr>
+<tr class="lf-code-row" data-line="481"><td class="lf-ln lf-ln-single">481</td><td>                &quot;SELECT task_id FROM task_comments WHERE id=?1&quot;,</td></tr>
+<tr class="lf-code-row" data-line="482"><td class="lf-ln lf-ln-single">482</td><td>                [id],</td></tr>
+<tr class="lf-code-row" data-line="483"><td class="lf-ln lf-ln-single">483</td><td>                |row| row.get(0),</td></tr>
+<tr class="lf-code-row" data-line="484"><td class="lf-ln lf-ln-single">484</td><td>            )?;</td></tr>
+<tr class="lf-code-row" data-line="485"><td class="lf-ln lf-ln-single">485</td><td>            (ActionOwner::Task(task), Some(id))</td></tr>
+<tr class="lf-code-row" data-line="486"><td class="lf-ln lf-ln-single">486</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="487"><td class="lf-ln lf-ln-single">487</td><td>        _ =&gt; return Ok(()),</td></tr>
+<tr class="lf-code-row" data-line="488"><td class="lf-ln lf-ln-single">488</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="489"><td class="lf-ln lf-ln-single">489</td><td>    enqueue_edit(conn, &amp;owner, value, comment)</td></tr>
+<tr class="lf-code-row" data-line="490"><td class="lf-ln lf-ln-single">490</td><td>}</td></tr>
+</tbody></table></div></div>
+  </div>
+  <div data-choice="b7" data-label="Plan exchange values still carry Work IDs as text">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1613,10 +1679,11 @@ button.lf-mark-number {
   <p>None that block. Follow-ups worth filing after this lands:</p>
   <button data-lf='{"kind":"work.create","follows":null,"creation_id":"__LF_CREATION_ID__","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","title":"Resolve work move, session move and ssh --task selectors with addressed_work and delete TaskLookup","request":null,"flow":null,"session_id":null,"run":false}'>File: delete TaskLookup</button>
   <button data-lf='{"kind":"work.create","follows":null,"creation_id":"__LF_CREATION_ID__","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","title":"Collapse kind-tagged Work refs (WorkRef, ChildRef, ActionOwner) onto WorkId","request":null,"flow":null,"session_id":null,"run":false}'>File: collapse kind-tagged refs</button>
+  <button data-lf='{"kind":"work.create","follows":null,"creation_id":"__LF_CREATION_ID__","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","title":"Type Work IDs inside plan exchange values (TaskParent, CommentTask, ProjectWave, TaskProject)","request":null,"flow":null,"session_id":null,"run":false}'>File: type plan exchange IDs</button>
   <button data-lf='{"kind":"work.create","follows":null,"creation_id":"__LF_CREATION_ID__","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","title":"Make RepositoryId, ProjectId and WaveId strict and drop WorkSelector opaque-ID fallback","request":null,"flow":null,"session_id":null,"run":false}'>File: strict RepositoryId / ProjectId / WaveId</button>
 </section>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"6a74fe"},"steer":{"kind":"work","work_id":"6a74fef8-b80f-82f5-b0d7-e4676c667700"},"operations":[{"creation_id":"__LF_CREATION_ID__","flow":null,"follows":null,"kind":"work.create","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","request":null,"run":false,"session_id":null,"title":"Resolve work move, session move and ssh --task selectors with addressed_work and delete TaskLookup"},{"creation_id":"__LF_CREATION_ID__","flow":null,"follows":null,"kind":"work.create","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","request":null,"run":false,"session_id":null,"title":"Collapse kind-tagged Work refs (WorkRef, ChildRef, ActionOwner) onto WorkId"},{"creation_id":"__LF_CREATION_ID__","flow":null,"follows":null,"kind":"work.create","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","request":null,"run":false,"session_id":null,"title":"Make RepositoryId, ProjectId and WaveId strict and drop WorkSelector opaque-ID fallback"}],"images":[],"base":"4ee47f329cf570de14977b291ef680782ebb6239","head":"41f0a32d88","path":".lf/scratch/concept-review.html","build_id":"237f5890447b1776","controls":[{"kind":"choice","id":"b1","label":"TaskLookup is a new noun the inventory did not list","reference":"`.lf/scratch/concept-review.html` § TaskLookup is a new noun the inventory did not list: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b2","label":"lf session move --task takes text in one branch and a WorkId in the other","reference":"`.lf/scratch/concept-review.html` § lf session move --task takes text in one branch and a WorkId in the other: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b3","label":"An unbound Workspace PR now shows a null owner on the wire","reference":"`.lf/scratch/concept-review.html` § An unbound Workspace PR now shows a null owner on the wire: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b4","label":"Kind-tagged refs still sit beside an ID that names any kind","reference":"`.lf/scratch/concept-review.html` § Kind-tagged refs still sit beside an ID that names any kind: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b5","label":"RepositoryId, ProjectId and WaveId stay lenient","reference":"`.lf/scratch/concept-review.html` § RepositoryId, ProjectId and WaveId stay lenient: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b6","label":"Protocol 62 is forced by a schema name","reference":"`.lf/scratch/concept-review.html` § Protocol 62 is forced by a schema name: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":61,"min_revision":61}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"6a74fe"},"steer":{"kind":"work","work_id":"6a74fef8-b80f-82f5-b0d7-e4676c667700"},"operations":[{"creation_id":"__LF_CREATION_ID__","flow":null,"follows":null,"kind":"work.create","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","request":null,"run":false,"session_id":null,"title":"Resolve work move, session move and ssh --task selectors with addressed_work and delete TaskLookup"},{"creation_id":"__LF_CREATION_ID__","flow":null,"follows":null,"kind":"work.create","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","request":null,"run":false,"session_id":null,"title":"Collapse kind-tagged Work refs (WorkRef, ChildRef, ActionOwner) onto WorkId"},{"creation_id":"__LF_CREATION_ID__","flow":null,"follows":null,"kind":"work.create","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","request":null,"run":false,"session_id":null,"title":"Type Work IDs inside plan exchange values (TaskParent, CommentTask, ProjectWave, TaskProject)"},{"creation_id":"__LF_CREATION_ID__","flow":null,"follows":null,"kind":"work.create","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","request":null,"run":false,"session_id":null,"title":"Make RepositoryId, ProjectId and WaveId strict and drop WorkSelector opaque-ID fallback"}],"images":[],"base":"62df58f2ea616c4a2a0b6917eceea862cb4e01e7","head":"1ca6b5b0d1","path":".lf/scratch/concept-review.html","build_id":"50eda3c94fc39f29","controls":[{"kind":"choice","id":"b1","label":"TaskLookup is a new noun the inventory did not list","reference":"`.lf/scratch/concept-review.html` § TaskLookup is a new noun the inventory did not list: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b2","label":"lf session move --task takes text in one branch and a WorkId in the other","reference":"`.lf/scratch/concept-review.html` § lf session move --task takes text in one branch and a WorkId in the other: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b3","label":"An unbound Workspace PR now shows a null owner on the wire","reference":"`.lf/scratch/concept-review.html` § An unbound Workspace PR now shows a null owner on the wire: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b4","label":"Kind-tagged refs still sit beside an ID that names any kind","reference":"`.lf/scratch/concept-review.html` § Kind-tagged refs still sit beside an ID that names any kind: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b5","label":"RepositoryId, ProjectId and WaveId stay lenient","reference":"`.lf/scratch/concept-review.html` § RepositoryId, ProjectId and WaveId stay lenient: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b7","label":"Plan exchange values still carry Work IDs as text","reference":"`.lf/scratch/concept-review.html` § Plan exchange values still carry Work IDs as text: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b6","label":"Protocol 62 is forced by a schema name","reference":"`.lf/scratch/concept-review.html` § Protocol 62 is forced by a schema name: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":61,"min_revision":61}}</script>
 <script>
 (function () {
   "use strict";

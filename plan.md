@@ -149,9 +149,10 @@ Completed in `8d94d21578`. Desktop and Mobile carry typed link loss through diag
 
 ## Deferred findings
 
-Concept review (plan stage, 2026-12-30) found nothing that blocks `implement`. For `ship-review`:
+Concept review (plan stage and built at `afe20dbd03`, 2026-12-30) found nothing that blocks the outcome; no `## Review targets`. Focused lost-link tests (28) re-passed at `afe20dbd03`; the full filtered suites last ran at `8d94d21578`, so gate owns them at `HEAD`. For `ship-review`:
 
 - **Dedicated error type instead of a field** (challenge to the brief; separate outcome). `throw LinkLoss.disconnected` with `error is LinkLoss`, matching how `ServerWatchUnavailable` is recognized, is about ten lines smaller. Cost: `machineConnectionMessage` (`MachineConnection.swift:193`) must learn the type or the phone shows the generic "Couldn’t connect…" sentence for a disconnect. Recommendation: keep the field.
 - **`URLError` and POSIX stay separate encodings of the same fact** (separate outcome, ~60 lines across both carriers). Translating at the carriers would leave `lostLink` reading one field, but phone copy depends on the raw `URLError` code.
 - **Any `NSPOSIXErrorDomain` error is a lost link** (note, pre-existing). A permissions error from `ServerConnection.swift:97,108` retries like a refused connection.
 - **A phone socket closed locally reads as `.disconnected`** (note, pre-existing). `MachineSocket.connectionError` checks its own `closed` flag, which makes the "Machine connection closed" sentence at `MachineConnection.swift:132` unreachable. Carried over unchanged.
+- **`init(lost:machine:)`'s `machine:` has no production caller** (note). Kept as the supported way to attach a diagnostic without losing the cause; delete it if no carrier passes one once this has shipped a while.

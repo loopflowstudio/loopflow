@@ -2,16 +2,18 @@
 
 <p>Area: how Desktop and Mobile decide a connection was lost before an answer arrived
 (<code>ServerLink.lostLink</code>, its 13 producers and 9 consumers), for one Mac running the local server
-and one phone reaching it over Tailscale. Reviewed at the plan stage: the branch has no code yet, so
-everything marked <em>proposed</em> below is from <code>.lf/scratch/plan.md</code>.</p>
+and one phone reaching it over Tailscale. Reviewed as built at <code data-no-check>afe20dbd03</code>.</p>
 
-<p><strong>Verdict:</strong> the plan puts the fact in the right place and nothing blocks <code>implement</code>.
-Three alternatives and two pre-existing oddities are recorded under <code>## Deferred findings</code> in the plan.</p>
+<p><strong>Verdict: advance.</strong> The code matches the domain model the plan chose. The legacy search
+(<code>ServerLink.(disconnected|unanswered|handshakeExpired)</code>, <code>contains(error.message)</code>) returns
+nothing, the 61 Desktop and 63 iOS tests passed at the implement commit, and the focused lost-link tests
+(28 tests: <code>PendingChangesTests</code> plus the three new <code>ServerClientTests</code> cases) pass again at
+<code>HEAD</code> after compress. Full affected suites at <code>HEAD</code> are left to gate.</p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
-  <thead><tr><th>Domain concept</th><th>Code today</th><th>After the plan</th></tr></thead>
+  <thead><tr><th>Domain concept</th><th>Before</th><th>At HEAD</th></tr></thead>
   <tbody>
     <tr>
       <td><strong>Lost link</strong>: the connection ended before an answer, so the request's outcome is unknown and a resend under the same request ID is safe.</td>
@@ -45,33 +47,26 @@ predicate anything today (<code>WorkAdmissionVerticalSliceTests.swift:48</code>)
 
 <lf-component name="before-after">
   <div slot="before">
-    <lf-file path="swift/Loopflow/Services/ServerLink.swift" lines="61-83"></lf-file>
+    <lf-file path="swift/Loopflow/Services/ServerLink.swift" lines="61-83" rev="base"></lf-file>
   </div>
   <div slot="after">
-    <p><em>Proposed (plan.md, not yet written):</em></p>
-<pre><code>/// A connection lost before an answer arrived: the request's outcome is unknown, not failed.
-public enum LinkLoss: Hashable, Sendable, CaseIterable {
-    case disconnected, unanswered, handshakeExpired
-    public var sentence: String { … the three sentences, verbatim … }
-}
-
-public static let closed = "Server connection closed"
-
-public static func lostLink(_ error: any Error) -> Bool {
-    if let error = error as? URLError { … unchanged … }
-    if let error = error as? RegistryQueryError { return error.loss != nil }
-    return (error as NSError).domain == NSPOSIXErrorDomain
-}
-
-// RegistryQuery.swift
-public let loss: LinkLoss?            // nil from every existing initializer
-public init(lost loss: LinkLoss, machine: String? = nil)</code></pre>
+    <lf-file path="swift/Loopflow/Services/ServerLink.swift" lines="32-43"></lf-file>
+    <lf-file path="swift/Loopflow/Services/ServerLink.swift" lines="76-92"></lf-file>
   </div>
 </lf-component>
 
-<p><strong>Recommendation: build the plan as written.</strong> One value (<code>LinkLoss</code>) produces both the
-fact and the sentence, so they cannot drift, and deleting the three constants makes the compiler find every producer
-and test double.</p>
+<lf-diff path="swift/Loopflow/Services/RegistryQuery.swift"></lf-diff>
+
+<p><strong>Recommendation: ship as built.</strong> One value (<code>LinkLoss</code>) produces both the fact and the
+sentence, so they cannot drift, and deleting the three constants made the compiler find every producer and test
+double. <code>linkLossDependsOnTheCauseEvenWithDiagnostics</code> pins the brief's hazard from both sides for every
+case: a diagnostic keeps the loss, and matching text alone (as a sentence, as machine text, or rebuilt from
+<code>FailureText</code>) does not create one.</p>
+
+<p>One thing compress changed in <code>bounded</code>: it now rethrows the body's own error untouched unless the
+expiry timer fired, and <code>expiredTransferReportsTheTimeoutThatClosedTheCarrier</code> proves the timeout wins over
+the EOF the close itself causes, against a real stalled Unix socket. The timer sets the flag before closing the
+carrier, so the order is fixed.</p>
 
 <h3>What changes that nobody sees</h3>
 
@@ -95,8 +90,16 @@ each to its catch site; none asks <code>lostLink</code>, so nothing a person see
 
 <h2>Review targets</h2>
 
-<p><code>plan.md</code> has no <code>## Review targets</code> section and this pass adds none: no finding blocks the
-outcome or contradicts recorded direction.</p>
+<p><code>plan.md</code> has no <code>## Review targets</code> section and this built pass adds none: no finding blocks
+the outcome, contradicts recorded direction, or shows the model wrong. The plan's two pass criteria stand in:</p>
+<table>
+  <thead><tr><th>Criterion</th><th>Status</th><th>Evidence</th></tr></thead>
+  <tbody>
+    <tr><td>Suites pass, including the dropped-reply check and the new typed-cause cases</td><td>met</td>
+        <td><code>.lf/scratch/link-desktop.log</code> (61 tests), <code>.lf/scratch/link-ios.log</code> (TEST SUCCEEDED) at the implement commit; 28 focused tests re-run at <code>HEAD</code></td></tr>
+    <tr><td>Legacy search prints nothing</td><td>met</td><td>re-run at <code>HEAD</code>, no output</td></tr>
+  </tbody>
+</table>
 
 <h2>Noun inventory verdicts</h2>
 
@@ -106,7 +109,7 @@ outcome or contradicts recorded direction.</p>
     <tr><td><code>LinkLoss</code></td><td>survives</td><td>Closed set that makes fact and sentence one value; <code>allCases</code> drives the tests.</td></tr>
     <tr><td><code>LinkLoss.handshakeExpired</code></td><td>survives, on copy alone</td><td>Differs from <code>unanswered</code> only by saying "within 10s". Collapsing it changes a sentence people read, which the plan excludes.</td></tr>
     <tr><td><code>RegistryQueryError.loss</code></td><td>survives</td><td>The only thing <code>lostLink</code> reads on this type.</td></tr>
-    <tr><td><code>init(lost:machine:)</code>'s <code>machine:</code></td><td>survives</td><td>No production caller passes it. It stays because the brief's hazard is exactly "someone attaches a diagnostic", and the test needs a way to build that.</td></tr>
+    <tr><td><code>init(lost:machine:)</code>'s <code>machine:</code></td><td>survives</td><td>No production caller passes it. It stays because the brief's hazard is exactly "someone attaches a diagnostic": the parameter is the supported way to do that, mirrors <code>init(_:machine:)</code>, and is what the test exercises. Deferred to ship-review as the one piece of surface with no production caller.</td></tr>
     <tr><td><code>ServerLink.closed</code></td><td>survives as a sentence</td><td>Closed on purpose; must never retry.</td></tr>
     <tr><td>three <code>String</code> constants</td><td>deleted</td><td>—</td></tr>
   </tbody>
@@ -147,7 +150,7 @@ outcome or contradicts recorded direction.</p>
     its own <code>closed</code> flag is set, including after a local <code>close()</code>. That makes the
     "Machine connection closed" sentence at <code>MachineConnection.swift:132</code> unreachable. Harmless today
     because <code>RemoteMobileClient</code> checks <code>invalidated</code> first and throws
-    <code>ServerLink.closed</code>; the plan carries the behavior over unchanged.</p>
+    <code>ServerLink.closed</code>; the branch carries the behavior over unchanged.</p>
   </lf-component>
 </section>
 

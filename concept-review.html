@@ -1155,16 +1155,18 @@ button.lf-mark-number {
 
 <p>Area: how Desktop and Mobile decide a connection was lost before an answer arrived
 (<code>ServerLink.lostLink</code>, its 13 producers and 9 consumers), for one Mac running the local server
-and one phone reaching it over Tailscale. Reviewed at the plan stage: the branch has no code yet, so
-everything marked <em>proposed</em> below is from <code>.lf/scratch/plan.md</code>.</p>
+and one phone reaching it over Tailscale. Reviewed as built at <code data-no-check>afe20dbd03</code>.</p>
 
-<p><strong>Verdict:</strong> the plan puts the fact in the right place and nothing blocks <code>implement</code>.
-Three alternatives and two pre-existing oddities are recorded under <code>## Deferred findings</code> in the plan.</p>
+<p><strong>Verdict: advance.</strong> The code matches the domain model the plan chose. The legacy search
+(<code>ServerLink.(disconnected|unanswered|handshakeExpired)</code>, <code>contains(error.message)</code>) returns
+nothing, the 61 Desktop and 63 iOS tests passed at the implement commit, and the focused lost-link tests
+(28 tests: <code>PendingChangesTests</code> plus the three new <code>ServerClientTests</code> cases) pass again at
+<code>HEAD</code> after compress. Full affected suites at <code>HEAD</code> are left to gate.</p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
-  <thead><tr><th>Domain concept</th><th>Code today</th><th>After the plan</th></tr></thead>
+  <thead><tr><th>Domain concept</th><th>Before</th><th>At HEAD</th></tr></thead>
   <tbody>
     <tr>
       <td><strong>Lost link</strong>: the connection ended before an answer, so the request's outcome is unknown and a resend under the same request ID is safe.</td>
@@ -1200,62 +1202,114 @@ predicate anything today (<code>WorkAdmissionVerticalSliceTests.swift:48</code>)
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <div class="lf-codeblock" data-path="swift/Loopflow/Services/ServerLink.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/ServerLink.swift</span><span class="lf-codeblock-range">:61-83</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>    /// A lost connection: requests in flight have unknown outcomes, not failures.</td></tr>
-<tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td>    public static let disconnected = &quot;Server disconnected; refresh state before retrying a command&quot;</td></tr>
-<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>    public static let closed = &quot;Server connection closed&quot;</td></tr>
-<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>    public static let unanswered = &quot;Loopflow server did not answer in time; check lf server status&quot;</td></tr>
-<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>    static let handshakeExpired = &quot;Loopflow server did not answer within 10s; check lf server status&quot;</td></tr>
-<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td></td></tr>
-<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>    /// Whether `error` lost the connection before an answer arrived, so a</td></tr>
-<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>    /// change sent again under its request ID still runs once.</td></tr>
-<tr class="lf-code-row" data-line="69"><td class="lf-ln lf-ln-single">69</td><td>    public static func lostLink(_ error: any Error) -&gt; Bool {</td></tr>
-<tr class="lf-code-row" data-line="70"><td class="lf-ln lf-ln-single">70</td><td>        if let error = error as? URLError {</td></tr>
-<tr class="lf-code-row" data-line="71"><td class="lf-ln lf-ln-single">71</td><td>            switch error.code {</td></tr>
-<tr class="lf-code-row" data-line="72"><td class="lf-ln lf-ln-single">72</td><td>            case .networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost,</td></tr>
-<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>                 .cannotFindHost, .dnsLookupFailed, .timedOut:</td></tr>
-<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>                return true</td></tr>
-<tr class="lf-code-row" data-line="75"><td class="lf-ln lf-ln-single">75</td><td>            default:</td></tr>
-<tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>                return false</td></tr>
-<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="78"><td class="lf-ln lf-ln-single">78</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="79"><td class="lf-ln lf-ln-single">79</td><td>        if let error = error as? RegistryQueryError {</td></tr>
-<tr class="lf-code-row" data-line="80"><td class="lf-ln lf-ln-single">80</td><td>            return [disconnected, handshakeExpired, unanswered].contains(error.message)</td></tr>
-<tr class="lf-code-row" data-line="81"><td class="lf-ln lf-ln-single">81</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="82"><td class="lf-ln lf-ln-single">82</td><td>        return (error as NSError).domain == NSPOSIXErrorDomain</td></tr>
-<tr class="lf-code-row" data-line="83"><td class="lf-ln lf-ln-single">83</td><td>    }</td></tr>
+    <div class="lf-codeblock" data-path="swift/Loopflow/Services/ServerLink.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/ServerLink.swift</span><span class="lf-codeblock-range">:61-83 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="61"><td class="lf-ln lf-ln-single">61</td><td>    /// A lost connection: requests in flight have unknown outcomes, not failures.</td></tr>
+<tr class="lf-code-row" data-old-line="62"><td class="lf-ln lf-ln-single">62</td><td>    public static let disconnected = &quot;Server disconnected; refresh state before retrying a command&quot;</td></tr>
+<tr class="lf-code-row" data-old-line="63"><td class="lf-ln lf-ln-single">63</td><td>    public static let closed = &quot;Server connection closed&quot;</td></tr>
+<tr class="lf-code-row" data-old-line="64"><td class="lf-ln lf-ln-single">64</td><td>    public static let unanswered = &quot;Loopflow server did not answer in time; check lf server status&quot;</td></tr>
+<tr class="lf-code-row" data-old-line="65"><td class="lf-ln lf-ln-single">65</td><td>    static let handshakeExpired = &quot;Loopflow server did not answer within 10s; check lf server status&quot;</td></tr>
+<tr class="lf-code-row" data-old-line="66"><td class="lf-ln lf-ln-single">66</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="67"><td class="lf-ln lf-ln-single">67</td><td>    /// Whether `error` lost the connection before an answer arrived, so a</td></tr>
+<tr class="lf-code-row" data-old-line="68"><td class="lf-ln lf-ln-single">68</td><td>    /// change sent again under its request ID still runs once.</td></tr>
+<tr class="lf-code-row" data-old-line="69"><td class="lf-ln lf-ln-single">69</td><td>    public static func lostLink(_ error: any Error) -&gt; Bool {</td></tr>
+<tr class="lf-code-row" data-old-line="70"><td class="lf-ln lf-ln-single">70</td><td>        if let error = error as? URLError {</td></tr>
+<tr class="lf-code-row" data-old-line="71"><td class="lf-ln lf-ln-single">71</td><td>            switch error.code {</td></tr>
+<tr class="lf-code-row" data-old-line="72"><td class="lf-ln lf-ln-single">72</td><td>            case .networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost,</td></tr>
+<tr class="lf-code-row" data-old-line="73"><td class="lf-ln lf-ln-single">73</td><td>                 .cannotFindHost, .dnsLookupFailed, .timedOut:</td></tr>
+<tr class="lf-code-row" data-old-line="74"><td class="lf-ln lf-ln-single">74</td><td>                return true</td></tr>
+<tr class="lf-code-row" data-old-line="75"><td class="lf-ln lf-ln-single">75</td><td>            default:</td></tr>
+<tr class="lf-code-row" data-old-line="76"><td class="lf-ln lf-ln-single">76</td><td>                return false</td></tr>
+<tr class="lf-code-row" data-old-line="77"><td class="lf-ln lf-ln-single">77</td><td>            }</td></tr>
+<tr class="lf-code-row" data-old-line="78"><td class="lf-ln lf-ln-single">78</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="79"><td class="lf-ln lf-ln-single">79</td><td>        if let error = error as? RegistryQueryError {</td></tr>
+<tr class="lf-code-row" data-old-line="80"><td class="lf-ln lf-ln-single">80</td><td>            return [disconnected, handshakeExpired, unanswered].contains(error.message)</td></tr>
+<tr class="lf-code-row" data-old-line="81"><td class="lf-ln lf-ln-single">81</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="82"><td class="lf-ln lf-ln-single">82</td><td>        return (error as NSError).domain == NSPOSIXErrorDomain</td></tr>
+<tr class="lf-code-row" data-old-line="83"><td class="lf-ln lf-ln-single">83</td><td>    }</td></tr>
 </tbody></table></div></div>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p><em>Proposed (plan.md, not yet written):</em></p>
-<pre><code>/// A connection lost before an answer arrived: the request's outcome is unknown, not failed.
-public enum LinkLoss: Hashable, Sendable, CaseIterable {
-    case disconnected, unanswered, handshakeExpired
-    public var sentence: String { … the three sentences, verbatim … }
-}
-
-public static let closed = "Server connection closed"
-
-public static func lostLink(_ error: any Error) -> Bool {
-    if let error = error as? URLError { … unchanged … }
-    if let error = error as? RegistryQueryError { return error.loss != nil }
-    return (error as NSError).domain == NSPOSIXErrorDomain
-}
-
-// RegistryQuery.swift
-public let loss: LinkLoss?            // nil from every existing initializer
-public init(lost loss: LinkLoss, machine: String? = nil)</code></pre>
+    <div class="lf-codeblock" data-path="swift/Loopflow/Services/ServerLink.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/ServerLink.swift</span><span class="lf-codeblock-range">:32-43</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>/// The link dropped or timed out before an answer arrived. The request&#39;s outcome is unknown.</td></tr>
+<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>public enum LinkLoss: Hashable, Sendable, CaseIterable {</td></tr>
+<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>    case disconnected, unanswered, handshakeExpired</td></tr>
+<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td></td></tr>
+<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>    public var sentence: String {</td></tr>
+<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>        switch self {</td></tr>
+<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>        case .disconnected: &quot;Server disconnected; refresh state before retrying a command&quot;</td></tr>
+<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>        case .unanswered: &quot;Loopflow server did not answer in time; check lf server status&quot;</td></tr>
+<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>        case .handshakeExpired: &quot;Loopflow server did not answer within 10s; check lf server status&quot;</td></tr>
+<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>}</td></tr>
+</tbody></table></div></div>
+    <div class="lf-codeblock" data-path="swift/Loopflow/Services/ServerLink.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/ServerLink.swift</span><span class="lf-codeblock-range">:76-92</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>    /// Whether `error` lost the connection before an answer arrived, so a</td></tr>
+<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>    /// change sent again under its request ID still runs once.</td></tr>
+<tr class="lf-code-row" data-line="78"><td class="lf-ln lf-ln-single">78</td><td>    public static func lostLink(_ error: any Error) -&gt; Bool {</td></tr>
+<tr class="lf-code-row" data-line="79"><td class="lf-ln lf-ln-single">79</td><td>        if let error = error as? URLError {</td></tr>
+<tr class="lf-code-row" data-line="80"><td class="lf-ln lf-ln-single">80</td><td>            switch error.code {</td></tr>
+<tr class="lf-code-row" data-line="81"><td class="lf-ln lf-ln-single">81</td><td>            case .networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost,</td></tr>
+<tr class="lf-code-row" data-line="82"><td class="lf-ln lf-ln-single">82</td><td>                 .cannotFindHost, .dnsLookupFailed, .timedOut:</td></tr>
+<tr class="lf-code-row" data-line="83"><td class="lf-ln lf-ln-single">83</td><td>                return true</td></tr>
+<tr class="lf-code-row" data-line="84"><td class="lf-ln lf-ln-single">84</td><td>            default:</td></tr>
+<tr class="lf-code-row" data-line="85"><td class="lf-ln lf-ln-single">85</td><td>                return false</td></tr>
+<tr class="lf-code-row" data-line="86"><td class="lf-ln lf-ln-single">86</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="87"><td class="lf-ln lf-ln-single">87</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="88"><td class="lf-ln lf-ln-single">88</td><td>        if let error = error as? RegistryQueryError {</td></tr>
+<tr class="lf-code-row" data-line="89"><td class="lf-ln lf-ln-single">89</td><td>            return error.loss != nil</td></tr>
+<tr class="lf-code-row" data-line="90"><td class="lf-ln lf-ln-single">90</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="91"><td class="lf-ln lf-ln-single">91</td><td>        return (error as NSError).domain == NSPOSIXErrorDomain</td></tr>
+<tr class="lf-code-row" data-line="92"><td class="lf-ln lf-ln-single">92</td><td>    }</td></tr>
+</tbody></table></div></div>
   
   </div>
 </div>
 
 
-<p><strong>Recommendation: build the plan as written.</strong> One value (<code>LinkLoss</code>) produces both the
-fact and the sentence, so they cannot drift, and deleting the three constants makes the compiler find every producer
-and test double.</p>
+<div class="lf-codeblock" data-path="swift/Loopflow/Services/RegistryQuery.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/RegistryQuery.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -2,10 +2,23 @@ import Foundation</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2" data-line="2"><td class="lf-ln lf-ln-old">2</td><td class="lf-ln lf-ln-new">2</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="3" data-line="3"><td class="lf-ln lf-ln-old">3</td><td class="lf-ln lf-ln-new">3</td><td class="lf-sign"> </td><td>public struct RegistryQueryError: StructuredError, Sendable {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="4" data-line="4"><td class="lf-ln lf-ln-old">4</td><td class="lf-ln lf-ln-new">4</td><td class="lf-sign"> </td><td>    public let failure: FailureText</td></tr>
+<tr class="lf-add lf-code-row" data-line="5"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">5</td><td class="lf-sign">+</td><td>    public let loss: LinkLoss?</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="5" data-line="6"><td class="lf-ln lf-ln-old">5</td><td class="lf-ln lf-ln-new">6</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="6"><td class="lf-ln lf-ln-old">6</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    public init(_ sentence: String, machine: String? = nil) { failure = .sentence(sentence, machine: machine) }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="7"><td class="lf-ln lf-ln-old">7</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    public init(machine: String) { failure = .machine(machine) }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="8"><td class="lf-ln lf-ln-old">8</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    public init(failure: FailureText) { self.failure = failure }</td></tr>
+<tr class="lf-add lf-code-row" data-line="7"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">7</td><td class="lf-sign">+</td><td>    public init(_ sentence: String, machine: String? = nil) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="8"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">8</td><td class="lf-sign">+</td><td>        self.init(failure: .sentence(sentence, machine: machine))</td></tr>
+<tr class="lf-add lf-code-row" data-line="9"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">9</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="10"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">10</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="11"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">11</td><td class="lf-sign">+</td><td>    public init(machine: String) { self.init(failure: .machine(machine)) }</td></tr>
+<tr class="lf-add lf-code-row" data-line="12"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">12</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="13"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">13</td><td class="lf-sign">+</td><td>    public init(failure: FailureText) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="14"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">14</td><td class="lf-sign">+</td><td>        self.failure = failure</td></tr>
+<tr class="lf-add lf-code-row" data-line="15"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">15</td><td class="lf-sign">+</td><td>        loss = nil</td></tr>
+<tr class="lf-add lf-code-row" data-line="16"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">16</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="17"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">17</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="18"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">18</td><td class="lf-sign">+</td><td>    public init(lost loss: LinkLoss, machine: String? = nil) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="19"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">19</td><td class="lf-sign">+</td><td>        failure = .sentence(loss.sentence, machine: machine)</td></tr>
+<tr class="lf-add lf-code-row" data-line="20"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">20</td><td class="lf-sign">+</td><td>        self.loss = loss</td></tr>
+<tr class="lf-add lf-code-row" data-line="21"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">21</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="9" data-line="22"><td class="lf-ln lf-ln-old">9</td><td class="lf-ln lf-ln-new">22</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="10" data-line="23"><td class="lf-ln lf-ln-old">10</td><td class="lf-ln lf-ln-new">23</td><td class="lf-sign"> </td><td>    public var message: String { failure.line }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="11" data-line="24"><td class="lf-ln lf-ln-old">11</td><td class="lf-ln lf-ln-new">24</td><td class="lf-sign"> </td><td>}</td></tr>
+</tbody></table></div></div>
+
+<p><strong>Recommendation: ship as built.</strong> One value (<code>LinkLoss</code>) produces both the fact and the
+sentence, so they cannot drift, and deleting the three constants made the compiler find every producer and test
+double. <code>linkLossDependsOnTheCauseEvenWithDiagnostics</code> pins the brief's hazard from both sides for every
+case: a diagnostic keeps the loss, and matching text alone (as a sentence, as machine text, or rebuilt from
+<code>FailureText</code>) does not create one.</p>
+
+<p>One thing compress changed in <code>bounded</code>: it now rethrows the body's own error untouched unless the
+expiry timer fired, and <code>expiredTransferReportsTheTimeoutThatClosedTheCarrier</code> proves the timeout wins over
+the EOF the close itself causes, against a real stalled Unix socket. The timer sets the flag before closing the
+carrier, so the order is fixed.</p>
 
 <h3>What changes that nobody sees</h3>
 
@@ -1288,8 +1342,16 @@ each to its catch site; none asks <code>lostLink</code>, so nothing a person see
 
 <h2>Review targets</h2>
 
-<p><code>plan.md</code> has no <code>## Review targets</code> section and this pass adds none: no finding blocks the
-outcome or contradicts recorded direction.</p>
+<p><code>plan.md</code> has no <code>## Review targets</code> section and this built pass adds none: no finding blocks
+the outcome, contradicts recorded direction, or shows the model wrong. The plan's two pass criteria stand in:</p>
+<table>
+  <thead><tr><th>Criterion</th><th>Status</th><th>Evidence</th></tr></thead>
+  <tbody>
+    <tr><td>Suites pass, including the dropped-reply check and the new typed-cause cases</td><td>met</td>
+        <td><code>.lf/scratch/link-desktop.log</code> (61 tests), <code>.lf/scratch/link-ios.log</code> (TEST SUCCEEDED) at the implement commit; 28 focused tests re-run at <code>HEAD</code></td></tr>
+    <tr><td>Legacy search prints nothing</td><td>met</td><td>re-run at <code>HEAD</code>, no output</td></tr>
+  </tbody>
+</table>
 
 <h2>Noun inventory verdicts</h2>
 
@@ -1299,7 +1361,7 @@ outcome or contradicts recorded direction.</p>
     <tr><td><code>LinkLoss</code></td><td>survives</td><td>Closed set that makes fact and sentence one value; <code>allCases</code> drives the tests.</td></tr>
     <tr><td><code>LinkLoss.handshakeExpired</code></td><td>survives, on copy alone</td><td>Differs from <code>unanswered</code> only by saying "within 10s". Collapsing it changes a sentence people read, which the plan excludes.</td></tr>
     <tr><td><code>RegistryQueryError.loss</code></td><td>survives</td><td>The only thing <code>lostLink</code> reads on this type.</td></tr>
-    <tr><td><code>init(lost:machine:)</code>'s <code>machine:</code></td><td>survives</td><td>No production caller passes it. It stays because the brief's hazard is exactly "someone attaches a diagnostic", and the test needs a way to build that.</td></tr>
+    <tr><td><code>init(lost:machine:)</code>'s <code>machine:</code></td><td>survives</td><td>No production caller passes it. It stays because the brief's hazard is exactly "someone attaches a diagnostic": the parameter is the supported way to do that, mirrors <code>init(_:machine:)</code>, and is what the test exercises. Deferred to ship-review as the one piece of surface with no production caller.</td></tr>
     <tr><td><code>ServerLink.closed</code></td><td>survives as a sentence</td><td>Closed on purpose; must never retry.</td></tr>
     <tr><td>three <code>String</code> constants</td><td>deleted</td><td>—</td></tr>
   </tbody>
@@ -1381,7 +1443,7 @@ outcome or contradicts recorded direction.</p>
     its own <code>closed</code> flag is set, including after a local <code>close()</code>. That makes the
     "Machine connection closed" sentence at <code>MachineConnection.swift:132</code> unreachable. Harmless today
     because <code>RemoteMobileClient</code> checks <code>invalidated</code> first and throws
-    <code>ServerLink.closed</code>; the plan carries the behavior over unchanged.</p>
+    <code>ServerLink.closed</code>; the branch carries the behavior over unchanged.</p>
   </div>
   <div data-choice="f4" data-label="A phone socket closed on purpose reads as disconnected">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1394,7 +1456,7 @@ outcome or contradicts recorded direction.</p>
 
 <p>No open questions. Nothing here is irreversible: no wire shape, schema, or stored data changes.</p>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"b83bb7"},"steer":{"kind":"work","work_id":"b83bb700-da78-8c37-99ec-54306c667700"},"operations":[],"images":[],"base":"9a50c86d314aa401fafb3d73e48fe6dc883abb2a","head":"9a50c86d31","path":".lf/scratch/concept-review.html","build_id":"0f9cd3f62e7f877b","controls":[{"kind":"choice","id":"f1","label":"A dedicated error type instead of a field","reference":"`.lf/scratch/concept-review.html` § A dedicated error type instead of a field: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"URLError and POSIX branches stay outside the type","reference":"`.lf/scratch/concept-review.html` § URLError and POSIX branches stay outside the type: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Any POSIX error counts as a lost link","reference":"`.lf/scratch/concept-review.html` § Any POSIX error counts as a lost link: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"A phone socket closed on purpose reads as disconnected","reference":"`.lf/scratch/concept-review.html` § A phone socket closed on purpose reads as disconnected: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":62,"min_revision":62}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"b83bb7"},"steer":{"kind":"work","work_id":"b83bb700-da78-8c37-99ec-54306c667700"},"operations":[],"images":[],"base":"9a50c86d314aa401fafb3d73e48fe6dc883abb2a","head":"afe20dbd03","path":".lf/scratch/concept-review.html","build_id":"63fc69ee3cf447a3","controls":[{"kind":"choice","id":"f1","label":"A dedicated error type instead of a field","reference":"`.lf/scratch/concept-review.html` § A dedicated error type instead of a field: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"URLError and POSIX branches stay outside the type","reference":"`.lf/scratch/concept-review.html` § URLError and POSIX branches stay outside the type: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Any POSIX error counts as a lost link","reference":"`.lf/scratch/concept-review.html` § Any POSIX error counts as a lost link: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"A phone socket closed on purpose reads as disconnected","reference":"`.lf/scratch/concept-review.html` § A phone socket closed on purpose reads as disconnected: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":62,"min_revision":62}}</script>
 <script>
 (function () {
   "use strict";

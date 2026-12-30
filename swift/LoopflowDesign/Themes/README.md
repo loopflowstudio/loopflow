@@ -59,7 +59,17 @@ Repaired: cursor-text #EFF1F5 was 2.34:1 on #DC8A78; now #333547.
   Desktop adjusts it further if needed. Only supplied colors count as repairs.
 
 Explicit `loopflow-` colors stay as written. If they fail readability checks,
-the editor explains why and disables **Apply**.
+the editor disables **Apply**. For example, in Loopflow Light,
+`loopflow-warning-ink = #966300` stays readable on white panes and the desk
+but drops to 4.23:1 on raised controls.
+
+```text
+App warning ink on raised surface requires 4.5:1 contrast (#966300 on #E9E9E6).
+```
+
+On plain surfaces, errors name the ink and group matching colors, as in
+`on stage, background, surface` in Loopflow Light. Link text needs 4.5:1
+contrast on the desk and both stages.
 
 ## Derived app roles
 

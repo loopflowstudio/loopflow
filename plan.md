@@ -89,40 +89,7 @@ Migration-only pieces: none (no SQLite tables, columns, migrations, or wire DTO 
 
 ## Passes
 
-### Pass 1: Fix `observe/fs.rs` routing and reshape `TaskFilesWatch` for bounded install & checkout identity
-
-- **Files:** `rust/loopflow-execution/src/observe/fs.rs`, `rust/loopflow-execution/src/observe/fs/tests.rs`, `rust/loopflow-execution/src/ops/task/workspace.rs`.
-- **Changes:**
-  1. In `observe/fs.rs::route_fs_events`, skip watches whose `watch.state != WatchState::Installed` so `Pending`/`Failed` watches never receive partial path events before `finish_watches` delivers their verdict.
-  2. Add a `#[cfg(any(test, feature = "test-support"))]` per-root fault consulted in `reconcile_watches` before `backend.watch_root(path)`: refuse with a message, or hold until released, for one tempdir root. The real backend serves every other root, so server tests through `Cache::shared()` stay isolated by path and recovery delivers real edits. Unit tests in `loopflow-execution` keep `Cache::with_fake_watcher()`.
-  3. In `ops/task/workspace.rs`:
-     - Replace `watching: Option<CheckoutWatch>` with the private `Checkout` enum from the noun inventory. `current.checkout` is `Some` only in `Watching`.
-     - `reading(&mut self) -> Result<TaskFilesReading<'_>>` never blocks: it rereads the record, compares `CheckoutIdentity`, drains the callback buffer, and returns `Current`, `Missing(revision, path)`, or `Installing`. A refusal verdict or runtime watch error drops the guard, moves to `Refused { path, reason }`, and returns `Err`; later calls return the same `Err` until `retry()` or a changed recorded path.
-     - `retry(&mut self)` moves `Refused` to a fresh attempt on the next `reading()`.
-     - No blocking wait, no `Condvar`. `rust/loopflow/tests/task_diff_tests.rs` and the unit tests wait on their wake channel for the install verdict.
-- **Tests:** Update `check_file_events` for the folded baseline reading; add unit tests for initial refusal (no good reading returned), stalled watcher bounded timeout + recovery, missing-at-open recovery, moved-aside/restored recovery, and in-place inode replacement.
-
-### Pass 2: Async bounded wait, backoff retry, and checkout recovery in `Producer::files`
-
-- **Files:** `rust/loopflow/src/server/subscriptions.rs`.
-- **Changes:**
-  1. Reshape `Producer::files` to match `TaskFilesWatch::reading()` once per pass. `latest.ready = true` stays directly after `TaskFilesWatch::open`, as today, so the acknowledgement (and the relay's open) never waits on the watcher.
-     - `Installing`: await `self.wake.notified()` up to `WATCH_INSTALL_WAIT` (`2s`) holding no blocking thread or `Materializing` permit. At the bound, publish `own_frame(Some("filesystem watch is still starting"), None)` once and keep waiting on the wake; the verdict promotes to live or to the real refusal.
-     - `Current(body)`: reset `failures = 0`, publish `own_frame(None, Some(&body))` (reserving `Materializing` only to publish), wait on the wake or a planning change.
-     - `Missing(body, path)`: publish as `Current`, and add a `1s` stat of `path.join(".git")` to the `select!`.
-     - `Err(error)`: a non-`Unavailable` error returns `Err(error)`. Otherwise publish `own_frame(Some(error.to_string()), None)`, increment `failures`, and wait `retry_delay(failures)`. When the delay expires call `files.retry()`. A planning write calls `reading()`, which returns the held refusal unless the recorded path changed. A newer requested generation re-publishes the held frame at that generation; nothing but the timer or a changed record touches the watcher.
-- **Tests:** Add focused tests in `server::subscriptions::tests`:
-  1. Direct subscription initial watch refusal -> steady `unavailable` frame, zero good frames, exponential backoff retained across retries, unrelated planning writes, a sibling join and a `Mark`, automatic recovery + live edit when refusal clears.
-  2. Relayed subscription (`machine: Some(peer)`) initial watch refusal -> steady `unavailable` frame, zero good frames, recovery + live edit when refusal clears.
-  3. Stalled watcher (`watch_root` blocked) -> unrelated Work read completes immediately with `max_blocking_threads(2)`, subscription emits `unavailable` at the bounded wait, and transitions to live when `watch_root` unblocks.
-  4. Native remove/restore checkout (and missing-at-open checkout) -> `checkout: null` -> restore without planning write -> `checkout: Some(path)` -> subsequent file edit advances `revision`.
-
-### Pass 3: Real Linux `inotify` refusal test and end-to-end verification
-
-- **Files:** `rust/loopflow-execution/src/ops/task/workspace.rs` (and/or `rust/loopflow/src/server/subscriptions.rs`).
-- **Changes:**
-  1. Add a `#[cfg(target_os = "linux")]` test using a real `TestRepo` checkout with an unreadable subdirectory (`chmod 0o000`, skipped only if `geteuid() == 0`) through the real `notify` / `inotify` backend: verify `WatchPaths::checkout` succeeds while `inotify` refuses, initial reading produces steady `unavailable` with zero good frames, retry stays unavailable, and `chmod 0o755` recovers to deliver a subsequent file edit.
-  2. Run focused Rust tests (`loopflow-execution`, `loopflow`), `cargo fmt`, `scripts/check_architecture.py`, `scripts/check_repo_rules.py`, and a live local `lf server` QA check (direct checkout move-aside, restore without planning write, and edit).
+Passes 1–3 built in 97a4d4d2e. All 19 focused tests passed on macOS, including the two-server direct and relay demo in rust/loopflow/tests/served_reads.rs. Non-root Linux inotify execution remains for CI.
 
 ## Docs
 

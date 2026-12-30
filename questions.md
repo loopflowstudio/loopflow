@@ -21,3 +21,8 @@
    - During backoff a join and a `Mark` are treated alike (held frame re-sent); passed over: a `Mark` probing the watcher, which a relayed join would trigger too.
    - Server tests fault one root on the real watcher; passed over: swapping the `Cache::shared()` watcher for a fake.
    - No question here is irreversible: no schema, wire, or Swift change.
+
+Implementation choices
+- Keep the installation phase implicit in a registered watch with no current checkout. Only the install rescan can supply that checkout. Borrow revisions and own the missing path across the async wait.
+- Invalidate the native root when a checkout identity changes. A second listener can keep the same path registered even across a replacement.
+- Run the refusal and restoration demo in tests/served_reads.rs with two isolated servers. Non-root Linux uses unreadable-directory inotify refusal. macOS and root exercise failed Git path preparation there, with the per-root backend hook covering refusal and stalls independently.

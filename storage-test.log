@@ -1,0 +1,77 @@
+   Compiling libc v0.2.190
+   Compiling typenum v1.20.1
+   Compiling generic-array v0.14.7
+   Compiling syn v3.0.3
+   Compiling getrandom v0.2.17
+   Compiling rand_core v0.6.4
+   Compiling crypto-common v0.1.7
+   Compiling cc v1.2.56
+   Compiling libsqlite3-sys v0.38.2
+   Compiling serde_derive v1.0.229
+   Compiling memchr v2.8.0
+   Compiling block-buffer v0.10.4
+   Compiling getrandom v0.4.1
+   Compiling smallvec v1.15.1
+   Compiling cpufeatures v0.2.17
+   Compiling inout v0.1.4
+   Compiling rustix v1.1.4
+   Compiling subtle v2.6.1
+   Compiling universal-hash v0.5.1
+   Compiling digest v0.10.7
+   Compiling cipher v0.4.4
+   Compiling serde v1.0.229
+   Compiling serde_json v1.0.151
+   Compiling ref-cast-impl v1.0.27
+   Compiling serde_derive_internals v0.30.0
+   Compiling errno v0.3.14
+   Compiling polyval v0.6.2
+   Compiling schemars_derive v1.2.2
+   Compiling uuid v1.27.0
+   Compiling rusqlite v0.40.2
+   Compiling ref-cast v1.0.27
+   Compiling sha2 v0.10.9
+   Compiling thiserror-impl v2.0.21
+   Compiling syn v2.0.117
+   Compiling tempfile v3.27.0
+   Compiling tracing-attributes v0.1.31
+   Compiling clap_derive v4.6.7
+   Compiling schemars v1.2.2
+   Compiling thiserror v2.0.21
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/8511c3-carry-workspace-id/rust/loopflow-storage)
+   Compiling ghash v0.5.1
+   Compiling ctr v0.9.2
+   Compiling aes v0.8.4
+   Compiling tracing-core v0.1.36
+   Compiling aead v0.5.2
+   Compiling link-section v0.19.3
+   Compiling linktime-proc-macro v0.2.3
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/8511c3-carry-workspace-id/rust/loopflow-model)
+   Compiling ctor v1.0.13
+   Compiling tracing v0.1.44
+   Compiling aes-gcm v0.10.3
+   Compiling clap v4.6.7
+   Compiling loopflow-test-support v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/8511c3-carry-workspace-id/rust/loopflow-test-support)
+   Compiling fs2 v0.4.3
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 08s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_storage-641838b10227ce60)
+
+running 3 tests
+test sqlite::sessions::metadata_tests::machine_sessions_follow_the_closest_live_workspace ... ok
+test query_plans::tests::machine_sessions_plan_over_candidates_and_seek_by_work ... FAILED
+test query_plans::tests::session_lookups_and_steer_reads_plan_by_index ... ok
+
+failures:
+
+---- query_plans::tests::machine_sessions_plan_over_candidates_and_seek_by_work stdout ----
+
+thread 'query_plans::tests::machine_sessions_plan_over_candidates_and_seek_by_work' (39925688) panicked at rust/loopflow-storage/src/query_plans.rs:571:9:
+["MERGE (UNION ALL)", "LEFT", "SEARCH s USING INDEX machine_session_candidates (<expr>=?)", "CORRELATED SCALAR SUBQUERY 1", "SEARCH t USING INDEX sqlite_autoindex_held_terminals_1 (id=?)", "CORRELATED SCALAR SUBQUERY 4", "SEARCH act USING INDEX sqlite_autoindex_session_activity_1 (session_id=?)", "CORRELATED SCALAR SUBQUERY 3", "SCAN r VIRTUAL TABLE INDEX 3:", "CORRELATED SCALAR SUBQUERY 2", "SCAN other VIRTUAL TABLE INDEX 3:", "CORRELATED SCALAR SUBQUERY 7", "CO-ROUTINE ancestors", "SETUP", "SCAN CONSTANT ROW", "RECURSIVE STEP", "SCAN ancestors", "SEARCH ws USING INDEX workspaces_live (ended_at=?)", "SCAN ancestors", "USE TEMP B-TREE FOR ORDER BY", "USE TEMP B-TREE FOR ORDER BY", "RIGHT", "SCAN s USING INDEX agent_sessions_dormant", "SEARCH t USING INDEX sqlite_autoindex_tasks_1 (id=?) LEFT-JOIN", "CORRELATED SCALAR SUBQUERY 12", "SEARCH l USING PRIMARY KEY (work_id=?)", "CORRELATED SCALAR SUBQUERY 13", "SEARCH auto_mark USING INDEX sqlite_autoindex_task_auto_1 (task_id=?)", "CORRELATED SCALAR SUBQUERY 14", "SEARCH tp USING INDEX sqlite_autoindex_task_primary_sessions_2 (session_id=?)", "CORRELATED SCALAR SUBQUERY 15", "SEARCH tp USING COVERING INDEX sqlite_autoindex_task_primary_sessions_2 (session_id=?)", "CORRELATED SCALAR SUBQUERY 11", "CO-ROUTINE ancestors", "SETUP", "SCAN CONSTANT ROW", "RECURSIVE STEP", "SCAN ancestors", "SEARCH ws USING INDEX workspaces_live (ended_at=?)", "SCAN ancestors", "USE TEMP B-TREE FOR ORDER BY", "USE TEMP B-TREE FOR ORDER BY"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    query_plans::tests::machine_sessions_plan_over_candidates_and_seek_by_work
+
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 628 filtered out; finished in 1.38s
+
+error: test failed, to rerun pass `-p loopflow-storage --lib`

@@ -1,0 +1,35 @@
+[
+  {
+    "density" : "compact",
+    "file" : "desktop-stage-2-live-workspace-wide-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-stage-2-live-workspace",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.WorkWindowView · Live workspace",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-stage-2-live-workspace-wide-loopflow-light.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-stage-2-live-workspace",
+    "theme" : "Loopflow Light",
+    "view" : "LoopflowMac.WorkWindowView · Live workspace",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-stage-2-live-workspace-wide-terracotta.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-stage-2-live-workspace",
+    "theme" : "Terracotta",
+    "view" : "LoopflowMac.WorkWindowView · Live workspace",
+    "width" : 2880
+  }
+]

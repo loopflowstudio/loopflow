@@ -1,0 +1,94 @@
+[0/1] Planning build
+Building for debugging...
+[0/5] Write sources
+[1/5] Write swift-version--58304C5D6DBC2206.txt
+[3/6] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/8511c3-carry-workspace-id/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1357:24: warning: no calls to throwing functions occur within 'try' expression
+1355 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1356 |             }
+1357 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1358 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1359 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/8511c3-carry-workspace-id/swift/LoopflowTests/TerminalFeedbackTests.swift:146:13: warning: no calls to throwing functions occur within 'try' expression
+144 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+145 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+146 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+147 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+148 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/8511c3-carry-workspace-id/swift/LoopflowTests/TerminalFeedbackTests.swift:151:13: warning: no calls to throwing functions occur within 'try' expression
+149 |         }
+150 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+151 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+152 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+153 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/8511c3-carry-workspace-id/swift/LoopflowTests/TerminalFeedbackTests.swift:239:13: warning: no calls to throwing functions occur within 'try' expression
+237 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+238 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+239 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+240 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+241 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/8511c3-carry-workspace-id/swift/LoopflowTests/TerminalFeedbackTests.swift:244:13: warning: no calls to throwing functions occur within 'try' expression
+242 |         }
+243 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+244 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+245 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+246 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[4/6] Compiling LoopflowTests WorkDesktopNavigationTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/8511c3-carry-workspace-id/swift/LoopflowTests/WorkDesktopNavigationTests.swift:881:13: warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 878 |         let png = try dropPNG()
+ 879 |         let provider = NSItemProvider()
+ 880 |         provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { reply in
+     |                                                                                                           `- note: calls to parameter 'reply' from outside of its actor context are implicitly asynchronous
+ 881 |             reply(png, nil)
+     |             `- warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 882 |             return nil
+ 883 |         }
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[5/6] Compiling LoopflowTests OffscreenSnapshotHarnessTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/8511c3-carry-workspace-id/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:840:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 838 |                                alsoVisible: String? = nil,
+ 839 |                                capture: (@MainActor (NSView) async throws -> NSBitmapImageRep)? = nil) async throws -> NSBitmapImageRep {
+ 840 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 841 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+ 842 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/8511c3-carry-workspace-id/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1325:44: warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1323 |             return nil
+1324 |         }
+1325 |         store.expandedReply = try #require(replies.first)
+     |                                            `- warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1326 |     }
+1327 | 
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[5/7] Write Objects.LinkFileList
+[6/7] Linking LoopflowSwiftPackageTests
+Build complete! (25.07s)
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-29 18:06:22.217.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-29 18:06:22.218.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-29 18:06:22.218.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-29 18:06:22.218.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite WorkDesktopNavigationTests started.
+◇ Test workspaceSessionsKeepLocalMembershipAndPreferThePrimaryChat() started.
+✘ Test workspaceSessionsKeepLocalMembershipAndPreferThePrimaryChat() recorded an issue at WorkDesktopNavigationTests.swift:115:9: Expectation failed: (live.chatSessions(for: place) → [LoopflowMac.WorkTreeProjection.SessionAddress(machine: "home_00000000000000000000000000000002", id: "second"), LoopflowMac.WorkTreeProjection.SessionAddress(machine: "home_00000000000000000000000000000002", id: "session_00000000000000000000000000000001"), LoopflowMac.WorkTreeProjection.SessionAddress(machine: "home_00000000000000000000000000000002", id: "session_00000000000000000000000000000002")]) == (expected → [LoopflowMac.WorkTreeProjection.SessionAddress(machine: "home_00000000000000000000000000000002", id: "session_00000000000000000000000000000001"), LoopflowMac.WorkTreeProjection.SessionAddress(machine: "home_00000000000000000000000000000002", id: "second"), LoopflowMac.WorkTreeProjection.SessionAddress(machine: "home_00000000000000000000000000000002", id: "session_00000000000000000000000000000002")])
+± inserted [LoopflowMac.WorkTreeProjection.SessionAddress(machine: "home_00000000000000000000000000000002", id: "session_00000000000000000000000000000001")], removed [LoopflowMac.WorkTreeProjection.SessionAddress(machine: "home_00000000000000000000000000000002", id: "session_00000000000000000000000000000001")]
+✘ Test workspaceSessionsKeepLocalMembershipAndPreferThePrimaryChat() failed after 0.021 seconds with 1 issue.
+✘ Suite WorkDesktopNavigationTests failed after 0.022 seconds with 1 issue.
+✘ Test run with 1 test in 1 suite failed after 0.022 seconds with 1 issue.

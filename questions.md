@@ -11,3 +11,5 @@
 4. **Cross-bound Workspace Sessions & ordering in Desktop:**
    - `WorkTreeProjection` indexes all Sessions on a Machine by `workspaceId` (across both `work.sessions` and `unboundSessions`), so an unbound chat Session running inside a bound Workspace (or vice versa) appears on that Workspace's page rather than being filtered out by `workId`.
    - On a bound Workspace page, own-Work Sessions sort ahead of cross-bound/unbound Sessions, and `primarySession(for: workId)` promotes to index 0 when present in that Workspace so opening a Workspace mounts its primary conversation first.
+
+5. When multiple Machines report primary Sessions for a Work, choose the first live primary among the page’s actual Session addresses. A peer that sorts first must not displace the local primary.

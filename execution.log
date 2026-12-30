@@ -1,0 +1,96 @@
+   Compiling serde_core v1.0.229
+   Compiling serde_json v1.0.151
+   Compiling num-traits v0.2.19
+   Compiling tracing v0.1.44
+   Compiling tokio v1.50.0
+   Compiling serde v1.0.229
+   Compiling allocator-api2 v0.2.21
+   Compiling hashbrown v0.17.1
+   Compiling deranged v0.5.8
+   Compiling time v0.3.55
+   Compiling num-integer v0.1.47
+   Compiling hashlink v0.12.0
+   Compiling tokio-util v0.7.19
+   Compiling rusqlite v0.40.2
+   Compiling h2 v0.4.13
+   Compiling zerocopy v0.8.40
+   Compiling getrandom v0.3.4
+   Compiling schemars v1.2.2
+   Compiling hyper v1.8.1
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/8511c3-carry-workspace-id/rust/loopflow-storage)
+   Compiling num-bigint v0.4.8
+   Compiling ahash v0.8.12
+   Compiling hyper-util v0.1.20
+   Compiling num-rational v0.4.2
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/8511c3-carry-workspace-id/rust/loopflow-model)
+   Compiling tower v0.5.3
+   Compiling num-iter v0.1.46
+   Compiling num-complex v0.4.6
+   Compiling num v0.4.3
+   Compiling tokio-rustls v0.26.4
+   Compiling ring v0.17.14
+   Compiling jsonschema-value v0.60.2
+   Compiling unicode-general-category v1.1.0
+   Compiling borrow-or-share v0.2.4
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/8511c3-carry-workspace-id/rust/loopflow-definitions)
+   Compiling fluent-uri v0.4.1
+   Compiling serde_yaml_ng v0.10.0
+   Compiling hyper-rustls v0.27.7
+   Compiling tower-http v0.6.11
+   Compiling fraction v0.17.0
+   Compiling axum-core v0.5.6
+   Compiling serde_urlencoded v0.7.1
+   Compiling strum_macros v0.28.0
+   Compiling serde_path_to_error v0.1.20
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/8511c3-carry-workspace-id/rust/loopflow-execution)
+   Compiling bytecount v0.6.9
+   Compiling vsimd v0.8.0
+   Compiling outref v0.5.2
+   Compiling num-cmp v0.1.0
+   Compiling matchit v0.8.4
+   Compiling micromap v0.3.0
+   Compiling referencing v0.60.2
+   Compiling axum v0.8.9
+   Compiling tracing-subscriber v0.3.23
+   Compiling uuid-simd v0.8.0
+   Compiling chrono v0.4.45
+   Compiling strum v0.28.0
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/8511c3-carry-workspace-id/rust/loopflow-harness)
+   Compiling reqwest v0.13.5
+   Compiling tokio-tungstenite v0.30.0
+   Compiling loopflow-terminal v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/8511c3-carry-workspace-id/rust/loopflow-terminal)
+   Compiling loopflow-test-support v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/8511c3-carry-workspace-id/rust/loopflow-test-support)
+   Compiling yasna v0.6.0
+   Compiling pem v4.0.0
+   Compiling secrecy v0.8.0
+   Compiling email_address v0.2.9
+   Compiling jsonschema-regex v0.60.2
+   Compiling jsonschema v0.60.2
+   Compiling rcgen v0.14.10
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/8511c3-carry-workspace-id/rust/loopflow)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 32s
+     Running unittests src/lib.rs (target/debug/deps/loopflow-51d9f429fc04da40)
+
+running 2 tests
+test server::schema::tests::the_checked_in_schema_is_what_describe_prints ... ok
+test server::schema::tests::every_response_fixture_validates_against_its_operations_result ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 770 filtered out; finished in 5.54s
+
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-8a7083924d205cca)
+
+running 6 tests
+test machine::wire::tests::shared_server_fixtures_decode_and_round_trip_without_defaults ... ok
+test store::admission_lifecycle_tests::session_workspace_follows_symlinked_directories_at_admission_and_relocation ... ok
+test ops::machine_state::tests::machine_state_keeps_only_wanted_dormant_sessions ... ok
+test ops::machine_state::tests::machine_and_work_read_only_sessions_that_may_still_be_here ... ok
+test ops::session::tests::session_get_names_the_current_thread_and_reported_usage_and_no_guessed_routing ... ok
+test store::session_projection::tests::identity_acquisition_is_batched_and_indexes_out_completed_history ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 2052 filtered out; finished in 2.07s
+

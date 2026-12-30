@@ -1,0 +1,19 @@
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/8511c3-carry-workspace-id/rust/loopflow-model)
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/8511c3-carry-workspace-id/rust/loopflow-storage)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.35s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_model-c4e1fdcaafcb2070)
+
+running 2 tests
+test contract::tests::contract_session_round_trips_and_requires_keys ... ok
+test contract::tests::contract_execution_round_trips_and_requires_keys ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 40 filtered out; finished in 0.02s
+
+     Running unittests src/lib.rs (target/debug/deps/loopflow_storage-641838b10227ce60)
+
+running 2 tests
+test query_plans::tests::machine_sessions_plan_over_candidates_and_seek_by_work ... ok
+test sqlite::sessions::metadata_tests::machine_sessions_follow_the_closest_live_workspace ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 629 filtered out; finished in 0.10s
+

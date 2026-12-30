@@ -734,9 +734,17 @@ final class SessionChatTests: XCTestCase {
         try await captureLinkedReviewAcrossReconnect()
     }
 
+    func testChatHasNoCheckoutSnapshotsByDefault() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.forget() }
+        let diffs = try await fixture.workChat().loadTurnDiffs()
+        XCTAssertTrue(diffs.isEmpty)
+    }
+
     func testCheckoutSnapshotsUseTheConversationRoute() async throws {
         let fixture = try await Fixture()
         defer { fixture.forget() }
+        try await fixture.server.showTurnDiffs()
         let workChat = fixture.workChat()
         let standalone = fixture.feed.sessionChats.preview(for: fixture.sessionID, on: "mini")
         let workDiffs = try await workChat.loadTurnDiffs()

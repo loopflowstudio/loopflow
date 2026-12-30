@@ -850,9 +850,9 @@ Checkpoint · ship-review                         Steer instead
   If neither is bound, Chat shows no card.
 
   If the Session belongs to the page’s Work, your next Chat message sends
-  the note. Otherwise the card names the destination, even for an unbound
-  Session. Click **Open** to switch to that Work. Your next message there
-  sends the note.
+  the note. Otherwise, once a note is queued, the card names the destination,
+  even for an unbound Session. Click **Open** to switch to that Work. Your
+  next message there sends the note.
 
   ```text
   1 note goes with your next message in Auth rollout   Open

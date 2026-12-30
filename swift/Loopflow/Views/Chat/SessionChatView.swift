@@ -170,8 +170,7 @@ public struct SessionChatView: View {
     @AppStorage(UserDefaults.chatLiveTailKey) private var liveTailEnabled = true
     @State private var position = ScrollPosition(idType: ChatTimelineTarget.self)
     @State private var visible = ChatVisibleRows()
-    @State private var turnDiffs: [SessionTurnDiff] = []
-    @State private var turnDiffFailure: FailureText?
+    @State private var turnDiffReading = Reading<[SessionTurnDiff]>.loading
     @State private var turnHover = ChatTurnHover()
     @State private var userScrolling = false
     @State private var collapseRevision: UUID?
@@ -361,6 +360,8 @@ public struct SessionChatView: View {
         let endedAt: UnixSeconds?
     }
 
+    private var turnDiffs: [SessionTurnDiff] { turnDiffReading.value ?? [] }
+
     private var turnDiffRefresh: TurnDiffRefresh {
         let latest = model.timeline.turns.last
         return TurnDiffRefresh(connected: link == .connected && model.awaitingFirstLive == nil,
@@ -376,12 +377,11 @@ public struct SessionChatView: View {
             }
             let intervals = try await read()
             try Task.checkCancellation()
-            turnDiffs = intervals
-            turnDiffFailure = nil
+            turnDiffReading = .available(intervals)
         } catch is CancellationError {
         } catch {
             guard !Task.isCancelled else { return }
-            turnDiffFailure = FailureText(error)
+            turnDiffReading = turnDiffReading.failed(FailureText(error))
         }
     }
 
@@ -436,10 +436,10 @@ public struct SessionChatView: View {
                         }
                     }
                 }
-                if link == .connected, let turnDiffFailure {
+                if link == .connected, let failure = turnDiffReading.failure {
                     VStack(alignment: .leading, spacing: Spacing.xxs) {
                         Text("Could not read checkout snapshots.").font(Typography.meta)
-                        turnDiffFailure.inlineText
+                        failure.inlineText
                     }
                     .foregroundStyle(palette.textSecondary)
                     .padding(.horizontal, density.textInset)

@@ -842,21 +842,18 @@ struct WorkDesktopTests {
 
     @Test func paneNoticesCarryToneAndMachineText() {
         let error = "transport: access denied\n  (exit 1)"
-        let cases: [(PaneNotice, String, String?, CalloutTone)] = [
-            (.openViewerFailed(.machine(error)), "Could not open viewer", error, .failure),
-            (.insertNotesFailed(.machine(error)), "Could not insert notes", error, .failure),
-            (.waitForTerminal, "Wait for the terminal to open before inserting notes.", nil, .neutral),
-        ]
-        for (notice, sentence, machine, tone) in cases {
-            let callout = notice.callout
-            #expect(callout.sentence == sentence)
-            #expect(callout.detail == nil)
-            #expect(callout.machine == machine)
-            #expect(callout.tone == tone)
-        }
         let viewer = PaneNotice.openViewerFailed(.sentence("Install Ghostty.", machine: error)).callout
+        #expect(viewer.sentence == "Could not open viewer" && viewer.tone == .failure)
         #expect(viewer.detail == "Install Ghostty.")
         #expect(viewer.machine == error)
+
+        let notes = PaneNotice.insertNotesFailed(.machine(error)).callout
+        #expect(notes.sentence == "Could not insert notes" && notes.tone == .failure)
+        #expect(notes.detail == nil && notes.machine == error)
+
+        let waiting = PaneNotice.waitForTerminal.callout
+        #expect(waiting.sentence == "Wait for the terminal to open before inserting notes.")
+        #expect(waiting.tone == .neutral && waiting.detail == nil && waiting.machine == nil)
     }
 
     @Test func workPageReservesTheComposerForChatBeforeItsTranscriptOpens() async throws {

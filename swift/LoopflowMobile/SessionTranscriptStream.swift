@@ -31,6 +31,7 @@ public final class SessionTranscriptStream {
     public private(set) var notice: String?
     public var draftWarning: String? { draftFile?.warning }
 
+    private static let waitingForTranscript = FailureText.sentence("Waiting for a live transcript.")
     private let client: RemoteMobileClient
     private let cache: SessionTranscriptCache
     private var draftFile: ChatDraftFile?
@@ -64,7 +65,7 @@ public final class SessionTranscriptStream {
         guard !invalidated else { return }
         if let saved = cache.tails.load(sessionID) {
             window.replaceTail(saved.page)
-            model.apply(.unavailable(lastGood: window.transcript, reason: "Waiting for a live transcript."),
+            model.apply(.unavailable(lastGood: window.transcript, reason: Self.waitingForTranscript),
                         receivedAt: saved.receivedAt)
             model.markTranscriptGap(since: saved.receivedAt)
         }
@@ -125,13 +126,13 @@ public final class SessionTranscriptStream {
         stop()
         window.discardHistory()
         if wasLive || model.reading.value != nil {
-            unavailable("Waiting for a live transcript.")
+            unavailable(Self.waitingForTranscript)
         }
     }
 
     public func retry() {
         stop()
-        unavailable("Waiting for a live transcript.")
+        unavailable(Self.waitingForTranscript)
         resume()
     }
 
@@ -161,7 +162,7 @@ public final class SessionTranscriptStream {
         model.stopWaitingForMachine()
         persistDraft()
         sessionMissing = (error as? ServerError)?.code == .notFound
-        unavailable(error.localizedDescription)
+        unavailable(FailureText(error))
     }
 
     private func receive(_ update: TailUpdate) {
@@ -169,7 +170,7 @@ public final class SessionTranscriptStream {
         case .reconnecting:
             // A link retry isn't an answer from the Machine. Keep the original
             // waking time and any held message until the first answer.
-            unavailable("Reconnecting for a live transcript.")
+            unavailable(.sentence("Reconnecting for a live transcript."))
         case .unavailable(let reason):
             model.stopWaitingForMachine()
             persistDraft()
@@ -205,7 +206,7 @@ public final class SessionTranscriptStream {
 
     private enum TailUpdate: Sendable {
         case reconnecting
-        case unavailable(String)
+        case unavailable(FailureText)
         case page(SessionTranscriptPage, receivedAt: Date, anchor: String?)
 
         init(_ update: ServerSubscriptionUpdate) throws {
@@ -225,7 +226,7 @@ public final class SessionTranscriptStream {
         }
     }
 
-    private func unavailable(_ reason: String) {
+    private func unavailable(_ reason: FailureText) {
         isLive = false
         pageRead = nil
         model.apply(.unavailable(lastGood: window.transcript, reason: reason))

@@ -20,7 +20,7 @@ final class MachineConnection {
         feed = TaskFeed(client: client)
     }
 
-    func refreshTheme() async -> String? {
+    func refreshTheme() async -> FailureText? {
         guard let client = feed?.client else { return nil }
         do {
             let raw = try await client.machineTheme()
@@ -33,10 +33,10 @@ final class MachineConnection {
     }
 
     @discardableResult
-    func rememberTheme(_ raw: RawJSON, from client: RemoteMobileClient) -> String? {
+    func rememberTheme(_ raw: RawJSON, from client: RemoteMobileClient) -> FailureText? {
         guard feed?.client === client else { return nil }
         guard let answer = try? raw.decode(MachineThemeAnswer.self) else {
-            return "Update lf on your Machine to check theme files."
+            return .sentence("Update lf on your Machine to check theme files.")
         }
         UserDefaults.standard.set(raw.bytes, forKey: client.themeKey)
         machineTheme = answer.read()
@@ -306,7 +306,7 @@ struct MachineAddressView: View {
                 try MachineKeychain.save(connected)
                 onConnected(connected)
             } catch {
-                if !Task.isCancelled { self.error = machineConnectionMessage(error) }
+                if !Task.isCancelled { self.error = machineConnectionMessage(error).line }
             }
         }
     }

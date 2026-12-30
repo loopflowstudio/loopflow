@@ -87,7 +87,7 @@ struct WorkMemoryView: View {
                     .keyboardShortcut(.cancelAction)
             }
             if let failure = reading.failure {
-                InlineCallout("Memory did not load.", machine: failure, tone: .failure) {
+                InlineCallout("Memory did not load.", failure: failure) {
                     Button("Retry") { observation = UUID() }
                 }
             }
@@ -132,10 +132,10 @@ struct WorkMemoryView: View {
                 }
             }
             if !Task.isCancelled, observation == id {
-                reading = reading.failed("The memory subscription ended.")
+                reading = reading.failed(.sentence("The memory subscription ended."))
             }
         } catch {
-            if !Task.isCancelled, observation == id { reading = reading.failed(error.localizedDescription) }
+            if !Task.isCancelled, observation == id { reading = reading.failed(FailureText(error)) }
         }
         if readingID == key { subscription = nil }
         pending.ended(key)

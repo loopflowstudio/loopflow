@@ -5,7 +5,7 @@ import Observation
 extension Reading where Value: Sendable {
     func refreshed(by read: @Sendable () async throws -> Value) async -> Self {
         do { return .available(try await read()) }
-        catch { return failed(error.localizedDescription) }
+        catch { return failed(FailureText(error)) }
     }
 }
 

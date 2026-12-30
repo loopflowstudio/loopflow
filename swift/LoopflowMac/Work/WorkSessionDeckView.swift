@@ -446,7 +446,7 @@ private extension WorkPage {
 enum PaneNotice {
     case openViewerFailed(String)
     case insertNotesFailed(String)
-    case startTerminalFailed(String)
+    case startTerminalFailed(FailureText)
     case attachTerminalFailed(String)
     case attachmentUnavailable
     case waitForTerminal
@@ -458,7 +458,7 @@ enum PaneNotice {
         case .insertNotesFailed(let error):
             InlineCallout("Could not insert notes", machine: error, tone: .failure)
         case .startTerminalFailed(let error):
-            InlineCallout("Terminal failed to start", machine: error, tone: .failure)
+            InlineCallout("Terminal failed to start", failure: error)
         case .attachTerminalFailed(let error):
             InlineCallout("Could not attach terminal", machine: error, tone: .failure)
         case .attachmentUnavailable:

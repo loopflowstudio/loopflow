@@ -4,7 +4,7 @@ import Synchronization
 /// Every field is required; an absent one is a parse error, not a nil.
 public struct SubscriptionFrame<Body: Decodable>: Decodable {
     public let answers: UInt64?
-    public let unavailable: String?
+    public let unavailable: FailureText?
     public let body: Body?
     public let readAt: Revisions?
 
@@ -25,7 +25,7 @@ public struct SubscriptionFrame<Body: Decodable>: Decodable {
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         answers = try container.decode(UInt64?.self, forKey: .answers)
-        unavailable = try container.decode(String?.self, forKey: .unavailable)
+        unavailable = try container.decode(String?.self, forKey: .unavailable).map(FailureText.machine)
         body = try container.decode(Body?.self, forKey: .body)
         readAt = try container.decode(Revisions?.self, forKey: .readAt)
     }

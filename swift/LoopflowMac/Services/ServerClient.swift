@@ -163,7 +163,7 @@ actor ServerLocation {
     private let query: @Sendable ([String]) async throws -> String
     private var endpoint: Task<String, any Error>?
     private let startsServer: Bool
-    private var setupError: String?
+    private var setupError: FailureText?
 
     init(
         startsServer: Bool,
@@ -189,7 +189,7 @@ actor ServerLocation {
                 } catch where !(error is CancellationError) {
                     // Discovery can recover after setup failed. Malformed
                     // status JSON below remains a terminal client error.
-                    throw ServerWatchUnavailable(error.localizedDescription)
+                    throw ServerWatchUnavailable(FailureText(error))
                 }
                 struct Status: Decodable {
                     let socket: String
@@ -205,23 +205,24 @@ actor ServerLocation {
                     if status.revision != nil { return status.socket }
                     if status.listening == true, let message = status.error,
                        message.contains("it may speak an older protocol") {
-                        throw RegistryQueryError(message)
+                        throw RegistryQueryError(machine: message)
                     }
                     if !startsServer {
                         let guidance = "Loopflow's server isn't running. Open Loopflow, or run `lf install server`."
-                        throw ServerWatchUnavailable([guidance, status.error].compactMap { $0 }.joined(separator: " "))
+                        throw ServerWatchUnavailable(.sentence(guidance, machine: status.error))
                     }
-                    throw ServerWatchUnavailable(status.error ?? "Loopflow server unavailable")
+                    throw ServerWatchUnavailable(status.error.map(FailureText.machine) ?? .sentence("Loopflow server unavailable"))
                 }
                 return status.socket
             } catch {
                 // Every concurrent waiter gets the same actionable diagnosis.
-                if let previousSetupError {
-                    let message = "Initial setup failed: \(previousSetupError). Current server: \(error.localizedDescription)"
-                    if error is ServerWatchUnavailable { throw ServerWatchUnavailable(message) }
-                    throw RegistryQueryError(message)
-                }
-                throw error
+                guard let previousSetupError else { throw error }
+                let failures = [previousSetupError, FailureText(error)]
+                let guidance = (["Initial setup failed."] + failures.compactMap(\.sentence)).joined(separator: " ")
+                let diagnostics = failures.compactMap(\.machine)
+                let failure = FailureText.sentence(guidance, machine: diagnostics.isEmpty ? nil : diagnostics.joined(separator: "\n"))
+                if error is ServerWatchUnavailable { throw ServerWatchUnavailable(failure) }
+                throw RegistryQueryError(failure: failure)
             }
         }
         endpoint = task
@@ -230,7 +231,7 @@ actor ServerLocation {
         } catch {
             endpoint = nil
             if prepare {
-                setupError = error.localizedDescription
+                setupError = FailureText(error)
             }
             throw error
         }
@@ -321,9 +322,9 @@ final class UnixSocketCarrier: ServerCarrier, @unchecked Sendable {
             let failure = errno
             Darwin.close(fd)
             if failure == ENOENT || failure == ECONNREFUSED {
-                throw ServerWatchUnavailable("Loopflow server socket is unavailable")
+                throw ServerWatchUnavailable(.sentence("Loopflow server socket is unavailable"))
             }
-            throw RegistryQueryError("Cannot connect to Loopflow server: \(String(cString: strerror(failure)))")
+            throw RegistryQueryError("Cannot connect to Loopflow server.", machine: String(cString: strerror(failure)))
         }
         var uid: uid_t = 0
         var gid: gid_t = 0

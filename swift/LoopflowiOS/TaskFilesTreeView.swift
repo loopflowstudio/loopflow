@@ -21,8 +21,8 @@ struct TaskFilesTreeView: View {
                 switch tree.listings[path] {
                 case nil: ProgressView()
                 case .loading: ProgressView()
-                case .failed(let message):
-                    StateView("Files unavailable", sentence: message) {
+                case .failed(let failure):
+                    StateView("Files unavailable", failure: failure) {
                         Button("Retry") { Task { await tree.load(path) } }.buttonStyle(LoopflowButtonStyle())
                     }
                 case .value(let listing) where listing.entries.isEmpty && tree.unavailable == nil:
@@ -40,7 +40,7 @@ struct TaskFilesTreeView: View {
     private func list(_ listing: TaskFilesTree.Listing) -> some View {
         List {
             if let unavailable = tree.unavailable {
-                Text("\(unavailable) · as of \(listing.receivedAt.formatted())")
+                Text("\(unavailable.line) · as of \(listing.receivedAt.formatted())")
                     .font(Typography.meta)
                     .foregroundStyle(theme.palette.warning)
                     .listRowGround()

@@ -143,6 +143,31 @@ final class SessionChatTests: XCTestCase {
         }
     }
 
+    func testUnavailableBriefAndWaitingAcrossThemes() async throws {
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        let waiting = "rpc: read tcp: connection reset by peer"
+        for theme in [ThemeDefinition.light, .dark, terracotta] {
+            let fixture = try await Fixture()
+            defer { fixture.forget() }
+            await fixture.server.failBriefAndWaiting(brief: "sqlite: database is locked (5)", waiting: waiting)
+            let root = fixture.root
+            root.deck.homePage = .waiting
+            try await capture(root.scene(theme), name: "waiting-unavailable-\(theme.name)") { _ in
+                try await Self.until { fixture.feed.ready.failure != nil }
+                XCTAssertEqual(fixture.feed.ready.failure, .machine(waiting))
+                let pane = try root.inspect().find(MobileReadyView.self)
+                XCTAssertEqual(try pane.find(text: waiting).attributes().font(), Typography.mono)
+                XCTAssertNoThrow(try pane.find(button: "Retry"))
+            }
+            root.deck.select(fixture.task)
+            root.deck.mode = .brief
+            root.deck.rest(on: .companion)
+            try await capture(root.scene(theme), name: "brief-unavailable-\(theme.name)") { _ in
+                try await Self.until { await fixture.server.requestCounts["work.show"] != nil }
+            }
+        }
+    }
+
     func testMobileHomeChatAndCompanion() async throws {
         let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
         for (scene, theme, size) in [
@@ -388,9 +413,9 @@ final class SessionChatTests: XCTestCase {
 
         // A failed read can precede the link event. On return, the offline
         // attempt has no server diagnostic to show while the live retry runs.
-        XCTAssertEqual(try labels(reader(.link).display("Study", failure: .read("socket closed"))), ["Study"])
+        XCTAssertEqual(try labels(reader(.link).display("Study", failure: .read(.machine("socket closed")))), ["Study"])
         XCTAssertEqual(try labels(reader(nil).display("Study", failure: .interrupted)), ["Study"])
-        XCTAssertEqual(try labels(reader(nil).display("Study", failure: .read("File missing"))),
+        XCTAssertEqual(try labels(reader(nil).display("Study", failure: .read(.sentence("File missing")))),
                        ["Page unavailable", "File missing", "Retry", "Study"])
     }
 
@@ -604,10 +629,15 @@ final class SessionChatTests: XCTestCase {
             selection.target = .page(machineId: "mini", workspace: nil, path: "study.html")
             let view = fixture.review($selection.target).ground(.stage).scene(theme)
             try await capture(view, name: "review-peer-away-list-\(theme.name)", width: 375) { window in
-                let page = try await Self.reviewPage(in: window)
+                // The layout and navigation checks only need a mounted browser.
+                func laidOutBrowser() -> WKWebView? {
+                    window.firstView(WKWebView.self) { $0.bounds.height > 0 }
+                }
+                try await Self.until { laidOutBrowser() != nil }
+                let page = try XCTUnwrap(laidOutBrowser())
                 let height = page.bounds.height
                 await fixture.server.setPeerOnline(false)
-                try await Self.until { page.bounds.height < height }
+                try await Self.until { page.window === window && page.bounds.height < height }
                 selection.target = .review
                 try await Self.until { page.window == nil }
             }
@@ -749,7 +779,7 @@ final class SessionChatTests: XCTestCase {
         let stream = fixture.feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id)
         stream.model.draft = "Keep this draft"
         stream.resume()
-        try await Self.until { stream.model.reading.failure == "Machine offline" }
+        try await Self.until { stream.model.reading.failure == .machine("Machine offline") }
 
         let workspace = try fixture.openWorkspace()
         let clock = receivedAt.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits))

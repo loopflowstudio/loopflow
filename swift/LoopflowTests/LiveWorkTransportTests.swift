@@ -20,17 +20,17 @@ struct LiveWorkTransportTests {
             let host = UUID()
             chat.activate(host)
             defer { chat.deactivate(host) }
-            try await eventually("initial transcript", showing: { chat.model.reading.failure ?? "" }) {
+            try await eventually("initial transcript", showing: { chat.model.reading.failure?.line ?? "" }) {
                 chat.model.reading.current != nil
             }
             await server.stop()
-            try await eventually("failed reopen after server stop", showing: { chat.model.reading.failure ?? "" }) {
-                chat.model.reading.failure == "Loopflow server socket is unavailable"
+            try await eventually("failed reopen after server stop", showing: { chat.model.reading.failure?.line ?? "" }) {
+                chat.model.reading.failure == .sentence("Loopflow server socket is unavailable")
             }
             #expect(chat.model.reading.value != nil)
             chat.model.draft = "Keep this thought"
             _ = try await server.status()
-            try await eventually("automatic transcript recovery", showing: { chat.model.reading.failure ?? "" }) {
+            try await eventually("automatic transcript recovery", showing: { chat.model.reading.failure?.line ?? "" }) {
                 chat.model.reading.current != nil
             }
             #expect(try await sessions.next()?.status.id == record.id)

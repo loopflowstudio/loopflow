@@ -22,7 +22,7 @@ public final class HarnessCatalogStore {
                 readings[machine] = .available(try await read(refresh || expired))
                 fetchedAt[machine] = .now
             } catch {
-                readings[machine] = (readings[machine] ?? .loading).failed(error.localizedDescription)
+                readings[machine] = (readings[machine] ?? .loading).failed(FailureText(error))
             }
         }.value
     }

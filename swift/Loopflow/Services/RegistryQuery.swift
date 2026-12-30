@@ -1,10 +1,13 @@
 import Foundation
 
 public struct RegistryQueryError: LocalizedError, Sendable {
-    public let message: String
-    public init(_ message: String) {
-        self.message = message
-    }
+    public let failure: FailureText
+
+    public init(_ sentence: String, machine: String? = nil) { failure = .sentence(sentence, machine: machine) }
+    public init(machine: String) { failure = .machine(machine) }
+    public init(failure: FailureText) { self.failure = failure }
+
+    public var message: String { failure.line }
     public var errorDescription: String? { message }
 }
 
@@ -369,7 +372,7 @@ public struct ReadOutput: Sendable {
             if let unreadable, let error = error as? DecodingError {
                 throw RegistryQueryError("\(unreadable) \(error.place)")
             }
-            throw RegistryQueryError("lf query JSON did not decode: \(error)")
+            throw RegistryQueryError("lf query JSON did not decode", machine: String(describing: error))
         }
     }
 }

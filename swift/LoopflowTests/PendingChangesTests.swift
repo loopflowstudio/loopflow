@@ -194,8 +194,8 @@ struct PendingChangesTests {
         let saved = SavedReadings(machine: "home_fixture", directory: directory)
         let (observation, joined, works, machines) = observeTasks(saved)
         defer { observation.close() }
-        works.yield(.unavailable(ServerLink.disconnected))
-        machines.yield(.unavailable(ServerLink.disconnected))
+        works.yield(.unavailable(.sentence(ServerLink.disconnected)))
+        machines.yield(.unavailable(.sentence(ServerLink.disconnected)))
         let refresh = Task { try await observation.refresh() }
         refresh.cancel()
         await #expect(throws: CancellationError.self) { try await refresh.value }
@@ -570,7 +570,7 @@ struct PendingChangesTests {
         let newer = reading(6)
         #expect(!newer.yields(to: reading(5)))
         #expect(reading(5).yields(to: newer))
-        #expect(newer.yields(to: newer.failed("offline")))
+        #expect(newer.yields(to: newer.failed(.machine("offline"))))
     }
 
     @Test func aNewEventReplacesTheLastAndARefreshedOneRestarts() {

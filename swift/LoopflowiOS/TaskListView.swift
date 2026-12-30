@@ -12,7 +12,7 @@ final class TaskFeed {
     private var tasks: Reading<MobileWorkTree> = .loading {
         didSet {
             cachedTree = nil
-            notices.read("tasks", "Work", from: oldValue.failure, to: tasks.failure, link: pendingChanges.link,
+            notices.read("tasks", "Work", from: oldValue.failure?.line, to: tasks.failure?.line, link: pendingChanges.link,
                          action: Notice.Action("Try again") { [weak self] in Task { await self?.start() } })
         }
     }
@@ -68,7 +68,7 @@ final class TaskFeed {
         self.client = client
         sessionChats = SessionChats(client: client)
         pendingChanges = PendingChanges(send: { try await client.change($0, requestID: $1) },
-                                        describe: machineConnectionMessage, transportReportsLink: true)
+                                        describe: { machineConnectionMessage($0).line }, transportReportsLink: true)
         ready = MobileReadyFeed(client: client, changes: pendingChanges, notices: notices)
     }
 
@@ -77,7 +77,7 @@ final class TaskFeed {
             self.tree?.destinations(on: self.client.machineID)
         }, refresh: {
             await self.refresh()
-            if let failure = self.tasks.failure { throw RegistryQueryError(failure) }
+            if let failure = self.tasks.failure { throw RegistryQueryError(failure: failure) }
         })
     }
 

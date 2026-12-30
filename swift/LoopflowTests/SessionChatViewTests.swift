@@ -52,7 +52,7 @@ struct SessionChatViewTests {
         #expect(model.timeline.rows.map(\.id) == [.item(reply.key)])
         _ = try ChatLiveTailToggle(model: model).inspect().find(ViewType.Toggle.self)
 
-        model.apply(reading.failed("Machine unavailable"))
+        model.apply(reading.failed(.machine("Machine unavailable")))
         #expect(try view.inspect().findAll(ChatLiveTailRow.self).isEmpty)
         model.apply(.available(ChatTranscript(source: .read, session: session, turns: [turn([reply])])))
         #expect(try view.inspect().findAll(ChatLiveTailRow.self).isEmpty)
@@ -340,7 +340,7 @@ struct SessionChatViewTests {
         unreadable.apply(.available(ChatTranscript(source: .unreadable(reason: "Transcript file busy"))))
         let error = try SessionChatView(model: unreadable, actions: actions(retry: { retries += 1 })).inspect()
         _ = try error.find(text: "Transcript unreadable")
-        _ = try error.find(text: "Transcript file busy")
+        #expect(try error.find(text: "Transcript file busy").attributes().font() == Typography.mono)
         #expect(!(try error.find(button: "Send").isDisabled()))
         try error.find(button: "Retry").tap()
         #expect(retries == 1)
@@ -424,7 +424,7 @@ struct SessionChatViewTests {
         let scroll = try #require(model.transcriptScroll.scrollView(in: window))
         let offset = scroll.contentView.bounds.origin
         let revision = model.timelineRevision
-        for frame in [reading.failed("Offline"), reading] {
+        for frame in [reading.failed(.machine("Offline")), reading] {
             _ = window.measureFrame { model.apply(frame, receivedAt: frame.current == nil ? nil : .now) }
             #expect(model.timelineRevision == revision)
             #expect(scroll.contentView.bounds.origin == offset)
@@ -455,10 +455,10 @@ struct SessionChatViewTests {
         _ = try busy.find(text: "Last good reply")
         #expect(!(try busy.submitButton("Steer").isDisabled()))
 
-        model.apply(running.failed("Machine unreachable"))
+        model.apply(running.failed(.machine("Machine unreachable")))
         let stale = try view.inspect()
         _ = try stale.find(textWhere: { text, _ in text.hasPrefix("Was working as of ") })
-        _ = try stale.find(text: "Machine unreachable")
+        #expect(try stale.find(text: "Machine unreachable").attributes().font() == Typography.mono)
         _ = try stale.find(text: "Last good reply")
         #expect(try stale.submitButton("Steer").isDisabled())
         try stale.find(button: "Retry").tap()
@@ -468,7 +468,7 @@ struct SessionChatViewTests {
         let ended = Reading.available(ChatTranscript(source: .read, turns: [turn([reply])]))
         model.apply(ended, receivedAt: receiptTime)
         #expect(!(try view.inspect().find(button: "Send").isDisabled()))
-        model.apply(ended.failed("Machine unreachable"))
+        model.apply(ended.failed(.machine("Machine unreachable")))
         _ = try view.inspect().find(textWhere: { text, _ in
             text.hasPrefix("As of ") && text.hasSuffix("Nothing here says it stopped")
         })
@@ -481,7 +481,7 @@ struct SessionChatViewTests {
         if cached {
             let reply = item(1, .message(body: ChatText("Last good reply")))
             model.apply(.unavailable(lastGood: ChatTranscript(source: .read, turns: [turn([reply])]),
-                                     reason: "Waiting for a fresh transcript"))
+                                     reason: .sentence("Waiting for a fresh transcript")))
         }
         model.draft = "Hold me"
         let started = Date.now
@@ -535,7 +535,7 @@ struct SessionChatViewTests {
         _ = try view.inspect().find(text: "Waiting in terminal")
         _ = try view.inspect().find(button: "Open TUI")
 
-        model.apply(reading.failed("Offline"))
+        model.apply(reading.failed(.machine("Offline")))
         #expect(throws: InspectionError.self) { try view.inspect().find(button: "Open TUI") }
         _ = try view.inspect().find(button: "Load earlier")
     }
@@ -712,7 +712,7 @@ struct SessionChatViewTests {
         await model.submit { _, _, _ in throw URLError(.networkConnectionLost) }
         _ = try view.inspect().find(text: "Delivery unconfirmed")
         #expect(!(try view.inspect().find(button: "Resend").isDisabled()))
-        model.apply(model.reading.failed("Offline"))
+        model.apply(model.reading.failed(.machine("Offline")))
         #expect(try view.inspect().find(button: "Resend").isDisabled())
         try view.inspect().find(button: "Dismiss").tap()
         #expect(model.submissions.map(\.state) == [.saved(ChatSteerReceipt(steerID: receipt.steerID, sentence: delivered))])

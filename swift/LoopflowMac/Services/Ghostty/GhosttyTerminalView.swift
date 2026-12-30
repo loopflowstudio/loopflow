@@ -18,7 +18,7 @@ struct GhosttyTerminalView {
     let surfacePool: GhosttySurfacePool
     var isFocused = false
     var onSurfaceCreated: () -> Void = {}
-    var onSurfaceFailed: (String) -> Void = { _ in }
+    var onSurfaceFailed: (FailureText) -> Void = { _ in }
     var recoveryAction: (title: String, perform: () -> Void)?
     var onFocus: () -> Void = {}
     var chatModel: SessionChatModel? = nil
@@ -446,7 +446,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     var command: String?
     let terminal: TerminalIdentity
     var onSurfaceCreated: () -> Void = {}
-    var onSurfaceFailed: (String) -> Void = { _ in }
+    var onSurfaceFailed: (FailureText) -> Void = { _ in }
     var onFocus: () -> Void = {}
     weak var chatModel: SessionChatModel?
     var onOpenLink: TerminalLinkAction = { _ in }
@@ -668,7 +668,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
             do {
                 try serverConnection.start { [weak self] reading in self?.showConnection(reading) }
             } catch {
-                onSurfaceFailed("Cannot open native connection status: \(error.localizedDescription)")
+                onSurfaceFailed(.sentence("Cannot open native connection status.", machine: error.localizedDescription))
                 return
             }
             let script = "export LF_SERVER_STATUS=\(shellEscape(serverConnection.path)); export LF_SERVER=1; export LF_RELAY_FOCUSED=0; export LF_TERMINAL_ID=\(shellEscape(terminalMarker)); export LF_TERMINAL_TTY=\"$(tty)\"; exec \(command)"
@@ -684,7 +684,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         )
         guard let surface else {
             serverConnection.stop()
-            onSurfaceFailed("Could not create the native terminal surface.")
+            onSurfaceFailed(.sentence("Could not create the native terminal surface."))
             return
         }
 
@@ -1987,7 +1987,7 @@ extension GhosttyTerminalView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(theme.terminal.background.color)
-        .onAppear { onSurfaceFailed("Embedded terminal not available in this build.") }
+        .onAppear { onSurfaceFailed(.sentence("Embedded terminal not available in this build.")) }
     }
 }
 

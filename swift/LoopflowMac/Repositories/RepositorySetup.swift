@@ -62,12 +62,12 @@ struct RepositorySetup: View {
                 }
             }
         } else if let error = settings.agent.failure ?? store.harnesses.failure {
-            InlineCallout("Couldn’t read default agent", machine: error, tone: .failure)
+            InlineCallout("Couldn’t read default agent", failure: error)
         }
         if let setting = settings.machine.current {
             machine(setting, settings)
         } else if let error = settings.machine.failure {
-            InlineCallout("Couldn’t read the Machine for new Runs", machine: error, tone: .failure)
+            InlineCallout("Couldn’t read the Machine for new Runs", failure: error)
         }
         if let error = settings.saveError {
             InlineCallout("Couldn’t save setting", machine: error, tone: .failure)
@@ -120,7 +120,7 @@ struct RepositorySetup: View {
                 }
             }
         } else if let error = reading.failure {
-            InlineCallout("Couldn’t read tracker", machine: error, tone: .failure)
+            InlineCallout("Couldn’t read tracker", failure: error)
         }
     }
 }

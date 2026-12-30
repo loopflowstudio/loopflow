@@ -329,17 +329,21 @@ impl super::Launcher for loopflow_harness::OpenCode {
     ) -> Result<crate::transcript::Located> {
         let home = self.transcript_home();
         let store = loopflow_harness::transcript::opencode::store(&home);
-        Ok(if store.is_file() || crate::observe::try_is_file(&store)? {
-            crate::transcript::Located::Found {
-                source: loopflow_harness::transcript::Source::OpenCode {
-                    store,
-                    id: id.to_string(),
-                },
-                home: Some(home),
-            }
-        } else {
-            crate::transcript::Located::Gone(crate::transcript::Gap::FileMissing { home })
-        })
+        Ok(
+            if (store.is_file() || crate::observe::try_is_file(&store)?)
+                && loopflow_harness::transcript::opencode::has_session(&store, id.as_str())?
+            {
+                crate::transcript::Located::Found {
+                    source: loopflow_harness::transcript::Source::OpenCode {
+                        store,
+                        id: id.to_string(),
+                    },
+                    home: Some(home),
+                }
+            } else {
+                crate::transcript::Located::Gone(crate::transcript::Gap::FileMissing { home })
+            },
+        )
     }
     fn recent_transcripts(
         &self,

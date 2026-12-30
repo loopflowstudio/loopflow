@@ -1835,10 +1835,11 @@ fn a_session_switched_to_another_provider_resumes_on_it() {
         )
         .unwrap();
         assert_eq!(manifest.harness, "codex");
+        let thread = uuid::Uuid::new_v4().to_string();
         let observation = crate::session_record::provider_session_observation(
             &switched,
             switched.input_key().unwrap(),
-            &"codex-thread".into(),
+            &thread.clone().into(),
             None,
         );
         store
@@ -1847,13 +1848,34 @@ fn a_session_switched_to_another_provider_resumes_on_it() {
             .unwrap();
 
         // A plain resume stays on Codex, in Codex's conversation.
+        let _env = crate::test_ambient::EnvGuard::snapshot(&["CODEX_HOME"]);
+        std::env::set_var("CODEX_HOME", home.path());
+        let dir = home.path().join("sessions/2026/11/15");
+        std::fs::create_dir_all(&dir).unwrap();
+        let rollout = dir.join(format!("rollout-2026-11-15T10-00-00-{thread}.jsonl"));
+        std::fs::write(
+            &rollout,
+            serde_json::json!({"type":"session_meta","payload":{"id":thread}}).to_string(),
+        )
+        .unwrap();
         let resumed = store.session(&record.id).await.unwrap().unwrap();
         assert_eq!(resumed.provider.as_deref(), Some("codex"));
         let config =
             crate::agent::resolve_session_config(&resumed, serde_yaml_ng::Value::Null, None)
                 .unwrap();
         assert_eq!(config.agent.to_string(), "codex");
-        assert_eq!(config.resume_token, Some("codex-thread".into()));
+        assert_eq!(config.resume_token, Some(thread.into()));
+
+        std::fs::remove_file(rollout).unwrap();
+        let fresh =
+            crate::agent::resolve_session_config(&resumed, serde_yaml_ng::Value::Null, None)
+                .unwrap();
+        assert_eq!(fresh.resume_token, None);
+        assert!(
+            super::conversation_log::continuation(&store.sqlite, &resumed)
+                .unwrap()
+                .is_none()
+        );
     });
 }
 

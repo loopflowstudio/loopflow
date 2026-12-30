@@ -90,6 +90,32 @@ pub(crate) fn adopt_native_at(
     Ok(())
 }
 
+/// The provider thread this input can resume: the one recorded for it, if the
+/// provider saved its transcript. A launch that ended before the provider
+/// wrote anything, or a transcript deleted since, leaves none, and the
+/// conversation starts again from its first request.
+pub fn saved_thread(
+    store: &SqliteStore,
+    session: &crate::session::LfSession,
+    launch: Option<(&BTreeMap<String, String>, &Path)>,
+    progress: &dyn Fn(String),
+) -> Result<Option<AgentSessionId>> {
+    let Some(artifact_key) = session.artifact_key.as_deref() else {
+        return Ok(None);
+    };
+    let provider = session.provider.as_deref().unwrap_or_default();
+    let Some(thread) = store.input_provider_session(artifact_key)? else {
+        return Ok(None);
+    };
+    if !thread_lost(store, provider, &thread.agent_session, launch)? {
+        return Ok(Some(thread.agent_session));
+    }
+    progress(format!(
+        "This conversation has no saved {provider} transcript; starting it again from its first request."
+    ));
+    Ok(None)
+}
+
 /// Whether `provider` can no longer resume conversation `id`: neither its
 /// native home nor the home it ran in holds the transcript, as after a crash
 /// that took the provider down before it wrote one. Only Claude and Codex

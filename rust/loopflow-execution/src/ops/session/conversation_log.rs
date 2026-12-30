@@ -37,15 +37,28 @@ fn turns(store: &SqliteStore, session: &LfSession) -> Result<Vec<Turn>> {
     let thread = &reference.agent_session;
     let located = crate::transcript::locate(store, harness, thread, &session.cwd)?;
     let crate::transcript::Located::Found { source, .. } = located else {
-        bail!("The {from} transcript of Session {id} ({thread}) was not found. Keep this conversation open and retry after {from} saves its first turn.");
+        if harness == HarnessKind::OpenCode {
+            return Ok(Vec::new());
+        }
+        if super::agent_running(store, session)? {
+            bail!("The {from} transcript of Session {id} ({thread}) was not found. Keep this conversation open and retry after {from} saves its first turn.");
+        }
+        bail!("The {from} transcript of Session {id} ({thread}) was not found.");
     };
     transcript::read(harness, &source)
 }
 
 /// Save the current conversation and return the first turn for another provider.
-pub fn continuation(store: &SqliteStore, session: &LfSession) -> Result<String> {
+pub fn continuation(store: &SqliteStore, session: &LfSession) -> Result<Option<String>> {
+    if crate::transcript::saved_thread(store, session, None, &super::resume_diagnostic)?.is_none() {
+        return Ok(None);
+    }
+    let turns = turns(store, session)?;
+    if turns.is_empty() {
+        return Ok(None);
+    }
     let from = session.provider.as_deref().unwrap_or_default();
-    continue_from(session, from, &read(store, session)?)
+    continue_from(session, from, &render(&turns)).map(Some)
 }
 
 /// [`continuation`] for a run moving providers by itself. None while the

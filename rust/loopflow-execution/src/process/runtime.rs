@@ -71,6 +71,7 @@ impl LfProcessRuntime {
     pub fn continue_with_context(
         session: &str,
         mut spec: SessionCaptureSpec,
+        resume_thread: Option<&AgentSessionId>,
         context: &crate::trace::PreparedTurnContext,
         process: AgentProcessRequest,
     ) -> StoreResult<Self> {
@@ -91,6 +92,7 @@ impl LfProcessRuntime {
         let (next, attachment) = attachment::claim_session_input(
             &store,
             next,
+            resume_thread,
             expected.as_ref(),
             &lf_process_id,
             || close_session_agent_process(&store, session),
@@ -202,19 +204,6 @@ impl LfProcessRuntime {
                 }
             }
         });
-    }
-
-    pub(crate) fn conversation_resume_token(&self) -> StoreResult<Option<AgentSessionId>> {
-        let runtime = self.0.lock().expect("Process runtime mutex poisoned");
-        if let Some(Recording { store, session, .. }) = &runtime.owner {
-            return store.session_thread(session);
-        }
-        let store = row_store(&runtime.recorder.dir)?;
-        let Some(session) = store.session_for_artifact(&runtime.recorder.manifest.artifact_key)?
-        else {
-            return Ok(None);
-        };
-        store.session_thread(&session.id)
     }
 
     pub fn recording(&self) -> Option<Recording> {
@@ -648,6 +637,8 @@ mod tests {
                 &"saved-thread".into(),
             )
             .unwrap();
+        rusqlite::Connection::open(home.path().join("store.db")).unwrap()
+            .execute("UPDATE session_inputs SET provider_thread='saved-thread' WHERE session_id='resume'", []).unwrap();
         let mut helper = Child(
             Command::new("/bin/sh")
                 .env_clear()
@@ -793,7 +784,7 @@ mod tests {
             .unwrap();
         let sql = rusqlite::Connection::open(home.path().join("store.db")).unwrap();
         sql.execute(
-            "UPDATE agent_sessions SET provider_thread='saved-native' WHERE id='resume'",
+            "UPDATE session_inputs SET provider_thread='saved-native' WHERE session_id='resume'",
             [],
         )
         .unwrap();
@@ -888,6 +879,8 @@ mod tests {
                 &"saved-thread".into(),
             )
             .unwrap();
+        rusqlite::Connection::open(home.path().join("store.db")).unwrap()
+            .execute("UPDATE session_inputs SET provider_thread='saved-thread' WHERE session_id='resume'", []).unwrap();
         store
             .release_session_attachment("resume", &attached)
             .unwrap();
@@ -960,12 +953,15 @@ mod tests {
         let mut next = session.clone();
         next.artifact_key = Some(crate::session_record::new_artifact_key());
         next.input_published = false;
-        assert!(
-            attachment::claim_session_input(&store, next, Some(&attached), &resumer, || {
-                panic!("unknown owner cannot authorize replacing its input")
-            })
-            .is_err()
-        );
+        assert!(attachment::claim_session_input(
+            &store,
+            next,
+            None,
+            Some(&attached),
+            &resumer,
+            || { panic!("unknown owner cannot authorize replacing its input") }
+        )
+        .is_err());
         assert_eq!(store.session_attachment("resume").unwrap(), Some(attached));
         assert_eq!(
             store.agent_process(&agent.as_ref().unwrap().id).unwrap(),
@@ -1005,6 +1001,7 @@ mod tests {
         assert!(attachment::claim_session_input(
             &store,
             next,
+            None,
             Some(&detached),
             &store.test_lf_process(),
             || { super::close_session_agent_process(&store, "resume") }

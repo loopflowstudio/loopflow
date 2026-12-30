@@ -935,6 +935,7 @@ pub(super) fn primary_session_in(
 pub(super) fn claim_session_input_in(
     tx: &Transaction<'_>,
     mut next: LfSession,
+    resume_thread: Option<&loopflow_model::id::AgentSessionId>,
     expected: Option<&crate::process::SessionAttachment>,
     process: &LfProcessId,
     start: Option<&crate::process::AttachingLf>,
@@ -954,6 +955,13 @@ pub(super) fn claim_session_input_in(
         ));
     }
     replace_input_in(tx, &mut next, Some(process))?;
+    // A failed launch still resumes its predecessor, even before the first hook.
+    if let Some(thread) = resume_thread {
+        tx.execute(
+            "UPDATE session_inputs SET provider_thread=?2 WHERE seq=?1",
+            params![next.captured, thread],
+        )?;
+    }
     let attachment = super::processes::attach_in(tx, &next.id, expected, process, start)?;
     let next = session_in(tx, &next.id)?.ok_or(StoreError::NotFound)?;
     Ok((next, attachment))

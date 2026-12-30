@@ -1314,13 +1314,9 @@ async fn open_native(
         session,
         attachment,
     } = launch.recording;
-    let saved = launch.start.thread().or(store.session_thread(session)?);
+    let saved = launch.start.thread();
     let (events, _events) = tokio::sync::mpsc::unbounded_channel();
-    let launch_value = super::Launch {
-        start: super::Start::from_thread(saved.as_ref()),
-        ..*launch
-    };
-    let mut harness = Driver::new(&launch_value, events, Mode::Interactive);
+    let mut harness = Driver::new(launch, events, Mode::Interactive);
 
     match tokio::time::timeout(
         std::time::Duration::from_secs(20),

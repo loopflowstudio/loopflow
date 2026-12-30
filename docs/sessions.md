@@ -658,7 +658,7 @@ The bar disappears when the terminal is live again.
 | **Terminal unavailable** | Click **Reattach** to open a fresh Session viewer, or choose **Chat** or **Open in…** in the pane header. |
 | **Session unavailable** or **Shell unavailable** | Click **Retry connection** to try the same terminal again. |
 | **Session ended.** or **Shell ended** | Copy what you need from the final screen. Switch to **Chat** or leave the Session pane to release it. In Shell, **New shell** replaces only the ended tab. |
-| **Terminal disconnected.** or **Connection status unavailable** | The process may still be running. In Shell, click **Reattach**. In a Session, switch to **Chat** or use **Open in…**. |
+| **Terminal disconnected.** or **Connection status unavailable** | The process may still be running. Click **Reattach** to open a fresh viewer. If no button shows, the Session can't open a terminal right now: switch to **Chat** or use **Open in…**. |
 
 Retry and reattach leave running Flows and providers untouched and never replay
 keystrokes. See [Keep reading through a reconnect](surfaces.md#keep-reading-through-a-reconnect)

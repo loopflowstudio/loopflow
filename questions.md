@@ -46,3 +46,9 @@ An unknown session ID fails in `ops::session::connect` (`session_not_found`) bef
 ## 6. Open (concept review): should an observed finish also offer Reattach?
 
 Assumed **no** (plan as written, matching #2442). Reversible. The alternative — every ended Session pane offers Reattach, as Mobile's **Start it again** does — is under `## Deferred findings` in `plan.md` and question 1 on `.lf/scratch/concept-review.page.html`.
+
+## 7. Deterministic startup error and narrow screenshot
+
+The server can resolve a Machine-installed Claude even when the viewer has a minimal PATH. An invalid interpreter also failed to end the relay in the fixture. The open-failure test uses the existing session_open_failure_answers_once_and_leaves_no_live_terminal setup, placing a file at context-deliveries to get a real SessionOpen failure before attach.
+
+The narrow window shows only the focused pane. showCompanion(.brief) selected Brief and left the TUI unmounted, so the snapshot now focuses the terminal and waits for its TUI control.

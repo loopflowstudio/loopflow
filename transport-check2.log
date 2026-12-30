@@ -1,0 +1,18 @@
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/3acb5d-preserve-session-reattach/rust/loopflow)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.71s
+     Running tests/transport_tests.rs (target/debug/deps/transport_tests-4fc744a84bbceb7f)
+
+running 5 tests
+test server_status_does_not_install_or_create_work ... ok
+test server_status_close_reason_for_retired_shell ... ok
+test server_status_open_failure_reports_its_error ... ok
+test server_status_close_reason_for_retired_session ... ok
+test server_status_unobserved_local_end_stops_retrying ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 68 filtered out; finished in 6.32s
+

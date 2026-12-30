@@ -1,0 +1,38 @@
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/3acb5d-preserve-session-reattach/rust/loopflow-storage)
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/3acb5d-preserve-session-reattach/rust/loopflow-model)
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/3acb5d-preserve-session-reattach/rust/loopflow-definitions)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/3acb5d-preserve-session-reattach/rust/loopflow-execution)
+   Compiling loopflow-test-support v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/3acb5d-preserve-session-reattach/rust/loopflow-test-support)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/3acb5d-preserve-session-reattach/rust/loopflow)
+   Compiling loopflow-terminal v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/3acb5d-preserve-session-reattach/rust/loopflow-terminal)
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/3acb5d-preserve-session-reattach/rust/loopflow-harness)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 03s
+     Running tests/transport_tests.rs (target/debug/deps/transport_tests-4fc744a84bbceb7f)
+
+running 5 tests
+test server_status_does_not_install_or_create_work ... ok
+test server_status_close_reason_for_retired_shell ... ok
+test server_status_close_reason_for_retired_session ... ok
+test server_status_unobserved_local_end_stops_retrying ... ok
+test server_status_open_failure_reports_its_error ... FAILED
+
+failures:
+
+---- server_status_open_failure_reports_its_error stdout ----
+
+thread 'server_status_open_failure_reports_its_error' (43574629) panicked at rust/loopflow/tests/transport_tests.rs:1507:13:
+relay did not exit
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    server_status_open_failure_reports_its_error
+
+test result: FAILED. 4 passed; 1 failed; 0 ignored; 0 measured; 68 filtered out; finished in 25.77s
+
+error: test failed, to rerun pass `-p loopflow --test transport_tests`

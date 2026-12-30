@@ -159,22 +159,9 @@ Migration-only pieces: **none** (wire format and DTO fixture `tests/fixtures/dto
 
 ---
 
-## Passes
+## Implementation
 
-1. **Pass 1 — Rust `Connector::Local` dead-end & unobserved-end messages + Rust tests** *(proves the timing-sensitive server-restart & open-failure mechanics first)*:
-   - Edit `connection.rs` (`Connector::Local` `NotFound → Ok(None)` and `Ok(None)` Session messages keyed on `connected_once`).
-   - Add Rust tests in [transport_tests.rs](file:///Users/jack/.lf/workspaces/loopflow-306e2db2/3acb5d-preserve-session-reattach/rust/loopflow/tests/transport_tests.rs):
-     - `server_status_unobserved_local_end_stops_retrying`: attach with `fixture.desktop_session` against `ServerProof`, stop the server (`service.stop()`), wait for `reconnecting`, kill the provider PID and wait for the PID to exit (do **not** call `held_ends` while the server is stopped — `Registry::adopt()` settles the holder's recorded exit into SQLite on restart), restart the server (`service.restart(); service.ready()`). Assert `status.wait_for("ended", 1)` arrives with `close == null` and `UNOBSERVED_END` (never `unavailable`), relay exits, then `fixture.held_ends(&terminal)`.
-     - `server_status_open_failure_reports_its_error`: prepare a real Session (`service.prepare_held_session(None)`) whose provider binary is absent from `PATH`, run `lf session resume <session>` with `LF_SERVER_STATUS` set (so `ops::session::connect` reaches `open_held_session` and `open_session` fails on `SessionOpen`). Assert `ended`, `close == null`, and `message` containing the open error.
-   - Run focused `cargo test -p loopflow --test transport_tests server_status_`.
-
-2. **Pass 2 — Swift `connectionAction` rule, unit tests, snapshot scene, screenshots, and docs**:
-   - Update `GhosttyMetalView.connectionAction` in `GhosttyTerminalView.swift`.
-   - Update `WorkDesktopTests/sessionTerminalPostConnectReattach`: make `TerminalLoss.ended` take `ServerConnectionReading.Close?` and add `.ended(nil)` expecting **Reattach**, while keeping `.ended(.finished)` buttonless.
-   - Verify `WorkShellDockTests/shellKeepsItsScreenUntilExplicitReplacement` and `ServerConnectionTests` still pass unchanged.
-   - Update `OffscreenSnapshotHarnessTests.swift`: refactor `connectionSnapshot`'s `exit` tuple so `.disconnectedEndTUI` publishes `state: .ended, close: nil, message: UNOBSERVED_END` before `fixture.exitRelay()`, register `.disconnectedEndTUI` at wide and narrow viewports.
-   - Keep `docs/sessions.md` message table aligned with the final bar strings (edited in `write-docs`).
-   - Run focused Swift tests, `scripts/test_desktop.sh --filter 'DesignDisciplineTests|DesignRatchetTests'`, and `uv run python scripts/loopflow-dev.py screenshots`, then inspect `disconnected-end-tui` in Loopflow Dark, Loopflow Light, and Terracotta (wide fits full message + button; narrow truncates label before button).
+Passes 1–2 complete in `2a35a7bfcc`. All six Rust status tests passed, including first attach and a real SessionOpen failure forced with a file at context-deliveries because PATH still resolves installed providers. Swift recovery, native Shell, design and screenshot checks passed. Focus the Session for narrow captures because Brief hides it. Inspected all six `.lf/scratch/screenshots/desktop-disconnected-end-tui-*.png` renders. Both widths fit the full message and Reattach. Review the finished-while-disconnected trade-off before publishing.
 
 ---
 
@@ -185,5 +172,4 @@ For `ship-review`; none blocks `implement`. Source: `.lf/scratch/concept-review.
 - **Observed finish is the one ended state without Reattach (challenge to a kept constraint).** After this Task the button tracks what the viewer saw: finished-while-asleep offers **Reattach**, finished-while-watching does not. Mobile offers **Start it again** on every ended Session (`swift/LoopflowiOS/TerminalView.swift:96`). Alternative: delete `case (.ended, .finished): nil` so every ended Session pane offers Reattach and Desktop stops reading `close` for the button. #2442 kept "finished: still no button", so the plan keeps it. Cost later: one Swift line, one test argument, one docs row.
 - **Desktop drops the recorded exit code (note, separate outcome, ~15 lines).** Local `NotFound` carries `exit_code`/`provider`; the CLI prints the provider exit line for a non-zero code (`finish_local_view`). `Ok(None)` replaces today's "the agent in terminal … exited with 1" with the generic unobserved-end copy.
 - **`State::Ended` means "final reading from this relay"** (it also carries an open that never produced a terminal). Name is narrower than its use; a rename is a wire migration with no behavior. Note only.
-- **First-attach copy has no observed case** (`ENDED_BEFORE_ATTACH`). Kept: one branch on existing `connected_once`.
 - **Dropped from Pass 1:** the remote test that stubbed the reconnect closure with `|| Ok(None)`; it reached only the arm the local test already covers through real code.

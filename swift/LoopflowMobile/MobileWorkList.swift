@@ -1,9 +1,43 @@
 import Foundation
 import Loopflow
 
+/// Work opened from a list row, a deep link or a creation receipt.
+/// Seeds the panels until the live tree has a row for this Work.
+public struct MobileWork: Hashable, Sendable {
+    public let id: String
+    public let identifier: String?
+    public let title: String
+    public internal(set) var primarySession: String?
+    public let workspace: WorkspaceIdentity?
+
+    public init(_ row: MobileWorkRow) {
+        id = row.id.rawValue
+        identifier = row.identifier
+        title = row.title
+        primarySession = row.primarySession
+        workspace = row.location
+    }
+
+    init(_ detail: WorkDetail, primarySession: String?) {
+        id = detail.work.id.rawValue
+        identifier = detail.work.tracker?.identifier
+        title = detail.work.title
+        self.primarySession = primarySession
+        workspace = nil
+    }
+
+    init(_ created: TaskCreated) {
+        id = created.receipt.task.id
+        identifier = created.receipt.task.identifier
+        title = created.receipt.task.title
+        primarySession = created.session?.id ?? created.receipt.sessionId
+        workspace = nil
+    }
+}
+
 /// One Work on the phone: its planning row from `work.ls` joined to what each
 /// Machine's `machines.state` says runs it.
-public struct MobileTaskRow: Equatable, Identifiable, Sendable {
+public struct MobileWorkRow: Equatable, Identifiable, Sendable {
     public struct Placement: Equatable, Sendable {
         public let machine: String
         public let execution: WorkExecution
@@ -176,7 +210,7 @@ public struct MobileWorkTree: Equatable, Sendable {
     public typealias Rollup = WorkScopes.Rollup<WorkExecution>
 
     public let scopes: WorkScopes
-    public private(set) var rows: [WorkId: MobileTaskRow]
+    public private(set) var rows: [WorkId: MobileWorkRow]
     public let repositories: [WorkId]
     public private(set) var machines: [String: MachineReport]
     private var summary: WorkScopes.Summary<WorkExecution>
@@ -193,7 +227,7 @@ public struct MobileWorkTree: Equatable, Sendable {
             return work.ended == nil && !hidden.contains(id)
         }
         self.repositories = repositories
-        var placements: [WorkId: [MobileTaskRow.Placement]] = [:]
+        var placements: [WorkId: [MobileWorkRow.Placement]] = [:]
         machines = MachineReport.merge(fleet.machines, holding: [:])
         for reading in fleet.machines {
             guard let report = machines[reading.machine], let state = report.state else { continue }
@@ -203,7 +237,7 @@ public struct MobileWorkTree: Equatable, Sendable {
             }
         }
 
-        var rows: [WorkId: MobileTaskRow] = [:]
+        var rows: [WorkId: MobileWorkRow] = [:]
         for repository in repositories {
             for node in scopes.subtree(of: repository) {
                 let id = node.id
@@ -213,7 +247,7 @@ public struct MobileWorkTree: Equatable, Sendable {
                 if placements[id] == nil, let owner, case .unreachable(_, let reason) = machines[owner]?.stateReach {
                     unread = reason
                 }
-                rows[id] = MobileTaskRow(
+                rows[id] = MobileWorkRow(
                     id: id, identifier: work.tracker?.identifier, title: work.title, owner: owner,
                     shortName: work.shortName, repository: repository,
                     openChildren: scopes.openChildCount(id), placements: placements[id] ?? [],
@@ -246,12 +280,12 @@ public struct MobileWorkTree: Equatable, Sendable {
         return MobileDestinations(name: report.name, repositories: repositories, live: report.stateReach.isLive)
     }
 
-    public func rows(in scope: WorkId?) -> [MobileTaskRow] {
+    public func rows(in scope: WorkId?) -> [MobileWorkRow] {
         let ids = scope.map { scopes.children[$0] ?? [] } ?? repositories
         return ids.compactMap { rows[$0] }
     }
 
-    public func descendants(of scope: WorkId?) -> [MobileTaskRow] {
+    public func descendants(of scope: WorkId?) -> [MobileWorkRow] {
         if let scope {
             guard rows[scope] != nil else { return [] }
             return scopes.descendants(of: scope).compactMap { rows[$0.id] }
@@ -285,7 +319,7 @@ public struct MobileWorkTree: Equatable, Sendable {
         return pointers
     }
 
-    public func agents(under scope: WorkId?) -> [MobileTaskRow] {
+    public func agents(under scope: WorkId?) -> [MobileWorkRow] {
         summary.agents(under: scope)
             .sorted { $0.statusPriority > $1.statusPriority }
             .compactMap { rows[$0.workId] }
@@ -299,7 +333,7 @@ public struct MobileWorkTree: Equatable, Sendable {
 
 extension PendingChanges {
     /// `rows` with the changes the reading at `readAt` does not show yet.
-    public func apply(to rows: [MobileTaskRow], readAt: Revisions?) -> [MobileTaskRow] {
+    public func apply(to rows: [MobileWorkRow], readAt: Revisions?) -> [MobileWorkRow] {
         var rows = rows
         for change in uncovered(at: readAt) {
             for index in rows.indices {

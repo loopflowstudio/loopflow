@@ -6,10 +6,10 @@ import XCTest
 @testable import LoopflowiOS
 @testable import LoopflowMobile
 
-/// What the Task screen's menu offers for the row the Machines report, and the
+/// What the Work screen's menu offers for the row the Machines report, and the
 /// operation each button sends.
 @MainActor
-final class TaskActionsTests: XCTestCase {
+final class WorkActionsTests: XCTestCase {
     private func until(_ condition: () async -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(10)
         while await !condition() {
@@ -23,15 +23,15 @@ final class TaskActionsTests: XCTestCase {
                       run: String? = nil, attended: Bool = false) async throws -> JSONValue {
         let server = try HeldServer(machineID: "HOME_\(UUID().uuidString.lowercased())", paused: paused, run: run,
                                     attended: attended)
-        let feed = TaskFeed(client: server.client())
+        let feed = WorkFeed(client: server.client())
         let root = MobileDeckView(feed: feed, machineMenu: .fixture)
         try root.inspect().find(button: "Work").tap()
         defer { try? feed.forget() }
         await feed.start()
         try await until { feed.loaded }
         let row = try XCTUnwrap(feed.shown(in: WorkId(HeldServer.repository)).rows.first)
-        root.deck.select(MobileTask(row))
-        try root.inspect().find(TaskWorkspaceView.self).find(button: button).tap()
+        root.deck.select(MobileWork(row))
+        try root.inspect().find(WorkPanelsView.self).find(button: button).tap()
         try await until { await !server.commands.isEmpty }
         let commands = await server.commands
         return try XCTUnwrap(commands.first)
@@ -39,15 +39,15 @@ final class TaskActionsTests: XCTestCase {
 
     func testRepositoryOpensCompanionWithoutCompletionOrAbandon() async throws {
         let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())")
-        let feed = TaskFeed(client: server.client())
+        let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
         try await until { feed.loaded }
         let root = MobileDeckView(feed: feed, machineMenu: .fixture)
         let repository = try XCTUnwrap(feed.shown(in: nil).rows.first)
-        root.deck.select(MobileTask(repository))
+        root.deck.select(MobileWork(repository))
         XCTAssertEqual(root.deck.resting, .companion)
-        let workspace = try root.inspect().find(TaskWorkspaceView.self)
+        let workspace = try root.inspect().find(WorkPanelsView.self)
         XCTAssertNoThrow(try workspace.find(button: "Copy Work ID"))
         XCTAssertThrowsError(try workspace.find(button: "Complete Work"))
         XCTAssertThrowsError(try workspace.find(button: "Abandon Work…"))
@@ -55,17 +55,17 @@ final class TaskActionsTests: XCTestCase {
 
     func testLinkLossReplacesRunControlsWithoutReloadingTheOpenWork() async throws {
         let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())", run: "running")
-        let feed = TaskFeed(client: server.client())
+        let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
         try await until { feed.loaded }
         let root = MobileDeckView(feed: feed, machineMenu: .fixture)
         let work = WorkId(HeldServer.task(1))
         let row = try XCTUnwrap(feed.row(work))
-        root.deck.select(MobileTask(row))
+        root.deck.select(MobileWork(row))
         root.deck.mode = .brief
         root.deck.rest(on: .companion)
-        let workspace = try root.inspect().find(TaskWorkspaceView.self).actualView()
+        let workspace = try root.inspect().find(WorkPanelsView.self).actualView()
         try await ViewHosting.host(workspace) {
             // Proof is only read once the brief has rendered.
             try await until { await server.requestCounts["work.proof"] == 1 }

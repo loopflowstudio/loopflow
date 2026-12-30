@@ -2,13 +2,13 @@ import Foundation
 import Loopflow
 import Observation
 
-/// A Task's checkout as the phone browses it, read from wherever the Task
+/// A Work's checkout as the phone browses it, read from wherever the Work
 /// runs: each directory opened so far, one page at a time. Machine readings say
 /// which Workspace that is; its `workspace.files.watch` readings re-read every
-/// open directory when the tree changes or the Task moves to another Machine.
+/// open directory when the tree changes or the Work moves to another Machine.
 @MainActor
 @Observable
-public final class TaskFilesTree {
+public final class WorkFilesTree {
     public struct Listing: Equatable {
         public internal(set) var entries: [TaskFileEntry]
         public internal(set) var nextCursor: String?
@@ -18,16 +18,16 @@ public final class TaskFilesTree {
     private let issue: String
     /// Each opened directory by path; the empty path is the root.
     public private(set) var listings: [String: Loaded<Listing>] = [:]
-    /// The Task has no checkout yet, wherever it runs.
+    /// The Work has no checkout yet, wherever it runs.
     public private(set) var notStarted = false
-    /// Why the live reading stopped, naming the Machine when it is away; nil while it follows the Task.
+    /// Why the live reading stopped, naming the Machine when it is away; nil while it follows the Work.
     public private(set) var unavailable: FailureText?
     /// The Machine and checkout of the last reading; a different one is a move.
     private(set) var machineID: String?
     private(set) var checkout: String?
     @ObservationIgnored private let client: RemoteMobileClient
     @ObservationIgnored private var revision: String?
-    /// Where the Task was last found; nil until it is looked up.
+    /// Where the Work was last found; nil until it is looked up.
     @ObservationIgnored private var found: TaskCheckout?
 
     public init(client: RemoteMobileClient, issue: String) {
@@ -35,7 +35,7 @@ public final class TaskFilesTree {
         self.issue = issue
     }
 
-    /// The Workspace to list, looking again until the Task has one.
+    /// The Workspace to list, looking again until the Work has one.
     private func workspace() async throws -> (WorkspaceId, machine: String)? {
         if found?.workspace == nil { found = try await client.checkout(task: issue) }
         guard let found, let workspace = found.workspace else { return nil }
@@ -91,7 +91,7 @@ public final class TaskFilesTree {
         for path in paths { await load(path) }
     }
 
-    /// What in a Machine reading can change where the Task's checkout is: its
+    /// What in a Machine reading can change where the Work's checkout is: its
     /// Workspaces, and planning, which names its owner.
     private func placement(_ readings: [MachineReading<MachineState>]) -> [String] {
         let work = WorkId(issue)
@@ -107,9 +107,9 @@ public final class TaskFilesTree {
         }
     }
 
-    /// Follow the Task's checkout until cancelled. The first reading is the
+    /// Follow the Work's checkout until cancelled. The first reading is the
     /// tree already read; a later revision, Machine or checkout re-reads it.
-    /// A Task without a checkout shows **No Workspace yet**, and Files fills in once it
+    /// A Work without a checkout shows **No Workspace yet**, and Files fills in once it
     /// has one. An outage keeps what was listed and says which Machine is away.
     public func follow() async {
         let machines = client.observeMachines(status: nil)

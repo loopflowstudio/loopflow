@@ -7,7 +7,7 @@ struct MobileNewTaskView: View {
     let model: MobileTaskCreation
     @State private var action: Task<Void, Never>?
     @Environment(\.theme) private var theme
-    let onFinish: (MobileTask?) -> Void
+    let onFinish: (MobileWork?) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @FocusState private var editing: Bool

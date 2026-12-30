@@ -25,7 +25,7 @@ struct MissingCheckoutReconnect: View {
     }
 }
 
-extension TaskFeed {
+extension WorkFeed {
     func checkoutCallout(for work: WorkId) -> MissingCheckoutCallout? {
         MissingCheckoutCallout(for: work, refusals: ready.refusals,
                                report: { self.machines[$0] }, machineName: machineName) { repository, path, machine in

@@ -8,7 +8,7 @@ public enum AgentSnippet: Equatable, Sendable {
     case none
 }
 
-public extension MobileTaskRow {
+public extension MobileWorkRow {
     var agentLabel: String? {
         guard let execution = visibleExecution, execution.status == .working else { return nil }
         return execution.agent?.label
@@ -22,7 +22,7 @@ public enum AgentGridRow: Hashable, Sendable {
     case tiles(Int)
 }
 
-public extension Array where Element == MobileTaskRow {
+public extension Array where Element == MobileWorkRow {
     func agentJumpTarget(active: String?, columns: Int) -> AgentGridRow {
         guard let active, let index = firstIndex(where: { $0.id.rawValue == active }) else { return .heading }
         return .tiles(index - index % Swift.max(1, columns))

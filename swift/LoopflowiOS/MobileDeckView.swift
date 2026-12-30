@@ -25,7 +25,7 @@ enum MobileCompanion: Hashable {
 /// One viewport onto Home, Chat and Companion. Moving the track never
 /// changes a panel's identity or layout.
 struct MobileDeckView: View {
-    let feed: TaskFeed
+    let feed: WorkFeed
     private var client: RemoteMobileClient { feed.client }
     let machineMenu: MachineMenu
     private var ready: MobileReadyFeed { feed.ready }
@@ -69,7 +69,7 @@ struct MobileDeckView: View {
     private var followsReady: Bool {
         guard scenePhase == .active else { return false }
         if sheet.shownSession != nil { return true }
-        if deck.resting != .list && deck.task != nil && terminal.link == nil { return true }
+        if deck.resting != .list && deck.work != nil && terminal.link == nil { return true }
         return deck.resting == .list && deck.homePage == .waiting
     }
 
@@ -85,13 +85,13 @@ struct MobileDeckView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, deck.resting == .list ? 0 : HitTarget.touch)
             }
-            if let task = deck.task {
+            if let work = deck.work {
                 if deck.resting == .companion {
-                    ModeStrip(items: MobileCompanion.items(for: WorkId(task.id)),
+                    ModeStrip(items: MobileCompanion.items(for: WorkId(work.id)),
                               selection: MobileCompanion(deck.mode, terminal: terminal)) { destination in
                         switch destination {
                         case .shell:
-                            if terminal.link == nil { terminal.open(.shell, client: client, task: task) }
+                            if terminal.link == nil { terminal.open(.shell, client: client, work: work) }
                         case .mode(let mode):
                             terminal.close()
                             deck.mode = mode
@@ -118,10 +118,10 @@ struct MobileDeckView: View {
             isPresented: Binding(get: { feed.completing != nil }, set: { if !$0 { feed.completing = nil } }),
             titleVisibility: .visible,
             presenting: feed.completing
-        ) { task in
-            Button("Move Children Up") { feed.complete(task, children: .rehome) { open(MobileTask(task)) } }
+        ) { work in
+            Button("Move Children Up") { feed.complete(work, children: .rehome) { open(MobileWork(work)) } }
             Button("Abandon Children", role: .destructive) {
-                feed.complete(task, children: .abandon) { open(MobileTask(task)) }
+                feed.complete(work, children: .abandon) { open(MobileWork(work)) }
             }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
@@ -136,8 +136,8 @@ struct MobileDeckView: View {
         }
         .onChange(of: feed.reading) { _, _ in
             feed.observed()
-            guard awaitingScope, let task = deck.task,
-                  let enclosing = feed.tree?.scopes.nearestScope(of: WorkId(task.id)) else { return }
+            guard awaitingScope, let work = deck.work,
+                  let enclosing = feed.tree?.scopes.nearestScope(of: WorkId(work.id)) else { return }
             scope = enclosing
         }
         .task(id: incomingLink) {
@@ -171,7 +171,7 @@ struct MobileDeckView: View {
     private func track(size: CGSize) -> some View {
         let width = size.width
         let pan = MobileDeckPan(admits: { view, start, travel in
-            deck.task != nil && terminal.link == nil && sheet.top == nil
+            deck.work != nil && terminal.link == nil && sheet.top == nil
                 && MobilePanelDeck.admitsSwipe(from: deck.resting, startX: start, width: width, x: travel.x, y: travel.y)
                 && (deck.resting != .chat || !ChatTranscriptSelection.isActive(in: view.window))
         }, moved: { delta in
@@ -189,13 +189,13 @@ struct MobileDeckView: View {
         return ZStack {
             home
                 .mobilePanel(.list, in: deck, width: width, covered: sheet.top != nil)
-            if let task = deck.task {
-                TaskWorkspaceView(feed: feed, task: task, deck: deck, width: width,
-                                  sheet: sheet, terminal: terminal, showPanel: rest,
-                                  showAgents: showAgents, openWork: open,
-                                  connectionRetry: connectionRetry, selectedSession: $selectedSession,
-                                  openDeepLink: requestDeepLink)
-                    .id(task.id)
+            if let work = deck.work {
+                WorkPanelsView(feed: feed, work: work, deck: deck, width: width,
+                               sheet: sheet, terminal: terminal, showPanel: rest,
+                               showAgents: showAgents, openWork: open,
+                               connectionRetry: connectionRetry, selectedSession: $selectedSession,
+                               openDeepLink: requestDeepLink)
+                    .id(work.id)
             }
         }
         .frame(width: width, height: size.height)
@@ -206,8 +206,8 @@ struct MobileDeckView: View {
     }
 
     private func workList(_ level: WorkId?) -> some View {
-        TaskListView(feed: feed, machineMenu: machineMenu, open: open,
-                     scope: level, active: deck.task?.id,
+        WorkListView(feed: feed, machineMenu: machineMenu, open: open,
+                     scope: level, active: deck.work?.id,
                      agentsExpanded: Binding(get: { deck.agentsExpanded(at: level) },
                                              set: { deck.setAgentsExpanded($0, at: level) }),
                      agentsJump: level == nil ? deck.agentsJump : 0,
@@ -235,7 +235,7 @@ struct MobileDeckView: View {
     }
 
     @ViewBuilder private var shortcuts: some View {
-        if keyboardConnected && deck.task != nil && sheet.top == nil {
+        if keyboardConnected && deck.work != nil && sheet.top == nil {
             Group {
                 Button("Agents") {
                     if deck.resting == .list && deck.homePage == .work && deck.agentsExpanded(at: nil) {
@@ -296,18 +296,18 @@ struct MobileDeckView: View {
             let target = try await client.query.workLink(url).target
             guard !Task.isCancelled else { return }
             if let id = target.taskId {
-                let task = try await client.task(id: id)
+                let work = try await client.work(id: id)
                 if let path = target.path {
-                    let file = try await client.file(task: task.id, path: path)
+                    let file = try await client.file(task: work.id, path: path)
                     guard file.state != .missing else {
                         throw RegistryQueryError("The file could not be found in the Workspace.")
                     }
                     guard !Task.isCancelled else { return }
-                    if deck.task?.id != task.id { open(task) }
+                    if deck.work?.id != work.id { open(work) }
                     sheet.present(.file(path: path, line: target.line.map(Int.init)))
                 } else {
                     guard !Task.isCancelled else { return }
-                    open(task)
+                    open(work)
                     selectedSession = target.session
                     if selectedSession != nil { rest(.chat) }
                 }
@@ -334,7 +334,7 @@ struct MobileDeckView: View {
         withTransaction(transaction) {
             prepareWorkList(scope: nil)
             let agents = feed.shown(in: nil).agents
-            let hasActiveTile = agents.contains { $0.id.rawValue == deck.task?.id }
+            let hasActiveTile = agents.contains { $0.id.rawValue == deck.work?.id }
             // A fresh root avoids a pop restoring its offset and puts the heading at the top.
             deck.jumpToAgents(replacingWorkNavigation: !agents.isEmpty && (wasScoped || !hasActiveTile))
         }
@@ -348,8 +348,8 @@ struct MobileDeckView: View {
         self.scope = scope
     }
 
-    private func open(_ task: MobileTask) {
-        let id = WorkId(task.id)
+    private func open(_ work: MobileWork) {
+        let id = WorkId(work.id)
         feed.submissions.opened(id)
         // A cold link can open Chat before the first list reading.
         let enclosing = feed.tree?.scopes.nearestScope(of: id)
@@ -359,7 +359,7 @@ struct MobileDeckView: View {
         selectedSession = nil
         terminal.close()
         sheet.dismissAll()
-        withAnimation(snapAnimation) { deck.select(task) }
+        withAnimation(snapAnimation) { deck.select(work) }
     }
 
     private func rest(_ panel: MobilePanelDeck.Panel) {

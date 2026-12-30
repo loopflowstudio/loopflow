@@ -1267,9 +1267,9 @@ pub enum ServerCommand {
     #[command(hide = true)]
     Receipt {
         request_id: String,
-        /// The Task the creation was for, when its origin is unknown
+        /// The Work ID for the creation, when its origin is unknown
         #[arg(long)]
-        task: Option<String>,
+        task: Option<loopflow_model::id::WorkId>,
         /// Read only this Machine's receipt, without following Work moves
         #[arg(long)]
         origin_machine: Option<loopflow_model::durable::MachineId>,

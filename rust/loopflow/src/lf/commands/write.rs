@@ -145,7 +145,7 @@ macro_rules! address_of {
             }
             | Write::RunContinue {
                 work_id, machine, ..
-            } => (Some(work_id.as_str()), Some(machine)),
+            } => (Some::<&WorkId>(work_id), Some(machine)),
             Write::RunAnswer {
                 work_id, machine, ..
             }
@@ -160,7 +160,7 @@ macro_rules! address_of {
             }
             | Write::SessionTurnFork {
                 work_id, machine, ..
-            } => (work_id.as_ref().map(WorkId::as_str), Some(machine)),
+            } => (work_id.as_ref(), Some(machine)),
             Write::SteerSend {
                 target,
                 work_id,
@@ -169,8 +169,7 @@ macro_rules! address_of {
             } => (
                 work_id
                     .as_ref()
-                    .filter(|_| matches!(target, SteerTarget::Session { .. }))
-                    .map(WorkId::as_str),
+                    .filter(|_| matches!(target, SteerTarget::Session { .. })),
                 Some(machine),
             ),
             Write::RepositoriesSet { machine, .. }
@@ -178,7 +177,7 @@ macro_rules! address_of {
             | Write::WorkspaceSync { machine, .. }
             | Write::WorkspaceFileSave { machine, .. } => (None, Some(machine)),
             Write::WorkClaim { work_id } | Write::WorkUnassign { work_id } => {
-                (Some(work_id.as_str()), None)
+                (Some::<&WorkId>(work_id), None)
             }
             _ => (None, None),
         }
@@ -269,7 +268,7 @@ macro_rules! writes {
                 if let Some(expected) = machine.and_then(Option::as_ref) {
                     super::work_route::require_local_machine(expected)?;
                     if let (Runs::OnPinnedWork, Some(work)) = (runs, work) {
-                        super::work_route::pinned_work_route(work, None, expected)?;
+                        super::work_route::pinned_work_route(work, expected)?;
                     }
                 }
                 if let Some(directory) = self.directory_mut() {
@@ -1079,10 +1078,10 @@ impl Write {
                 };
                 let route = match pin {
                     Some(expected) => {
-                        let route = pinned_work_route(work, None, expected)?;
+                        let route = pinned_work_route(work, expected)?;
                         (!is_local_machine(expected)?).then_some(route)
                     }
-                    None => loopflow_execution::machine::task::remote_task(work, None)?,
+                    None => loopflow_execution::machine::task::remote_task(work.as_str(), None)?,
                 };
                 let Some(route) = route else {
                     return self.execute(None, steering, context);
@@ -1181,8 +1180,7 @@ impl Write {
             }
             saved
         } else {
-            let route =
-                super::work_route::route_to(request.work_id.as_str(), request.machine.as_ref())?;
+            let route = super::work_route::route_to(&request.work_id, request.machine.as_ref())?;
             let Some(route) = route else {
                 return self.execute(None, steering, context);
             };
@@ -1262,8 +1260,8 @@ impl Write {
         };
         let route = match catalog::of(self).runs {
             Runs::OnWork => super::work_route::route_to(work, machine.and_then(Option::as_ref))?,
-            Runs::OnMachineOrWork | Runs::OnSteerTarget => remote_task(work, None)?,
-            Runs::OnHub => remote_ownership_writer(work, None)?,
+            Runs::OnMachineOrWork | Runs::OnSteerTarget => remote_task(work.as_str(), None)?,
+            Runs::OnHub => remote_ownership_writer(work.as_str(), None)?,
             Runs::Here
             | Runs::AllMachines
             | Runs::OnMachine
@@ -1905,7 +1903,7 @@ mod tests {
         };
         let recover = |machine| Read::CreationGet {
             creation_id: request.creation_id.clone(),
-            work_id: Some(work.to_string()),
+            work_id: Some(request.work_id.clone()),
             machine,
         };
         let announce = Write::RunAdmit(request.clone());

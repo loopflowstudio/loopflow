@@ -293,8 +293,10 @@ fn resolve_scope(
 // distinguish the waiting checkpoint from earlier ones with the same number.
 fn peer_for(scope: CheckpointScope<'_>) -> Result<Option<(MachineId, WorkId)>> {
     match scope {
-        CheckpointScope::Work(work) => Ok(super::work_route::route_to(work.as_str(), None)?
-            .map(|route| (route.machine_id, work.clone()))),
+        CheckpointScope::Work(work) => {
+            Ok(super::work_route::route_to(work, None)?
+                .map(|route| (route.machine_id, work.clone())))
+        }
         CheckpointScope::Run(run) => locate_run(run),
     }
 }

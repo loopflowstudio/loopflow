@@ -1013,7 +1013,7 @@ pub(super) fn place_peer_read(mut read: Read, repository: &RepositoryId) -> Resu
         ));
     }
     if let Some(work) = read.routing_work() {
-        crate::lf::commands::work_route::require_peer_task(repository, work)
+        crate::lf::commands::work_route::require_peer_task(repository, work.as_str())
             .map_err(unavailable)?;
     }
     if catalog::of(&read).runs == Runs::OnWork {
@@ -2621,7 +2621,7 @@ async fn place_server_operation(
                 // Leave both fields on the wire so a move in flight is caught.
                 if let Some(expected) = machine {
                     if let Some(work) = work_id {
-                        work_route::pinned_work_route(work.as_str(), None, expected)?;
+                        work_route::pinned_work_route(work, expected)?;
                     }
                     if local {
                         work_route::explicit_peer(expected)?.map(resident)

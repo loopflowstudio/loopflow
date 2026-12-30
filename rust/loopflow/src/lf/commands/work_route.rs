@@ -10,6 +10,7 @@ use loopflow_execution::ops::work_move::packet::other_machine;
 use loopflow_model::durable::{
     Machine, MachineId, RepositoryId, RepositoryIdentity, TaskId, TaskRunsOn,
 };
+use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::repositories::RepositoryCheckoutRecord;
 use loopflow_storage::sqlite::SqliteStore;
 
@@ -109,8 +110,7 @@ pub(crate) fn is_local_machine(id: &MachineId) -> Result<bool> {
 }
 
 /// The Work a Task selector names, for an operation addressed by its ID.
-pub fn addressed_work(selector: &str) -> Result<loopflow_model::id::WorkId> {
-    use loopflow_model::id::WorkId;
+pub fn addressed_work(selector: &str) -> Result<WorkId> {
     if let Ok(work) = WorkId::parse(selector) {
         return Ok(work);
     }
@@ -128,17 +128,17 @@ pub fn addressed_work(selector: &str) -> Result<loopflow_model::id::WorkId> {
 /// The route to `work`: on `machine` when named, else wherever it runs.
 /// `None` is here.
 pub(crate) fn route_to(
-    work: &str,
+    work: &WorkId,
     machine: Option<&MachineId>,
 ) -> Result<Option<TaskExecutionRoute>> {
     use loopflow_execution::machine::task::{remote_task, task_on};
     let Some(id) = machine else {
-        return remote_task(work, None);
+        return remote_task(work.as_str(), None);
     };
     if explicit_peer(id)?.is_none() {
         return Ok(None);
     }
-    let route = task_on(work, None, id)?.ok_or_else(|| {
+    let route = task_on(work.as_str(), None, id)?.ok_or_else(|| {
         use loopflow_execution::engine::{Error, ErrorCode};
         Error::new(ErrorCode::NotFound, format!("Work {work} was not found"))
             .with(serde_json::json!({ "id": work }))
@@ -147,15 +147,11 @@ pub(crate) fn route_to(
 }
 
 /// A mutation based on an observed Work owner must not follow a newer route.
-pub(crate) fn pinned_work_route(
-    work: &str,
-    directory: Option<&Path>,
-    expected: &MachineId,
-) -> Result<TaskExecutionRoute> {
+pub(crate) fn pinned_work_route(work: &WorkId, expected: &MachineId) -> Result<TaskExecutionRoute> {
     use loopflow_execution::engine::{Error, ErrorCode};
     let missing = || Error::new(ErrorCode::NotFound, format!("Work {work} was not found"));
     let store = read_registry()?.ok_or_else(missing)?;
-    let task = loopflow_execution::machine::task::addressed_task(&store, work, directory)?
+    let task = loopflow_execution::machine::task::addressed_task(&store, work.as_str(), None)?
         .ok_or_else(missing)?;
     let route = loopflow_execution::store::ownership::task_execution_route(&store, &task)?;
     require_placement(expected, &route.machine_id)?;
@@ -261,10 +257,7 @@ pub(super) fn selected_directory(cli: &Cli) -> Result<std::path::PathBuf> {
 }
 
 /// Check the peer's Work belongs to the repository it addressed.
-pub(crate) fn require_peer_work(
-    repository: &RepositoryId,
-    work: &loopflow_model::id::WorkId,
-) -> Result<()> {
+pub(crate) fn require_peer_work(repository: &RepositoryId, work: &WorkId) -> Result<()> {
     use loopflow_storage::steer::SteerOwner;
     let missing = || {
         loopflow_execution::engine::Error::new(
@@ -499,7 +492,7 @@ pub(crate) fn resolve_navigation(cli: &mut Cli, directory: &Path) -> Result<()> 
             return Ok(());
         }
         if cli.selects_repository() {
-            if let Ok(id) = loopflow_model::id::WorkId::parse(address) {
+            if let Ok(id) = WorkId::parse(address) {
                 anyhow::ensure!(
                     store.work_by_id(&id)?.is_none(),
                     "Work {address} does not belong to selected repository {}",

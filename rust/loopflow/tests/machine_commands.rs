@@ -7425,7 +7425,10 @@ printf '%s\n' '{"id":2,"result":{"data":[{"id":"gpt","displayName":"GPT","isDefa
         by_machine.harnesses[3].models[0].id,
         "opencode/remote-example"
     );
-    assert_eq!(catalog(Some(task.to_string()), None, false), by_machine);
+    assert_eq!(
+        catalog(Some(task.as_str().parse().unwrap()), None, false),
+        by_machine
+    );
 }
 
 #[test]
@@ -10079,7 +10082,7 @@ fn server_routed_task_workspace() {
         [],
     )
     .unwrap();
-    let mut receipt = |task: Option<String>| {
+    let mut receipt = |task| {
         client
             .request(Read::CreationGet {
                 creation_id: "reset-on-mini".into(),
@@ -10090,7 +10093,7 @@ fn server_routed_task_workspace() {
             .result
     };
     assert_eq!(receipt(None), Value::Null);
-    let routed = receipt(Some(task.to_string()));
+    let routed = receipt(Some(task.as_str().parse().unwrap()));
     assert_eq!(routed["creation_id"], "reset-on-mini", "{routed}");
     assert_eq!(routed["session_id"], "session_1");
     assert_eq!(peer_client(), (connection_id.clone(), requests + 3));

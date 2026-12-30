@@ -1,0 +1,13 @@
+at: 31f67f3535ba7b8f95c072979dd902d53caf12a1
+first:
+  - path: swift/Loopflow/Services/ServerLink.swift
+    why: LinkLoss enum replaces string constants
+  - path: swift/Loopflow/Services/RegistryQuery.swift
+    why: typed loss field on the error
+  - path: swift/LoopflowTests/ServerClientTests.swift
+    why: every cause recognized, text never is
+hide:
+  - path: swift/LoopflowMobile/
+    why: call-site renames
+  - path: swift/LoopflowMac/
+    why: call-site renames

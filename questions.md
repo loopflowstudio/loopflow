@@ -11,3 +11,5 @@
    - **Chosen:** At admission. The transaction that admits a launch writes `agent_sessions.provider_thread` to the saved thread it resumes or `NULL`, and a headless turn's new input row carries that thread forward. Exit only records a transcript that exists.
    - **Passed over:** Reconciling `agent_sessions.provider_thread` at exit (skipped when `lf` is killed; a managed Pi relaunch would then be refused by `Activate`), and a resolver that falls back from `session_inputs` to `agent_sessions` (keeps two columns answering one question).
    - Reversible: no schema or wire change either way.
+
+4. Pass 1 treats a Codex input with a lost rollout as a fresh input. Only a bootstrap that never recorded a thread can reuse its captured prompt. Admission selects the current input's thread by primary key. The CLI manifest test compares the physical path because macOS resolves /var to /private/var.

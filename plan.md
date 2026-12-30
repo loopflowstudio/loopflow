@@ -117,11 +117,7 @@ No schema migrations, new tables, new columns, or new wire DTOs.
 
 Land as one coherent PR in three build/verify passes:
 
-1. **Pass 1 — Canonical `transcript::saved_thread` + headless path + `continue_with_context` (highest risk: proves headless recovery & cross-provider switching work end to end, including pre-fix rows and failed-retry preservation).**
-   - Add `transcript::saved_thread` and `OpenCode::locate_transcript` `session_v2` check.
-   - Route `agent::session::resolve_session_config`, `agent/mod.rs::conversation_resume_token`, `lf/commands/run.rs::resume`, and `ops/session.rs` (`prepare_input`, `create_thread`, `fork`) through `transcript::saved_thread`.
-   - Admission takes `resume_thread`: sets the selection and carries the thread onto an appended input (`continue_with_context` → `claim_input`; interactive `attach_session` / `prepare_agent_process`). Update `conversation_log::turns` error wording for stopped sessions.
-   - Update the 3 pre-LOO-984 fixture tests and run focused `loopflow-execution` + `session_cli_tests` + `session_launch_contract`.
+1. Pass 1 built in eec5865e1. Shared saved-thread resolution, headless request seeding, and admission carry-forward passed 11 focused unit tests and 5 CLI checks. Admission now selects the current input by primary key. A SessionStart can leave a live selection after exit, so assert NULL on the saved input and verify the next admission clears any stale selection.
 
 2. **Pass 2 — Stop recording unsaved threads (writers & exit recording across all 5 harnesses).**
    - Update `steers.rs::with_provider_context` (only write `session_inputs.provider_thread` on `Turn` and `Select { source: "resume" | "fork" }`) and `lf/commands/context.rs::read_news` (`UserPromptSubmit` -> `Turn`).

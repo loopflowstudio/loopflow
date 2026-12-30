@@ -1,0 +1,12 @@
+at: 67423f6098c34a6a0ad18e8bab56ad6d26a8b73b
+first:
+  - path: docs/sessions.md
+    why: Documents the behavior
+  - path: rust/loopflow-storage/src/sqlite/steers.rs
+    why: Saved-thread selection and admission
+  - path: rust/loopflow-execution/src/agent/session.rs
+    why: Resume only from saved provider threads
+  - path: rust/loopflow-execution/src/harness/pi.rs
+    why: Pi fails on missing session file
+  - path: rust/loopflow/tests/session_launch_contract.rs
+    why: CLI-level recovery contract

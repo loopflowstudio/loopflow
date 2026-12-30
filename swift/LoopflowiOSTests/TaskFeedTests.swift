@@ -437,6 +437,7 @@ actor HeldServer: ServerCarrier {
                 "task": ["id": Self.task(3), "identifier": "LOO-3", "title": "Check offline recovery",
                          "short_name": NSNull(), "parent_id": Self.repository] as [String: Any],
                 "graph": NSNull(), "session_id": NSNull(), "milestone": "created",
+                "session": NSNull(), "launch_error": NSNull(),
             ] as [String: Any])
         case "request" where kind == "work.create":
             heldWrites.append(try XCTUnwrap(id))

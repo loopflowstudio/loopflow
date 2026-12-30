@@ -323,8 +323,7 @@ pub(crate) fn open_session(
 ) -> Result<TerminalId> {
     use crate::machine::wire::{ServerOperation, SessionStarted};
     let (rows, cols) = size();
-    crate::harness::agent_process::require_server()?;
-    let mut server = crate::machine::client::Connection::open()?;
+    let mut server = crate::harness::agent_process::require_server()?;
     let answer = server
         .request_reporting(
             ServerOperation::SessionOpen {

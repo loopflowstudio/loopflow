@@ -55,45 +55,44 @@ pub fn status() -> Result<Status> {
 }
 
 pub fn status_at(path: &Path) -> Result<Status> {
-    let mut status = Status {
-        socket: path.to_path_buf(),
-        ready: false,
-        listening: false,
-        work: WorkReadiness {
-            state: WorkReadinessState::Unknown,
-            error: None,
-        },
-        instance: None,
-        revision: None,
-        executable_sha256: None,
-        clients: Vec::new(),
-        error: None,
-    };
+    let mut listening = false;
+    match probe(path, &mut listening) {
+        Ok(answer) => Ok(Status::from_readiness(path.to_owned(), answer)),
+        Err(error) => Ok(Status {
+            socket: path.to_owned(),
+            ready: false,
+            listening,
+            work: WorkReadiness {
+                state: WorkReadinessState::Unknown,
+                error: None,
+            },
+            instance: None,
+            revision: None,
+            executable_sha256: None,
+            clients: Vec::new(),
+            error: Some(error.to_string()),
+        }),
+    }
+}
+
+fn probe(path: &Path, listening: &mut bool) -> Result<Readiness> {
     for request in [ClientMessage::Readiness, ClientMessage::Status] {
-        let stream = match connect(path) {
-            Ok(stream) => stream,
-            Err(error) => {
-                status.listening = false;
-                status.error = Some(error.to_string());
-                break;
-            }
-        };
-        status.listening = true;
+        *listening = false;
+        let stream = connect(path)?;
+        *listening = true;
         stream.set_read_timeout(Some(HANDSHAKE))?;
         let mut socket = Socket::new(Stream::Local(stream), 64 * 1024);
         let legacy = matches!(request, ClientMessage::Status);
-        status.error = match socket.send(&request).and_then(|()| socket.receive()) {
-            Ok(Some(ServerMessage::Readiness(answer))) if !legacy => {
-                return Ok(Status::from_readiness(path.to_owned(), answer))
-            }
-            Ok(Some(ServerMessage::Status(answer))) => {
-                return Ok(Status::from_readiness(
-                    path.to_owned(),
-                    Readiness {
-                        status: answer,
-                        work: status.work,
+        match socket.send(&request).and_then(|()| socket.receive()) {
+            Ok(Some(ServerMessage::Readiness(answer))) if !legacy => return Ok(answer),
+            Ok(Some(ServerMessage::Status(status))) => {
+                return Ok(Readiness {
+                    status,
+                    work: WorkReadiness {
+                        state: WorkReadinessState::Unknown,
+                        error: None,
                     },
-                ))
+                })
             }
             Ok(Some(ServerMessage::Error {
                 code: ErrorCode::Invalid,
@@ -101,45 +100,82 @@ pub fn status_at(path: &Path) -> Result<Status> {
             })) if !legacy => continue,
             Ok(None) if !legacy => continue,
             Err(error) if !legacy && resets(&error) => continue,
-            Ok(None) => Some(OLDER_PROTOCOL.into()),
-            Err(error) if resets(&error) => Some(OLDER_PROTOCOL.into()),
-            Ok(Some(ServerMessage::Error { code, message, .. })) => {
-                Some(format!("{code}: {message}"))
+            Ok(None) => break,
+            Err(error) if resets(&error) => break,
+            Ok(Some(message)) => {
+                accepted(message)?;
+                anyhow::bail!("Server did not answer the readiness request")
             }
-            Ok(Some(_)) => Some("Server did not answer the readiness request".into()),
-            Err(error) => {
-                Some(stalled(error, "answer the readiness request", HANDSHAKE).to_string())
+            Err(error) if timed_out(&error) => {
+                return Err(Error::new(
+                    ErrorCode::Unavailable,
+                    stalled(error, "answer the readiness request", HANDSHAKE).to_string(),
+                )
+                .with(serde_json::json!({"reason":"work_stalled"}))
+                .into())
             }
-        };
-        break;
+            Err(error) => return Err(error),
+        }
     }
-    Ok(status)
+    Err(Error::new(ErrorCode::Incompatible, OLDER_PROTOCOL).into())
+}
+
+/// Keep the refusal typed until launch has decided whether setup can help.
+pub(crate) fn open_for_work(path: &Path) -> Result<Connection, Error> {
+    let mut listening = false;
+    let answer = probe(path, &mut listening).map_err(|e| launch_refusal(e, listening))?;
+    if let Some(error) = readiness_error(&answer) {
+        return Err(error);
+    }
+    Connection::open_at(path).map_err(|e| launch_refusal(e, true))
+}
+
+fn launch_refusal(error: anyhow::Error, listening: bool) -> Error {
+    let stopped = !listening || service_is_stopped(&error);
+    let mut error = error
+        .downcast::<Error>()
+        .unwrap_or_else(|error| Error::new(ErrorCode::Unavailable, format!("{error:#}")));
+    let reason = match error.code {
+        ErrorCode::Busy => "server_busy",
+        ErrorCode::Incompatible => "server_incompatible",
+        _ if stopped => {
+            error.message = format!("Loopflow server is not running ({}); run `lf install server`, then `lf server status`", error.message);
+            "server_not_running"
+        }
+        _ if error.data.is_some() => return error,
+        _ => "work_unavailable",
+    };
+    let data = error.data.get_or_insert_with(|| serde_json::json!({}));
+    if let Some(fields) = data.as_object_mut() {
+        fields.insert("reason".into(), reason.into());
+    }
+    error
+}
+
+fn readiness_error(Readiness { status, work }: &Readiness) -> Option<Error> {
+    if super::wire::compatible_revision(status.revision, status.min_revision).is_none() {
+        return Some(
+            incompatible_server(status.revision, status.min_revision)
+                .with(serde_json::json!({"reason":"server_incompatible"})),
+        );
+    }
+    let (cause, reason) = match work.state {
+        WorkReadinessState::Ready | WorkReadinessState::Unknown => return None,
+        WorkReadinessState::Stalled => ("stalled", "work_stalled"),
+        WorkReadinessState::Unavailable => ("unavailable", "work_unavailable"),
+    };
+    let mut message = format!("Loopflow server is reachable, but Work is {cause}");
+    if let Some(detail) = &work.error {
+        message.push_str(": ");
+        message.push_str(detail);
+    }
+    Some(Error::new(ErrorCode::Unavailable, message).with(serde_json::json!({"reason":reason})))
 }
 
 impl Status {
-    pub fn from_readiness(socket: PathBuf, Readiness { status, work }: Readiness) -> Self {
-        let error = if super::wire::compatible_revision(status.revision, status.min_revision)
-            .is_none()
-        {
-            Some(incompatible_server(status.revision, status.min_revision).message)
-        } else {
-            match work.state {
-                WorkReadinessState::Ready | WorkReadinessState::Unknown => None,
-                state => {
-                    let cause = if state == WorkReadinessState::Stalled {
-                        "stalled"
-                    } else {
-                        "unavailable"
-                    };
-                    let mut message = format!("Loopflow server is reachable, but Work is {cause}");
-                    if let Some(detail) = &work.error {
-                        message.push_str(": ");
-                        message.push_str(detail);
-                    }
-                    Some(message)
-                }
-            }
-        };
+    pub fn from_readiness(socket: PathBuf, answer: Readiness) -> Self {
+        let error = readiness_error(&answer).map(|error| error.message);
+        let Readiness { status, work } = answer;
         Self {
             socket,
             ready: error.is_none(),
@@ -1495,6 +1531,59 @@ mod tests {
         assert!(super::timed_out(&silent.into()));
         drop(writer);
         assert_eq!(super::read_pipe(&mut reader, None, &mut buffer).unwrap(), 0);
+    }
+
+    #[test]
+    fn work_readiness_launch_refusals_keep_the_cause() {
+        use super::ErrorCode::{Busy, Incompatible, Unavailable};
+        let home = tempfile::tempdir_in("/tmp").unwrap();
+        let path = home.path().join("machine.sock");
+        let missing = super::open_for_work(&path).unwrap_err();
+        assert_eq!(missing.code, Unavailable);
+        assert_eq!(missing.data.unwrap()["reason"], "server_not_running");
+        for (state, revision, code, reason) in [
+            ("ready", REVISION - 1, Incompatible, "server_incompatible"),
+            ("ready", REVISION, Busy, "server_busy"),
+            ("stalled", REVISION, Unavailable, "work_stalled"),
+            ("unavailable", REVISION, Unavailable, "work_unavailable"),
+        ] {
+            let listener = UnixListener::bind(&path).unwrap();
+            let server = std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                BufReader::new(&stream)
+                    .read_line(&mut String::new())
+                    .unwrap();
+                let mut answer: serde_json::Value = serde_json::from_str(include_str!(
+                    "../../tests/fixtures/dto/server/readiness.json"
+                ))
+                .unwrap();
+                answer["revision"] = revision.into();
+                answer["min_revision"] = revision.into();
+                answer["work"]["state"] = state.into();
+                writeln!(stream, "{answer}").unwrap();
+                if code == Busy {
+                    let (mut stream, _) = listener.accept().unwrap();
+                    BufReader::new(&stream)
+                        .read_line(&mut String::new())
+                        .unwrap();
+                    let reply = super::ServerMessage::error(
+                        None,
+                        super::Error::new(Busy, "at capacity")
+                            .with(serde_json::json!({"max_connections":64})),
+                    );
+                    writeln!(stream, "{}", serde_json::to_string(&reply).unwrap()).unwrap();
+                }
+            });
+            let error = super::open_for_work(&path).unwrap_err();
+            server.join().unwrap();
+            std::fs::remove_file(&path).unwrap();
+            assert_eq!(error.code, code);
+            let data = error.data.unwrap();
+            assert_eq!(data["reason"], reason);
+            if code == Busy {
+                assert_eq!(data["max_connections"], 64);
+            }
+        }
     }
 
     #[test]

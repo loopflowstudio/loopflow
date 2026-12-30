@@ -1347,7 +1347,12 @@ fn task_create_answers_with_the_conversation_without_a_planning_row() {
     // A headless `-b` run has no conversation.
     assert_eq!(answers[1].session_id, None);
     assert!(answers[1].session.is_none());
-    assert_required_keys(&answers[1], &["session", "parent"]);
+    assert_eq!(
+        admitted.launch_error.as_deref(),
+        Some("Server has 64 connections; retry shortly")
+    );
+    assert_eq!(answers[1].launch_error, None);
+    assert_required_keys(&answers[1], &["session", "parent", "launch_error"]);
     assert_eq!(
         serde_json::to_value(&answers).unwrap(),
         serde_json::from_str::<serde_json::Value>(json).unwrap()

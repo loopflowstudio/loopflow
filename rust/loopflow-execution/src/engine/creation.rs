@@ -111,6 +111,7 @@ pub fn step<T>(name: &'static str, run: impl FnOnce() -> T) -> T {
 pub struct Created {
     pub receipt: TaskCreateReceipt,
     pub session: Option<crate::ops::session::SessionRecord>,
+    pub launch_error: Option<String>,
     pub after: Option<After>,
 }
 
@@ -130,6 +131,7 @@ fn answered(store: &crate::store::SharedStore, receipt: TaskCreateReceipt) -> Re
     Ok(Created {
         receipt,
         session,
+        launch_error: None,
         after: None,
     })
 }
@@ -305,21 +307,27 @@ fn start_conversation(
         .session(session.as_str())?
         .context("admitted conversation is missing")?;
     // A conversation that does not start here starts, and sets up, when opened.
-    step("hold_conversation", || {
+    let launch_error = step("hold_conversation", || {
         match crate::runtime::block_on(crate::ops::session::primary::hold_task_conversation(
             store,
             &session,
             input.agent.as_deref(),
             id,
         )) {
-            Ok(true) => {}
-            Ok(false) => tracing::info!("new Task conversation waits for its first open"),
+            Ok(true) => None,
+            Ok(false) => {
+                tracing::info!("new Task conversation waits for its first open");
+                None
+            }
             Err(error) => {
-                tracing::warn!(error = %format!("{error:#}"), "new Task conversation did not start")
+                let message = format!("{error:#}");
+                tracing::warn!(error = %message, "new Task conversation did not start");
+                Some(message)
             }
         }
     });
     let mut created = answered(store, receipt)?;
+    created.launch_error = launch_error;
     let main = crate::git::worktrees::main_repo_root(&input.directory)?;
     let span = tracing::Span::current();
     let store = store.clone();

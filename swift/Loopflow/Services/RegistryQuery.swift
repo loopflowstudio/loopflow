@@ -657,8 +657,8 @@ public struct RegistryQuery: Sendable {
 // MARK: - Wire snapshots (mirror the Rust `--json` types)
 
 /// `lf task create REQUEST --run --json`: the created Task, the graph it took
-/// up and its admitted conversation, nil after a headless run. Both are nil
-/// when the run failed after the Task was filed.
+/// up and its admitted conversation, nil after a headless run. An admitted conversation
+/// keeps its ID even when the first launch fails.
 public struct TaskCreateReceipt: Codable, Sendable, Hashable {
     public struct CreatedTask: Codable, Sendable, Hashable {
         public let id: String
@@ -688,15 +688,18 @@ public struct TaskCreateReceipt: Codable, Sendable, Hashable {
 public struct TaskCreated: Decodable, Sendable {
     public let receipt: TaskCreateReceipt
     public let session: SessionRecord?
+    public let launchError: String?
 
     enum CodingKeys: String, CodingKey {
         case session
+        case launchError = "launch_error"
     }
 
     public init(from decoder: Decoder) throws {
         receipt = try TaskCreateReceipt(from: decoder)
         let values = try decoder.container(keyedBy: CodingKeys.self)
         session = try values.decode(SessionRecord?.self, forKey: .session)
+        launchError = try values.decode(String?.self, forKey: .launchError)
     }
 }
 

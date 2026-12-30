@@ -119,8 +119,9 @@ Open its conversation after recovery: lf resume --work LOO-42
 
 In `--json` mode and over served `work.create`, the receipt object carries
 `"launch_error": "<reason>"` alongside `task` (and `"launch_error": null` when
-launch succeeds or `--run` is omitted). Reopen the saved Task with
-`lf resume --work <ID>` rather than filing a duplicate.
+launch succeeds or `--run` is omitted). The error describes this launch attempt.
+Replaying a creation ID returns the saved Task with `"launch_error": null`
+without trying to launch again. Use `lf resume --work <ID>` to open it.
 
 Before forwarding `run.admit`, the gateway records the destination Machine.
 Retries and `creation.get` lookups go to that Machine even if the Work moves.

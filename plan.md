@@ -101,14 +101,7 @@ Pass 1 complete (9d75fcbec) — decoder, traces, redaction and reader error spli
 
 Pass 2 complete (1268811cf) — Pi launch and RPC failures reach Graph routing, fresh prompts survive and credential skips respect upstream names. 61 focused tests passed, then all 15 Pi tests including pre-ack extension failure. Fixture model unpersisted suppresses file creation, unknown-model exits at startup.
 
-### Pass 3: End-to-end Graph fallthrough tests and docs
-- Extend `rust/loopflow-execution/src/harness/testdata/pi_rpc.py` (or targeted fixtures in `rust/loopflow/tests/agent_tests.rs`) with real recorded Pi failure payloads (usage limit, revoked auth, missing API key, unknown `--model`, 529/503/disconnect, uncreated-session-file first-turn failure, prose quoting limit phrases, unclassified error).
-- Add integration tests in `rust/loopflow/tests/agent_tests.rs` proving:
-  - Pi usage limit, revoked auth, missing key, and unavailable model move to the next configured agent (including `pi:anthropic/...` → `pi:openai/...` on missing/revoked Anthropic key and same-harness `pi:bad` → `pi:good` preserving the original prompt when `prompt` was rejected or `sessionFile` wasn't created) and record `fallback_reason` / refusal state cleanly.
-  - Pi transient failure / `pi_disconnected` retries Pi in a fresh process and falls back when persistent without recording a usage refusal.
-  - Pi assistant prose quoting usage-limit/503 text and unclassified errors (`content_filter`, `extension_error`) never trigger fallback.
-- Update `rust/loopflow-execution/src/harness/README.md` and `docs/troubleshooting.md`.
-- Run focused checks + `cargo fmt --check` + `scripts/check_repo_rules.py` / `scripts/check_architecture.py`.
+Pass 3 complete (9a4bbceda) — gated SessionObserved on the saved file and verified replay, routing and both databases. 4 integration and 29 driver/conformance tests passed, plus formatting, repository rules and architecture.
 
 ## Deferred findings
 
@@ -116,3 +109,7 @@ Pass 2 complete (1268811cf) — Pi launch and RPC failures reach Graph routing, 
 - **Stale cross-harness history note (`docs/config.md:525`):** `docs/config.md` says Pi "does not support cross-harness history transfer", even though `conversation_log.rs` already reads Pi transcripts via `transcript::read(HarnessKind::Pi, ...)`. Outside LOO-1003; clean up in a docs pass or `ship-review`.
 - **Speculative note — custom OpenAI-compatible gateways:** Unprobed third-party gateways behind Pi may phrase quota or overload errors differently; unrecognized messages intentionally stop as `pi_model_error` until real payloads are recorded.
 - **Speculative note — future non-persisting Pi retry flag:** If a future Pi release adds a session-scoped option to disable internal retries without writing `~/.pi/agent/settings.json`, Loopflow can cut worst-case persistent-outage fallback latency from ~2m to ~52s without changing classification.
+
+## Pass 3 integration finding
+
+Filtering Driver::agent_session alone missed FactWriter. On an uncreated file the get_state SessionObserved fact populated agent_sessions.provider_thread and retry_agent_process stopped with "AgentProcess retry must retain its thread". Gate that fact on the same file check. Preserve TurnAnswered for history and leave the runtime guard intact. Only Graph steps populate agent_limit_recoveries. The fixture Claude response omits usage so turns.provider can be NULL, use the last turn's route.

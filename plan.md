@@ -109,11 +109,8 @@ Pass 5 complete (de8f668e6) — reproduced the bare UUID retry mismatch and rest
 
 ## Deferred findings
 
-- **Unclassified Pi startup stderr code (`pi.rs::startup_state`):** Non-empty unclassified startup stderr (e.g., bad CLI flag or Node crash) wraps with `TurnError::model`, producing `pi_model_error: <stderr>`. Stops without retry as intended; optional label polish for `ship-review`.
-- **Post-startup Pi stderr drain (`pi.rs::startup_state`):** After `get_state` succeeds, trailing stderr beyond the initial 4 KiB drains to `tokio::io::sink()` instead of `tracing::debug!`. Pipe never blocks; optional diagnostic polish for `ship-review`.
-
+- **Unclassified Pi startup stderr code (`pi.rs::startup_state`):** Non-empty unclassified startup stderr (e.g., bad CLI flag or Node crash) wraps with `TurnError::model`, producing `pi_model_error: <stderr>`. Stops without retry as intended; dropped in `ship-review` to avoid expanding wire error codes.
 - **Per-upstream-provider `refusal_waits` and `unanswered_refusal` scoping (LOO-760):** `refusal_waits` (`BTreeMap<HarnessKind, usize>`) and `agent_limit_recoveries.provider` remain keyed by `HarnessKind`. If `pi:anthropic/...` spends the 1m + 5m refusal waits and moves to `pi:openai/...`, a subsequent usage limit on `pi:openai/...` moves immediately rather than taking a fresh pair of waits. Full multi-provider account identity, status display, and SQLite refusal keying belong to LOO-760.
-- **Stale cross-harness history note (`docs/config.md:525`):** `docs/config.md` says Pi "does not support cross-harness history transfer", even though `conversation_log.rs` already reads Pi transcripts via `transcript::read(HarnessKind::Pi, ...)`. Outside LOO-1003; clean up in a docs pass or `ship-review`.
 - **Speculative note — custom OpenAI-compatible gateways:** Unprobed third-party gateways behind Pi may phrase quota or overload errors differently; unrecognized messages intentionally stop as `pi_model_error` until real payloads are recorded.
 - **Speculative note — future non-persisting Pi retry flag:** If a future Pi release adds a session-scoped option to disable internal retries without writing `~/.pi/agent/settings.json`, Loopflow can cut worst-case persistent-outage fallback latency from ~2m to ~52s without changing classification.
 

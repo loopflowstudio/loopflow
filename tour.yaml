@@ -1,13 +1,19 @@
-at: 6d75533f2e35f9fbe1afcb6413e556b74054d622
+at: 30d843db013d256911fce003b60703d110ade019
 first:
+  - path: docs/troubleshooting.md
+    why: Pi failure codes and retry/fallback behavior
+  - path: docs/config.md
+  - path: docs/subscriptions.md
   - path: rust/loopflow-harness/src/pi_decode/failure.rs
-    why: classifies Pi error text into failures
+    why: classifies Pi error text into typed failures
   - path: rust/loopflow-harness/src/pi_decode.rs
-    why: RPC event decoding and settlement
+    why: RPC event decoding, redaction, and settlement
   - path: rust/loopflow-execution/src/harness/pi.rs
-    why: Pi launch, recording, failure routing
+    why: startup stderr, disk-gated session, failure routing
+  - path: rust/loopflow-execution/src/agent/mod.rs
+    why: per-upstream credential skip for Pi and OpenCode
   - path: rust/loopflow/tests/agent_tests.rs
-    why: end-to-end fallback and retry behavior
+    why: end-to-end fallback, replay, and refusal records
 hide:
   - path: rust/loopflow-harness/src/testdata/
     why: recorded RPC failure traces

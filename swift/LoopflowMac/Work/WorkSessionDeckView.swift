@@ -149,7 +149,7 @@ struct WorkSessionPresentation {
 struct SessionNotice: Identifiable {
     enum Reason {
         case closed
-        case failed(String)
+        case failed(FailureText)
     }
 
     let id: WorkTreeProjection.SessionAddress
@@ -164,7 +164,7 @@ struct SessionNotice: Identifiable {
         case .closed:
             return InlineCallout("\(subject) feed closed", tone: .neutral) { Button<Text>?.none }
         case .failed(let error):
-            return InlineCallout("\(subject) unavailable", machine: error, tone: .failure) {
+            return InlineCallout("\(subject) unavailable", failure: error) {
                 Button("Retry", action: retry)
             }
         }
@@ -416,7 +416,7 @@ struct WorkPage: View {
             }
             interruption = .closed
         } catch {
-            interruption = .failed(error.localizedDescription)
+            interruption = .failed(FailureText(error))
         }
         guard !Task.isCancelled else { return }
         feeds[address, default: Feed()].interruption = interruption
@@ -433,16 +433,16 @@ private extension WorkPage {
 }
 
 enum PaneNotice {
-    case openViewerFailed(String)
-    case insertNotesFailed(String)
+    case openViewerFailed(FailureText)
+    case insertNotesFailed(FailureText)
     case waitForTerminal
 
     @MainActor var callout: InlineCallout<EmptyView> {
         switch self {
         case .openViewerFailed(let error):
-            InlineCallout("Could not open viewer", machine: error, tone: .failure)
+            InlineCallout("Could not open viewer", failure: error)
         case .insertNotesFailed(let error):
-            InlineCallout("Could not insert notes", machine: error, tone: .failure)
+            InlineCallout("Could not insert notes", failure: error)
         case .waitForTerminal:
             InlineCallout("Wait for the terminal to open before inserting notes.", tone: .neutral)
         }
@@ -507,7 +507,7 @@ private struct WorkSessionPane: View {
                         do {
                             try await window.store.openViewer(viewer, for: address)
                             notice = nil
-                        } catch { notice = .openViewerFailed(error.localizedDescription) }
+                        } catch { notice = .openViewerFailed(FailureText(error)) }
                     }
                 }
                 .onTapGesture { if !focused { focus(showsTerminal) } }
@@ -664,7 +664,7 @@ private struct WorkSessionPane: View {
                 }.padding([.horizontal, .top], Spacing.paneInset)
             }
             if let failure = transcript.pagingFailure {
-                InlineCallout("Could not load more transcript.", machine: failure, tone: .failure)
+                InlineCallout("Could not load more transcript.", failure: failure)
                     .padding([.horizontal, .top], Spacing.paneInset)
             }
             SessionChatView(model: transcript.model, actions: chatActions(for: transcript),
@@ -851,7 +851,7 @@ private struct WorkSessionPane: View {
                 }
                 focus(true)
             } catch {
-                if !Task.isCancelled { notice = .insertNotesFailed(error.localizedDescription) }
+                if !Task.isCancelled { notice = .insertNotesFailed(FailureText(error)) }
             }
         }
     }

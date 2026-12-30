@@ -417,7 +417,7 @@ struct OffscreenSnapshotHarnessTests {
                 let checkout = try #require(window.store.projection.checkouts(for: window.canvas).first)
                 window.openShell(in: checkout)
                 let dock = try #require(window.shellDock)
-                await transport.failShellClose(ServerError(code: "unavailable", message: "transport: connection lost", data: .null))
+                await transport.failShellClose(ServerError(code: "outcome_unknown", message: "transport: connection lost", data: .null))
                 await dock.close(dock.selected)
             case .overview:
                 let window = try #require(fixture.page)
@@ -769,7 +769,8 @@ struct OffscreenSnapshotHarnessTests {
             panel.layoutIfNeeded()
             return await transport.hasSessionFeed(id, on: studio)
         }
-        await transport.finishSessionFeed(id, on: studio, throwing: RegistryQueryError(machine: "transport: stream reset"))
+        await transport.finishSessionFeed(id, on: studio, throwing: RegistryQueryError(
+            "The Machine closed this Session’s feed.", machine: "transport: stream reset"))
         try await host.waitForAX("Session “Fixture Work 4” unavailable")
         try await host.waitForAX("Retry")
         try await OpenViewerMenu().select(in: host)

@@ -1,0 +1,11 @@
+at: 685875fcd5cbd88f6b6992e0a430655e60e0f40c
+first:
+  - path: docs/surfaces.md
+    why: Documents the unified resolution rule
+  - path: rust/loopflow-storage/src/sqlite/sessions.rs
+    why: Membership query shared with SessionStatus
+  - path: rust/loopflow-execution/src/ops/session/workspace.rs
+    why: CLI resolver rebuilt on that query
+  - path: rust/loopflow-execution/src/ops/session/tests.rs
+    why: Behavior tests
+hide: []

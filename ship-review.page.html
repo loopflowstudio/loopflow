@@ -1,0 +1,294 @@
+<h1>Ship review: unify Rust <code>TaskId</code> into <code>WorkId</code> (protocol 62)</h1>
+
+<p>
+  PR #2453 (<a href="https://github.com/loopflowstudio/loopflow/pull/2453">#2453</a>)
+  retires <code>TaskId</code> across Rust and types the remaining wire Work IDs as
+  <code>WorkId</code> across Rust, Swift, and <code>server_schema.json</code>.
+  No SQLite migration; stored bytes do not change. No Swift UI changes.
+</p>
+
+<section data-region="person">
+  <h2>What changes for the person</h2>
+  <ul>
+    <li>
+      <strong>CLI selectors stay the same.</strong> Commands such as
+      <code>lf work show</code>, <code>lf work ls</code>, and <code>lf run</code>
+      keep accepting <code>LOO-1</code>, short hex prefixes, names, and full IDs,
+      resolving once at CLI entry.
+    </li>
+    <li>
+      <strong>Lockstep update to protocol 62.</strong> Desktop, Mobile, the CLI,
+      and connected Machine servers must upgrade together
+      (<code>x-revision: 62</code>, <code>x-min-revision: 62</code>); older
+      clients receive <code>incompatible</code> at handshake.
+    </li>
+    <li>
+      <strong>Strict wire Work IDs.</strong> Scripts or clients sending a tracker
+      identifier such as <code>LOO-1</code> in <code>work_id</code> on
+      <code>tracker.sync</code> (<code>target.kind: "claim"</code>) or
+      <code>rental.place</code> now fail at decode with <code>invalid</code>
+      before touching storage.
+    </li>
+    <li>
+      <strong>Explicit null for unbound Session workspaces.</strong> A Session
+      workspace without an owning Work now emits <code>"task_id": null</code>
+      and rejects an absent key in both Rust and Swift.
+    </li>
+  </ul>
+
+  <p>Inspect the published protocol and Work ID definition directly:</p>
+  <pre><code>lf server describe --json | jq '{revision: ."x-revision", min_revision: ."x-min-revision", has_TaskId: (."$defs" | has("TaskId")), WorkId: ."$defs".WorkId}'</code></pre>
+  <pre><code>{
+  "revision": 62,
+  "min_revision": 62,
+  "has_TaskId": false,
+  "WorkId": {
+    "type": "string"
+  }
+}</code></pre>
+</section>
+
+<section data-region="architecture">
+  <h2>How it works</h2>
+  <p>
+    One strict identity type now runs from tracker import and SQLite decode
+    through Machine routing to the wire schema and Swift models. Select a
+    subsystem to inspect its diff and invariants.
+  </p>
+
+  <div class="lf-split">
+    <div class="lf-sticky">
+      <lf-map group="node">
+        <lf-node key="model" title="WorkId" kicker="loopflow-model" delta="-TaskId, +v8 mint" diff="changed">
+          Sole Rust Work identity; absorbs creation marker and tracker mapping.
+        </lf-node>
+        <lf-node key="storage" title="SQLite decode" kicker="loopflow-storage" delta="strict FromSql" diff="changed">
+          Direct <code>WorkId</code> row decode and indexed <code>is_routable_task</code>.
+        </lf-node>
+        <lf-node key="routing" title="Exact routing" kicker="work_route · machine/task" delta="edge-only selector" diff="changed">
+          <code>addressed_work</code> resolves once; routing below takes <code>&amp;WorkId</code>.
+        </lf-node>
+        <lf-node key="wire" title="Protocol 62 &amp; Swift" kicker="server_schema · Swift" delta="129 WorkId refs" diff="changed">
+          Remaining DTOs typed; <code>$defs.TaskId</code> removed; Swift mirror updated.
+        </lf-node>
+
+        <lf-tier label="Identity">model</lf-tier>
+        <lf-tier label="Storage &amp; Routing">storage routing</lf-tier>
+        <lf-tier label="Wire &amp; Clients">wire</lf-tier>
+
+        <lf-edge from="model" to="storage"/>
+        <lf-edge from="model" to="routing"/>
+        <lf-edge from="storage" to="wire"/>
+        <lf-edge from="routing" to="wire"/>
+      </lf-map>
+    </div>
+
+    <div>
+      <section data-panel="node:model">
+        <h3><code>WorkId</code> absorbs minting and tracker admission</h3>
+        <p>
+          <code>TaskId</code> and its unchecked constructors (<code>from_raw</code>,
+          <code>From&lt;String&gt;</code>, <code>From&lt;Uuid&gt;</code>) are deleted.
+          <code>WorkId::new()</code> mints a UUIDv8 ending in
+          <code>WORK_CREATION_MARKER</code> (<code>b"lfw\0"</code>) so Linear and
+          Asana round-trip newly created Work to the same bare UUID while older
+          tracker items keep their <code>task_&lt;hex&gt;</code> form.
+        </p>
+        <lf-diff path="rust/loopflow-model/src/id.rs" lines="346-390">
+          <lf-note line="354">Reserved last 4 bytes let tracker-only imports distinguish Loopflow-minted Work from legacy tracker issues.</lf-note>
+          <lf-note line="378">Replaces unchecked <code>From&lt;Uuid&gt;</code> with explicit tracker-issue admission.</lf-note>
+        </lf-diff>
+        <lf-diff path="rust/loopflow-model/src/durable.rs" lines="80-90">
+          <lf-note line="87"><code>WorkRef::Task</code> keeps its variant name and now carries <code>WorkId</code> directly.</lf-note>
+        </lf-diff>
+      </section>
+
+      <section data-panel="node:storage">
+        <h3>Strict SQLite decode and primary-key routing check</h3>
+        <p>
+          SQLite row readers decode Work IDs through <code>WorkId</code>'s strict
+          <code>FromSql</code> implementation instead of <code>TaskId::from_raw</code>.
+          Malformed stored IDs fail the query with
+          <code>FromSqlConversionFailure</code> rather than passing through as raw strings.
+        </p>
+        <lf-file path="rust/loopflow-storage/src/sqlite/children.rs" lines="816-835">
+          <lf-note line="817">Replaces six-way selector lookups below routing with one indexed check that still excludes repository root rows.</lf-note>
+        </lf-file>
+        <table>
+          <thead><tr><th>Surface</th><th>Contract for future work</th></tr></thead>
+          <tbody>
+            <tr><td>SQLite schema &amp; bytes</td><td>Unchanged; zero migrations and zero trigger changes.</td></tr>
+            <tr><td><code>usage_{daily,hourly}_rollups.work_id</code></td><td>Stays <code>String</code> (stores <code>""</code> for unattributed rows).</td></tr>
+            <tr><td>Tracker ownership comments</td><td><code>sqlite/task_ownership.rs::parse_marker</code> skips malformed external markers instead of failing sync.</td></tr>
+            <tr><td>Unbound Workspace PRs</td><td>Workspace reads expose nullable owner; Work-only PR resync reports omit unowned PRs.</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section data-panel="node:routing">
+        <h3>Selector resolution ends at CLI entry</h3>
+        <p>
+          <code>work_route::addressed_work</code> resolves human selectors
+          (short hex, <code>LOO-1</code>, bare external Linear UUIDs) against the
+          local registry first, then accepts a valid <code>WorkId</code> a peer
+          may know. Below it, <code>route_to</code>, <code>pinned_work_route</code>,
+          <code>terminal_machine</code>, and <code>machine::task::{remote_task, task_route, remote_ownership_writer}</code>
+          take <code>&amp;WorkId</code> with no <code>directory</code> parameter.
+        </p>
+        <lf-diff path="rust/loopflow/src/lf/commands/work_route.rs" lines="110-148">
+          <lf-note line="114">Bare external Linear UUIDs resolve to their local <code>task_&lt;hex&gt;</code> ID here before exact routing.</lf-note>
+          <lf-note line="131">No selector string or directory parameter crosses into Machine routing.</lf-note>
+        </lf-diff>
+        <p>
+          One remaining selector path stays in <code>machine::task::TaskLookup</code>
+          for three CLI callers (<code>work move</code>, <code>session move --task</code>,
+          and SSH <code>--task</code> source lookup); see Outside findings item 1.
+        </p>
+        <lf-file path="rust/loopflow-execution/src/machine/task.rs" lines="39-66">
+          <lf-note line="42">Only <code>mutation.rs:351</code>, <code>session.rs:492</code>, and <code>ssh.rs:151</code> pass <code>Selector</code>.</lf-note>
+        </lf-file>
+      </section>
+
+      <section data-panel="node:wire">
+        <h3>Protocol 62 wire contracts and Swift mirror</h3>
+        <p>
+          <code>$defs.TaskId</code> is deleted from
+          <code>tests/fixtures/dto/server_schema.json</code>; all 129 Work ID
+          references point to <code>#/$defs/WorkId</code>.
+        </p>
+        <table>
+          <thead><tr><th>Type / Operation</th><th>Typed field</th><th>Wire rule</th></tr></thead>
+          <tbody>
+            <tr><td><code>TaskRow</code></td><td><code>id: WorkId</code>, <code>parent_id: Option&lt;WorkId&gt;</code></td><td>Required-nullable <code>parent_id</code></td></tr>
+            <tr><td><code>TaskSnapshot</code>, <code>TaskControlResult</code>, <code>TaskFileSnapshot</code></td><td><code>task_id: WorkId</code></td><td>Strict <code>WorkId</code></td></tr>
+            <tr><td><code>TaskRuntimeSnapshot</code></td><td><code>work_id: WorkId</code></td><td>Strict <code>WorkId</code></td></tr>
+            <tr><td><code>SessionBindingPreview</code></td><td><code>task_id: WorkId</code></td><td>Strict <code>WorkId</code></td></tr>
+            <tr><td><code>tracker.sync</code> (<code>claim</code>), <code>rental.place</code></td><td><code>work_id: WorkId</code></td><td>Rejects <code>LOO-1</code> with <code>invalid</code></td></tr>
+            <tr><td>Swift <code>SessionWorkspace</code></td><td><code>taskId: WorkId?</code></td><td>Required-nullable key (<code>"task_id": null</code>)</td></tr>
+          </tbody>
+        </table>
+        <lf-diff path="rust/loopflow/src/lf/commands/task_row.rs" lines="17-31"/>
+        <lf-diff path="swift/Loopflow/Models/SessionRecord.swift" lines="127-157">
+          <lf-note line="146">Switches from <code>decodeIfPresent</code> to <code>decode(WorkId?.self, forKey:)</code> so a missing key fails decode.</lf-note>
+        </lf-diff>
+        <lf-diff path="rust/loopflow/src/server/schema.rs" lines="867-885"/>
+      </section>
+    </div>
+  </div>
+</section>
+
+<section data-region="tradeoffs">
+  <h2>Trade-offs &amp; security</h2>
+  <ul>
+    <li>
+      <strong>Protocol 62 lockstep bump instead of relaxing schema checks.</strong>
+      <code>$defs.TaskId</code> and <code>$defs.WorkId</code> both emit JSON
+      strings, so bumping <code>REVISION</code>/<code>MIN_REVISION</code> to 62
+      follows <code>scripts/check_repo_rules.py</code> and the convention of the
+      previous 61 revisions while gating the stricter request decoding on
+      <code>tracker.sync</code> claim targets, <code>rental.place</code>, and
+      the required <code>SessionWorkspace.task_id</code> key.
+    </li>
+    <li>
+      <strong>Kept <code>TaskLookup</code> for three CLI commands.</strong>
+      Moving <code>lf work move</code>, <code>lf session move --task</code>, and
+      SSH <code>--task</code> onto <code>addressed_work</code> requires confirming
+      cross-repository tracker-label tie-breaking between
+      <code>get_task_by_issue</code> and <code>resolve_task_id(selector, None)</code>.
+      Left as a small follow-up rather than widening this PR.
+    </li>
+    <li>
+      <strong>Exact-ID routing rejects bare tracker UUIDs sent directly on the wire.</strong>
+      Previously the selector fallback below <code>route_to</code> would still
+      find a local <code>task_&lt;hex&gt;</code> row from a bare tracker UUID.
+      Desktop and Mobile only send server-supplied IDs and the CLI resolves
+      through <code>addressed_work</code> first, so no known caller relies on it.
+    </li>
+    <li>
+      <strong>Unbound Workspace PRs stay visible without inventing a Work ID.</strong>
+      Real-store parity turned up one live unbound Workspace PR on the laptop;
+      <code>SessionWorkspace.task_id</code> is now required-nullable on the wire
+      and Work-only resync reports skip unowned PRs.
+    </li>
+    <li>
+      <strong>Security &amp; deeper contract review.</strong>
+      No auth, secret, credential-forwarding, telemetry, or install/release
+      paths changed; strict <code>WorkId</code> decoding narrows untrusted wire
+      input, so <code>lf security-review</code> is unnecessary. Because this
+      change reshapes core storage decode and wire contracts across Rust and
+      Swift, run <code>lf tech-review</code> if you want a living map and ranked
+      contract discussion before taking on the remaining identity cleanups.
+    </li>
+  </ul>
+</section>
+
+<section data-region="outside">
+  <h2>Outside findings</h2>
+
+  <lf-component name="decision" id="d1" title="1. Delete TaskLookup and unify the last three CLI selector callers" recommendation="File Task">
+    <p>
+      <code>mutation.rs:351</code> (<code>lf work move</code>),
+      <code>session.rs:492</code> (<code>lf session move --task</code> send), and
+      <code>ssh.rs:151</code> (SSH <code>--task</code> source) still pass
+      <code>TaskLookup::Selector</code> into <code>loopflow-execution</code>,
+      duplicating repository-row exclusion and keeping a second resolver beside
+      <code>addressed_work</code>. In <code>lf session move --task</code>,
+      <code>--check</code> already parses a <code>WorkId</code> via Clap while
+      the send branch still accepts selector text.
+    </p>
+    <p>
+      <strong>Follow-up check:</strong> verify <code>get_task_by_issue</code>
+      and <code>resolve_task_id(selector, None)</code> pick the same Task when a
+      tracker label appears in two repositories, then delete <code>TaskLookup</code>.
+    </p>
+    <button data-lf='{"kind":"work.create","title":"Resolve work move, session move and ssh --task selectors with addressed_work and delete TaskLookup"}'>File Task: delete TaskLookup</button>
+  </lf-component>
+
+  <lf-component name="decision" id="d2" title="2. Collapse kind-tagged Work refs (WorkRef, ChildRef, ActionOwner) onto WorkId" recommendation="File Task">
+    <p>
+      <code>WorkRef::Task(WorkId)</code> now accepts <code>repo_</code> and
+      <code>proj_</code> IDs alongside <code>WorkRef::Repository</code> and
+      <code>WorkRef::Project</code>. The tag still chooses the SQLite table in
+      <code>sqlite/durable.rs::work_table</code>, so collapsing it depends on
+      converging the <code>waves</code> and <code>projects</code> tables onto
+      <code>tasks</code>.
+    </p>
+    <button data-lf='{"kind":"work.create","title":"Collapse kind-tagged Work refs (WorkRef, ChildRef, ActionOwner) onto WorkId"}'>File Task: collapse kind-tagged refs</button>
+  </lf-component>
+
+  <lf-component name="decision" id="d3" title="3. Make RepositoryId, ProjectId, and WaveId strict and drop WorkSelector's opaque-ID fallback" recommendation="File Task">
+    <p>
+      The 40 remaining <code>WorkId::parse(x.as_str())</code> calls in Rust all
+      convert lenient <code>RepositoryId</code>, <code>ProjectId</code>, or
+      <code>WaveId</code> values. <code>WorkSelector::id()</code>'s
+      opaque-historical fallback is dead once decode is strict and can go in the
+      same follow-up.
+    </p>
+    <button data-lf='{"kind":"work.create","title":"Make RepositoryId, ProjectId and WaveId strict and drop WorkSelector opaque-ID fallback"}'>File Task: strict sibling IDs</button>
+  </lf-component>
+
+  <h3>Dropped (no follow-up needed)</h3>
+  <ul>
+    <li><strong>Protocol 62 bump driven by schema name:</strong> expected under <code>check_repo_rules.py</code> and consistent with all prior revisions.</li>
+    <li><strong>Bare tracker issue UUID sent directly as wire <code>work_id</code>:</strong> no real client sends one without CLI resolution.</li>
+    <li><strong><code>DurableDataError</code> → <code>IdError</code> on parse:</strong> internal Rust error type only; no wire error code changed.</li>
+    <li><strong>Unbound Workspace PR nullable wire owner:</strong> already implemented and documented in <code>release/unreleased/protocol-62-work-id-unification.md</code>.</li>
+  </ul>
+
+  <h3>Choices for follow-ups</h3>
+  <div data-choice="c1" data-label="1. Delete TaskLookup (work move, session move --task, ssh --task)">
+    <p>1. How should we handle the remaining <code>TaskLookup::Selector</code> path?</p>
+    <button data-value="1a">1a — File Task (recommended)</button>
+    <button data-value="1b">1b — Drop</button>
+  </div>
+  <div data-choice="c2" data-label="2. Collapse kind-tagged Work refs (WorkRef, ChildRef, ActionOwner)">
+    <p>2. Track collapsing <code>WorkRef</code> / <code>ChildRef</code> / <code>ActionOwner</code> once table dispatch converges?</p>
+    <button data-value="2a">2a — File Task (recommended)</button>
+    <button data-value="2b">2b — Drop</button>
+  </div>
+  <div data-choice="c3" data-label="3. Strict RepositoryId / ProjectId / WaveId + drop WorkSelector opaque fallback">
+    <p>3. Track making sibling IDs strict and removing <code>WorkSelector::id()</code>'s dead fallback?</p>
+    <button data-value="3a">3a — File Task (recommended)</button>
+    <button data-value="3b">3b — Drop</button>
+  </div>
+</section>

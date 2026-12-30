@@ -1,0 +1,21 @@
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/6a74fe-unify-rust-taskid/rust/loopflow-storage)
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/6a74fe-unify-rust-taskid/rust/loopflow-definitions)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/6a74fe-unify-rust-taskid/rust/loopflow-execution)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 33s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-20d41e532f2d94fc)
+
+running 2 tests
+test ops::survival::tests::sha_only_merge_owns_lines_and_counts_toward_its_flow ... ok
+test store::migrations::migration_lifecycle_tests::retired_home_landings_remain_readable_and_fence_old_supervisors ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 2071 filtered out; finished in 5.24s
+
+     Running unittests src/lib.rs (target/debug/deps/loopflow_storage-fa14bf841b187750)
+
+running 3 tests
+test sqlite::pr_attributions::tests::merged_pr_attributions_scope_numbers_and_runs_to_registered_repository ... ok
+test sqlite::selections::tests::workspace_includes_nested_started_tasks_only_in_the_wave ... ok
+test sqlite::children::local_planning_tests::task_list_rejects_a_malformed_saved_id ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 630 filtered out; finished in 0.22s
+

@@ -1,13 +1,29 @@
 at: 7429d03bf7bdf5f6e0edae4acc32ac44d9d09ccd
 first:
+  - path: release/unreleased/protocol-62-work-id-unification.md
+    why: protocol 62 upgrade and breaking wire changes
+  - path: docs/server.md
+    why: strict WorkId wire rules and error frame
   - path: rust/loopflow-model/src/id.rs
-    why: WorkId, the single Work identity
+    why: WorkId v8 minting and tracker issue mapping
   - path: rust/loopflow-model/src/durable.rs
-    why: TaskId removed
-  - path: tests/fixtures/dto/server_schema.json
-    why: protocol 62 wire shape
+    why: TaskId removed; WorkRef carries WorkId
+  - path: rust/loopflow/src/lf/commands/work_route.rs
+    why: selector resolution ends at addressed_work
+  - path: rust/loopflow-execution/src/machine/task.rs
+    why: exact-ID routing and remaining TaskLookup enum
+  - path: rust/loopflow-storage/src/sqlite/children.rs
+    why: strict FromSql decode and is_routable_task
+  - path: rust/loopflow/src/lf/commands/task_row.rs
+    why: typed TaskRow id and parent_id
+  - path: swift/Loopflow/Models/SessionRecord.swift
+    why: required-nullable WorkId on SessionWorkspace
+  - path: swift/Loopflow/Services/ServerProtocol.swift
+    why: Swift protocol 62 revision bump
   - path: rust/loopflow/src/server/schema.rs
-    why: schema and revision bump
+    why: strict tracker.sync and rental.place wire tests
+  - path: tests/fixtures/dto/server_schema.json
+    why: protocol 62 wire shape with $defs.TaskId removed
 hide:
   - path: tests/fixtures/dto/
-    why: fixture fallout from typed IDs
+    why: fixture fallout from typed WorkIds

@@ -23,14 +23,12 @@ struct ChatTurnDiffTests {
         let betweenTurns = try turnDiffInterval(at: 20, reason: "Missing checkout")
         let joined = try turnDiffInterval(at: 35, turn: first.key)
         let later = try turnDiffInterval(at: 45)
-        let diffs = try [later, joined, beforeWindow, betweenTurns, joined,
+        let diffs = try [later, joined, beforeWindow, betweenTurns, turnDiffInterval(at: 35),
                          turnDiffInterval(at: 2, turn: older.key), turnDiffInterval(at: 50, files: 0)]
         #expect(timeline.scrollTargets(diffs, hasOlder: true, includePages: false) == [
             .row(.item(first.key)), .row(.item(answer.key)), .diff(betweenTurns.id), .diff(joined.id),
             .row(.item(second.key)), .diff(later.id),
         ])
-        let unjoined = try turnDiffInterval(at: 35)
-        #expect(timeline.scrollTargets([unjoined], hasOlder: true, includePages: false).last == .diff(joined.id))
         #expect(ChatTurnDiffCard.summary(betweenTurns) == "Snapshot skipped: Missing checkout")
         #expect(ChatTurnDiffCard.summary(joined) == "Checkout changes observed between snapshots · 1 file · +1 −1")
     }

@@ -287,10 +287,8 @@ public enum ServerOperation: Encodable, Sendable {
     case workspaceShellClose(WorkspaceId, machine: String?, shellID: String)
 
     private enum Keys: String, CodingKey {
-        case kind, bytes, request, rows, cols, machine, settings, terminalID = "terminal_id"
-        case sessionID = "session_id", workID = "work_id"
+        case kind, bytes, rows, cols, machine
         case shellID = "shell_id", workspaceID = "workspace_id", bootstrap, command
-        case placement
         case query, change
     }
     public func encode(to encoder: Encoder) throws {
@@ -334,24 +332,15 @@ public enum ServerOperation: Encodable, Sendable {
         case .steerPreview(let target, let machine):
             try TaggedFields("steer.preview", ["target": target, "machine": machine]).encode(to: encoder, tag: "kind")
         case .sessionAttach(let session, let task, let machine):
-            var box = encoder.container(keyedBy: Keys.self)
-            try box.encode("session.attach", forKey: .kind)
-            try box.encode(session, forKey: .sessionID)
-            // Any of the Session's held terminals; naming one pins it.
-            try box.encodeNil(forKey: .terminalID)
-            try box.encode(task, forKey: .workID)
-            try box.encode(machine, forKey: .machine)
+            // A null terminal_id accepts any of the Session's held terminals.
+            try TaggedFields("session.attach", [
+                "session_id": session, "work_id": task, "machine": machine, "terminal_id": nil,
+            ]).encode(to: encoder, tag: "kind")
         case .sessionOpen(let session, let request, let rows, let cols, let task, let machine):
-            var box = encoder.container(keyedBy: Keys.self)
-            try box.encode("session.open", forKey: .kind)
-            try box.encode(session, forKey: .sessionID)
-            try box.encode(request, forKey: .request)
-            try box.encode(rows, forKey: .rows)
-            try box.encode(cols, forKey: .cols)
-            try box.encode(task, forKey: .workID)
-            try box.encode(machine, forKey: .machine)
-            try box.encodeNil(forKey: .settings)
-            try box.encodeNil(forKey: .placement)
+            try TaggedFields("session.open", [
+                "session_id": session, "work_id": task, "machine": machine, "request": request,
+                "rows": rows, "cols": cols, "settings": nil, "placement": nil,
+            ]).encode(to: encoder, tag: "kind")
         case .workspaceShellStart(let workspace, let machine, let shellID, let rows, let cols):
             var box = encoder.container(keyedBy: Keys.self)
             try box.encode("workspace.shell.start", forKey: .kind)
@@ -363,12 +352,6 @@ public enum ServerOperation: Encodable, Sendable {
             // A login shell with no Ghostty startup: the phone draws it itself.
             try box.encodeNil(forKey: .bootstrap)
             try box.encode([String](), forKey: .command)
-        case .workspaceShellClose(let workspace, let machine, let shellID):
-            var box = encoder.container(keyedBy: Keys.self)
-            try box.encode("workspace.shell.close", forKey: .kind)
-            try box.encode(workspace, forKey: .workspaceID)
-            try box.encode(machine, forKey: .machine)
-            try box.encode(shellID, forKey: .shellID)
         case .workspaceShellAttach(let workspace, let machine, let shellID):
             var box = encoder.container(keyedBy: Keys.self)
             try box.encode("workspace.shell.attach", forKey: .kind)

@@ -9,9 +9,11 @@ struct SessionTranscriptKey: Hashable {
     let task: WorkId?
 
     var route: String {
-        if let task, let machineId { return "peer-\(Self.routeComponent(machineId))@\(Self.routeComponent(task.rawValue))" }
-        if let task { return "task-" + Self.routeComponent(task.rawValue) }
-        if let machineId { return "machine-" + Self.routeComponent(machineId) }
+        let machine = machineId.map(Self.routeComponent)
+        let work = task.map { Self.routeComponent($0.rawValue) }
+        if let machine, let work { return "peer-\(machine)@\(work)" }
+        if let work { return "task-" + work }
+        if let machine { return "machine-" + machine }
         return "local"
     }
 
@@ -19,7 +21,7 @@ struct SessionTranscriptKey: Hashable {
         directory.appending(component: route).appending(component: Self.routeComponent(sessionId) + ".json")
     }
 
-    static func routeComponent(_ value: String) -> String {
+    private static func routeComponent(_ value: String) -> String {
         let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
         return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
     }

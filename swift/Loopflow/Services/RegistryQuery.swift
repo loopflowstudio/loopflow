@@ -509,10 +509,6 @@ public struct RegistryQuery: Sendable {
         try watch(.sessionTranscript(id: id, task: task, before: nil, machine: machine))
     }
 
-    public func sessionContinuity(session: String, task: WorkId?) async throws -> SessionContinuity {
-        try await serve(.sessionContinuity(session: session, task: task)).decode(SessionContinuity.self)
-    }
-
     public func subscribeSessionContinuity(
         session: String, task: WorkId?, machine: String? = nil
     ) throws -> ServerWatch<SubscriptionFrame<SessionContinuity>> {
@@ -576,10 +572,6 @@ public struct RegistryQuery: Sendable {
         try await change(.steerSend(target: .session(sessionId: session), body: message, delivery: delivery,
                                     work: task, machine: machine), requestID)
             .result.decode()
-    }
-
-    public func steer(steerID: String, task: WorkId?) async throws -> Steer? {
-        try await serve(.steerGet(steer: steerID, task: task)).decode(Steer?.self)
     }
 
     public func subscribeSteer(

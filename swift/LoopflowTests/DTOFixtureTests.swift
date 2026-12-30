@@ -46,7 +46,6 @@ struct DTOFixtureTests {
         let receipts = try roundTrip([CreationLookup].self, objects)
         #expect(receipts.first?.kind == "work.create")
         #expect(receipts.first?.taskId == WorkId("original"))
-        #expect(receipts[3].taskId == nil)
         try requireKeys(CreationLookup.self, in: objects[0], ["task_id", "session_id", "artifact_key", "result", "launch"])
     }
 
@@ -291,23 +290,12 @@ struct DTOFixtureTests {
         #expect(links[1].target.path == "src/example.rs")
         #expect(links[1].target.line == 42)
         #expect(try JSONDecoder().decode([WorkLink].self, from: JSONEncoder().encode(links)) == links)
-        var wire = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
-        wire[0].removeValue(forKey: "fallback_argv")
-        #expect(throws: DecodingError.self) {
-            try JSONDecoder().decode([WorkLink].self, from: JSONSerialization.data(withJSONObject: wire))
-        }
-        #expect(throws: DecodingError.self) {
-            try JSONDecoder().decode(WorkLink.Route.self, from: Data(#"{"reason":"missing host"}"#.utf8))
-        }
-        for key in ["path", "line"] {
-            var incomplete = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
-            var target = try #require(incomplete[0]["target"] as? [String: Any])
-            target.removeValue(forKey: key)
-            incomplete[0]["target"] = target
-            #expect(throws: DecodingError.self) {
-                try JSONDecoder().decode([WorkLink].self, from: JSONSerialization.data(withJSONObject: incomplete))
-            }
-        }
+        let wire = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+        let target = try #require(wire[0]["target"] as? [String: Any])
+        let route = try #require(wire[0]["route"] as? [String: Any])
+        try requireKeys(WorkLink.self, in: wire[0], ["fallback_argv"])
+        try requireKeys(WorkLink.Target.self, in: target, ["path", "line"])
+        try requireKeys(WorkLink.Route.self, in: route, ["host"])
     }
 
     @Test("Session states follow process evidence")

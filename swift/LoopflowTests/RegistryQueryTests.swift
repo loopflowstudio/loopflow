@@ -94,21 +94,13 @@ struct RegistryQueryTests {
         #expect(unavailable.unavailable == .machine("store unavailable"))
     }
 
-    @Test func steerUsesTheIdempotentWriteAndReadsDeliverySeparately() async throws {
+    @Test func steerUsesTheIdempotentWriteAndWatchesDelivery() async throws {
         let receipt = RawJSON(try loadFixtureData("task_steer_receipt.json"))
-        let reading = try loadSteerReading()
-        let expected = try reading.decode(Steer.self)
         let revisions = Revisions(["planning": 12])
         let task = WorkId("MTG-419")
         let write = ServedWrite.steerSend(target: .session(sessionId: "session_1"), body: "Check", delivery: .afterTurn, work: task)
         let steerID = "11111111-1111-4111-8111-111111111111"
-        let query = RegistryQuery(serve: { read in
-            if read == .steerGet(steer: steerID, task: nil) {
-                return ReadOutput("null")
-            }
-            #expect(read == .steerGet(steer: steerID, task: task))
-            return ReadOutput(reading)
-        }, change: { change, requestID in
+        let query = RegistryQuery(change: { change, requestID in
             #expect(change == write)
             #expect(requestID == "request-1")
             return ServerAnswer(result: receipt, revisions: revisions)
@@ -122,8 +114,6 @@ struct RegistryQueryTests {
         #expect(saved.identifier == "MTG-419")
         #expect(saved.delivery.runsOn?.label == "mini")
         #expect(try await query.change(write, requestID: "request-1") == revisions)
-        #expect(try await query.steer(steerID: saved.steerID, task: task) == expected)
-        #expect(try await query.steer(steerID: saved.steerID, task: nil) == nil)
         let subscription = try query.subscribeSteer(steerID: saved.steerID, task: nil)
         subscription.cancel()
     }

@@ -1,0 +1,115 @@
+<h1>Concept review: which Work owns a page in an unbound Workspace</h1>
+
+<p>Area: Review pages (<code>work.review</code>, <code>lf work review</code>, Desktop <strong>Companion → Review</strong>, Mobile <strong>Review</strong>) on one laptop that runs Tasks in bound Workspaces and long Wave and Repository conversations in Loopflow-created unbound ones. This is a plan review: no code exists on the branch yet. Task 56ab82.</p>
+
+<p><strong>Verdict.</strong> The plan's model holds and can be built as written, with one correction applied to <code>plan.md</code>: it claimed Repository Sessions host pages. They do not, and cannot under the predicate it shares with <code>machine.state</code>.</p>
+
+<section data-region="concepts">
+<h2>Domain vs code concepts</h2>
+<table>
+<thead><tr><th>Domain concept</th><th>Code today</th><th>Plan</th><th>Aligned?</th></tr></thead>
+<tbody>
+<tr>
+<td>A page belongs to the Work that owns its Workspace, else to the Work of the Session sitting in it.</td>
+<td>Desktop: <code>pageOwner(files, asking:)</code>. Server: bound Workspaces only.</td>
+<td>Server gains the second half as a <code>hosted</code> arm.</td>
+<td>Yes, after this Task. Desktop and server state the same rule.</td>
+</tr>
+<tr>
+<td>A Session is listed under a Work.</td>
+<td>One SQL definition in <code>machine_sessions</code>: <code>COALESCE(task_id, wave_id)</code>, open with an unended agent or dormant interactive.</td>
+<td>Extracts the two <code>FROM … WHERE</code> fragments and splices them into both queries.</td>
+<td>Yes. One definition, plus a parity test.</td>
+</tr>
+<tr>
+<td>A Session's Workspace.</td>
+<td><code>session_workspace_sql</code>: closest live Workspace above the Session's <code>cwd</code>. Same value Desktop receives as <code>workspace_id</code>.</td>
+<td>Reused verbatim.</td>
+<td>Yes.</td>
+</tr>
+<tr>
+<td>A Repository Session belongs to its Repository.</td>
+<td><code>primary_scope='repository'</code>, only <code>repo</code> set. <code>machine.state</code> reports it under <code>unbound_sessions</code>; Desktop indexes it with <code>work: nil</code>.</td>
+<td>Claimed "Task, Wave, or Repository" hosts.</td>
+<td><strong>No.</strong> Corrected in <code>plan.md</code>: hosts are Sessions listed under a Task or Wave.</td>
+</tr>
+<tr>
+<td>A Wave's Workspace.</td>
+<td>Loopflow creates <code>wave-&lt;id&gt;</code> Workspaces with <code>work_id</code> NULL (3 of 3 live ones).</td>
+<td>Reaches them through the Session, not the Workspace.</td>
+<td>Works, but indirectly. See f2.</td>
+</tr>
+<tr>
+<td>Wire row for a listed page.</td>
+<td><code>ReviewPageRow { work_id, workspace_id, … }</code></td>
+<td>Unchanged.</td>
+<td>Yes. <code>work_id</code> already names the owner.</td>
+</tr>
+</tbody>
+</table>
+</section>
+
+<section data-region="evidence">
+<h2>What the live store says</h2>
+<p>Read-only probe of this Machine's store on 2026-12-30:</p>
+<ul>
+<li>19 of 110 live Workspaces are unbound.</li>
+<li>Only 3 Sessions have ever been bound to a Work while sitting in a live unbound Workspace. All three are interactive Wave Sessions in <code>wave-&lt;id&gt;</code> Workspaces. One is dormant and listed; two ended without an idle stop and are not listed.</li>
+<li>Those three Workspaces hold 0 compiled pages, so this change lists 0 new rows here on the day it merges.</li>
+<li>19 Repository Sessions are open. One <code>repo</code> Workspace holds 7 compiled pages beside a dormant Repository Session; the planned query does not list them.</li>
+<li>No headless Session has been bound to a Work inside an unbound Workspace.</li>
+</ul>
+</section>
+
+<section data-region="mismatch">
+<h2>Biggest mismatch and recommendation</h2>
+<p>The plan's outcome sentence promised pages from Sessions bound to a Repository. The owner expression it uses is NULL for every Repository Session, and that is the same expression <code>machine.state</code> uses to file them as unbound:</p>
+<lf-file path="rust/loopflow-storage/src/sqlite/sessions.rs" lines="522-541"></lf-file>
+<p>Recommendation: keep the shared predicate and drop the Repository claim. Adding a <code>repo</code> → Repository join only in <code>work.review</code> would create the second definition of "listed under a Work" that the plan exists to avoid. Reviewing a Repository still lists pages hosted by Sessions of its descendant Waves and Tasks.</p>
+
+<lf-component name="before-after">
+<div slot="before">
+<p>Today: only Workspaces bound to a Work in the subtree.</p>
+<lf-file path="rust/loopflow-storage/src/sqlite/work_review.rs" lines="61-64"></lf-file>
+</div>
+<div slot="after">
+<p>Planned: the bound arm, plus one row per unbound Workspace owned by the most recently bound listed Session.</p>
+<pre>hosted(work, ws, at, id) AS MATERIALIZED (
+  SELECT COALESCE(s.task_id, s.wave_id), {session_workspace},
+         COALESCE(s.bound_at, s.created_at), s.id
+  {listed_active_sessions_from(scope)}
+  UNION ALL … {listed_dormant_sessions_from(scope)}
+)
+SELECT …, 1 FROM subtree … workspaces w ON w.work_id = s.id
+UNION ALL
+SELECT …, 0 FROM (pick n=1 per unbound live Workspace) …</pre>
+<p><code>scope</code> limits Sessions to Works in the subtree. Repository Sessions fall out because their owner is NULL.</p>
+</div>
+</lf-component>
+</section>
+
+<section data-region="findings">
+<h2>Findings and open questions</h2>
+
+<lf-component name="decision" id="f1" title="Repository Sessions host nothing" recommendation="Fix here">
+<p><em>This work.</em> Applied to <code>plan.md</code>: the outcome, the ownership rule, and the docs step now say Task or Wave. A storage test asserts a Repository Session in an unbound Workspace yields no row, including when reviewing the Repository root. Cost: one test.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="Repository Session pages have no Review home" recommendation="File Task">
+<p><em>Separate outcome.</em> Seven real compiled pages sit in a <code>repo</code> Workspace that no Work's Review will list. The fix is to list a Repository Session under its Repository Work in <code>machine_sessions</code>; this Task's query then lists the pages with no further change. Cost: a <code>machine.state</code> behavior change across CLI, Desktop and Mobile (<code>unbound_sessions</code> shrinks, <code>works[].sessions</code> grows).</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="Wave Workspaces are created unbound" recommendation="Drop">
+<p><em>Separate outcome; challenges the premise.</em> Every real host today is a <code>wave-&lt;id&gt;</code> Workspace. Binding it to its Wave at creation would list its pages through the existing arm and retain them at landing, with no Session join. It would not cover a hand-made <code>lf worktree create</code> plus <code>lf session bind</code>, which is the case the recorded direction (f992fe f1, choice 1a) asked for, and it changes what a Wave's <code>works[].workspaces</code> means. Recommended: keep the recorded direction.</p>
+</lf-component>
+
+<h3>Notes</h3>
+<ul>
+<li><strong>Headless host exit.</strong> A headless Session's page leaves Review when its agent exits. That matches Chat, and there are 0 historical cases.</li>
+<li><strong>Two Works sharing one unbound Workspace.</strong> An ancestor Review and a child Review can name different owners for the same page. 0 cases.</li>
+<li><strong>Retention.</strong> Session-hosted pages are not copied to the retained review directory at landing.</li>
+<li><strong>Mobile.</strong> Un-listed sibling links in unbound Workspaces still resolve through bound Workspaces only.</li>
+<li><strong><code>ReviewWorkspace.bound</code></strong> survives. Without it a landed Work with retained pages and an unbound host would lose its retained pages from <code>landed[].pages</code>.</li>
+</ul>
+<p>Nothing here is irreversible: no migration, no wire change.</p>
+</section>

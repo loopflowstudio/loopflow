@@ -318,7 +318,8 @@ struct WorkCompanionTests {
         let query = Fixture.query { try await outage.read($0) }
         try await WorkWindowSnapshotFixture.use { fixture in
             let workWindow = try #require(fixture.page)
-            let view = WorkFilesView(window: workWindow, companion: WorkCompanionStore(), files: files, query: query)
+            let checkout = try #require(workWindow.store.projection.checkouts(for: workWindow.canvas).first)
+            let view = WorkFilesView(window: workWindow, companion: WorkCompanionStore(), files: checkout, query: query)
             let (window, host) = Fixture.mount(view)
             defer { window.contentView = nil }
             try await host.waitForAX("README.md")

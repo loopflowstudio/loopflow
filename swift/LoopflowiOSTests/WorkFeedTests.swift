@@ -339,8 +339,12 @@ actor HeldServer: ServerCarrier {
     func showWorkLink(_ link: JSONValue, url: String) { workLinks[url] = link }
     func enableContinuity() { supportsContinuity = true }
 
-    func showTurnDiffs() throws {
+    func showTurnDiffs(joining turn: TranscriptItemKey? = nil) throws {
         turnDiffs = try XCTUnwrap(fixtureResult("session_turn_diffs_answer") as? [[String: Any]])
+        if let turn {
+            let index = try XCTUnwrap(turnDiffs.firstIndex { $0["turn"] is [String: Any] })
+            turnDiffs[index]["turn"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(turn))
+        }
     }
 
     func updateTranscript(_ page: SessionTranscriptPage) throws {

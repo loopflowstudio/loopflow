@@ -741,6 +741,36 @@ final class SessionChatTests: XCTestCase {
         XCTAssertTrue(diffs.isEmpty)
     }
 
+    func testChatShowsCheckoutSnapshots() async throws {
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        for theme in [ThemeDefinition.light, .dark, terracotta] {
+            let fixture = try await Fixture()
+            defer { fixture.forget() }
+            let page = try fixture.page()
+            let turn = try XCTUnwrap(page.conversation?.readTurns.last?.key)
+            await fixture.server.showTranscript(page)
+            try await fixture.server.showTurnDiffs(joining: turn)
+            _ = try fixture.openWorkspace()
+            let stream = fixture.workChat()
+            try await capture(fixture.root.scene(theme), name: "chat-checkout-snapshots-\(theme.name)", width: 375) { _ in
+                try await Self.until { stream.isLive }
+                try await Self.until { await !fixture.server.turnDiffReads.isEmpty }
+
+                let transcript = try XCTUnwrap(stream.model.reading.value)
+                let diffs = try await stream.loadTurnDiffs()
+                let targets = stream.model.timeline.scrollTargets(diffs, hasOlder: transcript.hasOlder, includePages: true)
+                let summaries = targets.compactMap { target -> String? in
+                    guard case .diff(let interval) = target else { return nil }
+                    return ChatTurnDiffCard.summary(interval)
+                }
+                XCTAssertEqual(summaries, [
+                    "Checkout changes observed between snapshots · 3 files · +18 −2",
+                    "Snapshot skipped: An untracked file exceeds 2 MiB",
+                ])
+            }
+        }
+    }
+
     func testCheckoutSnapshotsUseTheConversationRoute() async throws {
         let fixture = try await Fixture()
         defer { fixture.forget() }

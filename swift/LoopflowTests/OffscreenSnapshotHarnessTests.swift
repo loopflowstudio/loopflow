@@ -668,9 +668,13 @@ struct OffscreenSnapshotHarnessTests {
         let settings = SettingsWindow(navigation: .constant(SettingsNavigation(pane: .appearance)),
                                       appearance: appearance, checkout: nil)
         if scene == .themeEditorErrors {
-            appearance.editTheme { palette, _ in palette.diffRemoved = palette.text }
+            appearance.editTheme { palette, terminal in
+                terminal.cursorText = terminal.cursor
+                palette.diffRemoved = palette.text
+            }
             let errors = appearance.draftErrors
-            try #require(errors.count >= 2)
+            try #require(errors.first?.hasPrefix("Terminal cursor text on cursor ") == true)
+            try #require(errors.contains { $0.hasPrefix("App ") })
             return try await renderMounted(settings, press: nil, visible: "Theme cannot be applied", size: size,
                                            theme: theme, density: density, capture: { host in
                 try await host.expectMachineError(errors.joined(separator: "\n"))

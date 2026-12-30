@@ -243,8 +243,8 @@ extension PaletteDefinition {
     public var readabilityErrors: [String] {
         var errors: [String] = []
         func check(_ label: String, _ ink: ThemeRGB, on base: ThemeRGB, ratio: Double = 4.5) {
-            if ink.contrast(base) < ratio {
-                errors.append("App \(label) requires \(ratio):1 contrast (\(ink.css) on \(base.css)).")
+            if let error = ink.contrastError("App \(label)", on: base, requires: ratio) {
+                errors.append(error)
             }
         }
         func check(_ inks: [(String, ThemeRGB)], indicators: [(String, ThemeRGB)] = [], on grounds: [NamedGround]) {
@@ -276,9 +276,9 @@ extension PaletteDefinition {
         for (label, ink, base, ratio) in textSelectionContrasts {
             check(label, ink, on: base, ratio: ratio)
         }
-        check("button text", accentText, on: accent)
-        check("hover button text", accentText, on: accentHover)
-        check("pressed button text", accentText, on: accentPressed)
+        check("button text on button", accentText, on: accent)
+        check("button text on button hover", accentText, on: accentHover)
+        check("button text on button pressed", accentText, on: accentPressed)
         let lines = Self.selectedDiffLines(stage: stage, desk: desk, text: text, accentInk: accentInk)
         check([("selected diff line text", text)], on: lines)
         check(textInks, on: diffWords)

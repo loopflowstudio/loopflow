@@ -8,7 +8,7 @@ struct ThemeEditor: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.lg) {
+        VStack(alignment: .leading, spacing: Spacing.md) {
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 Text(appearance.removingTheme.map { "Remove personal theme “\($0)”" } ?? appearance.selectedName)
                     .font(Typography.lede)

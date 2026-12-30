@@ -30,6 +30,15 @@ public struct ThemeRGB: Equatable, Hashable, Sendable {
         let first = luminance, second = other.luminance
         return (max(first, second) + 0.05) / (min(first, second) + 0.05)
     }
+    /// Round down so a failing ratio never displays as its threshold.
+    func ratioText(on base: Self) -> String {
+        String(format: "%.2f:1", (contrast(base) * 100).rounded(.down) / 100)
+    }
+    func contrastError(_ subject: String, on base: Self, requires minimum: Double = 4.5) -> String? {
+        guard contrast(base) < minimum else { return nil }
+        let threshold = String(format: "%g:1", minimum)
+        return "\(subject) has \(ratioText(on: base)) contrast; requires \(threshold) (\(css) on \(base.css))."
+    }
     var prefersLightText: Bool { contrast(Self(0xFFFFFF)) > contrast(Self(0)) }
     /// White or black, whichever reads better on this color.
     public var contrastingText: Self { Self(prefersLightText ? 0xFFFFFF : 0) }
@@ -75,10 +84,12 @@ public struct TerminalPalette: Equatable, Sendable {
 
     public var readabilityErrors: [String] {
         (indexed.count == 256 ? [] : ["Terminal palette requires 256 indexed colors."]) +
-        [("Default text", foreground, background), ("Selection text", selectionForeground, selectionBackground),
-         ("Cursor text", cursorText, cursor)].compactMap { name, ink, base in
-            let ratio = ink.contrast(base)
-            return ratio < 4.5 ? String(format: "%@: %@ on %@ is %.2f:1; requires 4.5:1.", name, ink.css, base.css, ratio) : nil
+        [
+            ("foreground on background", foreground, background),
+            ("selection text on selection", selectionForeground, selectionBackground),
+            ("cursor text on cursor", cursorText, cursor),
+        ].compactMap { role, ink, base in
+            ink.contrastError("Terminal \(role)", on: base)
         }
     }
 }

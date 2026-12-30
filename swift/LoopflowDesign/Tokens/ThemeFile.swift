@@ -160,8 +160,9 @@ public struct ThemeFile: Sendable {
             let seed = background.contrast(fill) > foreground.contrast(fill) ? background : foreground
             let result = seed.contrast(fill) >= 4.5 ? seed : seed.readable(on: [fill], dark: fill.prefersLightText)
             if let stated {
-                diagnostics.append(String(format: "Repaired: %@ %@ was %.2f:1 on %@; now %@.",
-                                          key, stated.css, stated.contrast(fill), fill.css, result.css))
+                diagnostics.append(
+                    "Repaired: \(key) \(stated.css) was \(stated.ratioText(on: fill)) on \(fill.css); now \(result.css)."
+                )
             }
             return result
         }

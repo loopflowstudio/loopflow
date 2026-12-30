@@ -667,7 +667,7 @@ struct WorkDesktopTests {
                 window.layoutIfNeeded()
                 return await fixture.hasSessionFeed(address.id, on: studio)
             }
-            let error = failed ? RegistryQueryError("transport: stream reset") : nil
+            let error = failed ? RegistryQueryError(machine: "transport: stream reset") : nil
             await fixture.finishSessionFeed(address.id, on: studio, throwing: error)
             let sentence = failed ? "Session “Fixture Work 4” unavailable" : "Session “Fixture Work 4” feed closed"
             try await host.waitForAX(sentence)
@@ -697,7 +697,7 @@ struct WorkDesktopTests {
                 return await fixture.sessionFeedOpens == [address: 1, other: 1]
             }
             let sentence = "Session “Fixture Work 4” unavailable"
-            await fixture.finishSessionFeed(address.id, on: studio, throwing: RegistryQueryError("transport: stream reset"))
+            await fixture.finishSessionFeed(address.id, on: studio, throwing: RegistryQueryError(machine: "transport: stream reset"))
             try await host.waitForAX(sentence)
             try await host.pressAX("Retry")
             try await eventually("Retry reopens the feed and clears the failure") {
@@ -706,7 +706,7 @@ struct WorkDesktopTests {
                 guard host.axElement(sentence) == nil else { return false }
                 return await fixture.hasSessionFeed(address.id, on: studio)
             }
-            await fixture.finishSessionFeed(address.id, on: studio, throwing: RegistryQueryError("transport: disconnected"))
+            await fixture.finishSessionFeed(address.id, on: studio, throwing: RegistryQueryError(machine: "transport: disconnected"))
             try await host.waitForAX("transport: disconnected")
             #expect(await fixture.sessionFeedOpens == [address: 2, other: 1])
             #expect(workWindow.store.observationGeneration == generation)
@@ -840,6 +840,48 @@ struct WorkDesktopTests {
         }
     }
 
+    @Test func routingAndSpendRetryIndependently() async throws {
+        try await withFixture { window, transport in
+            let view = try await failedRouting(window, transport)
+            let (panel, host) = CompanionFixture.mount(view)
+            defer { panel.contentView = nil }
+            try await host.pressAX("Settings & Routing")
+            try await host.waitForAX("Routing unavailable")
+            try await host.waitForAX("Check the routing file.")
+            try await host.expectMachineError("yaml: line 8: invalid key")
+            try await host.waitForAX("Spend unavailable")
+            try await host.expectMachineError("sqlite: database is locked (5)")
+
+            await transport.fail(.routing, with: nil)
+            await transport.fail(.usage, with: nil)
+            try await host.pressAX("Retry")
+            try await host.waitForAX("Edit implement routing")
+            #expect(host.axElement("Routing unavailable") == nil)
+            #expect(host.axElement("Spend unavailable") != nil)
+            try await host.pressAX("Retry")
+            try await host.waitForAX("Top 10 Work items by spend")
+            #expect(host.axElement("Spend unavailable") == nil)
+            #expect(host.axElement("Edit implement routing") != nil)
+            #expect(await transport.callCount == 4)
+        }
+    }
+
+    @Test func workflowAndShellSeparateDiagnostics() async throws {
+        try await withLiveFixture { window, transport in
+            let panes = try await failedWorkflowAndShell(window, transport)
+            let (panel, host) = CompanionFixture.mount(panes)
+            defer { panel.contentView = nil }
+            try await host.waitForAX("Workflow unavailable")
+            try await host.waitForAX("Check the connection.")
+            try await host.expectMachineError("rpc: stream reset")
+            try await host.waitForAX("Retry")
+            try await host.waitForAX("Shell unavailable")
+            try await host.waitForAX("Check the workspace path.")
+            try await host.expectMachineError("chdir /src/fixture: ENOENT")
+            try await host.waitForAX("Reattach")
+        }
+    }
+
     @Test func routingUsesPositionalProvenanceAndRendersProducerSpend() async throws {
         try await withFixture { workWindow, _ in
             let task = try #require(workWindow.store.projection.catalog(matching: "record-run").last?.id)
@@ -959,6 +1001,30 @@ struct WorkDesktopTests {
 extension WorkStore {
     func fixtureWindow(for id: WorkWindowID? = nil, query: RegistryQuery) -> WorkWindow {
         window(for: id, deck: WorkSessionDeckStore(query: query, transcripts: transcripts))
+    }
+}
+
+@MainActor
+func failedRouting(_ window: WorkWindow, _ transport: WorkFixtureTransport) async throws -> some View {
+    let task = try #require(window.store.projection.catalog(matching: "record-run").last?.id)
+    let root = try #require(window.store.projection.ancestors(of: task).last)
+    await transport.fail(.routing, with: .init(sentence: "Check the routing file.", machine: "yaml: line 8: invalid key"))
+    await transport.fail(.usage, with: .init(machine: "sqlite: database is locked (5)"))
+    return WorkRoutingMatrixView(window: window, work: root.id)
+}
+
+@MainActor
+func failedWorkflowAndShell(_ window: WorkWindow, _ transport: WorkFixtureTransport) async throws -> some View {
+    let work = try #require(window.store.projection.waiting.first?.work)
+    let machine = try #require(window.checkpointTarget(for: work)?.machine)
+    let checkout = try #require(window.store.projection.checkouts(for: .work(work)).first)
+    let dock = WorkShellDockStore(checkout: checkout, store: window.store)
+    await transport.fail(.run, with: .init(sentence: "Check the connection.", machine: "rpc: stream reset"))
+    await transport.fail(.shell, with: .init(sentence: "Check the workspace path.", machine: "chdir /src/fixture: ENOENT"))
+    return VStack(spacing: Spacing.sm) {
+        WorkWorkflowView(window: window, query: CompanionFixture.query(), work: work, machine: machine)
+        WorkShellDockView(window: window, dock: dock, id: dock.selected, focused: true,
+                          visible: true, destinationSwitcher: nil)
     }
 }
 

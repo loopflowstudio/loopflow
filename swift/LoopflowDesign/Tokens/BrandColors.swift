@@ -213,19 +213,18 @@ extension PaletteDefinition {
                 errors.append("App \(label) requires \(ratio):1 contrast (\(ink.css) on \(base.css)).")
             }
         }
-        func checkPlainGrounds(_ inks: [(name: String, rgb: ThemeRGB)], on grounds: [Ground]) {
-            var groups: [(rgb: ThemeRGB, names: [String])] = []
-            for (name, rgb) in namedGrounds(grounds) {
-                if let index = groups.firstIndex(where: { $0.rgb == rgb }) {
-                    groups[index].names.append(name)
+        func checkPlainGrounds(_ inks: [(String, ThemeRGB)], on grounds: [Ground]) {
+            var groups: [(name: String, rgb: ThemeRGB)] = []
+            for ground in namedGrounds(grounds) {
+                if let index = groups.firstIndex(where: { $0.rgb == ground.rgb }) {
+                    groups[index].name += ", \(ground.name)"
                 } else {
-                    groups.append((rgb, [name]))
+                    groups.append(ground)
                 }
             }
-            for (base, names) in groups {
-                let surfaces = names.joined(separator: ", ")
-                for ink in inks {
-                    check("\(ink.name) on \(surfaces)", ink.rgb, on: base)
+            for (surfaces, base) in groups {
+                for (role, ink) in inks {
+                    check("\(role) on \(surfaces)", ink, on: base)
                 }
             }
         }

@@ -93,44 +93,38 @@ struct WorkPaletteTests {
         }
     }
 
-    @Test("Unreadable text on the pressed surface invalidates a theme")
+    @Test("A raised surface that matches body text names every failing ink")
     func pressedSurfaceContrast() {
         var colors = LoopflowPalette.dark.definition
         colors.surfaceElement = colors.text
-        let errors = colors.readabilityErrors
-        let base = colors.surfaceElement.css
-        #expect(errors.contains("App text on raised surface requires 4.5:1 contrast (\(colors.text.css) on \(base))."))
-        #expect(errors.contains("App secondary text on raised surface requires 4.5:1 contrast (\(colors.textSecondary.css) on \(base))."))
+        let inks = [
+            ("text", colors.text), ("secondary text", colors.textSecondary), ("tertiary text", colors.textTertiary),
+            ("heading text", colors.emphasisInk), ("action text", colors.accentInk),
+            ("warning ink", colors.warningInk), ("error ink", colors.failureInk), ("success ink", colors.successInk),
+        ]
+        let expected = inks.map { role, ink in
+            "App \(role) on raised surface requires 4.5:1 contrast (\(ink.css) on \(colors.surfaceElement.css))."
+        }
+        #expect(colors.readabilityErrors == expected)
     }
 
-    @Test("Each unreadable ink names its grounds once in surface order", arguments: [
+    @Test("Unreadable headings name shared grounds once in surface order", arguments: [
         ("Loopflow Light", "stage, background, surface"),
         ("Loopflow Dark", "stage, background"),
         ("Folio", "stage, surface"),
     ])
     func plainGroundContrast(theme: String, stageNames: String) throws {
-        let palette = try #require(ThemeDefinition.builtins.first { $0.name == theme }).palette.definition
+        var palette = try #require(ThemeDefinition.builtins.first { $0.name == theme }).palette.definition
+        palette.emphasisInk = palette.stage
         var grounds = [("desk", palette.desk), (stageNames, palette.stage), ("unfocused stage", palette.stageUnfocused)]
         if palette.background != palette.stage { grounds.append(("background", palette.background)) }
         if palette.surface != palette.stage { grounds.append(("surface", palette.surface)) }
         grounds += [("muted surface", palette.surfaceMuted), ("raised surface", palette.surfaceElement)]
 
-        let inks: [(role: String, field: WritableKeyPath<PaletteDefinition, ThemeRGB>)] = [
-            ("text", \.text), ("secondary text", \.textSecondary), ("tertiary text", \.textTertiary),
-            ("heading text", \.emphasisInk), ("action text", \.accentInk),
-            ("warning ink", \.warningInk), ("error ink", \.failureInk), ("success ink", \.successInk),
-        ]
-        for (role, field) in inks {
-            var colors = palette
-            colors[keyPath: field] = colors.stage
-            let errors = colors.readabilityErrors.filter { error in
-                inks.contains { error.hasPrefix("App \($0.role) on ") }
-            }
-            let expected = grounds.map { name, base in
-                "App \(role) on \(name) requires 4.5:1 contrast (\(colors.stage.css) on \(base.css))."
-            }
-            #expect(errors == expected)
+        let expected = grounds.map { name, base in
+            "App heading text on \(name) requires 4.5:1 contrast (\(palette.emphasisInk.css) on \(base.css))."
         }
+        #expect(palette.readabilityErrors == expected)
     }
 
     @Test("Link failures name only link grounds and group matching colors")

@@ -16,3 +16,5 @@ Nothing here blocks implementation.
 - The chat turn-diff failure is not given its own snapshot scene.
 - Snapshot fixtures for session-feed and shell-close failures change their thrown errors to show the split;
   those two PNG baselines will differ.
+- During compress, paired read results and failures use the existing `Reading` type in Work details, chat and PR summaries. PR retries still clear the previous read. Work and chat retain the last success. A failed follow-up keeps its submission and error together until the note changes.
+- The follow-up retry test now simulates `outcome_unknown`. The old test failed on Atkinson guidance because it expected a machine font for an authored sentence. The new test checks guidance, the diagnostic font and request reuse.

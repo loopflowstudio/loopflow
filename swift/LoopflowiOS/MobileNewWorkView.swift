@@ -3,8 +3,8 @@ import Loopflow
 import SwiftUI
 import LoopflowMobile
 
-struct MobileNewTaskView: View {
-    let model: MobileTaskCreation
+struct MobileNewWorkView: View {
+    let model: MobileWorkCreation
     @State private var action: Task<Void, Never>?
     @Environment(\.theme) private var theme
     let onFinish: (MobileWork?) -> Void

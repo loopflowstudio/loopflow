@@ -136,7 +136,7 @@ struct MobileRemoteWorkTests {
             let repository = try #require(destinations.repositories.first)
             #expect(repository.registration.launchable)
             #expect(repository.registration.path.hasSuffix(world.repo.path), "\(repository)")
-            let submission = MobileTaskSubmission(id: UUID(), machineID: client.machineID, machineName: destinations.machineName,
+            let submission = MobileWorkSubmission(id: UUID(), machineID: client.machineID, machineName: destinations.machineName,
                 repository: repository.id, repositoryName: repository.name, request: "Fix the retry test", submittedAt: .now)
             let answer = try await client.create(submission)
 

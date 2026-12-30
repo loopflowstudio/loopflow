@@ -1421,7 +1421,7 @@ final class SessionChatTests: XCTestCase {
         let fixture = try await Fixture(route: route)
         let feed = fixture.feed
         let id = fixture.client.machineID
-        let request = MobileTaskSubmission(id: UUID(), machineID: id, machineName: "studio",
+        let request = MobileWorkSubmission(id: UUID(), machineID: id, machineName: "studio",
             repository: WorkId(HeldServer.repository), repositoryName: "fixture",
             request: "Session unavailable", submittedAt: .now)
         defer {

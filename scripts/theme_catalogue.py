@@ -1,7 +1,8 @@
 """Generate the built-in themes, prototype theme table, website and review page CSS.
 
 Loopflow Light and Loopflow Dark are handwritten. Review pages use both, and
-loopflow.studio uses Loopflow Light. Edit other themes in the specs below.
+loopflow.studio uses Loopflow Light. WEB_STATUS_ROLES supplies the Working ink
+and status fills for both CSS outputs. Edit other themes in the specs below.
 
     uv run python scripts/theme_catalogue.py           # regenerate all outputs
     uv run python scripts/theme_catalogue.py --check   # fail on stale outputs
@@ -21,8 +22,24 @@ WEBSITE = ROOT / "website/static/theme.css"
 PAGE_THEME = ROOT / "rust/loopflow-definitions/src/builtins/page/theme.css"
 HANDWRITTEN = ("Loopflow Light", "Loopflow Dark")
 
-STATUS_HUE = {"working": "blue", "warning": "yellow", "failure": "red", "success": "green"}
-STATUS_ROLES = [f"{status}-{part}" for status in STATUS_HUE for part in ("ink", "fill")]
+STATUS_COLORS = {
+    "warning": ("yellow", None),
+    "failure": ("red", "diff-removed"),
+    "success": ("green", "diff-added"),
+}
+CSS_STATUSES = ("working", *STATUS_COLORS)
+CSS_STATUS_ROLES = [f"{status}-{part}" for status in CSS_STATUSES for part in ("ink", "fill")]
+WEB_STATUS_ROLES = {
+    "Loopflow Light": {
+        "working-ink": "#3d5a78", "working-fill": "#dce7f2", "warning-fill": "#f9e9c9",
+        "failure-fill": "#f9d6d4", "success-fill": "#d5ecdc",
+    },
+    "Loopflow Dark": {
+        "working-ink": "#adbcca", "working-fill": "#3e454b", "warning-fill": "#4b463d",
+        "failure-fill": "#504242", "success-fill": "#3d4a45",
+    },
+}
+
 TERMINAL_KEYS = ["background", "foreground", "cursor-color", "cursor-text", "selection-background", "selection-foreground"]
 ROLES = [
     "desk", "background", "surface", "surface-muted", "surface-element", "border", "border-strong",
@@ -30,7 +47,7 @@ ROLES = [
     "link-ink", "emphasis-ink",
     "accent", "accent-hover", "accent-pressed", "accent-text", "accent-ink",
     "text-selection-fill", "text-selection-ink", "selection-fill",
-    *STATUS_ROLES, "diff-added", "diff-removed",
+    *(f"{status}-ink" for status in STATUS_COLORS), "diff-added", "diff-removed",
 ]
 # The prototype's names for the roles it paints.
 PROTOTYPE_ROLES = {
@@ -41,7 +58,7 @@ PROTOTYPE_ROLES = {
     "link-ink": "link-ink",
     "emphasis-ink": "emphasis-ink", "accent": "accent", "accent-text": "accent-text",
     "keyboard-focus": "accent-ink", "selection-fill": "selection-fill",
-    "working": "working-ink", "waiting": "warning-ink",
+    "working": "accent-ink", "waiting": "warning-ink",
     "failure": "failure-ink", "success": "success-ink",
 }
 # The roles the website paints, under their own names.
@@ -49,7 +66,7 @@ WEBSITE_ROLES = [
     "desk", "background", "surface", "surface-muted", "surface-element", "border",
     "border-strong", "border-active", "shadow", "text", "text-secondary", "text-tertiary",
     "link-ink", "accent", "accent-hover", "accent-pressed",
-    "accent-text", "accent-ink", *STATUS_ROLES,
+    "accent-text", "accent-ink", *CSS_STATUS_ROLES,
 ]
 
 PAGE_ROLES = [
@@ -57,7 +74,7 @@ PAGE_ROLES = [
     "surface", "surface-muted", "surface-element", "border", "border-strong",
     "text", "text-secondary", "text-tertiary",
     "accent", "accent-hover", "accent-text", "accent-ink",
-    *STATUS_ROLES,
+    *CSS_STATUS_ROLES,
 ]
 
 
@@ -323,22 +340,13 @@ def generate(spec, dark):
                 break
         return highlight
 
-    for status, hue_name in STATUS_HUE.items():
+    for status, (hue_name, diff_role) in STATUS_COLORS.items():
         c = spec["status_c"] * (2.4 if spec.get("loud") == status else 1)
-        if status == "working":
-            c = min(spec["status_c"] * 0.35, 0.045)
-        tone = readable(ok(0.80 if dark else 0.50, c, hues[hue_name]), grounds, dark, ratio)
-        fill_chroma = c if status == "working" else max(c * 1.6, 0.12)
-        seed = ok(0.50 if dark else 0.72, fill_chroma, hues[hue_name])
-        for step_ in range(45, 0, -1):
-            tint = mix(bg, seed, step_ / 100)
-            if cr(tone, tint) >= ratio + 0.02:
-                break
-        roles[status + "-ink"], roles[status + "-fill"] = tone, tint
-        if status == "success":
-            roles["diff-added"] = diff_fill(seed)
-        elif status == "failure":
-            roles["diff-removed"] = diff_fill(seed)
+        hue = hues[hue_name]
+        roles[f"{status}-ink"] = readable(ok(0.80 if dark else 0.50, c, hue), grounds, dark, ratio)
+        if diff_role:
+            seed = ok(0.50 if dark else 0.72, max(c * 1.6, 0.12), hue)
+            roles[diff_role] = diff_fill(seed)
 
     plain = [desk, stage, unfocused, surface, *insets]
     words = [roles["diff-added"], roles["diff-removed"]]
@@ -456,9 +464,18 @@ def prototype(themes: list[dict]) -> str:
     return header + "var THEMES = " + json.dumps(tokens, indent=0) + ";\n"
 
 
+def _web_roles(theme: dict) -> dict[str, str]:
+    extra = WEB_STATUS_ROLES[theme["name"]]
+    overlap = theme["roles"].keys() & extra.keys()
+    if overlap:
+        raise ValueError(f"{theme['name']} contains web-only roles: {', '.join(sorted(overlap))}")
+    return theme["roles"] | extra
+
+
 def website(light: dict) -> str:
     """`theme.css`: Loopflow Light's roles and light terminal, the only colors the site has."""
-    rows = [f"    --{role}: {light['roles'][role]};" for role in WEBSITE_ROLES]
+    roles = _web_roles(light)
+    rows = [f"    --{role}: {roles[role]};" for role in WEBSITE_ROLES]
     rows += [f"    --terminal-{key}: {light['term'][key]};" for key in ("background", "foreground")]
     rows += [f"    --terminal-{i}: {c};" for i, c in enumerate(light["ansi"])]
     header = "/* Written by scripts/theme_catalogue.py from Loopflow Light; do not edit. */\n"
@@ -469,30 +486,29 @@ def _css_channels(color: str) -> str:
     return ", ".join(map(str, _rgb_bytes(color)))
 
 
-def _page_selection(theme: dict) -> str:
-    roles = theme["roles"]
+def _page_selection(name: str, roles: dict[str, str]) -> str:
     ink = roles["text-selection-ink"]
     paint, alpha = _selection_paint(roles["surface"], roles["text-selection-fill"])
     # Three decimal places can shift a channel by one byte on a saturated fill.
     alpha = round(alpha, 6)
     for ground in (
         "background", "surface", "surface-muted", "surface-element",
-        *(f"{status}-fill" for status in STATUS_HUE),
+        *(f"{status}-fill" for status in CSS_STATUSES),
     ):
         selected = mix(roles[ground], paint, alpha)
         if cr(ink, selected) < 4.5 or cr(roles[ground], selected) < 1.2:
-            raise ValueError(f"{theme['name']} selection has insufficient contrast on {ground}")
+            raise ValueError(f"{name} selection has insufficient contrast on {ground}")
     return f"rgba({_css_channels(paint)}, {alpha})"
 
 
 def _page_root(theme: dict) -> str:
-    roles = theme["roles"]
+    roles = _web_roles(theme)
     dark = theme["dark"]
     ink = _css_channels(roles["accent-ink"])
     shadow = _css_channels(roles["shadow"])
     tokens = {
         "bg": roles["background"],
-        "text-selection-fill": _page_selection(theme),
+        "text-selection-fill": _page_selection(theme["name"], roles),
         **{role: roles[role] for role in PAGE_ROLES},
         "highlight": f"rgba({ink}, {0.16 if dark else 0.14})",
         "highlight-active": f"rgba({ink}, {0.34 if dark else 0.28})",

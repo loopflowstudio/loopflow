@@ -44,29 +44,29 @@ final class SessionChatTests: XCTestCase {
         let actions = SessionChatActions(steer: { _, _, _ in throw CancellationError() },
             loadEarlier: {}, loadMore: { _ in }, retry: {}, openPullRequest: { _ in }, openLink: { _ in })
 
+        func type(_ text: String, in window: UIWindow, line: UInt = #line) throws {
+            let field = try XCTUnwrap(window.firstView(UITextField.self), line: line)
+            assertTyping(field, .literal, line: line)
+            field.insertText(text)
+            XCTAssertEqual(field.text, text, line: line)
+        }
+
         let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
         for theme in [ThemeDefinition.light, .dark, terracotta] {
             let model = SessionChatModel()
             model.apply(.available(ChatTranscript(source: .read, turns: [turn])))
             let chat = SessionChatView(model: model, actions: actions).ground(.surface).scene(theme)
-            try await capture(chat, name: "chat-command-list-\(theme.name)") { window in
-                @MainActor func type(_ text: String, line: UInt = #line) async throws {
-                    try await Self.until(line: line) { window.firstView(UITextField.self)?.isFirstResponder == true }
-                    let field = try XCTUnwrap(window.firstView(UITextField.self), line: line)
-                    assertTyping(field, .literal, line: line)
-                    field.insertText(text)
-                    XCTAssertEqual(field.text, text, line: line)
-                }
-
-                model.openFind()
-                try await type("lf status")
+            // Mount each field with its layer already open so typing does not depend on a focus transition.
+            model.openFind()
+            try await capture(chat, name: "chat-find-\(theme.name)") { window in
+                try type("lf status", in: window)
                 try await Self.until { model.find?.query == "lf status" && model.find?.current?.key == message.key }
-                try await self.capture(window, name: "chat-find-\(theme.name)")
-                model.closeFind()
-                try await Self.until { window.firstView(UITextField.self) == nil }
+            }
 
-                model.openCommandList()
-                try await type("find")
+            model.closeFind()
+            model.openCommandList()
+            try await capture(chat, name: "chat-command-list-\(theme.name)") { window in
+                try type("find", in: window)
             }
         }
     }

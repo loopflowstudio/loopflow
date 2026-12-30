@@ -73,10 +73,9 @@ surfaces and 3:1 on selected rows. Missing inks derive from the ANSI palette.
 | Error | `loopflow-failure-ink` | 1 | Failed |
 | Success | `loopflow-success-ink` | 2 | Landed |
 
-ANSI 4 supplies action and focus colors and a muted `loopflow-working-ink`.
-Working and Stopped rows stay neutral. Desktop preserves the Working ink and
-all four status fills for Review pages and the website. These colors have
-no pickers and their contrast never blocks **Apply**.
+ANSI 4 supplies action and focus colors. Working and Stopped rows stay neutral.
+For Review pages and the website, edit the Working ink and four status fills
+in `WEB_STATUS_ROLES` in `scripts/theme_catalogue.py`.
 
 If `loopflow-desk` is missing, Desktop darkens the stage color until it reaches
 1.17:1 contrast or black. Loopflow Light sets `loopflow-desk` to `#f6f6f4`
@@ -174,13 +173,23 @@ In `~/.config/ghostty/themes`, make the same edits by hand.
 - `loopflow-work-selected-fill` → `loopflow-text-selection-fill`
 - `loopflow-work-selected-text` → `loopflow-text-selection-ink`
 - `loopflow-waiting-ink` → `loopflow-warning-ink`
-- `loopflow-waiting-fill` → `loopflow-warning-fill`
 
-Desktop ignores `loopflow-titlebar`, `loopflow-work-selected-secondary-text`,
-`loopflow-available-ink`, `loopflow-available-fill`, `loopflow-stopped-ink`,
-and `loopflow-stopped-fill`. **Import file…** lists each retired key under
-the theme name and leaves the source untouched. **Apply** writes the personal
-theme with current keys only.
+Desktop silently ignores retired keys when loading existing themes.
+
+- `loopflow-titlebar`, `loopflow-work-selected-secondary-text`
+- `loopflow-available-ink`, `loopflow-available-fill`
+- `loopflow-stopped-ink`, `loopflow-stopped-fill`
+- `loopflow-working-ink`, `loopflow-working-fill`
+- `loopflow-waiting-fill`, `loopflow-warning-fill`, `loopflow-failure-fill`, `loopflow-success-fill`
+
+**Import file…** leaves the source untouched and reports each retired key
+under the theme name.
+
+```text
+Line 47: loopflow-working-ink was retired; not applied.
+```
+
+**Apply** writes the personal theme with current keys only.
 
 ## Diff highlights
 

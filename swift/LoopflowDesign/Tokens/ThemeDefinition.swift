@@ -102,9 +102,10 @@ public struct ThemeDefinition: Identifiable, Hashable, Sendable {
         }
         do {
             let themes = try ThemeFile.directory(directory).map { url in
-                let theme = try ThemeFile.read(url, complete: true).theme
-                guard theme.readabilityErrors.isEmpty else { throw ThemeError("\(theme.name): \(theme.readabilityErrors.joined(separator: "; "))") }
-                return theme
+                let file = try ThemeFile.read(url, complete: true)
+                let errors = file.diagnostics + file.theme.readabilityErrors
+                guard errors.isEmpty else { throw ThemeError("\(file.theme.name): \(errors.joined(separator: "; "))") }
+                return file.theme
             }
             return themes.sorted { first, second in
                 let loopflow = (first.name.hasPrefix("Loopflow "), second.name.hasPrefix("Loopflow "))

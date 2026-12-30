@@ -25,11 +25,9 @@ public struct PaletteDefinition: Equatable, Sendable {
     public var textSelectionInk: ThemeRGB
     public var shadow: ThemeRGB
     public var selectionFill: ThemePaint
-    /// Preserved for Review page and website CSS.
-    public var workingTone: ThemeTone
-    public var warningTone: ThemeTone
-    public var failureTone: ThemeTone
-    public var successTone: ThemeTone
+    public var warningInk: ThemeRGB
+    public var failureInk: ThemeRGB
+    public var successInk: ThemeRGB
     public var diffAdded: ThemeRGB
     public var diffRemoved: ThemeRGB
 }
@@ -42,13 +40,6 @@ public struct ThemePaint: Equatable, Sendable {
     func over(_ ground: ThemeRGB) -> ThemeRGB {
         ground.mixed(with: rgb, amount: opacity)
     }
-}
-
-public struct ThemeTone: Equatable, Sendable {
-    public var inkRGB: ThemeRGB
-    /// Status fills round-trip for Review pages and the website.
-    public var fillRGB: ThemeRGB
-    public var ink: Color { inkRGB.color }
 }
 
 public struct DiffHighlight: Sendable {
@@ -81,9 +72,9 @@ public struct LoopflowPalette: Sendable {
     public var shadow: Color { definition.shadow.color }
     public var diffAdded: DiffHighlight { DiffHighlight(word: definition.diffAdded.color) }
     public var diffRemoved: DiffHighlight { DiffHighlight(word: definition.diffRemoved.color) }
-    public var warning: Color { definition.warningTone.ink }
-    public var failure: Color { definition.failureTone.ink }
-    public var success: Color { definition.successTone.ink }
+    public var warning: Color { definition.warningInk.color }
+    public var failure: Color { definition.failureInk.color }
+    public var success: Color { definition.successInk.color }
     public var selectionFill: Color { definition.selectionFill.color }
     public var hoverFill: Color { selectionFill.opacity(0.5) }
     public var selectionEdge: Color { text }
@@ -222,7 +213,7 @@ extension PaletteDefinition {
             }
         }
         let surfaces = Set(Ground.allCases.map { self[$0] })
-        let statusInks = [warningTone.inkRGB, failureTone.inkRGB, successTone.inkRGB]
+        let statusInks = [warningInk, failureInk, successInk]
         let inks = [text, textSecondary, textTertiary, emphasisInk, accentInk] + statusInks
         for base in surfaces.sorted(by: { $0.hex < $1.hex }) {
             for ink in inks {

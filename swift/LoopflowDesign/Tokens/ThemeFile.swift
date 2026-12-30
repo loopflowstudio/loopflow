@@ -24,24 +24,22 @@ public struct ThemeFile: Sendable {
         ("accent-text", \.accentText), ("accent-ink", \.accentInk),
         ("text-selection-fill", \.textSelectionFill), ("text-selection-ink", \.textSelectionInk),
         ("selection-fill", \.selectionFill.rgb),
-        ("working-ink", \.workingTone.inkRGB), ("working-fill", \.workingTone.fillRGB),
-        ("warning-ink", \.warningTone.inkRGB), ("warning-fill", \.warningTone.fillRGB),
-        ("failure-ink", \.failureTone.inkRGB), ("failure-fill", \.failureTone.fillRGB),
-        ("success-ink", \.successTone.inkRGB), ("success-fill", \.successTone.fillRGB),
+        ("warning-ink", \.warningInk), ("failure-ink", \.failureInk), ("success-ink", \.successInk),
         ("diff-added", \.diffAdded), ("diff-removed", \.diffRemoved),
     ]
     /// Keys an earlier release wrote. `waiting` was one role for warnings and
-    /// availability; its colors stay with the warning role it mostly served.
+    /// availability; its ink stays with the warning role it mostly served.
     public static let retiredRoles = [
         "loopflow-waiting-ink": "loopflow-warning-ink",
-        "loopflow-waiting-fill": "loopflow-warning-fill",
         "loopflow-work-selected-fill": "loopflow-text-selection-fill",
         "loopflow-work-selected-text": "loopflow-text-selection-ink",
     ]
     private static let removedRoles: Set<String> = [
         "loopflow-titlebar", "loopflow-work-selected-secondary-text",
         "loopflow-available-ink", "loopflow-available-fill",
-        "loopflow-stopped-ink", "loopflow-stopped-fill",
+        "loopflow-stopped-ink", "loopflow-stopped-fill", "loopflow-waiting-fill",
+        "loopflow-working-ink", "loopflow-working-fill",
+        "loopflow-warning-fill", "loopflow-failure-fill", "loopflow-success-fill",
     ]
     private static let terminalKeys: [(key: String, path: WritableKeyPath<TerminalPalette, ThemeRGB> & Sendable)] = [
         ("background", \.background), ("foreground", \.foreground), ("cursor-color", \.cursor),

@@ -43,6 +43,9 @@ RUST_CRATES = (
     "loopflow-terminal",
 )
 PROHIBITED_FILENAME = re.compile(r"(^v2_|_old\.|_new\.|_backup\.)")
+OUTCOME_UNKNOWN_CTOR = re.compile(
+    r"\bError::(?:new|machine)\s*\(\s*(?:[\w:]+::)?ErrorCode::OutcomeUnknown\b"
+)
 ACTION_USES = re.compile(r"^\s*-?\s*uses:\s*([^\s#]+)")
 SHA_PIN = re.compile(r"@[0-9a-f]{40}$")
 HEX_LITERAL = re.compile(r"#[0-9a-fA-F]{3,8}\b")
@@ -132,6 +135,24 @@ def _check_no_use_super_star(root: Path) -> list[str]:
                         f"wildcard super import at {relative.as_posix()}:{number}; "
                         "use explicit imports"
                     )
+    return errors
+
+
+def _check_outcome_unknown_construction(root: Path) -> list[str]:
+    errors: list[str] = []
+    for path in sorted((root / "rust").rglob("*.rs")):
+        relative = path.relative_to(root)
+        if "target" in relative.parts or relative == Path(
+            "rust/loopflow-execution/src/engine/mod.rs"
+        ):
+            continue
+        source = path.read_text(errors="replace")
+        for match in OUTCOME_UNKNOWN_CTOR.finditer(source):
+            number = source.count("\n", 0, match.start()) + 1
+            errors.append(
+                f"literal OutcomeUnknown at {relative.as_posix()}:{number}; "
+                "use Error::unconfirmed for retry guidance"
+            )
     return errors
 
 
@@ -512,6 +533,7 @@ def check_repository(root: Path = REPO_ROOT, base: str | None = None) -> list[st
     checks = (
         _check_empty_init_py,
         _check_no_use_super_star,
+        _check_outcome_unknown_construction,
         _check_no_dto_serde_default,
         _check_no_prohibited_filenames,
         _check_workflows,

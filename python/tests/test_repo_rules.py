@@ -35,6 +35,25 @@ def test_rejects_wildcard_super_import_in_production_rust(tmp_path: Path) -> Non
     assert "foo.rs:1" in errors[0]
 
 
+def test_literal_outcome_unknown_requires_unconfirmed_outside_engine(tmp_path: Path) -> None:
+    literal = 'Error::new(ErrorCode::OutcomeUnknown, "lost");\n'
+    _write(tmp_path, "rust/loopflow-execution/src/engine/mod.rs", literal)
+    _write(tmp_path, "rust/loopflow/target/generated.rs", literal)
+    _write(tmp_path, "rust/loopflow/src/write.rs", literal)
+    _write(
+        tmp_path,
+        "rust/loopflow/tests/write.rs",
+        'Error::unconfirmed("lost");\n'
+        'Error::new(code, "lost");\n'
+        'crate::engine::Error::machine(\n    crate::engine::ErrorCode::OutcomeUnknown, "lost");\n',
+    )
+    errors = check_repository(tmp_path)
+    assert len(errors) == 2
+    assert "src/write.rs:1" in errors[0]
+    assert "tests/write.rs:3" in errors[1]
+    assert all("Error::unconfirmed" in error for error in errors)
+
+
 def test_rejects_serde_default_in_wire_dto(tmp_path: Path) -> None:
     _write(
         tmp_path,

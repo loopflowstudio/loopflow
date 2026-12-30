@@ -34,7 +34,7 @@ nc -U ~/.lf/machine.sock
 ## Operation catalog & authority
 
 `catalog.rs` has one row per operation kind. `lf server describe --json`
-publishes revision 63 and each row's `x-effect`, `x-subscribable`, `x-callers`,
+publishes revision 64 and each row's `x-effect`, `x-subscribable`, `x-callers`,
 `x-audience`, `x-replay`, and `x-runs`. Schema tests check the routing fields
 against each wire type.
 
@@ -342,6 +342,13 @@ to the terminal. Preview text stays in memory.
 
 - The current protocol revision, Machine pinning rules, and request examples
   live in the [server protocol reference](../../../../docs/server.md).
+- `error` frames carry required-nullable `sentence` (Loopflow-authored plain
+  text, bare commands, no Markdown backticks) and `machine` (verbatim foreign
+  diagnostics or an echoed failed command), with at least one non-null. Clients
+  reject missing keys and `(null, null)`, render `sentence` above mono `machine`
+  in UI, and join them onto one line on CLI stderr (`" "` after `.!?`, else
+  `": "`). Stale transcript cursors return `invalid` with
+  `data.reason: "cursor_expired"`.
 - A subscription mark asks for a reading whose `frame.answers` echoes the mark.
   To resume, send the last reading's `resume` token in `subscribe.resume`.
 - `Workspace.pull_request`, `landing`, and `ci_incident` are scoped strictly to

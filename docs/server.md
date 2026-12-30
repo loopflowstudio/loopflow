@@ -16,8 +16,8 @@ running build (`executable_sha256`) and [Work readiness](#server-readiness-and-s
 Older servers that answer only the legacy probe report `unknown`.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 63 requires an exact match
-(`x-revision: 63`, `x-min-revision: 63`). Older clients receive `incompatible`.
+servers together. Protocol revision 64 requires an exact match
+(`x-revision: 64`, `x-min-revision: 64`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -262,7 +262,7 @@ decoding with `invalid` before touching storage:
 ```
 
 ```json
-{"type":"error","id":null,"code":"invalid","message":"invalid id: …","data":null,"revisions":null}
+{"type":"error","id":null,"code":"invalid","sentence":null,"machine":"invalid id: …","data":null,"revisions":null}
 ```
 
 | Operation | What it returns or changes |
@@ -465,7 +465,8 @@ restarted. For example, saving a sent draft returns the following conflict.
   "type": "error",
   "id": "ds-1",
   "code": "conflict",
-  "message": "This draft was already sent.",
+  "sentence": "This draft was already sent.",
+  "machine": null,
   "data": { "reason": "draft_sent" },
   "revisions": null
 }
@@ -513,6 +514,45 @@ restarted. For example, saving a sent draft returns the following conflict.
 }
 ```
 
+### Error frames
+
+Every `error` frame separates Loopflow-authored guidance (`sentence`) from
+verbatim diagnostic bytes (`machine`), such as output from SQLite, Git, the OS,
+a peer Machine, or an echoed failed command.
+
+```json
+{
+  "type": "error",
+  "id": "wu-1",
+  "code": "outcome_unknown",
+  "sentence": "The request may have gone through. Inspect the affected work before retrying.",
+  "machine": "database is locked",
+  "data": null,
+  "revisions": null
+}
+```
+
+Desktop and Mobile render `sentence` as prose above selectable monospace
+`machine`. The CLI joins both onto one stderr line:
+
+```text
+The request may have gone through. Inspect the affected work before retrying. database is locked
+```
+
+When `sentence` does not end with `.`, `!`, or `?`, the CLI joins with `: `.
+
+- Both `sentence` and `machine` keys are required on every `error` frame, and
+  at least one must be non-null; clients reject missing keys and `(null, null)`.
+- `sentence` is plain text with no Markdown backticks; commands a person should
+  run stay bare in `sentence`.
+- `machine` holds only bytes Loopflow did not author as prose, rendered
+  verbatim without parsing.
+- Machine-readable predicates travel in `data` (for example `data.reason` set
+  to `"draft_sent"`, `"agent_selection"`, `"checkout_missing"`,
+  `"held_by_another"`, `"cursor_expired"`, `"idempotency_conflict"`,
+  `"ticket_expired"`, or `"moved"`). Clients branch on `code` and `data`, never
+  on text inside `sentence` or `machine`.
+
 ### Missing default agent
 
 Without an agent preference, the owning Machine can choose automatically
@@ -525,7 +565,8 @@ that needs an agent causes `skill.run`, `flow.run`, `run.continue`, or
   "type": "error",
   "id": "run-1",
   "code": "unavailable",
-  "message": "No agent selected. Use `-a <harness>` for this command or `lf set --global default_agent <harness>` to save a preference (claude, codex, opencode, pi, agy). Without a preference, exactly one supported harness must be installed.",
+  "sentence": "No agent selected. Use -a <harness> for this command or lf set --global default_agent <harness> to save a preference (claude, codex, opencode, pi, agy). Without a preference, exactly one supported harness must be installed.",
+  "machine": null,
   "data": { "reason": "agent_selection" },
   "revisions": null
 }
@@ -535,7 +576,7 @@ Offer the installed harnesses from `harness.catalog`. Pass `agent` on the
 request or save `default_agent` with `config.set` (`personal_global`) and
 retry. For `work.create`, save the preference first. Use a new `creation_id`
 for `work.create` and `run.admit`. If no choices are available, show the
-Machine’s message.
+Machine’s refusal.
 
 A Flow checks only Skills reachable from its starting step, including
 routers, possible branches, loop targets, and steps beyond checkpoints.
@@ -558,12 +599,15 @@ action sends its own ID, or `null` if it cannot read its saved identity.
 Older revision-49 peers may omit `machine_id`.
 
 If the Machine cannot resolve the path or inspect `.git` due to an I/O error,
-`message` begins with `Checkout unreadable at <path>.` followed by the OS error.
-The Machine skips the `repo_root` scan and omits **Locate…** and `git clone` guidance.
+`sentence` begins with `Checkout unreadable at <path>.` and `machine` carries
+the OS error verbatim. The Machine skips the `repo_root` scan and omits
+**Locate…** and `git clone` guidance.
 
-Display `message` for [recovery instructions](troubleshooting.md#checkout-missing-or-removed).
-When the Machine finds a moved checkout under `repo_root`, the message lists
-each match and suggests **Reconnect** or `lf repo --relocate` instead of cloning.
+Display `sentence` (and `machine` when present) for
+[recovery instructions](troubleshooting.md#checkout-missing-or-removed).
+When the Machine finds a moved checkout under `repo_root`, `sentence` lists
+each match and suggests **Reconnect** or `lf repo --relocate` instead of
+cloning, with `machine: null`.
 Match `data.machine_id` to the `machine` key in `machines.state` and
 `data.repository_id` to a registration on that Machine. To reconnect, send
 that Machine ID and a live `found_at` path to `repositories.set` with
@@ -583,8 +627,8 @@ restore a removed registration. See [moving Work](ops.md#ssh-machines-pools-and-
 ### Task held by a teammate
 
 `run.admit`, `run.continue`, `work.auto` (`auto: true`), and `session.bind`
-return `conflict` when a teammate holds the Task. The message names the
-holder and gives the claim command. Clients can identify this case by
+return `conflict` when a teammate holds the Task. The refusal’s `sentence`
+names the holder and gives the claim command. Clients can identify this case by
 `data.reason = "held_by_another"`. `data.owner` carries the Task owner.
 
 Call `work.claim` to take over ownership, then retry. A refused admission

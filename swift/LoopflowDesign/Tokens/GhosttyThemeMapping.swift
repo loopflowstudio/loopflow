@@ -112,7 +112,7 @@ enum GhosttyThemeMapping {
                 let candidate = background.mixed(with: seed, amount: Double(step) / 100)
                 if canRead(candidate) { fill = candidate; break }
             }
-            let ink = seed.readable(on: grounds + [fill], dark: lightInk)
+            let ink = seed.readable(on: grounds, dark: lightInk)
                 .readable(on: selectedRows, dark: lightInk, ratio: 3)
             return ThemeTone(inkRGB: ink, fillRGB: fill)
         }
@@ -126,8 +126,7 @@ enum GhosttyThemeMapping {
             textSelectionFill: stage, textSelectionInk: text,
             shadow: indexed[0], selectionFill: selectionFill,
             workingTone: tone(indexed[4], retaining: 0.25), warningTone: tone(indexed[3]),
-            availableTone: tone(indexed[5]),
-            failureTone: tone(indexed[1]), successTone: tone(indexed[2]), stoppedTone: tone(secondary),
+            failureTone: tone(indexed[1]), successTone: tone(indexed[2]),
             diffAdded: diffAdded, diffRemoved: diffRemoved
         )
 

@@ -196,8 +196,8 @@ Desktop ignores these retired keys when loading personal or Ghostty themes:
 - `loopflow-stopped-ink`
 - `loopflow-stopped-fill`
 
-Personal files in `~/.lf/themes` are left untouched on launch; **Apply** saves
-the theme with current keys only, dropping retired lines.
+Desktop leaves retired lines in personal files on launch. **Apply** saves
+the theme with current keys only, dropping those lines.
 
 **Import file…** leaves the source untouched, lists old keys under the theme
 name, and derives colors for missing roles. For example, importing a file that

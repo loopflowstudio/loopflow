@@ -20,7 +20,6 @@ var THEMES = {
 "selection-fill": "#171615",
 "working": "#3d5a78",
 "waiting": "#7a5200",
-"available": "#6f3340",
 "failure": "#b3261e",
 "success": "#2c6b3f",
 "selection-opacity": "0.13"
@@ -45,7 +44,6 @@ var THEMES = {
 "selection-fill": "#f5f1ea",
 "working": "#adbcca",
 "waiting": "#dab979",
-"available": "#dfabcd",
 "failure": "#f6a493",
 "success": "#90cfa2",
 "selection-opacity": "0.12"
@@ -70,7 +68,6 @@ var THEMES = {
 "selection-fill": "#ebe4fa",
 "working": "#b5bcdb",
 "waiting": "#d8bf00",
-"available": "#ff8dd7",
 "failure": "#ff8e80",
 "success": "#65db7c",
 "selection-opacity": "0.12"
@@ -95,7 +92,6 @@ var THEMES = {
 "selection-fill": "#25194b",
 "working": "#57637e",
 "waiting": "#8b5800",
-"available": "#a42c71",
 "failure": "#b02b27",
 "success": "#00781d",
 "selection-opacity": "0.13"
@@ -120,7 +116,6 @@ var THEMES = {
 "selection-fill": "#ffffff",
 "working": "#abc0db",
 "waiting": "#e1b850",
-"available": "#eea1e6",
 "failure": "#ffa297",
 "success": "#80d58d",
 "selection-opacity": "0.12"
@@ -145,7 +140,6 @@ var THEMES = {
 "selection-fill": "#000000",
 "working": "#3e4d5f",
 "waiting": "#674500",
-"available": "#743170",
 "failure": "#882c27",
 "success": "#00581f",
 "selection-opacity": "0.13"
@@ -170,7 +164,6 @@ var THEMES = {
 "selection-fill": "#f2e3eb",
 "working": "#aebfd7",
 "waiting": "#dbba66",
-"available": "#f6a0c1",
 "failure": "#fda297",
 "success": "#9fce85",
 "selection-opacity": "0.12"
@@ -195,7 +188,6 @@ var THEMES = {
 "selection-fill": "#401931",
 "working": "#53657b",
 "waiting": "#805d00",
-"available": "#964267",
 "failure": "#9c443c",
 "success": "#427124",
 "selection-opacity": "0.13"
@@ -220,7 +212,6 @@ var THEMES = {
 "selection-fill": "#e0e9f0",
 "working": "#aec1ce",
 "waiting": "#d3bb82",
-"available": "#dcabd6",
 "failure": "#edaaa2",
 "success": "#9bcca1",
 "selection-opacity": "0.12"
@@ -245,7 +236,6 @@ var THEMES = {
 "selection-fill": "#243142",
 "working": "#536674",
 "waiting": "#79601b",
-"available": "#804f7c",
 "failure": "#904e47",
 "success": "#3b6f44",
 "selection-opacity": "0.13"
@@ -270,7 +260,6 @@ var THEMES = {
 "selection-fill": "#1a1813",
 "working": "#52657d",
 "waiting": "#845c00",
-"available": "#8e4088",
 "failure": "#a43b35",
 "success": "#0c7730",
 "selection-opacity": "0.13"
@@ -295,7 +284,6 @@ var THEMES = {
 "selection-fill": "#e7e5da",
 "working": "#abc0db",
 "waiting": "#e1b850",
-"available": "#ed9ee5",
 "failure": "#ff9c90",
 "success": "#80d58d",
 "selection-opacity": "0.12"
@@ -320,7 +308,6 @@ var THEMES = {
 "selection-fill": "#e1e1e1",
 "working": "#b5bfcb",
 "waiting": "#cebc92",
-"available": "#d5b0d0",
 "failure": "#ff978b",
 "success": "#a4c9a8",
 "selection-opacity": "0.12"
@@ -345,7 +332,6 @@ var THEMES = {
 "selection-fill": "#1b1b1b",
 "working": "#5a6471",
 "waiting": "#746131",
-"available": "#7a5476",
 "failure": "#af2c28",
 "success": "#476e4c",
 "selection-opacity": "0.13"
@@ -370,7 +356,6 @@ var THEMES = {
 "selection-fill": "#e0e4ce",
 "working": "#afbfd5",
 "waiting": "#d2bd70",
-"available": "#e3a6dd",
 "failure": "#f8a59b",
 "success": "#a2cd8b",
 "selection-opacity": "0.12"
@@ -395,7 +380,6 @@ var THEMES = {
 "selection-fill": "#252f19",
 "working": "#526379",
 "waiting": "#7d5d00",
-"available": "#884783",
 "failure": "#9c443c",
 "success": "#406d22",
 "selection-opacity": "0.13"
@@ -420,7 +404,6 @@ var THEMES = {
 "selection-fill": "#dadee6",
 "working": "#abc0db",
 "waiting": "#dcbc33",
-"available": "#f398eb",
 "failure": "#ff9588",
 "success": "#87d576",
 "selection-opacity": "0.12"
@@ -445,7 +428,6 @@ var THEMES = {
 "selection-fill": "#212730",
 "working": "#52657d",
 "waiting": "#945200",
-"available": "#953490",
 "failure": "#b02b27",
 "success": "#007a11",
 "selection-opacity": "0.13"
@@ -470,7 +452,6 @@ var THEMES = {
 "selection-fill": "#e2e3f5",
 "working": "#b3bed5",
 "waiting": "#d9ba70",
-"available": "#eda4cc",
 "failure": "#f8a59b",
 "success": "#91d099",
 "selection-opacity": "0.12"
@@ -495,7 +476,6 @@ var THEMES = {
 "selection-fill": "#2b2a46",
 "working": "#57637e",
 "waiting": "#825c00",
-"available": "#954074",
 "failure": "#a04038",
 "success": "#1d7535",
 "selection-opacity": "0.13"
@@ -520,7 +500,6 @@ var THEMES = {
 "selection-fill": "#e5dac1",
 "working": "#aac2ce",
 "waiting": "#d8ba79",
-"available": "#eda6c1",
 "failure": "#f2a89e",
 "success": "#b0c888",
 "selection-opacity": "0.12"
@@ -545,7 +524,6 @@ var THEMES = {
 "selection-fill": "#392a1e",
 "working": "#4e6673",
 "waiting": "#815c0a",
-"available": "#8f4966",
 "failure": "#944b43",
 "success": "#546a26",
 "selection-opacity": "0.13"
@@ -570,7 +548,6 @@ var THEMES = {
 "selection-fill": "#efe2d8",
 "working": "#a9c2d1",
 "waiting": "#d9ba70",
-"available": "#e3a6dd",
 "failure": "#f7a3a5",
 "success": "#91d099",
 "selection-opacity": "0.12"
@@ -595,7 +572,6 @@ var THEMES = {
 "selection-fill": "#43251a",
 "working": "#4b6576",
 "waiting": "#7e5c00",
-"available": "#884783",
 "failure": "#9c4249",
 "success": "#256f36",
 "selection-opacity": "0.13"

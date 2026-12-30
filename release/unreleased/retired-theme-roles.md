@@ -20,5 +20,5 @@ In **Settings → Appearance → Customize**, the **Activity** color group is no
 match the status inks Desktop and Mobile paint. Web-only keys
 (`loopflow-working-ink`, `loopflow-working-fill`, `loopflow-warning-fill`,
 `loopflow-failure-fill`, and `loopflow-success-fill`) remain in theme files for
-Review pages and the website, and no longer block **Apply** with contrast
-errors in Desktop or Mobile.
+Review pages and the website. Their contrast no longer blocks **Apply** on
+Desktop or causes Mobile to fall back to a default theme.

@@ -28,8 +28,8 @@ ROLES = [
     "link-ink", "emphasis-ink",
     "accent", "accent-hover", "accent-pressed", "accent-text", "accent-ink",
     "text-selection-fill", "text-selection-ink", "selection-fill",
-    "working-ink", "working-fill", "warning-ink", "warning-fill", "available-ink", "available-fill",
-    "failure-ink", "failure-fill", "success-ink", "success-fill", "stopped-ink", "stopped-fill",
+    "working-ink", "working-fill", "warning-ink", "warning-fill",
+    "failure-ink", "failure-fill", "success-ink", "success-fill",
     "diff-added", "diff-removed",
 ]
 # The prototype's names for the roles it paints.
@@ -41,7 +41,7 @@ PROTOTYPE_ROLES = {
     "link-ink": "link-ink",
     "emphasis-ink": "emphasis-ink", "accent": "accent", "accent-text": "accent-text",
     "keyboard-focus": "accent-ink", "selection-fill": "selection-fill",
-    "working": "working-ink", "waiting": "warning-ink", "available": "available-ink",
+    "working": "working-ink", "waiting": "warning-ink",
     "failure": "failure-ink", "success": "success-ink",
 }
 # The roles the website paints, under their own names.
@@ -132,7 +132,7 @@ def readable(color, surfaces, dark, ratio=4.5):
 # ── the families ─────────────────────────────────────────────────────────────
 
 HUES = {"red": 27, "green": 148, "yellow": 88, "blue": 255, "magenta": 330, "cyan": 200}
-STATUS_HUE = {"working": "blue", "warning": "yellow", "available": "magenta", "failure": "red", "success": "green"}
+STATUS_HUE = {"working": "blue", "warning": "yellow", "failure": "red", "success": "green"}
 
 # One spec per appearance; `idea` heads both files.
 # ground/text/accent are OKLCH. `on_accent` is the button text: "light" or "dark".
@@ -342,8 +342,6 @@ def generate(spec, dark):
             roles["diff-added"] = diff_fill(seed)
         elif status == "failure":
             roles["diff-removed"] = diff_fill(seed)
-    roles["stopped-ink"] = secondary
-    roles["stopped-fill"] = mix(bg, secondary, 0.1)
 
     plain = [desk, stage, unfocused, surface, *insets]
     words = [roles["diff-added"], roles["diff-removed"]]

@@ -30,6 +30,20 @@ struct MachineThemeAnswerTests {
         #expect(pair.dark == .light)
     }
 
+    @Test func webOnlyContrastDoesNotTriggerMobileFallback() throws {
+        let text = """
+        background=ffffff
+        foreground=000000
+        loopflow-working-ink=ffffff
+        loopflow-success-ink=224422
+        loopflow-success-fill=224422
+        """
+        let theme = try read("Paper", [["name": "Paper", "source": "personal", "text": text]])
+        #expect(theme.notice == nil)
+        #expect(theme.resolved.light.name == "Paper")
+        #expect(theme.resolved.light.palette.definition.successTone.inkRGB.hex == 0x224422)
+    }
+
     @Test func malformedPersonalFileLeavesTheGhosttyFileAvailable() throws {
         let theme = try read("Latte", [
             ["name": "Latte", "source": "personal", "text": "broken"],

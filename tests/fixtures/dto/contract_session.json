@@ -5,10 +5,10 @@
         "id": "session_00000000000000000000000000000001",
         "title": "Record one Run",
         "state": "detached",
-        "availability": "available"
+        "availability": "available",
+        "workspace_id": "ws_00000000000000000000000000000001"
       },
       "work_id": "00000000-0000-4000-8000-000000000004",
-      "workspace_id": "ws_00000000000000000000000000000001",
       "interactive": true,
       "agent_session_id": "provider-thread-32",
       "routed_agent": "claude:fable",
@@ -34,10 +34,10 @@
         "id": "session_00000000000000000000000000000002",
         "title": "Explore the fixture",
         "state": "active",
-        "availability": null
+        "availability": null,
+        "workspace_id": null
       },
       "work_id": null,
-      "workspace_id": null,
       "interactive": false,
       "agent_session_id": null,
       "routed_agent": "codex:sol",

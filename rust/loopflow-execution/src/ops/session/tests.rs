@@ -216,6 +216,7 @@ fn summary_fixture() -> crate::session::SessionSummary {
     let task = TaskId::new();
     let wave = loopflow_model::id::WaveId::new();
     crate::session::SessionSummary {
+        workspace_id: None,
         transition: None,
         preview: None,
         has_provider_history: true,
@@ -2513,7 +2514,7 @@ async fn session_get_names_the_current_thread_and_reported_usage_and_no_guessed_
     // Sessions from before route recording retain nulls.
     assert_eq!((got.routed_agent, got.fallback_reason), (None, None));
     assert_eq!(
-        (got.work_id, got.workspace_id, got.viewers),
+        (got.work_id, got.status.workspace_id, got.viewers),
         (None, None, None)
     );
     assert_eq!(

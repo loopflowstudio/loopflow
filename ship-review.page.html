@@ -1,6 +1,6 @@
 <h1>Ship review: separate prose guidance from diagnostic bytes (protocol 64)</h1>
 
-<p>PR <a href="https://github.com/loopflowstudio/loopflow/pull/2463">#2463</a> · Task <code>f2adba</code> · Branch <code>jack-heart/f2adba-separate-prose-guidance</code> · Base <code>57a48b24a5</code> · HEAD <code>65fb608e51</code>.</p>
+<p>PR <a href="https://github.com/loopflowstudio/loopflow/pull/2463">#2463</a> · Task <code>f2adba</code> · Branch <code>jack-heart/f2adba-separate-prose-guidance</code> · Base <code>476804ab34</code> · HEAD <code>c4ad94d4b1</code>.</p>
 
 <p>Every server <code>error</code> frame on protocol 64 replaces its single <code>message</code> string with two required-nullable keys: <code>sentence</code> (Loopflow-authored plain-text guidance, bare commands included) and <code>machine</code> (verbatim diagnostics from SQLite, Git, the OS, a peer, or the echoed command that failed). Swift decodes that split straight into <code>FailureText</code> with zero text parsing or code-based prose heuristics. CLI stderr still prints one joined line.</p>
 
@@ -76,7 +76,7 @@ Error: studio runs lf 0.16.1+8f36c8f97: Cannot read the server's handshake. Upda
     <lf-map group="arch">
       <lf-node key="engine" title="engine::Error" kicker="Rust core" delta="sentence + machine" diff="changed">Canonical Rust error with <code>new</code>, <code>machine</code>, <code>because</code>, and one-line <code>Display</code>.</lf-node>
       <lf-node key="wire" title="Protocol 64 Wire" kicker="DTO · schema · migration" delta="rev 63 → 64" diff="changed">Strict required-nullable <code>sentence</code>/<code>machine</code>, <code>anyOf</code> schema, and cached-refusal cleanup.</lf-node>
-      <lf-node key="ssh" title="SSH Peers" kicker="machine/client &amp; peers" delta="rev-63 hello skew" diff="changed">Unparseable hello becomes <code>incompatible</code>; restating attaches prior line in <code>machine</code>.</lf-node>
+      <lf-node key="ssh" title="SSH Peers" kicker="machine/client &amp; peers" delta="decode_welcome" diff="changed">Single <code>decode_welcome</code> maps unparseable hello to <code>incompatible</code>; restating puts prior line in <code>machine</code>.</lf-node>
       <lf-node key="swift" title="Swift Clients" kicker="Desktop &amp; Mobile" delta="FailureText" diff="changed"><code>ServerProtocol</code> decodes straight into <code>FailureText</code>; views render prose above mono.</lf-node>
       <lf-node key="js" title="JS Readers" kicker="Page &amp; harness" delta="serverErrorLine" diff="changed">Review page runtime and harness hook join <code>sentence</code> and <code>machine</code> and reject both-null frames.</lf-node>
       <lf-tier label="Rust Core">engine</lf-tier>
@@ -113,9 +113,9 @@ Error: studio runs lf 0.16.1+8f36c8f97: Cannot read the server's handshake. Upda
 
     <section data-panel="arch:ssh">
       <h3>SSH rev-63 hello skew &amp; restating</h3>
-      <p>Over SSH there is no separate <code>status</code> probe before <code>hello</code>, so a rev-63 peer answers with the old <code>message</code> shape. Both <code>Connection::start</code> and <code>PeerSubscription::open</code> treat a <code>serde_json::Error</code> on the hello answer as <code>incompatible</code> and hand it to <code>incompatible_on</code>, which probes the peer’s build and writes the repair commands in <code>sentence</code>. Restating helpers (<code>launch_refusal</code>, <code>unavailable_on</code>) move the prior <code>Display</code> line into <code>machine</code> with zero string-contains heuristics.</p>
-      <lf-diff path="rust/loopflow-execution/src/machine/client.rs" lines="428-456">
-        <lf-note line="433">Durable rule: an unparseable hello answer means the builds disagree, covering future error-frame changes too.</lf-note>
+      <p>Over SSH there is no separate <code>status</code> probe before <code>hello</code>, so a rev-63 peer answers with the old <code>message</code> shape. Both <code>Connection::start</code> and <code>PeerSubscription::open</code> pass the raw first line through one decoder, <code>client::decode_welcome</code>, which maps any unparseable hello reply to <code>incompatible</code> and hands it to <code>incompatible_on</code> to probe the peer’s build and write repair commands in <code>sentence</code>. Restating helpers (<code>launch_refusal</code>, <code>unavailable_on</code>) move the prior <code>Display</code> line into <code>machine</code> with zero string-contains heuristics.</p>
+      <lf-diff path="rust/loopflow-execution/src/machine/client.rs" lines="1010-1033">
+        <lf-note line="1013">Single owner across direct SSH and peer subscriptions: an unparseable hello answer means the builds disagree, covering future error-frame changes too.</lf-note>
       </lf-diff>
     </section>
 
@@ -171,6 +171,7 @@ Error: studio runs lf 0.16.1+8f36c8f97: Cannot read the server's handshake. Upda
   <li><strong><code>anyhow</code> / <code>bail!</code> fallbacks still landing in <code>machine</code></strong> (~31 <code>Error::refused</code> and 18 <code>Error::written</code> fallbacks) — monotone against main (those lines were all mono before); migrate individual sites to typed <code>Error::new</code> as they are touched.</li>
   <li><strong>Structured <code>commands</code> slot on error frames</strong> — would add CLI delimiters and Desktop one-click copy, but introduces a third <code>FailureText</code> part and wire field; revisit only if bare commands in prose prove hard to scan.</li>
   <li><strong>One-line join duplicated in two JS readers</strong> (<code>page/runtime.js</code>, <code>harness/server_connection.js</code>) — tiny 4-line helper; pin to <code>error_outcome_unknown.json</code> if either consumer grows.</li>
+  <li><strong>Unreadable hello line discarded in <code>client::decode_welcome</code></strong> — keeping <code>machine</code> empty ensures a rev-63 SSH peer shows clean upgrade commands without a serde <code>missing field 'sentence'</code> diagnostic; attach the parse error via <code>.because(…)</code> only if non-Loopflow SSH login output is ever observed on that line.</li>
   <li><strong>Swift 64 meeting a rev-63 server / both-null refusal naming <code>"sentence"</code></strong> — Desktop ships with its server, Mobile lags only the other way, and only a broken server sends both-null.</li>
   <li><strong>Local <code>check_migrations.py</code> failure under SQLite 3.50.4</strong> — pre-existing <code>nullable_issue_identifier.sql</code> from main; passes with Python 3.14 / SQLite 3.54.1 locally and passed CI <code>migration-check</code>.</li>
 </ul>

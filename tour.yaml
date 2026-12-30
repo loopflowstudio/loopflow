@@ -1,4 +1,4 @@
-at: 65fb608e5170886eb54a24376d8fb91a1246e5e0
+at: c4ad94d4b1e0c6c1f61634f8472dea67e8a4b914
 first:
   - path: docs/server.md
     why: protocol 64 error frame contract and examples
@@ -11,7 +11,9 @@ first:
   - path: rust/loopflow-storage/src/migrations/drop_cached_error_answers.sql
     why: drops pre-64 cached error answers
   - path: rust/loopflow-execution/src/machine/client.rs
-    why: SSH rev-63 hello skew and restating refusals
+    why: single decode_welcome for SSH rev-63 skew and restating
+  - path: rust/loopflow/src/server/peers.rs
+    why: peer subscriptions share decode_welcome and typed refusals
   - path: rust/loopflow/src/server/service.rs
     why: server emits split frames and cursor_expired reason
   - path: swift/Loopflow/Services/ServerProtocol.swift

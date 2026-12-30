@@ -1,24 +1,16 @@
 # Open questions — 7ea427
 
-## Direct-catch sites the Task list does not name
-
-The brief lists ~10 sites. These also store `error.localizedDescription` and render it via
-`InlineCallout(machine:, tone: .failure)`:
-
-- `LoopflowApp.swift:347` "Work did not open." (`openingError`, `:300`)
-- `RepositoryCheckout.swift:50` "Couldn’t update checkout" (`:117`)
-- `SettingsTargetPicker.swift:59` "Launch targets unavailable" (`:68,77`)
-- `MachineConnections.swift:73` "Connections unavailable" (`:131`), and `:53` health detail
-- `WorkMemoryView.swift:147` "Memory delivery status did not load."
-- `ThemeChooser.swift:20,23` via `AppearanceStore` (eight catch sites, some prefixing a path)
-- `MobileSettings.swift:54`, `RepositorySetup.swift:117` (`hub.error`)
-
-Assumption taken: this Task migrates the named list only; the plan's closing grep expects these to remain.
-Recommendation: one follow-up Task for the rest, after which `InlineCallout(machine:)` serves only non-error
-text. Folding them in here is cheap for all but `AppearanceStore` — say so and implement can take them.
+Nothing here blocks implementation.
 
 ## Assumptions (reversible)
 
+- **Scope follows the rule, not the Task's line list.** A caught `Error` reaches its view as `FailureText`. Six
+  catch-fed sites the list missed (`LoopflowApp` opening error, `RepositoryCheckout`, `SettingsTargetPicker`,
+  `MachineConnections` ×2, `MobileSetup`) are folded into this Task; `AppearanceStore` is the one left behind
+  and is recorded under `## Deferred findings` in `plan.md` with its cost. To shrink back to the named list,
+  drop the six rows marked in the plan's surfaces table.
+- `MachineConnectionHealth`'s two Desktop-authored reasons ("Not answering; last read …", "Machine … is no
+  longer registered") become `.sentence` and move from mono to Atkinson `meta`.
 - `PrBody.unavailable(reason:)` and transcript `.unreadable(reason:)` are tagged `.machine`. Both are raw
   Machine output today; if the Machine starts authoring those as sentences, the tag flips at two lines.
 - The chat turn-diff failure is not given its own snapshot scene.

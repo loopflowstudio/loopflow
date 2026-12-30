@@ -130,7 +130,7 @@ async fn repository_page_memory() {
             .unwrap();
     let channel = repo.path().canonicalize().unwrap().display().to_string();
     let second = other.path().canonicalize().unwrap().display().to_string();
-    let root = WorkId::parse(store.repository_id(&channel).unwrap().unwrap().as_str()).unwrap();
+    let root = WorkId::from(store.repository_id(&channel).unwrap().unwrap());
     let parent = store.work_at(&channel, "parent").unwrap().unwrap().id;
     let child = work::create(
         &store,

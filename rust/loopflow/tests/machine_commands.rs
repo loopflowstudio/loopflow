@@ -7416,10 +7416,7 @@ printf '%s\n' '{"id":2,"result":{"data":[{"id":"gpt","displayName":"GPT","isDefa
         by_machine.harnesses[3].models[0].id,
         "opencode/remote-example"
     );
-    assert_eq!(
-        catalog(Some(task.as_str().parse().unwrap()), None, false),
-        by_machine
-    );
+    assert_eq!(catalog(Some(task.clone()), None, false), by_machine);
 }
 
 #[test]
@@ -8558,7 +8555,7 @@ fn creation_without_an_agent_can_start_after_the_phone_saves_a_default() {
         repo.path().canonicalize().unwrap().to_str().unwrap(),
     )
     .unwrap();
-    let parent_id = loopflow_model::id::WorkId::parse(repository.as_str()).unwrap();
+    let parent_id = loopflow_model::id::WorkId::from(&repository);
     let create = |id: &str, flow: Option<&str>| {
         Operation::Write(Write::WorkCreate {
             follows: None,
@@ -10060,7 +10057,7 @@ fn server_routed_task_workspace() {
             .result
     };
     assert_eq!(receipt(None), Value::Null);
-    let routed = receipt(Some(task.as_str().parse().unwrap()));
+    let routed = receipt(Some(task.clone()));
     assert_eq!(routed["creation_id"], "reset-on-mini", "{routed}");
     assert_eq!(routed["session_id"], "session_1");
     assert_eq!(peer_client(), (connection_id.clone(), requests + 3));

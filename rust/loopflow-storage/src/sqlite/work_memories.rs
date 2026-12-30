@@ -29,7 +29,14 @@ impl MemoryRepository<'_> {
 
     fn check_owner(self, conn: &Connection, repo: &str, owner: Option<&WorkId>) -> StoreResult<()> {
         // NULL denotes the root of the selection checked in this transaction.
-        let owner = owner.map_or(self.id.as_str(), WorkId::as_str);
+        let root;
+        let owner = match owner {
+            Some(id) => id,
+            None => {
+                root = WorkId::from(self.id);
+                &root
+            }
+        };
         if repo != self.path
             || crate::work::ancestry::select_exact(conn, Some(self.id.as_str()), owner)?.is_none()
         {
@@ -616,7 +623,7 @@ mod tests {
         let store = crate::test_fixture::open(&dir.path().join("store.db")).unwrap();
         let repo = "/repo";
         let first = crate::test_fixture::repository(&store, repo);
-        let root = WorkId::parse(first.as_str()).unwrap();
+        let root = WorkId::from(&first);
         let child = WorkId::new();
         store
             .save_work(
@@ -660,7 +667,7 @@ mod tests {
         assert_eq!(store.repository_id(repo).unwrap(), Some(second.clone()));
         assert_eq!(
             store.resolve_work(repo, &root).unwrap(),
-            Some(WorkId::parse(second.as_str()).unwrap())
+            Some(WorkId::from(&second))
         );
         assert_eq!(memory(), before.0);
         let update = store
@@ -687,9 +694,9 @@ mod tests {
             .iter()
             .find(|record| record.id == before.0[1].id.as_str())
             .unwrap();
-        assert!(root_note.fields.contains(&PlanField::MemoryOwner(
-            WorkId::parse(second.as_str()).unwrap()
-        )));
+        assert!(root_note
+            .fields
+            .contains(&PlanField::MemoryOwner(WorkId::from(&second))));
         assert_eq!(
             store
                 .work_by_id(&root)
@@ -790,8 +797,7 @@ mod tests {
         let path = dir.path().join("store.db");
         let store = crate::test_fixture::open(&path).unwrap();
         let repo = "/repo";
-        let repository =
-            WorkId::parse(crate::test_fixture::repository(&store, repo).as_str()).unwrap();
+        let repository = WorkId::from(crate::test_fixture::repository(&store, repo));
         let root = Wave::new(WaveId::new(), "platform".into(), repo.into());
         let middle =
             Wave::new(WaveId::new(), "sync".into(), repo.into()).with_parent(root.id().clone());
@@ -800,13 +806,10 @@ mod tests {
         for wave in [&root, &middle, &leaf] {
             crate::test_fixture::wave(&store, wave);
         }
-        let leaf_work = WorkId::parse(leaf.id().as_str()).unwrap();
+        let leaf_work = WorkId::from(leaf.id());
         let entries = [
             (leaf_work.clone(), "Leaf"),
-            (
-                WorkId::parse(middle.id().as_str()).unwrap(),
-                "Retired parent",
-            ),
+            (WorkId::from(middle.id()), "Retired parent"),
             (repository, "Repository"),
         ];
         for (owner, body) in &entries {
@@ -824,15 +827,14 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["Leaf", "Retired parent", "Repository"]
         );
-        assert_eq!(notes[1].owner, WorkId::parse(root.id().as_str()).unwrap());
+        assert_eq!(notes[1].owner, WorkId::from(root.id()));
     }
 
     #[test]
     fn saved_notes_drop_the_blank_lines_piped_input_brings() {
         let dir = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&dir.path().join("store.db")).unwrap();
-        let repository =
-            WorkId::parse(crate::test_fixture::repository(&store, "/repo").as_str()).unwrap();
+        let repository = WorkId::from(crate::test_fixture::repository(&store, "/repo"));
         let id = store
             .add_memory(&repository, "\n    indented first line\nsecond \n\n", "cli")
             .unwrap();
@@ -845,7 +847,7 @@ mod tests {
     #[test]
     fn a_task_note_can_be_promoted_to_its_wave_and_inherited_from_there() {
         let (_dir, store, task, _) = crate::test_fixture::task();
-        let wave = WorkId::parse(task.wave_id.as_ref().unwrap().as_str()).unwrap();
+        let wave = WorkId::from(task.wave_id.as_ref().unwrap());
         store
             .create_task(&NewTask {
                 id: task.id.clone(),
@@ -901,12 +903,9 @@ mod tests {
         let child = create("Child", child_project.id.clone(), Some(parent.clone()));
         for (owner, body) in [
             (parent, "Parent task"),
+            (WorkId::from(&parent_project.wave_id), "Parent wave"),
             (
-                WorkId::parse(parent_project.wave_id.as_str()).unwrap(),
-                "Parent wave",
-            ),
-            (
-                WorkId::parse(child_project.wave_id.as_str()).unwrap(),
+                WorkId::from(&child_project.wave_id),
                 "Child tracker project wave",
             ),
         ] {
@@ -931,11 +930,10 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&dir.path().join("store.db")).unwrap();
-        let selected =
-            WorkId::parse(crate::test_fixture::repository(&store, "/repo").as_str()).unwrap();
+        let selected = WorkId::from(crate::test_fixture::repository(&store, "/repo"));
         let locator = RepositoryId::new();
         assert!(store.locate_repository("/repo", &locator).unwrap());
-        let locator = WorkId::parse(locator.as_str()).unwrap();
+        let locator = WorkId::from(&locator);
         assert_eq!(
             store.work_ancestors("/repo", &locator).unwrap(),
             std::slice::from_ref(&selected)
@@ -953,7 +951,7 @@ mod tests {
         let store = crate::test_fixture::open(&dir.path().join("store.db")).unwrap();
         let task = WorkId::new();
         let repo = crate::test_fixture::repository(&store, "/repo");
-        let repository = WorkId::parse(repo.as_str()).unwrap();
+        let repository = WorkId::from(&repo);
         store
             .create_task(&NewTask {
                 id: task.clone(),

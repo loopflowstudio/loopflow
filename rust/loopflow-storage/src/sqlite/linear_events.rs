@@ -31,7 +31,7 @@ pub fn accept_linear_project_in(
 ) -> StoreResult<()> {
     link_work_project(
         store,
-        &WorkId::parse(wave.as_str())?,
+        &WorkId::from(wave),
         project,
         observed_at,
         tracker,
@@ -97,7 +97,7 @@ pub fn link_wave_project_in(
 ) -> StoreResult<()> {
     link_work_project(
         store,
-        &WorkId::parse(wave.as_str())?,
+        &WorkId::from(wave),
         project,
         observed_at,
         tracker,
@@ -1569,7 +1569,7 @@ mod tests {
                     .unwrap();
                 id
             };
-            let root = WorkId::parse(root.as_str()).unwrap();
+            let root = WorkId::from(root);
             let outer = file(&root);
             let keys = store
                 .conn
@@ -1857,7 +1857,7 @@ mod tests {
             .save_work(
                 &id,
                 &[
-                    PlanField::Parent(Some(root.as_str().parse().unwrap())),
+                    PlanField::Parent(Some(WorkId::from(&root))),
                     PlanField::ShortName(Some("board".into())),
                 ],
                 None,
@@ -1886,12 +1886,7 @@ mod tests {
         let owner = ActionOwner::Project(id.clone());
         let move_first = |rank| {
             store
-                .update_work(
-                    &first.as_str().parse().unwrap(),
-                    &[],
-                    Some(Linear),
-                    Some(rank),
-                )
+                .update_work(&first, &[], Some(Linear), Some(rank))
                 .unwrap();
             store.tracker_actions_for(&owner).unwrap().pop().unwrap()
         };
@@ -1936,7 +1931,7 @@ mod tests {
         hub.save_work(
             &id,
             &[
-                PlanField::Parent(Some(root.as_str().parse().unwrap())),
+                PlanField::Parent(Some(WorkId::from(&root))),
                 PlanField::ShortName(Some("release".into())),
                 PlanField::Title(Some("First".into())),
             ],
@@ -2061,7 +2056,7 @@ mod tests {
             "/repo",
             &format!("link_{}", uuid::Uuid::new_v4()),
             &[
-                PlanField::LinkOwner(local.wave_id.as_str().parse().unwrap()),
+                PlanField::LinkOwner((&local.wave_id).into()),
                 PlanField::Binding(LinkBinding {
                     domain: "tracker".into(),
                     provider: "linear".into(),

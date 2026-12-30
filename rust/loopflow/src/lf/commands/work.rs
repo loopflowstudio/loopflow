@@ -787,7 +787,7 @@ pub(crate) fn create_named(
             .filter(|parent| *parent != "none")
             .map(|parent| require_work(&store, &repo.to_string(), parent).map(|work| work.id))
             .transpose()?
-            .unwrap_or(WorkId::parse(root.as_str())?);
+            .unwrap_or_else(|| root.into());
         let title = title.unwrap_or(name).trim();
         ensure!(!title.is_empty(), "Work title cannot be empty");
         let mut fields = vec![
@@ -851,7 +851,7 @@ pub(crate) fn update(
                     .sqlite
                     .repository_id(&repo.to_string())?
                     .context("repository is not registered")?;
-                WorkId::parse(id.as_str())?
+                WorkId::from(id)
             } else {
                 require_work(&store, &repo.to_string(), parent)?.id
             };

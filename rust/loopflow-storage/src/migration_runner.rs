@@ -2770,7 +2770,7 @@ mod tests {
         let walk = store
             .work_context_walk(Some("/repo"), &[task.as_str()], None)
             .unwrap();
-        let wave_work = WorkId::parse(wave.as_str()).unwrap();
+        let wave_work = WorkId::from(&wave);
         for body in ["Saved by a released lf", "Saved to a released Project"] {
             assert!(walk
                 .memories

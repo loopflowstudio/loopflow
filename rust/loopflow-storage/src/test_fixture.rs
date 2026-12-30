@@ -75,12 +75,12 @@ pub fn repository(store: &SqliteStore, path: &str) -> RepositoryId {
         .query_row(
             "SELECT id FROM repository_plans WHERE repo=?1 AND selected=1",
             [path],
-            |row| row.get::<_, String>(0),
+            |row| row.get(0),
         )
         .optional()
         .unwrap()
     {
-        return RepositoryId::from_raw(id);
+        return id;
     }
     let id = RepositoryId::new();
     snapshot

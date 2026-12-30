@@ -482,7 +482,7 @@ fn machines_state_filters_after_protecting_attended_work() {
     let store = loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
     let missing = home.path().join("missing");
     let id = loopflow_storage::test_fixture::repository(&store, missing.to_str().unwrap());
-    let repository = WorkId::parse(id.as_str()).unwrap();
+    let repository = WorkId::from(&id);
     let work = WorkId::new();
     store
         .save_work(&work, &[PlanField::Parent(Some(repository.clone()))], None)
@@ -2259,7 +2259,7 @@ fn definitions_memory_budget_and_work_settings_are_served_by_id() {
     )
     .unwrap();
     drop(store);
-    let work_id = loopflow_model::id::WorkId::parse(&wave.to_string()).unwrap();
+    let work_id = loopflow_model::id::WorkId::from(&wave);
     let _server = Server::start(repo.path(), home.path());
 
     for query in [
@@ -2510,7 +2510,7 @@ fn repository_work(home: &Path, repo: &Path) -> loopflow_model::id::WorkId {
         repo.canonicalize().unwrap().to_str().unwrap(),
     )
     .unwrap();
-    loopflow_model::id::WorkId::parse(repository.as_str()).unwrap()
+    loopflow_model::id::WorkId::from(&repository)
 }
 
 #[test]
@@ -4374,7 +4374,7 @@ fn work_review_joins_live_pages_synced_landings_and_filed_follow_ups() {
     let repo = TestRepo::new();
     let fixture = register_task_with_pr(home.path(), repo.path(), "main", &repo.head_sha());
     let root = served_task(home.path());
-    let repository = WorkId::parse(fixture.task.repository_id.as_str()).unwrap();
+    let repository = WorkId::from(&fixture.task.repository_id);
     let store = loopflow_execution::store::open_sqlite(&fixture.database).unwrap();
     let db = rusqlite::Connection::open(&fixture.database).unwrap();
     let child = || {

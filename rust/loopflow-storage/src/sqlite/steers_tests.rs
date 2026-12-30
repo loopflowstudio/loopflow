@@ -2094,11 +2094,7 @@ mod moves {
             )
             .unwrap();
         let other = crate::test_fixture::repository(&target, "/other");
-        for id in [
-            WorkId::new(),
-            tree.sibling.clone(),
-            WorkId::parse(other.as_str()).unwrap(),
-        ] {
+        for id in [WorkId::new(), tree.sibling.clone(), WorkId::from(&other)] {
             let mut forged = pending[0].clone();
             forged.source = id.to_string();
             forged.work_id = id;

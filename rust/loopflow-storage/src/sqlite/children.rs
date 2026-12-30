@@ -129,8 +129,8 @@ fn task_creation_in(conn: &Connection, task: &WorkId) -> StoreResult<Option<NewT
                 parent_task_id: row.get(5)?,
                 due_date: row.get(3)?,
                 id: task.clone(),
-                project_id: row.get::<_, Option<String>>(0)?.map(ProjectId::from_raw),
-                repository_id: loopflow_model::durable::RepositoryId::parse(&row.get::<_, String>(4)?).map_err(|error| invalid_column(4, error))?,
+                project_id: row.get(0)?,
+                repository_id: row.get(4)?,
                 title: row.get(1)?,
                 description: row.get(2)?,
             })
@@ -172,10 +172,7 @@ pub(super) fn create_task_in(
     let parent_task_id = match &input.parent_task_id {
         Some(id) if id.as_str() == input.repository_id.as_str() => None,
         Some(id) => Some(id.clone()),
-        None => wave_id
-            .as_ref()
-            .map(|id| WorkId::parse(id.as_str()))
-            .transpose()?,
+        None => wave_id.as_ref().map(WorkId::from),
     };
     let rank = super::planning_order::next_rank(conn, &input.repository_id)?;
     let now = OffsetDateTime::now_utc();
@@ -1816,7 +1813,7 @@ fn task_candidates_in(
     let tasks = statement
         .query_map(
             params![
-                selector.id(),
+                selector.exact_id.as_ref(),
                 selector.local_prefix,
                 selector.external_id,
                 selector.external_identifier,
@@ -1940,10 +1937,9 @@ fn map_task_columns(
         tracker_writeback: serde_json::from_str(&row.get::<_, String>(10)?)
             .map_err(|error| invalid_column(10, error))?,
         wave_id: row.get(4)?,
-        project_id: row.get::<_, Option<String>>(11)?.map(ProjectId::from_raw),
+        project_id: row.get(11)?,
         parent_task_id: row.get(22)?,
-        repository_id: loopflow_model::durable::RepositoryId::parse(&row.get::<_, String>(21)?)
-            .map_err(|error| invalid_column(21, error))?,
+        repository_id: row.get(21)?,
         worktree: row.get::<_, Option<String>>(5)?.map(PathBuf::from),
         workspace_slug: row.get(6)?,
         branch: row.get(13)?,
@@ -2043,9 +2039,7 @@ pub(crate) fn held_wave_project_in(
             "SELECT id FROM projects WHERE wave_id=?1
              ORDER BY id=?2 DESC, created_at, id LIMIT 1",
         )?
-        .query_row(params![wave, ProjectId::for_wave(wave).as_str()], |row| {
-            Ok(ProjectId::from_raw(row.get::<_, String>(0)?))
-        })
+        .query_row(params![wave, ProjectId::for_wave(wave)], |row| row.get(0))
         .optional()?)
 }
 
@@ -2061,7 +2055,7 @@ pub(crate) fn project_in(conn: &Connection, id: &ProjectId) -> rusqlite::Result<
 
 fn map_project_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Project> {
     Ok(Project {
-        id: ProjectId::from_raw(row.get::<_, String>(0)?),
+        id: row.get(0)?,
 
         summary: row.get(10)?,
         tracker_id: row
@@ -2219,7 +2213,7 @@ fn rehome_children(conn: &Connection, parent: &WorkId) -> StoreResult<ParentComp
     let destination = rehome_destination_in(conn, parent)?;
     let parent_id = match destination.as_ref() {
         Some(task) => task.id.clone(),
-        None => WorkId::parse(open[0].repository_id.as_str())?,
+        None => WorkId::from(&open[0].repository_id),
     };
     let mut children = Vec::with_capacity(open.len());
     for child in open {

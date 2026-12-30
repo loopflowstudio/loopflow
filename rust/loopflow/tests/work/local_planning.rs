@@ -1988,7 +1988,7 @@ fn saved_wave_brief_survives_legacy_files_and_graphs_still_follow_definitions() 
         .unwrap();
         assert_eq!(
             store
-                .work_by_id(&loopflow_model::id::WorkId::parse(imported.as_str()).unwrap())
+                .work_by_id(&loopflow_model::id::WorkId::from(&imported))
                 .unwrap()
                 .unwrap()
                 .id
@@ -2317,7 +2317,7 @@ fn work_link_makes_only_its_own_project() {
         runtime.block_on(state.lock()).field_outage = true;
         assert!(create().is_err());
         runtime.block_on(state.lock()).field_outage = false;
-        let id = loopflow_model::id::WorkId::parse(billing.id().as_str()).unwrap();
+        let id = loopflow_model::id::WorkId::from(billing.id());
         for _ in 0..2 {
             create().unwrap();
             assert_eq!(

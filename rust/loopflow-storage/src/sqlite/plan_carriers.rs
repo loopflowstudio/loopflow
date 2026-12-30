@@ -551,17 +551,14 @@ impl SqliteStore {
         let mut repos = snapshot
             .prepare_cached("SELECT repo,id FROM repository_plans WHERE selected=1 ORDER BY id")?;
         let repositories = repos
-            .query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })?
+            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get(1)?)))?
             .collect::<Result<Vec<_>, _>>()?;
         let scopes = std::iter::once((PERSONAL_CHANNEL.to_owned(), SyncScope::personal_root()))
-            .chain(repositories.into_iter().map(|(repo, id)| {
-                (
-                    repo,
-                    SyncScope::repository(loopflow_model::durable::RepositoryId::from_raw(id)),
-                )
-            }));
+            .chain(
+                repositories
+                    .into_iter()
+                    .map(|(repo, id)| (repo, SyncScope::repository(id))),
+            );
         let mut channels = Vec::new();
         for (repo, scope) in scopes {
             let (pending_unsent, in_flight_sequence, degraded_reason) = if let Some(carrier) =
@@ -1638,7 +1635,7 @@ mod tests {
     const REPO: &str = "/repo";
 
     fn fixture_repository() -> RepositoryId {
-        RepositoryId::from_raw("repo_11111111111111111111111111111111")
+        RepositoryId::parse("repo_11111111111111111111111111111111").unwrap()
     }
 
     fn machine(dir: &tempfile::TempDir, name: &str) -> SqliteStore {
@@ -1972,7 +1969,7 @@ mod tests {
         let wrong_id = PlanRecord {
             kind: Comment,
             id: "task_22222222222222222222222222222222".into(),
-            fields: vec![PlanField::CommentTask(task.as_str().parse().unwrap())],
+            fields: vec![PlanField::CommentTask(task.clone())],
         };
         let wrong_setting_id = PlanRecord {
             kind: WorkSetting,
@@ -2058,14 +2055,14 @@ mod tests {
         conn.pragma_update(None, "foreign_keys", "OFF").unwrap();
         apply_before_migration(&observers(), &build(), &conn, migration);
         let hub = crate::test_fixture::open(&dir.path().join("hub")).unwrap();
-        let repo: String = conn
+        let repo: RepositoryId = conn
             .query_row(
                 "SELECT id FROM repository_plans WHERE repo='/repo'",
                 [],
                 |r| r.get(0),
             )
             .unwrap();
-        crate::test_fixture::bind_repository(&hub, REPO, &RepositoryId::from_raw(&repo));
+        crate::test_fixture::bind_repository(&hub, REPO, &repo);
         conn.execute_batch(r#"
             INSERT INTO plan_carriers(repo,carrier,peer) VALUES('/repo','hub','hub');
             INSERT OR IGNORE INTO plan_unsent SELECT '/repo','work_links',id,'' FROM work_links;
@@ -2116,7 +2113,14 @@ mod tests {
             (id, external)
         };
         for (wave, external) in waves {
-            assert_eq!(held(&wave.parse().unwrap()).1, external);
+            let legacy: String = conn
+                .query_row(
+                    "SELECT external_project_id FROM projects WHERE wave_id=?1 ORDER BY created_at,id LIMIT 1",
+                    [wave],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(legacy, external);
         }
         upgrade_from_migration(&observers(), &build(), &conn, migration);
         for (wave, external) in waves {
@@ -2137,7 +2141,7 @@ mod tests {
             )
             .unwrap()
         };
-        assert_eq!(outgoing(&repo), None);
+        assert_eq!(outgoing(repo.as_str()), None);
         assert_eq!(outgoing("other").as_deref(), Some(other));
         let parent: String = conn
             .query_row(
@@ -2209,7 +2213,7 @@ mod tests {
                 kind: Work,
                 id: task.to_string(),
                 fields: vec![
-                    PlanField::Parent(Some(root.as_str().parse().unwrap())),
+                    PlanField::Parent(Some(WorkId::from(&root))),
                     PlanField::Title(Some("Review".into())),
                 ],
             },
@@ -2217,7 +2221,7 @@ mod tests {
                 kind: Comment,
                 id: uuid::Uuid::new_v4().to_string(),
                 fields: vec![
-                    PlanField::CommentTask(task.as_str().parse().unwrap()),
+                    PlanField::CommentTask(task.clone()),
                     PlanField::CommentContent(CommentContent {
                         body: "Review this <!-- loopflow-steer:1 --> <!-- loopflow-session:primary -->"
                             .into(),
@@ -2283,7 +2287,7 @@ mod tests {
                 kind: Work,
                 id: work_id.into(),
                 fields: vec![
-                    PlanField::Parent(Some(root.as_str().parse().unwrap())),
+                    PlanField::Parent(Some(WorkId::from(&root))),
                     PlanField::Title(Some("legacy Task".into())),
                 ],
             },
@@ -2465,7 +2469,7 @@ mod tests {
             (task, note)
         };
         let (old, old_note) = create("retained", RETAINED_COMMENT);
-        let root = fixture_repository().as_str().parse().unwrap();
+        let root = WorkId::from(fixture_repository());
         let root_note = store.add_memory(&root, "repository", "cli").unwrap();
         let selected = RepositoryId::new();
         assert!(store
@@ -2571,7 +2575,7 @@ mod tests {
             .unwrap()
             .settings
             .id;
-        let wave = wave.as_str().parse().unwrap();
+        let wave = WorkId::from(wave);
         for (id, agent) in [(&root, "codex"), (&wave, "claude")] {
             laptop
                 .edit_work_settings(id, None, |settings| {
@@ -2735,7 +2739,7 @@ mod tests {
                 None,
             )
             .unwrap();
-        let root = WorkId::parse(laptop.repository_id(REPO).unwrap().unwrap().as_str()).unwrap();
+        let root = WorkId::from(laptop.repository_id(REPO).unwrap().unwrap());
         laptop
             .save_work(
                 &root,
@@ -3155,7 +3159,7 @@ mod tests {
             };
             let follows = |kind| {
                 PlanField::Follows(WorkFollows {
-                    work_id: WorkId::parse(wave.as_str()).unwrap(),
+                    work_id: WorkId::from(&wave),
                     kind,
                 })
             };
@@ -3805,7 +3809,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
         let (wave, _) = task(&laptop, "A Task");
-        let owner = WorkId::parse(wave.as_str()).unwrap();
+        let owner = WorkId::from(&wave);
         let id = laptop.add_memory(&owner, "Remember this", "cli").unwrap();
         laptop
             .conn
@@ -3846,11 +3850,7 @@ mod tests {
         let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
         let (wave, _) = task(&laptop, "A Task");
         let memory = laptop
-            .add_memory(
-                &WorkId::parse(wave.as_str()).unwrap(),
-                "Initial note",
-                "cli",
-            )
+            .add_memory(&WorkId::from(&wave), "Initial note", "cli")
             .unwrap();
         let note = |store: &SqliteStore| store.show_memory(REPO, memory.as_str()).unwrap();
         let now = note(&laptop).created_at;
@@ -4276,10 +4276,7 @@ mod tests {
                 None,
             )
             .unwrap();
-        for (channel, id) in [
-            (PERSONAL_CHANNEL, personal),
-            (REPO_PATH, id.as_str().parse().unwrap()),
-        ] {
+        for (channel, id) in [(PERSONAL_CHANNEL, personal), (REPO_PATH, id.clone())] {
             let local = store
                 .edit_work_settings(&id, None, |settings| {
                     settings.insert(
@@ -4467,9 +4464,9 @@ mod tests {
             ],
         };
         for owner in [
-            WorkId::parse(foreign.as_str()).unwrap(),
-            WorkId::parse(foreign_wave.id().as_str()).unwrap(),
-            WorkId::parse(alternate.as_str()).unwrap(),
+            WorkId::from(&foreign),
+            WorkId::from(foreign_wave.id()),
+            WorkId::from(&alternate),
         ] {
             let rejected = crate::test_fixture::upload(&store, REPO, vec![record(owner)]).unwrap();
             assert_eq!(rejected.len(), 1);
@@ -4478,7 +4475,7 @@ mod tests {
                 "{rejected:?}"
             );
         }
-        let root = WorkId::parse(store.repository_id(REPO).unwrap().unwrap().as_str()).unwrap();
+        let root = WorkId::from(store.repository_id(REPO).unwrap().unwrap());
         let record = record(root.clone());
         assert!(
             crate::test_fixture::upload(&store, REPO, vec![record.clone()])
@@ -4527,9 +4524,7 @@ mod tests {
                 "one segment",
             ),
             (
-                PlanField::Parent(Some(
-                    loopflow_model::id::WorkId::parse(child.id().as_str()).unwrap(),
-                )),
+                PlanField::Parent(Some(loopflow_model::id::WorkId::from(child.id()))),
                 "cannot be its own ancestor",
             ),
         ] {
@@ -4673,7 +4668,7 @@ mod tests {
             .unwrap();
 
         exchange(&laptop, &hub);
-        let id = loopflow_model::id::WorkId::parse(wave.as_str()).unwrap();
+        let id = loopflow_model::id::WorkId::from(&wave);
         let local = laptop.work_by_id(&id).unwrap().unwrap();
         assert_eq!(local.short_name.as_deref(), Some("plan"));
         assert!(local.ended_at.is_none());
@@ -4696,7 +4691,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (hub, laptop) = (machine(&dir, "hub"), machine(&dir, "laptop"));
         let (wave, _) = task(&hub, "Shared work");
-        let owner = WorkId::parse(wave.as_str()).unwrap();
+        let owner = WorkId::from(&wave);
         let link = |id: &str, provider: &str, kind: &str, external: &str| PlanRecord {
             kind: PlanRecordKind::WorkLink,
             id: id.into(),
@@ -4803,13 +4798,9 @@ mod tests {
                 .unwrap();
         }
         let note = laptop
-            .add_memory(
-                &WorkId::parse(old.as_str()).unwrap(),
-                "Local knowledge",
-                "cli",
-            )
+            .add_memory(&WorkId::from(&old), "Local knowledge", "cli")
             .unwrap();
-        let owner = WorkId::parse(shared.as_str()).unwrap();
+        let owner = WorkId::from(&shared);
         let graph = loopflow_model::id::LfProcessId::new();
         laptop
             .record_graph(

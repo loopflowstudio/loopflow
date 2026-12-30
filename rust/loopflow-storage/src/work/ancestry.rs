@@ -82,15 +82,17 @@ pub(crate) fn select_personal(
     conn: &Connection,
     selector: &WorkSelector<'_>,
 ) -> StoreResult<Option<WorkId>> {
-    if let Some(id) = select_exact(conn, None, selector.id())? {
-        return Ok(Some(id));
+    if let Some(exact) = &selector.exact_id {
+        if let Some(id) = select_exact(conn, None, exact)? {
+            return Ok(Some(id));
+        }
     }
     if let Some(id) = select_personal_name(conn, selector)? {
         return Ok(Some(id));
     }
     select_match(
         conn,
-        selector.id(),
+        selector.input,
         prefix_matches(conn, None, None, selector)?,
     )
 }
@@ -104,7 +106,7 @@ pub(crate) fn select_personal_name(
     };
     let root = WorkId::PERSONAL_ROOT_ID;
     if address.contains('/') {
-        select_below(conn, None, root, address)
+        select_below(conn, None, WorkId::personal_root(), address)
     } else {
         select_match(conn, address, named_matches(conn, None, address, root)?)
     }
@@ -112,18 +114,20 @@ pub(crate) fn select_personal_name(
 
 pub(crate) fn select_in_scope(
     conn: &Connection,
-    repository: &RepositoryId,
+    root: &RepositoryId,
     selector: &WorkSelector<'_>,
     scope: Option<&str>,
 ) -> StoreResult<Option<WorkId>> {
-    let repository = repository.as_str();
+    let repository = root.as_str();
     let scope = scope.unwrap_or(repository);
-    if let Some(id) = select_exact(conn, Some(repository), selector.id())? {
-        return Ok(Some(id));
+    if let Some(exact) = &selector.exact_id {
+        if let Some(id) = select_exact(conn, Some(repository), exact)? {
+            return Ok(Some(id));
+        }
     }
     if let Some(address) = selector.name_address() {
         let selected = if address.contains('/') {
-            select_path(conn, repository, address, scope)?
+            select_path(conn, root, address, scope)?
         } else {
             let matches = named_matches(conn, Some(repository), address, scope)?;
             select_match(conn, address, matches)?
@@ -170,7 +174,7 @@ pub(crate) fn select_in_scope(
         [id] => Ok(Some(id.clone())),
         _ => Err(crate::StoreError::InvalidData(format!(
             "Work {:?} is ambiguous; use its ID",
-            selector.id()
+            selector.input
         ))),
     }
 }
@@ -178,7 +182,7 @@ pub(crate) fn select_in_scope(
 pub(crate) fn select_exact(
     conn: &Connection,
     repository: Option<&str>,
-    id: &str,
+    id: &WorkId,
 ) -> StoreResult<Option<WorkId>> {
     Ok(conn
         .prepare_cached("SELECT id FROM tasks WHERE id=?1 AND repository_id IS ?2")?
@@ -217,13 +221,14 @@ fn named_matches(
 
 fn select_path(
     conn: &Connection,
-    repository: &str,
+    root: &RepositoryId,
     address: &str,
     scope: &str,
 ) -> StoreResult<Option<WorkId>> {
+    let repository = root.as_str();
     // Printed paths start at the repository. A relative path can still be
     // entered from a checkout when it does not name a repository path.
-    if let Some(id) = select_below(conn, Some(repository), repository, address)? {
+    if let Some(id) = select_below(conn, Some(repository), root.into(), address)? {
         return Ok(Some(id));
     }
     if scope != repository {
@@ -234,7 +239,7 @@ fn select_path(
         let scopes =
             lineage.query_map(params![scope, repository], |row| row.get::<_, WorkId>(0))?;
         for parent in scopes {
-            if let Some(id) = select_below(conn, Some(repository), parent?.as_str(), address)? {
+            if let Some(id) = select_below(conn, Some(repository), parent?, address)? {
                 return Ok(Some(id));
             }
         }
@@ -245,11 +250,9 @@ fn select_path(
 fn select_below(
     conn: &Connection,
     repository: Option<&str>,
-    parent: &str,
+    mut parent: WorkId,
     address: &str,
 ) -> StoreResult<Option<WorkId>> {
-    let mut parent =
-        WorkId::parse(parent).map_err(|error| crate::StoreError::InvalidData(error.to_string()))?;
     for segment in address.split('/') {
         let Some(id) = select_child(conn, repository, &parent, segment)? else {
             return Ok(None);
@@ -571,7 +574,7 @@ mod tests {
     fn repository_ancestors_include_ended_work_and_skip_unplaced_ids() {
         let dir = tempfile::tempdir().unwrap();
         let store = test_fixture::open(&dir.path().join("store.db")).unwrap();
-        let repo = WorkId::parse(test_fixture::repository(&store, "/repo").as_str()).unwrap();
+        let repo = WorkId::from(test_fixture::repository(&store, "/repo"));
         let area = WorkId::new();
         let ended = WorkId::new();
         store
@@ -585,7 +588,7 @@ mod tests {
             )
             .unwrap();
 
-        let other = WorkId::parse(test_fixture::repository(&store, "/other").as_str()).unwrap();
+        let other = WorkId::from(test_fixture::repository(&store, "/other"));
         let absent = WorkId::new();
         let works = HashSet::from([&other, &ended, &absent]);
         assert_eq!(
@@ -595,11 +598,29 @@ mod tests {
     }
 
     #[test]
+    fn opaque_task_keys_are_not_exact_work_addresses() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("store.db");
+        let store = test_fixture::open(&path).unwrap();
+        let repo = test_fixture::repository(&store, "/repo");
+        let conn = rusqlite::Connection::open(path).unwrap();
+        conn.execute(
+            "INSERT INTO tasks(id,repository_id,issue_identifier,created_at)
+             VALUES('opaque-key',?1,'TEST-1',1)",
+            [&repo],
+        )
+        .unwrap();
+
+        assert!(store.work_at("/repo", "opaque-key").unwrap().is_none());
+        assert_eq!(store.resolve_task_id("opaque-key", None).unwrap(), None);
+    }
+
+    #[test]
     fn work_paths_round_trip_across_unnamed_parents_and_scopes() {
         let dir = tempfile::tempdir().unwrap();
         let store = test_fixture::open(&dir.path().join("store.db")).unwrap();
         let repo = "/repo";
-        let root = WorkId::parse(test_fixture::repository(&store, repo).as_str()).unwrap();
+        let root = WorkId::from(test_fixture::repository(&store, repo));
         let file = |id: WorkId, parent: &WorkId, name: Option<&str>| {
             store
                 .save_work(
@@ -721,9 +742,7 @@ mod tests {
         let session = store.create_session_prepared(session, None).unwrap();
         let primary = store
             .ensure_primary_session(
-                &PrimaryScope::Named(
-                    loopflow_model::id::WorkId::parse(runtime.wave_id.as_str()).unwrap(),
-                ),
+                &PrimaryScope::Named(loopflow_model::id::WorkId::from(&runtime.wave_id)),
                 test_fixture::unpublished_conversation(None, Some(runtime.wave_id.clone()), 2),
                 None,
             )

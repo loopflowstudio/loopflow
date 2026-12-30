@@ -1129,7 +1129,7 @@ mod tests {
                 vec![]
             } else {
                 assert_eq!(observed, None, "{name}");
-                vec![WorkId::parse(repo.as_str()).unwrap()]
+                vec![WorkId::from(&repo)]
             };
             let reading = MachineReading {
                 machine: MachineId::new(),

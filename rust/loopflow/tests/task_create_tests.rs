@@ -629,7 +629,7 @@ impl CreationFixture {
             self.repo.path().canonicalize().unwrap().to_str().unwrap(),
         )
         .unwrap();
-        loopflow_model::id::WorkId::parse(repository.as_str()).unwrap()
+        loopflow_model::id::WorkId::from(&repository)
     }
 
     /// `<pid> <parent's command line>` of the conversation's provider.

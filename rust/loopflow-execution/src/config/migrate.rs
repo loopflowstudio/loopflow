@@ -102,12 +102,14 @@ fn scoped(conn: &Connection, kind: &str, id: &str) -> Result<Vec<(PathBuf, Vec<S
     }
     let scope = match kind {
         "global" | "default" => return Ok(vec![(home(conn)?.join("config.yaml"), vec![])]),
-        "repository" => loopflow_model::durable::DefaultScope::Repository(
-            loopflow_model::durable::RepositoryId::from_raw(id),
-        ),
-        "wave" => loopflow_model::durable::DefaultScope::Wave(
-            loopflow_model::id::WaveId::parse(id).map_err(anyhow::Error::msg)?,
-        ),
+        "repository" => match loopflow_model::durable::RepositoryId::parse(id) {
+            Ok(id) => DefaultScope::Repository(id),
+            Err(_) => return recover(),
+        },
+        "wave" => match loopflow_model::id::WaveId::parse(id) {
+            Ok(id) => DefaultScope::Wave(id),
+            Err(_) => return recover(),
+        },
         _ => anyhow::bail!("unknown preference scope {kind}"),
     };
     match location(conn, Some(&scope)) {
@@ -610,6 +612,31 @@ mod tests {
         let global = crate::config::files::read(&home.path().join("config.yaml")).unwrap();
         assert_eq!(global["account"]["claude"][0], "jack@loopflow.studio");
         assert_eq!(global["account"]["claude"][1], "local");
+    }
+
+    #[test]
+    fn malformed_legacy_scopes_are_recovered_without_losing_global_settings() {
+        let home = tempfile::tempdir().unwrap();
+        let conn = fixture(home.path());
+        conn.execute_batch(
+            "INSERT INTO scope_settings(scope_kind,scope_id,key,value,set_at)
+            VALUES('repository','old-repo','skill_agents.design','claude',1),
+                  ('wave','old-wave','skill_agents.design','codex',1)",
+        )
+        .unwrap();
+        preflight(&conn, &mut Vec::new()).unwrap();
+        let recovery =
+            crate::config::files::read(&home.path().join("settings-recovery.yaml")).unwrap();
+        assert_eq!(
+            recovery["repository"]["old-repo"]["skills"]["design"]["agent"],
+            "claude"
+        );
+        assert_eq!(
+            recovery["waves"]["old-wave"]["skills"]["design"]["agent"],
+            "codex"
+        );
+        let global = crate::config::files::read(&home.path().join("config.yaml")).unwrap();
+        assert_eq!(global["skills"]["implement"]["agent"], "codex");
     }
 
     #[test]

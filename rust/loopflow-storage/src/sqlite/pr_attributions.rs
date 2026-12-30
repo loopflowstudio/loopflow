@@ -75,6 +75,8 @@ impl SqliteStore {
 
 #[cfg(test)]
 mod tests {
+    use loopflow_model::id::WorkId;
+
     use crate::{
         query_plans::{growing_scans, statements},
         test_fixture,
@@ -84,29 +86,32 @@ mod tests {
     fn merged_pr_attributions_scope_numbers_and_runs_to_registered_repository() {
         let dir = tempfile::tempdir().unwrap();
         let store = test_fixture::open(&dir.path().join("loopflow.db")).unwrap();
-        for (repo, name) in [("/one", "ONE"), ("/two", "TWO")] {
+        let first_task = WorkId::parse("11111111-1111-4000-8000-000000000001").unwrap();
+        let second_task = WorkId::parse("22222222-2222-4000-8000-000000000002").unwrap();
+        for (repo, task) in [("/one", &first_task), ("/two", &second_task)] {
             let id = test_fixture::repository(&store, repo);
             let conn = store.conn.lock().unwrap();
             conn.execute(
                 "INSERT INTO tasks(id,repository_id,issue_identifier,created_at,planning_pull_request)
                  VALUES(?1,?2,NULL,1,'{\"number\":9,\"phase\":\"merged\"}')",
-                [name, id.as_str()],
+                rusqlite::params![task, id.as_str()],
             ).unwrap();
         }
         store
             .conn
             .lock()
             .unwrap()
-            .execute_batch(
+            .execute(
                 "INSERT INTO runs(task_id,graph,step,updated_at,replaced_at,is_primary) VALUES
-             ('ONE','{\"name\":\"first\"}','end',10,11,1),
-             ('ONE','{\"name\":\"latest\"}','end',12,NULL,1),
-             ('ONE','{\"name\":\"side\"}','end',13,NULL,0);",
+                 (?1,'{\"name\":\"first\"}','end',10,11,1),
+                 (?1,'{\"name\":\"latest\"}','end',12,NULL,1),
+                 (?1,'{\"name\":\"side\"}','end',13,NULL,0)",
+                [&first_task],
             )
             .unwrap();
         let traced = statements(&store, || {
             let one = store.merged_pr_attributions("/one").unwrap();
-            assert_eq!(one.by_number[&9].task.as_deref(), Some("ONE"));
+            assert_eq!(one.by_number[&9].task.as_deref(), Some("111111"));
             assert_eq!(one.runs_since, Some(10));
             assert_eq!(one.by_number[&9].flow.as_deref(), Some("latest"));
         });
@@ -114,7 +119,7 @@ mod tests {
         assert!(scans.is_empty(), "{scans:?}");
         let two = store.merged_pr_attributions("/two").unwrap();
         assert_eq!(two.runs_since, None);
-        assert_eq!(two.by_number[&9].task.as_deref(), Some("TWO"));
+        assert_eq!(two.by_number[&9].task.as_deref(), Some("222222"));
         assert_eq!(two.by_number[&9].flow, None);
         assert!(store
             .merged_pr_attributions("/unknown")

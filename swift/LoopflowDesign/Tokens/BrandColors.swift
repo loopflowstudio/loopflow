@@ -131,9 +131,15 @@ extension PaletteDefinition {
         ground.mixed(with: textSelectionFill, amount: 1 / mobileSelectionOpacity)
     }
 
+    private func namedGrounds(_ grounds: [Ground]) -> [(name: String, rgb: ThemeRGB)] {
+        grounds.map { ($0.name, self[$0]) }
+    }
+
     private var mobileTextSelectionGrounds: [(name: String, rgb: ThemeRGB)] {
-        [("background", background), ("surface", surface),
-         ("stage code well", codeWell.over(stage)), ("background code well", codeWell.over(background))]
+        namedGrounds([.background, .surface]) + [
+            ("stage code well", codeWell.over(stage)),
+            ("background code well", codeWell.over(background)),
+        ]
     }
 
     func mobileTextSelection(on ground: ThemeRGB) -> ThemeRGB {
@@ -148,17 +154,12 @@ extension PaletteDefinition {
     }
 
     private var textSelectionGrounds: [(name: String, rgb: ThemeRGB)] {
-        [
-            ("desk", desk),
-            ("stage", stage),
-            ("unfocused stage", stageUnfocused),
-            ("surface", surface),
-        ] + Self.insetGrounds(stage: stage, text: text)
+        namedGrounds([.desk, .stage, .stageUnfocused, .surface]) + Self.insetGrounds(stage: stage, text: text)
     }
 
     private var textSelectionTints: [(name: String, rgb: ThemeRGB)] {
         var tints = [("added word", diffAdded), ("removed word", diffRemoved)]
-        for (name, base) in [("stage", stage), ("unfocused stage", stageUnfocused)] {
+        for (name, base) in namedGrounds([.stage, .stageUnfocused]) {
             tints.append(("added line on \(name)", base.mixed(with: diffAdded, amount: DiffHighlight.lineOpacity)))
             tints.append(("removed line on \(name)", base.mixed(with: diffRemoved, amount: DiffHighlight.lineOpacity)))
             tints.append(("note line on \(name)", base.mixed(with: accentInk, amount: Self.selectedLineOpacity)))
@@ -212,24 +213,38 @@ extension PaletteDefinition {
                 errors.append("App \(label) requires \(ratio):1 contrast (\(ink.css) on \(base.css)).")
             }
         }
-        let surfaces = Set(Ground.allCases.map { self[$0] })
-        let statusInks = [warningInk, failureInk, successInk]
-        let inks = [text, textSecondary, textTertiary, emphasisInk, accentInk] + statusInks
-        for base in surfaces.sorted(by: { $0.hex < $1.hex }) {
-            for ink in inks {
-                check("text", ink, on: base)
+        func checkPlainGrounds(_ inks: [(String, ThemeRGB)], on grounds: [Ground]) {
+            var groups: [(name: String, rgb: ThemeRGB)] = []
+            for ground in namedGrounds(grounds) {
+                if let index = groups.firstIndex(where: { $0.rgb == ground.rgb }) {
+                    groups[index].name += ", \(ground.name)"
+                } else {
+                    groups.append(ground)
+                }
+            }
+            for (surfaces, base) in groups {
+                for (role, ink) in inks {
+                    check("\(role) on \(surfaces)", ink, on: base)
+                }
             }
         }
-        for base in [desk, stage, stageUnfocused] {
-            check("link text", linkInk, on: base)
-        }
+        let statusInks = [("warning ink", warningInk), ("error ink", failureInk), ("success ink", successInk)]
+        checkPlainGrounds([
+            ("text", text),
+            ("secondary text", textSecondary),
+            ("tertiary text", textTertiary),
+            ("heading text", emphasisInk),
+            ("action text", accentInk),
+        ] + statusInks, on: Ground.allCases)
+        checkPlainGrounds([("link text", linkInk)], on: Ground.link)
+
         let opacity = min(1, max(0, selectionFill.opacity))
         let selectedRows = Set(Ground.selectedRow.map { self[$0].mixed(with: selectionFill.rgb, amount: opacity) })
         for selected in selectedRows.sorted(by: { $0.hex < $1.hex }) {
             check("selected row text", text, on: selected)
             check("selected row secondary text", textSecondary, on: selected)
             check("selected row focus ring", accentInk, on: selected, ratio: 3)
-            for ink in statusInks {
+            for (_, ink) in statusInks {
                 check("selected status glyph", ink, on: selected, ratio: 3)
             }
         }

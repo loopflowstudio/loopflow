@@ -520,8 +520,9 @@ Every `error` frame requires both text keys. Either can be null, but at least
 one must be a string.
 
 - `sentence` contains Loopflow’s plain-text guidance, including commands to
-  run without Markdown backticks. Every `outcome_unknown` error includes
-  `sentence` ending with “Inspect the affected work before retrying.”
+  run without Markdown backticks. When a Machine reports `outcome_unknown`,
+  it ends the guidance with “Inspect the affected work before retrying.”
+  Relays preserve the original text, so an older peer may omit this guidance.
 - `machine` contains verbatim diagnostics such as Git output, SQLite errors,
   or the echoed command that failed. The Machine ID belongs in `data.machine_id`.
 

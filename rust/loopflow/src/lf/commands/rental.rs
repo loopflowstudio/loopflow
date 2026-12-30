@@ -536,13 +536,10 @@ fn hub_rental<T: serde::de::DeserializeOwned>(
         .rental(operation)
         .map_err(|error| {
             if Error::refused(&error, ErrorCode::Unavailable).code == ErrorCode::OutcomeUnknown {
-                Error::new(
-                    ErrorCode::OutcomeUnknown,
-                    format!(
-                        "{} may already {action}. Check lf machine ondemand ls before retrying",
-                        hub.name()
-                    ),
-                )
+                Error::unconfirmed(format!(
+                    "{} may already {action}. Run lf machine ondemand ls to check",
+                    hub.name()
+                ))
                 .into()
             } else {
                 error.context(format!("{action} on {}", hub.name()))

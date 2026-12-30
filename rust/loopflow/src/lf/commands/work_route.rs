@@ -84,11 +84,10 @@ pub(super) fn creation_outcome_unknown(
     id: &MachineId,
     error: &anyhow::Error,
 ) -> loopflow_execution::engine::Error {
-    use loopflow_execution::engine::{Error, ErrorCode};
-    Error::new(
-        ErrorCode::OutcomeUnknown,
-        format!("Cannot confirm creation on its origin Machine {id}."),
-    )
+    use loopflow_execution::engine::Error;
+    Error::unconfirmed(format!(
+        "Cannot confirm creation on its origin Machine {id}."
+    ))
     .because(format!("{error:#}"))
     .with(serde_json::json!({ "machine_id": id }))
 }

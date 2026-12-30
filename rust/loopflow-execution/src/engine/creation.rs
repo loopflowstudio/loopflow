@@ -358,6 +358,6 @@ fn start_conversation(
 }
 
 pub fn unknown(receipt: &CreationReceipt) -> Error {
-    Error::new(ErrorCode::OutcomeUnknown, &receipt.explanation)
+    Error::unconfirmed(&receipt.explanation)
         .with(serde_json::json!({"creation_id":receipt.creation_id,"milestone":receipt.milestone,"task_id":receipt.task_id,"session_id":receipt.session_id}))
 }

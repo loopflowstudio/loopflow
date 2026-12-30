@@ -3262,10 +3262,10 @@ pub(crate) fn append_direction(
     let id =
         super::work::append_comment(&store.sqlite, &task.id, &comment, message.request, fallback)?
             .ok_or_else(|| {
-                crate::engine::Error::new(
-                    crate::engine::ErrorCode::OutcomeUnknown,
-                    format!("comment {} derived no steer", comment.id),
-                )
+                crate::engine::Error::unconfirmed(format!(
+                    "Comment {} derived no steer",
+                    comment.id
+                ))
             })?;
     Ok((comment.id, id))
 }

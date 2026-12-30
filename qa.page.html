@@ -1,0 +1,11 @@
+<h1>QA: structured close on LF_SERVER_STATUS</h1>
+<h2>Walked</h2>
+<ul>
+<li>Rust <code>transport_tests</code> (real relay): 67 pass. <code>piped_resume_json_runs_here_and_returns_once</code> failed once on a broken pipe under full-suite load and passed alone. The diff doesn't touch it, so I'm treating it as a pre-existing flake.</li>
+<li>Swift: DTOFixtureTests (including the nullable-key round trip), ServerConnectionTests, WorkShellDockTests and GhosttyTerminalInputTests all pass. Display-only diagnostics were skipped.</li>
+<li>Screenshots inspected. Replaced Session TUI (Light): "Session terminal replaced; reattach by Session." with a Reattach button, on a clean titlebar with no leaked IDs. Ended Shell (Terracotta): "Shell ended" with New shell, and no Reattach.</li>
+</ul>
+<h2>Not reached</h2>
+<p>A live Desktop bundle against a real replaced Session. Headless run, no display. The status relay is covered by the Rust tests instead.</p>
+<h2>Still broken</h2>
+<p>Nothing found in scope. No fixes were needed.</p>

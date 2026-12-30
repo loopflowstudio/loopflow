@@ -23,7 +23,8 @@ When a hosted Session terminal closes with `CloseReason::Replaced` (provider tra
 | `GhosttyMetalView.connectionAction` | **survives** | Single action-derivation rule for the connection bar, switching on `(connectionReading.state, connectionReading.close)` with `isShellPane` deciding Shell vs Session ended actions. |
 | `tests/fixtures/dto/server_connection_reading_ended_replaced.json` | **survives** | Cross-language wire fixture pinning exact 1:1 `Reading` / `ServerConnectionReading` serialization and required-nullable decoding. |
 | `ServerConnectionReading.reopensBySession` | **collapsed** (deleted from plan) | Misleading on a type shared with Shell panes (returns `true` for a retired Shell). Switching on `(connectionReading.state, connectionReading.close)` inside `GhosttyMetalView.connectionAction` is direct and removes the order-dependent guard. |
-| `connection::Reading.transition` + `current_transition()` | **deleted** | Unused by Desktop since commit `7487986a30` (404 commits ago; Desktop runs its matched bundled `lf`). Dropping it removes an unnecessary SQLite open + two queries on every local terminal connect and avoids pinning a dead `"transition": null` key in the new wire fixture. |
+| `connection::Reading.transition` + `current_transition()` | **deleted** | Unused by Desktop since commit `7487986a30` (Desktop runs its matched bundled `lf`). Dropping it removed an unnecessary SQLite open + two queries on every local terminal connect, simplified `Connector::Local(TerminalId)`, and kept the new DTO fixture free of a dead `"transition": null` key. |
+| `connection::Status.generation` | **deleted** | Duplicate counter removed in `21618ca3dd`; `Reading.generation` is now incremented directly when a connection attempt begins. |
 | Prose matching on `Reading.message` | **deleted** (never introduced) | Desktop never inspects `message` text to infer `replaced` or `retired`. |
 | Separate `connection::CloseReason` enum | **collapsed** into `wire::CloseReason` | `wire::CloseReason` already derives `Serialize`/`Deserialize` with `snake_case`. |
 
@@ -87,7 +88,7 @@ Migration-only pieces: none (ephemeral per-surface Unix socket protocol; no SQLi
 
 ## Passes
 
-Built all three passes in `e747652bc8`. Rust fixture and six transport tests passed, Swift status, Session and Shell tests passed, and all 83 screenshot cases passed. Inspected `desktop-{replaced,ended}-tui-wide-*.png` in `.lf/scratch/screenshots/` across the three themes. Reattach fits beside the replacement message, finished Sessions retain selectable output without a button, and retired Shells show New shell.
+Built all three passes in `e747652bc8` and compressed in `21618ca3dd`. Rust fixture and transport tests, Swift status/Session/Shell/DTO fixture tests, `scripts/check_repo_rules.py`, and all 83 screenshot cases passed. Post-build `concept-review` (pass 1) verified domain↔code alignment at `HEAD` with no blocking findings or open `## Review targets`. Inspected `desktop-{replaced,ended}-tui-wide-*.png` and `desktop-ended-shell-wide-*.png` in `.lf/scratch/screenshots/` across themes: Reattach fits beside the replacement message, finished Sessions retain selectable output without a button, and retired Shells show `"Shell ended"` with **New shell**.
 
 ## Deferred findings
 

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Concept review: Terminal close lifecycle &amp; Desktop recovery (0bd99c)</title>
+<title>Concept review (built): Terminal close lifecycle &amp; Desktop recovery (0bd99c)</title>
 <style>
 /* Written by scripts/theme_catalogue.py from Loopflow Light and Loopflow Dark. Do not edit.
  * Override individual properties in .lf/theme.css. */
@@ -1151,18 +1151,18 @@ button.lf-mark-number {
 </head>
 <body>
 <main class="lf-page">
-<h1>Concept review: Terminal close lifecycle &amp; Desktop recovery (0bd99c)</h1>
+<h1>Concept review (built): Terminal close lifecycle &amp; Desktop recovery (0bd99c)</h1>
 
-<p><strong>Area &amp; setup:</strong> Terminal connection lifecycle and Desktop recovery across the <code>LF_SERVER_STATUS</code> relay bridge (<code>hosted.rs</code> → <code>relay.rs</code> / <code>connection.rs</code> → <code>ServerConnection.swift</code> → <code>GhosttyTerminalView.swift</code>), serving one person on a laptop running Loopflow Desktop with local and always-on remote Machine Sessions and Workspace Shells.</p>
+<p><strong>Area &amp; setup:</strong> Terminal connection lifecycle and Desktop recovery across the <code>LF_SERVER_STATUS</code> relay bridge (<code>hosted.rs</code> → <code>relay.rs</code> / <code>connection.rs</code> / <code>transport.rs</code> → <code>ServerConnection.swift</code> → <code>GhosttyTerminalView.swift</code>), serving one person on a laptop running Loopflow Desktop with local and always-on remote Machine Sessions and Workspace Shells.</p>
 
-<p><strong>Review stage:</strong> Pre-code plan review (no <code>## Review targets</code> yet). Clear conceptual fixes have been applied directly to <code>.lf/scratch/plan.md</code>; separate-outcome findings are recorded under <code>## Deferred findings</code> for <code>ship-review</code>.</p>
+<p><strong>Review stage:</strong> Post-build review at <code>21618ca3dd</code> (after implementation <code>e747652bc8</code>, compression <code>21618ca3dd</code>, and QA). No open <code>## Review targets</code> in <code>.lf/scratch/plan.md</code>; all intended outcomes hold and all pre-code conceptual fixes landed cleanly. Decision: <strong>advance</strong>.</p>
 
 <h2>Domain vs code concepts</h2>
 
-<p>The domain has <strong>two terminal kinds</strong> sharing one held-terminal host (<code>hosted.rs</code>) and one wire close enum (<code>wire::CloseReason</code>):</p>
+<p>The domain has <strong>two terminal kinds</strong> sharing one held-terminal host (<code>hosted.rs</code>) and one close-reason enum (<code>wire::CloseReason</code>):</p>
 <ul>
-  <li><strong>Session terminals</strong> (local or remote): <code>Replaced</code> (provider move/restart) and <code>Retired</code> (Task completion, abandonment, or unassign) end the <em>terminal</em> while the Session remains resumable — Desktop offers deliberate <strong>Reattach</strong>. <code>Finished</code> (normal exit) leaves the screen quiet and copyable with no button.</li>
-  <li><strong>Workspace Shells</strong>: have no Session identity and cannot be resumed once closed (<code>Shell::running</code> refuses attach). Both <code>Finished</code> and <code>Retired</code> (<code>Shell::close</code>, Task cleanup/unassign) simply mean <strong>Shell ended</strong> — Desktop offers <strong>New shell</strong> after child exit, never <strong>Reattach</strong>.</li>
+  <li><strong>Session terminals</strong> (local or remote): <code>Replaced</code> (provider move, restart, or handoff) and <code>Retired</code> (Task completion, abandonment, or unassign) end the <em>terminal</em> while the Session remains resumable — Desktop keeps the last screen selectable and offers deliberate <strong>Reattach</strong> immediately. <code>Finished</code> (normal exit) leaves the screen quiet and copyable with no button.</li>
+  <li><strong>Workspace Shells</strong>: have no Session identity and cannot be resumed once closed (<code>Shell::running</code> refuses attach). Both <code>Finished</code> and <code>Retired</code> (<code>Shell::close</code>, Task cleanup/unassign) publish <code>"Shell ended"</code> with zero Session prose — Desktop offers <strong>New shell</strong> after <code>childExited</code>, never <strong>Reattach</strong>.</li>
 </ul>
 
 <div class="lf-split">
@@ -1174,7 +1174,7 @@ button.lf-mark-number {
 <p class="lf-map-tier-label">Host</p>
 <div class="lf-map-tier">
 <button type="button" class="lf-map-node" data-lf-node="hosted" data-show="node:hosted">
-<span class="lf-kicker">Producer · CloseReason</span>
+<span class="lf-kicker">Producer · Aligned</span>
 <strong class="lf-map-title">hosted.rs</strong>
 <span class="lf-map-detail">Emits <code>Tag::Close { reason }</code> for both Sessions and Shells.</span>
 </button>
@@ -1184,19 +1184,19 @@ button.lf-mark-number {
 <p class="lf-map-tier-label">Relay &amp; Wire</p>
 <div class="lf-map-tier">
 <button type="button" class="lf-map-node" data-lf-node="relay" data-show="node:relay" data-lf-diff="changed">
-<span class="lf-kicker">Bridge · Mismatch</span>
+<span class="lf-kicker">Bridge · Aligned</span>
 <strong class="lf-map-title">relay.rs</strong>
-<span class="lf-map-detail">Maps <code>Tag::Close</code> to terminal output and <code>Status::ended</code>.</span>
+<span class="lf-map-detail">Routes Shell vs Session close prose and publishes <code>Some(close.reason)</code>.</span>
 </button>
 <button type="button" class="lf-map-node" data-lf-node="connection" data-show="node:connection" data-lf-diff="changed">
-<span class="lf-kicker">Wire · Reading</span>
+<span class="lf-kicker">Wire · Aligned</span>
 <strong class="lf-map-title">connection.rs</strong>
-<span class="lf-map-detail">Serializes <code>LF_SERVER_STATUS</code> JSON; still carries dead <code>transition</code>.</span>
+<span class="lf-map-detail">Typed <code>State</code>, required-nullable <code>close</code>, dead <code>transition</code> &amp; duplicate <code>generation</code> gone.</span>
 </button>
 <button type="button" class="lf-map-node" data-lf-node="transport" data-show="node:transport" data-lf-diff="changed">
-<span class="lf-kicker">2 missed callers</span>
+<span class="lf-kicker">Callers · Aligned</span>
 <strong class="lf-map-title">transport.rs</strong>
-<span class="lf-map-detail">Calls <code>Status::ended</code> on startup error and attach-time shell refusal.</span>
+<span class="lf-map-detail">Passes <code>None</code> for non-close-frame endings; startup overload deferred.</span>
 </button>
 </div>
 </div>
@@ -1204,14 +1204,14 @@ button.lf-mark-number {
 <p class="lf-map-tier-label">Desktop</p>
 <div class="lf-map-tier">
 <button type="button" class="lf-map-node" data-lf-node="swift-wire" data-show="node:swift-wire" data-lf-diff="changed">
-<span class="lf-kicker">Swift decoder</span>
+<span class="lf-kicker">Decoder · Aligned</span>
 <strong class="lf-map-title">ServerConnection.swift</strong>
-<span class="lf-map-detail">Decodes required-nullable fields; keep pure of Session-only predicates.</span>
+<span class="lf-map-detail">Strict required-nullable <code>Codable</code>; pure wire data, no Session-only predicates.</span>
 </button>
 <button type="button" class="lf-map-node" data-lf-node="ghostty" data-show="node:ghostty" data-lf-diff="changed">
-<span class="lf-kicker">Bar action</span>
+<span class="lf-kicker">Owner · Aligned</span>
 <strong class="lf-map-title">GhosttyTerminalView.swift</strong>
-<span class="lf-map-detail">Single owner of Shell vs Session recovery button derivation.</span>
+<span class="lf-map-detail">Single owner of bar actions via <code>(state, close)</code> + <code>isShellPane</code>.</span>
 </button>
 </div>
 </div>
@@ -1222,7 +1222,7 @@ button.lf-mark-number {
   <div>
     <section data-panel="node:hosted">
       <h3>hosted.rs — Aligned</h3>
-      <p>Single canonical producer of <code>wire::CloseReason::{Finished, Replaced, Retired}</code>. <code>Request::CloseNotice</code> sets <code>Retired</code> and delivers the specific human notice (<code>"Shell closed"</code>, <code>"Task completed"</code>, <code>"Task unassigned"</code>) to the terminal before closing.</p>
+      <p>Single canonical producer of <code>wire::CloseReason::{Finished, Replaced, Retired}</code>. <code>Request::CloseNotice</code> sets <code>Retired</code> and delivers the specific notice text (<code>"Shell closed"</code>, <code>"Task completed"</code>, <code>"Task unassigned"</code>) to the terminal before closing.</p>
       <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport/wire.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport/wire.rs</span><span class="lf-codeblock-range">:105-119</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="105"><td class="lf-ln lf-ln-single">105</td><td>pub enum CloseReason {</td></tr>
 <tr class="lf-code-row" data-line="106"><td class="lf-ln lf-ln-single">106</td><td>    /// The terminal attachment moved to a replacement. Reattach by Session.</td></tr>
@@ -1263,238 +1263,304 @@ button.lf-mark-number {
     </section>
 
     <section data-panel="node:relay">
-      <h3>relay.rs — Biggest mismatch (fixed in plan)</h3>
-      <p><code>Tag::Close</code> ignores <code>TicketView::Shell</code> / <code>route.connector.shell()</code> when choosing close prose. On <code>CloseReason::Retired</code> (fired by <code>Shell::close</code>, Task completion, and Task unassign), it publishes <code>"Session terminal retired; resume when needed."</code> on <code>LF_SERVER_STATUS</code> and writes that Session prose into the Shell's PTY.</p>
-      <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport/relay.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport/relay.rs</span><span class="lf-codeblock-range">:574-601</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="574"><td class="lf-ln lf-ln-single">574</td><td>                    Tag::Close =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="575"><td class="lf-ln lf-ln-single">575</td><td>                        let close: Close = serde_json::from_slice(&amp;payload)?;</td></tr>
-<tr class="lf-code-row" data-line="576"><td class="lf-ln lf-ln-single">576</td><td>                        let message = match close.reason {</td></tr>
-<tr class="lf-code-row" data-line="577"><td class="lf-ln lf-ln-single">577</td><td>                            CloseReason::Finished =&gt; None,</td></tr>
-<tr class="lf-code-row" data-line="578"><td class="lf-ln lf-ln-single">578</td><td>                            CloseReason::Replaced =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="579"><td class="lf-ln lf-ln-single">579</td><td>                                Some(&quot;Session terminal replaced; reattach by Session.&quot;)</td></tr>
-<tr class="lf-code-row" data-line="580"><td class="lf-ln lf-ln-single">580</td><td>                            }</td></tr>
-<tr class="lf-code-row" data-line="581"><td class="lf-ln lf-ln-single">581</td><td>                            CloseReason::Retired =&gt; {</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">Fires for retired Shells too — overrides the <code>.or_else(|| shell)</code> fallback on line 588 and prints Session prose into the Shell.</td></tr>
-<tr class="lf-code-row" data-line="582"><td class="lf-ln lf-ln-single">582</td><td>                                Some(&quot;Session terminal retired; resume when needed.&quot;)</td></tr>
-<tr class="lf-code-row" data-line="583"><td class="lf-ln lf-ln-single">583</td><td>                            }</td></tr>
-<tr class="lf-code-row" data-line="584"><td class="lf-ln lf-ln-single">584</td><td>                        };</td></tr>
-<tr class="lf-code-row" data-line="585"><td class="lf-ln lf-ln-single">585</td><td>                        if let Some(route) = &amp;mut route {</td></tr>
-<tr class="lf-code-row" data-line="586"><td class="lf-ln lf-ln-single">586</td><td>                            route.status.ended(</td></tr>
-<tr class="lf-code-row" data-line="587"><td class="lf-ln lf-ln-single">587</td><td>                                message</td></tr>
-<tr class="lf-code-row" data-line="588"><td class="lf-ln lf-ln-single">588</td><td>                                    .or_else(|| route.connector.shell().then_some(&quot;Shell ended&quot;)),</td></tr>
-<tr class="lf-code-row" data-line="589"><td class="lf-ln lf-ln-single">589</td><td>                            );</td></tr>
-<tr class="lf-code-row" data-line="590"><td class="lf-ln lf-ln-single">590</td><td>                        }</td></tr>
-<tr class="lf-code-row" data-line="591"><td class="lf-ln lf-ln-single">591</td><td>                        if let Some(message) = message {</td></tr>
-<tr class="lf-code-row" data-line="592"><td class="lf-ln lf-ln-single">592</td><td>                            write_output(</td></tr>
-<tr class="lf-code-row" data-line="593"><td class="lf-ln lf-ln-single">593</td><td>                                &amp;mut terminal,</td></tr>
-<tr class="lf-code-row" data-line="594"><td class="lf-ln lf-ln-single">594</td><td>                                2,</td></tr>
-<tr class="lf-code-row" data-line="595"><td class="lf-ln lf-ln-single">595</td><td>                                format!(&quot;\r\n{message}\r\n&quot;).as_bytes(),</td></tr>
-<tr class="lf-code-row" data-line="596"><td class="lf-ln lf-ln-single">596</td><td>                            )?;</td></tr>
-<tr class="lf-code-row" data-line="597"><td class="lf-ln lf-ln-single">597</td><td>                        }</td></tr>
-<tr class="lf-code-row" data-line="598"><td class="lf-ln lf-ln-single">598</td><td>                        return if child_code == 0 {</td></tr>
-<tr class="lf-code-row" data-line="599"><td class="lf-ln lf-ln-single">599</td><td>                            Ok(Some(close.reason))</td></tr>
-<tr class="lf-code-row" data-line="600"><td class="lf-ln lf-ln-single">600</td><td>                        } else {</td></tr>
-<tr class="lf-code-row" data-line="601"><td class="lf-ln lf-ln-single">601</td><td>                            Err(crate::process::CommandExit(child_code).into())</td></tr>
+      <h3>relay.rs — Aligned</h3>
+      <p><code>view()</code> now receives <code>target: Option&lt;TicketView&lt;'_&gt;&gt;</code>. On <code>Tag::Close</code>, <code>TicketView::Shell</code> suppresses Session prose (both on <code>LF_SERVER_STATUS</code> and stderr) and publishes <code>Some(close.reason)</code> with <code>"Shell ended"</code>; Session terminals publish <code>Some(close.reason)</code> with their existing messages. Both local (<code>relay.rs:59</code>) and remote (<code>conversation.rs:259</code>) relays skip CLI auto-reattach when <code>LF_SERVER_STATUS</code> is set.</p>
+      <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport/relay.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport/relay.rs</span><span class="lf-codeblock-range">:569-595</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -573,17 +569,18 @@ fn view(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="573" data-line="569"><td class="lf-ln lf-ln-old">573</td><td class="lf-ln lf-ln-new">569</td><td class="lf-sign"> </td><td>                let pieces = match tag {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="574" data-line="570"><td class="lf-ln lf-ln-old">574</td><td class="lf-ln lf-ln-new">570</td><td class="lf-sign"> </td><td>                    Tag::Close =&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="575" data-line="571"><td class="lf-ln lf-ln-old">575</td><td class="lf-ln lf-ln-new">571</td><td class="lf-sign"> </td><td>                        let close: Close = serde_json::from_slice(&amp;payload)?;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="576"><td class="lf-ln lf-ln-old">576</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        let message = match close.reason {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="577"><td class="lf-ln lf-ln-old">577</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                            CloseReason::Finished =&gt; None,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="578"><td class="lf-ln lf-ln-old">578</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                            CloseReason::Replaced =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="572"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">572</td><td class="lf-sign">+</td><td>                        let message = match (target, close.reason) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="573"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">573</td><td class="lf-sign">+</td><td>                            (Some(TicketView::Shell), _) | (_, CloseReason::Finished) =&gt; None,</td></tr>
+<tr class="lf-add lf-code-row" data-line="574"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">574</td><td class="lf-sign">+</td><td>                            (_, CloseReason::Replaced) =&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="579" data-line="575"><td class="lf-ln lf-ln-old">579</td><td class="lf-ln lf-ln-new">575</td><td class="lf-sign"> </td><td>                                Some(&quot;Session terminal replaced; reattach by Session.&quot;)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="580" data-line="576"><td class="lf-ln lf-ln-old">580</td><td class="lf-ln lf-ln-new">576</td><td class="lf-sign"> </td><td>                            }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="581"><td class="lf-ln lf-ln-old">581</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                            CloseReason::Retired =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="577"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">577</td><td class="lf-sign">+</td><td>                            (_, CloseReason::Retired) =&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="582" data-line="578"><td class="lf-ln lf-ln-old">582</td><td class="lf-ln lf-ln-new">578</td><td class="lf-sign"> </td><td>                                Some(&quot;Session terminal retired; resume when needed.&quot;)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="583" data-line="579"><td class="lf-ln lf-ln-old">583</td><td class="lf-ln lf-ln-new">579</td><td class="lf-sign"> </td><td>                            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="584" data-line="580"><td class="lf-ln lf-ln-old">584</td><td class="lf-ln lf-ln-new">580</td><td class="lf-sign"> </td><td>                        };</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="585" data-line="581"><td class="lf-ln lf-ln-old">585</td><td class="lf-ln lf-ln-new">581</td><td class="lf-sign"> </td><td>                        if let Some(route) = &amp;mut route {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="586" data-line="582"><td class="lf-ln lf-ln-old">586</td><td class="lf-ln lf-ln-new">582</td><td class="lf-sign"> </td><td>                            route.status.ended(</td></tr>
+<tr class="lf-add lf-code-row" data-line="583"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">583</td><td class="lf-sign">+</td><td>                                Some(close.reason),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="587" data-line="584"><td class="lf-ln lf-ln-old">587</td><td class="lf-ln lf-ln-new">584</td><td class="lf-sign"> </td><td>                                message</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="588" data-line="585"><td class="lf-ln lf-ln-old">588</td><td class="lf-ln lf-ln-new">585</td><td class="lf-sign"> </td><td>                                    .or_else(|| route.connector.shell().then_some(&quot;Shell ended&quot;)),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="589" data-line="586"><td class="lf-ln lf-ln-old">589</td><td class="lf-ln lf-ln-new">586</td><td class="lf-sign"> </td><td>                            );</td></tr>
 </tbody></table></div></div>
     </section>
 
     <section data-panel="node:connection">
-      <h3>connection.rs — Dead wire field &amp; stringly-typed state (fixed in plan)</h3>
-      <p><code>Reading</code> still carries <code>transition: Option&lt;ProviderTransition&gt;</code> (unused by Desktop for 404 commits since <code>7487986a30</code>), triggering a SQLite open on every local terminal connect. Pinning a new DTO fixture without dropping it would immortalize a dead <code>"transition": null</code> key. Typing <code>state</code> as a 5-variant enum enables symmetric Rust↔Swift round-trip tests.</p>
-      <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport/connection.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport/connection.rs</span><span class="lf-codeblock-range">:70-77</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="70"><td class="lf-ln lf-ln-single">70</td><td>#[derive(Debug, Serialize)]</td></tr>
-<tr class="lf-code-row" data-line="71"><td class="lf-ln lf-ln-single">71</td><td>struct Reading {</td></tr>
-<tr class="lf-code-row" data-line="72"><td class="lf-ln lf-ln-single">72</td><td>    generation: u64,</td></tr>
-<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>    state: &amp;&#39;static str,</td></tr>
-<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>    native_ready: bool,</td></tr>
-<tr class="lf-code-row" data-line="75"><td class="lf-ln lf-ln-single">75</td><td>    message: Option&lt;String&gt;,</td></tr>
-<tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>    transition: Option&lt;ProviderTransition&gt;,</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">Dead on <code>LF_SERVER_STATUS</code>; Desktop launches its matched bundled <code>lf</code> and ignores this key.</td></tr>
-<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>}</td></tr>
+      <h3>connection.rs — Aligned</h3>
+      <p><code>Reading</code> uses a typed 5-variant <code>State</code> enum, carries required-nullable <code>message</code> and <code>close: Option&lt;CloseReason&gt;</code>, and clears <code>close</code> on every non-ended <code>publish()</code>. Dead <code>Reading.transition</code>, <code>current_transition()</code>, <code>Connector::Local</code>'s unused Session ID, and the duplicate <code>Status.generation</code> counter are deleted. Round-trip and missing-key rejection are pinned against <code>tests/fixtures/dto/server_connection_reading_ended_replaced.json</code>.</p>
+      <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport/connection.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport/connection.rs</span><span class="lf-codeblock-range">:54-74</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]</td></tr>
+<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>#[serde(rename_all = &quot;snake_case&quot;)]</td></tr>
+<tr class="lf-code-row" data-line="56"><td class="lf-ln lf-ln-single">56</td><td>enum State {</td></tr>
+<tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td>    Connecting,</td></tr>
+<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>    Connected,</td></tr>
+<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>    Reconnecting,</td></tr>
+<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>    Unavailable,</td></tr>
+<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>    Ended,</td></tr>
+<tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td></td></tr>
+<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>#[derive(Debug, Serialize, Deserialize)]</td></tr>
+<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>struct Reading {</td></tr>
+<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td>    generation: u64,</td></tr>
+<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>    state: State,</td></tr>
+<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>    native_ready: bool,</td></tr>
+<tr class="lf-code-row" data-line="69"><td class="lf-ln lf-ln-single">69</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
+<tr class="lf-code-row" data-line="70"><td class="lf-ln lf-ln-single">70</td><td>    message: Option&lt;String&gt;,</td></tr>
+<tr class="lf-code-row" data-line="71"><td class="lf-ln lf-ln-single">71</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
+<tr class="lf-code-row" data-line="72"><td class="lf-ln lf-ln-single">72</td><td>    close: Option&lt;CloseReason&gt;,</td></tr>
+<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td></td></tr>
+</tbody></table></div></div>
+      <div class="lf-codeblock" data-path="tests/fixtures/dto/server_connection_reading_ended_replaced.json"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">tests/fixtures/dto/server_connection_reading_ended_replaced.json</span><span class="lf-codeblock-range">:1-7</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="1"><td class="lf-ln lf-ln-single">1</td><td>{</td></tr>
+<tr class="lf-code-row" data-line="2"><td class="lf-ln lf-ln-single">2</td><td>  &quot;generation&quot;: 1,</td></tr>
+<tr class="lf-code-row" data-line="3"><td class="lf-ln lf-ln-single">3</td><td>  &quot;state&quot;: &quot;ended&quot;,</td></tr>
+<tr class="lf-code-row" data-line="4"><td class="lf-ln lf-ln-single">4</td><td>  &quot;native_ready&quot;: true,</td></tr>
+<tr class="lf-code-row" data-line="5"><td class="lf-ln lf-ln-single">5</td><td>  &quot;message&quot;: &quot;Session terminal replaced; reattach by Session.&quot;,</td></tr>
+<tr class="lf-code-row" data-line="6"><td class="lf-ln lf-ln-single">6</td><td>  &quot;close&quot;: &quot;replaced&quot;</td></tr>
+<tr class="lf-code-row" data-line="7"><td class="lf-ln lf-ln-single">7</td><td>}</td></tr>
 </tbody></table></div></div>
     </section>
 
     <section data-panel="node:transport">
-      <h3>transport.rs — Two callers omitted from initial plan</h3>
-      <p><code>Status::ended</code> has four callers, not two: <code>relay.rs:586</code>, <code>connection.rs:327</code>, plus <code>open_held_session</code> (startup error) and <code>report_shell_ended</code> (attach refusal). Both <code>transport.rs</code> callers now pass <code>None</code> in Pass 1; <code>open_held_session</code>'s overload of <code>"ended"</code> for startup failures is tracked as a separate outcome.</p>
-      <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport.rs</span><span class="lf-codeblock-range">:304-310</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+      <h3>transport.rs — Aligned (with 1 pre-existing deferred seam)</h3>
+      <p>Both non-close-frame callers (<code>open_held_session</code> startup error and <code>report_shell_ended</code> attach refusal) pass <code>None</code> for <code>close</code>. Reclassifying <code>open_held_session</code> startup errors from <code>ended</code> to <code>unavailable</code> remains a separate outcome under <code>## Deferred findings</code>.</p>
+      <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport.rs</span><span class="lf-codeblock-range">:303-309</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="303"><td class="lf-ln lf-ln-single">303</td><td>        startup.finish();</td></tr>
 <tr class="lf-code-row" data-line="304"><td class="lf-ln lf-ln-single">304</td><td>    }</td></tr>
 <tr class="lf-code-row" data-line="305"><td class="lf-ln lf-ln-single">305</td><td>    if let (Some(desktop), Err(error)) = (&amp;mut desktop, &amp;terminal) {</td></tr>
-<tr class="lf-code-row" data-line="306"><td class="lf-ln lf-ln-single">306</td><td>        desktop.ended(Some(&amp;format!(&quot;{error:#}&quot;)));</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">Startup failure emitted as <code>ended</code> instead of <code>unavailable</code> — suppresses Reattach (deferred finding).</td></tr>
+<tr class="lf-code-row" data-line="306"><td class="lf-ln lf-ln-single">306</td><td>        desktop.ended(None, Some(&amp;format!(&quot;{error:#}&quot;)));</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">Pre-existing startup-error overload of <code>ended</code> — tracked as separate outcome f2.</td></tr>
 <tr class="lf-code-row" data-line="307"><td class="lf-ln lf-ln-single">307</td><td>    }</td></tr>
 <tr class="lf-code-row" data-line="308"><td class="lf-ln lf-ln-single">308</td><td>    let terminal = terminal?;</td></tr>
 <tr class="lf-code-row" data-line="309"><td class="lf-ln lf-ln-single">309</td><td>    relay_with_preview(</td></tr>
-<tr class="lf-code-row" data-line="310"><td class="lf-ln lf-ln-single">310</td><td>        &amp;terminal,</td></tr>
 </tbody></table></div></div>
       <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport.rs</span><span class="lf-codeblock-range">:1293-1298</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="1293"><td class="lf-ln lf-ln-single">1293</td><td>/// An attach refusal arrives before the relay can publish its own status.</td></tr>
 <tr class="lf-code-row" data-line="1294"><td class="lf-ln lf-ln-single">1294</td><td>pub fn report_shell_ended() {</td></tr>
 <tr class="lf-code-row" data-line="1295"><td class="lf-ln lf-ln-single">1295</td><td>    if let Some(mut desktop) = connection::Status::from_env() {</td></tr>
-<tr class="lf-code-row" data-line="1296"><td class="lf-ln lf-ln-single">1296</td><td>        desktop.ended(Some(&quot;Shell ended&quot;));</td></tr>
+<tr class="lf-code-row" data-line="1296"><td class="lf-ln lf-ln-single">1296</td><td>        desktop.ended(None, Some(&quot;Shell ended&quot;));</td></tr>
 <tr class="lf-code-row" data-line="1297"><td class="lf-ln lf-ln-single">1297</td><td>    }</td></tr>
 <tr class="lf-code-row" data-line="1298"><td class="lf-ln lf-ln-single">1298</td><td>}</td></tr>
 </tbody></table></div></div>
     </section>
 
     <section data-panel="node:swift-wire">
-      <h3>ServerConnection.swift — Collapsed misleading noun</h3>
-      <p><code>ServerConnectionReading</code> is shared by Sessions and Shells. The initial plan added a Session-only predicate <code>reopensBySession</code> directly on it, which returns <code>true</code> for a retired Shell and required an order-dependent guard in <code>GhosttyMetalView</code>. Deleting <code>reopensBySession</code> keeps this type pure wire data with required-nullable decoding.</p>
-      <div class="lf-codeblock" data-path="swift/LoopflowMac/Services/ServerConnection.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Services/ServerConnection.swift</span><span class="lf-codeblock-range">:7-37</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="7"><td class="lf-ln lf-ln-single">7</td><td>struct ServerConnectionReading: Decodable, Equatable {</td></tr>
-<tr class="lf-code-row" data-line="8"><td class="lf-ln lf-ln-single">8</td><td>    enum State: String, Decodable { case connecting, connected, reconnecting, unavailable, ended }</td></tr>
-<tr class="lf-code-row" data-line="9"><td class="lf-ln lf-ln-single">9</td><td>    let generation: UInt64</td></tr>
-<tr class="lf-code-row" data-line="10"><td class="lf-ln lf-ln-single">10</td><td>    let state: State</td></tr>
-<tr class="lf-code-row" data-line="11"><td class="lf-ln lf-ln-single">11</td><td>    let nativeReady: Bool</td></tr>
-<tr class="lf-code-row" data-line="12"><td class="lf-ln lf-ln-single">12</td><td>    let message: String?</td></tr>
-<tr class="lf-code-row" data-line="13"><td class="lf-ln lf-ln-single">13</td><td></td></tr>
-<tr class="lf-code-row" data-line="14"><td class="lf-ln lf-ln-single">14</td><td>    enum CodingKeys: String, CodingKey {</td></tr>
-<tr class="lf-code-row" data-line="15"><td class="lf-ln lf-ln-single">15</td><td>        case generation, state, message</td></tr>
-<tr class="lf-code-row" data-line="16"><td class="lf-ln lf-ln-single">16</td><td>        case nativeReady = &quot;native_ready&quot;</td></tr>
-<tr class="lf-code-row" data-line="17"><td class="lf-ln lf-ln-single">17</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="18"><td class="lf-ln lf-ln-single">18</td><td></td></tr>
-<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>    var attachment: DesktopOpening.Status {</td></tr>
-<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>        switch state {</td></tr>
-<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>        case .connecting, .reconnecting: .opening</td></tr>
-<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>        case .unavailable, .ended: .failed</td></tr>
-<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>        case .connected: nativeReady ? .usable : .opening</td></tr>
-<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td></td></tr>
-<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>    var acceptsInput: Bool { attachment == .usable }</td></tr>
-<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td></td></tr>
-<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>    var title: String? {</td></tr>
-<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>        switch state {</td></tr>
-<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>        case .connecting: return message</td></tr>
-<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>        case .connected: return nil</td></tr>
-<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>        case .reconnecting: return &quot;Reconnecting… Input paused; last screen may be stale.&quot;</td></tr>
-<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>        case .unavailable: return message ?? &quot;Session unavailable. Input paused; last screen may be stale.&quot;</td></tr>
-<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>        case .ended: return message ?? &quot;Session ended.&quot;</td></tr>
-<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>    }</td></tr>
+      <h3>ServerConnection.swift — Aligned</h3>
+      <p><code>ServerConnectionReading</code> is pure wire data with explicit <code>Codable</code> conformance requiring both nullable keys (<code>message</code>, <code>close</code>) and zero defaults. Missing keys fail decoding into <code>statusUnavailable()</code>. Both race orderings between <code>relayExited()</code> and late <code>.ended</code> readings converge on the exact final <code>close</code> reason.</p>
+      <div class="lf-codeblock" data-path="swift/LoopflowMac/Services/ServerConnection.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Services/ServerConnection.swift</span><span class="lf-codeblock-range">:7-61</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="7"><td class="lf-ln lf-ln-single">7</td><td>struct ServerConnectionReading: Codable, Equatable {</td></tr>
+<tr class="lf-code-row" data-line="8"><td class="lf-ln lf-ln-single">8</td><td>    enum State: String, Codable { case connecting, connected, reconnecting, unavailable, ended }</td></tr>
+<tr class="lf-code-row" data-line="9"><td class="lf-ln lf-ln-single">9</td><td>    enum Close: String, Codable { case replaced, finished, retired }</td></tr>
+<tr class="lf-code-row" data-line="10"><td class="lf-ln lf-ln-single">10</td><td></td></tr>
+<tr class="lf-code-row" data-line="11"><td class="lf-ln lf-ln-single">11</td><td>    let generation: UInt64</td></tr>
+<tr class="lf-code-row" data-line="12"><td class="lf-ln lf-ln-single">12</td><td>    let state: State</td></tr>
+<tr class="lf-code-row" data-line="13"><td class="lf-ln lf-ln-single">13</td><td>    let nativeReady: Bool</td></tr>
+<tr class="lf-code-row" data-line="14"><td class="lf-ln lf-ln-single">14</td><td>    let message: String?</td></tr>
+<tr class="lf-code-row" data-line="15"><td class="lf-ln lf-ln-single">15</td><td>    let close: Close?</td></tr>
+<tr class="lf-code-row" data-line="16"><td class="lf-ln lf-ln-single">16</td><td></td></tr>
+<tr class="lf-code-row" data-line="17"><td class="lf-ln lf-ln-single">17</td><td>    enum CodingKeys: String, CodingKey {</td></tr>
+<tr class="lf-code-row" data-line="18"><td class="lf-ln lf-ln-single">18</td><td>        case generation, state, message, close</td></tr>
+<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>        case nativeReady = &quot;native_ready&quot;</td></tr>
+<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td></td></tr>
+<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>    var attachment: DesktopOpening.Status {</td></tr>
+<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>        switch state {</td></tr>
+<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>        case .connecting, .reconnecting: .opening</td></tr>
+<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>        case .unavailable, .ended: .failed</td></tr>
+<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>        case .connected: nativeReady ? .usable : .opening</td></tr>
+<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td></td></tr>
+<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>    var acceptsInput: Bool { attachment == .usable }</td></tr>
+<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td></td></tr>
+<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>    var title: String? {</td></tr>
+<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>        switch state {</td></tr>
+<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>        case .connecting: return message</td></tr>
+<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>        case .connected: return nil</td></tr>
+<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>        case .reconnecting: return &quot;Reconnecting… Input paused; last screen may be stale.&quot;</td></tr>
+<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>        case .unavailable: return message ?? &quot;Session unavailable. Input paused; last screen may be stale.&quot;</td></tr>
+<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>        case .ended: return message ?? &quot;Session ended.&quot;</td></tr>
+<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td></td></tr>
+<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>extension ServerConnectionReading {</td></tr>
+<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>    init(from decoder: Decoder) throws {</td></tr>
+<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>        let values = try decoder.container(keyedBy: CodingKeys.self)</td></tr>
+<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>        generation = try values.decode(UInt64.self, forKey: .generation)</td></tr>
+<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>        state = try values.decode(State.self, forKey: .state)</td></tr>
+<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>        nativeReady = try values.decode(Bool.self, forKey: .nativeReady)</td></tr>
+<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>        message = try values.decode(String?.self, forKey: .message)</td></tr>
+<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td>        close = try values.decode(Close?.self, forKey: .close)</td></tr>
+<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="52"><td class="lf-ln lf-ln-single">52</td><td></td></tr>
+<tr class="lf-code-row" data-line="53"><td class="lf-ln lf-ln-single">53</td><td>    func encode(to encoder: Encoder) throws {</td></tr>
+<tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>        var values = encoder.container(keyedBy: CodingKeys.self)</td></tr>
+<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>        try values.encode(generation, forKey: .generation)</td></tr>
+<tr class="lf-code-row" data-line="56"><td class="lf-ln lf-ln-single">56</td><td>        try values.encode(state, forKey: .state)</td></tr>
+<tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td>        try values.encode(nativeReady, forKey: .nativeReady)</td></tr>
+<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>        try values.encode(message, forKey: .message)</td></tr>
+<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>        try values.encode(close, forKey: .close)</td></tr>
+<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>}</td></tr>
 </tbody></table></div></div>
     </section>
 
     <section data-panel="node:ghostty">
-      <h3>GhosttyTerminalView.swift — Single action owner</h3>
-      <p><code>GhosttyMetalView.connectionAction</code> already knows <code>isShellPane</code>, <code>childExited</code>, <code>serverConnection.canRetry</code>, and <code>recovery</code>. Switching directly on <code>(connectionReading.state, connectionReading.close)</code> makes Session vs Shell ended actions explicit without a leaking helper property.</p>
-      <div class="lf-codeblock" data-path="swift/LoopflowMac/Services/Ghostty/GhosttyTerminalView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Services/Ghostty/GhosttyTerminalView.swift</span><span class="lf-codeblock-range">:560-578</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="560"><td class="lf-ln lf-ln-single">560</td><td>    private var connectionAction: (title: String, perform: () -&gt; Void)? {</td></tr>
-<tr class="lf-code-row" data-line="561"><td class="lf-ln lf-ln-single">561</td><td>        switch connectionReading.state {</td></tr>
-<tr class="lf-code-row" data-line="562"><td class="lf-ln lf-ln-single">562</td><td>        case .unavailable where serverConnection.canRetry: (&quot;Retry connection&quot;, serverConnection.retry)</td></tr>
-<tr class="lf-code-row" data-line="563"><td class="lf-ln lf-ln-single">563</td><td>        case .unavailable: recovery.map { (&quot;Reattach&quot;, $0.reattach) }</td></tr>
-<tr class="lf-code-row" data-line="564"><td class="lf-ln lf-ln-single">564</td><td>        case .ended where childExited: recovery?.newShell.map { (&quot;New shell&quot;, $0) }</td></tr>
-<tr class="lf-code-row" data-line="565"><td class="lf-ln lf-ln-single">565</td><td>        default: nil</td></tr>
-<tr class="lf-code-row" data-line="566"><td class="lf-ln lf-ln-single">566</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="567"><td class="lf-ln lf-ln-single">567</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="568"><td class="lf-ln lf-ln-single">568</td><td></td></tr>
-<tr class="lf-code-row" data-line="569"><td class="lf-ln lf-ln-single">569</td><td>    @objc private func retryServerConnection() {</td></tr>
-<tr class="lf-code-row" data-line="570"><td class="lf-ln lf-ln-single">570</td><td>        connectionAction?.perform()</td></tr>
-<tr class="lf-code-row" data-line="571"><td class="lf-ln lf-ln-single">571</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="572"><td class="lf-ln lf-ln-single">572</td><td></td></tr>
-<tr class="lf-code-row" data-line="573"><td class="lf-ln lf-ln-single">573</td><td>    private func updateConnectionAction() {</td></tr>
-<tr class="lf-code-row" data-line="574"><td class="lf-ln lf-ln-single">574</td><td>        let title = connectionAction?.title ?? &quot;&quot;</td></tr>
-<tr class="lf-code-row" data-line="575"><td class="lf-ln lf-ln-single">575</td><td>        guard retryConnection.title != title else { return }</td></tr>
-<tr class="lf-code-row" data-line="576"><td class="lf-ln lf-ln-single">576</td><td>        retryConnection.title = title</td></tr>
-<tr class="lf-code-row" data-line="577"><td class="lf-ln lf-ln-single">577</td><td>        retryConnection.isHidden = title.isEmpty</td></tr>
-<tr class="lf-code-row" data-line="578"><td class="lf-ln lf-ln-single">578</td><td>        superview?.needsLayout = true</td></tr>
+      <h3>GhosttyTerminalView.swift — Aligned</h3>
+      <p><code>GhosttyMetalView.connectionAction</code> is the single owner of bar action derivation, switching on <code>(connectionReading.state, connectionReading.close)</code> with <code>isShellPane</code> deciding Shell vs Session ended actions. No <code>reopensBySession</code> helper exists on the shared wire type.</p>
+      <div class="lf-codeblock" data-path="swift/LoopflowMac/Services/Ghostty/GhosttyTerminalView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Services/Ghostty/GhosttyTerminalView.swift</span><span class="lf-codeblock-range">:558-568</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -558,10 +558,10 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="558" data-line="558"><td class="lf-ln lf-ln-old">558</td><td class="lf-ln lf-ln-new">558</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="559" data-line="559"><td class="lf-ln lf-ln-old">559</td><td class="lf-ln lf-ln-new">559</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="560" data-line="560"><td class="lf-ln lf-ln-old">560</td><td class="lf-ln lf-ln-new">560</td><td class="lf-sign"> </td><td>    private var connectionAction: (title: String, perform: () -&gt; Void)? {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="561"><td class="lf-ln lf-ln-old">561</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        switch connectionReading.state {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="562"><td class="lf-ln lf-ln-old">562</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        case .unavailable where serverConnection.canRetry: (&quot;Retry connection&quot;, serverConnection.retry)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="563"><td class="lf-ln lf-ln-old">563</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        case .unavailable: recovery.map { (&quot;Reattach&quot;, $0.reattach) }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="564"><td class="lf-ln lf-ln-old">564</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        case .ended where childExited: recovery?.newShell.map { (&quot;New shell&quot;, $0) }</td></tr>
+<tr class="lf-add lf-code-row" data-line="561"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">561</td><td class="lf-sign">+</td><td>        switch (connectionReading.state, connectionReading.close) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="562"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">562</td><td class="lf-sign">+</td><td>        case (.unavailable, _) where serverConnection.canRetry: (&quot;Retry connection&quot;, serverConnection.retry)</td></tr>
+<tr class="lf-add lf-code-row" data-line="563"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">563</td><td class="lf-sign">+</td><td>        case (.ended, _) where isShellPane: childExited ? recovery?.newShell.map { (&quot;New shell&quot;, $0) } : nil</td></tr>
+<tr class="lf-add lf-code-row" data-line="564"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">564</td><td class="lf-sign">+</td><td>        case (.unavailable, _), (.ended, .replaced), (.ended, .retired): recovery.map { (&quot;Reattach&quot;, $0.reattach) }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="565" data-line="565"><td class="lf-ln lf-ln-old">565</td><td class="lf-ln lf-ln-new">565</td><td class="lf-sign"> </td><td>        default: nil</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="566" data-line="566"><td class="lf-ln lf-ln-old">566</td><td class="lf-ln lf-ln-new">566</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="567" data-line="567"><td class="lf-ln lf-ln-old">567</td><td class="lf-ln lf-ln-new">567</td><td class="lf-sign"> </td><td>    }</td></tr>
 </tbody></table></div></div>
     </section>
   </div>
 </div>
 
-<h2>Biggest mismatch &amp; recommendation</h2>
+<h2>Biggest mismatch resolved (before → after)</h2>
 
-<p><strong>Problem:</strong> <code>relay.rs</code> assumes every <code>CloseReason::Retired</code> belongs to a Session, while <code>plan.md</code> worked around retired Shells only in Swift via <code>isShellPane</code> + <code>reopensBySession</code>. Result: a retired Shell would show <em>"Session terminal retired; resume when needed."</em> beside a <strong>New shell</strong> button, and <code>ServerConnectionReading.reopensBySession</code> would return <code>true</code> on a Shell.</p>
+<p>At <code>origin/main</code>, <code>LF_SERVER_STATUS</code> carried only flat <code>state: "ended"</code> with prose <code>message</code> and a dead <code>transition</code> field, while <code>relay.rs</code> emitted Session retirement prose even on retired Workspace Shells. Now structured <code>close</code> travels end-to-end, retired Shells emit <code>"Shell ended"</code> cleanly, and <code>GhosttyMetalView.connectionAction</code> derives <strong>Reattach</strong> vs <strong>New shell</strong> directly from <code>(state, close)</code> and <code>isShellPane</code>.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p><strong>Current <code>relay.rs</code> + initial plan:</strong> <code>Tag::Close</code> emits Session retirement prose on Shells; Swift guards against <code>reopensBySession</code> via case ordering.</p>
-    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport/relay.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport/relay.rs</span><span class="lf-codeblock-range">:574-595</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="574"><td class="lf-ln lf-ln-single">574</td><td>                    Tag::Close =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="575"><td class="lf-ln lf-ln-single">575</td><td>                        let close: Close = serde_json::from_slice(&amp;payload)?;</td></tr>
-<tr class="lf-code-row" data-line="576"><td class="lf-ln lf-ln-single">576</td><td>                        let message = match close.reason {</td></tr>
-<tr class="lf-code-row" data-line="577"><td class="lf-ln lf-ln-single">577</td><td>                            CloseReason::Finished =&gt; None,</td></tr>
-<tr class="lf-code-row" data-line="578"><td class="lf-ln lf-ln-single">578</td><td>                            CloseReason::Replaced =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="579"><td class="lf-ln lf-ln-single">579</td><td>                                Some(&quot;Session terminal replaced; reattach by Session.&quot;)</td></tr>
-<tr class="lf-code-row" data-line="580"><td class="lf-ln lf-ln-single">580</td><td>                            }</td></tr>
-<tr class="lf-code-row" data-line="581"><td class="lf-ln lf-ln-single">581</td><td>                            CloseReason::Retired =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="582"><td class="lf-ln lf-ln-single">582</td><td>                                Some(&quot;Session terminal retired; resume when needed.&quot;)</td></tr>
-<tr class="lf-code-row" data-line="583"><td class="lf-ln lf-ln-single">583</td><td>                            }</td></tr>
-<tr class="lf-code-row" data-line="584"><td class="lf-ln lf-ln-single">584</td><td>                        };</td></tr>
-<tr class="lf-code-row" data-line="585"><td class="lf-ln lf-ln-single">585</td><td>                        if let Some(route) = &amp;mut route {</td></tr>
-<tr class="lf-code-row" data-line="586"><td class="lf-ln lf-ln-single">586</td><td>                            route.status.ended(</td></tr>
-<tr class="lf-code-row" data-line="587"><td class="lf-ln lf-ln-single">587</td><td>                                message</td></tr>
-<tr class="lf-code-row" data-line="588"><td class="lf-ln lf-ln-single">588</td><td>                                    .or_else(|| route.connector.shell().then_some(&quot;Shell ended&quot;)),</td></tr>
-<tr class="lf-code-row" data-line="589"><td class="lf-ln lf-ln-single">589</td><td>                            );</td></tr>
-<tr class="lf-code-row" data-line="590"><td class="lf-ln lf-ln-single">590</td><td>                        }</td></tr>
-<tr class="lf-code-row" data-line="591"><td class="lf-ln lf-ln-single">591</td><td>                        if let Some(message) = message {</td></tr>
-<tr class="lf-code-row" data-line="592"><td class="lf-ln lf-ln-single">592</td><td>                            write_output(</td></tr>
-<tr class="lf-code-row" data-line="593"><td class="lf-ln lf-ln-single">593</td><td>                                &amp;mut terminal,</td></tr>
-<tr class="lf-code-row" data-line="594"><td class="lf-ln lf-ln-single">594</td><td>                                2,</td></tr>
-<tr class="lf-code-row" data-line="595"><td class="lf-ln lf-ln-single">595</td><td>                                format!(&quot;\r\n{message}\r\n&quot;).as_bytes(),</td></tr>
+    <p><strong>At <code>origin/main</code>:</strong> <code>Tag::Close</code> dropped <code>close.reason</code> and printed Session retirement prose into retired Shells; Desktop offered no <strong>Reattach</strong> on ended Sessions.</p>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport/relay.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport/relay.rs</span><span class="lf-codeblock-range">:574-598 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="574"><td class="lf-ln lf-ln-single">574</td><td>                    Tag::Close =&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="575"><td class="lf-ln lf-ln-single">575</td><td>                        let close: Close = serde_json::from_slice(&amp;payload)?;</td></tr>
+<tr class="lf-code-row" data-old-line="576"><td class="lf-ln lf-ln-single">576</td><td>                        let message = match close.reason {</td></tr>
+<tr class="lf-code-row" data-old-line="577"><td class="lf-ln lf-ln-single">577</td><td>                            CloseReason::Finished =&gt; None,</td></tr>
+<tr class="lf-code-row" data-old-line="578"><td class="lf-ln lf-ln-single">578</td><td>                            CloseReason::Replaced =&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="579"><td class="lf-ln lf-ln-single">579</td><td>                                Some(&quot;Session terminal replaced; reattach by Session.&quot;)</td></tr>
+<tr class="lf-code-row" data-old-line="580"><td class="lf-ln lf-ln-single">580</td><td>                            }</td></tr>
+<tr class="lf-code-row" data-old-line="581"><td class="lf-ln lf-ln-single">581</td><td>                            CloseReason::Retired =&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="582"><td class="lf-ln lf-ln-single">582</td><td>                                Some(&quot;Session terminal retired; resume when needed.&quot;)</td></tr>
+<tr class="lf-code-row" data-old-line="583"><td class="lf-ln lf-ln-single">583</td><td>                            }</td></tr>
+<tr class="lf-code-row" data-old-line="584"><td class="lf-ln lf-ln-single">584</td><td>                        };</td></tr>
+<tr class="lf-code-row" data-old-line="585"><td class="lf-ln lf-ln-single">585</td><td>                        if let Some(route) = &amp;mut route {</td></tr>
+<tr class="lf-code-row" data-old-line="586"><td class="lf-ln lf-ln-single">586</td><td>                            route.status.ended(</td></tr>
+<tr class="lf-code-row" data-old-line="587"><td class="lf-ln lf-ln-single">587</td><td>                                message</td></tr>
+<tr class="lf-code-row" data-old-line="588"><td class="lf-ln lf-ln-single">588</td><td>                                    .or_else(|| route.connector.shell().then_some(&quot;Shell ended&quot;)),</td></tr>
+<tr class="lf-code-row" data-old-line="589"><td class="lf-ln lf-ln-single">589</td><td>                            );</td></tr>
+<tr class="lf-code-row" data-old-line="590"><td class="lf-ln lf-ln-single">590</td><td>                        }</td></tr>
+<tr class="lf-code-row" data-old-line="591"><td class="lf-ln lf-ln-single">591</td><td>                        if let Some(message) = message {</td></tr>
+<tr class="lf-code-row" data-old-line="592"><td class="lf-ln lf-ln-single">592</td><td>                            write_output(</td></tr>
+<tr class="lf-code-row" data-old-line="593"><td class="lf-ln lf-ln-single">593</td><td>                                &amp;mut terminal,</td></tr>
+<tr class="lf-code-row" data-old-line="594"><td class="lf-ln lf-ln-single">594</td><td>                                2,</td></tr>
+<tr class="lf-code-row" data-old-line="595"><td class="lf-ln lf-ln-single">595</td><td>                                format!(&quot;\r\n{message}\r\n&quot;).as_bytes(),</td></tr>
+<tr class="lf-code-row" data-old-line="596"><td class="lf-ln lf-ln-single">596</td><td>                            )?;</td></tr>
+<tr class="lf-code-row" data-old-line="597"><td class="lf-ln lf-ln-single">597</td><td>                        }</td></tr>
+<tr class="lf-code-row" data-old-line="598"><td class="lf-ln lf-ln-single">598</td><td>                        return if child_code == 0 {</td></tr>
 </tbody></table></div></div>
-    <pre><code>// Initial plan in Swift (order-dependent guard):
-case .ended where isShellPane:
-    childExited ? recovery?.newShell.map { ("New shell", $0) } : nil
-case .ended where connectionReading.reopensBySession:
-    recovery.map { ("Reattach", $0.reattach) }</code></pre>
+    <div class="lf-codeblock" data-path="swift/LoopflowMac/Services/Ghostty/GhosttyTerminalView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Services/Ghostty/GhosttyTerminalView.swift</span><span class="lf-codeblock-range">:560-567 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="560"><td class="lf-ln lf-ln-single">560</td><td>    private var connectionAction: (title: String, perform: () -&gt; Void)? {</td></tr>
+<tr class="lf-code-row" data-old-line="561"><td class="lf-ln lf-ln-single">561</td><td>        switch connectionReading.state {</td></tr>
+<tr class="lf-code-row" data-old-line="562"><td class="lf-ln lf-ln-single">562</td><td>        case .unavailable where serverConnection.canRetry: (&quot;Retry connection&quot;, serverConnection.retry)</td></tr>
+<tr class="lf-code-row" data-old-line="563"><td class="lf-ln lf-ln-single">563</td><td>        case .unavailable: recovery.map { (&quot;Reattach&quot;, $0.reattach) }</td></tr>
+<tr class="lf-code-row" data-old-line="564"><td class="lf-ln lf-ln-single">564</td><td>        case .ended where childExited: recovery?.newShell.map { (&quot;New shell&quot;, $0) }</td></tr>
+<tr class="lf-code-row" data-old-line="565"><td class="lf-ln lf-ln-single">565</td><td>        default: nil</td></tr>
+<tr class="lf-code-row" data-old-line="566"><td class="lf-ln lf-ln-single">566</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="567"><td class="lf-ln lf-ln-single">567</td><td>    }</td></tr>
+</tbody></table></div></div>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p><strong>Recommended (applied to <code>plan.md</code>):</strong> Pass <code>target: Option&lt;TicketView&lt;'_&gt;&gt;</code> into <code>view()</code> so Shells report <code>"Shell ended"</code> without Session prose; delete <code>reopensBySession</code> and switch directly on <code>(state, close)</code>.</p>
-    <pre><code>// Rust relay.rs Tag::Close:
-let is_shell = matches!(target, Some(TicketView::Shell));
-let message = if is_shell {
-    None
-} else {
-    match close.reason {
-        CloseReason::Finished =&gt; None,
-        CloseReason::Replaced =&gt; Some("Session terminal replaced; reattach by Session."),
-        CloseReason::Retired =&gt; Some("Session terminal retired; resume when needed."),
-    }
-};
-if let Some(route) = &amp;mut route {
-    route.status.ended(
-        Some(close.reason),
-        message.or_else(|| is_shell.then_some("Shell ended")),
-    );
-}</code></pre>
-    <pre><code>// Swift GhosttyMetalView.connectionAction:
-switch (connectionReading.state, connectionReading.close) {
-case (.unavailable, _) where serverConnection.canRetry:
-    ("Retry connection", serverConnection.retry)
-case (.unavailable, _):
-    recovery.map { ("Reattach", $0.reattach) }
-case (.ended, _) where isShellPane:
-    childExited ? recovery?.newShell.map { ("New shell", $0) } : nil
-case (.ended, .replaced), (.ended, .retired):
-    recovery.map { ("Reattach", $0.reattach) }
-default:
-    nil
-}</code></pre>
+    <p><strong>At <code>HEAD</code> (<code>21618ca3dd</code>):</strong> Shells route to <code>"Shell ended"</code> with zero Session prose; Sessions emit structured <code>close</code>; Swift switches cleanly on <code>(state, close)</code>.</p>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport/relay.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport/relay.rs</span><span class="lf-codeblock-range">:570-599</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="570"><td class="lf-ln lf-ln-single">570</td><td>                    Tag::Close =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="571"><td class="lf-ln lf-ln-single">571</td><td>                        let close: Close = serde_json::from_slice(&amp;payload)?;</td></tr>
+<tr class="lf-code-row" data-line="572"><td class="lf-ln lf-ln-single">572</td><td>                        let message = match (target, close.reason) {</td></tr>
+<tr class="lf-code-row" data-line="573"><td class="lf-ln lf-ln-single">573</td><td>                            (Some(TicketView::Shell), _) | (_, CloseReason::Finished) =&gt; None,</td></tr>
+<tr class="lf-code-row" data-line="574"><td class="lf-ln lf-ln-single">574</td><td>                            (_, CloseReason::Replaced) =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="575"><td class="lf-ln lf-ln-single">575</td><td>                                Some(&quot;Session terminal replaced; reattach by Session.&quot;)</td></tr>
+<tr class="lf-code-row" data-line="576"><td class="lf-ln lf-ln-single">576</td><td>                            }</td></tr>
+<tr class="lf-code-row" data-line="577"><td class="lf-ln lf-ln-single">577</td><td>                            (_, CloseReason::Retired) =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="578"><td class="lf-ln lf-ln-single">578</td><td>                                Some(&quot;Session terminal retired; resume when needed.&quot;)</td></tr>
+<tr class="lf-code-row" data-line="579"><td class="lf-ln lf-ln-single">579</td><td>                            }</td></tr>
+<tr class="lf-code-row" data-line="580"><td class="lf-ln lf-ln-single">580</td><td>                        };</td></tr>
+<tr class="lf-code-row" data-line="581"><td class="lf-ln lf-ln-single">581</td><td>                        if let Some(route) = &amp;mut route {</td></tr>
+<tr class="lf-code-row" data-line="582"><td class="lf-ln lf-ln-single">582</td><td>                            route.status.ended(</td></tr>
+<tr class="lf-code-row" data-line="583"><td class="lf-ln lf-ln-single">583</td><td>                                Some(close.reason),</td></tr>
+<tr class="lf-code-row" data-line="584"><td class="lf-ln lf-ln-single">584</td><td>                                message</td></tr>
+<tr class="lf-code-row" data-line="585"><td class="lf-ln lf-ln-single">585</td><td>                                    .or_else(|| route.connector.shell().then_some(&quot;Shell ended&quot;)),</td></tr>
+<tr class="lf-code-row" data-line="586"><td class="lf-ln lf-ln-single">586</td><td>                            );</td></tr>
+<tr class="lf-code-row" data-line="587"><td class="lf-ln lf-ln-single">587</td><td>                        }</td></tr>
+<tr class="lf-code-row" data-line="588"><td class="lf-ln lf-ln-single">588</td><td>                        if let Some(message) = message {</td></tr>
+<tr class="lf-code-row" data-line="589"><td class="lf-ln lf-ln-single">589</td><td>                            write_output(</td></tr>
+<tr class="lf-code-row" data-line="590"><td class="lf-ln lf-ln-single">590</td><td>                                &amp;mut terminal,</td></tr>
+<tr class="lf-code-row" data-line="591"><td class="lf-ln lf-ln-single">591</td><td>                                2,</td></tr>
+<tr class="lf-code-row" data-line="592"><td class="lf-ln lf-ln-single">592</td><td>                                format!(&quot;\r\n{message}\r\n&quot;).as_bytes(),</td></tr>
+<tr class="lf-code-row" data-line="593"><td class="lf-ln lf-ln-single">593</td><td>                            )?;</td></tr>
+<tr class="lf-code-row" data-line="594"><td class="lf-ln lf-ln-single">594</td><td>                        }</td></tr>
+<tr class="lf-code-row" data-line="595"><td class="lf-ln lf-ln-single">595</td><td>                        return if child_code == 0 {</td></tr>
+<tr class="lf-code-row" data-line="596"><td class="lf-ln lf-ln-single">596</td><td>                            Ok(Some(close.reason))</td></tr>
+<tr class="lf-code-row" data-line="597"><td class="lf-ln lf-ln-single">597</td><td>                        } else {</td></tr>
+<tr class="lf-code-row" data-line="598"><td class="lf-ln lf-ln-single">598</td><td>                            Err(crate::process::CommandExit(child_code).into())</td></tr>
+<tr class="lf-code-row" data-line="599"><td class="lf-ln lf-ln-single">599</td><td>                        };</td></tr>
+</tbody></table></div></div>
+    <div class="lf-codeblock" data-path="swift/LoopflowMac/Services/Ghostty/GhosttyTerminalView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Services/Ghostty/GhosttyTerminalView.swift</span><span class="lf-codeblock-range">:560-567</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="560"><td class="lf-ln lf-ln-single">560</td><td>    private var connectionAction: (title: String, perform: () -&gt; Void)? {</td></tr>
+<tr class="lf-code-row" data-line="561"><td class="lf-ln lf-ln-single">561</td><td>        switch (connectionReading.state, connectionReading.close) {</td></tr>
+<tr class="lf-code-row" data-line="562"><td class="lf-ln lf-ln-single">562</td><td>        case (.unavailable, _) where serverConnection.canRetry: (&quot;Retry connection&quot;, serverConnection.retry)</td></tr>
+<tr class="lf-code-row" data-line="563"><td class="lf-ln lf-ln-single">563</td><td>        case (.ended, _) where isShellPane: childExited ? recovery?.newShell.map { (&quot;New shell&quot;, $0) } : nil</td></tr>
+<tr class="lf-code-row" data-line="564"><td class="lf-ln lf-ln-single">564</td><td>        case (.unavailable, _), (.ended, .replaced), (.ended, .retired): recovery.map { (&quot;Reattach&quot;, $0.reattach) }</td></tr>
+<tr class="lf-code-row" data-line="565"><td class="lf-ln lf-ln-single">565</td><td>        default: nil</td></tr>
+<tr class="lf-code-row" data-line="566"><td class="lf-ln lf-ln-single">566</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="567"><td class="lf-ln lf-ln-single">567</td><td>    }</td></tr>
+</tbody></table></div></div>
   
   </div>
 </div>
 
 
-<h2>Noun inventory verdict</h2>
+<h2>Rendered verification</h2>
+
+<p>Inspected offscreen snapshots across themes: replaced Session shows <code>Session terminal replaced; reattach by Session.</code> with <strong>Reattach</strong>; finished Session shows <code>Session ended.</code> with no button and selectable text; retired Shell shows <code>Shell ended</code> with <strong>New shell</strong>.</p>
+
+<p><img width="2880" height="1800" data-lf-src="screenshots/desktop-replaced-tui-wide-loopflow-dark.png"  alt="Replaced Session TUI showing Session terminal replaced message and Reattach button in Loopflow Dark"/></p>
+<p><img width="2880" height="1800" data-lf-src="screenshots/desktop-ended-tui-wide-loopflow-light.png"  alt="Ended Session TUI showing Session ended message with no button in Loopflow Light"/></p>
+<p><img width="2880" height="1800" data-lf-src="screenshots/desktop-ended-shell-wide-terracotta.png"  alt="Ended Shell showing Shell ended message and New shell button in Terracotta"/></p>
+
+<h2>Noun inventory verdict (verified at HEAD)</h2>
 
 <table>
   <thead>
-    <tr><th>Noun</th><th>Verdict</th><th>Distinct behavior / reason</th></tr>
+    <tr><th>Noun</th><th>Verdict</th><th>Distinct behavior / evidence at HEAD</th></tr>
   </thead>
   <tbody>
     <tr><td><code>wire::CloseReason</code></td><td><strong>survives</strong></td><td>Canonical transport enum (<code>replaced</code>, <code>finished</code>, <code>retired</code>); reused directly on <code>connection::Reading</code>.</td></tr>
-    <tr><td><code>connection::State</code></td><td><strong>survives</strong></td><td>Replaces stringly-typed <code>&amp;'static str</code>; mirrors <code>ServerConnectionReading.State</code> and enables Rust fixture round-trips.</td></tr>
-    <tr><td><code>connection::Reading.close</code></td><td><strong>survives</strong></td><td>Required-nullable wire field carrying the exact close reason without prose parsing.</td></tr>
-    <tr><td><code>ServerConnectionReading.Close</code></td><td><strong>survives</strong></td><td>Strict Swift wire mirror decoded with <code>decode(Close?.self, forKey: .close)</code>.</td></tr>
-    <tr><td><code>ServerConnectionReading.reopensBySession</code></td><td><strong>collapsed</strong></td><td>Lies on Shell readings; replaced by switching on <code>(state, close)</code> in <code>connectionAction</code>.</td></tr>
-    <tr><td><code>connection::Reading.transition</code></td><td><strong>deleted</strong></td><td>Dead on <code>LF_SERVER_STATUS</code> for 404 commits; removes a SQLite open per connect and keeps the new DTO fixture clean.</td></tr>
+    <tr><td><code>connection::State</code></td><td><strong>survives</strong></td><td>5-variant Rust enum mirroring <code>ServerConnectionReading.State</code>; enables strict Rust round-trip tests.</td></tr>
+    <tr><td><code>connection::Reading.close</code></td><td><strong>survives</strong></td><td>Required-nullable wire field carrying close reason without prose matching; cleared on every non-ended publish.</td></tr>
+    <tr><td><code>ServerConnectionReading.Close</code></td><td><strong>survives</strong></td><td>Strict Swift wire mirror decoded with <code>decode(Close?.self, forKey: .close)</code> and pinned in <code>DTOFixtureTests</code>.</td></tr>
+    <tr><td><code>GhosttyTerminalView.Recovery</code></td><td><strong>survives</strong></td><td>Existing recovery actions (<code>reattach</code>, <code>newShell</code>); no new closure or button type introduced.</td></tr>
+    <tr><td><code>GhosttyMetalView.connectionAction</code></td><td><strong>survives</strong></td><td>Single owner of bar actions switching on <code>(state, close)</code> + <code>isShellPane</code>.</td></tr>
+    <tr><td><code>ServerConnectionReading.reopensBySession</code></td><td><strong>collapsed</strong></td><td>Never added; avoids a Session-only predicate on a type shared with Shell panes.</td></tr>
+    <tr><td><code>connection::Reading.transition</code> + <code>current_transition()</code></td><td><strong>deleted</strong></td><td>Removed unused SQLite open on local connect, simplified <code>Connector::Local(TerminalId)</code>, and kept DTO fixture clean.</td></tr>
+    <tr><td><code>connection::Status.generation</code></td><td><strong>deleted</strong></td><td>Removed duplicate counter in <code>21618ca3dd</code>; <code>Reading.generation</code> increments directly on connect.</td></tr>
   </tbody>
 </table>
 
@@ -1503,13 +1569,13 @@ default:
 <section data-region="findings">
   <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Route Shell Tag::Close to &quot;Shell ended&quot; without Session prose (this work — low cost)</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">Detect replaced Session terminals after disconnect/sleep (separate outcome — medium cost)</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-    <p><strong>This work (~10 lines in <code>relay.rs</code>, applied to <code>plan.md</code>).</strong> Challenges the initial plan's "out of scope" note on <code>relay.rs</code> prose: leaving Session retirement text on retired Shells leaks the wrong domain concept into the bar and terminal output.</p>
+    <p><strong>Separate outcome (~50 lines + tests; in <code>plan.md</code> <code>## Deferred findings</code>).</strong> On laptop + always-on Machine, if a Session terminal is replaced while the laptop is asleep or disconnected, <code>Tag::Close</code> never arrives. Reconnect asks <code>conversation.rs:252</code> for the old <code>terminal_id</code>, gets <code>NotFound</code> → <code>Ok(None)</code>, and <code>connection.rs:322</code> publishes <code>state: "ended", close: null</code> (no <strong>Reattach</strong>) even though a replacement terminal is live. Symmetrically, <code>Connector::Local</code> loops 8 retries into <code>unavailable</code> on <code>Answered::Ended</code> instead of detecting replacement.</p>
   </div>
-  <div data-choice="f1" data-label="Route Shell Tag::Close to &quot;Shell ended&quot; without Session prose (this work — low cost)">
+  <div data-choice="f1" data-label="Detect replaced Session terminals after disconnect/sleep (separate outcome — medium cost)">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1519,77 +1585,13 @@ default:
 
   <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Collapse ServerConnectionReading.reopensBySession (this work — net negative lines)</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-    <p><strong>This work (applied to <code>plan.md</code>).</strong> Removes a misleading Session-only predicate from a type shared with Shell panes and makes <code>GhosttyMetalView.connectionAction</code> switch directly on <code>(state, close)</code>.</p>
-  </div>
-  <div data-choice="f2" data-label="Collapse ServerConnectionReading.reopensBySession (this work — net negative lines)">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-  <div class="lf-decision" data-decision-id="f3">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Drop dead Reading.transition &amp; type Reading.state as an enum (this work — net ~20 lines deleted)</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-    <p><strong>This work (applied to <code>plan.md</code>, assumption noted in <code>questions.md</code>).</strong> Removes unused SQLite reads on local connect, prevents pinning a dead <code>"transition": null</code> key in <code>tests/fixtures/dto/server_connection_reading_ended_replaced.json</code>, and enables strict Rust round-trip deserialization.</p>
-  </div>
-  <div data-choice="f3" data-label="Drop dead Reading.transition &amp; type Reading.state as an enum (this work — net ~20 lines deleted)">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-  <div class="lf-decision" data-decision-id="f4">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Update missed Status::ended callers in transport.rs:306 &amp; :1296 (this work — 2 lines)</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-    <p><strong>This work (applied to <code>plan.md</code>).</strong> Pass <code>None</code> in <code>open_held_session</code> and <code>report_shell_ended</code> so all four Rust callers compile and explicitly declare unknown/non-close-frame endings.</p>
-  </div>
-  <div data-choice="f4" data-label="Update missed Status::ended callers in transport.rs:306 &amp; :1296 (this work — 2 lines)">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-  <div class="lf-decision" data-decision-id="f5">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Detect replaced Session terminals after disconnect/sleep (separate outcome — medium cost)</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
-  </div>
-  <div class="lf-decision-body">
-    <p><strong>Separate outcome (~50 lines across <code>conversation.rs</code>, <code>connection.rs</code>, and transport tests; recorded under <code>## Deferred findings</code>).</strong> On laptop + always-on Machine, if a Session terminal is replaced while the laptop is asleep, <code>Tag::Close</code> never arrives. Reconnect gets <code>NotFound</code> for the old <code>terminal_id</code> and emits <code>state: "ended", close: null</code> (no Reattach button) even though a replacement terminal is running. Symmetrically, <code>Connector::Local</code> does not catch <code>Answered::Ended</code> during server-restart reconnects and loops 8 retries into <code>unavailable</code>.</p>
-  </div>
-  <div data-choice="f5" data-label="Detect replaced Session terminals after disconnect/sleep (separate outcome — medium cost)">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-  <div class="lf-decision" data-decision-id="f6">
-  <div class="lf-decision-head">
     <span class="lf-decision-title">Emit unavailable instead of ended on open_held_session startup errors (separate outcome — low cost)</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-    <p><strong>Separate outcome (~15 lines + test in <code>transport.rs</code>; recorded under <code>## Deferred findings</code>).</strong> When <code>open_session</code> fails before attaching, <code>transport.rs:306</code> calls <code>desktop.ended(None, Some(error))</code>, which suppresses <code>relayExited</code> and hides Reattach on transient open failures.</p>
+    <p><strong>Separate outcome (~15 lines + test; in <code>plan.md</code> <code>## Deferred findings</code>).</strong> When <code>open_session</code> fails before attaching, <code>transport.rs:306</code> calls <code>desktop.ended(None, Some(error))</code>, which suppresses <code>relayExited</code> and hides <strong>Reattach</strong> on transient startup failures.</p>
   </div>
-  <div data-choice="f6" data-label="Emit unavailable instead of ended on open_held_session startup errors (separate outcome — low cost)">
+  <div data-choice="f2" data-label="Emit unavailable instead of ended on open_held_session startup errors (separate outcome — low cost)">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1598,13 +1600,14 @@ default:
 
 </section>
 
-<h3>Notes (speculative / non-blocking)</h3>
+<h3>Notes (below-bar / non-blocking)</h3>
 <ul>
-  <li><strong>Pre-#2024 unbundled Desktop skew:</strong> Bundled <code>Loopflow.app</code> launches its matched bundled <code>lf</code> (<code>MacLocalWaveAgentLauncher.swift:71</code>), and requiring <code>"close"</code> already pairs Desktop with a matched <code>lf</code>. No real upgrade path relies on keeping <code>Reading.transition</code>.</li>
-  <li><strong>No irreversible choices:</strong> <code>LF_SERVER_STATUS</code> is a local ephemeral Unix socket outside <code>server_schema.json</code> and SQLite, so every change here is reversible.</li>
+  <li><strong>Duplicate Session close line on stderr:</strong> <code>relay.rs:588-594</code> writes Session <code>Replaced</code>/<code>Retired</code> prose to stderr even when <code>route.is_some()</code> (Desktop), matching <code>origin/main</code>. Harmless and keeps copied scrollback self-explanatory.</li>
+  <li><strong>Shell predicate spelling in <code>view()</code>:</strong> <code>relay.rs:573</code> matches <code>Some(TicketView::Shell)</code> while line 585 checks <code>route.connector.shell()</code>; both agree whenever <code>route</code> exists, and <code>target</code> is required for the CLI (<code>route == None</code>) path.</li>
+  <li><strong>No irreversible choices:</strong> <code>LF_SERVER_STATUS</code> is a local ephemeral Unix socket outside <code>server_schema.json</code> and SQLite.</li>
 </ul>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"0bd99c"},"steer":{"kind":"work","work_id":"0bd99cf2-75c9-8181-814b-a8ea6c667700"},"operations":[],"images":[],"base":"d917867e56ab6bf2f14870ba0e252a6597e4e0e4","head":"d917867e56","path":".lf/scratch/concept-review.html","build_id":"330a637f401acdbe","controls":[{"kind":"choice","id":"f1","label":"Route Shell Tag::Close to \"Shell ended\" without Session prose (this work — low cost)","reference":"`.lf/scratch/concept-review.html` § Route Shell Tag::Close to \"Shell ended\" without Session prose (this work — low cost): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Collapse ServerConnectionReading.reopensBySession (this work — net negative lines)","reference":"`.lf/scratch/concept-review.html` § Collapse ServerConnectionReading.reopensBySession (this work — net negative lines): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Drop dead Reading.transition & type Reading.state as an enum (this work — net ~20 lines deleted)","reference":"`.lf/scratch/concept-review.html` § Drop dead Reading.transition & type Reading.state as an enum (this work — net ~20 lines deleted): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Update missed Status::ended callers in transport.rs:306 & :1296 (this work — 2 lines)","reference":"`.lf/scratch/concept-review.html` § Update missed Status::ended callers in transport.rs:306 & :1296 (this work — 2 lines): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"Detect replaced Session terminals after disconnect/sleep (separate outcome — medium cost)","reference":"`.lf/scratch/concept-review.html` § Detect replaced Session terminals after disconnect/sleep (separate outcome — medium cost): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"Emit unavailable instead of ended on open_held_session startup errors (separate outcome — low cost)","reference":"`.lf/scratch/concept-review.html` § Emit unavailable instead of ended on open_held_session startup errors (separate outcome — low cost): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":60,"min_revision":60}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"0bd99c"},"steer":{"kind":"work","work_id":"0bd99cf2-75c9-8181-814b-a8ea6c667700"},"operations":[],"images":[{"src":"screenshots/desktop-ended-shell-wide-terracotta.png","path":".lf/scratch/screenshots/desktop-ended-shell-wide-terracotta.png","sha256":"630035235140036db8f2afa7e121eb78a38f3e390160e2513b67b99706635ddb","width":2880,"height":1800,"mime":"image/png"},{"src":"screenshots/desktop-ended-tui-wide-loopflow-light.png","path":".lf/scratch/screenshots/desktop-ended-tui-wide-loopflow-light.png","sha256":"96423e6d287ed4675fe4d118c57065964e02dac5729310fe9d19eefdeb183443","width":2880,"height":1800,"mime":"image/png"},{"src":"screenshots/desktop-replaced-tui-wide-loopflow-dark.png","path":".lf/scratch/screenshots/desktop-replaced-tui-wide-loopflow-dark.png","sha256":"1d19408c8601a0451e63c7e744c0ab7c9c97367c4d640f65ff69f1026839fd23","width":2880,"height":1800,"mime":"image/png"}],"base":"e2913af454efcc3375fe08321d380f4d0991197a","head":"21618ca3dd","path":".lf/scratch/concept-review.html","build_id":"a343cd074675a84a","controls":[{"kind":"choice","id":"f1","label":"Detect replaced Session terminals after disconnect/sleep (separate outcome — medium cost)","reference":"`.lf/scratch/concept-review.html` § Detect replaced Session terminals after disconnect/sleep (separate outcome — medium cost): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Emit unavailable instead of ended on open_held_session startup errors (separate outcome — low cost)","reference":"`.lf/scratch/concept-review.html` § Emit unavailable instead of ended on open_held_session startup errors (separate outcome — low cost): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":60,"min_revision":60}}</script>
 <script>
 (function () {
   "use strict";

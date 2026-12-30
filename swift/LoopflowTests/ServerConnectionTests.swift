@@ -19,17 +19,37 @@ struct ServerConnectionTests {
         #expect(fallback.path.utf8.count < capacity)
     }
 
+    @Test func statusFixtureRoundTripsAndRequiresNullableKeys() throws {
+        let fixture = try loadFixture("server_connection_reading_ended_replaced.json")
+        let decoder = JSONDecoder()
+        let data = try JSONSerialization.data(withJSONObject: fixture)
+        let reading = try decoder.decode(ServerConnectionReading.self, from: data)
+        #expect(reading.state == .ended)
+        #expect(reading.close == .replaced)
+        let encoded = try JSONEncoder().encode(reading)
+        #expect(try JSONSerialization.jsonObject(with: encoded) as? NSDictionary == fixture as NSDictionary)
+        for key in ["message", "close"] {
+            var missing = fixture
+            missing.removeValue(forKey: key)
+            let incomplete = try JSONSerialization.data(withJSONObject: missing)
+            #expect(throws: DecodingError.self) {
+                try decoder.decode(ServerConnectionReading.self, from: incomplete)
+            }
+        }
+    }
+
     @Test(arguments: [
-        nil,
-        "Session terminal replaced; reattach by Session.",
-        "Session terminal retired; resume when needed.",
-    ] as [String?])
-    func orderlyCloseShowsItsReasonWithoutOfferingRecovery(message: String?) async throws {
+        (nil, nil),
+        (.finished, nil),
+        (.replaced, "Session terminal replaced; reattach by Session."),
+        (.retired, "Session terminal retired; resume when needed."),
+    ] as [(ServerConnectionReading.Close?, String?)])
+    func orderlyClosePreservesItsReasonWithoutRetry(close: ServerConnectionReading.Close?, message: String?) async throws {
         let connection = ServerConnection()
         defer { connection.stop() }
         try connection.start { _ in }
         var relay: Relay? = try Relay(connection)
-        try relay?.write(Relay.reading(generation: 1, state: "ended", nativeReady: false, message: message))
+        try relay?.publish(generation: 1, state: "ended", nativeReady: false, message: message, close: close)
         try await wait { connection.reading.state == .ended }
         #expect(connection.reading.title == (message ?? "Session ended."))
         #expect(!connection.reading.acceptsInput)
@@ -38,7 +58,9 @@ struct ServerConnectionTests {
         #expect(try relay?.pendingAction() == nil)
         relay = nil
         try await Task.sleep(for: .milliseconds(60))
+        connection.relayExited()
         #expect(connection.reading.state == .ended)
+        #expect(connection.reading.close == close)
     }
 
     @Test func relayExitAllowsOnlyItsFinalReasonThrough() async throws {
@@ -51,10 +73,10 @@ struct ServerConnectionTests {
         #expect(connection.reading.title == "Terminal disconnected.")
         #expect(!connection.canRetry)
         try relay.publish(generation: 1, state: "connected")
-        try relay.publish(generation: 1, state: "ended", nativeReady: false)
+        try relay.publish(generation: 1, state: "ended", nativeReady: false, close: .replaced)
         try await wait { connection.reading.state == .ended }
         #expect(states == [.connecting, .unavailable, .ended])
-        #expect(connection.reading.title == "Session ended.")
+        #expect(connection.reading.close == .replaced)
     }
 
     @Test func openingWaitsForNativeReadinessAndRecoversInPlace() async throws {
@@ -193,18 +215,20 @@ struct ServerConnectionTests {
         }
         deinit { close(fd) }
 
-        static func reading(generation: UInt64, state: String, nativeReady: Bool = true, message: String? = nil) throws -> Data {
-            // The relay still sends provider history for older Desktop clients.
+        static func reading(generation: UInt64, state: String, nativeReady: Bool = true,
+                            message: String? = nil, close: ServerConnectionReading.Close? = nil) throws -> Data {
             let payload: [String: Any] = [
                 "generation": generation, "state": state, "native_ready": nativeReady,
-                "message": message as Any, "transition": try loadFixture("provider_transition.json"),
+                "message": message as Any, "close": close?.rawValue as Any,
             ]
             var bytes = try JSONSerialization.data(withJSONObject: payload)
             bytes.append(10)
             return bytes
         }
-        func publish(generation: UInt64, state: String, nativeReady: Bool = true) throws {
-            try write(Self.reading(generation: generation, state: state, nativeReady: nativeReady))
+        func publish(generation: UInt64, state: String, nativeReady: Bool = true,
+                     message: String? = nil, close: ServerConnectionReading.Close? = nil) throws {
+            try write(Self.reading(generation: generation, state: state, nativeReady: nativeReady,
+                                   message: message, close: close))
         }
         func write(_ bytes: Data) throws {
             let sent = bytes.withUnsafeBytes { Darwin.send(fd, $0.baseAddress, $0.count, 0) }

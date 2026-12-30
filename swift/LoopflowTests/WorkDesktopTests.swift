@@ -966,8 +966,10 @@ struct WorkDesktopTests {
         }
     }
 
-    @Test(arguments: [true, false])
-    func sessionTerminalPostConnectReattach(relayExits: Bool) async throws {
+    enum TerminalLoss: CaseIterable { case relayExit, statusLoss, replaced, retired }
+
+    @Test(arguments: TerminalLoss.allCases)
+    func sessionTerminalPostConnectReattach(loss: TerminalLoss) async throws {
         _ = NSApplication.shared
         GhosttyManager.shared.initialize()
         try await WorkWindowSnapshotFixture.use(stage: .live) { fixture in
@@ -986,7 +988,17 @@ struct WorkDesktopTests {
             let relay = try await fixture.connectRelay(to: view, showing: "retained", layout: window.layoutIfNeeded)
             defer { withExtendedLifetime(relay) {} }
             let calls = await transport.attachmentCalls
-            if relayExits {
+            switch loss {
+            case .replaced, .retired:
+                let reason: ServerConnectionReading.Close = loss == .replaced ? .replaced : .retired
+                try relay.publish(generation: 2, state: "ended", message: "Terminal closed", close: reason)
+                try await waitForTerminal(view) { view.connectionReading.state == .ended }
+                #expect(!view.childExited)
+                #expect(!view.retryConnection.isHidden && view.retryConnection.title == "Reattach")
+                try fixture.exitRelay()
+                try await waitForTerminal(view) { view.childExited }
+                #expect(view.connectionReading.close == reason)
+            case .relayExit:
                 try fixture.exitRelay()
                 try await waitForTerminal(view) { view.childExited }
                 #expect(view.connectionLabel.stringValue == "Terminal disconnected.")
@@ -998,7 +1010,7 @@ struct WorkDesktopTests {
                 }
                 #expect(terminalViewport(view).contains("retained"))
                 await transport.publishState(.live(value: state), to: address.machine)
-            } else {
+            case .statusLoss:
                 try relay.publish(generation: 2, state: "unavailable", nativeReady: false)
                 try await waitForTerminal(view) { view.connectionReading.state == .unavailable }
                 #expect(!view.retryConnection.isHidden && view.retryConnection.title == "Retry connection")
@@ -1023,7 +1035,7 @@ struct WorkDesktopTests {
             #expect(view.surface == nil && fresh !== view)
             #expect(await transport.attachmentCalls == calls + 1)
 
-            try replacement.publish(generation: 2, state: "ended", nativeReady: false)
+            try replacement.publish(generation: 2, state: "ended", close: .finished)
             try await waitForTerminal(fresh) { fresh.connectionReading.state == .ended }
             #expect(fresh.retryConnection.isHidden)
             try fixture.exitRelay()
@@ -1032,7 +1044,8 @@ struct WorkDesktopTests {
             #expect(!fresh.connectionBar.isHidden && fresh.connectionBar.frame.height > 0)
             #expect(fresh.connectionLabel.stringValue == "Session ended.")
             #expect(fresh.retryConnection.isHidden)
-            #expect(terminalViewport(fresh).contains("fresh"))
+            fresh.selectAll(nil)
+            #expect(fresh.selectionForFind?.contains("fresh") == true)
         }
     }
 

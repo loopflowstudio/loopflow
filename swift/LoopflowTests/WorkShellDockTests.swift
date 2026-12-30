@@ -218,8 +218,9 @@ struct WorkShellDockTests {
             try relay.publish(generation: 3, state: "connected")
             try await waitForTerminal(view) { view.connectionAcceptsInput }
             if ended {
-                try relay.write(ServerConnectionTests.Relay.reading(generation: 3, state: "ended",
-                    nativeReady: false, message: "Shell ended"))
+                try relay.publish(generation: 3, state: "ended", message: "Shell ended", close: .retired)
+                try await waitForTerminal(view) { view.connectionReading.state == .ended }
+                #expect(view.retryConnection.isHidden)
             }
             try Data().write(to: finish)
             try await waitForTerminal(view) {

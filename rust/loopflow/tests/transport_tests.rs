@@ -1770,6 +1770,7 @@ printf '%s\n' "$answer" >> "$HOME/answers"
         Viewer::new(socket).attach(json!({"kind":"attach","rows":24,"cols":80}))
     };
     let mut observer = attach();
+    let (mut desktop, status) = fixture.desktop_session("resume", &terminal, &session, &path);
     let next = fixture
         .command(&["session", "restart", &session, "--prepare", "--json"])
         .env("PATH", &path)
@@ -1778,6 +1779,9 @@ printf '%s\n' "$answer" >> "$HOME/answers"
         .unwrap();
     assert!(next.status.success(), "{next:?}");
     assert_eq!(observer.until_close(), json!({"reason":"replaced"}));
+    desktop.wait_exit();
+    wait_server_status(&status, "ended", 1);
+    assert_eq!(status.reading().unwrap()["close"], "replaced");
     first.wait_exit();
     fixture.held_ends(&terminal);
     assert_eq!(fixture.launches(1).len(), 1);
@@ -1874,15 +1878,7 @@ exit 7
     let session = session_of(&fixture.sql(), &fixture.launches(1)[0]);
     let held = fixture.terminal_of(&session);
     first.stop();
-    let status = ConnectionStatus::new(fixture.home.path().join("connection.sock"));
-    let mut command =
-        fixture.command(&["session", verb, "--terminal", &held, "--session", &session]);
-    command
-        .env("PATH", &path)
-        .env("LF_SERVER", "1")
-        .env("LF_SERVER_STATUS", &status.path);
-    let mut relay = Terminal::spawn(command);
-    wait_server_status(&status, "connected", 1);
+    let (mut relay, status) = fixture.desktop_session(verb, &held, &session, &path);
     relay
         .child
         .stdin
@@ -1892,7 +1888,53 @@ exit 7
         .unwrap();
     wait_server_status(&status, "ended", 1);
     assert_eq!(relay.wait_exit().code(), Some(7));
-    assert_eq!(status.reading().unwrap()["state"], "ended");
+    assert_eq!(status.reading().unwrap()["close"], "finished");
+    fixture.held_ends(&held);
+}
+
+impl Fixture {
+    fn desktop_session(
+        &self,
+        verb: &str,
+        held: &str,
+        session: &str,
+        path: &str,
+    ) -> (Terminal, ConnectionStatus) {
+        let status = ConnectionStatus::new(self.home.path().join("connection.sock"));
+        let mut command =
+            self.command(&["session", verb, "--terminal", held, "--session", session]);
+        command
+            .env("PATH", path)
+            .env("LF_SERVER", "1")
+            .env("LF_SERVER_STATUS", &status.path);
+        let relay = Terminal::spawn(command);
+        wait_server_status(&status, "connected", 1);
+        assert_eq!(status.reading().unwrap().get("close"), Some(&Value::Null));
+        (relay, status)
+    }
+}
+
+#[test]
+fn server_status_close_reason_for_retired_session() {
+    let fixture = Fixture::new();
+    let _server = fixture.machine_server();
+    let path = fixture.waiting_provider();
+    let mut launch = fixture.command(&["-a", "claude", "resume"]);
+    launch.env("PATH", &path);
+    let _first = Terminal::spawn_with_placement(launch, Some(true));
+    let session = session_of(&fixture.sql(), &fixture.launches(1)[0]);
+    let held = fixture.terminal_of(&session);
+    let (mut relay, status) = fixture.desktop_session("resume", &held, &session, &path);
+    let mut cleanup = fixture.held_viewer(&held);
+    cleanup.request(json!({"kind":"close_notice", "text":"Task completed"}));
+    relay.wait_exit();
+    wait_server_status(&status, "ended", 1);
+    let ended = status.reading().unwrap();
+    assert_eq!(ended["close"], "retired");
+    assert_eq!(
+        ended["message"],
+        "Session terminal retired; resume when needed."
+    );
     fixture.held_ends(&held);
 }
 
@@ -2597,13 +2639,13 @@ fn desktop_shell_reopens_an_unbound_workspace_without_title_commands() {
     fixture.shell_settles(owner.as_str());
 }
 
-#[test]
-fn desktop_shell_reconnect_keeps_the_same_process_and_reports_exit() {
-    let fixture = Fixture::new();
-    let mut service = ServerProof::start(&fixture, false);
+fn desktop_shell(
+    fixture: &Fixture,
+    service: &ServerProof<'_>,
+) -> (Shell, Terminal, ConnectionStatus) {
     let task = "task_5e55105e000040008000000000000009";
     let machine = fixture.shell_task(task);
-    let shell = fixture.shell(task, "reconnect");
+    let shell = fixture.shell(task, "desktop");
     let status = ConnectionStatus::new(fixture.home.path().join("connection.sock"));
     let bootstrap = json!({"script": "exec /bin/sh -i", "files": {}});
     let mut cmd = service.command(&[
@@ -2619,9 +2661,33 @@ fn desktop_shell_reconnect_keeps_the_same_process_and_reports_exit() {
         &bootstrap.to_string(),
     ]);
     cmd.env("LF_SERVER_STATUS", &status.path);
-    let mut view = Terminal::spawn_with_placement(cmd, Some(true));
+    let view = Terminal::spawn_with_placement(cmd, Some(true));
     wait_server_status(&status, "connected", 0);
     assert_eq!(status.reading().unwrap()["native_ready"], true);
+    (shell, view, status)
+}
+
+#[test]
+fn server_status_close_reason_for_retired_shell() {
+    let fixture = Fixture::new();
+    let service = ServerProof::start(&fixture, false);
+    let (shell, mut view, status) = desktop_shell(&fixture, &service);
+    let owner = shell.ticket().unwrap().terminal_id;
+    shell.close();
+    view.wait_exit();
+    wait_server_status(&status, "ended", 0);
+    let ended = status.reading().unwrap();
+    assert_eq!(ended["close"], "retired");
+    assert_eq!(ended["message"], "Shell ended");
+    assert!(!String::from_utf8_lossy(&view.screen.lock().unwrap()).contains("Session terminal"));
+    fixture.shell_settles(owner.as_str());
+}
+
+#[test]
+fn desktop_shell_reconnect_keeps_the_same_process_and_reports_exit() {
+    let fixture = Fixture::new();
+    let mut service = ServerProof::start(&fixture, false);
+    let (shell, mut view, status) = desktop_shell(&fixture, &service);
     view.keyboard
         .as_mut()
         .unwrap()
@@ -2652,6 +2718,7 @@ fn desktop_shell_reconnect_keeps_the_same_process_and_reports_exit() {
     view.wait_exit();
     wait_server_status(&status, "ended", 1);
     assert_eq!(status.reading().unwrap()["message"], "Shell ended");
+    assert_eq!(status.reading().unwrap()["close"], "finished");
     fixture.shell_settles(owner.as_str());
 }
 

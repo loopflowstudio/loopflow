@@ -30,7 +30,7 @@ func terminalKeyEvent(_ text: String, _ code: UInt16, _ flags: NSEvent.ModifierF
 func connectedRelayScript(_ command: String) -> String {
     #"""
     exec 3>&1
-    { printf '%s\n' '{"generation":1,"state":"connected","native_ready":true,"message":null}'; ( \#(command) ) >&3; } | /usr/bin/nc -U "$LF_SERVER_STATUS"
+    { printf '%s\n' '{"generation":1,"state":"connected","native_ready":true,"message":null,"close":null}'; ( \#(command) ) >&3; } | /usr/bin/nc -U "$LF_SERVER_STATUS"
     """#
 }
 let echoingRelayScript = connectedRelayScript("/bin/cat")

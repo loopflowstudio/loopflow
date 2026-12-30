@@ -24,3 +24,10 @@
   `thePhoneUsesTheSharedButtonStateViewAndSteps` also scan `LoopflowMobile`. Zero matches
   today, so it costs nothing; drop the two extra list entries if `LoopflowMobile` should
   answer only to the shared rules.
+- **Use scoped public imports in WorkPaletteTests.** The tests already import Loopflow.
+  Importing the row and status by name from LoopflowMobile makes the existing row tests
+  fail to compile if either type moves back to Loopflow. The snapshot harness uses a
+  regular module import.
+- **Reuse the existing target list where it matches.** Rename inputTargets to viewTargets
+  for the four checks that now scan exactly the same directories. Keep narrower rules
+  explicit, including the measure check that excludes LoopflowiOS.

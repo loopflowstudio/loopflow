@@ -1,0 +1,35 @@
+[
+  {
+    "density": "compact",
+    "file": "mobile-work-list-rows-compact-loopflow-dark.png",
+    "group": "mobile",
+    "height": 1688,
+    "host": "appkit",
+    "surface": "mobile-work-list-rows",
+    "theme": "Loopflow Dark",
+    "view": "Loopflow.WorkListRow + Loopflow.StateView",
+    "width": 780
+  },
+  {
+    "density": "compact",
+    "file": "mobile-work-list-rows-compact-loopflow-light.png",
+    "group": "mobile",
+    "height": 1688,
+    "host": "appkit",
+    "surface": "mobile-work-list-rows",
+    "theme": "Loopflow Light",
+    "view": "Loopflow.WorkListRow + Loopflow.StateView",
+    "width": 780
+  },
+  {
+    "density": "compact",
+    "file": "mobile-work-list-rows-compact-terracotta.png",
+    "group": "mobile",
+    "height": 1688,
+    "host": "appkit",
+    "surface": "mobile-work-list-rows",
+    "theme": "Terracotta",
+    "view": "Loopflow.WorkListRow + Loopflow.StateView",
+    "width": 780
+  }
+]

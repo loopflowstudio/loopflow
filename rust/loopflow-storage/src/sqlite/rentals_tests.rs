@@ -2,7 +2,8 @@ use super::SqliteStore;
 use crate::rental::{
     Hardware, ModalSizing, OnDemand, OwnershipUpdate, Pool, PoolRefusal, Provider, Usd,
 };
-use loopflow_model::durable::{Machine, MachineId, TaskId};
+use loopflow_model::durable::{Machine, MachineId};
+use loopflow_model::id::WorkId;
 
 fn store() -> (tempfile::TempDir, SqliteStore) {
     let dir = tempfile::tempdir().unwrap();
@@ -90,11 +91,11 @@ fn hand_back_writes_nothing_when_a_claim_lacks_planning_facts() {
     let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
     let repo = crate::test_fixture::repository(&store, "/repo");
     let machine = MachineId::new();
-    let first = TaskId::new();
-    let second = TaskId::new();
+    let first = WorkId::new();
+    let second = WorkId::new();
     store.register_machine(&machine).unwrap();
     let mut conn = store.conn.lock().unwrap();
-    let claim = |task: &TaskId| {
+    let claim = |task: &WorkId| {
         conn.execute(
             "INSERT INTO tasks(id,repository_id,issue_identifier,created_at) VALUES(?1,?2,?1,1)",
             rusqlite::params![task.as_str(), repo.as_str()],
@@ -390,7 +391,7 @@ fn simultaneous_pool_placements_claim_each_slot_only_once() {
                 .create_task(&crate::work::task::NewTask {
                     parent_task_id: None,
                     repository_id: repository_id.clone(),
-                    id: TaskId::new(),
+                    id: WorkId::new(),
                     project_id: None,
                     title: "Use a pool slot".into(),
                     description: String::new(),

@@ -205,7 +205,7 @@ fn opened(store: &SharedStore, session: &str) -> Result<bool> {
 
 pub(crate) async fn task_conversation(
     store: &SharedStore,
-    task: &loopflow_model::durable::TaskId,
+    task: &WorkId,
 ) -> Result<Option<LfSession>> {
     if let Some(primary) = store.task_primary(task).await? {
         return Ok(Some(primary));

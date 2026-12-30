@@ -8,7 +8,8 @@ use std::time::{Duration, SystemTime};
 use anyhow::{ensure, Context, Result};
 use loopflow_execution::ops::pr_resync::{unarmed, Outcome, ResyncReport};
 use loopflow_execution::{git, journal, os_process, store};
-use loopflow_model::durable::TaskId;
+
+use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::task::TaskPrId;
 
@@ -162,7 +163,7 @@ fn recorded_parent(
     Ok(parent.merge_commit.is_none().then_some(parent.branch))
 }
 
-fn run_command(mut command: Command, repo: &Path, work: &TaskId, number: u32) -> Result<Outcome> {
+fn run_command(mut command: Command, repo: &Path, work: &WorkId, number: u32) -> Result<Outcome> {
     let output = command
         .current_dir(repo)
         .args(["machine", "resync", work.as_str(), "--json"])
@@ -263,7 +264,7 @@ mod tests {
     fn child_runs_in_checkout_and_returns_its_own_report() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("checkout"), "").unwrap();
-        let work = TaskId::new();
+        let work = WorkId::new();
         let mut command = Command::new("sh");
         command
             .args([

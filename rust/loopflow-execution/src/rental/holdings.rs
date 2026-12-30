@@ -12,7 +12,8 @@ use crate::process::os_process::{began_before_boot, process_identity_evidence};
 use crate::process::OsProcess;
 use crate::store::ProcessIdentityEvidence;
 use anyhow::{anyhow, Context};
-use loopflow_model::durable::{Machine, TaskId};
+use loopflow_model::durable::Machine;
+use loopflow_model::id::WorkId;
 use loopflow_storage::graph_process::RunOwner;
 use loopflow_storage::rental::RemoteHoldings;
 use loopflow_storage::sqlite::retention::Owner;
@@ -465,7 +466,7 @@ pub(super) fn discover_checkouts(
     })
 }
 
-fn task_is_terminal(sqlite: &SqliteStore, task: &TaskId) -> anyhow::Result<bool> {
+fn task_is_terminal(sqlite: &SqliteStore, task: &WorkId) -> anyhow::Result<bool> {
     match sqlite.task_state(task) {
         Ok(state) => Ok(state.is_terminal()),
         Err(StoreError::NotFound | StoreError::Sqlite(rusqlite::Error::QueryReturnedNoRows)) => {
@@ -769,7 +770,8 @@ fn stderr_summary(stderr: &[u8], status: std::process::ExitStatus) -> String {
 
 #[cfg(test)]
 mod tests {
-    use loopflow_model::durable::{MachineId, RepositoryId, TaskId};
+    use loopflow_model::durable::{MachineId, RepositoryId};
+    use loopflow_model::id::WorkId;
     use loopflow_storage::sqlite::SqliteStore;
     use loopflow_storage::work::task::{LinearWritebackState, Observation, Task};
     use std::path::{Path, PathBuf};
@@ -875,10 +877,10 @@ mod tests {
             identifier: &str,
             state: Option<&str>,
             completed_at: Option<&str>,
-        ) -> TaskId {
+        ) -> WorkId {
             let head = git(&self.worktree, &["rev-parse", "HEAD"]);
             let now = time::OffsetDateTime::now_utc();
-            let task = TaskId::new();
+            let task = WorkId::new();
             self.store.seed_unplaced_task(&Task {
                 parent_task_id: None,
                 id: task.clone(),

@@ -3,8 +3,8 @@
 
 use std::path::Path;
 
-use loopflow_model::durable::{MachineId, TaskId};
-use loopflow_model::id::{LfProcessId, LfSessionId, RunId, RunStepId, WorkspaceId};
+use loopflow_model::durable::MachineId;
+use loopflow_model::id::{LfProcessId, LfSessionId, RunId, RunStepId, WorkId, WorkspaceId};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
@@ -59,7 +59,7 @@ pub struct ArrivalAnswer<'a> {
 
 #[derive(Debug)]
 pub struct PreparedRunAdmission<'a> {
-    pub task: &'a TaskId,
+    pub task: &'a WorkId,
     pub primary: PrimaryRun<'a>,
     pub ownership: &'a OwnershipFacts,
     /// Path and initial PR evidence, if a reservation is needed.
@@ -108,7 +108,7 @@ fn replay_in(
 /// Registration has to belong to this carrier, not merely to the same Work.
 pub(super) fn registered_in(
     conn: &Connection,
-    task: &TaskId,
+    task: &WorkId,
     carrier: &LfProcessId,
 ) -> StoreResult<bool> {
     Ok(conn.query_row(
@@ -130,7 +130,7 @@ pub struct AdmittedWorkspace {
 }
 
 impl SqliteStore {
-    pub fn require_new_run(&self, task: &TaskId) -> StoreResult<()> {
+    pub fn require_new_run(&self, task: &WorkId) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         require_new_run_in(&conn, task)
     }
@@ -138,7 +138,7 @@ impl SqliteStore {
     /// The live answer's identity, saved position, and PR facts in one snapshot.
     pub fn admitted_workspace(
         &self,
-        task_id: &TaskId,
+        task_id: &WorkId,
         expected: &RunAdmissionIds,
     ) -> StoreResult<Option<AdmittedWorkspace>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
@@ -343,7 +343,7 @@ impl SqliteStore {
 
     pub fn admission_carrier_registered(
         &self,
-        task: &TaskId,
+        task: &WorkId,
         carrier: &LfProcessId,
     ) -> StoreResult<bool> {
         let conn = self.conn.lock().expect("store mutex poisoned");
@@ -354,7 +354,7 @@ impl SqliteStore {
     /// registering on its behalf and this reattachment cannot both win.
     pub fn reattach_admitted_run(
         &self,
-        task: &TaskId,
+        task: &WorkId,
         request: &str,
         run: &RunId,
         old: &LfProcessId,
@@ -380,7 +380,7 @@ impl SqliteStore {
     }
 }
 
-fn require_new_run_in(conn: &Connection, task: &TaskId) -> StoreResult<()> {
+fn require_new_run_in(conn: &Connection, task: &WorkId) -> StoreResult<()> {
     let run: Option<String> = conn
         .query_row(
             "SELECT run_id FROM primary_runs WHERE task_id=?1 AND ended_at IS NULL",

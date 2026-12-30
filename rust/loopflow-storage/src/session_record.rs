@@ -185,7 +185,7 @@ pub struct SessionHistory {
     pub task_pr_id: Option<crate::work::task::TaskPrId>,
     pub repo: Option<String>,
     pub worktree: Option<String>,
-    pub task_id: Option<loopflow_model::durable::TaskId>,
+    pub task_id: Option<loopflow_model::id::WorkId>,
     pub wave_id: Option<loopflow_model::id::WaveId>,
     pub task_identifier: Option<String>,
     pub work_source: Option<crate::session::WorkSource>,
@@ -211,7 +211,7 @@ pub struct SessionHistory {
 pub struct ProviderHistory {
     pub reference: ProviderHistoryReference,
     pub lf_process_id: Option<loopflow_model::id::LfProcessId>,
-    pub task_id: Option<loopflow_model::durable::TaskId>,
+    pub task_id: Option<loopflow_model::id::WorkId>,
     pub wave_id: Option<loopflow_model::id::WaveId>,
     pub started_at: Option<i64>,
     pub completed_at: Option<i64>,

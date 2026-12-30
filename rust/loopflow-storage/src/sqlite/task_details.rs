@@ -11,7 +11,7 @@ use super::workspaces::{map_task_pr_row, TASK_PR_COLUMNS};
 use super::{Auto, AutoState, SqliteStore};
 use crate::execution::{TaskSection, TaskState, WorkingGroup};
 use crate::planning_sync::TrackerActions;
-use crate::work::task::{Task, TaskEvent, TaskId, TaskPr, TaskPrId};
+use crate::work::task::{Task, TaskEvent, TaskPr, TaskPrId};
 use crate::{StoreError, StoreResult, TrackerState};
 use loopflow_model::durable::{RepositoryId, TaskOwnership};
 use loopflow_model::id::WorkId;
@@ -28,28 +28,28 @@ pub struct TaskPlanLinks {
 pub struct TaskDetailFacts {
     pub work: HashMap<WorkId, WorkRow>,
     pub work_links: HashMap<WorkId, Vec<WorkLink>>,
-    pub working_groups: HashMap<TaskId, WorkingGroup>,
-    pub states: HashMap<TaskId, TaskState>,
+    pub working_groups: HashMap<WorkId, WorkingGroup>,
+    pub states: HashMap<WorkId, TaskState>,
     /// The hold and any cleanup still in progress, keyed by Task.
-    pub holds: HashMap<TaskId, Option<PauseCleanup>>,
-    pub open_children: HashMap<TaskId, u32>,
-    pub active_prs: HashMap<TaskId, TaskPr>,
+    pub holds: HashMap<WorkId, Option<PauseCleanup>>,
+    pub open_children: HashMap<WorkId, u32>,
+    pub active_prs: HashMap<WorkId, TaskPr>,
     /// Predecessor PRs the Tasks are stacked on.
     pub parent_prs: HashMap<TaskPrId, TaskPr>,
     /// A pending completion request's reason.
-    pub completion_pending: HashMap<TaskId, String>,
-    pub links: HashMap<TaskId, TaskPlanLinks>,
+    pub completion_pending: HashMap<WorkId, String>,
+    pub links: HashMap<WorkId, TaskPlanLinks>,
     /// Each owned Task's ownership; unowned Tasks are absent.
-    pub ownership: HashMap<TaskId, TaskOwnership>,
-    pub tracker_states: HashMap<TaskId, TrackerState>,
-    pub latest_events: HashMap<TaskId, TaskEvent>,
+    pub ownership: HashMap<WorkId, TaskOwnership>,
+    pub tracker_states: HashMap<WorkId, TrackerState>,
+    pub latest_events: HashMap<WorkId, TaskEvent>,
     /// The name of the graph each Task took up.
-    pub graph_names: HashMap<TaskId, String>,
+    pub graph_names: HashMap<WorkId, String>,
     /// The step each Task stands at on its graph; absent while a run carries it.
-    pub steps: HashMap<TaskId, String>,
+    pub steps: HashMap<WorkId, String>,
     /// Each Task parked at a breakpoint: its breakpoint name and saved arrival JSON.
-    pub breakpoints: HashMap<TaskId, (String, String)>,
-    pub tracker_actions: HashMap<TaskId, TrackerActions>,
+    pub breakpoints: HashMap<WorkId, (String, String)>,
+    pub tracker_actions: HashMap<WorkId, TrackerActions>,
     pub repository_paths: HashMap<RepositoryId, String>,
 }
 
@@ -61,8 +61,8 @@ impl SqliteStore {
     ) -> StoreResult<(loopflow_model::durable::MachineId, TaskDetailFacts)> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
-        let ids: Vec<TaskId> = tasks.iter().map(|task| task.id.clone()).collect();
-        let json = ids_json(ids.iter().map(TaskId::as_str));
+        let ids: Vec<WorkId> = tasks.iter().map(|task| task.id.clone()).collect();
+        let json = ids_json(ids.iter().map(WorkId::as_str));
         let states = states_in(&snapshot, &json)?;
         let holds = keyed(
             &snapshot,
@@ -71,7 +71,7 @@ impl SqliteStore {
             &json,
             |row| {
                 let cleanup = PauseCleanup { worker_session: row.get(2)? };
-                Ok((row.get::<_, TaskId>(0)?, row.get::<_, bool>(1)?.then_some(cleanup)))
+                Ok((row.get::<_, WorkId>(0)?, row.get::<_, bool>(1)?.then_some(cleanup)))
             },
         )?;
         let (local, ownership) = super::task_ownership::ownerships_in(&snapshot, &ids)?;
@@ -112,7 +112,7 @@ impl SqliteStore {
             )?;
             let mut rows = query.query(params![&json, need_graph])?;
             while let Some(row) = rows.next()? {
-                let id = row.get::<_, TaskId>(0)?;
+                let id = row.get::<_, WorkId>(0)?;
                 graph_names.insert(id.clone(), row.get::<_, String>(1)?);
                 let step: String = row.get(2)?;
                 let run_start: Option<String> = row.get(3)?;
@@ -150,7 +150,7 @@ impl SqliteStore {
                     super::children::open_task_children_where()
                 ),
                 &json,
-                |row| Ok((row.get::<_, TaskId>(0)?, row.get::<_, u32>(1)?)),
+                |row| Ok((row.get::<_, WorkId>(0)?, row.get::<_, u32>(1)?)),
             )?,
             active_prs: keyed(
                 &snapshot,
@@ -180,7 +180,7 @@ impl SqliteStore {
                 "SELECT work_id,COALESCE(completion_error,'Completion requested') FROM work_local
                  WHERE completion_request IS NOT NULL AND work_id IN (SELECT value FROM json_each(?1))",
                 &json,
-                |row| Ok((row.get::<_, TaskId>(0)?, row.get::<_, String>(1)?)),
+                |row| Ok((row.get::<_, WorkId>(0)?, row.get::<_, String>(1)?)),
             )?,
             links: keyed(
                 &snapshot,
@@ -193,7 +193,7 @@ impl SqliteStore {
                         .map(serde_json::from_str)
                         .transpose()
                         .map_err(|error| super::children::invalid_column(2, error))?;
-                    Ok((row.get::<_, TaskId>(0)?, TaskPlanLinks {
+                    Ok((row.get::<_, WorkId>(0)?, TaskPlanLinks {
                         issue_url: row.get(1)?,
                         pull_request,
                     }))
@@ -236,14 +236,14 @@ pub struct GraphDetailInput<'a> {
 pub type GraphDetailReader<'a> = &'a mut dyn FnMut(GraphDetailInput<'_>) -> StoreResult<bool>;
 
 /// Read only the auto marks on the Tasks in this reading.
-fn auto_marks_in(conn: &Connection, ids: &str) -> StoreResult<HashMap<TaskId, Auto>> {
+fn auto_marks_in(conn: &Connection, ids: &str) -> StoreResult<HashMap<WorkId, Auto>> {
     let mut statement = conn.prepare(
         "SELECT task_id,state AS auto_state,set_at,set_by FROM task_auto WHERE task_id IN (SELECT value FROM json_each(?1))",
     )?;
     let mut rows = statement.query([ids])?;
     let mut marks = HashMap::new();
     while let Some(row) = rows.next()? {
-        marks.insert(row.get::<_, TaskId>(0)?, Auto::read(row)?);
+        marks.insert(row.get::<_, WorkId>(0)?, Auto::read(row)?);
     }
     Ok(marks)
 }
@@ -261,13 +261,13 @@ fn keyed<K: std::hash::Hash + Eq, V>(
 }
 
 /// Each listed Task's state, in one statement; `ids` is a JSON array.
-pub(super) fn states_in(conn: &Connection, ids: &str) -> StoreResult<HashMap<TaskId, TaskState>> {
+pub(super) fn states_in(conn: &Connection, ids: &str) -> StoreResult<HashMap<WorkId, TaskState>> {
     let sql = format!(
         "SELECT t.id,{} FROM tasks t WHERE t.id IN (SELECT value FROM json_each(?1))",
         super::durable::task_state_sql("t")
     );
     let labels = keyed(conn, &sql, ids, |row| {
-        Ok((row.get::<_, TaskId>(0)?, row.get::<_, String>(1)?))
+        Ok((row.get::<_, WorkId>(0)?, row.get::<_, String>(1)?))
     })?;
     labels
         .into_iter()

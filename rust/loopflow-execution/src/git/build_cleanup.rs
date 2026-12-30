@@ -565,7 +565,7 @@ mod tests {
         old(&checkout.join("target"));
         let db = temp.path().join("db");
         let store = crate::store::opening::open_ephemeral(&db).unwrap();
-        let task = loopflow_model::durable::TaskId::new();
+        let task = loopflow_model::id::WorkId::new();
         let wave = loopflow_model::id::WaveId::new();
         let project = loopflow_storage::work::project::ProjectId::new();
         let conn = Connection::open(&db).unwrap();

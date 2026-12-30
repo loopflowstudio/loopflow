@@ -1,5 +1,5 @@
 //! Open, pause and completion are independent, Machine-local facts about Work.
-use loopflow_model::{durable::TaskId, id::WorkId};
+use loopflow_model::id::WorkId;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 use super::SqliteStore;
@@ -74,7 +74,7 @@ impl SqliteStore {
     }
 
     /// When the Task was opened to a person here; `None` while it is closed.
-    pub fn task_open_at(&self, task: &TaskId) -> StoreResult<Option<i64>> {
+    pub fn task_open_at(&self, task: &WorkId) -> StoreResult<Option<i64>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         Ok(conn
             .query_row(
@@ -90,7 +90,7 @@ impl SqliteStore {
 /// Take in the open state a move carried, replacing this Machine's.
 pub(super) fn place_moved_open_in(
     conn: &Connection,
-    task: &TaskId,
+    task: &WorkId,
     open_at: Option<i64>,
 ) -> StoreResult<()> {
     conn.execute(
@@ -120,7 +120,7 @@ pub(super) fn transfer_open_in(conn: &Connection, previous: &str, winner: &str) 
 
 pub(super) fn set_pause_in(
     conn: &Connection,
-    task: &TaskId,
+    task: &WorkId,
     at: i64,
     by: &str,
     stopping: Option<&str>,
@@ -135,7 +135,7 @@ pub(super) fn set_pause_in(
     Ok(())
 }
 
-pub(super) fn clear_pause_in(conn: &Connection, task: &TaskId) -> StoreResult<bool> {
+pub(super) fn clear_pause_in(conn: &Connection, task: &WorkId) -> StoreResult<bool> {
     Ok(conn.execute(
         "UPDATE work_local SET paused_at=NULL,paused_by=NULL,stopping_sessions=NULL
          WHERE work_id=?1 AND paused_at IS NOT NULL",
@@ -143,7 +143,7 @@ pub(super) fn clear_pause_in(conn: &Connection, task: &TaskId) -> StoreResult<bo
     )? != 0)
 }
 
-pub(super) fn settle_pause_in(conn: &Connection, task: &TaskId) -> StoreResult<()> {
+pub(super) fn settle_pause_in(conn: &Connection, task: &WorkId) -> StoreResult<()> {
     conn.execute(
         "UPDATE work_local SET stopping_sessions=NULL WHERE work_id=?1 AND stopping_sessions IS NOT NULL",
         [task.as_str()],
@@ -153,7 +153,7 @@ pub(super) fn settle_pause_in(conn: &Connection, task: &TaskId) -> StoreResult<(
 
 pub(super) fn request_completion_in(
     conn: &Connection,
-    task: &TaskId,
+    task: &WorkId,
     request: i64,
 ) -> StoreResult<()> {
     conn.execute(
@@ -166,7 +166,7 @@ pub(super) fn request_completion_in(
 
 pub(super) fn fail_completion_in(
     conn: &Connection,
-    task: &TaskId,
+    task: &WorkId,
     request: i64,
     error: &str,
 ) -> StoreResult<()> {
@@ -178,7 +178,7 @@ pub(super) fn fail_completion_in(
     Ok(())
 }
 
-pub(super) fn clear_completion_in(conn: &Connection, task: &TaskId) -> StoreResult<()> {
+pub(super) fn clear_completion_in(conn: &Connection, task: &WorkId) -> StoreResult<()> {
     conn.execute(
         "UPDATE work_local SET completion_request=NULL,completion_error=NULL
          WHERE work_id=?1 AND completion_request IS NOT NULL",

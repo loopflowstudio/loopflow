@@ -42,7 +42,7 @@ const LAUNCHES: [&[&str]; 3] = [
 /// unsent one would otherwise outrank what Linear reports next.
 fn deliver_state_writes(
     store: &loopflow_execution::store::Store,
-    task: &loopflow_model::durable::TaskId,
+    task: &loopflow_model::id::WorkId,
 ) {
     use loopflow_storage::sqlite::tracker_actions::{
         ActionKind, ActionOwner, ActionPhase, Resolution,

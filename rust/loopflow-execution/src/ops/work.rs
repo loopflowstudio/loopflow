@@ -10,7 +10,7 @@ use loopflow_model::contract::{
     WorkAttendance, WorkDetail, WorkExecution, WorkExecutionStatus, WorkList, WorkReview,
     WorkSpend,
 };
-use loopflow_model::durable::{MemoryId, RepositoryId, TaskId};
+use loopflow_model::durable::{MemoryId, RepositoryId};
 use loopflow_model::id::WorkId;
 use loopflow_model::plan::PlanField;
 use loopflow_storage::execution::{TaskSection, TaskState};
@@ -439,7 +439,7 @@ pub fn set_attended(
 
 pub fn edit_task(
     store: &SqliteStore,
-    id: &TaskId,
+    id: &WorkId,
     revision: u64,
     patch: &TaskUpdate,
 ) -> StoreResult<Task> {
@@ -448,7 +448,7 @@ pub fn edit_task(
 
 pub(super) fn append_comment(
     store: &SqliteStore,
-    id: &TaskId,
+    id: &WorkId,
     comment: &TaskComment,
     request: Option<&loopflow_storage::sqlite::steer_receipts::SteerRequest>,
     fallback: Option<&loopflow_model::durable::MachineRef>,

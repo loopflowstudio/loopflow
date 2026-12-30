@@ -9,7 +9,8 @@ use loopflow_model::contract::{
     ProofAvailability, ProofOutcome, ProofReceipt, ProviderTimestamp, TranscriptContent,
     TranscriptItemContent, TranscriptToolEffect, TranscriptTurnState, WorkProof,
 };
-use loopflow_model::durable::TaskId;
+
+use loopflow_model::id::WorkId;
 use loopflow_storage::session::LfSession;
 use loopflow_storage::sqlite::{sessions::HistorySelection, SqliteStore};
 use serde_json::Value;
@@ -25,7 +26,7 @@ const PAGES: usize = 16;
 const TOOLS: usize = 500;
 const RECEIPTS: usize = 64;
 
-pub fn work_proof(store: &SqliteStore, work: &TaskId) -> Result<WorkProof> {
+pub fn work_proof(store: &SqliteStore, work: &WorkId) -> Result<WorkProof> {
     let history = store.pending_inputs(
         None,
         None,

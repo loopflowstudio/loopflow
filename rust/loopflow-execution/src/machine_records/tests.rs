@@ -3,7 +3,8 @@ use std::path::Path;
 use rusqlite::params;
 
 use super::{copies_home, export, import, CopyCounts};
-use loopflow_model::durable::{MachineId, TaskId};
+use loopflow_model::durable::MachineId;
+use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::task::NewTask;
 
@@ -21,7 +22,7 @@ fn with_task(home: &Path) -> SqliteStore {
             parent_task_id: None,
             repository_id: crate::repository::location::ensure_repository(&store, repo).unwrap(),
             due_date: None,
-            id: TaskId::parse(TASK).unwrap(),
+            id: WorkId::parse(TASK).unwrap(),
             project_id: Some(project.id),
             title: "Rent a machine".into(),
             description: String::new(),
@@ -95,7 +96,7 @@ fn copies_arrive_from_their_origin_without_becoming_local_rows() {
 
     let copied = crate::store::machines::copied_sessions(
         &here,
-        Some(&TaskId::parse(TASK).unwrap()),
+        Some(&WorkId::parse(TASK).unwrap()),
         None,
         None,
     )

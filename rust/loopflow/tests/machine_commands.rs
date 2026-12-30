@@ -1502,7 +1502,7 @@ impl SharedPlan {
     }
 
     // The owner can be reached by Task ID before it learns the tracker link.
-    fn link_tracker_on_laptop(&self, task: &loopflow_execution::durable::TaskId) {
+    fn link_tracker_on_laptop(&self, task: &loopflow_model::id::WorkId) {
         loopflow_storage::test_fixture::edit(
             &self.local,
             task.as_str(),
@@ -1513,28 +1513,28 @@ impl SharedPlan {
         .unwrap();
     }
 
-    fn task(&self) -> loopflow_execution::durable::TaskId {
+    fn task(&self) -> loopflow_model::id::WorkId {
         Self::create_task(
             &self.remote,
             &self.remote_path,
-            loopflow_execution::durable::TaskId::new(),
+            loopflow_model::id::WorkId::new(),
         )
     }
 
     /// A Task only the laptop knows: mini never synced its planning.
-    fn local_task(&self) -> loopflow_execution::durable::TaskId {
+    fn local_task(&self) -> loopflow_model::id::WorkId {
         Self::create_task(
             &self.local,
             &self.local_path,
-            loopflow_execution::durable::TaskId::new(),
+            loopflow_model::id::WorkId::new(),
         )
     }
 
     fn create_task(
         store: &loopflow_execution::store::sqlite::SqliteStore,
         path: &Path,
-        id: loopflow_execution::durable::TaskId,
-    ) -> loopflow_execution::durable::TaskId {
+        id: loopflow_model::id::WorkId,
+    ) -> loopflow_model::id::WorkId {
         let project = loopflow_execution::test_support::seed_wave_project(
             store,
             path.to_str().unwrap(),
@@ -1679,7 +1679,7 @@ os._exit(child.wait())
 
 #[test]
 fn tracker_status_reads_retirements_locally_while_task_sync_uses_the_hub() {
-    use loopflow_model::durable::TaskId;
+    use loopflow_model::id::WorkId;
     use loopflow_model::plan::WorkValue;
     use loopflow_storage::planning::TrackerItem;
     use loopflow_storage::planning_sync::TrackerKind;
@@ -1712,7 +1712,7 @@ fn tracker_status_reads_retirements_locally_while_task_sync_uses_the_hub() {
     let read = || serde_json::from_str::<Value>(&laptop(&["repo", "tracker", "--json"])).unwrap();
     let created: Value =
         serde_json::from_str(&laptop(&["task", "create", "A new Task", "--json"])).unwrap();
-    let task = TaskId::parse(created["task"]["id"].as_str().unwrap()).unwrap();
+    let task = WorkId::parse(created["task"]["id"].as_str().unwrap()).unwrap();
     let temporary = created["task"]["identifier"].as_str().unwrap();
     let first = read();
     assert!(first["tracker"].is_null(), "{first}");
@@ -1927,7 +1927,7 @@ fn tracker_status_reads_retirements_locally_while_task_sync_uses_the_hub() {
 
 #[test]
 fn explicit_hub_sync_bounds_silence_but_allows_slow_pages() {
-    use loopflow_execution::durable::TaskId;
+    use loopflow_model::id::WorkId;
     use loopflow_test_support::MachineServer;
     use std::time::{Duration, Instant};
 
@@ -1971,7 +1971,7 @@ fn explicit_hub_sync_bounds_silence_but_allows_slow_pages() {
         "Hanging save",
         "--json",
     ]);
-    let task = TaskId::parse(created["task"]["id"].as_str().unwrap()).unwrap();
+    let task = WorkId::parse(created["task"]["id"].as_str().unwrap()).unwrap();
     save(&["work", "claim", task.as_str(), "--json"]);
     assert!(plan.local.task(&task).unwrap().is_some());
     assert!(plan.remote.task(&task).unwrap().is_none());
@@ -2547,7 +2547,7 @@ esac
     let create = |title: &str, project_id, parent_task_id| {
         rental_store
             .create_task(&loopflow_execution::work::task::NewTask {
-                id: loopflow_model::durable::TaskId::new(),
+                id: loopflow_model::id::WorkId::new(),
                 repository_id: plan.repository.clone(),
                 project_id,
                 parent_task_id,
@@ -3306,8 +3306,7 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
         "--json",
     ]))
     .unwrap();
-    let task = loopflow_execution::durable::TaskId::parse(created["task"]["id"].as_str().unwrap())
-        .unwrap();
+    let task = loopflow_model::id::WorkId::parse(created["task"]["id"].as_str().unwrap()).unwrap();
     let identifier = created["task"]["identifier"].as_str().unwrap().to_owned();
     let title = |store: &loopflow_execution::store::sqlite::SqliteStore| {
         store.task(&task).unwrap().map(|task| task.title)
@@ -3550,7 +3549,7 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
         memory_text(&plan.local, &plan.local_path),
         "Mini edits before the retry"
     );
-    let offline_id = loopflow_model::durable::TaskId::parse(offline_task).unwrap();
+    let offline_id = loopflow_model::id::WorkId::parse(offline_task).unwrap();
     assert_eq!(
         plan.remote.task(&offline_id).unwrap().unwrap().title,
         "made offline"
@@ -4276,7 +4275,7 @@ fn git_dir(worktree: &Path) -> std::path::PathBuf {
 fn placed_task(
     plan: &SharedPlan,
     branch: &str,
-) -> (loopflow_execution::durable::TaskId, std::path::PathBuf) {
+) -> (loopflow_model::id::WorkId, std::path::PathBuf) {
     let task = plan.task();
     plan.exchange();
     let worktree = place(plan, &task, branch);
@@ -4284,11 +4283,7 @@ fn placed_task(
 }
 
 /// Check `task` out on the laptop, owned there.
-fn place(
-    plan: &SharedPlan,
-    task: &loopflow_execution::durable::TaskId,
-    branch: &str,
-) -> std::path::PathBuf {
+fn place(plan: &SharedPlan, task: &loopflow_model::id::WorkId, branch: &str) -> std::path::PathBuf {
     use loopflow_execution::work::task::{TaskPr, TaskPrId};
     let worktree = plan.local_path.with_file_name(format!(
         "{}.{branch}",
@@ -4378,7 +4373,7 @@ fn import_claude_conversation(
 }
 
 /// The Task waits at `explore` of a captured graph it took up.
-fn at_explore(db: &Path, task: &loopflow_execution::durable::TaskId) {
+fn at_explore(db: &Path, task: &loopflow_model::id::WorkId) {
     let graph = serde_json::json!({"name": "feature", "steps": [{"Skill": {"skill": {"name": "explore"}, "id": null, "interactive": true, "returns": null, "sources": []}}]});
     let db = rusqlite::Connection::open(db).unwrap();
     db.execute(
@@ -4482,7 +4477,8 @@ fn task_move_carries_ownership_graph_and_session() {
 
 #[test]
 fn task_move_carries_unread_ancestor_direction() {
-    use loopflow_model::durable::{Author, TaskId, WorkRef};
+    use loopflow_model::durable::{Author, WorkRef};
+    use loopflow_model::id::WorkId;
     use loopflow_storage::address::CanonicalRepo;
     use loopflow_storage::sqlite::SqliteStore;
     use loopflow_storage::steer::SteerDeliveryMode::Immediate;
@@ -4501,7 +4497,7 @@ fn task_move_carries_unread_ancestor_direction() {
         .create_task(&loopflow_execution::work::task::NewTask {
             parent_task_id: None,
             repository_id: plan.repository.clone(),
-            id: TaskId::new(),
+            id: WorkId::new(),
             project_id: None,
             title: "Outside billing".into(),
             description: String::new(),
@@ -4509,7 +4505,7 @@ fn task_move_carries_unread_ancestor_direction() {
         })
         .unwrap();
 
-    let worker = |store: &SqliteStore, repo: &Path, task: &TaskId| {
+    let worker = |store: &SqliteStore, repo: &Path, task: &WorkId| {
         let mut worker = conversation(None, Some(task.clone()), None);
         worker.repo = Some(repo.to_str().unwrap().into());
         worker.cwd = repo.into();
@@ -4531,7 +4527,7 @@ fn task_move_carries_unread_ancestor_direction() {
             .unwrap()[0],
         seen
     );
-    let task_steer = |task: &TaskId, text| {
+    let task_steer = |task: &WorkId, text| {
         plan.local
             .save_steer(&WorkRef::Task(task.clone()), &Author::User, text)
             .unwrap()
@@ -4620,7 +4616,7 @@ fn task_move_carries_unread_ancestor_direction() {
 fn retry_move_after_lost_reply(
     fixture: &Machines,
     plan: &SharedPlan,
-    task: &loopflow_model::durable::TaskId,
+    task: &loopflow_model::id::WorkId,
     session: &str,
 ) -> loopflow_execution::ops::work_move::packet::Move {
     let mini = loopflow_execution::store::machines::local_machine(&plan.remote)
@@ -5650,7 +5646,7 @@ fn hub_plan_task(
     fixture: &Machines,
 ) -> (
     loopflow_test_support::TestRepo,
-    loopflow_execution::durable::TaskId,
+    loopflow_model::id::WorkId,
     String,
 ) {
     fs::write(
@@ -5668,8 +5664,7 @@ fn hub_plan_task(
         .unwrap();
     assert_success(&created);
     let created: Value = serde_json::from_slice(&created.stdout).unwrap();
-    let task = loopflow_execution::durable::TaskId::parse(created["task"]["id"].as_str().unwrap())
-        .unwrap();
+    let task = loopflow_model::id::WorkId::parse(created["task"]["id"].as_str().unwrap()).unwrap();
     let identifier = created["task"]["identifier"].as_str().unwrap().to_string();
     (repo, task, identifier)
 }
@@ -6356,7 +6351,7 @@ fn a_moved_task_comes_back_with_the_same_command() {
 /// something stops it; returns once that step is live.
 fn start_hold_run(
     fixture: &Machines,
-    task: &loopflow_execution::durable::TaskId,
+    task: &loopflow_model::id::WorkId,
     worktree: &Path,
 ) -> std::process::Child {
     start_gated_hold_run(fixture, task, task, worktree)
@@ -6367,8 +6362,8 @@ fn start_hold_run(
 /// `gate` on the destination lets node 1 finish immediately and park at `demo`.
 fn start_gated_hold_run(
     fixture: &Machines,
-    task: &loopflow_execution::durable::TaskId,
-    gate: &loopflow_execution::durable::TaskId,
+    task: &loopflow_model::id::WorkId,
+    gate: &loopflow_model::id::WorkId,
     worktree: &Path,
 ) -> std::process::Child {
     fs::create_dir_all(worktree.join(".lf/graphs")).unwrap();
@@ -6432,7 +6427,7 @@ fn git_worktree_paths(repo: &Path) -> Vec<std::path::PathBuf> {
         .collect()
 }
 
-fn step_executions(db: &Path, task: &loopflow_execution::durable::TaskId, node: i64) -> i64 {
+fn step_executions(db: &Path, task: &loopflow_model::id::WorkId, node: i64) -> i64 {
     rusqlite::Connection::open(db)
         .unwrap()
         .query_row(
@@ -6448,7 +6443,7 @@ fn step_executions(db: &Path, task: &loopflow_execution::durable::TaskId, node: 
 fn wait_for_parked_breakpoint(
     store: &loopflow_storage::sqlite::SqliteStore,
     db: &Path,
-    task: &loopflow_execution::durable::TaskId,
+    task: &loopflow_model::id::WorkId,
 ) -> loopflow_storage::sqlite::task_work::SavedTaskGraphRow {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while std::time::Instant::now() < deadline {
@@ -6478,7 +6473,8 @@ fn moved_run_resumes_once_after_interrupted_placement_and_lost_reply() {
     use loopflow_execution::ops::work_move::packet::Move;
     use loopflow_execution::process::os_process::carrier_evidence;
     use loopflow_execution::store::{machines, ownership};
-    use loopflow_model::durable::{Author, TaskId, WorkRef};
+    use loopflow_model::durable::{Author, WorkRef};
+    use loopflow_model::id::WorkId;
     use loopflow_storage::address::CanonicalRepo;
     use loopflow_storage::records::ProcessIdentityEvidence;
     use loopflow_storage::sqlite::work_moves::MoveStage;
@@ -6508,7 +6504,7 @@ fn moved_run_resumes_once_after_interrupted_placement_and_lost_reply() {
         .create_task(&loopflow_execution::work::task::NewTask {
             parent_task_id: None,
             repository_id: plan.repository.clone(),
-            id: TaskId::new(),
+            id: WorkId::new(),
             project_id: None,
             title: "Outside billing".into(),
             description: String::new(),
@@ -6516,7 +6512,7 @@ fn moved_run_resumes_once_after_interrupted_placement_and_lost_reply() {
         })
         .unwrap();
 
-    let worker = |store: &SqliteStore, repo: &Path, work_task: &TaskId| {
+    let worker = |store: &SqliteStore, repo: &Path, work_task: &WorkId| {
         let mut worker = conversation(None, Some(work_task.clone()), None);
         worker.repo = Some(repo.to_str().unwrap().into());
         worker.cwd = repo.into();
@@ -6539,7 +6535,7 @@ fn moved_run_resumes_once_after_interrupted_placement_and_lost_reply() {
             .unwrap()[0],
         seen
     );
-    let task_steer = |work_task: &TaskId, text| {
+    let task_steer = |work_task: &WorkId, text| {
         plan.local
             .save_steer(&WorkRef::Task(work_task.clone()), &Author::User, text)
             .unwrap()
@@ -7032,7 +7028,7 @@ fn exits_within_ten_seconds(run: &mut std::process::Child) -> bool {
 }
 
 /// The carrier id of `task`'s running Graph in `db`.
-fn live_graph(db: &Path, task: &loopflow_execution::durable::TaskId) -> Option<String> {
+fn live_graph(db: &Path, task: &loopflow_model::id::WorkId) -> Option<String> {
     use rusqlite::OptionalExtension;
     rusqlite::Connection::open(db)
         .unwrap()
@@ -7045,7 +7041,7 @@ fn live_graph(db: &Path, task: &loopflow_execution::durable::TaskId) -> Option<S
         .unwrap()
 }
 
-fn first_steps_run(db: &Path, task: &loopflow_execution::durable::TaskId) -> i64 {
+fn first_steps_run(db: &Path, task: &loopflow_model::id::WorkId) -> i64 {
     step_executions(db, task, 0)
 }
 
@@ -8205,7 +8201,7 @@ fn checkout_missing_refuses_before_launch_and_recovers_after_relocation() {
     let origin = git(&path, &["remote", "get-url", "origin"]);
     let remote = "git@github.com:acme/payments.git";
     git(&path, &["remote", "set-url", "origin", remote]);
-    let task = SharedPlan::create_task(&store, &path, loopflow_execution::durable::TaskId::new());
+    let task = SharedPlan::create_task(&store, &path, loopflow_model::id::WorkId::new());
     git(&path, &["remote", "set-url", "origin", &origin]);
     let work_id = task.clone();
     let repository = store.task(&task).unwrap().unwrap().repository_id;
@@ -8400,11 +8396,7 @@ fn missing_agent_refusal_precedes_launch_and_admission() {
     repo.commit("Add test flows");
     repo.push();
     let store = loopflow_execution::store::open_sqlite(&home.join("loopflow.db")).unwrap();
-    let task = SharedPlan::create_task(
-        &store,
-        &directory,
-        loopflow_execution::durable::TaskId::new(),
-    );
+    let task = SharedPlan::create_task(&store, &directory, loopflow_model::id::WorkId::new());
     let work_id = task.clone();
     let (_server, socket) = served(&fixture);
     let mut client = Connection::open_at(Path::new(&socket)).unwrap();
@@ -9866,7 +9858,7 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
 /// The Task's live Workspace in one Machine's store.
 fn live_workspace(
     machine: &rusqlite::Connection,
-    task: &loopflow_model::durable::TaskId,
+    task: &loopflow_model::id::WorkId,
 ) -> loopflow_model::id::WorkspaceId {
     let id: String = machine
         .query_row(
@@ -9889,7 +9881,7 @@ fn server_routed_task_workspace() {
     let offline = fixture.root.path().join("bin/ssh.offline");
     let plan = SharedPlan::new(&fixture);
     let issue = uuid::Uuid::new_v4().to_string();
-    let task = loopflow_execution::durable::TaskId::from_issue(&issue);
+    let task = loopflow_model::id::WorkId::from_issue(&issue);
     SharedPlan::create_task(&plan.local, &plan.local_path, task.clone());
     SharedPlan::create_task(&plan.remote, &plan.remote_path, task.clone());
     let mini = loopflow_execution::store::machines::local_machine(&plan.remote).unwrap();
@@ -10591,7 +10583,7 @@ fn held_ended(sql: &rusqlite::Connection, terminal: &Value) {
 }
 
 /// A Task mini runs and mini's records claim, read back to the laptop.
-fn task_on_mini(fixture: &Machines) -> (SharedPlan, loopflow_execution::durable::TaskId) {
+fn task_on_mini(fixture: &Machines) -> (SharedPlan, loopflow_model::id::WorkId) {
     let plan = SharedPlan::new(fixture);
     let task = plan.task();
     loopflow_execution::store::ownership::claim_task(&plan.remote, &task)
@@ -10719,7 +10711,7 @@ fn entry_input(record: &Path) -> (Value, Value) {
 fn run_pool_task(
     fixture: &Machines,
     plan: &SharedPlan,
-    task: &loopflow_model::durable::TaskId,
+    task: &loopflow_model::id::WorkId,
     args: &[&str],
 ) -> Output {
     fixture
@@ -10733,7 +10725,7 @@ fn run_pool_task(
 fn mini_task_status(
     fixture: &Machines,
     plan: &SharedPlan,
-    task: &loopflow_model::durable::TaskId,
+    task: &loopflow_model::id::WorkId,
 ) -> Value {
     let output = mini_command(fixture, &["task", "status", task.as_str(), "--json"])
         .current_dir(&plan.remote_path)
@@ -12840,11 +12832,7 @@ fn interactive_transcript_usage_includes_open_sessions_in_repo_and_task_reports(
     let checkout = repo.path().canonicalize().unwrap();
     let home = fixture.root.path().join("local");
     let store = loopflow_execution::store::open_sqlite(&home.join("loopflow.db")).unwrap();
-    let task = SharedPlan::create_task(
-        &store,
-        &checkout,
-        loopflow_execution::durable::TaskId::new(),
-    );
+    let task = SharedPlan::create_task(&store, &checkout, loopflow_model::id::WorkId::new());
     let session = store.test_session(
         "interactive",
         &loopflow_storage::session_record::new_artifact_key(),
@@ -12961,11 +12949,7 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
     .unwrap();
     let repo = loopflow_test_support::TestRepo::new();
     let local_repo = repo.path().canonicalize().unwrap();
-    let task_id = SharedPlan::create_task(
-        &local,
-        &local_repo,
-        loopflow_execution::durable::TaskId::new(),
-    );
+    let task_id = SharedPlan::create_task(&local, &local_repo, loopflow_model::id::WorkId::new());
     let local_repo = local_repo.to_str().unwrap().to_owned();
     let task = local.task(&task_id).unwrap().unwrap();
     let project = local

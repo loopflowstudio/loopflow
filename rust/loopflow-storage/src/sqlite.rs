@@ -13,7 +13,7 @@ use crate::{
     CredentialState, ProviderAccount, ProviderAccountId, ProviderTokenReplacement, StoreError,
     StoreResult, WaveLocatorUpdate,
 };
-use loopflow_model::durable::TaskId;
+
 use loopflow_model::id::{AgentSessionId, WaveId, WorkId, WorkSelector};
 
 mod admission;
@@ -497,7 +497,7 @@ fn home_dir_in(conn: &Connection) -> StoreResult<PathBuf> {
 /// A Task's checkout on this Machine, usable without project metadata.
 #[derive(Debug, Clone)]
 pub struct TaskCheckout {
-    pub task_id: TaskId,
+    pub task_id: WorkId,
     pub issue_identifier: String,
     pub worktree: PathBuf,
 }
@@ -522,7 +522,7 @@ pub fn read_nonterminal_task_worktrees(path: &Path) -> StoreResult<Vec<PathBuf>>
 
 #[derive(Debug)]
 pub struct TaskWorktreeOwnership {
-    pub task: TaskId,
+    pub task: WorkId,
     pub path: PathBuf,
     pub completed: bool,
     pub unfinished: bool,

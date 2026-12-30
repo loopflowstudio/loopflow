@@ -584,7 +584,7 @@ pub fn checkout_file_diff(
     base_commit: &str,
     path: &str,
 ) -> OpsResult<TaskDiffSnapshot> {
-    let task_id = loopflow_storage::work::task::TaskId::new();
+    let task_id = loopflow_model::id::WorkId::new();
     let workspace = TaskComparison {
         checkout: TaskWorkspace {
             issue_identifier: "",
@@ -1165,7 +1165,8 @@ pub(in crate::ops) fn git_output_bytes(worktree: &Path, args: &[&str]) -> OpsRes
 
 #[cfg(test)]
 mod tests {
-    use loopflow_model::durable::TaskId;
+
+    use loopflow_model::id::WorkId;
 
     use super::{file_snapshot, TaskFileState, TaskWorkspace, MAX_FILE_BYTES};
     use crate::engine::{Error, ErrorCode};
@@ -1174,7 +1175,7 @@ mod tests {
     #[test]
     fn file_reads_distinguish_directories_from_missing_paths() {
         let dir = tempfile::tempdir().unwrap();
-        let task_id = TaskId::new();
+        let task_id = WorkId::new();
         let workspace = TaskWorkspace {
             issue_identifier: "TEST-1",
             task_id: &task_id,
@@ -1210,7 +1211,7 @@ mod tests {
     #[test]
     fn oversize_files_classify_from_prefix_without_buffering_text() {
         let dir = tempfile::tempdir().unwrap();
-        let task_id = TaskId::new();
+        let task_id = WorkId::new();
         let workspace = TaskWorkspace {
             issue_identifier: "TEST-1",
             task_id: &task_id,

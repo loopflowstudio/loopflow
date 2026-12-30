@@ -28,8 +28,8 @@ use crate::store::SharedStore;
 use crate::transcript::Located;
 use loopflow_harness::transcript::Source;
 use loopflow_harness::HarnessKind;
-use loopflow_model::durable::{MachineId, MoveId, RepositoryId, TaskId, TaskOwnershipEntry};
-use loopflow_model::id::{AgentSessionId, LfSessionId};
+use loopflow_model::durable::{MachineId, MoveId, RepositoryId, TaskOwnershipEntry};
+use loopflow_model::id::{AgentSessionId, LfSessionId, WorkId};
 use loopflow_storage::graph_process::Execution;
 use loopflow_storage::sqlite::work_moves::{ArrivalReceipt, MoveInFlight, MoveStage};
 use loopflow_storage::sqlite::SqliteStore;
@@ -134,7 +134,7 @@ impl MoveReceipt {
 /// What a Task carries beyond its conversation and branch.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MovedTask {
-    pub task_id: TaskId,
+    pub task_id: WorkId,
     /// The move this packet belongs to; its arrival receipt names it, and
     /// only that receipt settles the move where it was sent from.
     pub move_id: MoveId,
@@ -191,7 +191,7 @@ pub struct MovedSession {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum MovedPrimary {
     Repository,
-    Wave { wave_id: loopflow_model::id::WorkId },
+    Wave { wave_id: WorkId },
 }
 
 /// A pushed commit and the working notes Git leaves in its checkout.
@@ -260,7 +260,7 @@ pub async fn send(store: &SharedStore, id: &str, to: &MachineId) -> Result<Move>
 
 /// The Task whose conversation `session` is: the Task it is the primary
 /// Session of, else the one Task it belongs to.
-pub fn conversation_task(store: &SqliteStore, session: &str) -> Result<Option<TaskId>> {
+pub fn conversation_task(store: &SqliteStore, session: &str) -> Result<Option<WorkId>> {
     if let Some(PrimaryScope::Task(task)) = store.primary_scope(session)? {
         return Ok(Some(task));
     }
@@ -770,7 +770,7 @@ fn read_tree(base: &Path, dir: &Path, files: &mut Vec<MovedFile>) -> Result<()> 
 pub async fn arriving_task(
     store: &SharedStore,
     main: &Path,
-    task: &TaskId,
+    task: &WorkId,
     identifier: &str,
 ) -> Result<Task> {
     if let Some(saved) = store.get_task(task).await? {
@@ -1329,7 +1329,7 @@ mod tests {
             .sqlite
             .create_task(&loopflow_storage::work::task::NewTask {
                 parent_task_id: None,
-                id: loopflow_model::durable::TaskId::new(),
+                id: loopflow_model::id::WorkId::new(),
                 repository_id: repo,
                 project_id: None,
                 title: "Unregistered carrier".into(),

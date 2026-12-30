@@ -753,13 +753,13 @@ mod tests {
     use crate::test_linear_input::{InventoryFixture, SeedLinear};
     use crate::work::wave::Wave;
     use loopflow_model::durable::{Author, WorkRef};
-    use loopflow_model::id::WaveId;
+    use loopflow_model::id::{WaveId, WorkId};
     use loopflow_storage::child::ChildRef;
     use loopflow_storage::planning::{LinearIssueId, LinearProjectId};
     use loopflow_storage::work::project::{Project, ProjectId};
     use loopflow_storage::work::task::{
         CiIncident, GithubPr, LinearWritebackState, PrPhase, PrPresentation, PrPublication, Task,
-        TaskEventKind, TaskId, TaskPr, TaskPrId,
+        TaskEventKind, TaskPr, TaskPrId,
     };
     use std::env;
     use std::path::PathBuf;
@@ -843,7 +843,7 @@ mod tests {
         let now = OffsetDateTime::from_unix_timestamp(OffsetDateTime::now_utc().unix_timestamp())
             .expect("current unix time");
         let tracker_id = LinearIssueId::new(uuid::Uuid::new_v4().to_string()).unwrap();
-        let id = TaskId::from_issue(tracker_id.as_str());
+        let id = WorkId::from_issue(tracker_id.as_str());
         Task {
             parent_task_id: None,
             repository_id: crate::repository::location::ensure_repository(
@@ -1329,7 +1329,7 @@ mod tests {
                         )
                         .unwrap(),
                         due_date: None,
-                        id: TaskId::new(),
+                        id: WorkId::new(),
                         project_id: Some(project.id),
                         title: "Retain this plan".into(),
                         description: "Saved before placement".into(),

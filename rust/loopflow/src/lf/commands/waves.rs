@@ -1351,10 +1351,7 @@ async fn task_detail(
 
 /// The Task's conversation, as `lf session list` reads it; `None` before it
 /// has one.
-fn task_conversation(
-    store: &SharedStore,
-    task: &loopflow_model::durable::TaskId,
-) -> Result<Option<SessionFacts>> {
+fn task_conversation(store: &SharedStore, task: &WorkId) -> Result<Option<SessionFacts>> {
     let Some(session) =
         store
             .sqlite
@@ -1369,7 +1366,7 @@ fn task_conversation(
 
 /// `lf task status`'s conversation line for `task`, as the server wrote it;
 /// `None` before it has one.
-pub fn task_conversation_line(task: &loopflow_model::durable::TaskId) -> Result<Option<String>> {
+pub fn task_conversation_line(task: &WorkId) -> Result<Option<String>> {
     let Some(store) = loopflow_execution::store::read_existing_registry()? else {
         return Ok(None);
     };
@@ -1755,16 +1752,11 @@ struct DetailReads<'a> {
     planning_connections: HashMap<String, bool>,
     /// Each Task's own Workflow, else its Wave's, repository's or the builtin
     /// default, with that source; a default is resolved once per Wave and repository.
-    selections: HashMap<
-        loopflow_model::durable::TaskId,
-        (String, Option<loopflow_execution::config::ConfigSource>),
-    >,
+    selections: HashMap<WorkId, (String, Option<loopflow_execution::config::ConfigSource>)>,
     repositories: HashMap<loopflow_model::durable::RepositoryId, RepositoryReads>,
-    work_settings:
-        HashMap<loopflow_model::durable::TaskId, Vec<loopflow_storage::sqlite::WorkSettings>>,
+    work_settings: HashMap<WorkId, Vec<loopflow_storage::sqlite::WorkSettings>>,
     /// Each Task's latest Graph and what its execution reads, asked once.
-    graphs:
-        HashMap<loopflow_model::durable::TaskId, loopflow_storage::graph_process::GraphExecution>,
+    graphs: HashMap<WorkId, loopflow_storage::graph_process::GraphExecution>,
     execution: loopflow_storage::sqlite::GraphExecutionFacts,
 }
 
@@ -3923,7 +3915,7 @@ mod tests {
         let database = directory.path().join("released.db");
         let conn = rusqlite::Connection::open(&database).unwrap();
         loopflow_execution::store::migrations::apply_before_migration(&conn, "task_paused");
-        let task = loopflow_model::durable::TaskId::new();
+        let task = loopflow_model::id::WorkId::new();
         let fixture = include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../loopflow-storage/tests/fixtures/migrations/work_stream_released.sql"
@@ -4019,7 +4011,7 @@ mod tests {
             .create_task(&loopflow_execution::work::task::NewTask {
                 parent_task_id: None,
                 repository_id: repo_id.clone(),
-                id: loopflow_model::durable::TaskId::new(),
+                id: loopflow_model::id::WorkId::new(),
                 project_id: None,
                 title: "Blocked breakpoint".into(),
                 description: String::new(),

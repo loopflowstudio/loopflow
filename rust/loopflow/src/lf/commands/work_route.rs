@@ -7,9 +7,7 @@ use anyhow::{anyhow, Result};
 use loopflow_execution::durable::TaskExecutionRoute;
 use loopflow_execution::machine::task::{read_registry, resolve_task_id};
 use loopflow_execution::ops::work_move::packet::other_machine;
-use loopflow_model::durable::{
-    Machine, MachineId, RepositoryId, RepositoryIdentity, TaskId, TaskRunsOn,
-};
+use loopflow_model::durable::{Machine, MachineId, RepositoryId, RepositoryIdentity, TaskRunsOn};
 use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::repositories::RepositoryCheckoutRecord;
 use loopflow_storage::sqlite::SqliteStore;
@@ -23,7 +21,7 @@ pub(super) struct TaskPeer {
 }
 
 impl TaskPeer {
-    pub fn resolve(store: &SqliteStore, task: &TaskId) -> Result<Option<Self>> {
+    pub fn resolve(store: &SqliteStore, task: &WorkId) -> Result<Option<Self>> {
         let (local, ownership) = store.saved_task_ownership(task)?;
         let Some(mut runs_on) = ownership.runs_on(&local) else {
             return Ok(None);
@@ -414,7 +412,7 @@ pub fn resolve_repository_selection(cli: &mut Cli) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn checkout_owner(store: &SqliteStore, directory: &Path) -> Result<Option<TaskId>> {
+pub(crate) fn checkout_owner(store: &SqliteStore, directory: &Path) -> Result<Option<WorkId>> {
     let Ok(root) = loopflow_execution::git::worktree_root(directory) else {
         return Ok(None);
     };
@@ -1077,7 +1075,7 @@ pub fn location(
     };
     // A full unknown Task ID remains an unavailable observation, not creation input.
     let task = resolve_task_id(&store, selector, repo.as_deref())?
-        .or_else(|| TaskId::parse(selector).ok())
+        .or_else(|| WorkId::parse(selector).ok())
         .ok_or_else(|| anyhow!("Task {selector} is unavailable"))?;
     if let Some(global) = cli.task.as_deref() {
         anyhow::ensure!(
@@ -1120,7 +1118,8 @@ mod tests {
     use crate::lf::Cli;
 
     use clap::Parser;
-    use loopflow_model::durable::{RepositoryId, TaskId};
+    use loopflow_model::durable::RepositoryId;
+    use loopflow_model::id::WorkId;
     use loopflow_storage::work::task::NewTask;
 
     #[test]
@@ -1128,8 +1127,8 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let store =
             loopflow_execution::store::opening::open_ephemeral(&home.path().join("db")).unwrap();
-        let first = TaskId::parse("task_abcd1234400080000000000000000001").unwrap();
-        let second = TaskId::parse("task_abcd1235400080000000000000000002").unwrap();
+        let first = WorkId::parse("task_abcd1234400080000000000000000001").unwrap();
+        let second = WorkId::parse("task_abcd1235400080000000000000000002").unwrap();
         let selected_path = home.path().join("selected");
         let other_path = home.path().join("other");
         std::fs::create_dir(&selected_path).unwrap();

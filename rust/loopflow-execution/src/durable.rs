@@ -1,3 +1,4 @@
+use loopflow_model::id::WorkId;
 pub use loopflow_storage::execution::*;
 use serde::{Deserialize, Serialize};
 
@@ -5,7 +6,7 @@ use serde::{Deserialize, Serialize};
 /// may claim it when it is unowned or its owner's Machine is unknown.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskExecutionRoute {
-    pub task_id: TaskId,
+    pub task_id: WorkId,
     /// The tracker key shared by both Machines, or the trackerless Task ID.
     pub checkout: Option<String>,
     pub repository_id: RepositoryId,

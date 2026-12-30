@@ -3,7 +3,7 @@ use super::children::{task_wave_scope, TASK_VISIBLE};
 use super::SqliteStore;
 use crate::execution::{TaskSection, TaskState};
 use crate::{StoreError, StoreResult};
-use loopflow_model::durable::{RepositoryId, TaskId};
+use loopflow_model::durable::RepositoryId;
 use loopflow_model::id::WorkId;
 use rusqlite::{params, Connection};
 use std::cmp::Reverse;
@@ -11,7 +11,7 @@ use std::collections::HashMap;
 
 #[derive(Debug)]
 pub struct WorkspaceTask {
-    pub id: TaskId,
+    pub id: WorkId,
     pub title: String,
     pub checkout: Option<String>,
 }
@@ -56,7 +56,7 @@ impl SqliteStore {
             if lifecycle.is_terminal() {
                 continue;
             }
-            let id = row.get::<_, TaskId>(0)?;
+            let id = row.get::<_, WorkId>(0)?;
             let task = WorkspaceTask {
                 id,
                 title: row.get(1)?,

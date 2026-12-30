@@ -9,11 +9,12 @@ use super::{block_on_task, checkout_owner, lock_task_pr_mutation, task_error, ta
 use crate::git::worktrees::git_common_dir;
 use crate::git::{rev_parse, worktree_root};
 use crate::ops::error::OpsResult;
-use loopflow_storage::work::task::{Task, TaskId};
+use loopflow_model::id::WorkId;
+use loopflow_storage::work::task::Task;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub(super) struct DesignHandoff {
-    source_task: Option<TaskId>,
+    source_task: Option<WorkId>,
     source_issue: Option<String>,
     source_path: PathBuf,
     source_commit: String,

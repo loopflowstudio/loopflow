@@ -205,7 +205,7 @@ pub(super) async fn read_local_task(
     impediments: &mut Vec<String>,
 ) -> anyhow::Result<Option<loopflow_storage::work::task::Task>> {
     let id = match &resolution.task {
-        ContextFact::Bound { value, .. } => loopflow_model::durable::TaskId::parse(value)?,
+        ContextFact::Bound { value, .. } => loopflow_model::id::WorkId::parse(value)?,
         ContextFact::Unbound => {
             anyhow::bail!("No Task selected; name a Task or run from its checkout")
         }

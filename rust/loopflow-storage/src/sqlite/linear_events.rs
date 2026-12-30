@@ -8,7 +8,7 @@ use crate::planning::{
 };
 use crate::planning_sync::TrackerKind;
 use crate::{StoreError, StoreResult};
-use loopflow_model::durable::TaskId;
+
 use loopflow_model::id::{WaveId, WorkId};
 use loopflow_model::plan::{Disposition, LinkBinding, PlanField, WorkValue as Edit};
 use rusqlite::{named_params, params, Connection, OptionalExtension, Transaction};
@@ -571,12 +571,12 @@ fn put_item(
                  WHERE t.external_issue_id=?1 AND w.repo=?2 AND t.planning_state IS NOT 'completed'",
                 params![item.id,repo,observed_at])?;
         }
-        let task: Option<TaskId> = conn
+        let task: Option<WorkId> = conn
             .query_row(
                 "SELECT t.id FROM tasks t JOIN repository_plans r ON r.id=t.repository_id
              WHERE t.external_issue_id=?1 AND r.repo=?2",
                 params![item.id, repo],
-                |row| row.get::<_, TaskId>(0),
+                |row| row.get::<_, WorkId>(0),
             )
             .optional()?;
         if let Some(task) = task {
@@ -783,7 +783,7 @@ fn apply_items(
     let observations = query
         .query_map(params![repo, tracker, item_ids], |row| {
             Ok((
-                row.get::<_, Option<TaskId>>(0)?,
+                row.get::<_, Option<WorkId>>(0)?,
                 row.get::<_, i64>(1)?,
                 row.get::<_, String>(3)?,
                 row.get::<_, Option<String>>(4)?,
@@ -819,7 +819,7 @@ fn apply_items(
     for (existing, observed_at, external, revision, project, mut edits, disposition) in observations
     {
         let updating = existing.is_some();
-        let id = existing.unwrap_or_else(|| TaskId::from_issue(&external));
+        let id = existing.unwrap_or_else(|| WorkId::from_issue(&external));
         edits.push(Edit::Disposition(disposition.clone()));
         edits.push(Edit::TaskProject(project));
         if updating {
@@ -898,7 +898,7 @@ fn observe_placement(
             SELECT 1 FROM tracker_events e WHERE e.issue_id=i.id AND e.removed=1)"
     ))?;
     struct Placement {
-        work: loopflow_model::durable::TaskId,
+        work: WorkId,
         held_parent: Option<String>,
         observed_parent: Option<Option<String>>,
         revision: Option<String>,
@@ -908,7 +908,7 @@ fn observe_placement(
     let placements = query
         .query_map(params![repo, tracker, item_ids], |row| {
             Ok(Placement {
-                work: row.get::<_, TaskId>(0)?,
+                work: row.get::<_, WorkId>(0)?,
                 held_parent: row.get(1)?,
                 observed_parent: row.get::<_, bool>(4)?.then(|| row.get(2)).transpose()?,
                 revision: row.get(3)?,
@@ -962,7 +962,7 @@ fn observe_placement(
 /// adopted state is a Task event; a removal the tracker undid restores the Task.
 fn record_retirements(
     tx: &Transaction<'_>,
-    task: &loopflow_model::durable::TaskId,
+    task: &WorkId,
     retired: &[TrackerAction],
     observed_state: Option<&Disposition>,
 ) -> StoreResult<()> {
@@ -1015,13 +1015,13 @@ mod tests {
     fn a_creation_in_an_unlinked_project_rebases_the_next_edit_on_accepted_prose() {
         use crate::planning_sync::TrackerKind::Linear;
         use crate::sqlite::tracker_actions::{ActionKind, ActionOwner, ActionPhase};
-        use loopflow_model::durable::TaskId;
+        use loopflow_model::id::WorkId;
         use loopflow_model::plan::WorkValue;
 
         let dir = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
         let repo = "/repo";
-        let task = TaskId::new();
+        let task = WorkId::new();
         store
             .create_task(&crate::work::task::NewTask {
                 id: task.clone(),
@@ -1068,11 +1068,11 @@ mod tests {
         use crate::planning_sync::TrackerKind::{Asana, Linear};
         use crate::sqlite::tracker_actions::{ActionOwner, ActionPhase};
         use crate::work::task::NewTask;
-        use loopflow_model::durable::TaskId;
+        use loopflow_model::id::WorkId;
         use uuid::Uuid;
 
         for tracker in [Linear, Asana] {
-            for task in [TaskId::new(), TaskId::from_issue_uuid(Uuid::new_v4())] {
+            for task in [WorkId::new(), WorkId::from_issue_uuid(Uuid::new_v4())] {
                 let dir = tempfile::tempdir().unwrap();
                 let sender = crate::test_fixture::open(&dir.path().join("sender")).unwrap();
                 let receiver = crate::test_fixture::open(&dir.path().join("receiver")).unwrap();
@@ -1122,7 +1122,7 @@ mod tests {
     fn linear_and_a_spoke_upload_admit_one_task() {
         use crate::planning_sync::TrackerKind::Linear;
         use crate::sqlite::tracker_actions::{ActionKind, ActionOwner, ActionPhase};
-        use loopflow_model::durable::TaskId;
+        use loopflow_model::id::WorkId;
         use loopflow_model::plan::WorkValue;
         use loopflow_model::plan::{PlanApplyRequest, PlanRecordKind, PLAN_PROTOCOL_VERSION};
 
@@ -1145,7 +1145,7 @@ mod tests {
         issue.id = uuid::Uuid::new_v4().to_string();
         issue.project_id = Some(inventory.project.id.clone());
         issue.revision = Some("2026-11-01T00:00:01Z".into());
-        let task = TaskId::from_issue(&issue.id);
+        let task = WorkId::from_issue(&issue.id);
         super::accept_linear_project_in(&laptop, &project.wave_id, &inventory.project, 1, Linear)
             .unwrap();
         super::accept_linear_inventory_in(&laptop, project.wave_id.as_str(), &inventory, 1)
@@ -1299,7 +1299,7 @@ mod tests {
         observe(&done);
         let task = store.task_by_issue(&done.id).unwrap().unwrap().id;
         // Done here before its issue was sent: the reclaim leaves it nowhere to go.
-        let unsent = loopflow_model::durable::TaskId::new();
+        let unsent = loopflow_model::id::WorkId::new();
         store
             .create_task(&crate::work::task::NewTask {
                 parent_task_id: None,
@@ -1375,7 +1375,7 @@ mod tests {
         let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
         let repository = crate::test_fixture::repository(&store, "/repo");
         let task_in = |project: &loopflow_model::durable::ProjectId| {
-            let id = loopflow_model::durable::TaskId::new();
+            let id = loopflow_model::id::WorkId::new();
             store
                 .create_task(&crate::work::task::NewTask {
                     parent_task_id: None,
@@ -1439,7 +1439,8 @@ mod tests {
         use crate::planning_sync::TrackerKind::Linear;
         use crate::sqlite::tracker_actions::{ActionKind, ActionOwner};
         use crate::work::{task::NewTask, wave::Wave};
-        use loopflow_model::{durable::TaskId, id::WaveId};
+        use loopflow_model::id::WaveId;
+        use loopflow_model::id::WorkId;
 
         let dir = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
@@ -1467,7 +1468,7 @@ mod tests {
         let file = |name: &str, project, parent_task_id| {
             store
                 .create_task(&NewTask {
-                    id: TaskId::new(),
+                    id: WorkId::new(),
                     repository_id: root.clone(),
                     project_id: Some(project),
                     parent_task_id,
@@ -1673,7 +1674,8 @@ mod tests {
         use crate::planning_sync::TrackerKind::{Asana, Linear};
         use crate::test_fixture;
         use crate::work::{task::NewTask, wave::Wave};
-        use loopflow_model::{durable::TaskId, id::WaveId};
+        use loopflow_model::id::WaveId;
+        use loopflow_model::id::WorkId;
 
         for tracker in [Linear, Asana] {
             let dir = tempfile::tempdir().unwrap();
@@ -1704,7 +1706,7 @@ mod tests {
 
             let task = store
                 .create_task(&NewTask {
-                    id: TaskId::new(),
+                    id: WorkId::new(),
                     repository_id: root,
                     project_id: Some(store.wave_project(nested.id()).unwrap()),
                     parent_task_id: None,
@@ -1750,7 +1752,7 @@ mod tests {
                 ..issue.clone()
             };
             observe(&parent, 4);
-            assert_eq!(saved().parent_task_id, Some(TaskId::from_issue(&parent.id)));
+            assert_eq!(saved().parent_task_id, Some(WorkId::from_issue(&parent.id)));
             assert_eq!(saved().wave_id.as_ref(), Some(&platform.wave_id));
 
             issue.parent_id = None;
@@ -1852,7 +1854,7 @@ mod tests {
     fn a_work_project_keeps_a_newer_order_when_the_previous_send_arrives() {
         use crate::planning_sync::TrackerKind::Linear;
         use crate::sqlite::tracker_actions::{ActionOwner, ActionPhase};
-        use loopflow_model::{durable::TaskId, id::WorkId, plan::PlanField};
+        use loopflow_model::{id::WorkId, plan::PlanField};
         let dir = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
         let repo = "/repo";
@@ -1870,7 +1872,7 @@ mod tests {
             .unwrap();
         let mut board = inventory();
         super::link_work_project(&store, &id, &board.project, 1, Linear, true).unwrap();
-        let [first, second] = [TaskId::new(), TaskId::new()];
+        let [first, second] = [WorkId::new(), WorkId::new()];
         board.items = [&first, &second]
             .into_iter()
             .enumerate()
@@ -2112,7 +2114,7 @@ mod tests {
         let wave_project = || store.project_of_wave(&own.wave_id).unwrap().unwrap().id;
         assert_eq!(wave_project(), own.id);
         assert_eq!(store.wave_project(&own.wave_id).unwrap(), own.id);
-        let task = loopflow_model::durable::TaskId::new();
+        let task = loopflow_model::id::WorkId::new();
         let repository = crate::test_fixture::repository(&store, "/repo");
         {
             let mut conn = store.conn.lock().unwrap();

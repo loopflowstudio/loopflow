@@ -411,7 +411,7 @@ mod tests {
         .unwrap();
         let task = other
             .create_task(&loopflow_storage::work::task::NewTask {
-                id: loopflow_model::durable::TaskId::new(),
+                id: loopflow_model::id::WorkId::new(),
                 repository_id: loopflow_storage::test_fixture::repository(&other, "/repo"),
                 project_id: None,
                 title: "Attend".into(),

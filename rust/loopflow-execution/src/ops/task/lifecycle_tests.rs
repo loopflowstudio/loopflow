@@ -14,10 +14,10 @@ use crate::linear::{LinearIssueId, LinearProjectId};
 use crate::ops::linear::{LinearRefresh, LinearTestContext, LINEAR_TEST_CONTEXT};
 use crate::store::{open_ephemeral_store, CredentialType, ProviderToken, StorageConfig};
 use crate::work::wave::Wave;
-use loopflow_model::id::WaveId;
+use loopflow_model::id::{WaveId, WorkId};
 use loopflow_storage::work::project::{Project, ProjectId};
 use loopflow_storage::work::task::{
-    GithubPr, LinearWritebackState, Observation, PrPublication, Task, TaskId, TaskPr, TaskPrId,
+    GithubPr, LinearWritebackState, Observation, PrPublication, Task, TaskPr, TaskPrId,
 };
 
 struct Running {
@@ -320,7 +320,7 @@ fn fixture(
         parent_task_id: None,
         repository_id: crate::repository::location::ensure_repository(&store.sqlite, wave.repo())
             .unwrap(),
-        id: TaskId::from_issue("source-issue"),
+        id: WorkId::from_issue("source-issue"),
 
         tracker_id: Some(LinearIssueId::new("source-issue").unwrap()),
         revision: 0,

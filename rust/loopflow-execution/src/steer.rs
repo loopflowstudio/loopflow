@@ -340,7 +340,7 @@ pub fn idle_conversations(
 pub struct StepConversation {
     pub adapter: SteerAdapter,
     pub thread: String,
-    pub task: loopflow_model::durable::TaskId,
+    pub task: loopflow_model::id::WorkId,
     /// When its provider process started: a run that ended before then is
     /// not this conversation's to show.
     pub started_at: i64,

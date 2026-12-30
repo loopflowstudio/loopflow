@@ -226,7 +226,8 @@ impl SqliteStore {
 mod tests {
     use super::*;
     use loopflow_model::comment::{TaskComment, TaskCommentAuthor};
-    use loopflow_model::durable::TaskId;
+
+    use loopflow_model::id::WorkId;
 
     #[test]
     fn a_local_save_and_peer_dispatch_compete_for_one_steer() {
@@ -292,7 +293,7 @@ mod tests {
         let other = crate::test_fixture::open(&path).unwrap();
         let task = store
             .create_task(&crate::work::task::NewTask {
-                id: TaskId::new(),
+                id: WorkId::new(),
                 repository_id: crate::test_fixture::repository(&store, "/repo"),
                 project_id: None,
                 parent_task_id: None,

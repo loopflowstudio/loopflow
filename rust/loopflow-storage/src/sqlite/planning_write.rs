@@ -900,11 +900,11 @@ mod tests {
     use crate::sqlite::{SessionCaller, SqliteStore};
     use crate::work::task::NewTask;
     use crate::work::wave::Wave;
-    use loopflow_model::durable::{ProjectId, TaskId};
-    use loopflow_model::id::WaveId;
+    use loopflow_model::durable::ProjectId;
+    use loopflow_model::id::{WaveId, WorkId};
     use loopflow_model::plan::{Disposition, WorkValue as Edit};
 
-    fn plan(store: &SqliteStore) -> TaskId {
+    fn plan(store: &SqliteStore) -> WorkId {
         let wave = Wave::new(WaveId::new(), "planning".into(), "/repo".into());
         crate::test_fixture::wave(store, &wave);
         let project = ProjectId::for_wave(wave.id());
@@ -927,7 +927,7 @@ mod tests {
             .unwrap();
             tx.commit().unwrap();
         }
-        let id = TaskId::new();
+        let id = WorkId::new();
         store
             .create_task(&NewTask {
                 parent_task_id: None,
@@ -1082,7 +1082,7 @@ mod tests {
         let repo = crate::test_fixture::repository(&store, "/saved/repository");
         let wave = Wave::new(WaveId::new(), "delivery".into(), "/saved/repository".into());
         crate::test_fixture::wave(&store, &wave);
-        let task = TaskId::new();
+        let task = WorkId::new();
         store
             .create_task(&NewTask {
                 parent_task_id: None,

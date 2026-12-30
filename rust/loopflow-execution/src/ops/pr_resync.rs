@@ -2,7 +2,7 @@
 //! for a head that must wait for a person's decision.
 use std::path::Path;
 
-use loopflow_model::durable::TaskId;
+use loopflow_model::id::WorkId;
 use loopflow_storage::execution::TaskState;
 use loopflow_storage::pr_landing::PrLandingState;
 use loopflow_storage::session::{SessionWork, WorkSource};
@@ -21,7 +21,7 @@ use crate::store::ProcessIdentityEvidence;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct ResyncReport {
-    pub work: TaskId,
+    pub work: WorkId,
     pub number: u32,
     #[serde(flatten)]
     pub outcome: Outcome,
@@ -93,7 +93,7 @@ pub fn unarmed(row: &WorkspaceFacts, pr: &WorkspacePr) -> bool {
         })
 }
 
-fn idle(db: &SqliteStore, work: &TaskId, pr: &TaskPrId, repo: &Path) -> OpsResult<bool> {
+fn idle(db: &SqliteStore, work: &WorkId, pr: &TaskPrId, repo: &Path) -> OpsResult<bool> {
     let facts = db.work_execution_facts(work.clone()).map_err(task_error)?;
     if !matches!(
         db.task_state(work).map_err(task_error)?,
@@ -177,7 +177,7 @@ fn attempt(
     db: &SqliteStore,
     row: &WorkspaceFacts,
     pr: &WorkspacePr,
-    work: &TaskId,
+    work: &WorkId,
     number: u32,
 ) -> OpsResult<Outcome> {
     let repo = &row.workspace.path;

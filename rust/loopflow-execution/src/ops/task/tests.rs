@@ -10,12 +10,13 @@ use crate::task_graph::tests::test_merges;
 use crate::test_linear_input::SeedLinear;
 use crate::work::wave::Wave;
 use loopflow_model::durable::{WorkRef, WorkStatus};
+use loopflow_model::id::WorkId;
 use loopflow_storage::child::ChildRef;
 use loopflow_storage::pr_landing::{NewPrLanding, PrLanding, PrLandingState};
 use loopflow_storage::work::project::{Project, ProjectId};
 use loopflow_storage::work::task::{
     GithubPr, Observation, PrMergeMode, PrMergeRequest, PrPresentation, PrPublication, Task,
-    TaskEventKind, TaskId, TaskPr, TaskPrId,
+    TaskEventKind, TaskPr, TaskPrId,
 };
 use std::ffi::OsString;
 use std::os::unix::fs::PermissionsExt;
@@ -803,7 +804,7 @@ async fn task_fixture_at(identifier: &str, repository: std::path::PathBuf) -> Ta
         parent_task_id: None,
         repository_id: crate::repository::location::ensure_repository(&store.sqlite, wave.repo())
             .unwrap(),
-        id: TaskId::new(),
+        id: WorkId::new(),
 
         revision: 0,
         tracker_id: Some(LinearIssueId::new(format!("{identifier}-issue")).unwrap()),
@@ -1119,7 +1120,7 @@ fn task_changes_offer_first_parent_commits_without_merges() {
     git(&["merge", "-q", "--no-edit", "main"]);
     let merge = git(&["rev-parse", "HEAD"]);
     let after = commit("task.txt", "lf implement: after");
-    let id = TaskId::new();
+    let id = WorkId::new();
     let changes = super::snapshot::changes_snapshot(super::TaskComparison {
         checkout: super::TaskWorkspace {
             issue_identifier: "TEST-1",
@@ -1188,7 +1189,7 @@ fn task_changes_count_each_files_stops_before_any_patch_is_read() {
     git(&["add", "binary.bin"]);
     file("new.txt", &lines(&["a", "b", "c"]));
     file("empty.txt", "");
-    let id = TaskId::new();
+    let id = WorkId::new();
     let changes = super::snapshot::changes_snapshot(super::TaskComparison {
         checkout: super::TaskWorkspace {
             issue_identifier: "TEST-1",
@@ -1305,7 +1306,7 @@ fn task_files_compare_net_parent_head_and_revisioned_drafts() {
         "\u{feff}notes\r\n",
     )
     .unwrap();
-    let id = TaskId::new();
+    let id = WorkId::new();
     let workspace = super::TaskComparison {
         checkout: super::TaskWorkspace {
             issue_identifier: "TEST-1",
@@ -1465,7 +1466,7 @@ fn task_files_read_committed_versions_and_carry_binary_bytes() {
     let parent = git(&["rev-parse", "HEAD"]);
     std::fs::write(repo.path().join("notes.md"), "second\n").unwrap();
     std::fs::remove_file(repo.path().join("image.png")).unwrap();
-    let id = TaskId::new();
+    let id = WorkId::new();
     let workspace = super::TaskWorkspace {
         issue_identifier: "TEST-1",
         task_id: &id,
@@ -2268,7 +2269,7 @@ async fn stacking_is_idempotent_and_preserves_history() {
         .unwrap()
         .unwrap();
     let mut parent_task = fixture.task.clone();
-    parent_task.id = TaskId::new();
+    parent_task.id = WorkId::new();
     parent_task.tracker_id = Some(LinearIssueId::new("stack-parent-issue").unwrap());
     parent_task.identifier = "STACK-2".into();
     parent_task.worktree = Some(repo.path().join("parent"));
@@ -2333,7 +2334,7 @@ async fn stacking_is_idempotent_and_preserves_history() {
 
     let current = store.get_task(&fixture.task.id).await.unwrap().unwrap();
     let mut next_task = parent_task.clone();
-    next_task.id = TaskId::new();
+    next_task.id = WorkId::new();
     next_task.tracker_id = None;
     next_task.branch = "test/next-parent".into();
     next_task.workspace_slug = "next-parent".into();
@@ -2393,7 +2394,7 @@ async fn stacking_retry_keeps_a_merged_parent_without_republishing_its_branch() 
     pr.merge_commit = Some(repo.head_sha());
     parent.store.update_task_pr(&pr).await.unwrap();
     let child = Task {
-        id: TaskId::new(),
+        id: WorkId::new(),
         parent_pr_id: Some(pr.id.clone()),
         ..parent.task.clone()
     };
@@ -2730,7 +2731,7 @@ async fn task_preparation_stacks_on_an_unpushed_parent_branch_without_a_pr() {
     )
     .unwrap();
     let child = Task {
-        id: TaskId::new(),
+        id: WorkId::new(),
         ..parent.task.clone()
     };
     let options = super::TaskProcessOptions {
@@ -2814,7 +2815,7 @@ async fn task_preparation_stacks_on_a_placed_parent_with_an_abandoned_pr() {
     previous.abandoned_at = Some(previous.created_at);
     parent.store.update_task_pr(&previous).await.unwrap();
     let child = Task {
-        id: TaskId::new(),
+        id: WorkId::new(),
         ..parent.task.clone()
     };
     let prepared = super::prepare_task_placement(
@@ -2891,7 +2892,7 @@ async fn task_preparation_stacks_without_moving_a_published_parents_merge_reques
     let local_tip = repo.head_sha();
     repo.checkout("main");
     let child = Task {
-        id: TaskId::new(),
+        id: WorkId::new(),
         ..parent.task.clone()
     };
     let prepared = super::prepare_task_placement(
@@ -3077,7 +3078,7 @@ esac
             std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         let child = Task {
-            id: TaskId::new(),
+            id: WorkId::new(),
             ..parent.task.clone()
         };
         let prepared = super::prepare_task_placement(
@@ -3180,7 +3181,7 @@ async fn task_preparation_stacks_on_origin_when_the_parent_branch_diverged() {
     repo.commit("Local parent work");
     repo.checkout("main");
     let child = Task {
-        id: TaskId::new(),
+        id: WorkId::new(),
         ..parent.task.clone()
     };
     let options = super::TaskProcessOptions {
@@ -3519,7 +3520,7 @@ fn abandoning_children_waits_for_live_work_but_not_an_idle_conversation() {
     ledger.set_db_path(fixture.database_path.clone());
     let store = &fixture.store;
     let mut parent = fixture.task.clone();
-    parent.id = TaskId::new();
+    parent.id = WorkId::new();
     parent.tracker_id = None;
     store.sqlite.seed_unplaced_task(&parent);
     let conn = rusqlite::Connection::open(&fixture.database_path).unwrap();
@@ -3677,7 +3678,7 @@ async fn a_completion_refused_inside_the_transaction_is_a_conflict() {
     )
     .unwrap();
     let mut child = fixture.task.clone();
-    child.id = TaskId::new();
+    child.id = WorkId::new();
     child.identifier = "RACE-2".into();
     child.tracker_id = None;
     child.parent_task_id = Some(fixture.task.id.clone());

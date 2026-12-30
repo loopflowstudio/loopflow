@@ -10,7 +10,7 @@ use loopflow_model::contract::{
     RunState, RunStatus, SessionStatus, UnixSeconds, WorkAgent, WorkExecution, WorkExecutionStatus,
 };
 use loopflow_model::delivery::PrLandingState;
-use loopflow_model::durable::TaskId;
+
 use loopflow_model::id::WorkId;
 use loopflow_model::session::{SessionAvailability, SessionState};
 use loopflow_storage::address::TemporaryRoots;
@@ -303,7 +303,7 @@ fn sessions(
 /// Titles need the same status and step, without loading every conversation.
 pub(crate) fn title_standing(
     store: &SqliteStore,
-    task: &TaskId,
+    task: &WorkId,
 ) -> anyhow::Result<(Option<String>, Option<String>)> {
     let facts = store.work_execution_facts(task.clone())?;
     let (execution, step) = project_execution(facts, Vec::new())?;
@@ -971,7 +971,7 @@ mod tests {
             return;
         };
         let missing = checkout_parent.path().join("missing");
-        let task = TaskId::new();
+        let task = WorkId::new();
         let pid = std::process::id();
         let started = crate::process::os_process::process_started_at(pid)
             .unwrap()

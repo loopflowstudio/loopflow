@@ -1,4 +1,4 @@
-use loopflow_model::durable::TaskId;
+use loopflow_model::id::WorkId;
 use rusqlite::{params, OptionalExtension, TransactionBehavior};
 
 use super::SqliteStore;
@@ -143,7 +143,7 @@ impl SqliteStore {
             let tasks = query
                 .query_map(
                     [super::children::ids_json(linear_repos.iter().copied())],
-                    |row| row.get::<_, TaskId>(0),
+                    |row| row.get::<_, WorkId>(0),
                 )?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             super::task_ownership::reassert_in(&tx, &tasks, true, Some(TrackerKind::Linear))?;

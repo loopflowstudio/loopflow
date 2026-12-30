@@ -1,6 +1,7 @@
 //! Observe workspace roots before taking storage-owned admission leases.
 use super::{sqlite::SqliteStore, StoreError, StoreResult};
-use loopflow_model::durable::TaskId;
+
+use loopflow_model::id::WorkId;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 
@@ -18,7 +19,7 @@ pub(crate) fn lock_session_checkouts(
 pub fn lock_task_checkouts(
     store: &SqliteStore,
     workspaces: &[&Path],
-    task: Option<&TaskId>,
+    task: Option<&WorkId>,
 ) -> StoreResult<Vec<File>> {
     let mut roots = task
         .map(|id| store.task(id))

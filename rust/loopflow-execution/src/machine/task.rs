@@ -3,14 +3,14 @@ use crate::durable::TaskExecutionRoute;
 use crate::ops::task::remote::TaskSource;
 use crate::store::ownership::task_execution_route;
 use anyhow::{Context, Result};
-use loopflow_model::durable::TaskId;
+
 use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::task::Task;
 use loopflow_storage::StoreResult;
 use std::path::Path;
 
-pub fn resident_args(args: &[String], work: Option<&str>, task_id: Option<&TaskId>) -> Vec<String> {
+pub fn resident_args(args: &[String], work: Option<&str>, task_id: Option<&WorkId>) -> Vec<String> {
     // Automatic Work routing carries the resolved plan, not a path on this Machine.
     let work_flag = work.map(|work| format!("--work={work}"));
     let mut result = Vec::new();
@@ -208,7 +208,7 @@ pub fn remote_ownership_writer(work: &WorkId) -> Result<Option<TaskExecutionRout
 }
 
 /// While an outgoing move is waiting to arrive, writes still belong here.
-pub fn move_awaiting_arrival(store: &SqliteStore, task: &TaskId) -> Result<bool> {
+pub fn move_awaiting_arrival(store: &SqliteStore, task: &WorkId) -> Result<bool> {
     let Some(moving) = store.task_move_in_flight(task)? else {
         return Ok(false);
     };
@@ -223,7 +223,7 @@ pub fn resolve_task_id(
     store: &SqliteStore,
     selector: &str,
     repo: Option<&str>,
-) -> Result<Option<TaskId>> {
+) -> Result<Option<WorkId>> {
     let task = crate::store::children::resolve_task_id(store, selector, repo)?;
     if let Some(repo) = repo.filter(|_| task.is_none()) {
         anyhow::ensure!(

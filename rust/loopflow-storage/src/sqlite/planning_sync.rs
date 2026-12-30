@@ -9,7 +9,8 @@ use super::tracker_actions::{read_action, COLUMNS, IN_REPO, PROJECT_ACTION};
 use super::SqliteStore;
 use crate::planning_sync::{TrackerActionStatus, TrackerActions, RETIREMENT_NOTICE_SECONDS};
 use crate::StoreResult;
-use loopflow_model::durable::{ProjectId, TaskId};
+use loopflow_model::durable::ProjectId;
+use loopflow_model::id::WorkId;
 
 // Creations already bound wait only to be resolved.
 fn shown() -> String {
@@ -19,7 +20,7 @@ fn shown() -> String {
 }
 
 impl SqliteStore {
-    pub fn task_tracker_actions(&self, task: &TaskId) -> StoreResult<TrackerActions> {
+    pub fn task_tracker_actions(&self, task: &WorkId) -> StoreResult<TrackerActions> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.savepoint()?;
         let actions = task_tracker_actions_in(&tx, std::slice::from_ref(task))?
@@ -89,9 +90,9 @@ impl SqliteStore {
 /// across all repositories.
 pub(super) fn task_tracker_actions_in(
     conn: &Connection,
-    tasks: &[TaskId],
-) -> StoreResult<HashMap<TaskId, TrackerActions>> {
-    let ids = ids_json(tasks.iter().map(TaskId::as_str));
+    tasks: &[WorkId],
+) -> StoreResult<HashMap<WorkId, TrackerActions>> {
+    let ids = ids_json(tasks.iter().map(WorkId::as_str));
     let link = crate::work::ancestry::inherited_project_link("t.id", "NULL");
     let mut statement = conn.prepare_cached(&format!(
         "SELECT t.id,w.repo,l.work_id
@@ -101,7 +102,7 @@ pub(super) fn task_tracker_actions_in(
     let owners = statement
         .query_map([ids], |row| {
             Ok((
-                row.get::<_, TaskId>(0)?,
+                row.get::<_, WorkId>(0)?,
                 row.get::<_, String>(1)?,
                 row.get::<_, Option<String>>(2)?,
             ))

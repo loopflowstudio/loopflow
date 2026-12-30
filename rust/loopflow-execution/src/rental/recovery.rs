@@ -29,7 +29,7 @@ pub fn now() -> OffsetDateTime {
 pub fn held_ids(
     sqlite: &SqliteStore,
     machine: &MachineId,
-) -> anyhow::Result<Vec<loopflow_model::durable::TaskId>> {
+) -> anyhow::Result<Vec<loopflow_model::id::WorkId>> {
     let held = sqlite.tasks_held_by(machine)?;
     Ok(held.into_iter().map(|(task, _)| task).collect())
 }

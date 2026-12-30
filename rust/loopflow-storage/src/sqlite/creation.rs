@@ -1,5 +1,5 @@
 //! Receipts outlive their resources: deleting work never makes an identity reusable.
-use loopflow_model::durable::{MachineId, RepositoryId, TaskId};
+use loopflow_model::durable::{MachineId, RepositoryId};
 use loopflow_model::id::WorkId;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -54,7 +54,7 @@ pub struct CreationDispatch {
     pub fingerprint: String,
     pub destination: MachineId,
     pub repository: RepositoryId,
-    pub task: TaskId,
+    pub task: WorkId,
 }
 
 /// The filing identity and optional link committed with either a filed or started Task.
@@ -162,7 +162,7 @@ impl SqliteStore {
                         fingerprint: row.get(0)?,
                         destination: MachineId::from_raw(row.get::<_, String>(1)?),
                         repository: RepositoryId::from_raw(row.get::<_, String>(2)?),
-                        task: row.get::<_, TaskId>(3)?,
+                        task: row.get::<_, WorkId>(3)?,
                     })
                 },
             )

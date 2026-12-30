@@ -12,7 +12,8 @@ use crate::rows::now_unix;
 use crate::work::edit::WorkEdit;
 use crate::{StoreError, StoreResult};
 use loopflow_model::contract::{SyncChannelStatus, SyncStatus};
-use loopflow_model::durable::{MachineId, RepositoryId, TaskId};
+use loopflow_model::durable::{MachineId, RepositoryId};
+use loopflow_model::id::WorkId;
 use loopflow_model::plan::{
     DecodedPlanRecord, NotTakenRecord, PlanApplyRequest, PlanChangesResponse, PlanField,
     PlanRecord, PlanRecordId, PlanRecordKind, SyncScope, WorkValue, PLAN_PROTOCOL_VERSION,
@@ -407,10 +408,7 @@ fn needs(fields: &[PlanField]) -> impl DoubleEndedIterator<Item = &str> {
     fields
         .iter()
         .filter_map(work_records::reference)
-        .filter(|id| {
-            id.to_repository_id().is_none()
-                && id.as_str() != loopflow_model::id::WorkId::PERSONAL_ROOT_ID
-        })
+        .filter(|id| id.to_repository_id().is_none() && id.as_str() != WorkId::PERSONAL_ROOT_ID)
         .map(|id| id.as_str())
 }
 
@@ -1368,7 +1366,7 @@ fn incoming_fields(
 #[derive(Default)]
 struct Applied {
     comments: Vec<WorkEdit>,
-    assignees: Vec<TaskId>,
+    assignees: Vec<WorkId>,
 }
 
 fn apply_records(
@@ -1412,7 +1410,7 @@ fn apply_records(
                         .iter()
                         .any(|field| matches!(field, PlanField::Assignee(_)))
                 {
-                    applied.assignees.push(TaskId::parse(id)?);
+                    applied.assignees.push(WorkId::parse(id)?);
                 }
                 if work_records::apply_work(conn, repo, id, &fields, origin)?.is_none() {
                     created.push(id);
@@ -1593,7 +1591,7 @@ fn comments_arrived(
     edits: &[WorkEdit],
     arriving: &BTreeSet<&str>,
     names: &MachineNames,
-    touched: &mut Vec<TaskId>,
+    touched: &mut Vec<WorkId>,
 ) -> StoreResult<()> {
     let comments = edits
         .iter()
@@ -1607,7 +1605,7 @@ fn comments_arrived(
             [id],
             |row| {
                 Ok((
-                    row.get::<_, TaskId>(4)?,
+                    row.get::<_, WorkId>(4)?,
                     super::task_comments::read_comment(row)?,
                 ))
             },
@@ -2204,7 +2202,7 @@ mod tests {
         use loopflow_model::plan::CommentContent;
         let dir = tempfile::tempdir().unwrap();
         let (hub, spoke) = (machine(&dir, "hub"), machine(&dir, "spoke"));
-        let task = TaskId::new();
+        let task = WorkId::new();
         let root = hub.repository_id(REPO).unwrap().unwrap();
         let records = vec![
             PlanRecord {
@@ -2294,7 +2292,7 @@ mod tests {
         assert!(refused.is_empty(), "{refused:?}");
         exchange(&spoke, &hub);
         for store in [&hub, &spoke] {
-            let task = TaskId::parse(work_id).unwrap();
+            let task = WorkId::parse(work_id).unwrap();
             assert_eq!(store.task(&task).unwrap().unwrap().title, "legacy Task");
             let thread = store.task_comment_thread(&task).unwrap().thread;
             assert_eq!(thread.comments.len(), comments.len());
@@ -2381,11 +2379,11 @@ mod tests {
         tx.commit().unwrap();
     }
 
-    fn task(store: &SqliteStore, title: &str) -> (WaveId, TaskId) {
+    fn task(store: &SqliteStore, title: &str) -> (WaveId, WorkId) {
         let wave = Wave::new(WaveId::new(), "plan".into(), REPO.into());
         crate::test_fixture::wave(store, &wave);
         let project = store.seed_project(wave.id()).unwrap().id;
-        let task = TaskId::new();
+        let task = WorkId::new();
         store
             .create_task(&NewTask {
                 parent_task_id: None,
@@ -2400,7 +2398,7 @@ mod tests {
         (wave.id().clone(), task)
     }
 
-    fn retitle(store: &SqliteStore, task: &TaskId, title: &str) {
+    fn retitle(store: &SqliteStore, task: &WorkId, title: &str) {
         let revision = store.task(task).unwrap().unwrap().revision;
         store
             .edit_task(
@@ -2414,7 +2412,7 @@ mod tests {
             .unwrap();
     }
 
-    fn title(store: &SqliteStore, task: &TaskId) -> String {
+    fn title(store: &SqliteStore, task: &WorkId) -> String {
         store.task(task).unwrap().unwrap().title
     }
 
@@ -3020,7 +3018,7 @@ mod tests {
         let child = |title: &str| NewTask {
             parent_task_id: Some(root.clone()),
             repository_id: fixture_repository(),
-            id: TaskId::new(),
+            id: WorkId::new(),
             project_id: None,
             title: title.into(),
             description: "Brief".into(),
@@ -3364,7 +3362,7 @@ mod tests {
         // Split the initial read after the parent. The child page repeats it.
         let child = hub
             .create_task(&NewTask {
-                id: TaskId::new(),
+                id: WorkId::new(),
                 parent_task_id: Some(parent.clone()),
                 repository_id: held.repository_id,
                 project_id: held.project_id,
@@ -3481,7 +3479,7 @@ mod tests {
         let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
         let (_, parent) = task(&laptop, "parent");
         let filed = laptop.task(&parent).unwrap().unwrap();
-        let child = TaskId::new();
+        let child = WorkId::new();
         laptop
             .create_task(&NewTask {
                 parent_task_id: Some(parent.clone()),
@@ -3503,7 +3501,7 @@ mod tests {
                 usize::MAX,
             )
             .unwrap();
-        let at = |id: &TaskId| {
+        let at = |id: &WorkId| {
             page.records
                 .iter()
                 .position(|record| record.id == id.as_str())
@@ -3527,7 +3525,7 @@ mod tests {
         let (hub, rental) = (machine(&dir, "hub"), machine(&dir, "rental"));
         let (parent_wave, parent) = task(&hub, "parent in another Wave");
         let project = crate::test_fixture::project(&hub, REPO, "delivery");
-        let child = TaskId::new();
+        let child = WorkId::new();
         hub.create_task(&NewTask {
             parent_task_id: Some(parent.clone()),
             repository_id: crate::test_fixture::repository(&hub, REPO),
@@ -3595,7 +3593,7 @@ mod tests {
         assert_eq!(received.wave_id, Some(parent_wave));
     }
 
-    fn claim(store: &SqliteStore, task: &TaskId) -> loopflow_model::durable::MachineId {
+    fn claim(store: &SqliteStore, task: &WorkId) -> loopflow_model::durable::MachineId {
         let facts = crate::test_fixture::ownership(store, store.task_scope(task).unwrap());
         store
             .claim_task_prepared(task, &facts)
@@ -3606,12 +3604,12 @@ mod tests {
             .unwrap()
     }
 
-    fn owner(store: &SqliteStore, task: &TaskId) -> Option<loopflow_model::durable::MachineId> {
+    fn owner(store: &SqliteStore, task: &WorkId) -> Option<loopflow_model::durable::MachineId> {
         let (_, ownership) = store.saved_task_ownership(task).unwrap();
         ownership.owner.and_then(|owner| owner.machine.id)
     }
 
-    fn assignee(store: &SqliteStore, task: &TaskId) -> Option<String> {
+    fn assignee(store: &SqliteStore, task: &WorkId) -> Option<String> {
         store
             .conn
             .lock()
@@ -3713,7 +3711,7 @@ mod tests {
         assert_eq!(unsent(&laptop), 0);
     }
 
-    fn interrupted(store: &SqliteStore, task: &TaskId) -> bool {
+    fn interrupted(store: &SqliteStore, task: &WorkId) -> bool {
         store
             .task_events_after(task, 0)
             .unwrap()
@@ -4618,7 +4616,7 @@ mod tests {
         let (spoke, hub) = (machine(&dir, "spoke"), machine(&dir, "hub"));
         let (_, parent) = task(&spoke, "Parent");
         let parent_task = spoke.task(&parent).unwrap().unwrap();
-        let child = TaskId::new();
+        let child = WorkId::new();
         spoke
             .create_task(&NewTask {
                 id: child.clone(),

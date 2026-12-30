@@ -399,7 +399,7 @@ pub struct SessionRecord {
     pub program_status: Option<loopflow_model::program_status::Records>,
     /// The provider's current AgentProcess; absent when Loopflow never launched one.
     pub agent_process_id: Option<loopflow_model::id::AgentProcessId>,
-    pub task_ids: Vec<loopflow_model::durable::TaskId>,
+    pub task_ids: Vec<WorkId>,
     pub id: loopflow_model::id::LfSessionId,
     pub workspace: Option<SessionWorkspace>,
     pub interactive: bool,
@@ -2028,7 +2028,7 @@ pub fn session_get(
 }
 
 fn session_work_id(
-    task: Option<&loopflow_model::durable::TaskId>,
+    task: Option<&WorkId>,
     wave: Option<&loopflow_model::id::WaveId>,
 ) -> Option<WorkId> {
     task.cloned().or_else(|| {

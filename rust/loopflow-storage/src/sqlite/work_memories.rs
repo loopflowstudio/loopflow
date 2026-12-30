@@ -506,7 +506,6 @@ fn promotion_owner(
 mod tests {
     use super::{MemoryLookup, MemoryRepository};
     use crate::work::task::NewTask;
-    use loopflow_model::durable::TaskId;
     use loopflow_model::id::WorkId;
 
     #[test]
@@ -889,7 +888,7 @@ mod tests {
         let create = |title: &str, project, parent_task_id| {
             store
                 .create_task(&NewTask {
-                    id: TaskId::new(),
+                    id: WorkId::new(),
                     repository_id: crate::test_fixture::repository(&store, repo),
                     project_id: Some(project),
                     parent_task_id,
@@ -954,7 +953,7 @@ mod tests {
     fn a_reading_names_each_owner_and_puts_the_selected_works_notes_first() {
         let dir = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&dir.path().join("store.db")).unwrap();
-        let task = TaskId::new();
+        let task = WorkId::new();
         let repo = crate::test_fixture::repository(&store, "/repo");
         let repository = WorkId::parse(repo.as_str()).unwrap();
         store

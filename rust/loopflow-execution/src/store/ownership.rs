@@ -1,9 +1,8 @@
 //! Acquire configuration outside SQL and retry commands whose saved scope changed.
 use crate::durable::{OwningMachineSource, TaskExecutionRoute, TaskExecutionSource};
 use crate::store::{StoreError, StoreResult};
-use loopflow_model::durable::{
-    MachineId, MachineSetting, RepositoryId, TaskId, TaskOwnershipEntry,
-};
+use loopflow_model::durable::{MachineId, MachineSetting, RepositoryId, TaskOwnershipEntry};
+use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::scope_defaults::TaskScope;
 use loopflow_storage::sqlite::task_ownership::{label_owner, OwnershipFacts, Person, You};
 use loopflow_storage::sqlite::SqliteStore;
@@ -79,14 +78,14 @@ fn prepare(
 
 pub fn check_execution_ownership(
     store: &SqliteStore,
-    task: &TaskId,
+    task: &WorkId,
 ) -> StoreResult<OwnershipFacts> {
     let facts = acquire(store, store.task_scope(task)?)?;
     store.check_execution_ownership(task, &facts)?;
     Ok(facts)
 }
 
-pub fn claim_task(store: &SqliteStore, task: &TaskId) -> StoreResult<Option<TaskOwnershipEntry>> {
+pub fn claim_task(store: &SqliteStore, task: &WorkId) -> StoreResult<Option<TaskOwnershipEntry>> {
     loop {
         let scope = store.task_scope(task)?;
         let facts = acquire(store, scope)?;
@@ -98,7 +97,7 @@ pub fn claim_task(store: &SqliteStore, task: &TaskId) -> StoreResult<Option<Task
 
 pub fn move_claim(
     store: &SqliteStore,
-    task: &TaskId,
+    task: &WorkId,
     target: &MachineId,
 ) -> StoreResult<TaskOwnershipEntry> {
     loop {
@@ -112,7 +111,7 @@ pub fn move_claim(
 
 pub fn begin_task_move(
     store: &SqliteStore,
-    task: &TaskId,
+    task: &WorkId,
     target: &MachineId,
 ) -> StoreResult<TaskOwnershipEntry> {
     loop {
@@ -126,7 +125,7 @@ pub fn begin_task_move(
 
 pub(crate) fn hand_back(
     store: &SqliteStore,
-    task: &TaskId,
+    task: &WorkId,
     sent: &TaskOwnershipEntry,
 ) -> StoreResult<TaskOwnershipEntry> {
     loop {
@@ -140,7 +139,7 @@ pub(crate) fn hand_back(
 
 pub(crate) fn ingest_ownership_marker(
     store: &SqliteStore,
-    task: &TaskId,
+    task: &WorkId,
     marker: &str,
 ) -> StoreResult<bool> {
     loop {
@@ -173,7 +172,7 @@ pub(crate) fn arrive_moved_task(
 
 pub fn unassign_task(
     store: &SqliteStore,
-    task: &TaskId,
+    task: &WorkId,
 ) -> StoreResult<Option<TaskOwnershipEntry>> {
     loop {
         let scope = store.task_scope(task)?;
@@ -186,7 +185,7 @@ pub fn unassign_task(
 
 pub fn place_task(
     store: &SqliteStore,
-    task_id: &TaskId,
+    task_id: &WorkId,
     worktree: &std::path::Path,
     workspace_slug: &str,
     pr: &TaskPr,
@@ -205,7 +204,7 @@ pub fn place_task(
 
 pub(crate) fn promote_task(
     store: &SqliteStore,
-    task_id: &TaskId,
+    task_id: &WorkId,
     creation: Option<(&NewTask, Option<&loopflow_model::id::WaveId>)>,
     placement: Option<&(PathBuf, TaskPr)>,
     session: Option<&crate::session::LfSession>,
@@ -233,7 +232,7 @@ pub(crate) fn promote_task(
     }
 }
 
-pub fn task_execution_route(store: &SqliteStore, task: &TaskId) -> StoreResult<TaskExecutionRoute> {
+pub fn task_execution_route(store: &SqliteStore, task: &WorkId) -> StoreResult<TaskExecutionRoute> {
     let hub = crate::config::placement::global_settings_at(&store.home_dir()?)
         .map_err(invalid)?
         .hub;
@@ -257,7 +256,7 @@ pub fn task_execution_route(store: &SqliteStore, task: &TaskId) -> StoreResult<T
 }
 
 /// A move can still carry a pause from its source until the payload is sent.
-pub fn task_pause_route(store: &SqliteStore, task: &TaskId) -> StoreResult<TaskExecutionRoute> {
+pub fn task_pause_route(store: &SqliteStore, task: &WorkId) -> StoreResult<TaskExecutionRoute> {
     let mut route = task_execution_route(store, task)?;
     let here = super::machines::local_machine(store)?.id;
     if route.machine_id != here && store.task_is_leaving(task)? {
@@ -271,7 +270,7 @@ pub(crate) fn held_planning(
     machine: &MachineId,
 ) -> StoreResult<(
     loopflow_storage::sqlite::task_ownership::HeldPlanningScope,
-    HashMap<TaskId, bool>,
+    HashMap<WorkId, bool>,
 )> {
     let scope = store.held_planning_scope(machine)?;
     let mut connected = HashMap::new();
@@ -292,7 +291,7 @@ pub fn set_rental_state(
     store: &SqliteStore,
     id: &loopflow_storage::rental::RentalId,
     state: loopflow_storage::rental::RentalState,
-) -> StoreResult<(loopflow_storage::rental::Rental, Vec<TaskId>)> {
+) -> StoreResult<(loopflow_storage::rental::Rental, Vec<WorkId>)> {
     loop {
         let rental = store.rental(id)?;
         let prepared = match (&rental.machine_id, state.is_live()) {
@@ -314,7 +313,7 @@ pub fn local_label() -> String {
 
 pub fn task_ownership(
     store: &SqliteStore,
-    task: &TaskId,
+    task: &WorkId,
 ) -> StoreResult<loopflow_model::durable::TaskOwnership> {
     let (local, mut value) = store.saved_task_ownership(task)?;
     let mut names = machine_names(store)?;
@@ -364,7 +363,7 @@ fn label_ownership(
 
 pub(crate) fn apply_tracker_event(
     store: &SqliteStore,
-    task_id: &TaskId,
+    task_id: &WorkId,
     event: &loopflow_storage::planning::TrackerEvent,
     observed_at: time::OffsetDateTime,
     tracker: Option<loopflow_storage::planning_sync::TrackerKind>,
@@ -381,7 +380,7 @@ pub(crate) fn apply_tracker_event(
 mod tests;
 
 impl super::Store {
-    pub async fn task_owned(&self, task: &TaskId) -> StoreResult<bool> {
+    pub async fn task_owned(&self, task: &WorkId) -> StoreResult<bool> {
         let task = task.clone();
         super::run_sqlite(&self.sqlite, move |store| store.task_owned(&task)).await
     }

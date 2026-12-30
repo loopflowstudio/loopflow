@@ -5007,7 +5007,7 @@ fn seed_cold_codex_thread(fixture: &Fixture, session: &str, old_thread: &str) {
 
 #[test]
 fn idle_shutdown_wakes_cold_codex_in_one_opening_turn() {
-    use loopflow_model::durable::TaskId;
+    use loopflow_model::id::WorkId;
 
     for trigger in [
         "checkpoint",
@@ -5106,7 +5106,7 @@ fn idle_shutdown_wakes_cold_codex_in_one_opening_turn() {
                         |row| row.get(0),
                     )
                     .unwrap();
-                let child = TaskId::new();
+                let child = WorkId::new();
                 sql.execute(
                     "INSERT INTO tasks(id,repository_id,parent_task_id,issue_identifier,issue_title,created_at,updated_at)
                      SELECT ?1,repository_id,id,'INF-124','Child Work',unixepoch(),unixepoch() FROM tasks WHERE id=?2",

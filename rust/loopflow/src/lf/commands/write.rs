@@ -1839,10 +1839,8 @@ mod tests {
         use crate::lf::commands::read::Read;
         use loopflow_execution::machine::{client::Response, task::remote_task};
         use loopflow_execution::store::{machines, opening};
-        use loopflow_model::{
-            durable::{MachineId, TaskId},
-            id::TraceId,
-        };
+        use loopflow_model::id::WorkId;
+        use loopflow_model::{durable::MachineId, id::TraceId};
         use loopflow_storage::work::task::NewTask;
         use loopflow_test_support::TestRepo;
         use serde_json::{json, Value};
@@ -1862,7 +1860,7 @@ mod tests {
         let project =
             loopflow_execution::test_support::seed_wave_project(&store, path, "inbox").unwrap();
         let repository = store.repository_id(path).unwrap().unwrap();
-        let work = TaskId::new();
+        let work = WorkId::new();
         store
             .create_task(&NewTask {
                 id: work.clone(),

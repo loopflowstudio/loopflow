@@ -2,7 +2,7 @@
 //! Work table `tasks` and keeps tracker delivery on its existing outbox.
 use std::collections::{BTreeMap, HashMap};
 
-use loopflow_model::durable::{RepositoryId, TaskId};
+use loopflow_model::durable::RepositoryId;
 use loopflow_model::id::{WaveId, WorkId};
 use loopflow_model::plan::{LinkBinding, PlanField, WorkValue};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -278,8 +278,8 @@ pub(super) fn settings_schema_present(conn: &Connection) -> StoreResult<bool> {
 
 pub(super) fn settings_lineages(
     conn: &Connection,
-    requests: &[&TaskId],
-) -> StoreResult<HashMap<TaskId, Vec<WorkSettings>>> {
+    requests: &[&WorkId],
+) -> StoreResult<HashMap<WorkId, Vec<WorkSettings>>> {
     let mut query = conn.prepare_cached(&format!(
         "WITH RECURSIVE lineage(root,id,parent,repository,depth) AS (
             SELECT t.id,t.id,t.parent_task_id,t.repository_id,0
@@ -304,9 +304,9 @@ pub(super) fn settings_lineages(
          ORDER BY 1,8 DESC,9,4"
     ))?;
     let mut rows = query.query([serde_json::to_string(requests)?])?;
-    let mut chains = HashMap::<TaskId, Vec<WorkSettings>>::new();
+    let mut chains = HashMap::<WorkId, Vec<WorkSettings>>::new();
     while let Some(row) = rows.next()? {
-        let chain = chains.entry(row.get::<_, TaskId>(0)?).or_default();
+        let chain = chains.entry(row.get::<_, WorkId>(0)?).or_default();
         let id: WorkId = row.get(1)?;
         if chain.last().is_none_or(|item| item.id != id) {
             chain.push(WorkSettings {
@@ -343,8 +343,8 @@ impl SqliteStore {
     /// Resolve settings for already identified Work in one planning read.
     pub fn work_settings_for(
         &self,
-        requests: &[&TaskId],
-    ) -> StoreResult<HashMap<TaskId, Vec<WorkSettings>>> {
+        requests: &[&WorkId],
+    ) -> StoreResult<HashMap<WorkId, Vec<WorkSettings>>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         settings_lineages(&conn, requests)
     }
@@ -1313,7 +1313,7 @@ pub(super) fn inherited_project_in(
 impl SqliteStore {
     pub fn inherited_project(
         &self,
-        task: &TaskId,
+        task: &WorkId,
         tracker: crate::planning_sync::TrackerKind,
     ) -> StoreResult<Option<WorkId>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
@@ -1323,7 +1323,7 @@ impl SqliteStore {
     /// The tracker Project an issue creation inherits from its Work.
     pub fn issue_project(
         &self,
-        task: &TaskId,
+        task: &WorkId,
         tracker: crate::planning_sync::TrackerKind,
     ) -> StoreResult<Option<String>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
@@ -1364,7 +1364,7 @@ pub(super) fn project_link(
             .execute(params![project.as_str(), owner, binding.provider])?;
         }
         "issue" | "task" => {
-            let task = TaskId::parse(owner)?;
+            let task = WorkId::parse(owner)?;
             let previous = super::children::short_task_id(conn, &task)?;
             conn.prepare_cached(
                 "UPDATE tasks AS w SET external_issue_id=l.external_id,

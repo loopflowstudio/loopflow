@@ -564,7 +564,6 @@ mod tests {
     use crate::session::{PrimaryScope, SessionFilter};
     use crate::test_fixture;
     use crate::work::task::NewTask;
-    use loopflow_model::durable::TaskId;
     use loopflow_model::id::WorkId;
     use loopflow_model::plan::PlanField;
 
@@ -701,7 +700,7 @@ mod tests {
         let file = |title: &str, project, parent_task_id| {
             store
                 .create_task(&NewTask {
-                    id: TaskId::new(),
+                    id: WorkId::new(),
                     repository_id: repository.clone(),
                     project_id: project,
                     parent_task_id,

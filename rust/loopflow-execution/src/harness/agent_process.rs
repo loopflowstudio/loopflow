@@ -9,8 +9,8 @@ use crate::store::ProcessIdentityEvidence;
 use crate::harness::LaunchKind;
 use crate::store::{StoreError, StoreResult};
 use anyhow::{anyhow, Result};
-use loopflow_model::durable::TaskId;
-use loopflow_model::id::LfSessionId;
+
+use loopflow_model::id::{LfSessionId, WorkId};
 use loopflow_storage::process::AgentProcessState;
 use loopflow_storage::sqlite::{task_pause::StoppingSession, SqliteStore};
 use std::collections::{HashMap, HashSet};
@@ -463,7 +463,7 @@ fn validate_worker_close(
 
 pub(crate) fn capture_worker_sessions(
     store: &SqliteStore,
-    task: &TaskId,
+    task: &WorkId,
 ) -> Result<Vec<StoppingSession>> {
     let mut sessions = Vec::new();
     for agent in store.task_worker_agents(task)? {
@@ -895,7 +895,7 @@ mod tests {
             },
             Departure::Machine {
                 machine: loopflow_model::durable::MachineId::new(),
-                task: Some(loopflow_model::durable::TaskId::new()),
+                task: Some(loopflow_model::id::WorkId::new()),
             },
         ];
         for departure in departures {

@@ -213,7 +213,7 @@ fn session_metadata_wire_preserves_unknown_observation_and_occurrence() {
 
 /// An interactive Session's summary with recorded history and unknown process evidence.
 fn summary_fixture() -> crate::session::SessionSummary {
-    let task = TaskId::new();
+    let task = WorkId::new();
     let wave = loopflow_model::id::WaveId::new();
     crate::session::SessionSummary {
         workspace: None,
@@ -599,7 +599,7 @@ fn the_pass_starts_what_the_outlook_says_the_server_starts() {
     let store = crate::store::opening::open_ephemeral(&home.path().join("store.db")).unwrap();
     let repo = loopflow_test_support::TestRepo::new();
     let checkout = repo.path().to_string_lossy().into_owned();
-    let task = loopflow_model::durable::TaskId::new();
+    let task = WorkId::new();
     store
         .create_task(&loopflow_storage::work::task::NewTask {
             parent_task_id: None,
@@ -894,7 +894,7 @@ use super::session_argv;
 use crate::session::LfSession;
 pub use crate::test_support::session::SessionHome;
 
-use loopflow_storage::work::task::TaskId;
+use loopflow_model::id::WorkId;
 
 #[test]
 fn session_action_fixtures_match_the_shared_boundary() {
@@ -1113,7 +1113,7 @@ async fn session_work_labels_follow_stable_ancestry_without_a_roadmap() {
         directory.path().display().to_string(),
     );
     store.create_wave(&wave).await.unwrap();
-    let session = |task_id: Option<loopflow_storage::work::task::TaskId>| LfSession {
+    let session = |task_id: Option<WorkId>| LfSession {
         captured: None,
         caller_artifact_key: None,
         id: "conversation".into(),
@@ -1153,7 +1153,7 @@ async fn session_work_labels_follow_stable_ancestry_without_a_roadmap() {
         super::session_work_path(&store, &unbound).await.unwrap(),
         None
     );
-    let missing = loopflow_storage::work::task::TaskId::new();
+    let missing = WorkId::new();
     assert_eq!(
         super::session_work_path(&store, &session(Some(missing.clone())))
             .await
@@ -2051,7 +2051,7 @@ async fn a_held_task_conversation_without_a_view_offers_attach() {
     let logins = LiveSessionFixture::new().await;
     let session = logins.codex_session("held", None);
     let _agent = logins.run(&session);
-    let task = TaskId::new();
+    let task = WorkId::new();
     let created = logins
         .store
         .sqlite
@@ -2108,8 +2108,8 @@ impl ListFilters {
             .to_string();
         let repository =
             crate::repository::location::ensure_repository(&store.sqlite, &path).unwrap();
-        let wave = loopflow_model::id::WorkId::new();
-        let root = loopflow_model::id::WorkId::parse(repository.as_str()).unwrap();
+        let wave = WorkId::new();
+        let root = WorkId::parse(repository.as_str()).unwrap();
         store
             .sqlite
             .save_work(
@@ -2123,7 +2123,7 @@ impl ListFilters {
             .unwrap();
         let wave = loopflow_model::id::WaveId::parse(wave.as_str()).unwrap();
         let project = loopflow_storage::work::project::ProjectId::new();
-        let task = loopflow_model::durable::TaskId::new();
+        let task = WorkId::new();
         let db = rusqlite::Connection::open(home.home.path().join("loopflow.db")).unwrap();
         db.execute(
             "INSERT INTO projects(id,wave_id,created_at) VALUES(?1,?2,1)",
@@ -2284,8 +2284,8 @@ fn list_task_keeps_each_session_with_its_task_after_a_move_and_path_reuse() {
         // Task A's checkout moved with its repository; Task C's clone took the
         // old path, where A's Session still says it ran.
         let (a, c) = (
-            loopflow_model::durable::TaskId::new(),
-            loopflow_model::durable::TaskId::new(),
+            WorkId::new(),
+            WorkId::new(),
         );
         for (task, identifier, worktree) in [(&a, "TEST-1", "/moved/task"), (&c, "TEST-2", path)] {
             db.execute("INSERT INTO tasks(id,repository_id,issue_identifier,created_at) VALUES(?1,'repo_00000000000000000000000000000001',?2,1)", [task.as_str(), identifier]).unwrap();
@@ -2305,7 +2305,7 @@ fn list_task_keeps_each_session_with_its_task_after_a_move_and_path_reuse() {
             )
             .unwrap();
         }
-        let listed = |task: &loopflow_model::durable::TaskId| {
+        let listed = |task: &WorkId| {
             let filter = crate::session::SessionFilter {
                 task: Some(task.to_string()),
                 ..Default::default()

@@ -1163,7 +1163,7 @@ mod tests {
         home: tempfile::TempDir,
         path: std::path::PathBuf,
         store: crate::store::sqlite::SqliteStore,
-        task_id: loopflow_model::durable::TaskId,
+        task_id: loopflow_model::id::WorkId,
         task_identifier: String,
         session_id: String,
         attachment: crate::process::SessionAttachment,
@@ -1180,7 +1180,7 @@ mod tests {
                 .create_task(&loopflow_storage::work::task::NewTask {
                     parent_task_id: None,
                     repository_id: repo,
-                    id: loopflow_model::durable::TaskId::new(),
+                    id: loopflow_model::id::WorkId::new(),
                     project_id: None,
                     title: "Title fixture".into(),
                     description: "Brief".into(),

@@ -3,8 +3,8 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use super::SqliteStore;
 use crate::{StoreError, StoreResult};
-use loopflow_model::durable::TaskId;
-use loopflow_model::id::TerminalId;
+
+use loopflow_model::id::{TerminalId, WorkId};
 
 pub const WORKSPACE_GRACE: i64 = 15 * 60;
 const VIEWED: &str = "Retained by an open Task Session viewer";
@@ -43,7 +43,7 @@ pub struct TerminalHold {
 
 #[derive(Debug, Clone)]
 pub struct TaskRetirement {
-    pub task_id: TaskId,
+    pub task_id: WorkId,
     pub completion: String,
     pub checkout: String,
     pub branch: String,
@@ -58,7 +58,7 @@ impl SqliteStore {
     /// viewing grace.
     pub fn task_close_candidates(
         &self,
-        task: &TaskId,
+        task: &WorkId,
         now: i64,
     ) -> StoreResult<Vec<(TerminalId, bool)>> {
         let due = |viewed: &str| {
@@ -125,7 +125,7 @@ impl SqliteStore {
     }
 
     /// Only Session viewers retain a checkout. Shell receipts own cleanup, not retention.
-    pub fn task_viewer_holds(&self, task: &TaskId) -> StoreResult<Vec<TerminalHold>> {
+    pub fn task_viewer_holds(&self, task: &WorkId) -> StoreResult<Vec<TerminalHold>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut query = conn.prepare(&format!(
             "SELECT t.id,t.viewer_hold,t.ended_at IS NOT NULL,t.viewer_hold_at FROM held_terminals t
@@ -162,7 +162,7 @@ impl SqliteStore {
         .collect()
     }
 
-    pub fn pending_retirements(&self) -> StoreResult<Vec<TaskId>> {
+    pub fn pending_retirements(&self) -> StoreResult<Vec<WorkId>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         // Start from the few live held terminals, then probe their Tasks by key:
         // joining every Task to every Session took half a second at 1,200
@@ -183,12 +183,12 @@ impl SqliteStore {
             members = super::task_work::session_in_task("h", "tw.id"),
         ))?;
         let tasks = query
-            .query_map([], |r| r.get::<_, TaskId>(0))?
+            .query_map([], |r| r.get::<_, WorkId>(0))?
             .collect::<rusqlite::Result<_>>()?;
         Ok(tasks)
     }
 
-    pub fn fail_retirement(&self, task: &TaskId, now: i64, reason: &str) -> StoreResult<()> {
+    pub fn fail_retirement(&self, task: &WorkId, now: i64, reason: &str) -> StoreResult<()> {
         self.conn.lock().expect("store mutex poisoned").execute(
             "UPDATE task_retirements SET reason=?3,retry_at=?2+MIN(3600,60*(1 << MIN(failures,6))),failures=failures+1
              WHERE task_id=?1 AND phase!='retired' AND due_at IS NOT NULL",
@@ -200,7 +200,7 @@ impl SqliteStore {
     /// that later work completion does not restart. Only abandonment skips grace.
     pub fn reconcile_task_retirement(
         &self,
-        task: &TaskId,
+        task: &WorkId,
         now: i64,
         hold: Option<ViewerHold>,
     ) -> StoreResult<Option<TaskRetirement>> {
@@ -254,7 +254,7 @@ impl SqliteStore {
         self.task_retirement(task)
     }
 
-    pub fn task_retirement(&self, task: &TaskId) -> StoreResult<Option<TaskRetirement>> {
+    pub fn task_retirement(&self, task: &WorkId) -> StoreResult<Option<TaskRetirement>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         Ok(conn
             .query_row(
@@ -264,7 +264,7 @@ impl SqliteStore {
                 [task.as_str()],
                 |r| {
                     Ok(TaskRetirement {
-                        task_id: r.get::<_, TaskId>(0)?,
+                        task_id: r.get::<_, WorkId>(0)?,
                         completion: r.get(1)?,
                         checkout: r.get(2)?,
                         branch: r.get(3)?,
@@ -325,7 +325,7 @@ fn viewer_retirements(
     conn: &Connection,
     terminal: &TerminalId,
     hold: Option<ViewerHold>,
-) -> StoreResult<Vec<TaskId>> {
+) -> StoreResult<Vec<WorkId>> {
     // A return and departure can both reach the recorder between polls.
     let (absent_since, reason) = match hold {
         Some(ViewerHold::Viewed(_)) => (None, Some(VIEWED)),
@@ -345,14 +345,14 @@ fn viewer_retirements(
     let tasks = query
         .query_map(
             params![terminal, absent_since, WORKSPACE_GRACE, reason],
-            |r| r.get::<_, TaskId>(0),
+            |r| r.get::<_, WorkId>(0),
         )?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(tasks)
 }
 
 // A returning viewer resets checkout cleanup, including its retry deadline.
-fn hold_retirement(conn: &Connection, task: &TaskId, reason: Option<&str>) -> StoreResult<()> {
+fn hold_retirement(conn: &Connection, task: &WorkId, reason: Option<&str>) -> StoreResult<()> {
     conn.execute(
         "UPDATE task_retirements SET due_at=NULL,phase='waiting',reason=?2,retry_at=NULL,failures=0
          WHERE task_id=?1 AND phase!='retired'
@@ -365,14 +365,14 @@ fn hold_retirement(conn: &Connection, task: &TaskId, reason: Option<&str>) -> St
 
 #[cfg(test)]
 mod tests {
-    use super::{SqliteStore, TaskId, TerminalId, ViewerHold, WORKSPACE_GRACE};
+    use super::{SqliteStore, TerminalId, ViewerHold, WorkId, WORKSPACE_GRACE};
     use rusqlite::params;
 
-    fn fixture() -> (tempfile::TempDir, SqliteStore, TaskId) {
+    fn fixture() -> (tempfile::TempDir, SqliteStore, WorkId) {
         let home = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&home.path().join("loopflow.db")).unwrap();
         let repo = crate::test_fixture::repository(&store, "/repo");
-        let task = TaskId::new();
+        let task = WorkId::new();
         store.conn.lock().unwrap().execute_batch(&format!("INSERT INTO tasks(id,repository_id,issue_identifier,issue_title,issue_description,created_at,updated_at,planning_state,planning_completed_at) VALUES('{task}','{repo}','SHELL-1','Retire checkout','',1,1,'completed','completion-1');
             INSERT INTO workspaces(work_id,path,branch,repo_id) VALUES('{task}','/repo.task','task',(SELECT repository_id FROM tasks WHERE id='{task}'));", task=task.as_str(), repo=repo.as_str())).unwrap();
         (home, store, task)
@@ -384,14 +384,14 @@ mod tests {
         terminal
     }
 
-    fn session_terminal(store: &SqliteStore, task: &TaskId, session: &str) -> TerminalId {
+    fn session_terminal(store: &SqliteStore, task: &WorkId, session: &str) -> TerminalId {
         let terminal = terminal(store);
         store.test_session(session, &crate::session_record::new_artifact_key());
         store.conn.lock().unwrap().execute("UPDATE agent_sessions SET task_id=?1,interactive=1,held_terminal_id=?2 WHERE id=?3", params![task.as_str(),terminal,session]).unwrap();
         terminal
     }
 
-    fn held(store: &SqliteStore, task: &TaskId) -> Vec<(ViewerHold, bool)> {
+    fn held(store: &SqliteStore, task: &WorkId) -> Vec<(ViewerHold, bool)> {
         store
             .task_viewer_holds(task)
             .unwrap()
@@ -400,7 +400,7 @@ mod tests {
             .collect()
     }
 
-    fn diagnostics(store: &SqliteStore, task: &TaskId) -> (Option<String>, u32) {
+    fn diagnostics(store: &SqliteStore, task: &WorkId) -> (Option<String>, u32) {
         store
             .conn
             .lock()
@@ -652,7 +652,7 @@ mod tests {
         store.reconcile_task_retirement(&task, 100, None).unwrap();
         let repo = crate::test_fixture::repository(&store, "/repo");
         for n in 0..32 {
-            let other = TaskId::new();
+            let other = WorkId::new();
             let conn = store.conn.lock().unwrap();
             conn.execute(
                 "INSERT INTO tasks(id,repository_id,issue_identifier,created_at,planning_state,planning_completed_at)

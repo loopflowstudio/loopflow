@@ -1,8 +1,7 @@
 //! Started primary conversations of recoverable Tasks checked out here, for the server's
 //! recovery pass to start again, and the counters it keeps on them.
 
-use loopflow_model::durable::TaskId;
-use loopflow_model::id::{AgentProcessId, LfSessionId, TerminalId};
+use loopflow_model::id::{AgentProcessId, LfSessionId, TerminalId, WorkId};
 use rusqlite::{params, OptionalExtension};
 
 use super::SqliteStore;
@@ -18,7 +17,7 @@ pub const CONVERSATION_STARTS: u32 = 5;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskConversation {
     pub session: LfSessionId,
-    pub task: TaskId,
+    pub task: WorkId,
     /// A recovery request names this agent generation, so one death never
     /// starts two providers.
     pub agent: AgentProcessId,
@@ -42,7 +41,7 @@ pub struct TaskConversation {
 #[derive(Debug)]
 pub struct HeldTaskConversation {
     pub session: LfSessionId,
-    pub task: TaskId,
+    pub task: WorkId,
     pub terminal: TerminalId,
     pub agent: AgentProcessId,
     pub child: (u32, i64),
@@ -97,7 +96,7 @@ impl SqliteStore {
         let rows = query.query_map([], |row| {
             Ok(HeldTaskConversation {
                 session: row.get(0)?,
-                task: row.get::<_, TaskId>(1)?,
+                task: row.get::<_, WorkId>(1)?,
                 terminal: row.get(2)?,
                 agent: row.get(3)?,
                 child: (row.get(4)?, row.get(5)?),
@@ -155,7 +154,7 @@ impl SqliteStore {
         let rows = statement.query_map([], |row| {
             Ok(TaskConversation {
                 session: row.get(0)?,
-                task: row.get::<_, TaskId>(1)?,
+                task: row.get::<_, WorkId>(1)?,
                 agent: row.get(2)?,
                 ended_at: row.get(3)?,
                 exit_code: row.get(4)?,

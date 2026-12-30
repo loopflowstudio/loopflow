@@ -8,7 +8,6 @@ use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBe
 
 use crate::session::{LfSession, PrimaryScope, TitleSource, WorkSource};
 use crate::{StoreError, StoreResult};
-use loopflow_model::durable::TaskId;
 
 use super::{graph_inventory::WAITING_AT_BREAKPOINT, SqliteStore};
 use loopflow_model::id::{LfProcessId, TerminalId};
@@ -737,12 +736,12 @@ fn summary_query(page: &str, by_id: bool, now_param: &str) -> String {
 
 fn read_summary(
     conn: &Connection,
-    labels: &mut std::collections::HashMap<TaskId, Option<String>>,
+    labels: &mut std::collections::HashMap<WorkId, Option<String>>,
     row: &rusqlite::Row<'_>,
     projection: &SessionProjection,
 ) -> rusqlite::Result<StoreResult<crate::session::SessionSummary>> {
     Ok((|| {
-        let task_id = row.get::<_, Option<TaskId>>(6)?;
+        let task_id = row.get::<_, Option<WorkId>>(6)?;
         let wave_id = row
             .get::<_, Option<String>>(7)?
             .map(|id| loopflow_model::id::WaveId::parse(&id))
@@ -826,7 +825,7 @@ fn read_summary(
                 Some(id) => Some(crate::session::SessionSummaryWorkspace {
                     id: WorkspaceId::from_raw(id),
                     path: row.get::<_, String>(54)?.into(),
-                    work_id: row.get::<_, Option<TaskId>>(55)?,
+                    work_id: row.get::<_, Option<WorkId>>(55)?,
                 }),
                 None => None,
             },
@@ -999,7 +998,7 @@ pub(super) fn complete_primary_session_in(
 /// Task now, by the rule a new Session would.
 pub(super) fn admit_task_primary_in(
     conn: &Connection,
-    task: &TaskId,
+    task: &WorkId,
     session: &LfSession,
     caller_process: Option<&loopflow_model::id::LfProcessId>,
 ) -> StoreResult<LfSession> {
@@ -1114,7 +1113,7 @@ pub struct PendingInput {
     input: Option<String>,
     caller: Option<String>,
     started: i64,
-    task: Option<TaskId>,
+    task: Option<WorkId>,
     wave: Option<String>,
     names: (Option<String>, Option<String>),
     current_input: Option<i64>,
@@ -1156,7 +1155,7 @@ pub struct HistoryInput {
 pub(super) fn bind_session_in(
     conn: &Connection,
     session: &LfSession,
-    task: &TaskId,
+    task: &WorkId,
 ) -> StoreResult<()> {
     let id = session.id.as_str();
     if let Some(bound) = &session.task_id {
@@ -1187,7 +1186,7 @@ pub(super) fn bind_session_in(
 
 pub(super) fn choose_task_primary_in(
     conn: &Connection,
-    task: &TaskId,
+    task: &WorkId,
     session: &str,
 ) -> StoreResult<()> {
     let chosen = mark_task_primary_in(
@@ -1208,7 +1207,7 @@ pub(super) fn choose_task_primary_in(
 /// meets `condition`. Answers how many Sessions took the mark.
 fn mark_task_primary_in(
     conn: &Connection,
-    task: &TaskId,
+    task: &WorkId,
     session: &str,
     condition: &str,
 ) -> StoreResult<usize> {
@@ -1333,7 +1332,7 @@ impl SqliteStore {
     }
 
     /// A Task's unfinished interactive conversations, each with its last opening.
-    pub fn task_conversations(&self, task: &TaskId) -> StoreResult<Vec<(LfSession, Option<i64>)>> {
+    pub fn task_conversations(&self, task: &WorkId) -> StoreResult<Vec<(LfSession, Option<i64>)>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut query = conn.prepare(&format!(
             "{SESSION_SELECT} WHERE s.interactive=1 AND s.completed_at IS NULL AND {}",
@@ -1354,7 +1353,7 @@ impl SqliteStore {
     pub fn checkout_conversation(
         &self,
         root: &Path,
-        for_task: Option<&TaskId>,
+        for_task: Option<&WorkId>,
     ) -> StoreResult<Option<LfSession>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let root = root.to_string_lossy();
@@ -1366,7 +1365,7 @@ impl SqliteStore {
                 AND (s.cwd=?1 OR substr(s.cwd,1,length(?1)+1)=?1||'/')
                 ORDER BY COALESCE(s.opened_at, s.created_at*1000) DESC, s.id DESC LIMIT 1"
             ),
-            params![root.as_ref(), for_task.map(TaskId::as_str)],
+            params![root.as_ref(), for_task.map(WorkId::as_str)],
             read_session,
         )
         .optional()?
@@ -1384,14 +1383,14 @@ impl SqliteStore {
     }
 
     /// The Task's primary conversation, while it is unfinished.
-    pub fn task_primary(&self, task: &TaskId) -> StoreResult<Option<LfSession>> {
+    pub fn task_primary(&self, task: &WorkId) -> StoreResult<Option<LfSession>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         primary_session_in(&conn, &PrimaryScope::Task(task.clone()))
     }
 
     /// Name one of the Task's own unfinished interactive conversations its
     /// primary. The earlier choice stays an ordinary conversation of the Task.
-    pub fn choose_task_primary(&self, task: &TaskId, session: &str) -> StoreResult<LfSession> {
+    pub fn choose_task_primary(&self, task: &WorkId, session: &str) -> StoreResult<LfSession> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         choose_task_primary_in(&conn, task, session)?;
         primary_session_in(&conn, &PrimaryScope::Task(task.clone()))?
@@ -1579,7 +1578,7 @@ impl SqliteStore {
             .map(|selector| self.resolve_task_id(selector, None))
             .transpose()?
             .flatten();
-        let task = task_id.as_ref().map(TaskId::as_str).or(task);
+        let task = task_id.as_ref().map(WorkId::as_str).or(task);
         // A captured input cannot outlive its lf process. Terminal and provider
         // turn evidence describe outcomes; attachment exit events do not own life.
         let inputs = {
@@ -1864,7 +1863,7 @@ impl SqliteStore {
             let mut inputs = Vec::new();
             let mut labels = std::collections::HashMap::new();
             while let Some(row) = rows.next()? {
-                let task: Option<TaskId> = row.get(4)?;
+                let task: Option<WorkId> = row.get(4)?;
                 let task_identifier = task
                     .as_ref()
                     .map(|id| super::children::cached_short_task_id(&conn, &mut labels, id))
@@ -2161,9 +2160,9 @@ impl SqliteStore {
             return Ok(None);
         };
         match (kind.as_str(), scope) {
-            ("task", Some(task)) => Ok(Some(PrimaryScope::Task(TaskId::parse(&task)?))),
+            ("task", Some(task)) => Ok(Some(PrimaryScope::Task(WorkId::parse(&task)?))),
             ("wave", Some(wave)) => Ok(Some(PrimaryScope::Named(
-                loopflow_model::id::WorkId::parse(&wave).map_err(invalid)?,
+                WorkId::parse(&wave).map_err(invalid)?,
             ))),
             ("repository", Some(repo)) => Ok(Some(PrimaryScope::Repository(
                 crate::address::CanonicalRepo::from_canonical_path(repo.into()),
@@ -2240,7 +2239,7 @@ impl SqliteStore {
         &self,
         id: &str,
         expected_capture: Option<i64>,
-        task: &TaskId,
+        task: &WorkId,
         cwd: &Path,
         caller: &SessionCaller,
     ) -> StoreResult<LfSession> {
@@ -2272,7 +2271,7 @@ impl SqliteStore {
         let mut binds = Vec::new();
         let mut labels = std::collections::HashMap::new();
         while let Some(row) = rows.next()? {
-            let task = row.get::<_, TaskId>(2)?;
+            let task = row.get::<_, WorkId>(2)?;
             binds.push(crate::session::SessionBind {
                 session_id: row.get(0)?,
                 at: row.get(1)?,
@@ -2358,7 +2357,7 @@ impl SqliteStore {
     /// `task`'s conversation left with it: complete it here, bound to the Task
     /// as it arrives there, rather than naming a Machine. It resumes wherever
     /// the Task runs, even after its checkout here is gone.
-    pub fn complete_task_conversation(&self, id: &str, task: &TaskId) -> StoreResult<()> {
+    pub fn complete_task_conversation(&self, id: &str, task: &WorkId) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let updated = conn.execute(
             "UPDATE agent_sessions SET completed_at=COALESCE(completed_at,?3),moved_to_machine_id=NULL,
@@ -2482,7 +2481,7 @@ pub(super) fn repair_session_title_in(
 
 pub(super) fn repair_task_titles_in(
     conn: &Connection,
-    task: &TaskId,
+    task: &WorkId,
     previous: Option<&str>,
 ) -> StoreResult<()> {
     let mut query = conn.prepare_cached("SELECT id FROM agent_sessions WHERE task_id=?1 AND primary_scope IS NULL AND title_source='generated' AND completed_at IS NULL")?;
@@ -2702,7 +2701,7 @@ fn capture_in(
         "provider":session.provider,"model":session.model,"work_source":session.work_source});
     conn.execute("INSERT INTO session_inputs(session_id,receipt_key,lf_process_id,task_id,wave_id,observed_at,payload)
         VALUES(?1,?2,?3,?4,?5,?6,?7)",
-        params![session.id,session.artifact_key,process,session.task_id.as_ref().map(TaskId::as_str),
+        params![session.id,session.artifact_key,process,session.task_id.as_ref().map(WorkId::as_str),
             wave.as_ref().map(loopflow_model::id::WaveId::as_str),observed_at,serde_json::to_string(&payload)?])?;
     Ok(conn.last_insert_rowid())
 }
@@ -2731,7 +2730,7 @@ fn insert_session_in(
             session.request,
             session.interactive,
             session.repo,
-            session.task_id.as_ref().map(TaskId::as_str),
+            session.task_id.as_ref().map(WorkId::as_str),
             session
                 .wave_id
                 .as_ref()
@@ -3118,7 +3117,7 @@ mod metadata_tests {
             &conn,
             "task_facts_once",
         );
-        let task = loopflow_model::durable::TaskId::new();
+        let task = loopflow_model::id::WorkId::new();
         conn.execute_batch(&format!(
             "INSERT INTO repository_plans(id,repo,selected) VALUES('repo_1','/repo',1);
              INSERT INTO tasks(id,repository_id,issue_identifier,created_at)

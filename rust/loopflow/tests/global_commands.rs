@@ -490,8 +490,7 @@ fn machine_state_and_work_show_name_the_running_step_agent() {
     let run = |args: &[&str]| success(command(home.path(), repo.path(), args).output().unwrap());
     let created = run(&["work", "create", "--name", "viewer", "--json"]);
     let created: serde_json::Value = serde_json::from_str(&created).unwrap();
-    let task =
-        loopflow_model::durable::TaskId::parse(created["task"]["id"].as_str().unwrap()).unwrap();
+    let task = loopflow_model::id::WorkId::parse(created["task"]["id"].as_str().unwrap()).unwrap();
     run(&["work", "attend", "viewer"]);
     let idle = run(&["machine", "state"]);
     assert!(
@@ -869,7 +868,7 @@ fn repo_selection_carries_scoped_task_prefix_through_reads_and_writes() {
                 )
                 .unwrap(),
                 due_date: None,
-                id: loopflow_execution::durable::TaskId::parse(id).unwrap(),
+                id: loopflow_model::id::WorkId::parse(id).unwrap(),
                 project_id: Some(project),
                 title: title.into(),
                 description: String::new(),

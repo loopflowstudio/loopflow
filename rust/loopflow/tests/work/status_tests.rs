@@ -10,10 +10,10 @@ use loopflow_execution::linear::{LinearIssueId, LinearProjectId};
 use loopflow_execution::store::migrations;
 use loopflow_execution::work::project::{Project, ProjectId};
 use loopflow_execution::work::task::{
-    LinearWritebackState, Observation, PrMergeMode, Task, TaskId, TaskPr, TaskPrId,
+    LinearWritebackState, Observation, PrMergeMode, Task, TaskPr, TaskPrId,
 };
 use loopflow_execution::work::wave::Wave;
-use loopflow_model::id::WaveId;
+use loopflow_model::id::{WaveId, WorkId};
 use time::OffsetDateTime;
 
 const PREVIOUS_RELEASE_TASK_PR_FIXTURE: &str = include_str!("../fixtures/store_0_12_8_task_pr.sql");
@@ -176,7 +176,7 @@ fn seed_stale_project_work(home: &Path, current_task: bool) -> InventoryFixture 
             wave.repo(),
         )
         .unwrap(),
-        id: TaskId::from_issue(issue_id),
+        id: WorkId::from_issue(issue_id),
 
         revision: 0,
         tracker_id: Some(LinearIssueId::new(issue_id).expect("recorded PM Task id")),
@@ -333,7 +333,7 @@ fn seed_previous_release_task_pr(home: &Path) {
 
     let store = loopflow_execution::store::open_sqlite(&database)
         .expect("open migrated previous release store");
-    let task_id = TaskId::parse(PERSISTED_TASK_ID).expect("recorded Task id");
+    let task_id = WorkId::parse(PERSISTED_TASK_ID).expect("recorded Task id");
     let pr = store
         .active_task_pr(&task_id)
         .expect("decode migrated Task PR")
@@ -597,7 +597,7 @@ fn exact_task_roadmap_retains_history_without_starting_work() {
         if identifier == "W2-127" {
             assert_eq!(
                 tasks[0]["runtime"]["work_id"],
-                TaskId::from_issue(W2_127_ISSUE_ID).as_str()
+                WorkId::from_issue(W2_127_ISSUE_ID).as_str()
             );
             // The seeded checkout claimed the Task; reading the roadmap leaves it owned.
             assert!(tasks[0]["runtime"]["owner"].is_object());

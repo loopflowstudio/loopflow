@@ -5,9 +5,8 @@ use tokio::time::Instant;
 
 use crate::ops::{OpsError, OpsResult};
 use crate::store::{StoreError, StoreResult};
-use loopflow_model::durable::{
-    Machine, MachineId, TaskId, TaskOwnership, TaskOwnershipEntry, TaskRunsOn,
-};
+use loopflow_model::durable::{Machine, MachineId, TaskOwnership, TaskOwnershipEntry, TaskRunsOn};
+use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::tracker_actions::ActionOwner;
 use loopflow_storage::sqlite::work_moves::{MoveInFlight, MoveStage};
 use loopflow_storage::sqlite::SqliteStore;
@@ -118,7 +117,7 @@ pub fn release_placement(
     Ok(entry)
 }
 
-fn sync_ownership(store: &crate::store::Store, task: &TaskId, repo: &Path) {
+fn sync_ownership(store: &crate::store::Store, task: &WorkId, repo: &Path) {
     crate::runtime::block_on(super::planning_sync::sync_after_save(
         store,
         &repo.to_string_lossy(),
@@ -126,7 +125,7 @@ fn sync_ownership(store: &crate::store::Store, task: &TaskId, repo: &Path) {
     ));
 }
 
-pub(crate) async fn sync_claim(store: &crate::store::Store, repository: &Path, task: &TaskId) {
+pub(crate) async fn sync_claim(store: &crate::store::Store, repository: &Path, task: &WorkId) {
     let until = super::planning_sync::save_deadline();
     assert_assignee(&store.sqlite, repository, task, until).await;
     super::planning_sync::sync_saved(
@@ -145,7 +144,7 @@ pub(crate) async fn sync_claim(store: &crate::store::Store, repository: &Path, t
 pub(crate) async fn assert_assignee(
     store: &SqliteStore,
     repository: &Path,
-    task: &TaskId,
+    task: &WorkId,
     until: Instant,
 ) {
     if crate::ops::tracker::local_tracker(store, repository)
@@ -227,7 +226,7 @@ pub fn not_checked_out_here() -> String {
 /// command that carries it on: `Moving to mini since Nov 12 10:42: not sent`
 /// or `…: sent, arrival unknown`, since when the move began. `None` when no move
 /// is in flight.
-pub fn moving_here(task: &TaskId, identifier: &str) -> OpsResult<Option<String>> {
+pub fn moving_here(task: &WorkId, identifier: &str) -> OpsResult<Option<String>> {
     let Some(store) = crate::store::read_existing_registry().map_err(message)? else {
         return Ok(None);
     };
@@ -240,7 +239,7 @@ pub fn moving_here(task: &TaskId, identifier: &str) -> OpsResult<Option<String>>
 }
 
 /// [`describe_check`], read against this Machine's registry.
-pub fn checked_here(task: &TaskId, identifier: &str) -> OpsResult<Option<String>> {
+pub fn checked_here(task: &WorkId, identifier: &str) -> OpsResult<Option<String>> {
     let Some(store) = crate::store::read_existing_registry().map_err(message)? else {
         return Ok(None);
     };
@@ -252,7 +251,7 @@ pub fn checked_here(task: &TaskId, identifier: &str) -> OpsResult<Option<String>
 /// A past check: the source may have taken the Task back since.
 pub(crate) fn describe_check(
     store: &SqliteStore,
-    task: &TaskId,
+    task: &WorkId,
     identifier: &str,
 ) -> StoreResult<Option<String>> {
     let Some(check) = store.task_move_check(task)? else {
@@ -290,7 +289,7 @@ pub(crate) fn ways_out(identifier: &str, place: &str) -> String {
 
 /// The line a list shows for a Task whose move from here has not arrived,
 /// without the retry. `None` when no move is in flight.
-pub fn move_line(store: &SqliteStore, task: &TaskId) -> StoreResult<Option<String>> {
+pub fn move_line(store: &SqliteStore, task: &WorkId) -> StoreResult<Option<String>> {
     let Some(moving) = store.task_move_in_flight(task)? else {
         return Ok(None);
     };
@@ -337,8 +336,9 @@ pub fn render(ownership: &TaskOwnership) -> String {
 mod tests {
     use super::render;
     use loopflow_model::durable::{
-        MachineId, OwnershipEntryId, OwnershipKind, TaskId, TaskOwnership, TaskOwnershipEntry,
+        MachineId, OwnershipEntryId, OwnershipKind, TaskOwnership, TaskOwnershipEntry,
     };
+    use loopflow_model::id::WorkId;
 
     /// Lee's ownership log holding one `kind` entry on lee-mbp.
     fn lees(kind: OwnershipKind) -> TaskOwnership {
@@ -347,7 +347,7 @@ mod tests {
             superseded_by: None,
             log: vec![TaskOwnershipEntry {
                 id: OwnershipEntryId::new(),
-                task_id: TaskId::new(),
+                task_id: WorkId::new(),
                 kind,
                 person: Some("Lee".into()),
                 person_key: None,

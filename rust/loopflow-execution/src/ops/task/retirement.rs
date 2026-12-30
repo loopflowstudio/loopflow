@@ -9,8 +9,8 @@ use crate::store::{
     sqlite::{SqliteStore, TaskRetirement, ViewerHold},
     SharedStore,
 };
-use loopflow_model::durable::{TaskId, WorkStatus};
-use loopflow_model::id::TerminalId;
+use loopflow_model::durable::WorkStatus;
+use loopflow_model::id::{TerminalId, WorkId};
 use loopflow_storage::lock_file;
 use loopflow_storage::work::task::Task;
 
@@ -20,7 +20,7 @@ fn now() -> i64 {
 
 // Completion, landing and each cleanup pass serialize against the same Task.
 // A returning viewer resets the checkout deadline before the next pass.
-pub fn lock(task: &TaskId) -> OpsResult<File> {
+pub fn lock(task: &WorkId) -> OpsResult<File> {
     Ok(lock_file::lock_exclusive_verified(&lock_path(
         task.as_str(),
     )?)?)
@@ -36,7 +36,7 @@ pub(super) fn lock_path(name: &str) -> OpsResult<std::path::PathBuf> {
 /// server cannot keep a completed checkout forever with its last cached boolean.
 pub(crate) const VIEWER_OBSERVATION_GRACE: i64 = 30;
 
-fn viewer_hold(store: &SqliteStore, task: &TaskId, now: i64) -> OpsResult<Option<ViewerHold>> {
+fn viewer_hold(store: &SqliteStore, task: &WorkId, now: i64) -> OpsResult<Option<ViewerHold>> {
     let mut absent_since = None;
     for terminal in store.task_viewer_holds(task).map_err(task_error)? {
         let at = match terminal.hold {
@@ -53,7 +53,7 @@ fn viewer_hold(store: &SqliteStore, task: &TaskId, now: i64) -> OpsResult<Option
     Ok(absent_since.map(ViewerHold::Absent))
 }
 
-pub(super) fn reconcile(store: &SqliteStore, task: &TaskId) -> OpsResult<Option<TaskRetirement>> {
+pub(super) fn reconcile(store: &SqliteStore, task: &WorkId) -> OpsResult<Option<TaskRetirement>> {
     let now = now();
     let hold = viewer_hold(store, task, now)?;
     store
@@ -76,7 +76,7 @@ pub(super) fn retire_missing_checkout(
 
 /// Task cleanup owns closure, including Tasks without a checkout and resumed
 /// conversations whose checkout was already retired.
-pub(crate) fn close_conversations(store: &SqliteStore, task: &TaskId) -> OpsResult<()> {
+pub(crate) fn close_conversations(store: &SqliteStore, task: &WorkId) -> OpsResult<()> {
     for (terminal, abandoned) in conversation_closes(store, task)? {
         let notice = if abandoned {
             "Task abandoned"
@@ -92,7 +92,7 @@ pub(crate) fn close_conversations(store: &SqliteStore, task: &TaskId) -> OpsResu
     Ok(())
 }
 
-fn conversation_closes(store: &SqliteStore, task: &TaskId) -> OpsResult<Vec<(TerminalId, bool)>> {
+fn conversation_closes(store: &SqliteStore, task: &WorkId) -> OpsResult<Vec<(TerminalId, bool)>> {
     let now = now();
     let mut terminals = store.task_close_candidates(task, now).map_err(task_error)?;
     let Some((_, abandoned)) = terminals.first() else {
@@ -148,7 +148,7 @@ pub fn run(issue: Option<&str>) -> OpsResult<()> {
     })
 }
 
-async fn sweep(store: &SharedStore, tasks: &[TaskId]) -> OpsResult<()> {
+async fn sweep(store: &SharedStore, tasks: &[WorkId]) -> OpsResult<()> {
     let Some(_guard) = lock_file::try_lock_exclusive_verified(&lock_path("sweep")?)? else {
         return Ok(());
     };
@@ -309,7 +309,7 @@ async fn prepare_deletion(
 
 fn unsettled_work(
     store: &SqliteStore,
-    task: &TaskId,
+    task: &WorkId,
     checkout: Option<&Path>,
 ) -> OpsResult<Option<String>> {
     // Work running in one of the Task's shells or conversation terminals ends

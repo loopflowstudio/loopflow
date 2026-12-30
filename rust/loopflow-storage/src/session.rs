@@ -1,7 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use loopflow_model::durable::TaskId;
-use loopflow_model::id::{AgentSessionId, LfProcessId, LfSessionId, WaveId, WorkspaceId};
+use loopflow_model::id::{AgentSessionId, LfProcessId, LfSessionId, WaveId, WorkId, WorkspaceId};
 
 /// Attribution captured before a native request, never from its delayed reply.
 /// This is observation context, not a capability to write to the provider.
@@ -115,7 +114,7 @@ pub struct SessionObservation {
     pub artifact_key: String,
     pub source: String,
     pub observed_at: i64,
-    pub task_id: Option<TaskId>,
+    pub task_id: Option<WorkId>,
     pub wave_id: Option<WaveId>,
     pub payload: serde_json::Value,
 }
@@ -144,7 +143,7 @@ pub struct LfSession {
     pub model: Option<String>,
     pub node: Option<u32>,
     pub iterations: Option<Vec<Vec<u32>>>,
-    pub task_id: Option<TaskId>,
+    pub task_id: Option<WorkId>,
     pub wave_id: Option<WaveId>,
     /// The Graph whose step captured the current input; derived, never stored.
     pub graph_lf_process_id: Option<String>,
@@ -260,8 +259,8 @@ pub enum TitleSource {
 #[non_exhaustive]
 pub enum PrimaryScope {
     Repository(crate::address::CanonicalRepo),
-    Named(loopflow_model::id::WorkId),
-    Task(TaskId),
+    Named(WorkId),
+    Task(WorkId),
 }
 
 impl PrimaryScope {
@@ -278,7 +277,7 @@ impl PrimaryScope {
 /// The Work a conversation names. Admission fills a Task's Wave.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionWork {
-    pub task_id: Option<TaskId>,
+    pub task_id: Option<WorkId>,
     pub wave_id: Option<WaveId>,
     pub source: WorkSource,
 }
@@ -308,7 +307,7 @@ pub enum SessionPrimary {
 pub struct SessionFilter {
     pub orphan: bool,
     pub repo: Option<String>,
-    pub work: Option<loopflow_model::id::WorkId>,
+    pub work: Option<WorkId>,
     pub task: Option<String>,
     /// This Wave and its descendants, following a Task's parent when it has one.
     pub wave: Option<WaveId>,
@@ -363,7 +362,7 @@ pub fn normalized_cwd(path: &std::path::Path) -> std::path::PathBuf {
 pub struct SessionSummaryWorkspace {
     pub id: WorkspaceId,
     pub path: std::path::PathBuf,
-    pub work_id: Option<TaskId>,
+    pub work_id: Option<WorkId>,
 }
 
 /// Passive inventory values. Request, transcript, capture and native identity
@@ -413,7 +412,7 @@ pub struct SessionSummary {
     pub title_source: TitleSource,
     pub completed_at: Option<i64>,
     pub interactive: bool,
-    pub task_id: Option<TaskId>,
+    pub task_id: Option<WorkId>,
     pub wave_id: Option<WaveId>,
     pub graph_lf_process_id: Option<String>,
     pub cwd: std::path::PathBuf,
@@ -436,7 +435,7 @@ pub struct SessionSummary {
 
 impl SessionSummary {
     /// Repository and Wave primaries keep their own scope.
-    pub fn member_task(&self) -> Option<&TaskId> {
+    pub fn member_task(&self) -> Option<&WorkId> {
         match self.primary_scope.as_deref() {
             None | Some("task") => self.task_id.as_ref(),
             _ => None,
@@ -469,7 +468,7 @@ pub struct GraphProcessSummary {
     /// The Graph run that continued this breakpoint, if one registered.
     #[serde(deserialize_with = "Option::deserialize")]
     pub continued_by: Option<LfProcessId>,
-    pub task_id: Option<TaskId>,
+    pub task_id: Option<WorkId>,
     pub wave_id: Option<WaveId>,
     /// When its latest step started, or its Graph process exited.
     pub updated_at: i64,
@@ -515,7 +514,7 @@ pub struct HistoryCapture {
     pub id: LfSessionId,
     pub current_capture: Option<i64>,
     pub caller_artifact_key: Option<String>,
-    pub task_id: Option<TaskId>,
+    pub task_id: Option<WorkId>,
     pub wave_id: Option<WaveId>,
     pub observed_at: i64,
     pub work_source: Option<WorkSource>,
@@ -530,12 +529,7 @@ pub struct HistoryCapture {
 }
 
 /// Keep generated names on the same Task label as every other projection.
-pub fn task_session_title(
-    title: &str,
-    id: &loopflow_model::durable::TaskId,
-    label: &str,
-    previous: Option<&str>,
-) -> String {
+pub fn task_session_title(title: &str, id: &WorkId, label: &str, previous: Option<&str>) -> String {
     let hex = id.as_str().trim_start_matches("task_").replace('-', "");
     let purpose = title
         .split_whitespace()

@@ -1,6 +1,7 @@
 use crate::store::Store;
 use crate::task_graph::tests::test_merges;
-use loopflow_model::durable::TaskId;
+
+use loopflow_model::id::WorkId;
 use loopflow_storage::query_plans::{growing_scans, statements};
 use loopflow_storage::sqlite::tracker_actions::ActionPhase;
 use loopflow_storage::sqlite::SqliteStore;
@@ -16,7 +17,7 @@ fn task(store: &SqliteStore, repo: &TestRepo) -> Task {
                 repo.path().to_str().unwrap(),
             )
             .unwrap(),
-            id: TaskId::new(),
+            id: WorkId::new(),
             project_id: None,
             title: "Saved task".into(),
             description: String::new(),

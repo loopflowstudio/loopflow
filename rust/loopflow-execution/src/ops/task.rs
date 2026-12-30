@@ -370,7 +370,7 @@ pub struct TaskFileSnapshot {
 #[derive(Debug, Clone, Copy)]
 struct TaskWorkspace<'a> {
     issue_identifier: &'a str,
-    task_id: &'a loopflow_storage::work::task::TaskId,
+    task_id: &'a WorkId,
     worktree: &'a Path,
 }
 
@@ -805,10 +805,7 @@ pub fn admit_task_run(
 /// The Work `selector` names in `directory`'s repository, for a caller that
 /// then addresses it by ID. A Task this Machine has not saved is fetched from
 /// the repository's tracker.
-pub fn admission_work(
-    directory: &Path,
-    selector: &str,
-) -> anyhow::Result<loopflow_model::id::WorkId> {
+pub fn admission_work(directory: &Path, selector: &str) -> anyhow::Result<WorkId> {
     crate::runtime::block_on(async {
         let store = task_store().await?;
         let repo = crate::git::worktrees::main_repo_root(directory)?.canonicalize()?;
@@ -826,7 +823,7 @@ pub use super::run::checkpoint::CONTINUE;
 /// `run.answer`: answer the exact waiting step and generation once.
 pub fn reply_checkpoint(
     request: &loopflow_model::contract::CheckpointReplyRequest,
-    work: Option<&loopflow_model::id::WorkId>,
+    work: Option<&WorkId>,
     from: Option<loopflow_model::durable::MachineId>,
     by: Option<&loopflow_model::id::LfSessionId>,
     merges: fn(&[String]) -> bool,
@@ -1847,7 +1844,7 @@ fn stack_parent_branch(main_repo: &Path, parent: &StackParent) -> OpsResult<Stac
 
 async fn place_prepared_task(
     store: &SharedStore,
-    task_id: &loopflow_model::durable::TaskId,
+    task_id: &WorkId,
     prepared: TaskPlacement,
     options: &TaskProcessOptions,
 ) -> OpsResult<Task> {
@@ -2037,7 +2034,7 @@ async fn creation_record(
     store: &SharedStore,
     main: &Path,
     existing: Option<&Task>,
-    id: &loopflow_model::durable::TaskId,
+    id: &WorkId,
     title: &str,
     wave: Option<&str>,
     source: &adoption::Source,
@@ -2203,7 +2200,7 @@ async fn file_task_in(
     };
     let creation = loopflow_storage::work::task::NewTask {
         due_date: None,
-        id: loopflow_model::durable::TaskId::new(),
+        id: WorkId::new(),
         repository_id,
         project_id: None,
         parent_task_id: parent.map(|parent| parent.id),
@@ -2605,7 +2602,7 @@ fn planning_stale(status: &TaskStatus) -> bool {
 
 /// Sessions copied here from rented Machines this Task ran on.
 pub fn task_copied_sessions(
-    task: &loopflow_model::durable::TaskId,
+    task: &WorkId,
 ) -> OpsResult<Vec<crate::machine_records::CopiedSession>> {
     block_on_task(async {
         let store = task_store().await?;
@@ -3157,7 +3154,7 @@ pub(crate) fn validate_task_edit_input(
 pub(crate) async fn resolve_parent_update(
     store: &SharedStore,
     parent: Option<&str>,
-) -> OpsResult<Option<Option<loopflow_model::durable::TaskId>>> {
+) -> OpsResult<Option<Option<WorkId>>> {
     match parent {
         None => Ok(None),
         Some("none") => Ok(Some(None)),

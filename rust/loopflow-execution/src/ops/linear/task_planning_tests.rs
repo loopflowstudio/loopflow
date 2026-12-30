@@ -1161,7 +1161,7 @@ fn with_export_plan(
             )
             .unwrap(),
             due_date: None,
-            id: loopflow_model::durable::TaskId::new(),
+            id: WorkId::new(),
             project_id: Some(project),
             title: "Same title".into(),
             description: "Saved offline".into(),

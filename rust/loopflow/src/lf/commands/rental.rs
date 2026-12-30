@@ -194,7 +194,7 @@ struct RentalListing {
     #[serde(flatten)]
     rental: Rental,
     machine: Option<String>,
-    tasks: Vec<loopflow_model::durable::TaskId>,
+    tasks: Vec<loopflow_model::id::WorkId>,
     /// What has been copied from it, once anything has.
     copied: Option<CopyCounts>,
 }
@@ -1174,7 +1174,7 @@ fn rent_for_task(
 /// there with what the hub's checkout forwards.
 pub(crate) fn place_here(
     repository: &RepositoryId,
-    task: &loopflow_model::durable::TaskId,
+    task: &loopflow_model::id::WorkId,
     name: &str,
     launch: RentalLaunch,
 ) -> anyhow::Result<RentalPlaced> {

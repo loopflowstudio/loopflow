@@ -438,7 +438,8 @@ mod tests {
     };
     use crate::sqlite::{SqliteStore, ViewerHold};
     use crate::write_holds::empty_writes;
-    use loopflow_model::durable::TaskId;
+
+    use loopflow_model::id::WorkId;
 
     fn take_the_lock_for_nothing(store: &SqliteStore) {
         let mut conn = store.conn.lock().unwrap();
@@ -754,7 +755,7 @@ mod tests {
     #[test]
     fn auto_reads_and_writes_plan_by_index() {
         let (_home, store, _task, _viewer) = fixture();
-        let task = TaskId::new();
+        let task = WorkId::new();
         store
             .create_task(&crate::work::task::NewTask {
                 parent_task_id: None,
@@ -893,7 +894,7 @@ mod tests {
                 .create_task(&crate::work::task::NewTask {
                     parent_task_id: None,
                     repository_id,
-                    id: TaskId::parse("task_abcdef10000000000000000000000001").unwrap(),
+                    id: WorkId::parse("task_abcdef10000000000000000000000001").unwrap(),
                     project_id: None,
                     title: "Plan by index".into(),
                     description: String::new(),
@@ -912,7 +913,7 @@ mod tests {
     fn a_tasks_children_are_read_by_index() {
         let home = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&home.path().join("loopflow.db")).unwrap();
-        let parent = loopflow_model::durable::TaskId::new();
+        let parent = loopflow_model::id::WorkId::new();
         let traced = statements(&store, || {
             assert!(store.task_children(&parent).unwrap().is_empty());
         });
@@ -1135,7 +1136,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&home.path().join("loopflow.db")).unwrap();
         let repo = crate::test_fixture::repository(&store, "/repo");
-        let work = loopflow_model::durable::TaskId::new();
+        let work = loopflow_model::id::WorkId::new();
         let conn = store.conn.lock().unwrap();
         conn.execute(
             "INSERT INTO tasks(id,repository_id,issue_identifier,created_at) VALUES (?1,?2,'PROOF-1',1)",

@@ -1070,7 +1070,7 @@ fn keyed_steer_survives_reconnect_end_and_answer_expiry() {
         ("sender_session_id", serde_json::json!(session)),
         (
             "work_id",
-            serde_json::json!(loopflow_model::durable::TaskId::new()),
+            serde_json::json!(loopflow_model::id::WorkId::new()),
         ),
         (
             "machine",
@@ -2907,7 +2907,7 @@ fn screen_reads_are_compact_passive_and_match_cli() {
     store
         .create_task(&loopflow_execution::work::task::NewTask {
             parent_task_id: None,
-            id: loopflow_execution::durable::TaskId::new(),
+            id: loopflow_model::id::WorkId::new(),
             repository_id: registered.task.repository_id.clone(),
             project_id: None,
             title: "Outside the Wave".into(),
@@ -4379,7 +4379,7 @@ fn work_review_joins_live_pages_synced_landings_and_filed_follow_ups() {
         store
             .create_task(&loopflow_execution::work::task::NewTask {
                 parent_task_id: Some(fixture.task.id.clone()),
-                id: loopflow_execution::durable::TaskId::new(),
+                id: loopflow_model::id::WorkId::new(),
                 repository_id: fixture.task.repository_id.clone(),
                 project_id: None,
                 title: "Synced only".into(),
@@ -4711,7 +4711,7 @@ echo "{\"number\":$n,\"html_url\":\"https://github.com/loopflowstudio/loopflow/p
     let remote = store
         .create_task(&loopflow_execution::work::task::NewTask {
             parent_task_id: None,
-            id: loopflow_execution::durable::TaskId::new(),
+            id: loopflow_model::id::WorkId::new(),
             repository_id: fixture.task.repository_id.clone(),
             project_id: None,
             title: "Synced only".into(),

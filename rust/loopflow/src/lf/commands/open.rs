@@ -451,7 +451,7 @@ fn work_context(
         _ => super::context::explain_in(directory, wave, task, None)?,
     };
     if let ContextFact::Bound { value, .. } = &resolution.task {
-        let task = loopflow_model::durable::TaskId::parse(value)?;
+        let task = WorkId::parse(value)?;
         if let Some(store) = loopflow_execution::store::read_existing_registry()? {
             // The shared reader retains failures in the explanation; opening
             // refuses unavailable execution without losing the other Work facts.
@@ -532,7 +532,7 @@ fn describe_target(
     let repository_path = PathBuf::from(repo);
     let task = match &context.task {
         ContextFact::Bound { value, .. } => {
-            let id = loopflow_model::durable::TaskId::parse(value)?;
+            let id = WorkId::parse(value)?;
             let store = store.context("Task records are unavailable on this Machine")?;
             Some(
                 store

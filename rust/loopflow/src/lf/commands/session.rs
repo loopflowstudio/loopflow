@@ -519,7 +519,7 @@ async fn run_async(command: &SessionCommand, json: bool) -> anyhow::Result<()> {
                 origin.as_deref(),
             )?;
             let main = loopflow_execution::git::worktrees::main_repo_root(&path)?;
-            let id = loopflow_model::durable::TaskId::parse(task)?;
+            let id = loopflow_model::id::WorkId::parse(task)?;
             loopflow_execution::ops::work_move::packet::arriving_task(&store, &main, &id, issue)
                 .await?;
             if let Some(from) = from {
@@ -1481,7 +1481,7 @@ mod tests {
             &checkout.to_string_lossy(),
         )
         .unwrap();
-        let task = loopflow_model::durable::TaskId::new();
+        let task = loopflow_model::id::WorkId::new();
         store
             .sqlite
             .create_task(&loopflow_storage::work::task::NewTask {

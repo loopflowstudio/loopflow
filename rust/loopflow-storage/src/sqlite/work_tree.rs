@@ -2,7 +2,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use loopflow_model::durable::{RepositoryId, TaskId, TaskOwner, TaskRunsOn};
+use loopflow_model::durable::{RepositoryId, TaskOwner, TaskRunsOn};
 use loopflow_model::id::{WorkId, WorkSelector};
 use loopflow_model::plan::PlanField;
 use loopflow_model::plan::PublishedPullRequest;
@@ -170,7 +170,7 @@ pub(super) fn select_anywhere(
                 conn,
                 &repository,
                 &selector,
-                scope.as_ref().map(TaskId::as_str),
+                scope.as_ref().map(WorkId::as_str),
             )? {
                 return Ok(Some(id));
             }
@@ -231,7 +231,7 @@ fn at(conn: &Connection, id: &WorkId) -> StoreResult<Option<WorkRow>> {
 fn read_work(conn: &Connection, row: &Row<'_>) -> StoreResult<WorkRow> {
     let identifier = match row.get::<_, Option<String>>(12)? {
         Some(address) => address,
-        None => super::children::shorten_task_label(conn, &row.get::<_, TaskId>(0)?, row.get(4)?)?,
+        None => super::children::shorten_task_label(conn, &row.get::<_, WorkId>(0)?, row.get(4)?)?,
     };
     Ok(work_row(row, identifier)?)
 }
@@ -425,7 +425,7 @@ impl SqliteStore {
         &self,
         repo: &str,
         address: &str,
-        scope: Option<&TaskId>,
+        scope: Option<&WorkId>,
     ) -> StoreResult<Option<WorkRow>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
@@ -436,7 +436,7 @@ impl SqliteStore {
             &snapshot,
             &root,
             &WorkSelector::parse(address),
-            scope.map(TaskId::as_str),
+            scope.map(WorkId::as_str),
         )?
         else {
             return Ok(None);
@@ -459,7 +459,7 @@ impl SqliteStore {
             .reduce(|left, right| left + right))
     }
 
-    pub fn work_label(&self, id: &TaskId) -> StoreResult<String> {
+    pub fn work_label(&self, id: &WorkId) -> StoreResult<String> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
         label(&snapshot, id)
@@ -654,7 +654,7 @@ mod tests {
         let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
         let repo = "/repo";
         let repository_id = crate::test_fixture::repository(&store, repo);
-        let id = TaskId::parse("639e1319-b28b-42a1-9d97-ede612e870a2").unwrap();
+        let id = WorkId::parse("639e1319-b28b-42a1-9d97-ede612e870a2").unwrap();
         let task = store
             .create_task(&NewTask {
                 id: id.clone(),

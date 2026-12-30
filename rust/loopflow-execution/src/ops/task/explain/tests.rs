@@ -131,7 +131,7 @@ impl Table {
     /// A Task with no checkout yet, as `lf task create` files it.
     fn unplaced(&self) -> Task {
         let mut task = self.task.clone();
-        task.id = loopflow_storage::work::task::TaskId::new();
+        task.id = loopflow_model::id::WorkId::new();
         task.identifier = "INF-124".into();
         task.tracker_id = None;
         task.worktree = None;

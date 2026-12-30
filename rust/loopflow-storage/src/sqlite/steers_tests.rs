@@ -955,8 +955,9 @@ fn a_task_steer_skips_its_sender_without_claiming_or_waking_it() {
 #[test]
 fn a_child_notice_names_dormant_task_and_wave_conductors() {
     let (_home, store, _) = fixture();
-    use loopflow_model::durable::TaskId;
-    let [parent, child] = [TaskId::new(), TaskId::new()];
+
+    use loopflow_model::id::WorkId;
+    let [parent, child] = [WorkId::new(), WorkId::new()];
     for session in ["parent", "wave", "secondary", "child"] {
         crate::test_fixture::start_steer_session(&store, session);
     }
@@ -1029,10 +1030,10 @@ fn a_child_notice_names_dormant_task_and_wave_conductors() {
 
 #[test]
 fn a_child_notice_leaves_closed_and_auto_parents_asleep() {
-    use loopflow_model::durable::TaskId;
+    use loopflow_model::id::WorkId;
     for (open, auto) in [(false, false), (true, true)] {
         let (_home, store, _) = fixture();
-        let [parent, child] = [TaskId::new(), TaskId::new()];
+        let [parent, child] = [WorkId::new(), WorkId::new()];
         for session in ["parent", "child"] {
             crate::test_fixture::start_steer_session(&store, session);
         }
@@ -1125,7 +1126,6 @@ fn a_passive_update_needs_an_actionable_steer_to_wake_work_sessions() {
 fn work_steer_preview_matches_wave_and_repository_delivery() {
     use loopflow_model::{
         contract::SteerTarget,
-        durable::TaskId,
         id::{WaveId, WorkId},
     };
 
@@ -1136,7 +1136,7 @@ fn work_steer_preview_matches_wave_and_repository_delivery() {
         &store,
         &crate::work::wave::Wave::new(wave.clone(), "parent".into(), repo.to_string()),
     );
-    let child = TaskId::new();
+    let child = WorkId::new();
     let repo_work = {
         let conn = store.conn.lock().unwrap();
         conn.execute(
@@ -1567,7 +1567,7 @@ fn reading_steers_for_starts_scans_nothing_growing() {
 #[test]
 fn breakpoint_arrival_scoping_lifecycle_and_query_plans() {
     let (_home, store, _adapter) = fixture();
-    let task = loopflow_model::durable::TaskId::new();
+    let task = loopflow_model::id::WorkId::new();
     {
         let conn = store.conn.lock().unwrap();
         conn.execute(
@@ -1811,7 +1811,7 @@ mod moves {
     use crate::steer::{Steer, SteerDeliveryMode, SteerMessage};
     use crate::test_fixture::{bind_repository, start_steer_session, wave};
     use crate::work::wave::Wave;
-    use loopflow_model::durable::{Author, RepositoryId, TaskId};
+    use loopflow_model::durable::{Author, RepositoryId};
     use loopflow_model::id::{WaveId, WorkId};
     use rusqlite::params;
     use SteerDeliveryMode::{AfterTurn, Immediate};
@@ -1821,8 +1821,8 @@ mod moves {
         repo: RepositoryId,
         root: WaveId,
         parent: WaveId,
-        child: TaskId,
-        sibling: TaskId,
+        child: WorkId,
+        sibling: WorkId,
     }
 
     impl Tree {
@@ -1855,7 +1855,7 @@ mod moves {
             .unwrap();
         }
 
-        fn worker_reads(&self, store: &SqliteStore, name: &str, task: &TaskId) -> Vec<Steer> {
+        fn worker_reads(&self, store: &SqliteStore, name: &str, task: &WorkId) -> Vec<Steer> {
             let adapter = start_steer_session(store, name);
             store
                 .conn
@@ -2041,7 +2041,7 @@ mod moves {
             .place_moved_task_steers(&tree.sibling, &pending)
             .unwrap();
         assert_eq!(tree.worker_reads(&target, "second", &tree.sibling).len(), 1);
-        let late = TaskId::new();
+        let late = WorkId::new();
         target
             .conn
             .lock()

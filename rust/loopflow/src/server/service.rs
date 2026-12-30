@@ -6113,7 +6113,7 @@ mod tests {
             .unwrap();
             let task = store
                 .create_task(&loopflow_storage::work::task::NewTask {
-                    id: loopflow_model::durable::TaskId::new(),
+                    id: loopflow_model::id::WorkId::new(),
                     parent_task_id: None,
                     repository_id: repository,
                     project_id: None,
@@ -6240,7 +6240,7 @@ mod tests {
                     path.to_str().unwrap(),
                 )
                 .unwrap(),
-                id: loopflow_model::durable::TaskId::new(),
+                id: loopflow_model::id::WorkId::new(),
                 project_id: None,
                 title: title.into(),
                 description: String::new(),

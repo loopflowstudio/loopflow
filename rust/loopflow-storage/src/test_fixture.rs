@@ -2,8 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
-use loopflow_model::durable::{ProjectId, RepositoryId, TaskId};
-use loopflow_model::id::{LfProcessId, TerminalId, WaveId};
+use loopflow_model::durable::{ProjectId, RepositoryId};
+use loopflow_model::id::{LfProcessId, TerminalId, WaveId, WorkId};
 use rusqlite::OptionalExtension;
 
 use super::migration_runner::{MigrationBuild, MigrationObservers};
@@ -210,7 +210,7 @@ pub fn wave(store: &SqliteStore, wave: &crate::work::wave::Wave) {
 }
 
 impl SqliteStore {
-    pub fn pending_task_fields(&self, task: &TaskId) -> StoreResult<Vec<TrackerAction>> {
+    pub fn pending_task_fields(&self, task: &WorkId) -> StoreResult<Vec<TrackerAction>> {
         self.pending_fields(&ActionOwner::Task(task.clone()))
     }
 
@@ -218,7 +218,7 @@ impl SqliteStore {
         self.pending_fields(&ActionOwner::Project(self.project_work(project)))
     }
 
-    pub fn project_work(&self, project: &ProjectId) -> loopflow_model::id::WorkId {
+    pub fn project_work(&self, project: &ProjectId) -> WorkId {
         self.project(project)
             .unwrap()
             .unwrap()
@@ -254,7 +254,7 @@ impl SqliteStore {
     }
 }
 
-pub fn set_assignee(store: &SqliteStore, task: &TaskId, assignee: Option<&str>) {
+pub fn set_assignee(store: &SqliteStore, task: &WorkId, assignee: Option<&str>) {
     edit(
         store,
         task.as_str(),
@@ -424,7 +424,7 @@ pub fn native_steer() -> (tempfile::TempDir, SqliteStore, SteerAdapter, Terminal
     (home, store, adapter, terminal)
 }
 pub fn unpublished_conversation(
-    task_id: Option<TaskId>,
+    task_id: Option<WorkId>,
     wave_id: Option<WaveId>,
     created_at: i64,
 ) -> LfSession {
@@ -461,7 +461,7 @@ pub fn task() -> (tempfile::TempDir, SqliteStore, Task, TaskPr) {
     let store = crate::test_fixture::open(&path).expect("open a fresh store");
     let wave_id = WaveId::new();
     let project_id = ProjectId::new();
-    let task_id = TaskId::new();
+    let task_id = WorkId::new();
     let now = time::OffsetDateTime::now_utc();
     wave(
         &store,
@@ -516,7 +516,7 @@ pub fn task() -> (tempfile::TempDir, SqliteStore, Task, TaskPr) {
     (dir, store, task, pr)
 }
 
-pub(crate) fn task_pr(task_id: TaskId, now: time::OffsetDateTime) -> TaskPr {
+pub(crate) fn task_pr(task_id: WorkId, now: time::OffsetDateTime) -> TaskPr {
     TaskPr {
         id: TaskPrId::new(),
         task_id,
@@ -538,7 +538,7 @@ pub(crate) fn task_pr(task_id: TaskId, now: time::OffsetDateTime) -> TaskPr {
     }
 }
 
-pub fn store_with_task() -> (tempfile::TempDir, SqliteStore, TaskId) {
+pub fn store_with_task() -> (tempfile::TempDir, SqliteStore, WorkId) {
     let (dir, store, task, pr) = task();
     let me = ownership(
         &store,
@@ -552,7 +552,7 @@ pub fn store_with_task() -> (tempfile::TempDir, SqliteStore, TaskId) {
 
 pub fn conversation(
     graph_lf_process_id: Option<String>,
-    task_id: Option<TaskId>,
+    task_id: Option<WorkId>,
     wave_id: Option<WaveId>,
 ) -> crate::session::LfSession {
     crate::session::LfSession {
@@ -584,12 +584,12 @@ pub fn conversation(
 
 pub fn unregistered_task(
     store: &SqliteStore,
-    existing: &TaskId,
+    existing: &WorkId,
     checkout: PathBuf,
 ) -> (Task, TaskPr) {
     let mut task = store.task(existing).unwrap().unwrap();
     let mut pr = store.task_prs(existing).unwrap().remove(0);
-    task.id = TaskId::new();
+    task.id = WorkId::new();
     task.tracker_id = Some(LinearIssueId::new("later-issue").unwrap());
     task.identifier = "PROBE-2".into();
     task.worktree = Some(checkout);
@@ -602,14 +602,14 @@ pub fn unregistered_task(
     (task, pr)
 }
 
-pub fn unowned_task() -> (tempfile::TempDir, SqliteStore, TaskId) {
+pub fn unowned_task() -> (tempfile::TempDir, SqliteStore, WorkId) {
     let dir = tempfile::tempdir().unwrap();
     let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
     let repo = dir.path().canonicalize().unwrap();
     let task = store
         .create_task(&crate::work::task::NewTask {
             parent_task_id: None,
-            id: TaskId::new(),
+            id: WorkId::new(),
             repository_id: crate::test_fixture::repository(&store, repo.to_str().unwrap()),
             project_id: None,
             title: "Private Machines".into(),
@@ -675,14 +675,14 @@ pub fn record_captured_start(store: &SqliteStore, session: &str, turn: &str) {
 pub fn retirement() -> (
     tempfile::TempDir,
     SqliteStore,
-    TaskId,
+    WorkId,
     loopflow_model::id::TerminalId,
 ) {
     let home = tempfile::tempdir().unwrap();
     let path = home.path().join("loopflow.db");
     let store = crate::test_fixture::open(&path).unwrap();
     let repo = repository(&store, "/repo");
-    let task = TaskId::new();
+    let task = WorkId::new();
     let viewer = loopflow_model::id::TerminalId::new();
     store.create_terminal(&viewer, "build").unwrap();
     store.test_session("viewed", &crate::session_record::new_artifact_key());

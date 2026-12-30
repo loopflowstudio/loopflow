@@ -9,8 +9,8 @@ use rusqlite::OptionalExtension;
 
 use crate::task_session::TaskSession;
 use crate::StoreResult;
-use loopflow_model::durable::{RepositoryId, TaskId};
-use loopflow_model::id::{LfProcessId, LfSessionId};
+use loopflow_model::durable::RepositoryId;
+use loopflow_model::id::{LfProcessId, LfSessionId, WorkId};
 
 use crate::graph_process::{Execution, ExecutionResult, ExecutionStart, GraphExecution};
 
@@ -49,7 +49,7 @@ fn conducted_tasks_in(
     conn: &rusqlite::Connection,
     filter: &str,
     args: impl rusqlite::Params,
-) -> StoreResult<Vec<(TaskId, Option<String>)>> {
+) -> StoreResult<Vec<(WorkId, Option<String>)>> {
     let mut query = conn.prepare_cached(&format!(
         "SELECT DISTINCT c.id, CASE WHEN c.abandoned_at IS NOT NULL THEN 'abandoned'
             WHEN c.planning_state='completed' THEN 'done' END
@@ -61,7 +61,7 @@ fn conducted_tasks_in(
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-fn session_task_in(conn: &rusqlite::Connection, session: &str) -> StoreResult<Option<TaskId>> {
+fn session_task_in(conn: &rusqlite::Connection, session: &str) -> StoreResult<Option<WorkId>> {
     Ok(conn
         .query_row(
             &format!(
@@ -69,7 +69,7 @@ fn session_task_in(conn: &rusqlite::Connection, session: &str) -> StoreResult<Op
                 counts_for_task("s")
             ),
             [session],
-            |row| row.get::<_, Option<TaskId>>(0),
+            |row| row.get::<_, Option<WorkId>>(0),
         )
         .optional()?
         .flatten())
@@ -93,7 +93,7 @@ pub(super) fn checkout_owner_in(
     conn: &rusqlite::Connection,
     dir: &Path,
     repository: Option<&RepositoryId>,
-) -> StoreResult<Option<TaskId>> {
+) -> StoreResult<Option<WorkId>> {
     let root = |dir: &Path| crate::address::worktree_root(dir).unwrap_or_else(|| dir.to_path_buf());
     let spelled = root(dir);
     let resolved = dir
@@ -112,7 +112,7 @@ pub(super) fn checkout_owner_in(
             resolved.as_deref().map(Path::to_string_lossy),
             repository.map(RepositoryId::as_str),
         ],
-        |row| row.get::<_, Option<TaskId>>(0),
+        |row| row.get::<_, Option<WorkId>>(0),
     )?)
 }
 
@@ -122,10 +122,10 @@ pub(super) fn checkout_owner_in(
 /// command run inside a checkout is that Task's work whoever ran it.
 pub(super) fn starting_task_in(
     conn: &rusqlite::Connection,
-    named: Option<&TaskId>,
+    named: Option<&WorkId>,
     cwd: Option<&Path>,
     started_by: Option<&LfSessionId>,
-) -> StoreResult<Option<TaskId>> {
+) -> StoreResult<Option<WorkId>> {
     if let Some(named) = named {
         return Ok(Some(named.clone()));
     }
@@ -142,7 +142,7 @@ pub(super) fn starting_task_in(
 
 pub(super) fn graphs_of_task(
     conn: &rusqlite::Connection,
-    task: &TaskId,
+    task: &WorkId,
 ) -> StoreResult<Vec<crate::graph_process::GraphExecution>> {
     super::graph_inventory::graphs_in(conn, "g.task_id=?1", &[&task.as_str()])
 }
@@ -188,7 +188,7 @@ pub(super) const SAVED_GRAPH_COLUMNS: &str =
 
 pub(super) fn task_graph_row(
     conn: &rusqlite::Connection,
-    task: &TaskId,
+    task: &WorkId,
 ) -> StoreResult<Option<SavedTaskGraphRow>> {
     let mut query = conn.prepare_cached(&format!(
         "SELECT {SAVED_GRAPH_COLUMNS}
@@ -247,7 +247,7 @@ pub struct TaskGraphClaim<'a> {
 /// it, if any.
 pub(super) fn start_run_in(
     tx: &rusqlite::Transaction<'_>,
-    task: &TaskId,
+    task: &WorkId,
     from: TaskGraphClaim<'_>,
     cursor: &str,
     (by, start): (&LfProcessId, &ExecutionStart),
@@ -279,7 +279,7 @@ pub(super) fn start_run_in(
 /// Apply the released interactive-step conversion without minting a new Run.
 pub(super) fn rewrite_capture_in(
     tx: &rusqlite::Transaction<'_>,
-    task: &TaskId,
+    task: &WorkId,
     graph: &str,
 ) -> StoreResult<()> {
     tx.execute(
@@ -297,7 +297,7 @@ pub struct TaskRunRestarts {
     pub at: Option<i64>,
 }
 
-fn run_restarts_in(conn: &rusqlite::Connection, task: &TaskId) -> StoreResult<TaskRunRestarts> {
+fn run_restarts_in(conn: &rusqlite::Connection, task: &WorkId) -> StoreResult<TaskRunRestarts> {
     Ok(conn
         .query_row(
             "SELECT restarts,restarted_at FROM primary_runs WHERE task_id=?1",
@@ -366,7 +366,7 @@ impl Auto {
     }
 }
 
-fn write_auto_in(conn: &rusqlite::Connection, task: &TaskId, mark: &Auto) -> StoreResult<usize> {
+fn write_auto_in(conn: &rusqlite::Connection, task: &WorkId, mark: &Auto) -> StoreResult<usize> {
     Ok(conn.execute(
         "INSERT OR REPLACE INTO task_auto(task_id,state,set_at,set_by) VALUES(?1,?2,?3,?4)",
         rusqlite::params![
@@ -378,7 +378,7 @@ fn write_auto_in(conn: &rusqlite::Connection, task: &TaskId, mark: &Auto) -> Sto
     )?)
 }
 
-pub(super) fn auto_in(conn: &rusqlite::Connection, task: &TaskId) -> StoreResult<Option<Auto>> {
+pub(super) fn auto_in(conn: &rusqlite::Connection, task: &WorkId) -> StoreResult<Option<Auto>> {
     let mut query = conn.prepare_cached(
         "SELECT state AS auto_state,set_at,set_by FROM task_auto WHERE task_id=?1",
     )?;
@@ -388,7 +388,7 @@ pub(super) fn auto_in(conn: &rusqlite::Connection, task: &TaskId) -> StoreResult
 
 pub(super) fn set_task_auto_in(
     conn: &rusqlite::Connection,
-    task: &TaskId,
+    task: &WorkId,
     mark: &Auto,
     unset_only: bool,
 ) -> StoreResult<Option<Auto>> {
@@ -418,7 +418,7 @@ pub(super) fn set_task_auto_in(
 /// Returns whether this put the Run at `end`.
 fn arrive_in(
     tx: &rusqlite::Transaction<'_>,
-    task: &TaskId,
+    task: &WorkId,
     carrier: &LfProcessId,
     step: &str,
     breakpoint: Option<(&str, &str)>,
@@ -461,7 +461,7 @@ fn arrive_in(
 
 pub(super) fn set_step_in(
     tx: &rusqlite::Transaction<'_>,
-    task: &TaskId,
+    task: &WorkId,
     step: &str,
 ) -> StoreResult<bool> {
     super::runs::close_stop_in(tx, task)?;
@@ -585,7 +585,7 @@ fn open_work_in(
     Ok(work)
 }
 
-fn sessions_of_task(tx: &rusqlite::Connection, task: &TaskId) -> StoreResult<Vec<TaskSession>> {
+fn sessions_of_task(tx: &rusqlite::Connection, task: &WorkId) -> StoreResult<Vec<TaskSession>> {
     tx.prepare(&format!(
         "SELECT s.id,s.title,s.interactive,{},s.completed_at
             FROM agent_sessions s WHERE {} ORDER BY s.created_at,s.id",
@@ -606,7 +606,7 @@ fn sessions_of_task(tx: &rusqlite::Connection, task: &TaskId) -> StoreResult<Vec
 
 pub(super) fn place_moved_graph_in(
     tx: &rusqlite::Transaction<'_>,
-    task: &TaskId,
+    task: &WorkId,
     record: &SavedTaskGraphRecord,
     by: Option<&LfProcessId>,
 ) -> StoreResult<()> {
@@ -637,7 +637,7 @@ pub(super) fn place_moved_graph_in(
 
 pub(super) fn place_moved_auto_in(
     conn: &rusqlite::Connection,
-    task: &TaskId,
+    task: &WorkId,
     mark: Option<&Auto>,
 ) -> StoreResult<()> {
     match mark {
@@ -652,7 +652,7 @@ impl SqliteStore {
     /// Machine; two Tasks recorded on one root resolve to the lower id. Work
     /// in a worktree nested inside a Task's checkout is no Task's until a Task
     /// adopts that worktree as its own checkout.
-    pub fn task_checkout_owner(&self, dir: &Path) -> StoreResult<Option<TaskId>> {
+    pub fn task_checkout_owner(&self, dir: &Path) -> StoreResult<Option<WorkId>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         checkout_owner_in(&conn, dir, None)
     }
@@ -661,7 +661,7 @@ impl SqliteStore {
     /// retained history.
     pub fn task_session_terminals(
         &self,
-        task: &TaskId,
+        task: &WorkId,
     ) -> StoreResult<Vec<loopflow_model::id::TerminalId>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut query = conn.prepare(&format!(
@@ -677,28 +677,28 @@ impl SqliteStore {
 
     pub fn task_ids_in_work(
         &self,
-        work: &loopflow_model::id::WorkId,
-    ) -> StoreResult<std::collections::HashSet<TaskId>> {
+        work: &WorkId,
+    ) -> StoreResult<std::collections::HashSet<WorkId>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let subtree = crate::work::ancestry::subtree("?1");
         let mut query = conn.prepare_cached(&format!("{subtree} SELECT id FROM subtree"))?;
-        let rows = query.query_map([work], |row| row.get::<_, TaskId>(0))?;
+        let rows = query.query_map([work], |row| row.get::<_, WorkId>(0))?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
     pub fn task_ids_in_wave(
         &self,
         wave: &loopflow_model::id::WaveId,
-    ) -> StoreResult<std::collections::HashSet<TaskId>> {
+    ) -> StoreResult<std::collections::HashSet<WorkId>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let subtree = crate::work::ancestry::wave_work_subtree("?1");
         let mut statement =
             conn.prepare_cached(&format!("SELECT id FROM ({subtree}) WHERE is_task"))?;
-        let rows = statement.query_map([wave], |row| row.get::<_, TaskId>(0))?;
+        let rows = statement.query_map([wave], |row| row.get::<_, WorkId>(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    pub fn session_task(&self, session: &str) -> StoreResult<Option<TaskId>> {
+    pub fn session_task(&self, session: &str) -> StoreResult<Option<WorkId>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         session_task_in(&conn, session)
     }
@@ -708,14 +708,14 @@ impl SqliteStore {
     pub fn session_conducted_tasks(
         &self,
         session: &str,
-    ) -> StoreResult<Vec<(TaskId, Option<String>)>> {
+    ) -> StoreResult<Vec<(WorkId, Option<String>)>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         conducted_tasks_in(&conn, "s.id=?1", [session])
     }
 
     /// Children whose conductor is dormant. The Work of a Task primary must
     /// still be attended (open, not on auto) here. A named Work primary owns its own lifetime.
-    pub fn dormant_conducted_tasks(&self) -> StoreResult<Vec<(TaskId, Option<String>)>> {
+    pub fn dormant_conducted_tasks(&self) -> StoreResult<Vec<(WorkId, Option<String>)>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         conducted_tasks_in(
             &conn,
@@ -731,7 +731,7 @@ impl SqliteStore {
 
     /// Both named Work and a Task can conduct a child. The Task projection's
     /// parent omits named Work, so read the recorded parent here.
-    pub fn task_has_conductor(&self, task: &TaskId) -> StoreResult<bool> {
+    pub fn task_has_conductor(&self, task: &WorkId) -> StoreResult<bool> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut query = conn
             .prepare_cached("SELECT 1 FROM tasks WHERE id=?1 AND parent_task_id<>repository_id")?;
@@ -742,7 +742,7 @@ impl SqliteStore {
     /// `graph.run.get` says of it.
     pub fn task_overview_records(
         &self,
-        task: &TaskId,
+        task: &WorkId,
         observe: impl Fn(&Execution) -> ExecutionResult,
     ) -> StoreResult<(TaskWorkRecords, Vec<crate::execution::GraphProcessDetail>)> {
         let (records, graphs) = self.task_records(task, observe)?;
@@ -757,7 +757,7 @@ impl SqliteStore {
     /// The Task's Graph position and executions in one snapshot for Task updates.
     pub fn task_progress_records(
         &self,
-        task: &TaskId,
+        task: &WorkId,
     ) -> StoreResult<(
         Option<SavedTaskGraphRow>,
         Vec<crate::graph_process::GraphExecution>,
@@ -774,7 +774,7 @@ impl SqliteStore {
     /// including closed history.
     pub fn task_work_records(
         &self,
-        task: &TaskId,
+        task: &WorkId,
         observe: impl Fn(&Execution) -> ExecutionResult,
     ) -> StoreResult<TaskWorkRecords> {
         Ok(self.task_records(task, observe)?.0)
@@ -782,7 +782,7 @@ impl SqliteStore {
 
     fn task_records(
         &self,
-        task: &TaskId,
+        task: &WorkId,
         observe: impl Fn(&Execution) -> ExecutionResult,
     ) -> StoreResult<(TaskWorkRecords, Vec<GraphExecution>)> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
@@ -812,14 +812,14 @@ impl SqliteStore {
     }
 
     /// What runs in the Task's work, for execution gates; no history.
-    pub fn task_open_work(&self, task: &TaskId) -> StoreResult<Vec<OpenWork>> {
+    pub fn task_open_work(&self, task: &WorkId) -> StoreResult<Vec<OpenWork>> {
         self.task_and_checkout_open_work(Some(task), None)
     }
 
     /// Checkout writers must also respect processes working here under another scope.
     pub fn task_and_checkout_open_work(
         &self,
-        task: Option<&TaskId>,
+        task: Option<&WorkId>,
         checkout: Option<&Path>,
     ) -> StoreResult<Vec<OpenWork>> {
         let mut connection = self.conn.lock().expect("store mutex poisoned");
@@ -834,20 +834,20 @@ impl SqliteStore {
                 within("g")
             ),
             &[
-                &task.map(TaskId::as_str),
+                &task.map(WorkId::as_str),
                 &checkout.map(Path::to_string_lossy),
             ],
         )
     }
 
     /// The Task's Graph as captured, for running it.
-    pub fn task_graph_row(&self, task: &TaskId) -> StoreResult<Option<SavedTaskGraphRow>> {
+    pub fn task_graph_row(&self, task: &WorkId) -> StoreResult<Option<SavedTaskGraphRow>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         task_graph_row(&conn, task)
     }
 
     /// The Task's Graph as it moves to another Machine.
-    pub fn task_graph_record(&self, task: &TaskId) -> StoreResult<Option<SavedTaskGraphRecord>> {
+    pub fn task_graph_record(&self, task: &WorkId) -> StoreResult<Option<SavedTaskGraphRecord>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let Some((graph, step, run_start, breakpoint)) = conn
             .query_row(
@@ -881,7 +881,7 @@ impl SqliteStore {
     #[cfg(any(test, feature = "test-support"))]
     pub fn place_moved_task_graph(
         &self,
-        task: &TaskId,
+        task: &WorkId,
         record: &SavedTaskGraphRecord,
         by: Option<&LfProcessId>,
     ) -> StoreResult<()> {
@@ -894,7 +894,7 @@ impl SqliteStore {
 
     /// A Task that moved here holds the auto mark it left with, or none.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn place_moved_task_auto(&self, task: &TaskId, mark: Option<&Auto>) -> StoreResult<()> {
+    pub fn place_moved_task_auto(&self, task: &WorkId, mark: Option<&Auto>) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         place_moved_auto_in(&conn, task, mark)
     }
@@ -902,7 +902,7 @@ impl SqliteStore {
     /// Take up `graph` for the Task as it is defined now, at `start`. It
     /// replaces the Task's earlier Graph.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn take_up_task_graph(&self, task: &TaskId, graph: &str) -> StoreResult<()> {
+    pub fn take_up_task_graph(&self, task: &WorkId, graph: &str) -> StoreResult<()> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         super::runs::admit_in(&tx, task, graph, START, true)?;
@@ -916,7 +916,7 @@ impl SqliteStore {
     #[cfg(any(test, feature = "test-support"))]
     pub fn start_task_graph_run(
         &self,
-        task: &TaskId,
+        task: &WorkId,
         from: TaskGraphClaim<'_>,
         (cursor, converted): (&str, Option<&str>),
         carrier: (&LfProcessId, &ExecutionStart),
@@ -940,7 +940,7 @@ impl SqliteStore {
     /// Task writes nothing.
     pub fn advance_task_graph_run(
         &self,
-        task: &TaskId,
+        task: &WorkId,
         carrier: &LfProcessId,
         cursor: &str,
     ) -> StoreResult<()> {
@@ -962,7 +962,7 @@ impl SqliteStore {
     /// Task there. Returns whether the Run reached `end`.
     pub fn arrive_task_graph(
         &self,
-        task: &TaskId,
+        task: &WorkId,
         carrier: &LfProcessId,
         step: &str,
         breakpoint: Option<(&str, &str)>,
@@ -978,7 +978,7 @@ impl SqliteStore {
     /// A held Task at `end` can settle its completion on this request.
     pub fn end_task_graph(
         &self,
-        task: &TaskId,
+        task: &WorkId,
         stopped: Option<&LfProcessId>,
         arrival: Option<&LfProcessId>,
     ) -> StoreResult<bool> {
@@ -1015,7 +1015,7 @@ impl SqliteStore {
 
     /// Put the Task at `step` without running anything. Returns false when the
     /// Task has no Graph.
-    pub fn set_task_graph_step(&self, task: &TaskId, step: &str) -> StoreResult<bool> {
+    pub fn set_task_graph_step(&self, task: &WorkId, step: &str) -> StoreResult<bool> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction()?;
         let set = set_step_in(&tx, task, step)?;
@@ -1031,7 +1031,7 @@ impl SqliteStore {
     /// mark it had.
     pub fn set_task_auto(
         &self,
-        task: &TaskId,
+        task: &WorkId,
         mark: &Auto,
         unset_only: bool,
     ) -> StoreResult<Option<Auto>> {
@@ -1043,27 +1043,27 @@ impl SqliteStore {
     }
 
     /// The Task's auto mark, if anyone set one.
-    pub fn task_auto(&self, task: &TaskId) -> StoreResult<Option<Auto>> {
+    pub fn task_auto(&self, task: &WorkId) -> StoreResult<Option<Auto>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         auto_in(&conn, task)
     }
 
     /// Tasks checked out here whose run's carrier has not cleared its OS
     /// process, or was found dead.
-    pub fn local_task_runs(&self) -> StoreResult<Vec<TaskId>> {
+    pub fn local_task_runs(&self) -> StoreResult<Vec<WorkId>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut query = conn.prepare_cached(
             "SELECT task_id FROM primary_runs WHERE (run_pid IS NOT NULL OR run_died_at IS NOT NULL)
              AND NOT EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=primary_runs.task_id AND p.paused_at IS NOT NULL)
              AND task_id IN (SELECT work_id FROM workspaces WHERE ended_at IS NULL AND work_id IS NOT NULL)",
         )?;
-        let rows = query.query_map([], |row| row.get::<_, TaskId>(0))?;
+        let rows = query.query_map([], |row| row.get::<_, WorkId>(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// How many times the Task's run was carried again since it last finished
     /// a step, and when it last was.
-    pub fn task_run_restarts(&self, task: &TaskId) -> StoreResult<TaskRunRestarts> {
+    pub fn task_run_restarts(&self, task: &WorkId) -> StoreResult<TaskRunRestarts> {
         run_restarts_in(&self.conn.lock().expect("store mutex poisoned"), task)
     }
 
@@ -1073,7 +1073,7 @@ impl SqliteStore {
     /// start came first.
     pub fn count_task_run_restart(
         &self,
-        task: &TaskId,
+        task: &WorkId,
         carrier: &LfProcessId,
         seen: u32,
     ) -> StoreResult<bool> {
@@ -1094,8 +1094,8 @@ impl SqliteStore {
     /// Each of `tasks`' most recently launched Graph, read for all of them at once.
     pub fn latest_task_graphs(
         &self,
-        tasks: &[&TaskId],
-    ) -> StoreResult<HashMap<TaskId, crate::graph_process::GraphExecution>> {
+        tasks: &[&WorkId],
+    ) -> StoreResult<HashMap<WorkId, crate::graph_process::GraphExecution>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
         let ids = super::children::ids_json(tasks.iter().map(|task| task.as_str()));
@@ -1118,7 +1118,7 @@ impl SqliteStore {
 
     pub fn latest_task_graph(
         &self,
-        task: &TaskId,
+        task: &WorkId,
     ) -> StoreResult<Option<crate::graph_process::GraphExecution>> {
         Ok(self.latest_task_graphs(&[task])?.remove(task))
     }
@@ -1127,7 +1127,7 @@ impl SqliteStore {
     /// Graphs launched inside the checkout.
     pub fn open_task_graphs(
         &self,
-        task: &TaskId,
+        task: &WorkId,
     ) -> StoreResult<Vec<crate::graph_process::GraphExecution>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
@@ -1144,7 +1144,7 @@ impl SqliteStore {
     /// Every Graph among the Task's work, oldest first.
     pub fn task_graphs(
         &self,
-        task: &TaskId,
+        task: &WorkId,
     ) -> StoreResult<Vec<crate::graph_process::GraphExecution>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
@@ -1157,8 +1157,8 @@ mod tests {
 
     use rusqlite::params;
 
-    use loopflow_model::durable::{ProjectId, TaskId};
-    use loopflow_model::id::{LfProcessId, LfSessionId, TraceId, WaveId};
+    use loopflow_model::durable::ProjectId;
+    use loopflow_model::id::{LfProcessId, LfSessionId, TraceId, WaveId, WorkId};
 
     use super::OpenWork;
 
@@ -1172,7 +1172,7 @@ mod tests {
             store
                 .create_task(&crate::work::task::NewTask {
                     parent_task_id: None,
-                    id: TaskId::new(),
+                    id: WorkId::new(),
                     repository_id: repository.clone(),
                     project_id: None,
                     title: title.into(),
@@ -1188,7 +1188,7 @@ mod tests {
         std::fs::create_dir_all(&src).unwrap();
         std::fs::write(root.join(".git"), "gitdir: /repo/.git/worktrees/task").unwrap();
         let (root, src) = (root.to_str().unwrap(), src.to_str().unwrap());
-        let checkout = |task: &TaskId| {
+        let checkout = |task: &WorkId| {
             store
                 .conn
                 .lock()
@@ -1236,7 +1236,7 @@ mod tests {
         let second_conversation = conversation(root);
         // The checkout holding a run outranks the Session that started it.
         let second_run = run(root, Some(&first_conversation));
-        let work = |task: &TaskId| {
+        let work = |task: &WorkId| {
             let records = store
                 .task_work_records(task, crate::graph_process::Execution::result)
                 .unwrap();
@@ -1286,7 +1286,7 @@ mod tests {
             let id = store
                 .create_task(&crate::work::task::NewTask {
                     parent_task_id: None,
-                    id: TaskId::new(),
+                    id: WorkId::new(),
                     repository_id: repository.clone(),
                     project_id: None,
                     title: worktree.display().to_string(),
@@ -1518,7 +1518,7 @@ mod tests {
         let task = store
             .create_task(&crate::work::task::NewTask {
                 parent_task_id: None,
-                id: TaskId::new(),
+                id: WorkId::new(),
                 repository_id: crate::test_fixture::repository(&store, "/auto"),
                 project_id: None,
                 title: "Auto".into(),
@@ -1575,7 +1575,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("db");
         let store = crate::test_fixture::open(&path).unwrap();
-        let task = TaskId::new();
+        let task = WorkId::new();
         let wave = WaveId::new();
         let project = ProjectId::new();
         {
@@ -1667,7 +1667,7 @@ mod tests {
         let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
         let wave = WaveId::new();
         let project = ProjectId::new();
-        let (task, sibling, idle) = (TaskId::new(), TaskId::new(), TaskId::new());
+        let (task, sibling, idle) = (WorkId::new(), WorkId::new(), WorkId::new());
         let mut graphs = Vec::new();
         {
             let conn = store.conn.lock().unwrap();
@@ -1730,7 +1730,7 @@ mod tests {
     #[test]
     fn a_moved_task_keeps_its_auto_mark_where_it_arrives() {
         let (laptop_dir, mini_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        let id = TaskId::new();
+        let id = WorkId::new();
         let open = |dir: &tempfile::TempDir| {
             let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
             store
@@ -1777,7 +1777,7 @@ mod tests {
             "task_auto",
         );
         let (shipping, stopped, withdrawn, never) =
-            (TaskId::new(), TaskId::new(), TaskId::new(), TaskId::new());
+            (WorkId::new(), WorkId::new(), WorkId::new(), WorkId::new());
         conn.execute_batch(
             "INSERT INTO repository_plans(id,repo,selected) VALUES('repo_1','/repo',1);",
         )

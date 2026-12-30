@@ -17,7 +17,7 @@ use super::{fetch_task_refs, task_error};
 pub struct TaskSource {
     pub branch: String,
     pub commit: String,
-    pub task_id: loopflow_model::durable::TaskId,
+    pub task_id: loopflow_model::id::WorkId,
     #[serde(deserialize_with = "loopflow_model::id::deserialize_task_identifier")]
     pub identifier: String,
 }

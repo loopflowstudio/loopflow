@@ -2504,7 +2504,7 @@ mod tests {
         let now = time::OffsetDateTime::now_utc();
         let task = crate::work::task::Task {
             parent_task_id: None,
-            id: crate::durable::TaskId::new(),
+            id: loopflow_model::id::WorkId::new(),
             revision: 0,
             identifier: "LOO-1".into(),
             title: "Continue work".into(),

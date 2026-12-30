@@ -8,8 +8,8 @@ use rusqlite::params;
 
 use super::{advance, now, sweep, NullProgress, SqliteStore};
 use crate::store::{SharedStore, StorageConfig};
-use loopflow_model::durable::TaskId;
-use loopflow_model::id::{LfProcessId, TerminalId};
+
+use loopflow_model::id::{LfProcessId, TerminalId, WorkId};
 use loopflow_storage::sqlite::ViewerHold;
 use loopflow_storage::work::task::Task;
 
@@ -464,7 +464,7 @@ impl Workspace {
     }
 
     async fn with_store(existing: Option<SharedStore>) -> Self {
-        let id = TaskId::new();
+        let id = WorkId::new();
         let branch = format!("completed-{id}");
         let repo = TestRepo::new();
         let directory = tempfile::tempdir().unwrap();
@@ -925,7 +925,7 @@ fn conversation_cleanup_owns_grace_membership_and_work() {
     let store = crate::journal::process_ledger().unwrap();
     let conn = rusqlite::Connection::open(guard.home().join("loopflow.db")).unwrap();
     let repo = crate::repository::location::ensure_repository(&store, "/repo").unwrap();
-    let task = TaskId::new();
+    let task = WorkId::new();
     conn.execute("INSERT INTO tasks(id,repository_id,issue_identifier,created_at,planning_state,planning_completed_at)
         VALUES(?1,?2,'CLOSE-1',1,'completed','2000-01-01T00:00:00Z')", params![task.as_str(),repo.as_str()]).unwrap();
     let terminal = held_terminal(&conn);

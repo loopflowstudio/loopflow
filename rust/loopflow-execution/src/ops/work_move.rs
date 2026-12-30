@@ -118,7 +118,7 @@ struct StoppedRun {
     identifier: String,
     /// The step it was running, which runs again on arrival.
     from: Option<String>,
-    task: loopflow_model::durable::TaskId,
+    task: loopflow_model::id::WorkId,
     /// Where it arrived, as the stage lines name it.
     place: String,
 }
@@ -338,7 +338,7 @@ async fn relay_task(
 /// once it arrived, or when `to` claimed it itself.
 fn sender(
     store: &loopflow_storage::sqlite::SqliteStore,
-    task: &loopflow_model::durable::TaskId,
+    task: &loopflow_model::id::WorkId,
     to: &MachineId,
 ) -> Result<Option<MachineId>> {
     if let Some(check) = store.task_move_check(task)? {
@@ -364,7 +364,7 @@ fn sender(
 /// reach, one that cannot tell, or one whose last arrival was another move
 /// answers no.
 pub fn arrived_on(
-    task: &loopflow_model::durable::TaskId,
+    task: &loopflow_model::id::WorkId,
     moving: &loopflow_storage::sqlite::work_moves::MoveInFlight,
 ) -> Result<bool> {
     let to = &moving.to_machine_id;

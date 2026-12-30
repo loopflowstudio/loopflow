@@ -251,12 +251,8 @@ impl JsonSchema for Secrets {
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum TrackerSyncTarget {
-    Work {
-        selector: String,
-    },
-    Claim {
-        work_id: loopflow_model::durable::TaskId,
-    },
+    Work { selector: String },
+    Claim { work_id: loopflow_model::id::WorkId },
 }
 
 /// Operations the server owns rather than a shared read or write.
@@ -548,7 +544,7 @@ pub enum ServerOperation {
     RentalPlace {
         hub: loopflow_model::durable::MachineId,
         repository: loopflow_model::durable::RepositoryId,
-        work_id: loopflow_model::durable::TaskId,
+        work_id: loopflow_model::id::WorkId,
         name: String,
         launch: RentalLaunch,
     },

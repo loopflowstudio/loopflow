@@ -487,7 +487,7 @@ pub enum Read {
     MemoryBudget {
         directory: PathBuf,
         #[serde(deserialize_with = "Option::deserialize")]
-        work_id: Option<loopflow_model::id::WorkId>,
+        work_id: Option<WorkId>,
     },
     /// `lf server status`: this Machine's server and its clients.
     #[serde(rename = "server.status")]
@@ -508,7 +508,7 @@ pub enum Read {
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::UsageReport>()))]
     UsageReport {
         #[serde(deserialize_with = "Option::deserialize")]
-        work_id: Option<loopflow_model::id::WorkId>,
+        work_id: Option<WorkId>,
         from: String,
         before: String,
     },
@@ -1657,7 +1657,7 @@ mod tests {
         let store = opening::open_ephemeral(&path).unwrap();
         let machine = store.saved_local_machine().unwrap().id;
         let repo = home.path().to_str().unwrap();
-        let work = loopflow_model::durable::TaskId::new();
+        let work = loopflow_model::id::WorkId::new();
         store
             .create_task(&loopflow_storage::work::task::NewTask {
                 id: work.clone(),
@@ -1887,7 +1887,8 @@ mod tests {
     mod peer_readings {
         use super::Read;
         use loopflow_execution::durable::{TaskExecutionRoute, TaskExecutionSource};
-        use loopflow_model::durable::{Machine, MachineId, RepositoryId, TaskId};
+        use loopflow_model::durable::{Machine, MachineId, RepositoryId};
+        use loopflow_model::id::WorkId;
         use serde_json::json;
 
         fn mini() -> Machine {
@@ -1902,7 +1903,7 @@ mod tests {
 
         fn route_on(machine: &Machine) -> TaskExecutionRoute {
             TaskExecutionRoute {
-                task_id: TaskId::new(),
+                task_id: WorkId::new(),
                 checkout: None,
                 // Bound on no Machine this test can see.
                 repository_id: RepositoryId::from_raw("github.com/acme/unbound"),

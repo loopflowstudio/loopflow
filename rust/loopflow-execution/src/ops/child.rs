@@ -1,7 +1,8 @@
 //! Task interrupt receipts and live delivery.
 
 use crate::store::SharedStore;
-use loopflow_model::durable::{TaskId, WorkRef};
+use loopflow_model::durable::WorkRef;
+use loopflow_model::id::WorkId;
 
 #[derive(
     Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
@@ -30,7 +31,7 @@ impl WorkControlReceipt {
 /// boundary never resets it) — a request is acted on exactly once per run.
 pub(crate) async fn observe_interrupt(
     store: &SharedStore,
-    task: &TaskId,
+    task: &WorkId,
     harness: &mut dyn crate::harness::Driver,
     cursor: &mut i64,
 ) {

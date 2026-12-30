@@ -11,7 +11,8 @@ use crate::lf::TaskCommand;
 use loopflow_execution::command::CommandIo;
 use loopflow_execution::engine::creation::{self, TaskCreation};
 use loopflow_execution::ops::session::SessionRecord;
-use loopflow_model::durable::TaskId;
+
+use loopflow_model::id::WorkId;
 use loopflow_storage::graph_process::{Execution, ExecutionResult};
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::task::Task;
@@ -33,7 +34,7 @@ pub(crate) fn answer(id: &str, created: creation::Created) -> Result<TaskCreated
     })
 }
 
-fn read_created(id: &TaskId) -> Result<(Task, TaskFamily)> {
+fn read_created(id: &WorkId) -> Result<(Task, TaskFamily)> {
     loopflow_execution::runtime::block_on(async {
         let store = loopflow_execution::store::read_existing_registry()?
             .map(std::sync::Arc::new)
@@ -147,7 +148,7 @@ pub struct WorkCreated {
 }
 
 impl WorkCreated {
-    fn read(id: &TaskId, created: Option<&creation::Created>) -> Result<Self> {
+    fn read(id: &WorkId, created: Option<&creation::Created>) -> Result<Self> {
         let (task, family) = read_created(id)?;
         Ok(Self {
             evidence: TaskEvidence::of(&family.roadmap),
@@ -355,7 +356,7 @@ fn open_conversation(repo: &Path, identifier: &str, io: &mut CommandIo<'_>) -> R
     Ok(())
 }
 
-fn print_filed(id: &loopflow_model::id::WorkId, io: &mut CommandIo<'_>) -> Result<()> {
+fn print_filed(id: &WorkId, io: &mut CommandIo<'_>) -> Result<()> {
     let store = loopflow_execution::store::read_existing_registry()?
         .context("no Loopflow store exists on this Machine")?;
     let work = super::waves::saved_row(&store.sqlite, id)?;

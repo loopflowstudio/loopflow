@@ -206,7 +206,7 @@ pub(crate) fn build_snapshot(
             .as_ref()
             .map_or(HistorySelection::All, HistorySelection::Work),
     )?;
-    let mut owner = |task: Option<&loopflow_model::durable::TaskId>,
+    let mut owner = |task: Option<&WorkId>,
                      wave: Option<&loopflow_model::id::WaveId>,
                      repo: Option<&str>|
      -> Result<Option<WorkOwner>> {
@@ -508,7 +508,7 @@ mod tests {
             .create_task(&loopflow_execution::work::task::NewTask {
                 parent_task_id: None,
                 repository_id: repository,
-                id: loopflow_model::durable::TaskId::new(),
+                id: loopflow_model::id::WorkId::new(),
                 project_id: None,
                 title: "History".into(),
                 description: String::new(),

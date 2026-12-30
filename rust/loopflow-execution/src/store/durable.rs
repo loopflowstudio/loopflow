@@ -1,6 +1,7 @@
 use crate::durable::AbandonReceipt;
 use crate::steer::Steer;
-use loopflow_model::durable::{Machine, MachineId, TaskId, WorkRef, WorkStatus};
+use loopflow_model::durable::{Machine, MachineId, WorkRef, WorkStatus};
+use loopflow_model::id::WorkId;
 use loopflow_storage::child::ChildRef;
 
 use super::{run_sqlite, Store, StoreResult};
@@ -92,7 +93,7 @@ impl Store {
         run_sqlite(&self.sqlite, move |store| store.work_status(&work)).await
     }
 
-    pub async fn task_state(&self, task: &TaskId) -> StoreResult<crate::durable::TaskState> {
+    pub async fn task_state(&self, task: &WorkId) -> StoreResult<crate::durable::TaskState> {
         let task = task.clone();
         run_sqlite(&self.sqlite, move |store| store.task_state(&task)).await
     }
@@ -102,17 +103,17 @@ impl Store {
         run_sqlite(&self.sqlite, move |store| store.work_for_child(&target)).await
     }
 
-    pub async fn task_steers(&self, task_id: &TaskId) -> StoreResult<Vec<Steer>> {
+    pub async fn task_steers(&self, task_id: &WorkId) -> StoreResult<Vec<Steer>> {
         let task_id = task_id.clone();
         run_sqlite(&self.sqlite, move |store| store.task_steers(&task_id)).await
     }
 
-    pub async fn append_interrupt(&self, task: &TaskId) -> StoreResult<i64> {
+    pub async fn append_interrupt(&self, task: &WorkId) -> StoreResult<i64> {
         let task = task.clone();
         run_sqlite(&self.sqlite, move |store| store.append_interrupt(&task)).await
     }
 
-    pub async fn latest_interrupt_id(&self, task: &TaskId) -> StoreResult<i64> {
+    pub async fn latest_interrupt_id(&self, task: &WorkId) -> StoreResult<i64> {
         let task = task.clone();
         run_sqlite(&self.sqlite, move |store| store.latest_interrupt_id(&task)).await
     }

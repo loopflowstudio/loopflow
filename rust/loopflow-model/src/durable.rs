@@ -3,9 +3,7 @@
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
-use crate::id::WaveId;
-
-use crate::id::prefixed_uuid_id;
+use crate::id::{prefixed_uuid_id, WaveId, WorkId};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
@@ -74,8 +72,6 @@ prefixed_uuid_id!(
     DurableDataError::InvalidId
 );
 
-pub type TaskId = crate::id::WorkId;
-
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 /// The portable identity of a repository, Wave, Project or Task.
 #[serde(
@@ -88,7 +84,7 @@ pub enum WorkRef {
     Repository(RepositoryId),
     Wave(WaveId),
     Project(ProjectId),
-    Task(TaskId),
+    Task(WorkId),
 }
 
 impl WorkRef {
@@ -201,7 +197,7 @@ impl OwnershipKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TaskOwnershipEntry {
     pub id: OwnershipEntryId,
-    pub task_id: TaskId,
+    pub task_id: WorkId,
     pub kind: OwnershipKind,
     pub person: Option<String>,
     /// The person's stable key; names are display only.

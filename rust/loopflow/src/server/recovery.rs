@@ -16,8 +16,8 @@ use tokio_util::sync::CancellationToken;
 
 use loopflow_execution::journal::request;
 use loopflow_execution::transport::registry::Registry;
-use loopflow_model::durable::TaskId;
-use loopflow_model::id::{AgentProcessId, LfSessionId};
+
+use loopflow_model::id::{AgentProcessId, LfSessionId, WorkId};
 use loopflow_storage::sqlite::session_recovery::{HeldTaskConversation, TaskConversation};
 use loopflow_storage::sqlite::{SqliteStore, StoreRevisions};
 
@@ -140,7 +140,7 @@ struct Watcher {
     agents_checked_at: Option<SystemTime>,
     conversations_due: Option<SystemTime>,
     runs_due: Option<SystemTime>,
-    held: HashMap<TaskId, HeldConversation>,
+    held: HashMap<WorkId, HeldConversation>,
 }
 
 /// A close or auto-on applies to the child that was running then, not the
@@ -400,8 +400,7 @@ mod tests {
 
     use super::{recover_conversations, HeldConversation, Watcher};
     use loopflow_execution::process::attachment;
-    use loopflow_model::durable::TaskId;
-    use loopflow_model::id::{AgentProcessId, LfSessionId, TerminalId};
+    use loopflow_model::id::{AgentProcessId, LfSessionId, TerminalId, WorkId};
     use loopflow_storage::sqlite::session_recovery::HeldTaskConversation;
     use loopflow_storage::sqlite::SqliteStore;
     use loopflow_test_support::TestRepo;
@@ -453,7 +452,7 @@ mod tests {
     fn retirement_marks_the_resident_agent_not_a_same_second_chat_start() {
         let mut held = HeldTaskConversation {
             session: LfSessionId::from("session_held"),
-            task: TaskId::new(),
+            task: WorkId::new(),
             terminal: TerminalId::new(),
             agent: AgentProcessId::new(),
             child: (42, NOW),
@@ -491,7 +490,7 @@ mod tests {
         home: tempfile::TempDir,
         repo: TestRepo,
         store: SqliteStore,
-        task: TaskId,
+        task: WorkId,
         session: LfSessionId,
         agent: AgentProcessId,
     }
@@ -503,7 +502,7 @@ mod tests {
                 .unwrap();
         let repo = TestRepo::new();
         let checkout = repo.path().to_string_lossy().into_owned();
-        let task = TaskId::new();
+        let task = WorkId::new();
         store
             .create_task(&loopflow_storage::work::task::NewTask {
                 parent_task_id: None,

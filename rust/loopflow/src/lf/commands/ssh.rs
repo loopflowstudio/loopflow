@@ -552,7 +552,8 @@ mod tests {
     use super::{localize_remote_session, localize_remote_sessions};
     use loopflow_execution::durable::{TaskExecutionRoute, TaskExecutionSource};
     use loopflow_execution::machine::task::resident_args;
-    use loopflow_model::durable::{Machine, MachineId, RepositoryId, TaskId};
+    use loopflow_model::durable::{Machine, MachineId, RepositoryId};
+    use loopflow_model::id::WorkId;
     use serde_json::json;
 
     fn mini() -> Machine {
@@ -567,7 +568,7 @@ mod tests {
 
     fn route_on(machine: &Machine) -> TaskExecutionRoute {
         TaskExecutionRoute {
-            task_id: TaskId::new(),
+            task_id: WorkId::new(),
             checkout: None,
             repository_id: RepositoryId::from_raw("github.com/acme/app"),
             machine_id: machine.id.clone(),
@@ -678,7 +679,7 @@ mod tests {
             "--work", "LOO-427", "skill", "debug", "--", "--work", "literal",
         ]
         .map(str::to_owned);
-        let task = TaskId::new();
+        let task = WorkId::new();
         assert_eq!(resident_args(&args, Some("LOO-427"), None), args);
         assert_eq!(
             resident_args(&args, Some("LOO-427"), Some(&task)),

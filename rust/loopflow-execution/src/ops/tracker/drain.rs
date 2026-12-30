@@ -560,7 +560,7 @@ impl Drain<'_> {
 mod tests {
     use std::sync::Arc;
 
-    use loopflow_model::durable::TaskId;
+    use loopflow_model::id::WorkId;
     use loopflow_model::plan::WorkValue;
     use loopflow_storage::planning_sync::TrackerKind;
     use loopflow_storage::sqlite::tracker_actions::{ActionKind, ActionOwner, ActionPhase};
@@ -601,8 +601,8 @@ mod tests {
     }
 
     impl Fixture {
-        fn bound_task(&self) -> TaskId {
-            let id = TaskId::new();
+        fn bound_task(&self) -> WorkId {
+            let id = WorkId::new();
             self.store
                 .sqlite
                 .create_task(&loopflow_storage::work::task::NewTask {
@@ -633,7 +633,7 @@ mod tests {
         }
 
         /// Queue a title edit; `phase` and `looked_at` set its delivery history.
-        fn title(&self, task: &TaskId, value: &str, phase: &str, looked_at: Option<i64>) {
+        fn title(&self, task: &WorkId, value: &str, phase: &str, looked_at: Option<i64>) {
             let looked = looked_at.map(|at| at.to_string()).unwrap_or_default();
             self.sql(
                 "INSERT INTO tracker_actions(id,task_id,subject,kind,value_json,base_json,phase,tracker,looked_at)
@@ -660,7 +660,7 @@ mod tests {
                 .unwrap()
         }
 
-        fn phases(&self, task: &TaskId) -> Vec<ActionPhase> {
+        fn phases(&self, task: &WorkId) -> Vec<ActionPhase> {
             self.store
                 .sqlite
                 .tracker_actions_for(&ActionOwner::Task(task.clone()))

@@ -7,21 +7,21 @@ use crate::execution::{AbandonReceipt, TaskState};
 use crate::rows::now_unix;
 use crate::work::task::TaskEventKind;
 use crate::{StoreError, StoreResult};
-use loopflow_model::durable::{MachineId, TaskId, WorkRef, WorkStatus};
-use loopflow_model::id::WaveId;
+use loopflow_model::durable::{MachineId, WorkRef, WorkStatus};
+use loopflow_model::id::{WaveId, WorkId};
 
 use super::SqliteStore;
 
 impl SqliteStore {
     /// A carrier may launch only after its Task's hold was lifted.
-    pub fn require_task_launch(&self, task: &TaskId) -> StoreResult<()> {
+    pub fn require_task_launch(&self, task: &WorkId) -> StoreResult<()> {
         let mut connection = self.conn.lock().expect("store mutex poisoned");
         let conn = connection.savepoint()?;
         require_task_launch_in(&conn, task)
     }
 
     /// An explicit run can take up a settled hold.
-    pub fn require_task_run(&self, task: &TaskId) -> StoreResult<()> {
+    pub fn require_task_run(&self, task: &WorkId) -> StoreResult<()> {
         let mut connection = self.conn.lock().expect("store mutex poisoned");
         let conn = connection.savepoint()?;
         super::task_pause::require_settled_in(&conn, task)?;
@@ -35,7 +35,7 @@ impl SqliteStore {
             .query_row(
                 "SELECT id FROM tasks WHERE external_issue_id=?1",
                 [external_issue_id],
-                |row| row.get::<_, TaskId>(0),
+                |row| row.get::<_, WorkId>(0),
             )
             .optional()?;
         id.map(|id| super::children::short_task_id(&conn, &id))
@@ -165,7 +165,7 @@ impl SqliteStore {
         work_status_in(&conn, work)
     }
 
-    pub fn task_state(&self, task: &TaskId) -> StoreResult<TaskState> {
+    pub fn task_state(&self, task: &WorkId) -> StoreResult<TaskState> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         task_state_in(&conn, task)
     }
@@ -175,7 +175,7 @@ impl SqliteStore {
         work_for_child_in(&conn, target)
     }
 
-    pub fn task_steers(&self, task_id: &TaskId) -> StoreResult<Vec<Steer>> {
+    pub fn task_steers(&self, task_id: &WorkId) -> StoreResult<Vec<Steer>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut query = conn.prepare(&format!(
             "SELECT {} FROM steers p WHERE task_id=?1 ORDER BY seq",
@@ -216,7 +216,7 @@ impl SqliteStore {
 
     /// Append a Task interrupt. A live run ends its current turn when it sees
     /// an interrupt newer than its launch cursor.
-    pub fn append_interrupt(&self, task: &TaskId) -> StoreResult<i64> {
+    pub fn append_interrupt(&self, task: &WorkId) -> StoreResult<i64> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         require_ready_work(&tx, &WorkRef::Task(task.clone()))?;
@@ -226,7 +226,7 @@ impl SqliteStore {
     }
 
     /// Pause stops Graphs. An explicit interrupt also reaches standalone Task turns.
-    pub fn task_graph_stopped_since(&self, task: &TaskId, cursor: i64) -> StoreResult<bool> {
+    pub fn task_graph_stopped_since(&self, task: &WorkId, cursor: i64) -> StoreResult<bool> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         Ok(conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM task_events WHERE task_id=?1 AND id>?2
@@ -239,7 +239,7 @@ impl SqliteStore {
     /// The id of the newest interrupt request on the Task, or 0 when there is
     /// none. A run stamps this at launch and re-reads it; a higher value means a
     /// new interrupt to act on.
-    pub fn latest_interrupt_id(&self, task: &TaskId) -> StoreResult<i64> {
+    pub fn latest_interrupt_id(&self, task: &WorkId) -> StoreResult<i64> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         conn.query_row(
             "SELECT COALESCE(MAX(id), 0) FROM task_events
@@ -336,7 +336,7 @@ fn ended_as_done(t: &str) -> String {
 /// Abandon an open Task at `at`. `false` when it is already done or abandoned.
 pub(super) fn abandon_task_in(
     conn: &Connection,
-    task: &TaskId,
+    task: &WorkId,
     reason: &str,
     at: i64,
 ) -> StoreResult<bool> {
@@ -363,7 +363,7 @@ pub(super) fn abandon_task_in(
     Ok(abandoned)
 }
 
-pub(crate) fn task_state_in(conn: &Connection, task: &TaskId) -> StoreResult<TaskState> {
+pub(crate) fn task_state_in(conn: &Connection, task: &WorkId) -> StoreResult<TaskState> {
     let state: String = conn.query_row(
         &format!("SELECT {} FROM tasks t WHERE t.id=?1", task_state_sql("t")),
         [task.as_str()],
@@ -394,12 +394,12 @@ pub(crate) fn work_status_in(conn: &Connection, work: &WorkRef) -> StoreResult<W
     }
 }
 
-pub(super) fn require_task_launch_in(conn: &Connection, task_id: &TaskId) -> StoreResult<()> {
+pub(super) fn require_task_launch_in(conn: &Connection, task_id: &WorkId) -> StoreResult<()> {
     super::task_pause::require_unpaused_in(conn, task_id)?;
     require_task_ready_in(conn, task_id)
 }
 
-fn require_task_ready_in(conn: &Connection, task_id: &TaskId) -> StoreResult<()> {
+fn require_task_ready_in(conn: &Connection, task_id: &WorkId) -> StoreResult<()> {
     let task = super::children::task_on(conn, task_id)?.ok_or(StoreError::NotFound)?;
     super::children::require_task_planning(conn, &task)?;
     require_ready_work(conn, &WorkRef::Task(task_id.clone()))
@@ -429,7 +429,7 @@ fn work_table(work: &WorkRef) -> StoreResult<(&'static str, &str)> {
     })
 }
 
-pub(super) fn task_wave_in(conn: &Connection, task: &TaskId) -> StoreResult<Option<WaveId>> {
+pub(super) fn task_wave_in(conn: &Connection, task: &WorkId) -> StoreResult<Option<WaveId>> {
     let wave: Option<String> = conn
         .prepare_cached(
             "SELECT COALESCE(wave_id,legacy_wave_id) FROM work_released_waves WHERE work_id=?1",
@@ -474,7 +474,8 @@ mod durable_store_tests {
     use std::thread;
 
     use super::super::sessions::{reserve_session_in, session_in};
-    use loopflow_model::durable::TaskId;
+
+    use loopflow_model::id::WorkId;
 
     use crate::session::WorkSource;
     use loopflow_model::id::WaveId;
@@ -508,7 +509,7 @@ mod durable_store_tests {
         assert_eq!(event.task_id, task);
         assert_eq!(event.kind, kind);
         assert!(matches!(
-            store.append_task_event(&TaskId::new(), &kind),
+            store.append_task_event(&WorkId::new(), &kind),
             Err(crate::StoreError::NotFound)
         ));
         assert_eq!(store.task_events_after(&task, 0).unwrap(), vec![event]);
@@ -525,7 +526,7 @@ mod durable_store_tests {
             [other_wave.as_str()],
         )
         .unwrap();
-        let other_task = TaskId::new();
+        let other_task = WorkId::new();
         conn.execute("INSERT INTO tasks(id,repository_id,project_id,external_issue_id,issue_identifier,created_at)
             SELECT ?1,repository_id,project_id,?1,?1,1 FROM tasks WHERE id=?2",
             rusqlite::params![other_task.as_str(), task_id.as_str()]).unwrap();
@@ -581,7 +582,7 @@ mod durable_store_tests {
         for (invocation, task_input, wave_input) in [
             (None, Some(task_id.clone()), Some(other_wave.clone())),
             (None, Some(other_task), Some(other_wave.clone())),
-            (None, Some(TaskId::new()), None),
+            (None, Some(WorkId::new()), None),
             (None, None, Some(WaveId::new())),
         ] {
             let mut requested = conversation(invocation, task_input, wave_input);
@@ -661,8 +662,8 @@ mod durable_store_tests {
         let (_dir, store, task_id) = store_with_task();
         let task = store.task(&task_id).unwrap().unwrap();
         let mut conn = store.conn.lock().unwrap();
-        let bound_task = TaskId::new();
-        let losing_task = TaskId::new();
+        let bound_task = WorkId::new();
+        let losing_task = WorkId::new();
         for id in [&bound_task, &losing_task] {
             conn.execute("INSERT INTO repository_plans(id,repo,selected) SELECT 'repo_'||lower(hex(randomblob(16))),w.repo,1 FROM waves w WHERE NOT EXISTS(SELECT 1 FROM repository_plans r WHERE r.repo=w.repo AND r.selected=1) GROUP BY w.repo", []).unwrap();
             conn.execute("INSERT INTO tasks(repository_id,id,project_id,external_issue_id,issue_identifier,created_at)

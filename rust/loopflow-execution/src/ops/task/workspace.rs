@@ -9,7 +9,8 @@ use serde::{Deserialize, Serialize};
 use super::file_store;
 use crate::git::scratch;
 use crate::observe::Cache;
-use loopflow_model::durable::{MachineId, TaskId};
+use loopflow_model::durable::MachineId;
+use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::SqliteStore;
 
 /// A scratch page or the review tour with a metadata stamp
@@ -25,7 +26,7 @@ pub struct TaskScratchFile {
 /// or Git metadata changes, while `scratch_files` tracks scratch pages and the tour independently.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TaskFilesRevision {
-    pub task_id: TaskId,
+    pub task_id: WorkId,
     pub machine_id: MachineId,
     #[serde(deserialize_with = "Option::deserialize")]
     pub machine_label: Option<String>,

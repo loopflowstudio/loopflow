@@ -6,16 +6,17 @@ use time::OffsetDateTime;
 pub use loopflow_model::durable::{
     person_text, Author, CapacityDefault, DefaultScope, DurableDataError, Machine, MachineDefault,
     MachineId, MachineRef, MachineSetting, OwnershipEntryId, OwnershipKind, ProjectId,
-    RepositoryId, RepositoryIdentity, TaskId, TaskOwner, TaskOwnership, TaskOwnershipEntry,
-    WorkRef, WorkStatus,
+    RepositoryId, RepositoryIdentity, TaskOwner, TaskOwnership, TaskOwnershipEntry, WorkRef,
+    WorkStatus,
 };
+use loopflow_model::id::WorkId;
 
 /// A fresh, Machine-local observation, never replicated as planning or a start claim.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskLocationObservation {
     pub request: String,
     pub repository_id: RepositoryId,
-    pub task_id: TaskId,
+    pub task_id: WorkId,
     pub machine_id: MachineId,
     pub observed_at: i64,
     pub location: TaskLocation,
@@ -26,7 +27,7 @@ pub struct TaskLocationObservation {
 #[non_exhaustive]
 pub enum TaskLocation {
     Recorded {
-        task_id: TaskId,
+        task_id: WorkId,
         checkout: Option<String>,
     },
     /// Only this Machine has no retained execution; this is not global absence.
@@ -201,7 +202,7 @@ pub struct AbandonReceipt {
 #[derive(Debug, Clone, Default)]
 pub struct GraphProcessFilter {
     pub repo: Option<String>,
-    pub task_id: Option<TaskId>,
+    pub task_id: Option<WorkId>,
     pub wave_id: Option<loopflow_model::id::WaveId>,
     pub taskless: bool,
     pub state: Option<crate::session::GraphProcessSummaryState>,

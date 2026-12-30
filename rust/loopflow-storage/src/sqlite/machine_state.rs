@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use loopflow_model::contract::Checkpoint;
-use loopflow_model::durable::TaskId;
+
 use loopflow_model::id::{LfSessionId, RunId, RunStepId, WorkId, WorkspaceId};
 use rusqlite::{Connection, Params};
 
@@ -19,7 +19,7 @@ use crate::work::task::TaskPr;
 use crate::StoreResult;
 
 /// A Workspace can publish a PR before it belongs to any Work.
-pub type WorkspacePr = TaskPr<Option<TaskId>>;
+pub type WorkspacePr = TaskPr<Option<WorkId>>;
 
 /// A live Workspace with the PR, landing and CI incident it carries now.
 #[derive(Debug)]
@@ -50,7 +50,7 @@ pub struct CurrentStepFacts {
 
 #[derive(Debug)]
 pub struct WorkFacts {
-    pub work: TaskId,
+    pub work: WorkId,
     pub open: bool,
     /// The Task's auto setting is on.
     pub auto: bool,
@@ -216,7 +216,7 @@ impl SqliteStore {
         workspace_facts_in(&tx, super::workspaces::all_live_workspaces_in(&tx)?)
     }
 
-    pub fn work_execution_facts(&self, work: TaskId) -> StoreResult<WorkFacts> {
+    pub fn work_execution_facts(&self, work: WorkId) -> StoreResult<WorkFacts> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.savepoint()?;
         let mut facts = work_facts_in(&tx, "SELECT ?1", [work.as_str()])?
@@ -228,7 +228,7 @@ impl SqliteStore {
     }
 
     /// `also` adds Works known to the caller, such as those with a live Session.
-    pub fn machine_facts(&self, also: &[TaskId]) -> StoreResult<MachineFacts> {
+    pub fn machine_facts(&self, also: &[WorkId]) -> StoreResult<MachineFacts> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.savepoint()?;
         let mut works = work_facts_in(
@@ -245,7 +245,7 @@ impl SqliteStore {
         // The list command orders by branch and path. Machine state has always
         // ordered each Work's Workspaces, including unbound ones, by ID.
         workspaces.sort_unstable_by(|a, b| a.workspace.id.as_str().cmp(b.workspace.id.as_str()));
-        let mut by_work: HashMap<Option<TaskId>, Vec<_>> = HashMap::new();
+        let mut by_work: HashMap<Option<WorkId>, Vec<_>> = HashMap::new();
         for workspace in workspaces {
             by_work
                 .entry(workspace.workspace.work_id.clone())
@@ -315,7 +315,7 @@ fn work_facts_in(
             None => None,
         };
         works.push(WorkFacts {
-            work: row.get::<_, TaskId>("work_id")?,
+            work: row.get::<_, WorkId>("work_id")?,
             open: row.get("open")?,
             auto: row.get("auto")?,
             primary_session: row
@@ -359,8 +359,7 @@ fn work_facts_in(
 
 #[cfg(test)]
 mod tests {
-    use loopflow_model::durable::TaskId;
-    use loopflow_model::id::{LfProcessId, RunId, WorkspaceId};
+    use loopflow_model::id::{LfProcessId, RunId, WorkId, WorkspaceId};
 
     use crate::process::Starter;
     use crate::{test_fixture, StoreError};
@@ -370,7 +369,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let store = test_fixture::open(&home.path().join("store.db")).unwrap();
         store.test_session("session_holder", &crate::session_record::new_artifact_key());
-        let [running, open, ended, also, held] = [(); 5].map(|_| TaskId::new());
+        let [running, open, ended, also, held] = [(); 5].map(|_| WorkId::new());
         let [carrier, latest, previous, other, different_carrier, survivor] =
             [(); 6].map(|_| LfProcessId::new());
         let repo = "repo_00000000000040008000000000000001";
@@ -581,7 +580,7 @@ mod tests {
         {
             let conn = store.conn.lock().unwrap();
             for i in 0..40 {
-                let work = TaskId::new();
+                let work = WorkId::new();
                 let workspace = WorkspaceId::new();
                 conn.execute(
                     "INSERT INTO tasks(id,repository_id,issue_identifier,created_at) VALUES(?1,?2,?3,9)",

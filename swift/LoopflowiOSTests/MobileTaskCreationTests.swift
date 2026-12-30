@@ -821,7 +821,8 @@ private final class CreationClient: MobileTaskCreationClient {
         if let failure { throw failure }
         let object: [String: Any] = [
             "task": ["id": work.id.rawValue, "identifier": "LOO-1", "title": work.title],
-            "milestone": "admitted", "graph": "code", "session_id": "session_fixture", "session": NSNull()
+            "milestone": "admitted", "graph": "code", "session_id": "session_fixture", "session": NSNull(),
+            "launch_error": NSNull()
         ]
         return try JSONDecoder().decode(TaskCreated.self, from: JSONSerialization.data(withJSONObject: object))
     }

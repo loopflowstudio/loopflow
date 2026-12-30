@@ -151,6 +151,7 @@ async fn admitted_creation_publishes_through_the_machine_server() {
         .current_dir(&repo)
         .env("LF_TEST_MACHINE_LINEAR_URL", &url);
     success(receive_linear(login));
+    crate::support::install_native_codex(&home.join("bin"));
     let _machine = tracker_server(home, &url);
     success(
         command(home)

@@ -1661,7 +1661,8 @@ fn a_task_takes_up_its_waves_graph_and_keeps_the_one_it_named() {
 
 #[test]
 fn task_create_run_starts_the_graph_and_admits_the_request_as_first_turn() {
-    let task = GraphTask::without_wave_graph(&[]);
+    let task = GraphTask::without_wave_graph(&[("claude", &holding_claude())]);
+    fs::write(task.home.path().join("release"), "").unwrap();
     task.ok(&["set", "--global", "default_agent", "claude"]);
     // New Tasks branch from the remote's main, which carries the fixture Graphs.
     assert!(Command::new("git")

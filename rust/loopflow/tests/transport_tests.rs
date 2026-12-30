@@ -2846,6 +2846,10 @@ impl<'a> ServerProof<'a> {
                 ),
             ))
             .unwrap();
+        Self::uninitialized(fixture, supervised)
+    }
+
+    fn uninitialized(fixture: &'a Fixture, supervised: bool) -> Self {
         Self {
             fixture,
             child: None,
@@ -3293,8 +3297,27 @@ fn server_status_does_not_install_or_create_work() {
     let status: Value = serde_json::from_slice(&result.stdout).unwrap();
     assert_eq!(status["ready"], false);
     assert!(status["instance"].is_null());
+    assert_eq!(status["work"], json!({"state":"unknown","error":null}));
     assert!(!fixture.endpoint("machine").exists());
     assert!(!fixture.home.path().join("server.plist").exists());
+    assert!(!fixture.home.path().join("loopflow.db").exists());
+}
+
+#[test]
+fn work_readiness_on_an_uninitialized_machine_does_not_create_work() {
+    let fixture = Fixture::uninitialized();
+    let mut server = ServerProof::uninitialized(&fixture, false);
+    server.child = Some(server.launch());
+    let instance = server.ready();
+    let output = server.command(&["server", "status"]).output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let cli: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let served = server.request(json!({"kind":"server.status"}));
+    for status in [cli, served] {
+        assert_eq!(status["instance"], instance);
+        assert_eq!(status["ready"], true, "{status}");
+        assert_eq!(status["work"], json!({"state":"ready","error":null}));
+    }
     assert!(!fixture.home.path().join("loopflow.db").exists());
 }
 
@@ -5413,6 +5436,66 @@ fn epoch_fence_retires_the_server_even_without_its_listener_path() {
     let competing = service.command(&["server", "run"]).output().unwrap();
     assert!(!competing.status.success(), "{competing:?}");
     assert!(String::from_utf8_lossy(&competing.stderr).contains("already running"));
+}
+
+#[test]
+fn work_readiness_replaces_a_stalled_server_and_reattaches_the_same_holder() {
+    use loopflow_execution::installation::server::EpochFence;
+    use loopflow_execution::machine::wire::WorkReadinessState;
+
+    let fixture = Fixture::new();
+    let home = fixture.home.path();
+    let path = fixture.provider(
+        r#"#!/bin/sh
+if [ "$1" = --version ]; then echo '2.1.302'; exit; fi
+echo "$$" > "$HOME/provider-pid"
+echo waiting
+while [ ! -e "$HOME/online" ]; do sleep 0.05; done
+echo recovered
+while [ ! -e "$HOME/stop" ]; do sleep 0.05; done
+"#,
+    );
+    let service = ServerProof::start(&fixture, false);
+    let mut command = fixture.command(&["-a", "claude", "resume"]);
+    command.env("PATH", path);
+    let mut view = Terminal::spawn_with_placement(command, Some(true));
+    view.wait_text("waiting");
+    let provider = fixture.wait_file("provider-pid").trim().parse().unwrap();
+    let holder = command_line(provider).0;
+    assert!(command_line(holder).1.contains("holder run"));
+
+    // Point the old server at a locked database. Restore the original
+    // before installation so only the in-flight probe remains blocked.
+    let db = home.join("loopflow.db");
+    let saved = home.join("saved.db");
+    let blocked = home.join("blocked.db");
+    let lock = rusqlite::Connection::open(&blocked).unwrap();
+    lock.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    std::fs::hard_link(&db, &saved).unwrap();
+    std::fs::rename(blocked, &db).unwrap();
+    let stalled = client::status_at(&fixture.endpoint("machine"));
+    std::fs::rename(saved, db).unwrap();
+    assert_eq!(
+        stalled.work.state,
+        WorkReadinessState::Stalled,
+        "{stalled:?}"
+    );
+
+    let started = Instant::now();
+    let result = service.command(&["install", "server"]).output().unwrap();
+    assert!(result.status.success(), "{result:?}");
+    let replacement: client::Status = serde_json::from_slice(&result.stdout).unwrap();
+    assert!(started.elapsed() >= Duration::from_secs(4));
+    assert_ne!(replacement.instance, stalled.instance);
+    assert_eq!(replacement.executable_sha256, stalled.executable_sha256);
+    assert_eq!(replacement.work.state, WorkReadinessState::Ready);
+    assert_eq!(command_line(provider).0, holder);
+    std::fs::write(home.join("online"), "").unwrap();
+    view.wait_text("recovered");
+    view.assert_viewing("the original relay");
+    std::fs::write(home.join("stop"), "").unwrap();
+    assert!(view.wait_exit().success());
+    EpochFence::lock(home).unwrap().stop_server().unwrap();
 }
 
 #[test]

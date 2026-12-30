@@ -473,7 +473,7 @@ fn handle_websocket(
 
 async fn run_websocket<S>(
     socket: WebSocketStream<S>,
-    server: &Server,
+    server: &Arc<Server>,
     grant: Weak<PageGrant>,
 ) -> Result<()>
 where

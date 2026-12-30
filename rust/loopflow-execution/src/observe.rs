@@ -1054,6 +1054,12 @@ impl Cache {
         Arc::new(cache)
     }
 
+    /// Touch both shared maps and a fact slot without retaining a watch.
+    pub fn probe(self: &Arc<Self>) {
+        self.read_once(now);
+        drop(self.derived.lock().expect("derived observations"));
+    }
+
     /// Run `read` with shared caching without holding its facts after it
     /// returns. Used by one-shot served reads so they never keep background
     /// refreshes or checkout watches alive.
@@ -1765,6 +1771,26 @@ mod tests {
     use crate::process::os_process::process_identity_evidence as process;
     use crate::store::ProcessIdentityEvidence;
     use std::sync::Arc;
+
+    #[test]
+    fn work_readiness_waits_for_the_clock_slot_without_holding_facts() {
+        let cache = Arc::new(Cache::default());
+        cache.probe();
+        let clock = cache.entries.lock().unwrap()[&super::Fact::Clock].clone();
+        let held = clock.entry.lock().unwrap();
+        let (done, result) = std::sync::mpsc::channel();
+        let worker = cache.clone();
+        let thread = std::thread::spawn(move || {
+            worker.probe();
+            done.send(()).unwrap();
+        });
+        assert!(result
+            .recv_timeout(std::time::Duration::from_millis(100))
+            .is_err());
+        drop(held);
+        thread.join().unwrap();
+        assert_eq!(cache.held_facts(), 0);
+    }
 
     #[test]
     fn shared_git_answers_refresh_without_changing_bare_reads_or_writes() {

@@ -10,3 +10,4 @@
 - For an unbound Session in a bound Workspace, show the existing Chat page path button without loading controls or creating a comment queue. Inline choices continue to require a bound Session. Plain terminal paths keep their existing Files behavior.
 - After moving owner lookup to WorkWindow, no caller uses the owner returned by boundCheckout. Return only WorkspaceAddress and adjust the palette consumer.
 - The first screenshot showed “Laptop” three times. Keep evidence on the Session status line and show it inside the Workspace facet only on multi-Machine Work pages. The standalone Workspace page already has a Machine line.
+- Compress treats the unused WorkTreeProjection.machine(for:) as superseded by Place.machineId. A repository search found no callers. Keep the Session’s reported Workspace address on its Machine report so Brief, Files, and Session indexing agree even when a checkout ends.

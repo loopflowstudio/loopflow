@@ -41,7 +41,6 @@ Proves:
 | `ViewAddress.Place.machineId` | **added** | Computed property returning `machine` for Machine-pinned Places (`.workspace`, `.session`) and `nil` for Machine-spanning Places (`.work`, `.portfolio`), replacing double projection lookups in `WorkDetailView.changes`. |
 | `ChangesScope` | **survives** | Gains optional `preferred: String? = nil` (distinct from strict `requested: String?`) so `.workspace` and `.session` default to their Machine when present in `choices` without stranding cross-Machine Sessions. |
 | `WorkDetailView.workspaceFacet(_:)` | **survives** | One Workspace presentation shared across `.work`, `.workspace`, and `.session` Brief; link guard widens from `if case .work = selection` to `if selection != .workspace(machineId: report.machine, id: workspace.id)`. |
-| `WorkTreeProjection.machine(for:)` | **deferred** (0 callers) | Unused helper whose `.work` arm returns `states[id]?.first?.machine`; intentionally not used by Changes (would override multi-Machine `.work` prompting). |
 | `OffscreenSnapshotHarnessTests.Scene.unboundSessionBrief` | **survives** (test scene) | Renders `.session` Brief with a reported Workspace so screenshot inspection covers the new facet alongside existing `.unboundSession` (Files). |
 
 Migration-only pieces: none (no storage, schema, or wire DTO changes).
@@ -56,7 +55,7 @@ Migration-only pieces: none (no storage, schema, or wire DTO changes).
 - **Affected Desktop surfaces (`swift/LoopflowMac/Work/` & `swift/Loopflow/Models/ViewAddress.swift`):**
   1. `WorkWindow.swift` — `openLink` `.page` arm uses `pagePlace(machine:workspace:) -> ViewAddress.Place?` starting from `canvas` (NOT `LinkFiles.workspace.place`). Probe against `WorkReviewView.swift:202` and `WorkReviewTests.swift:658-663` proved `WorkReviewView` passes `place: .work(owner)` specifically so `.file(...)` links jump to the child Work's Files pane, while sibling `.page(...)` links inside repository Review must stay on `canvas` (`.work(repository)`). When `pagePlace` returns `nil` (both `canvas` and the Workspace are unbound), `openLink` posts `Notice("Review pages require a bound Workspace.")` without navigating so Companion stays on Files/Brief.
   2. `WorkSessionDeckView.swift` — `chatActions.openPage` delegates to `window.openLink(.page(path: path, fragment: nil), files: .workspace(place: selection, machine: files.machine, workspace: files.workspace))` (still gated on `pageFiles != nil`, preserving `files` from `checkouts(for:)` for bound Sessions with `workspaceId == nil`). `WorkPage` is only mounted for `window.canvas.selection` (`WorkWindowView.swift:53`), so `canvas == selection`.
-  3. `ViewAddress.swift`, `WorkCompanionStore.swift` & `WorkDetailView.swift` (`changes`) — `ViewAddress.Place.machineId` exposes the pinned Machine of `.workspace`/`.session` (`nil` for `.work`/`.portfolio`). `ChangesScope(_:requested:preferred:)` checks `requested` strictly, then `preferred` only if present in `groups`, then sole Machine when `machines.count == 1`. `WorkDetailView.changes` passes `preferred: selection.machineId`.
+  3. `ViewAddress.swift`, `WorkCompanionStore.swift` & `WorkDetailView.swift` (`changes`) — `ViewAddress.Place.machineId` exposes the pinned Machine of `.workspace`/`.session` (`nil` for `.work`/`.portfolio`). `ChangesScope(_:requested:preferred:)` uses the explicitly requested Machine, otherwise the sole Machine or the preference when several Machines report checkouts. `WorkDetailView.changes` passes `preferred: selection.machineId`.
   4. `WorkDetailView.swift` (`brief`, `workspaceFacet`) — `.session` branch renders `workspaceFacet(workspace)` after `WorkFacet("Session")` and before `bindFacet` when `report.value.workspaceId` resolves in `projection.workspace(...)`. `workspaceFacet` renders the branch as a button whenever `selection != .workspace(machineId: report.machine, id: workspace.id)`. `WorkspaceActionsView` already passes `.workspace(machineId: report.machine, id: workspace.id)` explicitly.
   5. `docs/surfaces.md` — concise update to the Desktop Brief and Changes bullets so docs match behavior (updated in `write-docs`).
 
@@ -86,7 +85,7 @@ Migration-only pieces: none (no storage, schema, or wire DTO changes).
 ## What goes
 
 - **Deleted:** the duplicate `let included = work.map { ... }; window.navigate(...)` branch inside `WorkSessionDeckView.swift` (`chatActions.openPage`), replaced by `window.openLink`.
-- **Exclusions:** no changes to `WorkFilesView`, `WorkTreeProjection.checkouts(for:)`, `TerminalHyperlink`, Rust/CLI/wire DTOs, or `swift/LoopflowiOS/`.
+- **Exclusions:** no changes to `WorkFilesView`, `TerminalHyperlink`, Rust/CLI/wire DTOs, or `swift/LoopflowiOS/`.
 
 ## Visual Intent
 
@@ -101,9 +100,10 @@ Migration-only pieces: none (no storage, schema, or wire DTO changes).
 
 - Pass 2 built in `58f345e57e`. Changes prefers the Session Machine, Brief links the reported Workspace and shows Machine evidence once. All 108 acceptance tests passed. Inspected Chat and Brief together in `.lf/scratch/screenshots/desktop-work-unbound-session-brief-wide-*.png` across all three themes.
 
+- Compress removed the unused first-Machine lookup and shared `Report<SessionStatus>.workspacePlace` across indexing, Files and Brief. All 11 focused Desktop tests passed.
+
 ## Deferred findings
 
-- **Dead `WorkTreeProjection.machine(for:)` (`WorkTreeProjection.swift:1021`):** Zero callers in `swift/`; its `.work` arm returns `states[id]?.first?.machine` (which is wrong for multi-Machine `.work` Changes). Leave `WorkTreeProjection.swift` untouched in `03042e` and evaluate deletion in `ship-review` / separate cleanup.
 - **`LinkFiles.workspace(place:...)` naming asymmetry:** `place` is used only by `.file` links while `.page` starts from `canvas` (Review is hierarchical; Files is per-Work/Workspace). Documented via comment in Pass 1; renaming the label across callers/tests can wait unless `LinkFiles` changes again.
 - **`WorkSessionPane.openLink` vs. `chatActions.openPage` `workspaceId == nil` boundary:** Intentional that `chatActions.openPage` passes `files` from `checkouts(for:)` while `WorkSessionPane.openLink` stays tied to `presentation.status.value.workspaceId` (`WorkDesktopNavigationTests.swift:472`). Do not collapse `chatActions.openPage` into `self.openLink`.
 

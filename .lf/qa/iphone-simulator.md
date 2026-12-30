@@ -2,31 +2,36 @@ Read when the change reaches the iOS app's screens and a Simulator on the Machin
 
 # Fixture screens on a disposable iPhone
 
-For synthetic captures without pairing a Machine, run the native snapshot test
-with `--screenshots`. It runs headlessly on a disposable Simulator and writes
-the PNGs into `.lf/scratch/screenshots/` (override with `--output`).
+For synthetic captures without pairing, run `test_ios.py --screenshots` on a
+disposable Simulator (writes `.lf/scratch/screenshots/`, or `--output DIR`):
 
 ```sh
 uv run python scripts/test_ios.py --screenshots \
   -only-testing:LoopflowiOSTests/SessionChatTests/testMobileHomeChatAndCompanion \
-  -only-testing:LoopflowiOSTests/SessionChatTests/testMobileReviewScreens
+  -only-testing:LoopflowiOSTests/SessionChatTests/testMobileReviewScreens \
+  -only-testing:LoopflowiOSTests/SessionChatTests/testChatShowsCheckoutSnapshots
 ```
 
-In `interact`, use `Self.until` to wait for fetches, sheet transitions and
-scrolls. A still frame can precede a delayed update. For checkout snapshots,
-call `showTurnDiffs()` on `HeldServer`. By default it returns an empty list.
+Diff fresh Simulator runs (or base-vs-head iOS/Desktop screenshot trees) with
+`scripts/diff_screenshots.py` — byte verdict, 8-bit diagnostics, `--write DIR` 3-up magenta/resized sheets, exit `0`/`1`/`2`:
 
-The harness suppresses the software keyboard and blinking cursors, then waits
-for 600 ms of identical pixels. After 4 s without settling, the test fails by
-capture name. `--screenshots` exports the last frame with the other PNGs and
-returns the failing exit code.
+```sh
+uv run python scripts/test_ios.py --action build-for-testing
+for d in snap-a snap-b; do uv run python scripts/test_ios.py --action test-without-building \
+  --screenshots --output ".lf/scratch/$d" -only-testing:LoopflowiOSTests/SessionChatTests/testChatShowsCheckoutSnapshots; done
+uv run python scripts/diff_screenshots.py .lf/scratch/snap-a .lf/scratch/snap-b  # 0 of 3 differ (exit 0)
+uv run python scripts/diff_screenshots.py .lf/scratch/base .lf/scratch/head --write .lf/scratch/diff
+# changed  chat-checkout-snapshots-Loopflow-Dark.png  454 px, max 12 of 255, x48-1077 y1220-1316  (exit 1)
+```
 
-To capture recovery, add another SessionChatTests selector. Find the current
-methods with `rg 'func test.*(Offline|Recovered|Hold|Winner)' swift/LoopflowiOSTests/SessionChatTests.swift`.
+Wait for fetches, sheets and scrolls in `interact` with `Self.until`. `HeldServer`
+returns no turn diffs by default; pass `showTurnDiffs(joining: turnKey)` because the
+pinned interval joins `gen_1 / line:18` (absent from fixture transcripts, so bare
+`showTurnDiffs()` shows only the skipped row). The harness hides keyboards/cursors,
+waits 600 ms for identical pixels, and fails after 4 s (still exporting the last frame).
 
-For touch checks, match `SimulatorCapture.swift` to the screen (390 × 844 pt by
-default). Check `axe describe-ui` frames against a screenshot before tapping.
-Adjacent panels stay mounted.
+Recovery selectors: `rg 'func test.*(Offline|Recovered|Hold|Winner)' swift/LoopflowiOSTests/SessionChatTests.swift`.
+Touch checks: match `SimulatorCapture.swift` (390 × 844 pt), verify `axe describe-ui` frames first; adjacent panels stay mounted.
 
 # Pair a Simulator
 

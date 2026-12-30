@@ -68,7 +68,7 @@ private extension ServerMessage {
         switch self {
         case .response(let id, _, _, _), .reading(let id, _, _), .bulk(let id, _, _), .ended(let id): id
         case .progress(let id, _): id
-        case .error(let id, _, _, _, _): id
+        case .error(let id, _): id
         case .welcome, .status, .readiness, .admitted, .bridged: nil
         }
     }

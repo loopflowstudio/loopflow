@@ -1436,7 +1436,7 @@ pub(super) async fn validate_task_target(
         .map_err(task_error)?;
     if destination.machine_id != store.local_machine().await.map_err(task_error)?.id {
         return Err(crate::engine::Error::conflict(format!(
-            "Task {} is owned on Machine {}; launch it through `lf --work {}` so the command reaches its owner",
+            "Task {} is owned on Machine {}; launch it through lf --work {} so the command reaches its owner",
             task.identifier, destination.machine_id, task.id,
         )).into());
     }

@@ -270,7 +270,7 @@ impl PeerSubscription {
                 client: client::identity(MACHINE_CLIENT, "lf"),
             }))
             .await?;
-            let welcome = peer.receive().await?;
+            let welcome = client::decode_welcome(peer.next_line().await?.as_bytes());
             anyhow::Ok((peer, welcome))
         };
         let subscribe = async {
@@ -282,7 +282,7 @@ impl PeerSubscription {
                         client::HANDSHAKE.as_secs()
                     )
                 })??;
-            let welcome = match client::accept_welcome(welcome) {
+            let welcome = match welcome {
                 Ok(welcome) => welcome,
                 Err(error) => {
                     return Err(client::incompatible_on(machine, error, None).await.into())
@@ -334,25 +334,16 @@ impl PeerSubscription {
     }
 
     pub async fn receive(&mut self) -> Result<ServerMessage> {
-        let line = self
+        let message: ServerMessage = serde_json::from_str(&self.next_line().await?)?;
+        Ok(message.accepted()?)
+    }
+
+    async fn next_line(&mut self) -> Result<String> {
+        Ok(self
             .output
             .next()
             .await
-            .context("peer closed the subscription")??;
-        match serde_json::from_str(&line)? {
-            ServerMessage::Error {
-                code,
-                message,
-                data,
-                ..
-            } => Err(loopflow_execution::engine::Error {
-                code,
-                message,
-                data,
-            }
-            .into()),
-            message => Ok(message),
-        }
+            .context("peer closed the subscription")??)
     }
 }
 
@@ -442,18 +433,18 @@ printf '%s\n' '{}'
         }
     }
 
-    fn unavailable_peer(error: anyhow::Error) -> String {
+    fn unavailable_peer(error: anyhow::Error) -> Error {
         let error = error.downcast::<Error>().unwrap();
         assert_eq!(error.code, ErrorCode::Unavailable);
         assert_eq!(
-            error.data.expect("Machine diagnosis")["machine_name"],
+            error.data.as_ref().expect("Machine diagnosis")["machine_name"],
             "Fixture Mini"
         );
-        error.message
+        error
     }
 
     fn assert_read_timeout(error: anyhow::Error) {
-        let message = unavailable_peer(error);
+        let message = unavailable_peer(error).sentence.unwrap();
         let seconds: u64 = message
             .strip_prefix("Fixture Mini did not answer within ")
             .and_then(|message| message.split_once("s;"))
@@ -462,6 +453,48 @@ printf '%s\n' '{}'
             .parse()
             .unwrap();
         assert!((1..=READ_TIME.as_secs()).contains(&seconds) && seconds < 60);
+    }
+
+    #[test]
+    fn older_hello_refusal_names_the_peer_build_and_repairs_on_both_ssh_paths() {
+        let _env = loopflow_test_support::env_lock().lock().unwrap();
+        let bin = tempfile::tempdir().unwrap();
+        let peer = machine();
+        let _path = ssh_script(
+            bin.path(),
+            format!(
+                r#"#!/bin/sh
+case "$*" in
+  *--version*) echo 'lf 0.17.0'; echo '{}'; exit 0 ;;
+esac
+IFS= read -r hello
+echo '{{"type":"error","id":null,"code":"incompatible","message":"protocol 63","data":null,"revisions":null}}'
+"#,
+                peer.id
+            ),
+        );
+
+        let direct = client::Connection::open_peer(&peer, None).unwrap_err();
+        let watch =
+            loopflow_execution::runtime::block_on(PeerSubscription::open(&peer, None, read()))
+                .err()
+                .expect("cannot subscribe across protocol revisions");
+        for error in [direct, watch] {
+            let refusal = error.downcast::<Error>().unwrap();
+            assert_eq!(refusal.code, ErrorCode::Incompatible);
+            assert!(refusal.machine.is_none());
+            let sentence = refusal.sentence.unwrap();
+            for expected in [
+                "Fixture Mini runs lf 0.17.0",
+                "lf machine update 'Fixture Mini'",
+                "lf install --version 0.17.0",
+            ] {
+                assert!(
+                    sentence.contains(expected),
+                    "missing {expected} in {sentence}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -486,7 +519,6 @@ printf '%s\n' '{}'
                 .query(&machine, None, &read, READ_TIME)
                 .unwrap_err();
             assert!(client::wrong_machine(&pooled), "{pooled:#}");
-            assert!(unavailable_peer(pooled).contains("did not identify Machine"));
             let subscription = loopflow_execution::runtime::block_on(PeerSubscription::open(
                 &machine,
                 None,
@@ -495,7 +527,10 @@ printf '%s\n' '{}'
             .err()
             .expect("an unverified welcome must be rejected");
             assert!(client::wrong_machine(&subscription), "{subscription:#}");
-            assert!(unavailable_peer(subscription).contains("did not identify Machine"));
+            for error in [pooled, subscription] {
+                let sentence = unavailable_peer(error).sentence.unwrap();
+                assert!(sentence.contains("did not identify Machine"));
+            }
         }
     }
 
@@ -741,7 +776,7 @@ while IFS= read -r ignored; do :; done"#,
             .err()
             .expect("the peer ignored the subscribe request")
         });
-        let message = unavailable_peer(error);
+        let message = unavailable_peer(error).machine.unwrap();
         assert!(READ_TIME < Duration::from_secs(60));
         assert!(
             message.contains(&format!(
@@ -773,12 +808,14 @@ while IFS= read -r ignored; do :; done"#,
             ))
             .err()
             .expect("the peer never sent a welcome");
-        let message = unavailable_peer(error);
-        assert!(
-            message.contains(
-                "Fixture Mini is unavailable: its server did not send a welcome within 10s"
-            ),
-            "{message}"
+        let refusal = unavailable_peer(error);
+        assert_eq!(
+            refusal.sentence.as_deref(),
+            Some("Fixture Mini is unavailable. Check lf machine ls --check 'Fixture Mini'.")
+        );
+        assert_eq!(
+            refusal.machine.as_deref(),
+            Some("its server did not send a welcome within 10s")
         );
     }
 

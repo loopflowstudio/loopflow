@@ -363,7 +363,7 @@ struct WorkStoreTests {
         let opened = try state(initial, attended: true, at: initial.observedAt)
         await fixture.publishState(.live(value: opened), to: owner)
         await fixture.handleAttendWrites { _, _, _ in
-            throw ServerError(code: "unavailable", message: "Owner refused the change", data: .null)
+            throw ServerError(code: "unavailable", failure: .sentence("Owner refused the change"), data: .null)
         }
         let store = WorkStore(transport: fixture, directory: directory)
         let window = store.window()
@@ -400,7 +400,7 @@ struct WorkStoreTests {
         try seedWorkCache(seed, in: directory)
         let work = try #require(seed.machines.values.first { $0.name == "Laptop" }?.state?.works.first?.workId)
         let previousPage = ViewAddress.Place.work(try #require(seed.work?.works.first?.id))
-        let failure = ServerError(code: code.rawValue, message: "Owner did not confirm Open", data: .null)
+        let failure = ServerError(code: code.rawValue, failure: .sentence("Owner did not confirm Open"), data: .null)
         await fixture.handleAttendWrites { _, _, _ in throw failure }
         let store = WorkStore(transport: fixture, directory: directory)
         let window = store.window()
@@ -556,7 +556,7 @@ struct WorkStoreTests {
         let opened = try state(initial, attended: true, at: initial.observedAt)
         let fresh = try state(opened, attended: true, at: UnixSeconds(rawValue: opened.observedAt.rawValue + 1))
         await fixture.publishState(.live(value: opened), to: owner)
-        let unconfirmed = ServerError(code: "outcome_unknown", message: "Owner did not confirm Close", data: .null)
+        let unconfirmed = ServerError(code: "outcome_unknown", failure: .sentence("Owner did not confirm Close"), data: .null)
         await fixture.handleAttendWrites { _, _, _ in throw unconfirmed }
         let store = WorkStore(transport: fixture, directory: directory)
         let window = store.window()
@@ -724,7 +724,7 @@ struct WorkStoreTests {
             if attend { return answer }
             var replies = refusals.makeAsyncIterator()
             _ = await replies.next()
-            throw ServerError(code: "conflict", message: "Owner refused the change", data: .null)
+            throw ServerError(code: "conflict", failure: .sentence("Owner refused the change"), data: .null)
         }
         let store = WorkStore(transport: fixture, directory: directory)
         let window = store.window()

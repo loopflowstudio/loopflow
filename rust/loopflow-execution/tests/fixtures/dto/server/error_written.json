@@ -1,1 +1,1 @@
-{"type":"error","id":"abandon-1","code":"outcome_unknown","message":"LOO-4 was abandoned, but its branch could not be deleted; retry","data":null,"revisions":{"planning":13}}
+{"type":"error","id":"abandon-1","code":"outcome_unknown","sentence":"LOO-4 was abandoned, but its branch could not be deleted; retry","machine":null,"data":null,"revisions":{"planning":13}}

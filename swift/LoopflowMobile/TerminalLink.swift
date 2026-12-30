@@ -188,7 +188,7 @@ public final class TerminalLink {
             case .session:
                 let guidance = "Starting was not confirmed. Reconnect to check before trying again."
                 let failure = FailureText(error)
-                let sentence = failure.machine == nil ? "\(guidance) \(failure.line)" : guidance
+                let sentence = failure.sentence.map { "\(guidance) \($0)" } ?? guidance
                 fail(.sentence(sentence, machine: failure.machine))
             case .shell:
                 // A repeated shell ID starts nothing, so trying again is safe.

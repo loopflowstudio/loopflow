@@ -113,7 +113,7 @@ fn probe(path: &Path, listening: &mut bool) -> Result<Readiness> {
                 ..
             }) if !legacy => continue,
             Some(message) => {
-                accepted(message)?;
+                message.accepted()?;
                 anyhow::bail!("Server did not answer the readiness request")
             }
         }
@@ -135,12 +135,16 @@ fn launch_refusal(error: anyhow::Error, listening: bool) -> Error {
     let stopped = !listening || service_is_stopped(&error);
     let mut error = error
         .downcast::<Error>()
-        .unwrap_or_else(|error| Error::new(ErrorCode::Unavailable, format!("{error:#}")));
+        .unwrap_or_else(|error| Error::machine(ErrorCode::Unavailable, format!("{error:#}")));
     let reason = match error.code {
         ErrorCode::Busy => "server_busy",
         ErrorCode::Incompatible => "server_incompatible",
         _ if stopped => {
-            error.message = format!("Loopflow server is not running ({}); run `lf install server`, then `lf server status`", error.message);
+            error.machine = Some(error.to_string());
+            error.sentence = Some(
+                "Loopflow server is not running. Run lf install server, then lf server status."
+                    .into(),
+            );
             "server_not_running"
         }
         _ if error.data.is_some() => return error,
@@ -165,17 +169,17 @@ fn readiness_error(Readiness { status, work }: &Readiness) -> Option<Error> {
         WorkReadinessState::Stalled => ("stalled", "work_stalled"),
         WorkReadinessState::Unavailable => ("unavailable", "work_unavailable"),
     };
-    let mut message = format!("Loopflow server is reachable, but Work is {cause}");
-    if let Some(detail) = &work.error {
-        message.push_str(": ");
-        message.push_str(detail);
-    }
-    Some(Error::new(ErrorCode::Unavailable, message).with(serde_json::json!({"reason":reason})))
+    let mut error = Error::new(
+        ErrorCode::Unavailable,
+        format!("Loopflow server is reachable, but Work is {cause}."),
+    );
+    error.machine = work.error.clone();
+    Some(error.with(serde_json::json!({"reason":reason})))
 }
 
 impl Status {
     pub fn from_readiness(socket: PathBuf, answer: Readiness) -> Self {
-        let error = readiness_error(&answer).map(|error| error.message);
+        let error = readiness_error(&answer).map(|error| error.to_string());
         let Readiness { status, work } = answer;
         Self {
             socket,
@@ -422,30 +426,26 @@ impl Connection {
                 false => error,
             });
         }
-        let answer = socket.receive().map_err(|error| match &carrier {
-            Carrier::Ssh(machine) => unanswered(error, machine, within, ErrorCode::Unavailable),
-            Carrier::Socket(_) => stalled(error, "welcome the connection", within),
+        let line = socket
+            .receive_line()
+            .map_err(|error| match &carrier {
+                Carrier::Ssh(machine) => unanswered(error, machine, within, ErrorCode::Unavailable),
+                Carrier::Socket(_) => stalled(error, "welcome the connection", within),
+            })?
+            .ok_or_else(|| socket.ended(OLDER_PROTOCOL, ErrorCode::Unavailable))?;
+        let welcome = decode_welcome(&line).map_err(|error| match &carrier {
+            Carrier::Ssh(machine) if error.code == ErrorCode::Incompatible => {
+                crate::runtime::block_on(incompatible_on(machine, error, until))
+            }
+            _ => error,
         })?;
-        let answer =
-            answer
-                .map(accept_welcome)
-                .transpose()
-                .map_err(|error: Error| match &carrier {
-                    Carrier::Ssh(machine) if error.code == ErrorCode::Incompatible => {
-                        crate::runtime::block_on(incompatible_on(machine, error, until))
-                    }
-                    _ => error,
-                })?;
-        match answer {
-            Some(welcome) => Ok(Self {
-                socket,
-                welcome,
-                pending: VecDeque::new(),
-                carrier,
-                sender: None,
-            }),
-            None => Err(socket.ended(OLDER_PROTOCOL, ErrorCode::Unavailable)),
-        }
+        Ok(Self {
+            socket,
+            welcome,
+            pending: VecDeque::new(),
+            carrier,
+            sender: None,
+        })
     }
 
     pub fn welcome(&self) -> &Welcome {
@@ -539,7 +539,7 @@ impl Connection {
             // The SSH child may still be forwarding the final bytes in its
             // stdin pipe. The peer closes the ticket once it has the request.
             if let Some(message) = socket.receive()? {
-                accepted(message).map_err(RequestError::Refused)?;
+                message.accepted().map_err(RequestError::Refused)?;
                 return Err(RequestError::Failed(anyhow::anyhow!(
                     "Unexpected reply on upload connection"
                 )));
@@ -784,15 +784,13 @@ impl Connection {
             ServerMessage::Error {
                 id,
                 code,
-                message,
+                sentence,
+                machine,
                 data,
                 ..
             } => {
-                let error = Error {
-                    code,
-                    message,
-                    data,
-                };
+                let error = Error::from_wire(code, sentence, machine, data)
+                    .map_err(|error| RequestError::Failed(error.into()))?;
                 Err(if id.is_some() {
                     RequestError::Refused(error)
                 } else {
@@ -819,19 +817,9 @@ impl Connection {
                 answers(message, &id)
             })
             .map_err(RequestError::into_error)?
+            .accepted()?
         {
             ServerMessage::Response { .. } => Ok(id),
-            ServerMessage::Error {
-                code,
-                message,
-                data,
-                ..
-            } => Err(Error {
-                code,
-                message,
-                data,
-            }
-            .into()),
             other => anyhow::bail!("unexpected server message: {other:?}"),
         }
     }
@@ -876,20 +864,9 @@ impl Connection {
                 ) || answers(message, id)
             })
             .map_err(RequestError::into_error)?;
-        match message {
+        match message.accepted()? {
             ServerMessage::Reading { frame, .. } => Ok(Some(frame)),
             ServerMessage::Ended { .. } => Ok(None),
-            ServerMessage::Error {
-                code,
-                message,
-                data,
-                ..
-            } => Err(Error {
-                code,
-                message,
-                data,
-            }
-            .into()),
             other => anyhow::bail!("unexpected server message: {other:?}"),
         }
     }
@@ -983,23 +960,6 @@ fn answers(message: &ServerMessage, id: &str) -> bool {
     }
 }
 
-/// The message, unless the server refused: then its [`Error`].
-fn accepted(message: ServerMessage) -> Result<ServerMessage, Error> {
-    match message {
-        ServerMessage::Error {
-            code,
-            message,
-            data,
-            ..
-        } => Err(Error {
-            code,
-            message,
-            data,
-        }),
-        other => Ok(other),
-    }
-}
-
 /// Two connections: a client asks `session.attach` for a ticket, and a fresh
 /// one presents it. After `bridged`, that stream speaks the viewer protocol
 /// with the Session's held terminal; until then it reads one byte at a time,
@@ -1024,7 +984,7 @@ pub fn redeem_terminal(path: &Path, issued: SessionAttached) -> Result<UnixStrea
     match socket
         .receive()
         .map_err(|error| stalled(error, "open the terminal bridge", HANDSHAKE))?
-        .map(accepted)
+        .map(ServerMessage::accepted)
         .transpose()?
     {
         Some(ServerMessage::Bridged { .. }) => {}
@@ -1049,17 +1009,24 @@ fn left(until: Option<Instant>) -> Duration {
     })
 }
 
-/// Read the peer's welcome or preserve its typed refusal.
-pub fn accept_welcome(message: ServerMessage) -> Result<Welcome, Error> {
-    match accepted(message)? {
+/// A peer on another revision may refuse hello in a shape we cannot decode.
+pub fn decode_welcome(line: &[u8]) -> Result<Welcome, Error> {
+    let message: ServerMessage = serde_json::from_slice(line).map_err(|_| {
+        Error::new(
+            ErrorCode::Incompatible,
+            "Cannot read the server's handshake. Update the older installation.",
+        )
+    })?;
+    match message.accepted()? {
         ServerMessage::Welcome(welcome) => {
             require_compatible(&welcome)?;
             Ok(welcome)
         }
         other => Err(Error::new(
             ErrorCode::Unavailable,
-            format!("Server did not welcome the connection: {other:?}"),
-        )),
+            "Server did not welcome the connection.",
+        )
+        .because(format!("{other:?}"))),
     }
 }
 
@@ -1100,7 +1067,11 @@ pub async fn incompatible_on(
         (None, None) => String::new(),
     };
     let commands = repair_commands(name, version, local_first);
-    refusal.message = format!("{prefix}{}\n{commands}", refusal.message);
+    let sentence = refusal
+        .sentence
+        .as_deref()
+        .unwrap_or("The protocol revisions are incompatible.");
+    refusal.sentence = Some(format!("{prefix}{sentence}\n{commands}"));
     refusal
 }
 
@@ -1128,7 +1099,7 @@ pub fn verify_welcome(machine: &Machine, welcome: &Welcome) -> Result<()> {
         .into())
 }
 
-fn machine_error_data(machine: &Machine) -> serde_json::Value {
+pub(super) fn machine_error_data(machine: &Machine) -> serde_json::Value {
     serde_json::json!({
         "resource": "machine",
         "machine_id": machine.id,
@@ -1152,11 +1123,11 @@ pub fn unavailable_on(machine: &Machine, error: anyhow::Error) -> anyhow::Error 
     }
     if let Some(name) = machine.configured_label() {
         let check = status_command(name);
-        let message = &refusal.message;
-        // SSH failures, timeouts and an exited `lf` already include a check.
-        if !message.contains("`ssh ") && !message.contains(&check) {
-            refusal.message = format!("{name} is unavailable: {message}; check `{check}`");
-        }
+        refusal = Error::new(
+            refusal.code,
+            format!("{name} is unavailable. Check {check}."),
+        )
+        .because(refusal.to_string());
     }
     refusal.with(machine_error_data(machine)).into()
 }
@@ -1173,7 +1144,7 @@ fn unanswered(
     let seconds = within.as_secs_f64().ceil();
     let message = match machine.configured_label() {
         Some(name) => anyhow::anyhow!(
-            "{name} did not answer within {seconds}s; check `{}`",
+            "{name} did not answer within {seconds}s; check {}",
             status_command(name)
         ),
         None => anyhow::anyhow!("Machine did not answer within {seconds}s"),
@@ -1182,6 +1153,7 @@ fn unanswered(
         ErrorCode::OutcomeUnknown => Error::outcome_unknown(&message),
         code => Error::new(code, message.to_string()),
     }
+    .with(machine_error_data(machine))
     .into()
 }
 
@@ -1201,14 +1173,14 @@ fn stalled(error: anyhow::Error, answer: &str, within: Duration) -> anyhow::Erro
         return error;
     }
     anyhow::anyhow!(
-        "Loopflow server did not {answer} within {}s; check `lf server status`",
+        "Loopflow server did not {answer} within {}s; check lf server status",
         within.as_secs()
     )
 }
 
 fn connect(path: &Path) -> Result<UnixStream> {
     let stream = UnixStream::connect(path).context(
-        "Loopflow server unavailable; check `lf server status` and the selected installation",
+        "Loopflow server unavailable; check lf server status and the selected installation",
     )?;
     stream.set_write_timeout(Some(Duration::from_secs(5)))?;
     Ok(stream)
@@ -1359,6 +1331,13 @@ impl Socket {
 
     /// The next message; `None` once the server closed after a whole message.
     fn receive(&mut self) -> Result<Option<ServerMessage>> {
+        match self.receive_line()? {
+            Some(line) => Ok(Some(serde_json::from_slice(&line)?)),
+            None => Ok(None),
+        }
+    }
+
+    fn receive_line(&mut self) -> Result<Option<Vec<u8>>> {
         let mut line = Vec::new();
         (&mut self.reader)
             .take(MAX_MESSAGE as u64 + 1)
@@ -1377,7 +1356,7 @@ impl Socket {
             )
             .into());
         }
-        Ok(Some(serde_json::from_slice(&line)?))
+        Ok(Some(line))
     }
 }
 
@@ -1412,7 +1391,7 @@ fn redeem(carrier: &Carrier, ticket: &str, until: Option<Instant>) -> Result<Soc
         Carrier::Socket(_) => stalled(error, "admit the ticket", handshake),
         Carrier::Ssh(machine) => unanswered(error, machine, handshake, ErrorCode::Unavailable),
     })?;
-    match answer.map(accepted).transpose()? {
+    match answer.map(ServerMessage::accepted).transpose()? {
         Some(ServerMessage::Admitted) => {}
         Some(other) => anyhow::bail!("Server did not admit the ticket: {other:?}"),
         None => {
@@ -1481,10 +1460,13 @@ mod tests {
             if expected_label.is_some() {
                 assert_eq!(
                     unavailable.to_string(),
-                    " Mini  did not answer within 3s; check `lf machine ls --check ' Mini '`"
+                    " Mini  did not answer within 3s; check lf machine ls --check ' Mini '"
                 );
                 assert!(mismatch.to_string().starts_with(" Mini  is unavailable:"));
-                assert!(refusal.message.contains("lf machine update ' Mini '"));
+                assert!(refusal
+                    .sentence
+                    .unwrap()
+                    .contains("lf machine update ' Mini '"));
             } else {
                 assert_eq!(unavailable.to_string(), "Machine did not answer within 3s");
                 assert_eq!(
@@ -1492,7 +1474,7 @@ mod tests {
                     format!("The peer welcome did not identify Machine {}", peer.id)
                 );
                 assert_eq!(
-                    refusal.message,
+                    refusal.sentence.unwrap(),
                     "too old\n  Update this Machine: lf install"
                 );
             }
@@ -1561,6 +1543,9 @@ mod tests {
                 answer["revision"] = revision.into();
                 answer["min_revision"] = revision.into();
                 answer["work"]["state"] = state.into();
+                if state == "unavailable" {
+                    answer["work"]["error"] = "database is locked".into();
+                }
                 writeln!(stream, "{answer}").unwrap();
                 if code == Busy {
                     let (mut stream, _) = listener.accept().unwrap();
@@ -1579,6 +1564,13 @@ mod tests {
             server.join().unwrap();
             std::fs::remove_file(&path).unwrap();
             assert_eq!(error.code, code);
+            if state == "unavailable" {
+                assert_eq!(error.machine.as_deref(), Some("database is locked"));
+                assert_eq!(
+                    error.sentence.as_deref(),
+                    Some("Loopflow server is reachable, but Work is unavailable.")
+                );
+            }
             let data = error.data.unwrap();
             assert_eq!(data["reason"], reason);
             if code == Busy {
@@ -1684,7 +1676,7 @@ mod tests {
         within_bound(started);
         assert_eq!(
             error.to_string(),
-            "Loopflow server did not welcome the connection within 10s; check `lf server status`"
+            "Loopflow server did not welcome the connection within 10s; check lf server status"
         );
     }
 
@@ -1696,7 +1688,7 @@ mod tests {
         within_bound(started);
         assert_eq!(
             error.to_string(),
-            "Loopflow server did not issue the attach ticket within 10s; check `lf server status`"
+            "Loopflow server did not issue the attach ticket within 10s; check lf server status"
         );
     }
 

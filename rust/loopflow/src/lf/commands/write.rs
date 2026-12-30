@@ -1628,7 +1628,7 @@ pub(super) fn steer_task(
     use loopflow_execution::engine::{Error, ErrorCode};
 
     loopflow_execution::ops::task::validate_task_comment_input(message.text)
-        .map_err(|error| Error::new(ErrorCode::Invalid, error.to_string()))?;
+        .map_err(|error| Error::machine(ErrorCode::Invalid, error.to_string()))?;
     let (store, task) = loopflow_execution::runtime::block_on(
         loopflow_execution::ops::task::resolve_saved_task(repo, wave, issue),
     )

@@ -4645,7 +4645,7 @@ fn session_open_failure_answers_once_and_leaves_no_live_terminal() {
     let reply = client.receive().unwrap().unwrap();
     let ServerMessage::Error {
         id: Some(of),
-        message,
+        machine: Some(message),
         ..
     } = reply
     else {

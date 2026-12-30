@@ -343,7 +343,7 @@ final class SessionTranscriptStore {
     }
 
     private func pagingFailed(_ error: any Error, generation: Int) async {
-        guard let error = error as? ServerError, error.code == .invalid, error.message == "cursor_expired" else {
+        guard let error = error as? ServerError, error.cursorExpired else {
             pagingFailure = FailureText(error)
             return
         }

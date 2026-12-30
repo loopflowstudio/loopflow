@@ -3050,7 +3050,7 @@ fn finish_command<T>(result: anyhow::Result<T>) -> anyhow::Result<T> {
         if missing_target(error) {
             // A server waiting on this launch gets the refusal, not the exit status.
             loopflow_execution::engine::launch::report::<()>(Err(
-                &loopflow_execution::engine::Error::new(
+                &loopflow_execution::engine::Error::machine(
                     loopflow_execution::engine::ErrorCode::NotFound,
                     error.to_string(),
                 )

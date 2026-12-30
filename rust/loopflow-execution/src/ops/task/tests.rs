@@ -3537,7 +3537,7 @@ fn abandoning_children_waits_for_live_work_but_not_an_idle_conversation() {
             .task_completion_pending(&parent.id)
             .unwrap()
             .is_none());
-        error.message
+        error.to_string()
     };
     let worktree = fixture.task.worktree.as_ref().unwrap().to_string_lossy();
     let live = store
@@ -3661,7 +3661,7 @@ async fn a_completion_refused_inside_the_transaction_is_a_conflict() {
     let conflict = |error| crate::engine::Error::written(&anyhow::Error::from(error));
     let pr = conflict(complete());
     assert_eq!(pr.code, crate::engine::ErrorCode::Conflict);
-    assert!(pr.message.contains("verified merge"));
+    assert!(pr.to_string().contains("verified merge"));
     let conn = rusqlite::Connection::open(&fixture.database_path).unwrap();
     conn.execute(
         "DELETE FROM pull_requests WHERE task_id=?1",
@@ -3676,7 +3676,7 @@ async fn a_completion_refused_inside_the_transaction_is_a_conflict() {
     fixture.store.sqlite.seed_unplaced_task(&child);
     let refused = conflict(complete());
     assert_eq!(refused.code, crate::engine::ErrorCode::Conflict);
-    assert!(refused.message.contains("open children"));
+    assert!(refused.to_string().contains("open children"));
     assert_eq!(
         fixture.store.work_status(&fixture.work).await.unwrap(),
         WorkStatus::Ready

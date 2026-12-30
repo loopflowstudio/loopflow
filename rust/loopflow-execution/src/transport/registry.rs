@@ -164,7 +164,7 @@ pub(super) fn connect_if_hosted(terminal: &TerminalId) -> Result<Option<UnixStre
     }
     match answer.answer {
         Answered::Hosted => {}
-        Answered::Waiting => return Err(Waiting(waiting(terminal).message).into()),
+        Answered::Waiting => return Err(Waiting(waiting(terminal).to_string()).into()),
         Answered::Ended => return Ok(None),
     }
     socket.set_read_timeout(None)?;

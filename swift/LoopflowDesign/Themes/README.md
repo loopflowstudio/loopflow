@@ -63,10 +63,20 @@ the editor explains why and disables **Apply**.
 
 ## Derived app roles
 
-`GhosttyThemeMapping` uses ANSI 4 for action, focus, and a muted Working color,
-3 for Waiting, 1 for failure, 2 for success, and 5 for Available. Available
-status text uses secondary text with no dot. The ready bell uses
-`loopflow-available-ink`.
+**Customize → Status** edits the three inks Desktop and Mobile use for status
+dots, callouts, and Machine health. Each ink needs 4.5:1 contrast on app
+surfaces and 3:1 on selected rows. Missing inks derive from the ANSI palette.
+
+| Picker | Theme key | ANSI | Theme card |
+| --- | --- | --- | --- |
+| Warning | `loopflow-warning-ink` | 3 | Waiting |
+| Error | `loopflow-failure-ink` | 1 | Failed |
+| Success | `loopflow-success-ink` | 2 | Landed |
+
+ANSI 4 supplies action and focus colors and a muted `loopflow-working-ink`.
+Working and Stopped rows stay neutral. Desktop preserves the Working ink and
+all four status fills for Review pages and the website. These colors have
+no pickers and their contrast never blocks **Apply**.
 
 If `loopflow-desk` is missing, Desktop darkens the stage color until it reaches
 1.17:1 contrast or black. Loopflow Light sets `loopflow-desk` to `#f6f6f4`
@@ -166,11 +176,11 @@ In `~/.config/ghostty/themes`, make the same edits by hand.
 - `loopflow-waiting-ink` → `loopflow-warning-ink`
 - `loopflow-waiting-fill` → `loopflow-warning-fill`
 
-Desktop ignores `loopflow-titlebar` and `loopflow-work-selected-secondary-text`.
-**Apply** saves the personal theme with current keys only.
-
-**Import file…** leaves the source untouched, lists old keys under the theme
-name and derives colors for missing roles.
+Desktop ignores `loopflow-titlebar`, `loopflow-work-selected-secondary-text`,
+`loopflow-available-ink`, `loopflow-available-fill`, `loopflow-stopped-ink`,
+and `loopflow-stopped-fill`. **Import file…** lists each retired key under
+the theme name and leaves the source untouched. **Apply** writes the personal
+theme with current keys only.
 
 ## Diff highlights
 

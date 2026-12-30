@@ -65,10 +65,10 @@
             <p class="repo"><span>loopflow</span><span class="meta second num" data-pin="4">27</span></p>
             <ul class="tasks">
               <li><a href="#" aria-current="page" data-pin="2"><p>Make Task PR, file-browser and brief views useful beside the conversation</p><p class="ask">Fable limit reached. Choose how to continue.</p><p><span class="mono" data-pin="3">LOO-515</span><span class="st blocked num">Blocked since 12:07</span></p></a></li>
-              <li><a href="#"><p>Keep interrupted terminal pastes from swallowing Session input</p><p><span class="mono">LOO-912</span><span class="st available">Available</span></p></a></li>
-              <li><a href="#"><p>Keep Desktop scrolling responsive under build load</p><p><span class="mono">LOO-910</span><span class="st available">Available</span></p></a></li>
-              <li><a href="#"><p>Keep one plan at every size: stamped saves over Git, a hub or a tracker</p><p><span class="mono">LOO-938</span><span class="st available">Available</span></p></a></li>
-              <li><a href="#"><p>launching a new task should get to new session instantaneously</p><p><span class="mono">LOO-944</span><span class="st available">Available</span></p></a></li>
+              <li><a href="#"><p>Keep interrupted terminal pastes from swallowing Session input</p><p><span class="mono">LOO-912</span><span class="st">Available</span></p></a></li>
+              <li><a href="#"><p>Keep Desktop scrolling responsive under build load</p><p><span class="mono">LOO-910</span><span class="st">Available</span></p></a></li>
+              <li><a href="#"><p>Keep one plan at every size: stamped saves over Git, a hub or a tracker</p><p><span class="mono">LOO-938</span><span class="st">Available</span></p></a></li>
+              <li><a href="#"><p>launching a new task should get to new session instantaneously</p><p><span class="mono">LOO-944</span><span class="st">Available</span></p></a></li>
             </ul>
             <ul class="waves">
               <li><a href="#"><svg><use href="#i-wave"/></svg><span>Engbot</span><span class="n num">0</span></a></li>
@@ -270,7 +270,7 @@ LOO-903 is the only Task here with a design ready. LOO-515 and LOO-434 both touc
   <li><b>Fonts.</b> The prototype opens in Old Standard, Atkinson Hyperlegible Next and Spline Sans Mono. Switch to the app's own fonts at the top to see the rules without the font change.</li>
   <li><b>The burgundy title bar stays.</b> It is the app's accent used as repository identity, which DESIGN.md allows.</li>
   <li><b>Sidebar titles are regular weight; only the selected one is strong.</b> The ramp reserves the strong step for selected rows. In the app today every title is bold.</li>
-  <li><b>Status words keep their theme colors</b> (Blocked in the waiting color, Available in the available color), except on the selected row, where they use the theme's primary text color.</li>
+  <li><b>Blocked uses the waiting color.</b> Available stays neutral. On the selected row both use the theme's primary text color.</li>
   <li><b>Stand-ins.</b> The fifth sidebar row's ID and status are cut off in the screenshot, so "LOO-944, Available" is invented. So are the sidebar's "Fable limit reached" line (drawn from the dialog in the terminal) and everything in the Diff pane.</li>
   <li><b>Only rows that need you get the extra line and the time.</b> The three Available rows have neither, because the screenshot doesn't say what they are waiting on or since when.</li>
   <li><b>Not drawn:</b> empty, loading and failure states, the narrowest window, and any theme besides the two Loopflow ones. DESIGN.md's checklist asks for all of them before a real change merges.</li>

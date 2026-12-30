@@ -238,7 +238,7 @@ fn owner_name(store: &Store, action: &TrackerActionStatus) -> Result<String> {
     Ok(match action.owner_kind {
         ActionOwnerKind::Task => store
             .sqlite
-            .task(&loopflow_model::durable::TaskId::from_raw(id))?
+            .task(&loopflow_model::id::WorkId::parse(id)?)?
             .map_or_else(|| id.clone(), |task| task.identifier),
         ActionOwnerKind::Project => store
             .sqlite
@@ -540,7 +540,7 @@ fn record_name(store: &Store, table: &str, id: &str) -> Result<String> {
     Ok(match table {
         "tasks" => store
             .sqlite
-            .task(&loopflow_model::durable::TaskId::from_raw(id))?
+            .task(&loopflow_model::id::WorkId::parse(id)?)?
             .map_or_else(|| id.to_owned(), |task| task.identifier),
         "waves" => format!(
             "wave {}",

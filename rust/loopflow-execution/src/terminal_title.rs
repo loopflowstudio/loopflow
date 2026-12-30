@@ -1163,7 +1163,7 @@ mod tests {
         home: tempfile::TempDir,
         path: std::path::PathBuf,
         store: crate::store::sqlite::SqliteStore,
-        task_id: loopflow_model::durable::TaskId,
+        task_id: loopflow_model::id::WorkId,
         task_identifier: String,
         session_id: String,
         attachment: crate::process::SessionAttachment,
@@ -1180,7 +1180,7 @@ mod tests {
                 .create_task(&loopflow_storage::work::task::NewTask {
                     parent_task_id: None,
                     repository_id: repo,
-                    id: loopflow_model::durable::TaskId::new(),
+                    id: loopflow_model::id::WorkId::new(),
                     project_id: None,
                     title: "Title fixture".into(),
                     description: "Brief".into(),
@@ -1490,7 +1490,6 @@ esac
             fixture.park_after_explore();
             let store = &fixture.store;
             let task = &fixture.task_id;
-            let work = loopflow_model::id::WorkId::parse(task.as_str()).unwrap();
             let session = store.session(&fixture.session_id).unwrap().unwrap();
             let row = task_graph_row(store, task).unwrap().unwrap();
             let carrier = LfProcessId::new();
@@ -1517,7 +1516,7 @@ esac
                 )
                 .unwrap();
             let check = |expected, word: &str| {
-                let execution = crate::ops::machine_state::execution(store, &work).unwrap();
+                let execution = crate::ops::machine_state::execution(store, task).unwrap();
                 assert_eq!(execution.status, expected);
                 assert_eq!(
                     super::session_title(store, &session)

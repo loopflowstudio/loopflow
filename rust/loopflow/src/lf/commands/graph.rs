@@ -917,10 +917,7 @@ fn execute(
 
 /// The interrupt cursor of the Task run this Graph belongs to, or its own when
 /// it was started directly.
-async fn interrupt_cursor(
-    store: &SharedStore,
-    task: &loopflow_model::durable::TaskId,
-) -> Result<i64> {
+async fn interrupt_cursor(store: &SharedStore, task: &loopflow_model::id::WorkId) -> Result<i64> {
     if let Some(cursor) = std::env::var(graph_process::TASK_INTERRUPT_CURSOR_ENV)
         .ok()
         .and_then(|value| value.parse().ok())
@@ -1079,7 +1076,7 @@ struct RunningGraph<'a> {
     message: Option<&'a str>,
     cwd: &'a Path,
     launcher: &'a Cli,
-    task: Option<loopflow_model::durable::TaskId>,
+    task: Option<loopflow_model::id::WorkId>,
     /// The `lf task run` this Graph carries its Task for: a stop keeps it from
     /// merging, and each checkpoint is where that run's next attempt sets out.
     task_run: Option<LfProcessId>,

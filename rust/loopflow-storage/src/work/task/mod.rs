@@ -15,9 +15,9 @@ use crate::planning::{LinearBindingError, LinearIssueId};
 use crate::pr_landing::PrLandingId;
 use crate::work::project::ProjectId;
 pub use loopflow_model::delivery::PrPhase;
-pub use loopflow_model::durable::TaskId;
+
 pub use loopflow_model::id::PullRequestId as TaskPrId;
-use loopflow_model::id::WaveId;
+use loopflow_model::id::{WaveId, WorkId};
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TaskUpdate {
@@ -27,18 +27,18 @@ pub struct TaskUpdate {
     pub title: Option<String>,
     pub description: Option<String>,
     /// Omitted preserves parent; explicit None clears it.
-    pub parent: Option<Option<TaskId>>,
+    pub parent: Option<Option<WorkId>>,
 }
 
 /// The caller retains this identity across a retry; a separate create mints another.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewTask {
     pub due_date: Option<String>,
-    pub id: loopflow_model::durable::TaskId,
+    pub id: WorkId,
     pub repository_id: loopflow_model::durable::RepositoryId,
     pub project_id: Option<loopflow_model::durable::ProjectId>,
     /// The Task this one is filed from.
-    pub parent_task_id: Option<loopflow_model::durable::TaskId>,
+    pub parent_task_id: Option<WorkId>,
     pub title: String,
     pub description: String,
 }
@@ -105,7 +105,7 @@ pub struct CiObservation {
 pub struct CiIncident {
     pub identity: String,
     pub landing_id: Option<PrLandingId>,
-    pub task_id: Option<TaskId>,
+    pub task_id: Option<WorkId>,
     pub pr_id: Option<TaskPrId>,
     pub repo: String,
     pub pr_number: u32,
@@ -203,9 +203,9 @@ pub struct PrPublication {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct TaskPr {
+pub struct TaskPr<Owner = WorkId> {
     pub id: TaskPrId,
-    pub task_id: TaskId,
+    pub task_id: Owner,
     pub sequence: u32,
     pub slug: String,
     pub branch: String,
@@ -245,7 +245,7 @@ pub struct TaskPr {
     pub updated_at: OffsetDateTime,
 }
 
-impl TaskPr {
+impl<Owner> TaskPr<Owner> {
     pub fn phase(&self) -> PrPhase {
         if self.abandoned_at.is_some() {
             PrPhase::Abandoned
@@ -455,7 +455,7 @@ pub enum Observation {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Task {
-    pub id: TaskId,
+    pub id: WorkId,
     /// Local optimistic-write revision; independent of Linear observation age.
     pub revision: u64,
     pub identifier: String,
@@ -483,7 +483,7 @@ pub struct Task {
     pub project_id: Option<ProjectId>,
     /// The Task this one was filed from; its children are the Tasks naming it.
     /// Not the stack: `parent_pr_id` says which branch it starts from.
-    pub parent_task_id: Option<TaskId>,
+    pub parent_task_id: Option<WorkId>,
     pub worktree: Option<PathBuf>,
     pub workspace_slug: String,
     pub branch: String,
@@ -671,7 +671,7 @@ impl TaskEventKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TaskEvent {
     pub id: i64,
-    pub task_id: TaskId,
+    pub task_id: WorkId,
     pub kind: TaskEventKind,
     #[schemars(with = "crate::TimeTuple")]
     pub created_at: OffsetDateTime,
@@ -683,7 +683,7 @@ pub struct TaskEvent {
 /// `lf task status` can show stale reads and their degraded reason.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskTrackerCursor {
-    pub task_id: TaskId,
+    pub task_id: WorkId,
     /// Linear issue `updatedAt` last folded in. Monotonic: a read whose revision
     /// is older is dropped as a stale/out-of-order response.
     pub last_revision: String,
@@ -711,7 +711,7 @@ pub struct TrackerEventOutcome {
 mod tests {
     use super::{
         GithubPr, LinearWritebackOperation, LinearWritebackState, PrPhase, PrPublication, Task,
-        TaskEventKind, TaskId, TaskPr, TaskPrId,
+        TaskEventKind, TaskPr, TaskPrId, WorkId,
     };
     use crate::planning::LinearIssueId;
 
@@ -729,7 +729,7 @@ mod tests {
         Task {
             parent_task_id: None,
             repository_id: loopflow_model::durable::RepositoryId::new(),
-            id: TaskId::new(),
+            id: WorkId::new(),
 
             revision: 0,
             tracker_id: Some(LinearIssueId::new("issue-1").unwrap()),
@@ -772,12 +772,7 @@ mod tests {
     }
 
     #[test]
-    fn new_and_released_task_ids_round_trip() {
-        for task in [TaskId::new(), TaskId::from(uuid::Uuid::new_v4())] {
-            assert_eq!(TaskId::parse(task.as_str()).unwrap(), task);
-            let wire = serde_json::to_string(&task).unwrap();
-            assert_eq!(serde_json::from_str::<TaskId>(&wire).unwrap(), task);
-        }
+    fn task_pr_id_round_trips() {
         let pr = TaskPrId::new();
         assert_eq!(TaskPrId::parse(pr.as_str()).unwrap(), pr);
     }
@@ -804,7 +799,7 @@ mod tests {
         let now = time::OffsetDateTime::now_utc();
         let mut pr = TaskPr {
             id: TaskPrId::new(),
-            task_id: TaskId::new(),
+            task_id: WorkId::new(),
             sequence: 1,
             slug: "ship-it".to_string(),
             branch: "jack/ship-it".to_string(),
@@ -852,7 +847,7 @@ mod tests {
         let now = time::OffsetDateTime::now_utc();
         let mut pr = TaskPr {
             id: TaskPrId::new(),
-            task_id: TaskId::new(),
+            task_id: WorkId::new(),
             sequence: 1,
             slug: "ship-it".to_string(),
             branch: "jack/ship-it".to_string(),
@@ -919,7 +914,7 @@ mod tests {
         let now = time::OffsetDateTime::now_utc();
         TaskPr {
             id: TaskPrId::new(),
-            task_id: TaskId::new(),
+            task_id: WorkId::new(),
             sequence: 1,
             slug: "ship-it".to_string(),
             branch: "jack/ship-it".to_string(),

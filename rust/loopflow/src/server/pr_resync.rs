@@ -8,9 +8,10 @@ use std::time::{Duration, SystemTime};
 use anyhow::{ensure, Context, Result};
 use loopflow_execution::ops::pr_resync::{unarmed, Outcome, ResyncReport};
 use loopflow_execution::{git, journal, os_process, store};
-use loopflow_model::durable::TaskId;
+
+use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::SqliteStore;
-use loopflow_storage::work::task::{TaskPr, TaskPrId};
+use loopflow_storage::work::task::TaskPrId;
 
 const RESYNC_EVERY: Duration = Duration::from_secs(5 * 60);
 const RETRY_AFTER: Duration = Duration::from_secs(60);
@@ -103,18 +104,23 @@ fn tick(settled: &mut HashMap<TaskPrId, Revision>) -> Result<()> {
         let Some(number) = pr.github().map(|github| github.number) else {
             continue;
         };
+        let Some(work) = &pr.task_id else { continue };
         let ws = &row.workspace;
-        if !unarmed(row, pr) || !ws.path.is_dir() || !db.task_claimed_here(&pr.task_id)? {
+        if !unarmed(row, pr) || !ws.path.is_dir() || !db.task_claimed_here(work)? {
             continue;
         }
-        let parent = recorded_parent(&db, pr, ws.stack_parent_branch.as_deref());
-        candidates.push((ws, pr, number, parent));
+        let parent = recorded_parent(
+            &db,
+            pr.parent_pr_id.as_ref(),
+            ws.stack_parent_branch.as_deref(),
+        );
+        candidates.push((ws, &pr.id, work, number, parent));
     }
     drop(db);
 
     let previous = std::mem::take(settled);
     let mut origins = HashMap::new();
-    for (ws, pr, number, parent) in candidates {
+    for (ws, id, work, number, parent) in candidates {
         // One bounded ls-remote for all target branches in this repository,
         // including when the remote is down.
         let heads = origins.entry(ws.repo_id.clone()).or_insert_with(|| {
@@ -129,31 +135,35 @@ fn tick(settled: &mut HashMap<TaskPrId, Revision>) -> Result<()> {
         let Some(heads) = heads else { continue };
         let check = || -> Result<Option<Revision>> {
             let revision = Revision::read(&ws.path, number, parent?, heads)?;
-            revision.check(previous.get(&pr.id), || {
+            revision.check(previous.get(id), || {
                 let command = Command::new(os_process::resolve_lf_binary()?);
-                run_command(command, &ws.path, &pr.task_id, number)
+                run_command(command, &ws.path, work, number)
             })
         };
         match check() {
             Ok(Some(revision)) => {
-                settled.insert(pr.id.clone(), revision);
+                settled.insert(id.clone(), revision);
             }
             Ok(None) => {}
-            Err(error) => tracing::warn!(work = %pr.task_id, %error, "PR re-sync failed"),
+            Err(error) => tracing::warn!(work = %work, %error, "PR re-sync failed"),
         }
     }
     Ok(())
 }
 
-fn recorded_parent(db: &SqliteStore, pr: &TaskPr, branch: Option<&str>) -> Result<Option<String>> {
-    let Some(id) = &pr.parent_pr_id else {
+fn recorded_parent(
+    db: &SqliteStore,
+    parent: Option<&TaskPrId>,
+    branch: Option<&str>,
+) -> Result<Option<String>> {
+    let Some(id) = parent else {
         return Ok(branch.map(str::to_owned));
     };
     let parent = db.current_parent_pr(id)?.context("missing stack parent")?;
     Ok(parent.merge_commit.is_none().then_some(parent.branch))
 }
 
-fn run_command(mut command: Command, repo: &Path, work: &TaskId, number: u32) -> Result<Outcome> {
+fn run_command(mut command: Command, repo: &Path, work: &WorkId, number: u32) -> Result<Outcome> {
     let output = command
         .current_dir(repo)
         .args(["machine", "resync", work.as_str(), "--json"])
@@ -254,7 +264,7 @@ mod tests {
     fn child_runs_in_checkout_and_returns_its_own_report() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("checkout"), "").unwrap();
-        let work = TaskId::new();
+        let work = WorkId::new();
         let mut command = Command::new("sh");
         command
             .args([

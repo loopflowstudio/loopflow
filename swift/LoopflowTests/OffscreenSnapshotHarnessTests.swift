@@ -1,5 +1,6 @@
 #if os(macOS)
 import LoopflowDesign
+import LoopflowMobile
 import AppKit
 import CoreImage
 import GhosttyKit
@@ -106,7 +107,7 @@ struct OffscreenSnapshotHarnessTests {
         case restoredDraft = "Loopflow.SessionChatView · Restored draft"
         case sentDraft = "Loopflow.SessionChatView · Draft sent on another device"
         case picker = "Loopflow.HarnessModelPicker"
-        case workListRows = "Loopflow.WorkListRow + Loopflow.StateView"
+        case workListRows = "LoopflowMobile.WorkListRow + LoopflowDesign.StateView"
         case checkpoint = "Loopflow.SessionChatView · Checkpoint"
         case pageCard = "Loopflow.SessionChatView · Review page"
         case pinnedDiff = "Loopflow.SessionChatView · Pinned range note"

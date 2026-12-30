@@ -1321,7 +1321,7 @@ mod tests {
     use anyhow::Result;
     use loopflow_execution::engine::{Error, ErrorCode};
     use loopflow_execution::store::{migrations, opening};
-    use loopflow_model::durable::{MachineId, RepositoryId, TaskId};
+    use loopflow_model::durable::{MachineId, RepositoryId};
     use loopflow_model::id::WorkId;
     use loopflow_model::plan::{
         PlanApplyRequest, PlanApplyResponse, PlanChangesRequest, PlanChangesResponse, PlanField,
@@ -1408,7 +1408,7 @@ mod tests {
         assert!(spoke
             .register_repository(spoke_repo, &registration, &id, true, None)
             .unwrap());
-        let task = loopflow_model::durable::TaskId::new();
+        let task = loopflow_model::id::WorkId::new();
         hub.create_task(&NewTask {
             parent_task_id: None,
             repository_id: id,
@@ -1437,7 +1437,7 @@ mod tests {
         hub_path: PathBuf,
         peer_path: PathBuf,
         repository: RepositoryId,
-        queued: TaskId,
+        queued: WorkId,
     }
 
     impl Recovery {
@@ -1460,11 +1460,11 @@ mod tests {
             let hub_id = hub.saved_local_machine().unwrap().id;
             let repository = hub.repository_id(REPO).unwrap().unwrap();
             assert_eq!(repository.as_str(), ROOT);
-            let queued = QUEUED.parse::<TaskId>().unwrap();
+            let queued = QUEUED.parse::<WorkId>().unwrap();
 
             // Cross the real wire page budget before emitting the last edit.
             hub.create_task(&NewTask {
-                id: TaskId::new(),
+                id: WorkId::new(),
                 repository_id: repository.clone(),
                 parent_task_id: None,
                 project_id: None,
@@ -1607,7 +1607,7 @@ mod tests {
             if !page.more {
                 page.records.push(PlanRecord {
                     kind: PlanRecordKind::Work,
-                    id: TaskId::new().to_string(),
+                    id: WorkId::new().to_string(),
                     fields: vec![PlanField::ShortName(Some("invalid/short-name".into()))],
                 });
             }
@@ -1776,8 +1776,8 @@ mod tests {
         spoke
             .register_repository(spoke_repo, &registration, &repository, true, None)
             .unwrap();
-        let measured = TaskId::new();
-        let unpriced = TaskId::new();
+        let measured = WorkId::new();
+        let unpriced = WorkId::new();
         for task in [&measured, &unpriced] {
             hub.create_task(&NewTask {
                 id: task.clone(),
@@ -1792,7 +1792,7 @@ mod tests {
         }
         let insert = |store: &SqliteStore,
                       turn: &str,
-                      task: &TaskId,
+                      task: &WorkId,
                       skill: &str,
                       provider: &str,
                       cost: Option<f64>| {
@@ -1905,11 +1905,7 @@ mod tests {
                 && value.machine_id == rental_id
                 && value.completeness == SpendCompleteness::Partial
                 && value.usage.input_tokens == Some(20)));
-        assert_eq!(
-            hub.work_cost(&WorkId::parse(measured.as_str()).unwrap())
-                .unwrap(),
-            Some(3.0)
-        );
+        assert_eq!(hub.work_cost(&measured).unwrap(), Some(3.0));
         assert_eq!(
             spoke
                 .plan_unsent(super::PERSONAL_CHANNEL, hub_id.as_str(), 0)
@@ -1949,7 +1945,7 @@ mod tests {
         )
         .unwrap();
 
-        let id = loopflow_model::durable::TaskId::new();
+        let id = loopflow_model::id::WorkId::new();
         replica
             .create_task(&NewTask {
                 parent_task_id: None,
@@ -2056,7 +2052,7 @@ mod tests {
         let repo = root.path().to_str().unwrap();
         let repository = loopflow_storage::test_fixture::repository(&store, repo);
         let hub = MachineId::new();
-        let task = TaskId::new();
+        let task = WorkId::new();
         store
             .create_task(&NewTask {
                 id: task.clone(),
@@ -2280,7 +2276,7 @@ mod tests {
                 hub.as_str(),
             )
             .unwrap();
-        let task = TaskId::new();
+        let task = WorkId::new();
         let mut seen = Vec::new();
         let mut client = TestHub::new(&store, |_: &SqliteStore, request: &PlanChangesRequest| {
             seen.push(request.since);

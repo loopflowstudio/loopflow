@@ -30,6 +30,7 @@ async fn retired_home_landings_remain_readable_and_fence_old_supervisors() {
     use std::sync::Arc;
 
     use crate::ops::pr_landing::{reconcile_pr_landing, LandingIo, LandingObservation, ObservePr};
+    use loopflow_model::id::WorkId;
     use loopflow_storage::pr_landing::{
         LandingPlacement, LandingSupervisor, PrLandingId, PrLandingState,
     };
@@ -46,11 +47,16 @@ async fn retired_home_landings_remain_readable_and_fence_old_supervisors() {
          INSERT INTO waves (id, name, repo, created_at)
          VALUES ('landing_wave', 'landing', '/repo', 1);
          INSERT INTO projects (id, wave_id, external_project_id, created_at, updated_at)
-         VALUES ('landing_project', 'landing_wave', 'linear-project', 1, 1);
-         INSERT INTO tasks (id, project_id, external_issue_id, issue_identifier,
+         VALUES ('landing_project', 'landing_wave', 'linear-project', 1, 1);",
+    )
+    .unwrap();
+    let task = WorkId::parse("task_123456789abc40008000000000000001").unwrap();
+    conn.execute(
+        "INSERT INTO tasks (id, project_id, external_issue_id, issue_identifier,
             worktree, workspace_slug, created_at, updated_at)
-         VALUES ('landing_task', 'landing_project', 'linear-task', 'INF-1',
-            '/tmp/landing', 'landing', 1, 1);",
+         VALUES (?1, 'landing_project', 'linear-task', 'INF-1',
+            '/tmp/landing', 'landing', 1, 1)",
+        [&task],
     )
     .unwrap();
     for (index, state) in ["watching", "repairing", "blocked", "merged", "closed"]
@@ -71,6 +77,7 @@ async fn retired_home_landings_remain_readable_and_fence_old_supervisors() {
                     placement,
                     (placement == "home").then_some("retired_home"),
                     (*state == "blocked").then_some("credential revoked"),
+                    task,
                 ],
             )
             .unwrap();
@@ -104,7 +111,7 @@ async fn retired_home_landings_remain_readable_and_fence_old_supervisors() {
             assert_eq!(landing.state.as_str(), state);
             assert_eq!(landing.requested_head_sha, "requested");
             assert_eq!(landing.observed_head_sha, "observed");
-            assert_eq!(landing.task_id.as_ref().unwrap().as_str(), "landing_task");
+            assert_eq!(landing.task_id.as_ref(), Some(&task));
             let historical: (String, String) = rusqlite::Connection::open(&path)
                 .unwrap()
                 .query_row(

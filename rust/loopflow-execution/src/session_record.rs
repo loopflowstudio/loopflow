@@ -41,7 +41,7 @@ pub struct SessionCaptureSpec {
 /// is an ordinary command, and its Graph is read from the Graph process record.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SessionGraphStep {
-    pub task_id: Option<loopflow_storage::work::task::TaskId>,
+    pub task_id: Option<loopflow_model::id::WorkId>,
     pub task_pr_id: Option<loopflow_storage::work::task::TaskPrId>,
     pub invocation_id: String,
     #[serde(rename = "flow")] // Existing capture manifests remain replayable.

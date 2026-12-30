@@ -12,7 +12,8 @@ use super::{SessionAvailability, SessionGraphMembership, SessionRecord, SessionS
 use crate::session_record::SessionTitleSource;
 use loopflow_harness::transcript::live::SessionTurn;
 use loopflow_harness::HarnessKind;
-use loopflow_model::durable::TaskId;
+
+use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::SqliteStore;
 
 /// Read the current turn of each live Session among `sessions`. A Session
@@ -174,7 +175,7 @@ fn record(
     cwd: &Path,
     (title, title_source): (String, SessionTitleSource),
     turn: Option<SessionTurn>,
-    task: Option<TaskId>,
+    task: Option<WorkId>,
 ) -> SessionRecord {
     let provider = harness.as_str().to_owned();
     SessionRecord {

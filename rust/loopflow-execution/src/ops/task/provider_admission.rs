@@ -9,7 +9,8 @@ use crate::ops::linear::{resolve_planning_token, LINEAR_TEST_CONTEXT};
 use crate::ops::tracker::{drain, link_work_project, Tracker};
 use crate::provider_auth::Provider;
 use futures_util::FutureExt;
-use loopflow_model::durable::TaskId;
+
+use loopflow_model::id::WorkId;
 use loopflow_storage::planning_sync::TrackerKind;
 use loopflow_storage::sqlite::tracker_actions::ActionOwner;
 use uuid::Uuid;
@@ -114,7 +115,7 @@ pub(crate) async fn roundtrip(kind: TrackerKind, team: &str, url: &str, access: 
             let id = task.id.as_str();
             let uuid = Uuid::parse_str(id).unwrap();
             assert_eq!(uuid.get_version_num(), 8);
-            assert_eq!(TaskId::from_issue(id), task.id);
+            assert_eq!(WorkId::from_issue(id), task.id);
             let project = Uuid::new_v5(
                 &Uuid::NAMESPACE_URL,
                 format!("loopflow/work/{id}/project").as_bytes(),
@@ -165,7 +166,7 @@ pub(crate) async fn roundtrip(kind: TrackerKind, team: &str, url: &str, access: 
                         assert_eq!(found.id, task.id);
                         assert_eq!(found.tracker_id, saved.tracker_id);
                         assert_eq!(found.title, task.title);
-                        let twin = TaskId::parse(&format!("task_{}", uuid.simple())).unwrap();
+                        let twin = WorkId::parse(&format!("task_{}", uuid.simple())).unwrap();
                         assert!(b.store.get_task(&twin).await.unwrap().is_none());
                     })
                     .await;

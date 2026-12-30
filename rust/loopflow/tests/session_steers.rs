@@ -1111,7 +1111,7 @@ fn work_steers_open_only_watched_manual_conversations() {
         conn.busy_timeout(std::time::Duration::from_secs(5))
             .unwrap();
         if mode == "closed child" {
-            let parent = loopflow_model::durable::TaskId::new();
+            let parent = loopflow_model::id::WorkId::new();
             conn.execute_batch(&format!(
                 "INSERT INTO tasks(id,issue_identifier,created_at,repository_id)
                  SELECT '{parent}','P-1',1,repository_id FROM tasks WHERE issue_identifier='INF-123';

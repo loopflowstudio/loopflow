@@ -123,7 +123,7 @@ fn written(error: crate::store::StoreError) -> Error {
 /// The cursor this answer advances to, prepared outside the write lock.
 fn prepare(
     store: &SharedStore,
-    task: &loopflow_model::durable::TaskId,
+    task: &WorkId,
     arrival: loopflow_model::id::LfProcessId,
     request: &CheckpointReplyRequest,
     by: Option<&LfSessionId>,

@@ -19,7 +19,6 @@ use crate::ops::task_actions::{
 use crate::store::SharedStore;
 use base64::Engine as _;
 use loopflow_model::durable::MachineId;
-use loopflow_model::id::WorkId;
 use loopflow_storage::work::task::{PrPhase, Task, TaskPr};
 use sha2::{Digest, Sha256};
 
@@ -51,14 +50,13 @@ pub(super) async fn snapshot_here(
     local: MachineId,
     merges: fn(&[String]) -> bool,
 ) -> OpsResult<TaskSnapshot> {
-    let id = WorkId::parse(task.id.as_str()).map_err(task_error)?;
-    let work = store.sqlite.work_by_id(&id).map_err(task_error)?;
+    let work = store.sqlite.work_by_id(&task.id).map_err(task_error)?;
     let wave = match work.and_then(|work| work.area_id) {
         Some(area) => store.sqlite.work_by_id(&area).map_err(task_error)?,
         None => None,
     };
     let repo = repository_for_task(store, &task)?;
-    let links = store.sqlite.work_links(&id).map_err(task_error)?;
+    let links = store.sqlite.work_links(&task.id).map_err(task_error)?;
     let project = links
         .iter()
         .find(|link| link.domain == "tracker" && link.kind == "project");
@@ -225,7 +223,7 @@ pub(super) async fn snapshot_here(
         machine_id,
         issue_id: task.tracker_id.as_ref().map(|id| id.as_str().to_string()),
         issue_identifier: task.identifier,
-        task_id: task.id.to_string(),
+        task_id: task.id,
         external_project_id: project.map(|link| link.external_id.clone()),
         project: project.and_then(|link| link.identifier.clone()),
         tracker_synced_at: task.tracker_synced_at,
@@ -352,7 +350,7 @@ pub(super) fn changes_snapshot(workspace: TaskComparison<'_>) -> OpsResult<TaskC
     };
     Ok(TaskChangesSnapshot {
         identifier: workspace.checkout.issue_identifier.to_string(),
-        work_id: workspace.work_id()?,
+        work_id: workspace.checkout.task_id.clone(),
         base_commit: workspace.base_commit.to_string(),
         head_commit,
         commits,
@@ -586,7 +584,7 @@ pub fn checkout_file_diff(
     base_commit: &str,
     path: &str,
 ) -> OpsResult<TaskDiffSnapshot> {
-    let task_id = loopflow_storage::work::task::TaskId::new();
+    let task_id = loopflow_model::id::WorkId::new();
     let workspace = TaskComparison {
         checkout: TaskWorkspace {
             issue_identifier: "",
@@ -727,7 +725,7 @@ fn missing_snapshot(workspace: TaskWorkspace<'_>, path: String) -> TaskFileSnaps
     TaskFileSnapshot {
         recoveries: Vec::new(),
         issue_identifier: workspace.issue_identifier.to_string(),
-        task_id: workspace.task_id.to_string(),
+        task_id: workspace.task_id.clone(),
         path,
         content: None,
         data: None,
@@ -1020,7 +1018,7 @@ fn patch_snapshot(
         .any(|line| line.starts_with("Binary files ") || line == "GIT binary patch");
     Ok(TaskDiffSnapshot {
         identifier: workspace.checkout.issue_identifier.to_string(),
-        work_id: workspace.work_id()?,
+        work_id: workspace.checkout.task_id.clone(),
         base_commit: workspace.base_commit.to_string(),
         head_commit: workspace.head_commit.map(str::to_owned),
         path,
@@ -1167,7 +1165,8 @@ pub(in crate::ops) fn git_output_bytes(worktree: &Path, args: &[&str]) -> OpsRes
 
 #[cfg(test)]
 mod tests {
-    use loopflow_model::durable::TaskId;
+
+    use loopflow_model::id::WorkId;
 
     use super::{file_snapshot, TaskFileState, TaskWorkspace, MAX_FILE_BYTES};
     use crate::engine::{Error, ErrorCode};
@@ -1176,7 +1175,7 @@ mod tests {
     #[test]
     fn file_reads_distinguish_directories_from_missing_paths() {
         let dir = tempfile::tempdir().unwrap();
-        let task_id = TaskId::new();
+        let task_id = WorkId::new();
         let workspace = TaskWorkspace {
             issue_identifier: "TEST-1",
             task_id: &task_id,
@@ -1212,7 +1211,7 @@ mod tests {
     #[test]
     fn oversize_files_classify_from_prefix_without_buffering_text() {
         let dir = tempfile::tempdir().unwrap();
-        let task_id = TaskId::new();
+        let task_id = WorkId::new();
         let workspace = TaskWorkspace {
             issue_identifier: "TEST-1",
             task_id: &task_id,

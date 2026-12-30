@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use loopflow_model::durable::{RepositoryId, TaskId};
+use loopflow_model::durable::RepositoryId;
 use loopflow_model::id::{WorkId, WorkSelector};
 use rusqlite::{params, Connection, OptionalExtension};
 
@@ -12,7 +12,7 @@ use super::work_memories::{scoped_entries, MemoryEntry, MemoryFilter};
 use super::work_records::{settings_lineages, settings_schema_present, WorkSettings};
 use super::SqliteStore;
 use crate::work::ancestry::{select_in, select_personal};
-use crate::{StoreError, StoreResult};
+use crate::StoreResult;
 
 #[derive(Debug)]
 pub struct WorkContextNode {
@@ -61,9 +61,8 @@ impl SqliteStore {
             selectors,
             inspect_checkout.filter(|_| has_workspaces),
         )?;
-        let request = TaskId::from_raw(leaf.as_str());
-        let lineage = settings_lineages(&snapshot, &[&request])?
-            .remove(&request)
+        let lineage = settings_lineages(&snapshot, &[&leaf])?
+            .remove(&leaf)
             .unwrap_or_default();
 
         let mut metadata = snapshot.prepare_cached(
@@ -146,11 +145,9 @@ fn select_leaf(
     selectors: &[&str],
     checkout: Option<&Path>,
 ) -> StoreResult<(WorkId, Option<usize>)> {
-    let work_id =
-        |id: &str| WorkId::parse(id).map_err(|error| StoreError::InvalidData(error.to_string()));
     if let (Some(path), Some(repository)) = (checkout, repository) {
         if let Some(owner) = super::task_work::checkout_owner_in(conn, path, Some(repository))? {
-            return Ok((work_id(owner.as_str())?, None));
+            return Ok((owner, None));
         }
     }
     for (index, address) in selectors.iter().enumerate() {
@@ -165,7 +162,7 @@ fn select_leaf(
         }
     }
     let root = match repository {
-        Some(repository) => work_id(repository.as_str())?,
+        Some(repository) => WorkId::parse(repository.as_str())?,
         None => WorkId::personal_root(),
     };
     Ok((root, None))

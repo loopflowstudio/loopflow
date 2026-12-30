@@ -1,7 +1,7 @@
 //! Saved configuration addresses and nearest-first scope chains.
 use super::SqliteStore;
 use crate::{StoreError, StoreResult};
-use loopflow_model::durable::{DefaultScope, MachineId, ProjectId, RepositoryId, TaskId};
+use loopflow_model::durable::{DefaultScope, MachineId, ProjectId, RepositoryId};
 use loopflow_model::id::{WaveId, WorkId};
 use rusqlite::{Connection, OptionalExtension};
 
@@ -184,7 +184,7 @@ pub(super) fn promotion_scope_in(
     task: &crate::work::task::NewTask,
     wave: Option<&WaveId>,
 ) -> StoreResult<TaskScope> {
-    let parent = task.parent_task_id.as_ref().map(TaskId::as_str);
+    let parent = task.parent_task_id.as_ref().map(WorkId::as_str);
     match wave {
         Some(wave) => filing_scope_in(
             conn,
@@ -197,7 +197,7 @@ pub(super) fn promotion_scope_in(
     }
 }
 
-pub(crate) fn task_scope_in(conn: &Connection, task: &TaskId) -> StoreResult<TaskScope> {
+pub(crate) fn task_scope_in(conn: &Connection, task: &WorkId) -> StoreResult<TaskScope> {
     let (repository, project): (String, Option<String>) = conn
         .query_row(
             "SELECT repository_id,project_id FROM tasks WHERE id=?1",
@@ -215,7 +215,7 @@ pub(crate) fn task_scope_in(conn: &Connection, task: &TaskId) -> StoreResult<Tas
 }
 
 impl SqliteStore {
-    pub fn task_scope(&self, task: &TaskId) -> StoreResult<TaskScope> {
+    pub fn task_scope(&self, task: &WorkId) -> StoreResult<TaskScope> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
         task_scope_in(&snapshot, task)

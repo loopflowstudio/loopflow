@@ -185,7 +185,7 @@ pub struct SessionHistory {
     pub task_pr_id: Option<crate::work::task::TaskPrId>,
     pub repo: Option<String>,
     pub worktree: Option<String>,
-    pub task_id: Option<loopflow_model::durable::TaskId>,
+    pub task_id: Option<loopflow_model::id::WorkId>,
     pub wave_id: Option<loopflow_model::id::WaveId>,
     pub task_identifier: Option<String>,
     pub work_source: Option<crate::session::WorkSource>,
@@ -211,7 +211,7 @@ pub struct SessionHistory {
 pub struct ProviderHistory {
     pub reference: ProviderHistoryReference,
     pub lf_process_id: Option<loopflow_model::id::LfProcessId>,
-    pub task_id: Option<loopflow_model::durable::TaskId>,
+    pub task_id: Option<loopflow_model::id::WorkId>,
     pub wave_id: Option<loopflow_model::id::WaveId>,
     pub started_at: Option<i64>,
     pub completed_at: Option<i64>,
@@ -398,14 +398,6 @@ pub fn providers_first_start(turns: &[crate::session::Turn]) -> Option<i64> {
     turns.iter().filter_map(|turn| turn.started_at).min()
 }
 
-// Session records still name this field task_id. Saved Work can have a bare UUID.
-pub(crate) fn recorded_work_id(
-    value: &str,
-) -> Result<loopflow_model::durable::TaskId, loopflow_model::id::IdError> {
-    loopflow_model::id::WorkId::parse(value)
-        .map(|id| loopflow_model::durable::TaskId::from_raw(id.as_str()))
-}
-
 pub fn project_provider_history(
     captured: Option<i64>,
     input: Option<&str>,
@@ -432,7 +424,7 @@ pub fn project_provider_history(
             task_id: turn
                 .task_id
                 .as_deref()
-                .map(recorded_work_id)
+                .map(loopflow_model::id::WorkId::parse)
                 .transpose()
                 .map_err(std::io::Error::other)?,
             wave_id: turn
@@ -488,7 +480,7 @@ pub fn project_provider_history(
             lf_process_id: None,
             task_id: origin
                 .and_then(|event| event.task_id.as_deref())
-                .map(recorded_work_id)
+                .map(loopflow_model::id::WorkId::parse)
                 .transpose()
                 .map_err(std::io::Error::other)?,
             wave_id: origin

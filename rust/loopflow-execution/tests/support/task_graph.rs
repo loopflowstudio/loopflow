@@ -7,7 +7,7 @@ use std::process::Command;
 /// process as their agent. Returns its start time for liveness checks.
 pub fn live_codex_step(
     store: &loopflow_storage::sqlite::SqliteStore,
-    task: &loopflow_model::durable::TaskId,
+    task: &loopflow_model::id::WorkId,
     repo: &Path,
 ) -> i64 {
     use loopflow::task_graph::CapturedGraph;

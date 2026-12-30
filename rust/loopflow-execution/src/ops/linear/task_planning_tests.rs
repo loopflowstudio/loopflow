@@ -14,7 +14,7 @@ use crate::engine::{Error, ErrorCode};
 use crate::ops::NullProgress;
 use crate::ops::{run, task, wave_lifecycle};
 use loopflow_model::contract::{FlowSelector, RunAdmitRequest, RunState};
-use loopflow_model::durable::{TaskId, WorkStatus};
+use loopflow_model::durable::WorkStatus;
 use loopflow_model::id::WorkId;
 use loopflow_storage::work::task::{
     LinearWritebackState, Observation, PrPhase, Task, TaskPr, TaskPrId,
@@ -81,10 +81,6 @@ fn proof_admission(work_id: WorkId) -> RunAdmitRequest {
     }
 }
 
-fn unsaved_work() -> WorkId {
-    WorkId::parse(TaskId::new().as_str()).unwrap()
-}
-
 #[test]
 fn run_admission_imports_unknown_work_through_the_task_entry() {
     with_planning_task(|runtime, fixture, repo, _, state| {
@@ -140,7 +136,7 @@ fn run_admission_imports_unknown_work_through_the_task_entry() {
             .task_by_issue(selector)
             .unwrap()
             .unwrap();
-        assert_eq!(imported.work_id.as_str(), saved.id.as_str());
+        assert_eq!(imported.work_id, saved.id);
         let calls = runtime.block_on(state.lock()).requests;
 
         // The first Process ended before Graph registration. The next Process
@@ -148,7 +144,7 @@ fn run_admission_imports_unknown_work_through_the_task_entry() {
         let retry = admit();
         assert_eq!(retry, imported);
         let changed = RunAdmitRequest {
-            work_id: unsaved_work(),
+            work_id: WorkId::new(),
             ..request
         };
         let error = task::admit_task_run(&changed, |_| false).unwrap_err();
@@ -163,7 +159,7 @@ fn run_admission_imports_unknown_work_through_the_task_entry() {
 #[test]
 fn run_admission_without_the_task_entry_does_not_fetch_work() {
     with_planning_task(|runtime, fixture, _, _, state| {
-        let request = proof_admission(unsaved_work());
+        let request = proof_admission(WorkId::new());
         let calls = runtime.block_on(state.lock()).requests;
         let error = runtime
             .block_on(run::admit(&fixture.store, &request, |_| false))
@@ -1165,7 +1161,7 @@ fn with_export_plan(
             )
             .unwrap(),
             due_date: None,
-            id: loopflow_model::durable::TaskId::new(),
+            id: WorkId::new(),
             project_id: Some(project),
             title: "Same title".into(),
             description: "Saved offline".into(),

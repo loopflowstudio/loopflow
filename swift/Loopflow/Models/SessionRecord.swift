@@ -128,7 +128,7 @@ public struct SessionWorkspace: Codable, Sendable, Hashable {
     public var identity: WorkspaceIdentity { WorkspaceIdentity(machineId: machineId, worktree: worktree) }
     public let machineId: String
     public let worktree: String
-    public let taskId: String?
+    public let taskId: WorkId?
     public let unavailable: String?
 
     enum CodingKeys: String, CodingKey {
@@ -143,8 +143,16 @@ extension SessionWorkspace {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         machineId = StructuredIdentity.prefixed(try values.decode(String.self, forKey: .machineId), "home_")
         worktree = try values.decode(String.self, forKey: .worktree)
-        taskId = (try values.decodeIfPresent(String.self, forKey: .taskId)).map { WorkId($0).rawValue }
+        taskId = try values.decode(WorkId?.self, forKey: .taskId)
         unavailable = try values.decodeIfPresent(String.self, forKey: .unavailable)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(machineId, forKey: .machineId)
+        try values.encode(worktree, forKey: .worktree)
+        try values.encode(taskId, forKey: .taskId)
+        try values.encode(unavailable, forKey: .unavailable)
     }
 }
 

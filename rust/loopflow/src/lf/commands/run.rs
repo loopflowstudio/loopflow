@@ -141,7 +141,7 @@ pub fn run(
         .filter(|work| cli.wave.as_ref() == Some(work))
     {
         Some(SessionWork {
-            task_id: Some(loopflow_model::durable::TaskId::from_raw(work)),
+            task_id: Some(loopflow_model::id::WorkId::parse(work)?),
             wave_id: None,
             source: WorkSource::Declared,
         })

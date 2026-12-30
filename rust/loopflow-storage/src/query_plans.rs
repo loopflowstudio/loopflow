@@ -438,7 +438,8 @@ mod tests {
     };
     use crate::sqlite::{SqliteStore, ViewerHold};
     use crate::write_holds::empty_writes;
-    use loopflow_model::durable::TaskId;
+
+    use loopflow_model::id::WorkId;
 
     fn take_the_lock_for_nothing(store: &SqliteStore) {
         let mut conn = store.conn.lock().unwrap();
@@ -599,11 +600,10 @@ mod tests {
     #[test]
     fn machine_sessions_plan_over_candidates_and_seek_by_work() {
         let (_home, store, task, _viewer) = fixture();
-        let work = loopflow_model::id::WorkId::parse(task.as_str()).unwrap();
         let traced = statements(&store, || {
             assert_no_empty_writes(&store, || {
                 store.machine_sessions(None).unwrap();
-                store.machine_sessions(Some(&work)).unwrap();
+                store.machine_sessions(Some(&task)).unwrap();
             });
         });
         let scans = growing_scans(&store, &traced);
@@ -755,7 +755,7 @@ mod tests {
     #[test]
     fn auto_reads_and_writes_plan_by_index() {
         let (_home, store, _task, _viewer) = fixture();
-        let task = TaskId::new();
+        let task = WorkId::new();
         store
             .create_task(&crate::work::task::NewTask {
                 parent_task_id: None,
@@ -894,7 +894,7 @@ mod tests {
                 .create_task(&crate::work::task::NewTask {
                     parent_task_id: None,
                     repository_id,
-                    id: TaskId::from_raw("task_abcdef10000000000000000000000001"),
+                    id: WorkId::parse("task_abcdef10000000000000000000000001").unwrap(),
                     project_id: None,
                     title: "Plan by index".into(),
                     description: String::new(),
@@ -913,7 +913,7 @@ mod tests {
     fn a_tasks_children_are_read_by_index() {
         let home = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&home.path().join("loopflow.db")).unwrap();
-        let parent = loopflow_model::durable::TaskId::new();
+        let parent = loopflow_model::id::WorkId::new();
         let traced = statements(&store, || {
             assert!(store.task_children(&parent).unwrap().is_empty());
         });
@@ -948,16 +948,15 @@ mod tests {
         let traced = statements(&store, || {
             let _ = store.work_at(&repo, "LOO-999999").unwrap();
             let _ = store.work_at(&repo, "platform/sync").unwrap();
-            let work_id = loopflow_model::id::WorkId::parse(task_id.as_str()).unwrap();
             assert_eq!(
                 store.select_work_anywhere(None, None, "PROBE-1").unwrap(),
-                Some(work_id.clone())
+                Some(task_id.clone())
             );
             assert!(store
                 .select_work_anywhere(None, None, "platform/sync")
                 .unwrap()
                 .is_none());
-            let _ = store.work_links(&work_id).unwrap();
+            let _ = store.work_links(&task_id).unwrap();
             let _ = store.work_settings_for(&[&task_id]).unwrap();
         });
         assert!(
@@ -994,8 +993,7 @@ mod tests {
     #[test]
     fn context_walk_reads_settings_memories_and_workspaces_by_index() {
         let (_home, store, task) = crate::test_fixture::store_with_task();
-        let work = loopflow_model::id::WorkId::parse(task.as_str()).unwrap();
-        store.add_memory(&work, "Task note", "fixture").unwrap();
+        store.add_memory(&task, "Task note", "fixture").unwrap();
         let traced = statements(&store, || {
             let walk = store
                 .work_context_walk(
@@ -1017,7 +1015,7 @@ mod tests {
                     Some(std::path::Path::new("/repo.probe")),
                 )
                 .unwrap();
-            assert_eq!(inspected.nodes.last().unwrap().settings.id, work);
+            assert_eq!(inspected.nodes.last().unwrap().settings.id, task);
             let _ = store
                 .work_context_walk(None, &["org-area", "abcd"], None)
                 .unwrap();
@@ -1138,7 +1136,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&home.path().join("loopflow.db")).unwrap();
         let repo = crate::test_fixture::repository(&store, "/repo");
-        let work = loopflow_model::durable::TaskId::new();
+        let work = loopflow_model::id::WorkId::new();
         let conn = store.conn.lock().unwrap();
         conn.execute(
             "INSERT INTO tasks(id,repository_id,issue_identifier,created_at) VALUES (?1,?2,'PROOF-1',1)",

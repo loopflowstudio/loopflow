@@ -13,7 +13,7 @@ fn usage_work_labels_are_bare_for_tasks_and_waves() {
     history.wave_id = Some(loopflow_model::id::WaveId::new());
     history.wave_name = Some("flow".into());
     assert_eq!(history.work_label(), "flow");
-    history.task_id = Some(loopflow_model::durable::TaskId::new());
+    history.task_id = Some(loopflow_model::id::WorkId::new());
     history.task_identifier = Some("LOO-1267".into());
     assert_eq!(history.work_label(), "LOO-1267");
 }
@@ -576,7 +576,7 @@ fn task_history_reads_every_row_naming_the_task() {
     let store = crate::store::opening::open_ephemeral(&home.path().join("store.db")).unwrap();
     let repository = crate::repository::location::ensure_repository(&store, "/repo").unwrap();
     let [task, other] = [0, 1].map(|_| {
-        let id = loopflow_model::durable::TaskId::new();
+        let id = loopflow_model::id::WorkId::new();
         store
             .create_task(&loopflow_storage::work::task::NewTask {
                 parent_task_id: None,

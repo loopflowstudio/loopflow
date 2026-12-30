@@ -298,13 +298,14 @@ mod tests {
 
     use super::{recoveries, save, BEFORE_EXCHANGE};
     use crate::ops::task::{file_snapshot, git_output, TaskWorkspace};
-    use loopflow_storage::work::task::TaskId;
+
+    use loopflow_model::id::WorkId;
 
     #[test]
     fn task_files_save_retains_late_descriptor_writes_and_refuses_stale_revision() {
         let repo = tempfile::tempdir().unwrap();
         git_output(repo.path(), &["init", "-q"]).unwrap();
-        let id = TaskId::new();
+        let id = WorkId::new();
         let workspace = TaskWorkspace {
             issue_identifier: "TEST-1",
             task_id: &id,
@@ -365,7 +366,7 @@ mod tests {
         for schedule in ["in_place", "atomic", "delete", "rename", "symlink"] {
             let repo = tempfile::tempdir().unwrap();
             git_output(repo.path(), &["init", "-q"]).unwrap();
-            let id = TaskId::new();
+            let id = WorkId::new();
             let workspace = TaskWorkspace {
                 issue_identifier: "TEST-1",
                 task_id: &id,
@@ -446,7 +447,7 @@ mod tests {
         let repo = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
         git_output(repo.path(), &["init", "-q"]).unwrap();
-        let id = TaskId::new();
+        let id = WorkId::new();
         let workspace = TaskWorkspace {
             issue_identifier: "TEST-1",
             task_id: &id,

@@ -4,9 +4,9 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
-use loopflow_execution::durable::TaskId;
 use loopflow_execution::ops::resolve_work_binding;
 use loopflow_execution::store::{open_ephemeral_store, StorageConfig};
+use loopflow_model::id::WorkId;
 use loopflow_test_support::TestRepo;
 use serde_json::json;
 
@@ -25,7 +25,7 @@ fn git(repo: &Path, args: &[&str]) -> String {
 }
 
 fn source(branch: &str, commit: &str) -> String {
-    json!({"branch":branch,"commit":commit,"task_id":TaskId::new(),"identifier":"FIX-1","issue_id":null})
+    json!({"branch":branch,"commit":commit,"task_id":WorkId::new(),"identifier":"FIX-1","issue_id":null})
         .to_string()
 }
 

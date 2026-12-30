@@ -9,8 +9,8 @@ use crate::process::{
     AgentProcess, AgentProcessState, AttachingLf, LfProcess, ProcessEntry, SessionAttachment,
 };
 use crate::{StoreError, StoreResult};
-use loopflow_model::durable::TaskId;
-use loopflow_model::id::{AgentProcessId, AgentSessionId, AttachmentToken, LfProcessId};
+
+use loopflow_model::id::{AgentProcessId, AgentSessionId, AttachmentToken, LfProcessId, WorkId};
 
 use super::{SessionCaller, SqliteStore};
 
@@ -1384,7 +1384,7 @@ impl SqliteStore {
     }
 
     /// Headless providers launched for a step of this Task's Graph.
-    pub fn task_worker_agents(&self, task: &TaskId) -> StoreResult<Vec<AgentProcessState>> {
+    pub fn task_worker_agents(&self, task: &WorkId) -> StoreResult<Vec<AgentProcessState>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut query = conn.prepare(&format!(
             "{AGENT_STATE} INDEXED BY agent_sessions_unended_agent WHERE {UNENDED_AGENT}
@@ -1678,7 +1678,8 @@ mod attachment_tests {
     fn replaced_callers_cannot_rename_bind_or_attach_either_title_source() {
         use crate::process::AgentCaller;
         use crate::session::TitleSource;
-        use loopflow_model::durable::TaskId;
+
+        use loopflow_model::id::WorkId;
 
         let home = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&home.path().join("store.db")).unwrap();
@@ -1739,7 +1740,7 @@ mod attachment_tests {
                     .bind_session_prepared(
                         &id,
                         session.captured,
-                        &TaskId::new(),
+                        &WorkId::new(),
                         &session.cwd,
                         &caller,
                     )

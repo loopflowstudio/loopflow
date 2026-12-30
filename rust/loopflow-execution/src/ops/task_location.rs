@@ -7,13 +7,14 @@ use crate::durable::{
     TaskLocationObservation,
 };
 use crate::ops::context::{ContextExplanation, ContextFact};
-use loopflow_model::durable::{Machine, RepositoryId, TaskId};
+use loopflow_model::durable::{Machine, RepositoryId};
+use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::SqliteStore;
 
 pub async fn observe(
     store: &SqliteStore,
     repository: &RepositoryId,
-    task: &TaskId,
+    task: &WorkId,
     peers: bool,
     request: &str,
 ) -> Result<Vec<TaskLocationObservation>> {
@@ -33,7 +34,7 @@ pub async fn observe(
 async fn observe_peer(
     machine: &Machine,
     repository: &RepositoryId,
-    task: &TaskId,
+    task: &WorkId,
     request: &str,
 ) -> TaskLocationObservation {
     let result = async {
@@ -74,7 +75,7 @@ fn validate_reply(
     reading: &TaskLocationObservation,
     machine: &Machine,
     repository: &RepositoryId,
-    task: &TaskId,
+    task: &WorkId,
     request: &str,
 ) -> Result<()> {
     // Nonces establish response freshness without comparing clocks on different
@@ -106,7 +107,7 @@ pub fn render(readings: &[TaskLocationObservation]) -> String {
 /// Enrich presentation without copying a peer checkout into local execution.
 pub fn explain(
     store: &SqliteStore,
-    task: &TaskId,
+    task: &WorkId,
     resolution: &mut ContextExplanation,
 ) -> Result<TaskExecutionRoute> {
     let route = match crate::store::ownership::task_execution_route(store, task) {
@@ -142,12 +143,13 @@ pub fn explain(
 mod tests {
     use super::validate_reply;
     use crate::durable::{TaskLocation, TaskLocationObservation};
-    use loopflow_model::durable::{Machine, MachineId, RepositoryId, TaskId};
+    use loopflow_model::durable::{Machine, MachineId, RepositoryId};
+    use loopflow_model::id::WorkId;
 
     #[test]
     fn peer_readings_bind_to_their_request_and_machine() {
         let repository = RepositoryId::new();
-        let task = TaskId::new();
+        let task = WorkId::new();
         let reading = TaskLocationObservation {
             request: "current".into(),
             repository_id: repository.clone(),

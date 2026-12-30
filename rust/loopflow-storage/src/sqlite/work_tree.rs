@@ -2,7 +2,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use loopflow_model::durable::{RepositoryId, TaskId, TaskOwner, TaskRunsOn};
+use loopflow_model::durable::{RepositoryId, TaskOwner, TaskRunsOn};
 use loopflow_model::id::{WorkId, WorkSelector};
 use loopflow_model::plan::PlanField;
 use loopflow_model::plan::PublishedPullRequest;
@@ -114,9 +114,9 @@ const LIST_COLUMNS: &str = "w.issue_identifier,
     EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=w.id AND p.open_at IS NOT NULL),w.abandon_reason,
     CASE WHEN w.id=w.repository_id THEN w.repository_id END";
 
-fn work_row(row: &Row<'_>, identifier: String) -> rusqlite::Result<WorkRow> {
+fn work_row(row: &Row<'_>, id: WorkId, identifier: String) -> rusqlite::Result<WorkRow> {
     Ok(WorkRow {
-        id: row.get(0)?,
+        id,
         parent_id: row.get(1)?,
         short_name: row.get(2)?,
         title: row
@@ -170,7 +170,7 @@ pub(super) fn select_anywhere(
                 conn,
                 &repository,
                 &selector,
-                scope.as_ref().map(TaskId::as_str),
+                scope.as_ref().map(WorkId::as_str),
             )? {
                 return Ok(Some(id));
             }
@@ -192,11 +192,7 @@ pub(super) fn select_anywhere(
     if let Some(id) = select_personal_name(conn, &selector)? {
         return Ok(Some(id));
     }
-    super::children::resolve_task_id_in(conn, address, None, None)?
-        .map(|id| {
-            WorkId::parse(id.as_str()).map_err(|error| StoreError::InvalidData(error.to_string()))
-        })
-        .transpose()
+    super::children::resolve_task_id_in(conn, address, None, None)
 }
 
 pub(super) fn label(conn: &Connection, id: &WorkId) -> StoreResult<String> {
@@ -209,10 +205,7 @@ pub(super) fn label(conn: &Connection, id: &WorkId) -> StoreResult<String> {
     if let Some(Some(path)) = named {
         return Ok(path);
     }
-    Ok(
-        super::children::short_task_id(conn, &TaskId::from_raw(id.as_str()))?
-            .unwrap_or_else(|| id.to_string()),
-    )
+    Ok(super::children::short_task_id(conn, id)?.unwrap_or_else(|| id.to_string()))
 }
 
 fn named_address() -> String {
@@ -236,15 +229,12 @@ fn at(conn: &Connection, id: &WorkId) -> StoreResult<Option<WorkRow>> {
 }
 
 fn read_work(conn: &Connection, row: &Row<'_>) -> StoreResult<WorkRow> {
+    let id = row.get(0)?;
     let identifier = match row.get::<_, Option<String>>(12)? {
         Some(address) => address,
-        None => super::children::shorten_task_label(
-            conn,
-            &TaskId::from_raw(row.get::<_, String>(0)?),
-            row.get(4)?,
-        )?,
+        None => super::children::shorten_task_label(conn, &id, row.get(4)?)?,
     };
-    Ok(work_row(row, identifier)?)
+    Ok(work_row(row, id, identifier)?)
 }
 
 pub(super) fn project_binding(
@@ -365,7 +355,7 @@ impl SqliteStore {
                     {
                         let label = super::children::shorten_task_label(
                             &conn,
-                            &TaskId::from_raw(id.as_str()),
+                            id,
                             row.get("parent_label")?,
                         )?;
                         Some(ContextParent {
@@ -391,15 +381,11 @@ impl SqliteStore {
         if rows.is_empty() {
             return Ok(Vec::new());
         }
-        let ids: Vec<_> = rows
-            .iter()
-            .map(|(row, ..)| TaskId::from_raw(row.id.as_str()))
-            .collect();
+        let ids = super::children::ids_json(rows.iter().map(|(row, ..)| row.id.as_str()));
         let (local, mut owners) = super::task_ownership::ownerships_in(&conn, &ids)?;
         rows.into_iter()
-            .zip(ids)
-            .map(|((work, abandoned, context_parent, pr, held), id)| {
-                let ownership = owners.remove(&id);
+            .map(|(work, abandoned, context_parent, pr, held)| {
+                let ownership = owners.remove(&work.id);
                 Ok(ListedWork {
                     work,
                     closed: query.closed.then_some(if abandoned {
@@ -439,7 +425,7 @@ impl SqliteStore {
         &self,
         repo: &str,
         address: &str,
-        scope: Option<&TaskId>,
+        scope: Option<&WorkId>,
     ) -> StoreResult<Option<WorkRow>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
@@ -450,7 +436,7 @@ impl SqliteStore {
             &snapshot,
             &root,
             &WorkSelector::parse(address),
-            scope.map(TaskId::as_str),
+            scope.map(WorkId::as_str),
         )?
         else {
             return Ok(None);
@@ -473,14 +459,10 @@ impl SqliteStore {
             .reduce(|left, right| left + right))
     }
 
-    pub fn work_label(&self, id: &TaskId) -> StoreResult<String> {
+    pub fn work_label(&self, id: &WorkId) -> StoreResult<String> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
-        label(
-            &snapshot,
-            &WorkId::parse(id.as_str())
-                .map_err(|error| StoreError::InvalidData(error.to_string()))?,
-        )
+        label(&snapshot, id)
     }
 
     pub fn save_work(
@@ -517,7 +499,6 @@ impl SqliteStore {
             conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let repo = super::plan_carriers::owner_repo(&transaction, "tasks", id.as_str())?
             .ok_or(StoreError::NotFound)?;
-        let task = TaskId::from_raw(id.as_str());
         if repo == super::plan_carriers::PERSONAL_CHANNEL {
             if rank.is_some() {
                 return Err(StoreError::InvalidData(
@@ -525,14 +506,13 @@ impl SqliteStore {
                 ));
             }
         } else {
-            let before =
-                super::children::task_on(&transaction, &task)?.ok_or(StoreError::NotFound)?;
+            let before = super::children::task_on(&transaction, id)?.ok_or(StoreError::NotFound)?;
             super::children::require_task_not_deleted(&transaction, &before)?;
         }
         work_records::save_work(&transaction, id, fields, tracker)?;
         if let Some(rank) = rank {
             let current =
-                super::children::task_on(&transaction, &task)?.ok_or(StoreError::NotFound)?;
+                super::children::task_on(&transaction, id)?.ok_or(StoreError::NotFound)?;
             super::planning_order::reorder_in(&transaction, &current, rank)?;
         }
         let work = at(&transaction, id)?.ok_or(StoreError::NotFound)?;
@@ -610,12 +590,12 @@ impl SqliteStore {
 pub(super) fn work_rows_in(
     conn: &Connection,
     tasks: &[&crate::work::task::Task],
+    ids: &str,
 ) -> StoreResult<HashMap<WorkId, WorkRow>> {
     let identifiers: HashMap<_, _> = tasks
         .iter()
-        .map(|task| (task.id.as_str(), task.identifier.as_str()))
+        .map(|task| (&task.id, task.identifier.as_str()))
         .collect();
-    let ids = super::children::ids_json(identifiers.keys().copied());
     let address = named_address();
     let area = crate::work::ancestry::nearest_area("w.id");
     let mut statement = conn.prepare_cached(&format!(
@@ -626,8 +606,8 @@ pub(super) fn work_rows_in(
         let id: WorkId = record.get(0)?;
         let identifier = record
             .get::<_, Option<String>>(12)?
-            .unwrap_or_else(|| identifiers[id.as_str()].to_owned());
-        Ok((id, work_row(record, identifier)?))
+            .unwrap_or_else(|| identifiers[&id].to_owned());
+        Ok((id.clone(), work_row(record, id, identifier)?))
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
@@ -674,7 +654,7 @@ mod tests {
         let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
         let repo = "/repo";
         let repository_id = crate::test_fixture::repository(&store, repo);
-        let id = TaskId::from_raw("639e1319-b28b-42a1-9d97-ede612e870a2");
+        let id = WorkId::parse("639e1319-b28b-42a1-9d97-ede612e870a2").unwrap();
         let task = store
             .create_task(&NewTask {
                 id: id.clone(),
@@ -732,7 +712,7 @@ mod tests {
             .work_identities()
             .unwrap()
             .iter()
-            .any(|identity| identity.work.as_str() == id.as_str() && identity.subject == short));
+            .any(|identity| identity.work == id && identity.subject == short));
         let detail = store.work_detail(Some(repo), None, short).unwrap().unwrap();
         assert_eq!(detail.work.title, short);
         let list = store.work_list(repo, &WorkListQuery::default()).unwrap();
@@ -770,7 +750,7 @@ mod tests {
         for (id, terms) in cases {
             store
                 .create_task(&NewTask {
-                    id: TaskId::from_raw(id.as_str()),
+                    id: id.clone(),
                     repository_id: tracked.repository_id.clone(),
                     project_id: None,
                     parent_task_id: None,

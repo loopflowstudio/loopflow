@@ -8,7 +8,8 @@ use crate::rows::now_unix;
 use crate::work::task::Task;
 use crate::work::task::TaskUpdate;
 use crate::{StoreError, StoreResult};
-use loopflow_model::durable::{ProjectId, TaskId};
+use loopflow_model::durable::ProjectId;
+use loopflow_model::id::WorkId;
 
 use super::SqliteStore;
 
@@ -16,7 +17,7 @@ impl SqliteStore {
     /// Record an upstream disposition without changing the Task's local execution.
     pub fn record_task_disposition(
         &self,
-        task: &loopflow_model::durable::TaskId,
+        task: &WorkId,
         disposition: loopflow_model::plan::Disposition,
     ) -> StoreResult<()> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
@@ -33,7 +34,7 @@ impl SqliteStore {
     }
 
     /// The tombstone and its `delete` action are one save; a repeat changes nothing.
-    pub fn delete_task(&self, id: &TaskId) -> StoreResult<()> {
+    pub fn delete_task(&self, id: &WorkId) -> StoreResult<()> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         super::children::task_on(&tx, id)?.ok_or(StoreError::NotFound)?;
@@ -58,7 +59,7 @@ impl SqliteStore {
     /// Move the Task into `wave`'s Project, or out of every Wave with none.
     pub fn move_task(
         &self,
-        id: &TaskId,
+        id: &WorkId,
         expected_project: Option<&ProjectId>,
         wave: Option<&loopflow_model::id::WaveId>,
     ) -> StoreResult<()> {
@@ -75,7 +76,7 @@ impl SqliteStore {
 
     pub fn validate_task_move(
         &self,
-        id: &TaskId,
+        id: &WorkId,
         expected_project: Option<&ProjectId>,
         destination: Option<&ProjectId>,
     ) -> StoreResult<()> {
@@ -87,7 +88,7 @@ impl SqliteStore {
 
     pub fn validate_task_edit(
         &self,
-        id: &TaskId,
+        id: &WorkId,
         expected_revision: u64,
         patch: &TaskUpdate,
     ) -> StoreResult<()> {
@@ -95,7 +96,7 @@ impl SqliteStore {
         validate_edit(&conn, id, expected_revision, patch).map(|_| ())
     }
 
-    pub fn require_task_not_deleted(&self, id: &TaskId) -> StoreResult<()> {
+    pub fn require_task_not_deleted(&self, id: &WorkId) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let task = super::children::task_on(&conn, id)?.ok_or(StoreError::NotFound)?;
         super::children::require_task_not_deleted(&conn, &task)
@@ -103,7 +104,7 @@ impl SqliteStore {
 
     pub fn edit_task(
         &self,
-        id: &TaskId,
+        id: &WorkId,
         expected_revision: u64,
         patch: &TaskUpdate,
     ) -> StoreResult<Task> {
@@ -141,7 +142,7 @@ impl SqliteStore {
 
 fn validate_edit(
     conn: &rusqlite::Connection,
-    id: &TaskId,
+    id: &WorkId,
     expected_revision: u64,
     patch: &TaskUpdate,
 ) -> StoreResult<Task> {
@@ -223,7 +224,8 @@ fn validate_move(
 mod tests {
 
     use crate::work::task::{NewTask, TaskUpdate};
-    use loopflow_model::durable::TaskId;
+
+    use loopflow_model::id::WorkId;
 
     #[test]
     fn rank_edits_stay_within_repository_and_project_membership() {
@@ -247,7 +249,7 @@ mod tests {
                     store
                         .create_task(&NewTask {
                             parent_task_id: None,
-                            id: TaskId::new(),
+                            id: WorkId::new(),
                             repository_id: repository_id.clone(),
                             project_id: project_id.clone(),
                             title: format!("Task {index}"),

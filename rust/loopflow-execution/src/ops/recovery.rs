@@ -177,7 +177,7 @@ pub fn server_start(
 }
 
 /// Whether this Machine claims `task`; a claim that cannot be read is not one.
-pub fn claimed_here(store: &SqliteStore, task: &loopflow_model::durable::TaskId) -> bool {
+pub fn claimed_here(store: &SqliteStore, task: &loopflow_model::id::WorkId) -> bool {
     store
         .task_claimed_here(task)
         .inspect_err(|error| tracing::warn!(%task, %error, "Task claim unreadable"))

@@ -299,7 +299,8 @@ fn a_deletion_restored_in_linear_after_a_lost_reply_retires() {
 #[test]
 fn a_released_queue_delivers_after_its_chapter_projects_collapse() {
     use crate::ops::tracker::creation_id;
-    use loopflow_model::durable::{RepositoryId, TaskId};
+    use loopflow_model::durable::RepositoryId;
+    use loopflow_model::id::WorkId;
     use loopflow_storage::migration_runner::{apply_before_migration, upgrade_from_migration};
     use loopflow_storage::test_fixture::{build, observers};
     use rusqlite::params;
@@ -321,14 +322,12 @@ fn a_released_queue_delivers_after_its_chapter_projects_collapse() {
         .unwrap();
         let [queued, arrived, moving, moved, retry] =
             ["Queued", "Arrived", "Moving", "Moved", "Retry"].map(|title| {
-                TaskId::from_raw(
-                    conn.query_row(
-                        "SELECT id FROM tasks WHERE issue_title=?1",
-                        [title],
-                        |row| row.get::<_, String>(0),
-                    )
-                    .unwrap(),
+                conn.query_row(
+                    "SELECT id FROM tasks WHERE issue_title=?1",
+                    [title],
+                    |row| row.get::<_, WorkId>(0),
                 )
+                .unwrap()
             });
         upgrade_from_migration(&observers(), &build(), &conn, "remove_chapters");
         drop(conn);

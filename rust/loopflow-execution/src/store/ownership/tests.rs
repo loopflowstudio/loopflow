@@ -1,6 +1,7 @@
 use super::{acquire, claim_task, held_planning, task_execution_route, task_ownership};
 use crate::store::placement::{set_machine_default, wave_owning_machine};
-use loopflow_model::durable::{DefaultScope, MachineId, MachineSetting, TaskId};
+use loopflow_model::durable::{DefaultScope, MachineId, MachineSetting};
+use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::task::NewTask;
 use loopflow_test_support::TestRepo;
@@ -28,7 +29,7 @@ fn git(repo: &std::path::Path, args: &[&str]) {
 fn input(store: &SqliteStore, repo: &std::path::Path) -> NewTask {
     NewTask {
         parent_task_id: None,
-        id: TaskId::new(),
+        id: WorkId::new(),
         repository_id: crate::repository::location::ensure_repository(
             store,
             crate::repository::discover(repo)

@@ -282,7 +282,7 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
                     let (_, task) = loopflow_execution::runtime::block_on(
                         loopflow_execution::ops::task::resolve_saved_task(repo, None, issue),
                     )?;
-                    loopflow_model::id::WorkId::parse(task.id.as_str())?
+                    task.id
                 }
             };
             let mut fields = Vec::new();
@@ -309,10 +309,9 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
                 }
                 // A Task another Machine runs is set there.
                 Some(crate::lf::AutoSwitch::Off) => {
-                    let task = loopflow_model::durable::TaskId::from_raw(id.as_str());
                     let identifier = loopflow_execution::machine::task::read_registry()?
                         .context("Work registry is absent")?
-                        .task(&task)?
+                        .task(&id)?
                         .with_context(|| format!("Work {id} was not found"))?
                         .identifier;
                     let super::write::WriteResult::WorkAuto(change) =
@@ -349,7 +348,7 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
         }
         TaskCommand::Move { issue, machine, .. } => {
             let ownership = loopflow_execution::ops::work_move::move_task(
-                issue,
+                loopflow_execution::machine::task::TaskLookup::Selector(issue),
                 machine,
                 None,
                 super::write::continue_work,

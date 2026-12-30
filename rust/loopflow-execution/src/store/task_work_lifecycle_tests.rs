@@ -1,5 +1,5 @@
-use loopflow_model::durable::{ProjectId, TaskId};
-use loopflow_model::id::{LfProcessId, TraceId, WaveId};
+use loopflow_model::durable::ProjectId;
+use loopflow_model::id::{LfProcessId, TraceId, WaveId, WorkId};
 use loopflow_storage::execution::GraphProcessFilter;
 use loopflow_storage::graph_process::{Execution, RunOwner};
 use loopflow_storage::session::SessionFilter;
@@ -11,7 +11,7 @@ fn defer_holds_the_lifecycle_and_a_run_is_moving_whatever_its_auto_setting() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("db");
     let store = crate::store::opening::open_ephemeral(&path).unwrap();
-    let task = TaskId::new();
+    let task = WorkId::new();
     let wave = WaveId::new();
     let project = ProjectId::new();
     let by = LfProcessId::new();
@@ -148,7 +148,7 @@ fn defer_holds_the_lifecycle_and_a_run_is_moving_whatever_its_auto_setting() {
 fn reaching_end_without_remaining_steps_requests_completion_once() {
     let dir = tempfile::tempdir().unwrap();
     let store = crate::store::opening::open_ephemeral(&dir.path().join("db")).unwrap();
-    let task = TaskId::new();
+    let task = WorkId::new();
     let by = LfProcessId::new();
     store
         .create_task(&loopflow_storage::work::task::NewTask {
@@ -192,7 +192,7 @@ fn reaching_end_without_remaining_steps_requests_completion_once() {
 fn reaching_end_leaves_a_task_with_open_children_open() {
     let dir = tempfile::tempdir().unwrap();
     let store = crate::store::opening::open_ephemeral(&dir.path().join("db")).unwrap();
-    let [parent, child] = [TaskId::new(), TaskId::new()];
+    let [parent, child] = [WorkId::new(), WorkId::new()];
     for (id, parent_task_id) in [(&parent, None), (&child, Some(parent.clone()))] {
         store
             .create_task(&loopflow_storage::work::task::NewTask {
@@ -248,7 +248,7 @@ async fn task_checkout_machine_keeps_session_filters_beside_other_machines() {
         .unwrap(),
     );
     let home = store.local_machine().await.unwrap().id;
-    let task = TaskId::new();
+    let task = WorkId::new();
     let wave = WaveId::new();
     let project = ProjectId::new();
     {
@@ -324,7 +324,7 @@ async fn task_checkout_machine_keeps_session_filters_beside_other_machines() {
 fn task_work_includes_checkout_binding_without_granting_ownership() {
     let dir = tempfile::tempdir().unwrap();
     let store = crate::store::opening::open_ephemeral(&dir.path().join("db")).unwrap();
-    let task = TaskId::new();
+    let task = WorkId::new();
     let wave = WaveId::new();
     let project = ProjectId::new();
     {
@@ -433,7 +433,7 @@ fn task_work_includes_checkout_binding_without_granting_ownership() {
         .unwrap();
     assert_eq!(graphs.entries, work.graph_processes);
 
-    let child = TaskId::new();
+    let child = WorkId::new();
     {
         let conn = store.conn.lock().unwrap();
         conn.execute("INSERT INTO repository_plans(id,repo,selected) SELECT 'repo_'||lower(hex(randomblob(16))),w.repo,1 FROM waves w WHERE NOT EXISTS(SELECT 1 FROM repository_plans r WHERE r.repo=w.repo AND r.selected=1) GROUP BY w.repo", []).unwrap();
@@ -452,7 +452,7 @@ fn task_work_includes_checkout_binding_without_granting_ownership() {
         &[("implement", None)],
         None,
     );
-    let graph_ids = |task: &TaskId| {
+    let graph_ids = |task: &WorkId| {
         crate::store::task_work::task_work(&store, task, |_| false)
             .unwrap()
             .graph_processes

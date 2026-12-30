@@ -23,7 +23,7 @@ struct DTOFixtureTests {
         let files = try loadFixture("task_files.json")
         let file = try #require(files["file"] as? [String: Any])
         let snapshot = try JSONDecoder().decode(TaskFileSnapshot.self, from: JSONSerialization.data(withJSONObject: file))
-        #expect(snapshot.taskId == WorkId("task-files"))
+        #expect(snapshot.taskId == WorkId("00000000-0000-4000-8000-000000000004"))
     }
 
     @Test func fileInventoryRequiresPathsAndTruncation() throws {
@@ -482,7 +482,7 @@ struct DTOFixtureTests {
         #expect(session.agentProcessId == AgentProcessId(rawValue: "ffffffff-ffff-4fff-8fff-ffffffffffff"))
         #expect(session.work?.id == "task_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
         #expect(session.workspace?.machineId == "home_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee")
-        #expect(session.workspace?.taskId == "task_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+        #expect(session.workspace?.taskId == WorkId("task_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"))
         #expect(session.workspace?.worktree == "/Case/Worktree")
         guard case .step(_, let graph, _, _, _, _) = session.graphMembership else {
             Issue.record("expected a Graph step")
@@ -493,6 +493,17 @@ struct DTOFixtureTests {
         #expect(session.preview?.providerTurn == "Turn-A")
         #expect(session.openArgv.last == "SESSION_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
         #expect(try JSONDecoder().decode(SessionRecord.self, from: JSONEncoder().encode(session)) == session)
+    }
+
+    @Test func sessionWorkspaceRequiresNullableWorkId() throws {
+        let session = try loadFixture("session.json")
+        var workspace = try #require(session["workspace"] as? [String: Any])
+        let bound = try roundTrip(SessionWorkspace.self, workspace)
+        #expect(bound.taskId == WorkId("task_00000000000000000000000000000001"))
+        workspace["task_id"] = NSNull()
+        let unbound = try roundTrip(SessionWorkspace.self, workspace)
+        #expect(unbound.taskId == nil)
+        try requireKeys(SessionWorkspace.self, in: workspace, ["task_id"])
     }
 
     @Test("Every Session kind retains its identity without a Run field")

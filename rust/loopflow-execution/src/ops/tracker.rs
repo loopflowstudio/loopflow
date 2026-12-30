@@ -320,7 +320,7 @@ pub fn sync_work(repo: &Path, issue: &str) -> OpsResult<String> {
         let id = work.id;
         let task = store
             .sqlite
-            .task(&loopflow_model::durable::TaskId::from_raw(id.as_str()))
+            .task(&id)
             .map_err(message)?
             .ok_or_else(|| message("Task is missing"))?;
         let owns_project = store
@@ -798,10 +798,7 @@ pub(crate) fn target_state(action: &TrackerAction) -> OpsResult<String> {
 }
 
 /// The state a Task's tracker item is created in: the Task's own, else open.
-pub(crate) async fn opening_state(
-    store: &Store,
-    task: &loopflow_model::durable::TaskId,
-) -> OpsResult<String> {
+pub(crate) async fn opening_state(store: &Store, task: &WorkId) -> OpsResult<String> {
     Ok(store
         .get_task(task)
         .await
@@ -817,10 +814,7 @@ pub(crate) fn creation_id(local: &str) -> OpsResult<String> {
 }
 
 /// The tracker id of a bound Task.
-pub(crate) async fn remote_task(
-    store: &Store,
-    task: &loopflow_model::durable::TaskId,
-) -> OpsResult<String> {
+pub(crate) async fn remote_task(store: &Store, task: &WorkId) -> OpsResult<String> {
     let task = store
         .get_task(task)
         .await
@@ -839,7 +833,7 @@ pub(crate) async fn remote_parent(
     let Some(parent) = parent else {
         return Ok(None);
     };
-    let parent = loopflow_model::durable::TaskId::from_raw(parent);
+    let parent = WorkId::parse(parent).map_err(message)?;
     Ok(store
         .get_task(&parent)
         .await
@@ -867,7 +861,7 @@ pub(crate) async fn remote_project(
 /// a Project was explicitly linked or unlinked.
 pub(crate) async fn issue_project(
     store: &Store,
-    task: &loopflow_model::durable::TaskId,
+    task: &WorkId,
     tracker: TrackerKind,
 ) -> OpsResult<Option<String>> {
     let task = task.clone();
@@ -1101,7 +1095,8 @@ pub(crate) mod fake {
 #[cfg(test)]
 mod tests {
     use super::creation_id;
-    use loopflow_model::durable::TaskId;
+
+    use loopflow_model::id::WorkId;
 
     #[test]
     fn a_spoke_skips_checkout_settings_during_tracker_polling() {
@@ -1131,13 +1126,13 @@ mod tests {
     }
 
     /// Linear and Asana carry the creation ID as the issue's identity, and
-    /// every Machine imports an issue as `TaskId::from_issue`: a Task created
+    /// every Machine imports an issue as `WorkId::from_issue`: a Task created
     /// here keeps its ID, and its notes, on every other Machine.
     #[test]
     fn a_created_task_imports_under_its_own_id() {
-        for task in [TaskId::new(), TaskId::from(uuid::Uuid::new_v4())] {
+        for task in [WorkId::new(), WorkId::from_issue_uuid(uuid::Uuid::new_v4())] {
             assert_eq!(
-                TaskId::from_issue(&creation_id(task.as_str()).unwrap()),
+                WorkId::from_issue(&creation_id(task.as_str()).unwrap()),
                 task
             );
         }

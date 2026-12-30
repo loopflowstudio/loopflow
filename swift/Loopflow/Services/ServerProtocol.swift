@@ -4,9 +4,9 @@ import Foundation
 /// and requests multiplexed by id. Mirrors `rust/loopflow-execution/src/machine/wire.rs`;
 /// carriers add no Work authority.
 public enum ServerProtocol {
-    /// Revision 61 requires Work IDs on routed reads, creation receipts, links and turn forks.
-    public static let revision = 61
-    public static let minRevision = 61
+    /// Revision 62 requires Work IDs on tracker claims and rental placement.
+    public static let revision = 62
+    public static let minRevision = 62
     static func compatibleRevision(_ revision: Int, minimum: Int) throws -> Int {
         let selected = min(Self.revision, revision)
         guard selected >= minRevision, selected >= minimum else {

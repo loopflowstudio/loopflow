@@ -18,8 +18,8 @@ use crate::rows::now_unix;
 use crate::steer::PendingSteer;
 use crate::work::task::TaskPr;
 use crate::{StoreError, StoreResult};
-use loopflow_model::durable::{MachineId, MoveId, OwnershipEntryId, TaskId};
-use loopflow_model::id::LfProcessId;
+use loopflow_model::durable::{MachineId, MoveId, OwnershipEntryId};
+use loopflow_model::id::{LfProcessId, WorkId};
 
 use super::SqliteStore;
 
@@ -59,7 +59,7 @@ pub struct MoveCheck {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ArrivalReceipt {
     pub move_id: MoveId,
-    pub work_id: TaskId,
+    pub work_id: WorkId,
     pub from_machine_id: MachineId,
     pub to_machine_id: MachineId,
     pub at: i64,
@@ -81,7 +81,7 @@ pub enum MovedCheckoutCommit<'a> {
 /// All durable Task state that commits together when a moved Task arrives.
 #[derive(Debug, Clone, Copy)]
 pub struct MovedTaskArrival<'a> {
-    pub task: &'a TaskId,
+    pub task: &'a WorkId,
     pub move_id: &'a MoveId,
     pub from: &'a MachineId,
     pub ownership_marker: &'a str,
@@ -104,7 +104,7 @@ pub struct MoveArrival {
 impl SqliteStore {
     /// The move stopped the Work's Graph: keep it, so carrying on leaving
     /// continues the step it stopped.
-    pub fn record_move_stopped(&self, task: &TaskId, stopped: &str) -> StoreResult<()> {
+    pub fn record_move_stopped(&self, task: &WorkId, stopped: &str) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         conn.execute(
             "UPDATE work_moves SET stopped=?2 WHERE work_id=?1 AND state='leaving'",
@@ -115,7 +115,7 @@ impl SqliteStore {
 
     /// The leaving move was sent as `packet`. It stays one move, as old as
     /// when it began; a repeat of a sent move returns its packet instead.
-    pub fn record_move_sent(&self, task: &TaskId, packet: &str) -> StoreResult<()> {
+    pub fn record_move_sent(&self, task: &WorkId, packet: &str) -> StoreResult<()> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         super::task_pause::require_settled_in(&tx, task)?;
@@ -135,7 +135,7 @@ impl SqliteStore {
 
     /// A move of the Work from `from` checked that this Machine can take it.
     /// Until it arrives, running the move here asks `from` for it.
-    pub fn record_move_checked(&self, task: &TaskId, from: &MachineId) -> StoreResult<()> {
+    pub fn record_move_checked(&self, task: &WorkId, from: &MachineId) -> StoreResult<()> {
         let here = self.saved_local_machine()?.id;
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction()?;
@@ -160,7 +160,7 @@ impl SqliteStore {
 
     /// The past check's source and time, when the check is this Machine's
     /// latest move record for the Work.
-    pub fn task_move_check(&self, task: &TaskId) -> StoreResult<Option<MoveCheck>> {
+    pub fn task_move_check(&self, task: &WorkId) -> StoreResult<Option<MoveCheck>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         Ok(conn
             .query_row(
@@ -183,7 +183,7 @@ impl SqliteStore {
     #[cfg(any(test, feature = "test-support"))]
     pub fn record_arrival_here(
         &self,
-        task: &TaskId,
+        task: &WorkId,
         move_id: &MoveId,
         from: &MachineId,
     ) -> StoreResult<ArrivalReceipt> {
@@ -296,7 +296,7 @@ impl SqliteStore {
     /// where arrival left it, ready for one automatic continuation.
     pub fn moved_run_awaiting_continuation(
         &self,
-        task: &TaskId,
+        task: &WorkId,
         move_id: &MoveId,
         record: &super::task_work::SavedTaskGraphRecord,
     ) -> StoreResult<bool> {
@@ -396,7 +396,7 @@ impl SqliteStore {
     /// move arrived on `to`.
     pub fn task_arrival_on(
         &self,
-        task: &TaskId,
+        task: &WorkId,
         to: &MachineId,
     ) -> StoreResult<Option<ArrivalReceipt>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
@@ -404,7 +404,7 @@ impl SqliteStore {
     }
 
     /// The source can still include a new pause until its move is sent.
-    pub fn task_is_leaving(&self, task: &TaskId) -> StoreResult<bool> {
+    pub fn task_is_leaving(&self, task: &WorkId) -> StoreResult<bool> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let read = conn.savepoint()?;
         let leaving = read
@@ -423,7 +423,7 @@ impl SqliteStore {
     /// The Work's move this Machine began that has not arrived, while its
     /// claim is still the Work's last ownership entry. At most one is in
     /// flight: beginning a move replaces the last.
-    pub fn task_move_in_flight(&self, task: &TaskId) -> StoreResult<Option<MoveInFlight>> {
+    pub fn task_move_in_flight(&self, task: &WorkId) -> StoreResult<Option<MoveInFlight>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let read = conn.savepoint()?;
         move_in_flight_in(&read, task)
@@ -437,7 +437,7 @@ fn decode_receipt(json: &str) -> StoreResult<ArrivalReceipt> {
 
 fn task_arrival_on_in(
     conn: &Connection,
-    task: &TaskId,
+    task: &WorkId,
     to: &MachineId,
 ) -> StoreResult<Option<ArrivalReceipt>> {
     let receipt = conn
@@ -556,7 +556,7 @@ fn record_receipt_in(conn: &Connection, receipt: &ArrivalReceipt) -> StoreResult
 /// savepoint or transaction.
 pub(super) fn move_in_flight_in(
     conn: &Connection,
-    task: &TaskId,
+    task: &WorkId,
 ) -> StoreResult<Option<MoveInFlight>> {
     let moving = conn
         .query_row(
@@ -590,7 +590,7 @@ pub(super) fn move_in_flight_in(
     Ok(current_claim(conn, task, &claim_id)?.then_some(moving))
 }
 
-fn current_claim(conn: &Connection, task: &TaskId, claim: &OwnershipEntryId) -> StoreResult<bool> {
+fn current_claim(conn: &Connection, task: &WorkId, claim: &OwnershipEntryId) -> StoreResult<bool> {
     let last = super::task_ownership::log_in(conn, task)?
         .pop()
         .map(|entry| entry.id);
@@ -602,7 +602,8 @@ mod tests {
     use super::{ArrivalReceipt, MoveStage};
     use crate::process::Starter;
     use crate::test_fixture::{ownership, store_with_task};
-    use loopflow_model::durable::{MachineId, MoveId, TaskId};
+    use loopflow_model::durable::{MachineId, MoveId};
+    use loopflow_model::id::WorkId;
 
     #[test]
     fn a_leaving_move_waits_for_pause_cleanup_before_sending() {
@@ -629,7 +630,7 @@ mod tests {
         assert_eq!(store.task_pause(&task).unwrap(), Some(held));
     }
 
-    fn sent_to(store: &crate::sqlite::SqliteStore, task: &TaskId, to: &MachineId) -> MoveId {
+    fn sent_to(store: &crate::sqlite::SqliteStore, task: &WorkId, to: &MachineId) -> MoveId {
         let owner = ownership(store, store.task_scope(task).unwrap());
         store
             .begin_task_move_prepared(task, to, &owner)
@@ -641,7 +642,7 @@ mod tests {
 
     fn receipt(
         store: &crate::sqlite::SqliteStore,
-        task: &TaskId,
+        task: &WorkId,
         move_id: MoveId,
         to: &MachineId,
     ) -> ArrivalReceipt {
@@ -694,7 +695,7 @@ mod tests {
     }
 
     fn claim_marker(
-        task: &TaskId,
+        task: &WorkId,
         target: &MachineId,
         writer: &MachineId,
         me: &crate::sqlite::task_ownership::OwnershipFacts,
@@ -716,7 +717,7 @@ mod tests {
         crate::sqlite::task_ownership::marker(&entry).unwrap()
     }
 
-    fn sample_pr(task: &TaskId) -> crate::work::task::TaskPr {
+    fn sample_pr(task: &WorkId) -> crate::work::task::TaskPr {
         let now = time::OffsetDateTime::now_utc();
         crate::work::task::TaskPr {
             id: crate::work::task::TaskPrId::new(),
@@ -768,7 +769,7 @@ mod tests {
         };
         let steer = crate::steer::PendingSteer {
             sender_session_id: None,
-            work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+            work_id: task.clone(),
             source: "steer:move1".into(),
             revision: "1".into(),
             author: loopflow_model::durable::Author::User,

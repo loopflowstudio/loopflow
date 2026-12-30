@@ -1,7 +1,7 @@
 {
   "clean_backlog": {
     "task": {
-      "id": "backlog",
+      "id": "task_00000000000040008000000000000016",
       "identifier": "W2-A5",
       "description": "",
       "rank": 5,
@@ -82,7 +82,7 @@
   },
   "completed": {
     "task": {
-      "id": "completed",
+      "id": "task_00000000000040008000000000000017",
       "identifier": "W2-A6",
       "description": "",
       "rank": 6,
@@ -123,7 +123,7 @@
       }
     },
     "runtime": {
-      "work_id": "completed",
+      "work_id": "task_00000000000040008000000000000017",
       "status": "done",
       "completion_pending": null,
       "reason": "done",
@@ -378,7 +378,7 @@
   },
   "stale": {
     "task": {
-      "id": "stale",
+      "id": "task_00000000000040008000000000000018",
       "identifier": "W2-A7",
       "description": "",
       "rank": 7,
@@ -419,7 +419,7 @@
       }
     },
     "runtime": {
-      "work_id": "stale",
+      "work_id": "task_00000000000040008000000000000018",
       "status": "moving",
       "completion_pending": "Linear calls Task LOO-1 complete while it is active on its workflow; `lf task move LOO-1 end --force` completes it here",
       "reason": "ready",
@@ -639,7 +639,7 @@
   },
   "unavailable": {
     "task": {
-      "id": "unavailable",
+      "id": "task_00000000000040008000000000000019",
       "identifier": "W2-A8",
       "description": "",
       "rank": 8,
@@ -680,7 +680,7 @@
       }
     },
     "runtime": {
-      "work_id": "unavailable",
+      "work_id": "task_00000000000040008000000000000019",
       "status": "unstarted",
       "completion_pending": null,
       "reason": "ready",
@@ -744,7 +744,7 @@
   },
   "user_wait": {
     "task": {
-      "id": "user",
+      "id": "task_00000000000040008000000000000020",
       "identifier": "W2-A2",
       "description": "",
       "rank": 2,
@@ -785,7 +785,7 @@
       }
     },
     "runtime": {
-      "work_id": "user",
+      "work_id": "task_00000000000040008000000000000020",
       "status": "unstarted",
       "completion_pending": null,
       "reason": "ready",
@@ -1006,7 +1006,7 @@
   },
   "dirty": {
     "task": {
-      "id": "dirty",
+      "id": "task_00000000000040008000000000000021",
       "identifier": "W2-A3",
       "description": "",
       "rank": 3,
@@ -1047,7 +1047,7 @@
       }
     },
     "runtime": {
-      "work_id": "dirty",
+      "work_id": "task_00000000000040008000000000000021",
       "status": "unstarted",
       "completion_pending": null,
       "reason": "ready",
@@ -1111,7 +1111,7 @@
   },
   "authored_commits": {
     "task": {
-      "id": "commits",
+      "id": "task_00000000000040008000000000000022",
       "identifier": "W2-A4",
       "description": "",
       "rank": 4,
@@ -1157,7 +1157,7 @@
       }
     },
     "runtime": {
-      "work_id": "commits",
+      "work_id": "task_00000000000040008000000000000022",
       "status": "unstarted",
       "completion_pending": null,
       "reason": "ready",
@@ -1403,7 +1403,7 @@
   },
   "breakpoint": {
     "task": {
-      "id": "breakpoint",
+      "id": "task_00000000000040008000000000000023",
       "identifier": "W2-A8",
       "title": "Review layout options",
       "description": "",
@@ -1444,7 +1444,7 @@
       }
     },
     "runtime": {
-      "work_id": "breakpoint",
+      "work_id": "task_00000000000040008000000000000023",
       "status": "active",
       "completion_pending": null,
       "reason": "ready",

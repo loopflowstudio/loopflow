@@ -2,7 +2,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use loopflow_model::durable::TaskId;
+use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::OpenWork;
 use loopflow_storage::work::task::Task;
 
@@ -14,7 +14,7 @@ use crate::{desktop::shells, git};
 
 pub(in crate::ops) async fn release(
     store: &SharedStore,
-    id: &TaskId,
+    id: &WorkId,
     repo: &Path,
 ) -> OpsResult<()> {
     let db = &store.sqlite;

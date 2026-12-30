@@ -252,15 +252,19 @@ prefixed_uuid_id!(StopId, "stop_", IdError, IdError);
 prefixed_uuid_id!(SteerOriginId, "origin_", IdError, IdError);
 
 macro_rules! uuid_id {
-    ($name:ident $(, $prefix:literal)*) => {
-        #[derive(Debug, Clone, PartialEq, Eq, Hash, schemars::JsonSchema)]
-        pub struct $name(String);
-
+    ($name:ident) => {
+        uuid_id!($name, []);
         impl $name {
             pub fn new() -> Self {
                 Self(Uuid::new_v4().to_string())
             }
+        }
+    };
+    ($name:ident, [$($prefix:literal),*]) => {
+        #[derive(Debug, Clone, PartialEq, Eq, Hash, schemars::JsonSchema)]
+        pub struct $name(String);
 
+        impl $name {
             pub fn parse(value: &str) -> Result<Self, IdError> {
                 let canonical = value.to_ascii_lowercase();
                 let prefixes: &[&str] = &[$($prefix),*];
@@ -342,9 +346,46 @@ macro_rules! uuid_id {
 }
 
 // Work keeps every previously assigned identity. It mints bare UUIDs.
-uuid_id!(WorkId, "repo_", "proj_", "task_");
+uuid_id!(WorkId, ["repo_", "proj_", "task_"]);
+
+// The tracker receives the creation UUID without a prefix. Reserve part of
+// UUIDv8 for new filings so tracker-only imports can recover the Work ID and
+// still derive the released task_ ID for older tracker items.
+const WORK_CREATION_MARKER: &[u8; 4] = b"lfw\0";
 
 impl WorkId {
+    pub fn new() -> Self {
+        let mut bytes = *Uuid::new_v4().as_bytes();
+        bytes[12..].copy_from_slice(WORK_CREATION_MARKER);
+        Self(
+            uuid::Builder::from_custom_bytes(bytes)
+                .into_uuid()
+                .to_string(),
+        )
+    }
+
+    /// The provider carries the UUID used by locally authored Work.
+    pub fn from_issue(id: &str) -> Self {
+        let uuid = Uuid::parse_str(id).unwrap_or_else(|_| {
+            Uuid::new_v5(
+                &Uuid::NAMESPACE_URL,
+                format!("https://linear.app/issue/{id}").as_bytes(),
+            )
+        });
+        Self::from_issue_uuid(uuid)
+    }
+
+    pub fn from_issue_uuid(uuid: Uuid) -> Self {
+        if uuid.get_version() == Some(uuid::Version::Custom)
+            && uuid.get_variant() == uuid::Variant::RFC4122
+            && uuid.as_bytes()[12..] == *WORK_CREATION_MARKER
+        {
+            Self(uuid.to_string())
+        } else {
+            Self(format!("task_{}", uuid.simple()))
+        }
+    }
+
     /// UUIDv5 in NAMESPACE_URL for "loopflow/personal-root".
     pub const PERSONAL_ROOT_ID: &'static str = "6a270ff8-8482-5c54-9ba6-23d2786d9769";
 
@@ -497,7 +538,7 @@ mod tests {
     };
 
     #[test]
-    fn work_ids_keep_saved_identities_and_mint_bare_uuids() {
+    fn work_ids_keep_saved_identities() {
         let uuid = "FFFFFFFF-FFFF-4FFF-8FFF-FFFFFFFFFFFF";
         let conn = rusqlite::Connection::open_in_memory().unwrap();
         for prefix in ["", "REPO_", "PROJ_", "TASK_"] {
@@ -517,14 +558,22 @@ mod tests {
                 (prefix == "REPO_").then_some(id.as_str())
             );
         }
-        assert_eq!(
-            WorkId::parse(WorkId::new().as_str())
-                .unwrap()
-                .as_str()
-                .len(),
-            36
-        );
         assert!(WorkId::parse(&format!("home_{uuid}")).is_err());
+    }
+
+    #[test]
+    fn tracker_import_preserves_new_work_and_prefixes_legacy_issues() {
+        let work = WorkId::new();
+        let creation = uuid::Uuid::parse_str(work.as_str()).unwrap();
+        assert_eq!(creation.get_version_num(), 8);
+        assert_eq!(&creation.as_bytes()[12..], b"lfw\0");
+        assert_eq!(WorkId::from_issue(work.as_str()), work);
+
+        let issue = uuid::Uuid::new_v4();
+        assert_eq!(
+            WorkId::from_issue_uuid(issue).as_str(),
+            format!("task_{}", issue.simple())
+        );
     }
 
     #[test]

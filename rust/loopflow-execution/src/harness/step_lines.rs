@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::process::os_process;
 use crate::store::{ProcessIdentityEvidence, StoreResult};
-use loopflow_model::durable::TaskId;
+
+use loopflow_model::id::WorkId;
 use loopflow_storage::graph_process::{Execution, GraphExecution};
 use loopflow_storage::sqlite::SqliteStore;
 
@@ -46,7 +47,7 @@ impl RunLines {
 }
 
 /// Launch order keeps a recovered run's ending ahead of its retry.
-pub fn task_runs(store: &SqliteStore, task: &TaskId) -> StoreResult<Vec<RunLines>> {
+pub fn task_runs(store: &SqliteStore, task: &WorkId) -> StoreResult<Vec<RunLines>> {
     let Some(row) = store.task(task)? else {
         return Ok(Vec::new());
     };
@@ -131,14 +132,14 @@ fn elapsed(run: &Execution) -> String {
 
 #[cfg(test)]
 mod tests {
-    use loopflow_model::durable::TaskId;
+    use loopflow_model::id::WorkId;
     use loopflow_storage::graph_process::RunOwner;
 
     #[test]
     fn a_run_reads_as_each_step_starting_then_ending() {
         let home = tempfile::tempdir().unwrap();
         let store = crate::store::opening::open_ephemeral(&home.path().join("db")).unwrap();
-        let task = TaskId::new();
+        let task = WorkId::new();
         store
             .create_task(&loopflow_storage::work::task::NewTask {
                 parent_task_id: None,

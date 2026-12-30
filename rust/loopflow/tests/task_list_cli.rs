@@ -2,9 +2,9 @@ use std::io::{BufRead, BufReader, Write};
 use std::sync::mpsc;
 use std::time::Duration;
 
-use loopflow_execution::{durable::TaskId, repository::location::ensure_repository};
+use loopflow_execution::repository::location::ensure_repository;
 use loopflow_model::durable::RepositoryId;
-use loopflow_model::id::{LfProcessId, WorkspaceId};
+use loopflow_model::id::{LfProcessId, WorkId, WorkspaceId};
 use loopflow_model::plan::Disposition;
 use loopflow_storage::{sqlite::SqliteStore, work::task::NewTask};
 use loopflow_test_support::TestRepo;
@@ -39,9 +39,9 @@ impl TaskList {
         }
     }
 
-    fn id(title: &str) -> TaskId {
+    fn id(title: &str) -> WorkId {
         let key = uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_OID, title.as_bytes());
-        TaskId::from_raw(format!("task_{}", key.simple()))
+        WorkId::from_issue_uuid(key)
     }
 
     fn insert(&self, title: &str, days_since_closed: Option<i64>) -> String {
@@ -220,7 +220,7 @@ fn work_ls_switches_between_inventory_and_saved_plan_without_git() {
     // Attending a child keeps this temporary checkout in the saved plan.
     tasks
         .store
-        .set_work_attended(&loopflow_model::id::WorkId::parse(&id).unwrap(), true, None)
+        .set_work_attended(&WorkId::parse(&id).unwrap(), true, None)
         .unwrap();
     let plain = read(outside.path(), &["work", "ls"]);
     assert!(plain.starts_with("My Work · saved plan\n"), "{plain}");
@@ -416,7 +416,7 @@ fn named_inventory_keeps_unnamed_and_ended_parent_context_in_text_only() {
             tasks
                 .store
                 .record_task_disposition(
-                    &TaskId::from_raw(id),
+                    &WorkId::parse(id).unwrap(),
                     Disposition {
                         planning_state: Some("completed".into()),
                         planning_completed: 1,

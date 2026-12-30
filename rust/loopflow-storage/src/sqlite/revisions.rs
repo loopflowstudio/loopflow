@@ -89,8 +89,7 @@ mod tests {
     use rusqlite::{params, OptionalExtension};
 
     use super::{SqliteStore, StoreRevisions};
-    use loopflow_model::durable::TaskId;
-    use loopflow_model::id::{LfProcessId, TraceId, WaveId};
+    use loopflow_model::id::{LfProcessId, TraceId, WaveId, WorkId};
 
     /// Tables no workspace surface reads. A new table belongs here or in a
     /// domain; `session_events` is covered except for transcript and usage rows.
@@ -335,7 +334,7 @@ mod tests {
     fn planning_moves_for_changes_not_reading_times() {
         let (_dir, store) = store();
         let repo = crate::test_fixture::repository(&store, "/repo");
-        let task = TaskId::new();
+        let task = WorkId::new();
         let issue = uuid::Uuid::new_v4().to_string();
         let delivery = uuid::Uuid::new_v4().to_string();
         let conn = store.conn.lock().unwrap();

@@ -9,7 +9,8 @@ use super::tracker_actions::{read_action, COLUMNS, IN_REPO, PROJECT_ACTION};
 use super::SqliteStore;
 use crate::planning_sync::{TrackerActionStatus, TrackerActions, RETIREMENT_NOTICE_SECONDS};
 use crate::StoreResult;
-use loopflow_model::durable::{ProjectId, TaskId};
+use loopflow_model::durable::ProjectId;
+use loopflow_model::id::WorkId;
 
 // Creations already bound wait only to be resolved.
 fn shown() -> String {
@@ -19,10 +20,10 @@ fn shown() -> String {
 }
 
 impl SqliteStore {
-    pub fn task_tracker_actions(&self, task: &TaskId) -> StoreResult<TrackerActions> {
+    pub fn task_tracker_actions(&self, task: &WorkId) -> StoreResult<TrackerActions> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.savepoint()?;
-        let actions = task_tracker_actions_in(&tx, std::slice::from_ref(task))?
+        let actions = task_tracker_actions_in(&tx, &ids_json([task.as_str()]))?
             .remove(task)
             .ok_or(crate::StoreError::NotFound)?;
         tx.commit()?;
@@ -89,9 +90,8 @@ impl SqliteStore {
 /// across all repositories.
 pub(super) fn task_tracker_actions_in(
     conn: &Connection,
-    tasks: &[TaskId],
-) -> StoreResult<HashMap<TaskId, TrackerActions>> {
-    let ids = ids_json(tasks.iter().map(TaskId::as_str));
+    ids: &str,
+) -> StoreResult<HashMap<WorkId, TrackerActions>> {
     let link = crate::work::ancestry::inherited_project_link("t.id", "NULL");
     let mut statement = conn.prepare_cached(&format!(
         "SELECT t.id,w.repo,l.work_id
@@ -101,7 +101,7 @@ pub(super) fn task_tracker_actions_in(
     let owners = statement
         .query_map([ids], |row| {
             Ok((
-                row.get::<_, String>(0)?,
+                row.get::<_, WorkId>(0)?,
                 row.get::<_, String>(1)?,
                 row.get::<_, Option<String>>(2)?,
             ))
@@ -118,8 +118,8 @@ pub(super) fn task_tracker_actions_in(
     let project_actions = owned_actions(conn, "work_id", &project_ids, true)?;
     let mut open = HashMap::new();
     for (task, repo, project) in owners {
-        let mut actions = task_actions.remove(&task).unwrap_or_default();
-        actions.extend(own.remove(&task).unwrap_or_default());
+        let mut actions = task_actions.remove(task.as_str()).unwrap_or_default();
+        actions.extend(own.remove(task.as_str()).unwrap_or_default());
         if let Some(order) = project
             .as_ref()
             .and_then(|project| project_actions.get(project))
@@ -127,7 +127,7 @@ pub(super) fn task_tracker_actions_in(
             actions.extend(order.iter().cloned());
         }
         actions.sort_by_key(|a| a.seq);
-        open.insert(TaskId::from_raw(task), TrackerActions { repo, actions });
+        open.insert(task, TrackerActions { repo, actions });
     }
     Ok(open)
 }

@@ -302,7 +302,8 @@ mod tests {
 
     #[test]
     fn registering_a_pulled_wave_id_moves_the_tasks_at_its_path() {
-        use loopflow_model::durable::{ProjectId, TaskId};
+        use loopflow_model::durable::ProjectId;
+        use loopflow_model::id::WorkId;
         use loopflow_storage::work::task::NewTask;
 
         let repo = loopflow_test_support::TestRepo::new();
@@ -314,7 +315,7 @@ mod tests {
         let old = super::ensure_wave(&store, &canonical, "product").unwrap();
         let task = store
             .create_task(&NewTask {
-                id: TaskId::new(),
+                id: WorkId::new(),
                 parent_task_id: None,
                 repository_id: store.repository_id(&canonical).unwrap().unwrap(),
                 project_id: Some(ProjectId::for_wave(&old)),

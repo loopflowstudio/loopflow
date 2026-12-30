@@ -16,29 +16,24 @@ use crate::planning_sync::TrackerKind;
 use crate::{StoreError, StoreResult};
 use loopflow_model::comment::{TaskComment, TaskCommentAuthor};
 use loopflow_model::durable::{
-    MachineId, OwnershipEntryId, OwnershipKind, RepositoryId, TaskId, TaskOwner, TaskOwnership,
+    MachineId, OwnershipEntryId, OwnershipKind, RepositoryId, TaskOwner, TaskOwnership,
     TaskOwnershipEntry,
 };
+use loopflow_model::id::WorkId;
 
+use super::children::ids_json;
 use super::SqliteStore;
 
 const MARKER: &str = "<!-- loopflow-ownership:";
 
-fn read_kind(value: &str) -> StoreResult<OwnershipKind> {
-    serde_json::from_value(value.into()).map_err(Into::into)
-}
-
-pub(super) fn log_in(conn: &Connection, task: &TaskId) -> StoreResult<Vec<TaskOwnershipEntry>> {
-    Ok(logs_in(conn, std::slice::from_ref(task))?
+pub(super) fn log_in(conn: &Connection, task: &WorkId) -> StoreResult<Vec<TaskOwnershipEntry>> {
+    Ok(logs_in(conn, &ids_json([task.as_str()]))?
         .remove(task)
         .unwrap_or_default())
 }
 
 /// Each Task's ownership log, in one statement.
-fn logs_in(
-    conn: &Connection,
-    tasks: &[TaskId],
-) -> StoreResult<HashMap<TaskId, Vec<TaskOwnershipEntry>>> {
+fn logs_in(conn: &Connection, ids: &str) -> StoreResult<HashMap<WorkId, Vec<TaskOwnershipEntry>>> {
     // Entries the tracker has not stamped yet share whole-second `at` values;
     // insertion order keeps a claim and the move after it in the order they happened.
     // Two Machines that gave their entries one order settle it by machine id.
@@ -51,58 +46,26 @@ fn logs_in(
          ORDER BY o.ordered_at IS NULL,o.ordered_at,
              CASE WHEN o.seen IS NOT NULL THEN o.writer_machine_id END,o.at,o.rowid",
     )?;
-    let rows = statement.query_map(
-        [super::children::ids_json(tasks.iter().map(TaskId::as_str))],
-        |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, Option<String>>(2)?,
-                row.get::<_, Option<String>>(3)?,
-                row.get::<_, Option<String>>(4)?,
-                row.get::<_, Option<String>>(5)?,
-                row.get::<_, i64>(6)?,
-                row.get::<_, Option<String>>(7)?,
-                row.get::<_, String>(8)?,
-                row.get::<_, Option<String>>(9)?,
-                row.get::<_, Option<String>>(10)?,
-                row.get::<_, Option<i64>>(11)?,
-            ))
-        },
-    )?;
-    let mut logs = HashMap::<TaskId, Vec<TaskOwnershipEntry>>::new();
-    for row in rows {
-        let (
-            id,
-            kind,
-            person,
-            person_key,
-            machine,
-            machine_label,
-            at,
-            writer,
-            task,
-            person_id,
-            seen,
-            order,
-        ) = row?;
-        let task = TaskId::from_raw(task);
-        logs.entry(task.clone())
-            .or_default()
-            .push(TaskOwnershipEntry {
-                id: OwnershipEntryId::from_raw(id),
-                task_id: task,
-                kind: read_kind(&kind)?,
-                person,
-                person_key,
-                person_id,
-                machine_id: machine.as_deref().map(MachineId::from_raw),
-                machine_label,
-                writer_machine_id: writer.as_deref().map(MachineId::from_raw),
-                at,
-                order,
-                seen: seen.map(OwnershipEntryId::from_raw),
-            });
+    let mut rows = statement.query([ids])?;
+    let mut logs = HashMap::<WorkId, Vec<TaskOwnershipEntry>>::new();
+    while let Some(row) = rows.next()? {
+        let entry = TaskOwnershipEntry {
+            id: OwnershipEntryId::from_raw(row.get::<_, String>(0)?),
+            kind: serde_json::from_value(row.get::<_, String>(1)?.into())?,
+            person: row.get(2)?,
+            person_key: row.get(3)?,
+            machine_id: row.get::<_, Option<String>>(4)?.map(MachineId::from_raw),
+            machine_label: row.get(5)?,
+            at: row.get(6)?,
+            writer_machine_id: row.get::<_, Option<String>>(7)?.map(MachineId::from_raw),
+            task_id: row.get(8)?,
+            person_id: row.get(9)?,
+            seen: row
+                .get::<_, Option<String>>(10)?
+                .map(OwnershipEntryId::from_raw),
+            order: row.get(11)?,
+        };
+        logs.entry(entry.task_id.clone()).or_default().push(entry);
     }
     Ok(logs)
 }
@@ -110,9 +73,9 @@ fn logs_in(
 /// The synchronized claim used by planning, independent of this Machine's local hold.
 pub(super) fn planning_owners(
     conn: &Connection,
-    tasks: &[TaskId],
-) -> StoreResult<HashMap<TaskId, TaskOwner>> {
-    Ok(logs_in(conn, tasks)?
+    ids: &str,
+) -> StoreResult<HashMap<WorkId, TaskOwner>> {
+    Ok(logs_in(conn, ids)?
         .into_iter()
         .filter_map(|(id, log)| {
             standing(&log)
@@ -127,11 +90,11 @@ pub(super) fn planning_owners(
 /// labels as written; Tasks without an owner are absent.
 pub(super) fn ownerships_in(
     conn: &Connection,
-    tasks: &[TaskId],
-) -> StoreResult<(MachineId, HashMap<TaskId, TaskOwnership>)> {
+    ids: &str,
+) -> StoreResult<(MachineId, HashMap<WorkId, TaskOwnership>)> {
     let local = local_machine_in(conn)?;
     let mut owned = HashMap::new();
-    for (task, log) in logs_in(conn, tasks)? {
+    for (task, log) in logs_in(conn, ids)? {
         let ownership = ownership_from_log(log, &local);
         if ownership.owner.is_some() {
             owned.insert(task, ownership);
@@ -254,7 +217,7 @@ fn name_person_in(conn: &Connection, id: &str, name: Option<&str>) -> StoreResul
     Ok(())
 }
 
-fn reading_in(conn: &Connection, task: &TaskId) -> StoreResult<Reading> {
+fn reading_in(conn: &Connection, task: &WorkId) -> StoreResult<Reading> {
     Ok(read_log(&log_in(conn, task)?, &local_machine_in(conn)?))
 }
 
@@ -265,7 +228,7 @@ pub fn label_owner(owner: &mut TaskOwner, names: &HashMap<MachineId, String>) {
     }
 }
 
-pub(super) fn ownership_in(conn: &Connection, task: &TaskId) -> StoreResult<TaskOwnership> {
+pub(super) fn ownership_in(conn: &Connection, task: &WorkId) -> StoreResult<TaskOwnership> {
     Ok(ownership_from_log(
         log_in(conn, task)?,
         &local_machine_in(conn)?,
@@ -285,7 +248,7 @@ fn ownership_from_log(log: Vec<TaskOwnershipEntry>, local: &MachineId) -> TaskOw
 /// when the latest entry naming the Machine was written.
 #[derive(Debug)]
 pub(super) struct HeldTask {
-    pub(super) task: TaskId,
+    pub(super) task: WorkId,
     pub(super) owner: TaskOwner,
     pub(super) since: Option<i64>,
 }
@@ -298,11 +261,11 @@ pub(super) fn held_in(conn: &Connection, machine: &MachineId) -> StoreResult<Vec
              WHERE o.machine_id=?1 AND t.planning_state IS NOT 'completed' AND t.abandoned_at IS NULL
              ORDER BY o.task_id",
         )?;
-        let rows = statement.query_map([machine.as_str()], |row| row.get::<_, String>(0))?;
+        let rows = statement.query_map([machine.as_str()], |row| row.get::<_, WorkId>(0))?;
         rows.collect::<Result<Vec<_>, _>>()?
     };
-    let candidates: Vec<_> = candidates.into_iter().map(TaskId::from_raw).collect();
-    let (_, mut ownerships) = ownerships_in(conn, &candidates)?;
+    let ids = ids_json(candidates.iter().map(WorkId::as_str));
+    let (_, mut ownerships) = ownerships_in(conn, &ids)?;
     let mut held = Vec::new();
     for task in candidates {
         let Some(ownership) = ownerships.remove(&task) else {
@@ -320,12 +283,12 @@ pub(super) fn held_in(conn: &Connection, machine: &MachineId) -> StoreResult<Vec
     Ok(held)
 }
 
-pub(super) fn owned_in(conn: &Connection, task: &TaskId) -> StoreResult<bool> {
+pub(super) fn owned_in(conn: &Connection, task: &WorkId) -> StoreResult<bool> {
     Ok(reading_in(conn, task)?.owner.is_some())
 }
 
 /// Whether this Machine holds the Task by a claim nobody has claimed after.
-fn claimed_here_in(conn: &Connection, task: &TaskId) -> StoreResult<bool> {
+fn claimed_here_in(conn: &Connection, task: &WorkId) -> StoreResult<bool> {
     let local = local_machine_in(conn)?;
     Ok(read_log(&log_in(conn, task)?, &local).claimed_here(&local))
 }
@@ -364,7 +327,7 @@ impl Reading {
     fn check_execution(
         &self,
         conn: &Connection,
-        task: &TaskId,
+        task: &WorkId,
         me: &OwnershipFacts,
     ) -> StoreResult<()> {
         if let Some(holder) = self.shared.as_ref().or(self.owner.as_ref()) {
@@ -376,19 +339,19 @@ impl Reading {
 
 pub(super) fn check_execution_in(
     conn: &Connection,
-    task: &TaskId,
+    task: &WorkId,
     me: &OwnershipFacts,
 ) -> StoreResult<()> {
     reading_in(conn, task)?.check_execution(conn, task, me)
 }
 
-fn task_label(conn: &Connection, task: &TaskId) -> StoreResult<String> {
+fn task_label(conn: &Connection, task: &WorkId) -> StoreResult<String> {
     Ok(super::children::short_task_id(conn, task)?.unwrap_or_else(|| task.to_string()))
 }
 
 fn require_mine_in(
     conn: &Connection,
-    task: &TaskId,
+    task: &WorkId,
     me: &OwnershipFacts,
     holder: &TaskOwner,
 ) -> StoreResult<()> {
@@ -493,7 +456,7 @@ impl OwnershipFacts {
     pub fn planning_connected(&self) -> bool {
         self.planning_connected
     }
-    pub fn matches_task_in(&self, conn: &Connection, task: &TaskId) -> StoreResult<bool> {
+    pub fn matches_task_in(&self, conn: &Connection, task: &WorkId) -> StoreResult<bool> {
         Ok(super::scope_defaults::task_scope_in(conn, task)? == self.scope)
     }
     pub(super) fn matches_promotion_in(
@@ -509,7 +472,7 @@ impl OwnershipFacts {
 /// Only execution routing accepts a destination delegated by the selected hub.
 pub(super) fn route_in(
     conn: &Connection,
-    task: &TaskId,
+    task: &WorkId,
     me: &OwnershipFacts,
     hub: Option<&MachineId>,
 ) -> StoreResult<(MachineId, bool)> {
@@ -521,7 +484,7 @@ pub(super) fn route_in(
 /// Write on your holding Machine, or your Wave's Machine if you don't hold the Task.
 fn require_writer_in(
     conn: &Connection,
-    task: &TaskId,
+    task: &WorkId,
     me: &OwnershipFacts,
 ) -> StoreResult<(MachineId, Reading)> {
     let local = local_machine_in(conn)?;
@@ -541,7 +504,7 @@ fn require_writer_in(
 /// `None` when nobody owns the Task.
 fn my_claim_in(
     conn: &Connection,
-    task: &TaskId,
+    task: &WorkId,
     me: &OwnershipFacts,
 ) -> StoreResult<Option<(MachineId, TaskOwner)>> {
     let (local, reading) = require_writer_in(conn, task, me)?;
@@ -557,7 +520,7 @@ fn my_claim_in(
 /// A claim by the same person naming `target`: the Task moves there.
 fn move_in(
     conn: &Connection,
-    task: &TaskId,
+    task: &WorkId,
     target: &MachineId,
     me: &OwnershipFacts,
 ) -> StoreResult<TaskOwnershipEntry> {
@@ -602,7 +565,7 @@ fn move_in(
 
 pub(super) fn hand_off_in(
     conn: &Connection,
-    task: &TaskId,
+    task: &WorkId,
     target: &MachineId,
     me: &OwnershipFacts,
 ) -> StoreResult<TaskOwnershipEntry> {
@@ -643,7 +606,7 @@ pub fn marker(entry: &TaskOwnershipEntry) -> StoreResult<String> {
 /// travels through the existing Linear delivery or to the hub.
 fn append_in(
     conn: &Connection,
-    task: &TaskId,
+    task: &WorkId,
     kind: OwnershipKind,
     person: Person,
     machine: &MachineId,
@@ -729,7 +692,7 @@ fn append_in(
     Ok(entry)
 }
 
-fn start_claimed_task(conn: &Connection, task: &TaskId) -> StoreResult<()> {
+fn start_claimed_task(conn: &Connection, task: &WorkId) -> StoreResult<()> {
     let state: Option<String> = conn.query_row(
         "SELECT planning_state FROM tasks WHERE id=?1",
         [task.as_str()],
@@ -745,7 +708,7 @@ fn start_claimed_task(conn: &Connection, task: &TaskId) -> StoreResult<()> {
 }
 
 /// Ordinary execution can claim an unowned Task, but never take it over.
-pub(super) fn claim_in(conn: &Connection, task: &TaskId, me: &OwnershipFacts) -> StoreResult<()> {
+pub(super) fn claim_in(conn: &Connection, task: &WorkId, me: &OwnershipFacts) -> StoreResult<()> {
     let (local, reading) = require_writer_in(conn, task, me)?;
     reading.check_execution(conn, task, me)?;
     claim_if_needed(conn, task, me, &local, &reading)?;
@@ -754,7 +717,7 @@ pub(super) fn claim_in(conn: &Connection, task: &TaskId, me: &OwnershipFacts) ->
 
 fn claim_if_needed(
     conn: &Connection,
-    task: &TaskId,
+    task: &WorkId,
     me: &OwnershipFacts,
     local: &MachineId,
     reading: &Reading,
@@ -792,7 +755,7 @@ fn wall_clock_ms() -> i64 {
 }
 
 /// Claims use the wall clock and sort after every entry known for the Task.
-fn next_order_in(conn: &Connection, task: &TaskId) -> StoreResult<i64> {
+fn next_order_in(conn: &Connection, task: &WorkId) -> StoreResult<i64> {
     let latest: i64 = conn.query_row(
         "SELECT COALESCE(max(ordered_at)+1,0) FROM task_ownership WHERE task_id=?1",
         [task.as_str()],
@@ -815,7 +778,7 @@ pub(super) fn provider_order(created_at: Option<&str>) -> Option<i64> {
 /// observation stamps the tracker's order. Repeated entries keep that stamp.
 pub(super) fn ingest_marker_in(
     conn: &Connection,
-    task: &TaskId,
+    task: &WorkId,
     body: &str,
     ordered_at: Option<i64>,
     machine_names: &HashMap<MachineId, String>,
@@ -834,7 +797,7 @@ fn parse_marker(body: &str) -> Option<TaskOwnershipEntry> {
 
 fn ingest_entry_in(
     conn: &Connection,
-    task: &TaskId,
+    task: &WorkId,
     entry: TaskOwnershipEntry,
     ordered_at: Option<i64>,
     machine_names: &HashMap<MachineId, String>,
@@ -888,7 +851,7 @@ fn ingest_entry_in(
 /// `machine_names` is observed above SQL, read before the write.
 fn notify_superseded_in(
     conn: &Connection,
-    task: &TaskId,
+    task: &WorkId,
     entry: &TaskOwnershipEntry,
     held: bool,
     machine_names: &HashMap<MachineId, String>,
@@ -949,7 +912,7 @@ fn linear_viewer(person: Option<&str>) -> Option<&str> {
 /// Read each log once after inbound writes, including any ownership markers.
 pub(super) fn reassert_in(
     conn: &Connection,
-    tasks: &[TaskId],
+    tasks: &[WorkId],
     planning_connected: bool,
     tracker: Option<TrackerKind>,
 ) -> StoreResult<()> {
@@ -958,7 +921,8 @@ pub(super) fn reassert_in(
     }
     let local = local_machine_in(conn)?;
     let person = local_person_in(conn)?;
-    for (task, log) in logs_in(conn, tasks)? {
+    let ids = ids_json(tasks.iter().map(WorkId::as_str));
+    for (task, log) in logs_in(conn, &ids)? {
         let reading = read_log(&log, &local);
         if !reading.claimed_here(&local) {
             continue;
@@ -990,7 +954,7 @@ pub(super) fn reassert_in(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HeldPlanningScope {
     pub machine: MachineId,
-    pub repositories: HashMap<TaskId, (RepositoryId, String)>,
+    pub repositories: HashMap<WorkId, (RepositoryId, String)>,
 }
 
 pub(super) fn held_planning_scope_in(
@@ -1005,12 +969,10 @@ pub(super) fn held_planning_scope_in(
     )?;
     let repositories = query
         .query_map(
-            [super::children::ids_json(
-                held.iter().map(|held| held.task.as_str()),
-            )],
+            [ids_json(held.iter().map(|held| held.task.as_str()))],
             |row| {
                 Ok((
-                    TaskId::from_raw(row.get::<_, String>(0)?),
+                    row.get::<_, WorkId>(0)?,
                     (
                         RepositoryId::from_raw(row.get::<_, String>(1)?),
                         row.get(2)?,
@@ -1041,8 +1003,8 @@ pub(super) fn hand_back_in(
     conn: &Connection,
     machine: &MachineId,
     scope: &HeldPlanningScope,
-    planning: &HashMap<TaskId, bool>,
-) -> StoreResult<Option<Vec<TaskId>>> {
+    planning: &HashMap<WorkId, bool>,
+) -> StoreResult<Option<Vec<WorkId>>> {
     if scope.machine != *machine || held_planning_scope_in(conn, machine)? != *scope {
         return Ok(None);
     }
@@ -1069,7 +1031,7 @@ pub(super) fn hand_back_in(
 
 pub(super) fn ingest_task_marker_in(
     conn: &Connection,
-    task: &TaskId,
+    task: &WorkId,
     marker: &str,
     me: &OwnershipFacts,
 ) -> StoreResult<bool> {
@@ -1110,7 +1072,7 @@ impl SqliteStore {
         Ok(!held_in(&tx, &local)?.is_empty())
     }
 
-    pub fn assert_linear_assignee(&self, task: &TaskId) -> StoreResult<()> {
+    pub fn assert_linear_assignee(&self, task: &WorkId) -> StoreResult<()> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         reassert_in(
@@ -1123,26 +1085,26 @@ impl SqliteStore {
         Ok(())
     }
 
-    pub fn saved_task_ownership(&self, task: &TaskId) -> StoreResult<(MachineId, TaskOwnership)> {
+    pub fn saved_task_ownership(&self, task: &WorkId) -> StoreResult<(MachineId, TaskOwnership)> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
         Ok((local_machine_in(&snapshot)?, ownership_in(&snapshot, task)?))
     }
 
-    pub fn task_owned(&self, task: &TaskId) -> StoreResult<bool> {
+    pub fn task_owned(&self, task: &WorkId) -> StoreResult<bool> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
         owned_in(&snapshot, task)
     }
 
     /// Whether this Machine holds an open claim that Linear should show.
-    pub fn task_claimed_here(&self, task: &TaskId) -> StoreResult<bool> {
+    pub fn task_claimed_here(&self, task: &WorkId) -> StoreResult<bool> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
         claimed_here_in(&snapshot, task)
     }
 
-    pub fn check_execution_ownership(&self, task: &TaskId, me: &OwnershipFacts) -> StoreResult<()> {
+    pub fn check_execution_ownership(&self, task: &WorkId, me: &OwnershipFacts) -> StoreResult<()> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
         check_execution_in(&snapshot, task, me)
@@ -1150,7 +1112,7 @@ impl SqliteStore {
 
     pub fn claim_task_prepared(
         &self,
-        task: &TaskId,
+        task: &WorkId,
         me: &OwnershipFacts,
     ) -> StoreResult<Option<Option<TaskOwnershipEntry>>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
@@ -1169,7 +1131,7 @@ impl SqliteStore {
     /// completed, and the target admits its own on first connect.
     pub fn move_claim_prepared(
         &self,
-        task: &TaskId,
+        task: &WorkId,
         target: &MachineId,
         me: &OwnershipFacts,
     ) -> StoreResult<Option<TaskOwnershipEntry>> {
@@ -1190,7 +1152,7 @@ impl SqliteStore {
     /// completes it once taken.
     pub fn begin_task_move_prepared(
         &self,
-        task: &TaskId,
+        task: &WorkId,
         target: &MachineId,
         me: &OwnershipFacts,
     ) -> StoreResult<Option<TaskOwnershipEntry>> {
@@ -1227,7 +1189,7 @@ impl SqliteStore {
     /// launch restores the owner from before placement, if any.
     pub fn hand_back_prepared(
         &self,
-        task: &TaskId,
+        task: &WorkId,
         sent: &TaskOwnershipEntry,
         me: &OwnershipFacts,
     ) -> StoreResult<Option<TaskOwnershipEntry>> {
@@ -1267,7 +1229,7 @@ impl SqliteStore {
     /// gave it after every entry it held for the Task.
     pub fn ingest_ownership_marker_prepared(
         &self,
-        task: &TaskId,
+        task: &WorkId,
         marker: &str,
         me: &OwnershipFacts,
     ) -> StoreResult<Option<bool>> {
@@ -1283,12 +1245,12 @@ impl SqliteStore {
 
     /// Fence existing watches before pushing. The release transaction also
     /// fences any watch registered while the checkout was being removed.
-    pub fn stop_task_landings(&self, task: &TaskId) -> StoreResult<()> {
+    pub fn stop_task_landings(&self, task: &WorkId) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         stop_landings_in(&conn, task)
     }
 
-    pub fn check_unassign(&self, task: &TaskId, me: &OwnershipFacts) -> StoreResult<()> {
+    pub fn check_unassign(&self, task: &WorkId, me: &OwnershipFacts) -> StoreResult<()> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
         my_claim_in(&snapshot, task, me)?;
@@ -1298,7 +1260,7 @@ impl SqliteStore {
     /// Release local execution even for a claim ended on an older build.
     pub fn unassign_task_prepared(
         &self,
-        task: &TaskId,
+        task: &WorkId,
         me: &OwnershipFacts,
     ) -> StoreResult<Option<Option<TaskOwnershipEntry>>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
@@ -1335,7 +1297,7 @@ impl SqliteStore {
     }
 }
 
-fn stop_landings_in(tx: &Connection, task: &TaskId) -> StoreResult<()> {
+fn stop_landings_in(tx: &Connection, task: &WorkId) -> StoreResult<()> {
     tx.execute(
         "UPDATE pr_landings SET superseded_at=unixepoch(),generation=generation+1
          WHERE workspace_id IN (SELECT id FROM workspaces WHERE work_id=?1 AND ended_at IS NULL)
@@ -1345,7 +1307,7 @@ fn stop_landings_in(tx: &Connection, task: &TaskId) -> StoreResult<()> {
     Ok(())
 }
 
-fn release_execution_in(tx: &Connection, task: &TaskId) -> StoreResult<()> {
+fn release_execution_in(tx: &Connection, task: &WorkId) -> StoreResult<()> {
     let id = [task.as_str()];
     // A terminated carrier may have exited before recording its final step.
     let open = super::task_work::task_open_graph_pairs("?1");
@@ -1383,7 +1345,7 @@ fn release_execution_in(tx: &Connection, task: &TaskId) -> StoreResult<()> {
 
 fn assign_task_owner_in(
     conn: &Connection,
-    task: &TaskId,
+    task: &WorkId,
     assignee: Option<&str>,
 ) -> StoreResult<()> {
     // Unassign can clear a closed Task. Only open Tasks restore an assignee.
@@ -1414,9 +1376,9 @@ mod tests {
     use super::{log_in, read_log, Reading};
     use crate::test_fixture::unowned_task as store_with_unowned_task;
     use loopflow_model::durable::{
-        MachineId, MachineRef, OwnershipEntryId, OwnershipKind, TaskId, TaskOwner,
-        TaskOwnershipEntry,
+        MachineId, MachineRef, OwnershipEntryId, OwnershipKind, TaskOwner, TaskOwnershipEntry,
     };
+    use loopflow_model::id::WorkId;
 
     fn row(
         kind: OwnershipKind,
@@ -1426,7 +1388,7 @@ mod tests {
     ) -> TaskOwnershipEntry {
         TaskOwnershipEntry {
             id: OwnershipEntryId::new(),
-            task_id: TaskId::new(),
+            task_id: WorkId::new(),
             kind,
             person: Some(person.into()),
             person_key: None,

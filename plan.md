@@ -43,7 +43,7 @@ Must pass with:
 | `idx_tasks_sync_channel ON tasks(sync_channel)` | `collapsed` | A strict prefix of `tasks_sync_channel_rank`; the same migration drops it, so the table keeps its index count. |
 | Wire `Work.rank` (read) vs `lf work update --rank` (write) | `survives` (deferred) | Read is the stored key, write is a zero-based board position. Swift decodes `rank` and never reads it. See `## Deferred findings`. |
 | `planning_order::scope_for_work` / `ancestry::placement_subtree` | `survives` | Still owns board membership for explicit reorders (`reorder_in`), tracker order reconciliation (`observe_in`), initial project link order (`send_local_order_in`), and tracker queries. No longer called on Task creation. |
-| `ancestry::nearest_area` CTE alias `l` | `collapsed` | Rename `lineage l` → `lineage ancestor` so `query_plans::growing_scans` stops confusing it with `work_links l`. |
+| `ancestry::nearest_area` CTE alias `l` | `collapsed` | Use `lineage` without an alias so `query_plans::growing_scans` stops confusing it with `work_links l`. |
 | `work_records::save_issue_link` on new Tasks | `survives` unchanged | Two constant-cost statements per creation; skipping them by a four-variant field allowlist adds a guard and does not serve the outcome. Touch only if the unfiltered scan assertion names a real scan there, and then fix that statement's plan. |
 
 **Migration-only piece (no new table or column):**

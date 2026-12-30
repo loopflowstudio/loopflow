@@ -3,7 +3,7 @@
 <p>
   Area: how a Task gets its place in the plan order, for one repository holding 2,000+ Tasks
   spread over the repository's own list and several linked tracker Projects. Reviewed against
-  built code at <code>3e3200955</code>. Decision: iterate once, for one failing wire test.
+  built code at <code>c30363612</code>. Decision: advance. Both targets from the last pass hold.
 </p>
 
 <h2>Domain concepts against the code</h2>
@@ -30,8 +30,8 @@
     </tr>
     <tr>
       <td>Rank as an opaque key</td>
-      <td>Storage tests now assert order. One wire fixture still pins a fresh Task at <code>0</code>.</td>
-      <td>Mismatch, and it fails a test. See below.</td>
+      <td>Storage tests assert order. The one wire fixture built from a fresh Task records the served key, <code>1</code>.</td>
+      <td>Matches since <code>c30363612</code>.</td>
     </tr>
     <tr>
       <td>Rank as people and agents meet it</td>
@@ -44,27 +44,24 @@
 <h2>Biggest mismatch and recommendation</h2>
 
 <p>
-  The storage change is what the plan asked for and nothing more. What it missed is the first
-  place the new key shows on the wire: the repository row shares its own channel and holds key
-  <code>0</code>, so the first Task in any repository now reads <code>rank: 1</code>.
-  <code>local_planning::public_local_plan_matches_desktop</code> compares that Task against a
-  pinned fixture and fails.
+  Nothing in the built change disagrees with the domain model any more. The mismatch that
+  remains is one the change makes easier to meet and did not create: <code>rank</code> read from
+  <code>lf work show --json</code> is the stored key, while <code>lf work update --rank N</code>
+  takes a zero-based position on the board. Recommendation: a separate Task that removes
+  <code>rank</code> from <code>Work</code> on the wire.
 </p>
 
 <lf-component name="before-after">
   <div slot="before">
-    <p><strong>Committed</strong>: the append, and the fixture that still expects a dense start.</p>
-    <lf-file path="rust/loopflow-storage/src/sqlite/planning_order.rs" lines="38-44"></lf-file>
+    <p><strong>Committed</strong>: the first Task in a repository reads the key after the repository row's.</p>
     <lf-file path="tests/fixtures/dto/local_task.json" lines="78-82"></lf-file>
+    <p><code>lf work update &lt;ID&gt; --rank 1</code> on that Task asks for the second place on its board, not for where it is.</p>
   </div>
   <div slot="after">
-    <p><strong>Recommended</strong>: the fixture records the key that is served.</p>
-    <pre><code>      "rank": 1,</code></pre>
+    <p><strong>Recommended, separate outcome</strong>: no <code>rank</code> on the wire.</p>
     <p>
-      The Rust test is the fixture's only reader. The other way out, an
-      <code>id &lt;&gt; sync_channel</code> filter in <code>next_rank</code> so the first key is
-      <code>0</code> again, is the decoration the plan review already removed: it buys a familiar
-      number and gives up the covering seek.
+      List order already travels as array order. <code>--rank N</code> stays the one number a
+      person or agent ever handles, and it means a position.
     </p>
   </div>
 </lf-component>
@@ -76,30 +73,30 @@
 <h2>Review targets</h2>
 <ul>
   <li>
-    <strong>Unmet.</strong> <code>public_local_plan_matches_desktop</code> passes. Evidence:
-    37 of 38 <code>local_planning::</code> and <code>planning_lookup_tests::</code> tests pass on
-    <code>3e3200955</code>; this one reports <code>rank: 1</code> against a pinned <code>0</code>.
+    <strong>Met.</strong> <code>local_planning::public_local_plan_matches_desktop</code> passes on
+    <code>c30363612</code> (<code>.lf/scratch/rank-lib.log</code>).
   </li>
   <li>
-    <strong>Unchecked.</strong> No other test pins a fresh Task's raw key. The remaining
-    candidates in the <code>loopflow</code> crate are listed in <code>plan.md</code> with the
-    command.
+    <strong>Met.</strong> No other test pins a fresh Task's raw key. Of 290 selected
+    <code>loopflow</code> tests, 286 pass. The four that do not are unrelated to rank: two Git
+    wrapper tests and one Node lookup pass in process isolation, and
+    <code>open_delivers_exact_task_to_desktop_without_preparing_its_execution</code> compares a
+    Desktop link with and without <code>?session=</code> in code this branch does not touch.
+    <code>next_rank</code> has one caller and <code>idx_tasks_sync_channel</code> has no reader left.
   </li>
 </ul>
 <p>
-  The plan's own acceptance check holds: six storage tests pass, the seek is
+  The plan's acceptance check holds: the seek is
   <code>SEARCH tasks USING COVERING INDEX tasks_sync_channel_rank (sync_channel=?)</code> before
   and after <code>ANALYZE</code>, creation runs the same statement count at 20 and 2,000 Tasks on
-  both board kinds, and <code>check_migrations.py</code> accepts the index swap.
+  both board kinds (60 root, 64 linked Project), and <code>check_migrations.py</code> accepts the
+  index swap. Left to CI: workspace clippy, the full suites, and the three tests that need a
+  disposable installation.
 </p>
 
 <h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="1. A wire fixture pins the first Task at rank 0" recommendation="Fix here">
-  <p><em>This work.</em> One line in <code>tests/fixtures/dto/local_task.json</code>. Reversible.</p>
-</lf-component>
-
-<lf-component name="decision" id="f2" title="2. rank reads a key, --rank writes a position" recommendation="File Task">
+<lf-component name="decision" id="f2" title="1. rank reads a key, --rank writes a position" recommendation="File Task">
   <p>
     <em>Separate outcome.</em> After this change the two disagree on any board that has not been
     reordered, including a repository's very first Task. An agent that reads a neighbour's
@@ -118,10 +115,10 @@
     it across the repository until that board is reordered. No real case found.
   </li>
   <li>
-    <code>plan.md</code> carried a duplicated block of four sections after <code>## Passes</code>;
-    removed in this pass. No content was lost.
+    The Desktop link assertion in <code>rust/loopflow/tests/global_commands.rs:1186</code> fails
+    here in isolation with both code paths unchanged from base. Separate outcome if CI agrees.
   </li>
 </ul>
 
 <h2>Open questions</h2>
-<p>None block the build. Finding 2 is the only choice that cannot be undone once shipped, and it is not part of this Task.</p>
+<p>None block the build. Finding 1 is the only choice that cannot be undone once shipped, and it is not part of this Task.</p>

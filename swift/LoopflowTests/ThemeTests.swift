@@ -262,18 +262,20 @@ struct ThemeTests {
         #expect(store.effectiveTheme.palette.definition.diffRemoved == before.diffRemoved)
         store.editTheme { palette, _ in palette.diffRemoved = palette.text }
         #expect(!store.canApply)
-        #expect(store.draftErrors.contains { $0.contains("contrast on Removed") })
-        #expect(store.draftErrors.contains { $0.contains("text selection on removed word requires 1.2:1") })
-        #expect(store.draftErrors == store.selectedTheme.readabilityErrors)
+        let errors = store.draftErrors
+        #expect(errors.contains { $0.contains("contrast on Removed") })
+        #expect(errors.contains { $0.contains("text selection on removed word requires 1.2:1") })
+        #expect(errors == store.selectedTheme.readabilityErrors)
+
         let editor = try ThemeEditor(appearance: store).inspect()
         #expect(try editor.find(button: "Apply").isDisabled())
         let callouts = editor.findAll(InlineCallout<EmptyView>.self)
-        #expect(callouts.count == 1)
-        let callout = try #require(callouts.first).actualView()
+        try #require(callouts.count == 1)
+        let callout = try callouts[0].actualView()
         #expect(callout.sentence == "Theme cannot be applied")
         #expect(callout.tone == .failure)
         #expect(callout.detail == nil)
-        #expect(callout.machine == store.draftErrors.joined(separator: "\n"))
+        #expect(callout.machine == errors.joined(separator: "\n"))
     }
 
     @Test func ghosttyMappingUsesAnsiForAccentAndStatusInks() throws {

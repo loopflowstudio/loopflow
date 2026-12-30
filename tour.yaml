@@ -1,11 +1,21 @@
 at: 685875fcd5cbd88f6b6992e0a430655e60e0f40c
 first:
   - path: docs/surfaces.md
-    why: Documents the unified resolution rule
+    why: Unified CLI session workspace resolution contract
+  - path: rust/loopflow-storage/src/session.rs
+    why: SessionSummaryWorkspace replaces workspace_id on summaries
   - path: rust/loopflow-storage/src/sqlite/sessions.rs
-    why: Membership query shared with SessionStatus
+    why: Single LEFT JOIN on session_workspace_sql
+  - path: rust/loopflow-storage/src/address.rs
+    why: Shared observed Git worktree root helper
   - path: rust/loopflow-execution/src/ops/session/workspace.rs
-    why: CLI resolver rebuilt on that query
-  - path: rust/loopflow-execution/src/ops/session/tests.rs
-    why: Behavior tests
+    why: Synchronous CLI resolver and cross-surface parity tests
+  - path: rust/loopflow-execution/src/ops/session.rs
+    why: Drops card(); unifies list, listed, and surface
+  - path: rust/loopflow/src/lf/commands/screens.rs
+    why: Calls sync listed directly without block_on
+  - path: rust/loopflow-storage/src/query_plans.rs
+    why: Pins one ancestor seek and one PK lookup
+  - path: rust/loopflow/tests/session_cli_tests.rs
+    why: Verifies task status missing-checkout parity
 hide: []

@@ -1,0 +1,314 @@
+<header>
+  <h1>Ship review: Unify CLI Session workspace resolution</h1>
+  <p>
+    <strong>Task:</strong> <code>f1ee7e</code> ·
+    <strong>PR:</strong> <a href="https://github.com/loopflowstudio/loopflow/pull/2431">#2431</a> ·
+    <strong>Base:</strong> <code>a97459325</code> ·
+    <strong>HEAD:</strong> <code>685875fcd</code> (<code>dbff8beff</code> + <code>410d5091d</code>)
+  </p>
+  <p>
+    <code>lf session ls</code>, <code>lf session show</code>, <code>lf session resume --prepare</code>,
+    and <code>lf task status</code> now read a Session's Workspace from the exact same SQLite
+    <code>session_workspace_sql</code> membership rule that populates <code>SessionStatus.workspace_id</code>,
+    retiring the second resolver built on <code>task_checkout_paths()</code> and <code>git::worktree_root</code>.
+  </p>
+</header>
+
+<section>
+  <h2>What changes for the person</h2>
+  <p>
+    Session cards, Session lists, <code>lf task status</code>, and <code>machine.state</code> now agree on
+    which live Workspace (and Task) a recorded Session belongs to — including nested worktrees, moved
+    checkouts, and disappeared directories.
+  </p>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Situation</th>
+        <th>Before (<code>WorkspaceResolver</code>)</th>
+        <th>After (<code>session_workspace_sql</code>)</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Nested unregistered Git repo inside a live Workspace</strong></td>
+        <td><code>git::worktree_root</code> stopped at the inner <code>.git</code>; CLI dropped <code>task_id</code> while <code>SessionStatus.workspace_id</code> kept the enclosing Workspace.</td>
+        <td>Belongs to the closest enclosing live <code>workspaces</code> row — CLI and <code>SessionStatus.workspace_id</code> agree.</td>
+      </tr>
+      <tr>
+        <td><strong>Missing checkout on a Task's primary Session</strong></td>
+        <td><code>ops::session::listed</code> skipped workspace association; <code>lf task status</code> omitted <code>checkout missing</code> while <code>lf session show</code> showed it.</td>
+        <td><code>listed</code>, <code>list</code>, and <code>surface</code> share one sync pass; <code>lf task status</code> prints <code>Conversation: running · checkout missing</code>.</td>
+      </tr>
+      <tr>
+        <td><strong>Workspace moved or ended</strong></td>
+        <td><code>task_checkout_paths()</code> matched old exact roots or returned <code>"Task checkout is unavailable"</code> on existing non-Git paths.</td>
+        <td><code>task_id</code> comes only from a live Workspace's <code>work_id</code>. Outside any live Workspace, existing Git checkouts show their root with <code>task_id: null</code>; missing paths show <code>cwd</code> with <code>unavailable</code>.</td>
+      </tr>
+      <tr>
+        <td><strong>Repository / Wave primary Session</strong></td>
+        <td>Always resolved via <code>git::worktree_root</code> with <code>task_id: None</code>.</td>
+        <td>Keeps <code>task_id: null</code> even inside a live Workspace, and falls back to <code>cwd</code> outside Git.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <p>Try it against the current Machine registry:</p>
+  <pre><code data-no-check>lf session show session_c3eb4921f9fe4937ab3feaf87b0188be</code></pre>
+  <pre><code data-no-check>session_c3eb4921f9fe4937ab3feaf87b0188be · active · f1ee7e ship-review
+agent: agy:gemini-4-neon-high
+work: flow / f1ee7e
+ws: /Users/jack/.lf/workspaces/loopflow-306e2db2/f1ee7e-unify-cli-session
+next: lf session transcript session_c3eb4921f9fe4937ab3feaf87b0188be · lf session steers session_c3eb4921f9fe4937ab3feaf87b0188be</code></pre>
+
+  <p>JSON shape emitted by <code>lf session show &lt;id&gt; --json</code> (wire shape unchanged):</p>
+  <pre><code data-no-check>{
+  "cwd": "/Users/jack/.lf/workspaces/loopflow-306e2db2/f1ee7e-unify-cli-session",
+  "workspace": {
+    "machine_id": "home_87e5dc2c4d2e0cac17957a17c89c5c50",
+    "task_id": "f1ee7eef-a370-86db-b3a6-06636c667700",
+    "unavailable": null,
+    "worktree": "/Users/jack/.lf/workspaces/loopflow-306e2db2/f1ee7e-unify-cli-session"
+  },
+  "status_line": null
+}</code></pre>
+
+  <p>Run the cross-surface parity test against a real <code>SqliteStore</code>:</p>
+  <pre><code>cargo test -p loopflow-execution --lib ops::session::workspace::</code></pre>
+</section>
+
+<section>
+  <h2>How it works</h2>
+  <p>
+    Click each stage to inspect the exact diff and the types future work builds on.
+  </p>
+
+  <div class="lf-split">
+    <div class="lf-sticky">
+      <lf-map group="stage">
+        <lf-node key="query" title="summary_query" kicker="loopflow-storage" delta="LEFT JOIN workspaces" diff="changed">
+          Joins the closest live Workspace once inside the materialized page read.
+        </lf-node>
+        <lf-node key="summary" title="SessionSummaryWorkspace" kicker="loopflow-storage" delta="replaces workspace_id" diff="added">
+          Carries { id, path, work_id } on SessionSummary without a second DB query.
+        </lf-node>
+        <lf-node key="associate" title="workspace::associate" kicker="loopflow-execution" delta="sync · observed Git" diff="changed">
+          Deletes WorkspaceResolver; uses observe + address::worktree_root_with only when unowned.
+        </lf-node>
+        <lf-node key="surfaces" title="list / listed / surface" kicker="execution + CLI" delta="card() deleted" diff="changed">
+          Unifies all CLI Session reads and Task status through one synchronous finish step.
+        </lf-node>
+        <lf-tier label="Storage">query</lf-tier>
+        <lf-tier label="Model">summary</lf-tier>
+        <lf-tier label="Resolver">associate</lf-tier>
+        <lf-tier label="Surfaces">surfaces</lf-tier>
+        <lf-edge from="query" to="summary" diff="changed"></lf-edge>
+        <lf-edge from="summary" to="associate" diff="changed"></lf-edge>
+        <lf-edge from="associate" to="surfaces" diff="changed"></lf-edge>
+      </lf-map>
+    </div>
+
+    <div>
+      <section data-panel="stage:query">
+        <h3>1. Single SQLite join &amp; pinned query plan</h3>
+        <p>
+          <code>summary_query</code> joins <code>workspaces</code> directly on the scalar
+          <code>session_workspace_sql("a")</code> subquery — the same ancestor walk that
+          populates <code>machine_sessions</code> and <code>SessionStatus.workspace_id</code>.
+          No migration or schema change is needed.
+        </p>
+        <lf-diff path="rust/loopflow-storage/src/sqlite/sessions.rs" lines="720-735">
+          <lf-note line="727">
+            One atomic snapshot: <code>ws.id</code>, <code>ws.path</code>, and <code>ws.work_id</code>
+            come from the same row without a second SQLite read or extra materialized CTE.
+          </lf-note>
+        </lf-diff>
+        <lf-diff path="rust/loopflow-storage/src/sqlite/sessions.rs" lines="833-848"></lf-diff>
+        <p>
+          <code>query_plans.rs</code> pins both single-card and paged summary queries to zero
+          growing scans, one <code>workspaces_live_path (path=?)</code> seek, and one
+          <code>sqlite_autoindex_workspaces_1 (id=?)</code> primary-key lookup:
+        </p>
+        <lf-diff path="rust/loopflow-storage/src/query_plans.rs" lines="553-597"></lf-diff>
+      </section>
+
+      <section data-panel="stage:summary">
+        <h3>2. Internal projection type: <code>SessionSummaryWorkspace</code></h3>
+        <p>
+          <code>SessionSummary.workspace_id: Option&lt;WorkspaceId&gt;</code> becomes
+          <code>workspace: Option&lt;SessionSummaryWorkspace&gt;</code>. <code>session_get</code>
+          projects <code>ws.id</code> onto <code>SessionStatus.workspace_id</code>, while CLI
+          surfaces read <code>ws.path</code> and <code>ws.work_id</code> from the same struct.
+        </p>
+        <lf-diff path="rust/loopflow-storage/src/session.rs" lines="360-377">
+          <lf-note line="363">
+            Shared internal type for storage and execution; wire DTO <code>SessionWorkspace</code>
+            stays unchanged (protocol revision 60).
+          </lf-note>
+        </lf-diff>
+        <lf-diff path="rust/loopflow-storage/src/address.rs" lines="40-54">
+          <lf-note line="50">
+            <code>worktree_root_with</code> shares <code>.git/HEAD</code>, <code>gitdir:</code>,
+            and <code>.git/</code> exclusion between direct disk walks and served <code>observe</code> reads.
+          </lf-note>
+        </lf-diff>
+      </section>
+
+      <section data-panel="stage:associate">
+        <h3>3. Synchronous CLI resolver &amp; observed fallback</h3>
+        <p>
+          <code>WorkspaceResolver</code>, <code>Store::task_checkout_paths</code>, and the
+          <code>"Task checkout is unavailable"</code> branch are deleted. <code>associate</code> is
+          synchronous and takes a <code>git_root</code> closure so <code>list</code> can memoize
+          unowned cwd lookups per page while single-card reads skip allocating a map.
+        </p>
+        <lf-diff path="rust/loopflow-execution/src/ops/session/workspace.rs" lines="33-85">
+          <lf-note line="33">
+            Served-read invariant: <code>observed_worktree_root</code> checks filesystem entries via
+            <code>observe</code> (no raw <code>std::fs</code> or <code>git::worktree_root</code>).
+          </lf-note>
+          <lf-note line="59">
+            Missing-on-disk directories skip Git entirely, keep <code>worktree = cwd</code>, and
+            append <code> · checkout missing</code> when the Session is running.
+          </lf-note>
+        </lf-diff>
+      </section>
+
+      <section data-panel="stage:surfaces">
+        <h3>4. Unified CLI callers &amp; Task status parity</h3>
+        <p>
+          Deleting async <code>ops::session::card</code> collapses <code>listed</code> and
+          <code>surface</code> onto one synchronous <code>finish_card</code> helper, removes
+          <code>runtime::block_on</code> from <code>screens::session_card</code>, and brings
+          <code>lf task status</code> into parity on missing checkouts.
+        </p>
+        <lf-diff path="rust/loopflow-execution/src/ops/session.rs" lines="908-935">
+          <lf-note line="919">
+            Paged lists cache <code>observed_worktree_root</code> by <code>cwd</code> within the page.
+          </lf-note>
+        </lf-diff>
+        <lf-diff path="rust/loopflow-execution/src/ops/session.rs" lines="982-1007"></lf-diff>
+        <lf-diff path="rust/loopflow/src/lf/commands/screens.rs" lines="270-280"></lf-diff>
+        <lf-diff path="rust/loopflow/tests/session_cli_tests.rs" lines="2862-2878"></lf-diff>
+      </section>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>Trade-offs &amp; scope notes</h2>
+  <ul>
+    <li>
+      <strong><code>SessionWorkspace</code> wire shape kept unchanged:</strong> adding
+      <code>workspace_id</code> or moving <code>machine_id</code> out of <code>Option&lt;SessionWorkspace&gt;</code>
+      requires a server protocol bump (60 → 61), Swift mirror updates, and DTO fixture churn for
+      zero new wire consumers. Deferred to <code>f1</code> below; if that follow-up proceeds,
+      running <code>lf tech-review</code> will help decide between bumping <code>SessionWorkspace</code>
+      vs. converging CLI JSON onto <code>contract::Session</code>.
+    </li>
+    <li>
+      <strong>Direct <code>LEFT JOIN</code> instead of a second materialized CTE:</strong>
+      simpler SQL while <code>session_summaries_seek_the_closest_workspace_once</code> proves
+      SQLite performs one indexed ancestor lookup and one primary-key seek per row.
+    </li>
+    <li>
+      <strong>Missing subdirectory inside a live Workspace sets <code>worktree = cwd</code>:</strong>
+      names the exact vanished directory instead of falsely claiming a live Workspace root
+      disappeared (identical to <code>ws.path</code> when <code>cwd == ws.path</code>; one-line
+      swap in <code>associate</code> if root display is preferred).
+    </li>
+    <li>
+      <strong>Documented behavior change:</strong> <code>docs/surfaces.md</code> records that
+      <code>workspace</code> follows the closest live Workspace, moving a Workspace can change
+      <code>workspace.task_id</code> while the Session keeps its recorded <code>work</code>, and
+      repository/Wave primaries keep <code>workspace.task_id</code> null.
+    </li>
+    <li>
+      <strong>Security surface:</strong> no credential forwarding, telemetry, outbound network,
+      mobile/Tailscale auth, or release/install code changed.
+    </li>
+  </ul>
+</section>
+
+<section>
+  <h2>Outside findings</h2>
+
+  <lf-component name="decision" id="f1" title="1. SessionWorkspace couples SSH machine_id, carries unused task_id, and omits workspace_id" recommendation="File Task">
+    <p>
+      <strong>Separate outcome · medium cost</strong> (server protocol bump 60 → 61, Swift mirrors,
+      <code>server_schema.json</code> + DTO fixtures, upgrade note).
+    </p>
+    <p>
+      <code>SessionWorkspace</code> currently packs Machine verification (<code>machine_id</code>,
+      read only by <code>ssh.rs</code>), checkout display/availability (<code>worktree</code>,
+      <code>unavailable</code>), and <code>task_id</code> (zero production Rust or Swift readers)
+      into <code>Option&lt;SessionWorkspace&gt;</code>, while omitting <code>workspace_id</code>.
+      Because <code>workspace</code> is <code>None</code> for standalone non-Git Sessions,
+      <code>lf --machine &lt;remote&gt; session resume --prepare</code> rejects them with
+      <em>"Session reply does not belong to the addressed Machine"</em>, and CLI JSON callers
+      cannot join a <code>SessionRecord</code> to its <code>WorkspaceId</code>.
+    </p>
+    <lf-file path="rust/loopflow/src/lf/commands/ssh.rs" lines="373-412"></lf-file>
+    <p>
+      <strong>Choices:</strong>
+      <strong>1a (Recommended)</strong> — File a follow-up Task for the next protocol bump to move
+      <code>machine_id</code> out of <code>Option&lt;SessionWorkspace&gt;</code>, expose
+      <code>workspace_id</code> (or converge CLI JSON onto <code>contract::Session</code>), and
+      retire unused <code>task_id</code>.
+      <strong>1b</strong> — Drop and keep <code>SessionWorkspace</code> as-is.
+    </p>
+    <p>
+      <button data-lf='{"kind":"work.create","title":"Decouple SessionWorkspace wire shape from SSH machine_id and expose workspace_id"}'>File Task (1a)</button>
+    </p>
+  </lf-component>
+
+  <lf-component name="decision" id="f2" title="2. Remaining second checkout-owner rule in SqliteStore::task_checkout_owner" recommendation="File Task">
+    <p>
+      <strong>Separate outcome · small cost</strong> (1–2 files + attribution audit).
+    </p>
+    <p>
+      <code>checkout_owner_in</code> (used by <code>starting_task_in</code>, <code>work_route.rs</code>,
+      and <code>turns::raw</code>) still resolves Task ownership via <code>address::worktree_root</code>
+      + exact root equality (<code>workspaces_live_root</code>) + obsolete
+      <code>ORDER BY c.work_id LIMIT 1</code> tie-breaking. Real tension to settle: nested-repo
+      isolation may be deliberate when attributing newly started Work (<code>starting_task_in</code>),
+      whereas <code>turns::raw</code> appears alongside recorded Sessions in <code>lf session ls</code>
+      under a different ownership rule.
+    </p>
+    <lf-file path="rust/loopflow-storage/src/sqlite/task_work.rs" lines="87-127"></lf-file>
+    <p>
+      <strong>Choices:</strong>
+      <strong>2a (Recommended)</strong> — File a small follow-up Task to audit
+      <code>starting_task_in</code> / <code>work_route.rs</code> / <code>turns::raw</code> and
+      remove the dead tie-breaker.
+      <strong>2b</strong> — Drop and leave exact-root ownership separate from recorded-Session Workspace membership.
+    </p>
+    <p>
+      <button data-lf='{"kind":"work.create","title":"Audit SqliteStore::task_checkout_owner vs session_workspace_sql and remove dead tie-breaker"}'>File Task (2a)</button>
+    </p>
+  </lf-component>
+
+  <h3>Dropped (no follow-up Task needed)</h3>
+  <ul>
+    <li>
+      <strong>Pre-PR-#2426 symlink <code>cwd</code> Sessions:</strong> Sessions recorded before
+      <code>6deb2419a</code> with an uncanonicalized symlink <code>cwd</code> get
+      <code>summary.workspace = None</code> (matching <code>SessionStatus.workspace_id = None</code>)
+      until restarted or relocated; on disk they still report their canonical <code>worktree</code>
+      via <code>observed_worktree_root</code>, and managed <code>~/.lf/workspaces/</code> checkouts
+      are unaffected.
+    </li>
+    <li>
+      <strong>Missing subdirectory <code>worktree</code> path (<code>.lf/scratch/questions.md</code> #2):</strong>
+      Keeping <code>worktree = cwd</code> reports the exact missing path; reversible one-line swap
+      to <code>ws.path</code> if root reporting is ever wanted.
+    </li>
+    <li>
+      <strong>Unrelated test flake during <code>review-and-publish</code>:</strong>
+      <code>ops::session::tests::preparing_a_consumed_first_launch_offers_try_again_and_changes_nothing</code>
+      failed once after <code>lf sync</code> and passed immediately in isolation and in full
+      <code>ops::session::</code> reruns; unrelated to this branch's diff.
+    </li>
+  </ul>
+</section>

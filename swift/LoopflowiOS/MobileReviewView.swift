@@ -163,7 +163,7 @@ struct MobileReviewView: View {
                                away: away, message: machineConnectionMessage) { path, html in
                         MobileReviewPage(html: html, path: path, fragment: fragment, client: feed.client,
                                          interaction: (comments, {
-                            try await query.workspaceFile(workspace, machine: machine, path: $0)
+                            try await query.workspaceFile(address, path: $0)
                         }), openLink: fileLinks.reviewHandler(openPage: selectPage), fragmentChanged: { live in
                             guard review.selection(target, wide: false)?.withoutFragment == pageID else { return }
                             selectPage(path, live)

@@ -26,8 +26,7 @@ public final class WorkFilesTree {
     private(set) var checkout: String?
     @ObservationIgnored private let client: RemoteMobileClient
     @ObservationIgnored private var revision: String?
-    /// Where the Work was last found; nil until it is looked up.
-    @ObservationIgnored private var found: WorkPlacement?
+    @ObservationIgnored private var address: WorkspaceAddress?
 
     public init(client: RemoteMobileClient, work: WorkId) {
         self.client = client
@@ -36,8 +35,8 @@ public final class WorkFilesTree {
 
     /// The Workspace to list, looking again until the Work has one.
     private func workspaceAddress() async throws -> WorkspaceAddress? {
-        if found?.workspace == nil { found = try await client.placement(for: work) }
-        return found?.address
+        if address == nil { address = try await client.placement(for: work).address }
+        return address
     }
 
     /// Read `path`'s first page again.
@@ -48,9 +47,8 @@ public final class WorkFilesTree {
                 listings[path] = nil
                 return
             }
-            let page = try await client.query.workspaceFiles(address.workspace, machine: address.machine,
-                                                           directory: path)
-            guard !Task.isCancelled, address == found?.address else { return }
+            let page = try await client.query.workspaceFiles(address, directory: path)
+            guard !Task.isCancelled, address == self.address else { return }
             notStarted = false
             listings[path] = .value(Listing(entries: page.entries, nextCursor: page.nextCursor, receivedAt: .now))
         } catch {
@@ -63,9 +61,8 @@ public final class WorkFilesTree {
         guard case .value(var listing) = listings[path], let cursor = listing.nextCursor else { return }
         do {
             guard let address = try await workspaceAddress() else { return }
-            let page = try await client.query.workspaceFiles(address.workspace, machine: address.machine,
-                                                           directory: path, cursor: cursor)
-            guard !Task.isCancelled, address == found?.address,
+            let page = try await client.query.workspaceFiles(address, directory: path, cursor: cursor)
+            guard !Task.isCancelled, address == self.address,
                   case .value(let current) = listings[path], current == listing else { return }
             listing.entries += page.entries
             listing.nextCursor = page.nextCursor
@@ -128,12 +125,12 @@ public final class WorkFilesTree {
                     let current = try await client.placement(for: work)
                     try Task.checkCancellation()
                     seen = next
-                    found = current
+                    address = current.address
                     if current == watched { continue }
                     files?.cancel()
                     files = nil
                     watched = current
-                    if let address = current.address {
+                    if let address {
                         files = Task { [weak self] in await self?.watchFiles(address) }
                     } else {
                         machineID = current.machine
@@ -150,7 +147,7 @@ public final class WorkFilesTree {
                     files?.cancel()
                     files = nil
                     watched = nil
-                    found = nil
+                    address = nil
                     unavailable = machineConnectionMessage(error)
                 }
             }

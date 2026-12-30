@@ -261,7 +261,7 @@ final class SessionChatTests: XCTestCase {
         let page = try XCTUnwrap(review.pages.first)
         XCTAssertEqual(page.work, fixture.work.id)
         XCTAssertEqual(page.title, "Draft recovery")
-        let file = try await query.workspaceFile(page.address.workspace, machine: page.address.machine, path: page.path)
+        let file = try await query.workspaceFile(page.address, path: page.path)
         XCTAssertTrue(file.content?.contains("<h1>Draft recovery</h1>") == true)
         let groups = ReviewGroups(review.landed, ended: { fixture.feed.row($0)?.ended }, next: review.next)
         XCTAssertEqual(groups.openMerged.map(\.id), [WorkId(HeldServer.task(2))])

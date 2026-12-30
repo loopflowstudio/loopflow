@@ -127,10 +127,6 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
 
     /// The Session the Work opens on, as the Machines report it; nil before it
     /// has one. An unreachable owner throws, so it never reads as none.
-    public func primarySession(work: WorkId) async throws -> String? {
-        try await primarySession(of: query.workDetail(work).work)
-    }
-
     private func primarySession(of work: Work) async throws -> String? {
         let owner = work.owner?.machineId
         var placements: [MobileWorkRow.Placement] = []
@@ -194,8 +190,8 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
             operation = .sessionAttach(session: id, task: work.rawValue)
         case .shell:
             let shell = try await shell(work: work)
-            address = .shell(machine: shell.machine, workspace: shell.0, shellID: shell.shellID)
-            operation = .workspaceShellAttach(shell.0, machine: shell.machine, shellID: shell.shellID)
+            address = .shell(machine: shell.machine, workspace: shell.workspace, shellID: shell.shellID)
+            operation = .workspaceShellAttach(shell.workspace, machine: shell.machine, shellID: shell.shellID)
         }
         do { return (try await request(operation).decode(Ticket.self), address) }
         catch let error as ServerError where error.code == .notFound && !error.notStarted { throw SessionNotRunning() }
@@ -218,7 +214,7 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
                                      rows: size.rows, cols: size.columns, task: work.rawValue)
         case .shell:
             let shell = try await shell(work: work)
-            operation = .workspaceShellStart(shell.0, machine: shell.machine, shellID: shell.shellID,
+            operation = .workspaceShellStart(shell.workspace, machine: shell.machine, shellID: shell.shellID,
                                              rows: size.rows, cols: size.columns)
         }
         // Starting a terminal can spawn its holder over SSH; wait for the server

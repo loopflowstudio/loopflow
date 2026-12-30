@@ -48,7 +48,7 @@ public final class TerminalLink {
         }
     }
 
-    let work: MobileWork
+    private let work: WorkId
     public let target: TerminalTarget
     public let replies: TerminalReplies
     public var address: TerminalAddress? { attachment?.address }
@@ -82,7 +82,7 @@ public final class TerminalLink {
 
     public init(client: RemoteMobileClient, work: MobileWork, target: TerminalTarget, timing: TimingObserver? = nil) {
         self.client = client
-        self.work = work
+        self.work = work.id
         self.target = target
         replies = client.terminalReplies(for: work.id)
         self.timing = timing
@@ -115,11 +115,11 @@ public final class TerminalLink {
         hasSnapshot = false
         openingObserved = false
         if case .session = target {
-            self.opening = timing?.begin(.opening(work: work.id))
+            self.opening = timing?.begin(.opening(work: work))
         }
         let opening = generation
         do {
-            let link = try await client.terminalAttachment(target, work: work.id) { opening == generation }
+            let link = try await client.terminalAttachment(target, work: work) { opening == generation }
             guard opening == generation else { link.close(); return }
             attachment = link
             try await link.attach(size: size)
@@ -167,7 +167,7 @@ public final class TerminalLink {
         state = .opening
         let opening = generation
         do {
-            try await client.start(target, work: work.id, size: size) { [weak self] step in
+            try await client.start(target, work: work, size: size) { [weak self] step in
                 Task { @MainActor [weak self] in
                     guard let self, self.generation == opening, self.state == .opening else { return }
                     self.startupStep = step

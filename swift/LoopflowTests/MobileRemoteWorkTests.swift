@@ -79,7 +79,7 @@ struct MobileRemoteWorkTests {
             try await conversation.waitFor("mini received quit")
             let stopped = try await conversation.finish()
             try #require(stopped.status == 0, "\(stopped.output)")
-            let session = try #require(try await client.primarySession(work: work.id))
+            let session = try #require(try await client.work(id: work.id).primarySession)
             let viewer = TerminalLink(client: client, work: work, target: .session(session))
             defer { viewer.close() }
             let sessionScreen = TerminalScreen(viewer)

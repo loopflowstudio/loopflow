@@ -611,10 +611,10 @@ public struct RegistryQuery: Sendable {
 
     /// One page of a Workspace directory's immediate entries, directories first;
     /// `cursor` is the previous page's `nextCursor`. The empty path is the root.
-    public func workspaceFiles(_ workspace: WorkspaceId, machine: String?, directory: String,
-                               cursor: String? = nil) async throws -> TaskDirectory {
-        try await serve(.workspaceFilesLs(workspace, machine: machine, path: directory.isEmpty ? "." : directory,
-                                            cursor: cursor, showIgnored: false)).decode(TaskDirectory.self)
+    public func workspaceFiles(_ address: WorkspaceAddress, directory: String, cursor: String? = nil) async throws -> TaskDirectory {
+        try await serve(.workspaceFilesLs(address.workspace, machine: address.machine,
+                                          path: directory.isEmpty ? "." : directory, cursor: cursor, showIgnored: false))
+            .decode(TaskDirectory.self)
     }
 
     /// One Work's complete patch, or the patch for a selected changed file.
@@ -625,16 +625,16 @@ public struct RegistryQuery: Sendable {
     }
 
     /// One file of a Workspace, read on the Machine that holds it.
-    public func workspaceFile(_ workspace: WorkspaceId, machine: String?, path: String, at: String? = nil,
+    public func workspaceFile(_ address: WorkspaceAddress, path: String, at: String? = nil,
                               maxBytes: UInt64? = nil) async throws -> TaskFileSnapshot {
-        try await serve(.workspaceFileRead(workspace, machine: machine, path: path, at: at, maxBytes: maxBytes))
+        try await serve(.workspaceFileRead(address.workspace, machine: address.machine, path: path, at: at, maxBytes: maxBytes))
             .decode(TaskFileSnapshot.self)
     }
 
     /// Matching paths across a Workspace.
-    public func workspaceFind(_ workspace: WorkspaceId, machine: String?, query: String? = nil,
+    public func workspaceFind(_ address: WorkspaceAddress, query: String? = nil,
                               limit: UInt? = nil) async throws -> TaskFileInventory {
-        try await serve(.workspaceFilesFind(workspace, machine: machine, query: query, limit: limit))
+        try await serve(.workspaceFilesFind(address.workspace, machine: address.machine, query: query, limit: limit))
             .decode(TaskFileInventory.self)
     }
 

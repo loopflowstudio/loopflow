@@ -40,7 +40,6 @@ actor WorkFixtureTransport: WorkTransport {
     private var triageWrite: (@Sendable (String, WorkId) async throws -> Void)?
     private(set) var triageWrites: [(action: String, work: WorkId)] = []
     private(set) var sessionFeedOpens: [WorkTreeProjection.SessionAddress: Int] = [:]
-    private var failNextSessionOpen = false
     private var sessionFeeds: [String: [String: [UUID: AsyncThrowingStream<Session, any Error>.Continuation]]] = [:]
     private(set) var closedShells: [String] = []
     private var sessionScript = "printf 'Work fixture terminal\\r\\n'; exec /bin/cat"
@@ -161,7 +160,7 @@ actor WorkFixtureTransport: WorkTransport {
         running["checkpoints"] = []
         running["workspaces"] = []
         let studioPresence: [String: Any] = [
-            "id": "session_work_fixture", "title": "Fixture Work 4", "state": "active", "availability": NSNull(),
+            "id": "session_work_fixture", "title": "Fixture Work 4", "state": "active", "availability": NSNull(), "workspace_id": NSNull(),
         ]
         running["sessions"] = [studioPresence]
         running["agent"] = [
@@ -171,7 +170,7 @@ actor WorkFixtureTransport: WorkTransport {
         running["sentence"] = "Implement is running."
         let companionId = "session_work_companion"
         let companionPresence: [String: Any] = [
-            "id": companionId, "title": "Inspect the checked head", "state": "active", "availability": "available",
+            "id": companionId, "title": "Inspect the checked head", "state": "active", "availability": "available", "workspace_id": NSNull(),
         ]
         second["works"] = [running, [
             "work_id": primaryWorkId, "attended": false, "auto": false, "status": "idle", "status_word": NSNull(), "failed": false,
@@ -216,7 +215,6 @@ actor WorkFixtureTransport: WorkTransport {
         var studioSession = try Self.cast(sessionObjects.first) as [String: Any]
         studioSession["status"] = studioPresence
         studioSession["work_id"] = running["work_id"]
-        studioSession["workspace_id"] = NSNull()
         studioSession["viewers"] = NSNull()
         studioSession["run_id"] = studioRun.status.id.rawValue
         studioSession["run_step_id"] = studioRun.status.currentStepId?.rawValue
@@ -872,14 +870,11 @@ extension WorkFixtureTransport {
         if steerFeeds[id]?.isEmpty == true { steerFeeds.removeValue(forKey: id) }
     }
 
-    func failNextSessionFeed() { failNextSessionOpen = true }
-
     func observeSession(_ id: String, on machine: String) -> AsyncThrowingStream<Session, any Error> {
         callCount += 1
         sessionFeedOpens[.init(machine: machine, id: id), default: 0] += 1
         let (stream, continuation) = AsyncThrowingStream<Session, any Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
-        guard !failNextSessionOpen, isAvailable(machine), let session = sessions[machine]?[id] else {
-            failNextSessionOpen = false
+        guard isAvailable(machine), let session = sessions[machine]?[id] else {
             continuation.finish(throwing: FixtureError.offline)
             return stream
         }
@@ -954,10 +949,28 @@ extension WorkFixtureTransport {
     }
 
     func setSessionWorkspace(_ workspace: WorkspaceId, for id: String, on machine: String) throws {
-        guard let session = sessions[machine]?[id] else { throw FixtureError.invalidFixture }
+        guard let session = sessions[machine]?[id], let state = readings[machine]?.state else {
+            throw FixtureError.invalidFixture
+        }
         var fields = try Self.fields(session)
-        fields["workspace_id"] = workspace.rawValue
-        publishSession(try Self.decode(fields), on: machine)
+        var status: [String: Any] = try Self.cast(fields["status"])
+        status["workspace_id"] = workspace.rawValue
+        fields["status"] = status
+        let moved: Session = try Self.decode(fields)
+
+        func updated(_ rows: Any?) throws -> [[String: Any]] {
+            let rows: [[String: Any]] = try Self.cast(rows)
+            return rows.map { $0["id"] as? String == id ? status : $0 }
+        }
+        var body = try Self.fields(state)
+        body["unbound_sessions"] = try updated(body["unbound_sessions"])
+        var works: [[String: Any]] = try Self.cast(body["works"])
+        for index in works.indices {
+            works[index]["sessions"] = try updated(works[index]["sessions"])
+        }
+        body["works"] = works
+        publish(try Self.decode(body), on: machine)
+        publishSession(moved, on: machine)
     }
 
     func setViewerCount(_ count: UInt32, for id: String, on machine: String) throws {
@@ -1130,7 +1143,7 @@ extension WorkFixtureTransport {
         guard source != destination, isAvailable(destination), let target = readings[destination]?.state else {
             throw FixtureError.offline
         }
-        guard workspace.primaryRunId == nil, sessions[source]?.values.contains(where: { $0.workspaceId == workspace.id }) != true else {
+        guard workspace.primaryRunId == nil, sessions[source]?.values.contains(where: { $0.status.workspaceId == workspace.id }) != true else {
             throw FixtureError.moveHasExecution
         }
         let occupied = target.works.lazy.flatMap(\.workspaces).contains {

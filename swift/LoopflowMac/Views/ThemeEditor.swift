@@ -44,13 +44,10 @@ struct ThemeEditor: View {
                         ThemeColorPicker(title: "Selected text", rgb: paletteField(\.textSelectionInk))
                     }
                 }
-                colors("Activity", fields: [
-                    ("Working text", \.workingTone.inkRGB), ("Working fill", \.workingTone.fillRGB),
-                    ("Available text", \.availableTone.inkRGB), ("Available fill", \.availableTone.fillRGB),
-                    ("Warning text", \.warningTone.inkRGB), ("Warning fill", \.warningTone.fillRGB),
-                    ("Error text", \.failureTone.inkRGB), ("Error fill", \.failureTone.fillRGB),
-                    ("Success text", \.successTone.inkRGB), ("Success fill", \.successTone.fillRGB),
-                    ("Stopped text", \.stoppedTone.inkRGB), ("Stopped fill", \.stoppedTone.fillRGB),
+                colors("Status", fields: [
+                    ("Warning", \.warningTone.inkRGB),
+                    ("Error", \.failureTone.inkRGB),
+                    ("Success", \.successTone.inkRGB),
                 ])
                 colors("Diffs", fields: [
                     ("Added", \.diffAdded), ("Removed", \.diffRemoved),

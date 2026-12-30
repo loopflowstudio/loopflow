@@ -22,8 +22,8 @@ struct WorkPaletteTests {
         var environment = EnvironmentValues()
         environment.colorScheme = dark ? .dark : .light
         let text = [palette.text, palette.textSecondary, palette.textTertiary,
-                    palette.actionInk, palette.emphasisInk, palette.accentInk, palette.working,
-                    palette.available, palette.warning, palette.failure, palette.success]
+                    palette.actionInk, palette.emphasisInk, palette.accentInk,
+                    palette.warning, palette.failure, palette.success]
         let minimum = theme.hasPrefix("Contrast") ? 7.0 : 4.5
         let colors = palette.definition
         #expect(colors.textSelectionPaint.over(colors.stage) == colors.textSelectionFill)
@@ -50,8 +50,8 @@ struct WorkPaletteTests {
             for ink in [palette.text, palette.textSecondary] {
                 #expect(ratio(rgb(ink, environment), selected) >= 4.5, "\(theme): \(ink) on selected \(ground)")
             }
-            for ink in [palette.selectionEdge, palette.keyboardFocus, palette.working, palette.available,
-                        palette.warning, palette.failure, palette.success, colors.stoppedTone.ink] {
+            for ink in [palette.selectionEdge, palette.keyboardFocus,
+                        palette.warning, palette.failure, palette.success] {
                 #expect(ratio(rgb(ink, environment), selected) >= 3, "\(theme): \(ink) on selected \(ground)")
             }
         }
@@ -273,7 +273,6 @@ struct WorkPaletteTests {
         #expect(CalloutTone.failure.ink(in: palette) == palette.failure)
         #expect(WorkTone.failure.ink(in: palette) == palette.failure)
         #expect(WorkTone.warning.ink(in: palette) == palette.warning)
-        #expect(palette.available != palette.warning, "availability is not a warning")
     }
 
     @Test @MainActor func taskRowsUseTheReportedWordAndOmitIdleStatus() throws {

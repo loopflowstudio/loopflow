@@ -510,7 +510,7 @@ struct WorkDesktopTests {
             let address = try #require(live.first { workWindow.store.machineName($0.machine) == "Laptop" })
             var stream = await workWindow.store.observeSession(address).makeAsyncIterator()
             let first = try #require(try await stream.next())
-            let workspace = try #require(first.workspaceId)
+            let workspace = try #require(first.status.workspaceId)
             let workspaceSelection = ViewAddress.Place.workspace(machineId: address.machine, id: workspace)
             #expect(workWindow.store.projection.liveSessions(for: workspaceSelection) == [address])
             let strip = WorkSessionHeader(presence: first.status, viewers: first.viewers,
@@ -546,7 +546,7 @@ struct WorkDesktopTests {
     @Test func onlyClosedAndLiveSessionsAreWakeableButUnknownIsNot() throws {
         func status(_ state: String) throws -> SessionStatus {
             try JSONDecoder().decode(SessionStatus.self, from: Data(
-                #"{"id":"s","title":"t","state":"\#(state)","availability":null}"#.utf8))
+                #"{"id":"s","title":"t","state":"\#(state)","availability":null,"workspace_id":null}"#.utf8))
         }
         #expect(try WorkTreeProjection.isWakeable(status("closed")))
         #expect(try WorkTreeProjection.isWakeable(status("detached")))
@@ -718,7 +718,7 @@ struct WorkDesktopTests {
     }
 
     @Test(arguments: SessionLocation.allCases)
-    func workspacePageWatchesOnlyMountedSessionsAfterDiscovery(location: SessionLocation) async throws {
+    func workspacePageWatchesOnlyMountedSessions(location: SessionLocation) async throws {
         try await withLiveFixture(query: RegistryQuery()) { workWindow, fixture in
             let laptop = await fixture.localMachine()
             let state = try #require(workWindow.store.machines[laptop]?.state)
@@ -730,14 +730,6 @@ struct WorkDesktopTests {
             let session = try #require(state.unboundSessions.first)
             let other = WorkTreeProjection.SessionAddress(machine: laptop, id: session.id)
 
-            workWindow.navigate(to: .init(place: selection))
-            let (window, host) = CompanionFixture.mount(WorkPage(window: workWindow, selection: selection), width: 1440)
-            defer { window.contentView = nil }
-            try await eventually("the first Session mounts") {
-                window.layoutIfNeeded()
-                return workWindow.deck.existingPanes(for: selection)?.open == [own]
-            }
-
             switch location {
             case .sameWorkspace:
                 try await fixture.setSessionWorkspace(workspace.id, for: other.id, on: laptop)
@@ -748,11 +740,20 @@ struct WorkDesktopTests {
                 break
             }
             try await fixture.bindSession(other.id, on: laptop, to: work.workId)
-            try await eventually("the second feed closes after discovery", timeout: .seconds(5)) {
+            try await awaitWorkChange { workWindow.store.projection.work(for: other) == work.workId }
+            let expected = location == .sameWorkspace ? [own, other] : [own]
+            #expect(workWindow.store.projection.chatSessions(for: selection) == expected)
+            #expect(workWindow.store.projection.liveSessions(for: selection) == expected)
+
+            workWindow.navigate(to: .init(place: selection))
+            let (window, host) = CompanionFixture.mount(WorkPage(window: workWindow, selection: selection), width: 1440)
+            defer { window.contentView = nil }
+            try await eventually("only the primary Session mounts") {
                 window.layoutIfNeeded()
-                guard await fixture.sessionFeedOpens == [own: 1, other: 1] else { return false }
-                return await !fixture.hasSessionFeed(other.id, on: laptop)
+                guard workWindow.deck.existingPanes(for: selection)?.open == [own] else { return false }
+                return await fixture.hasSessionFeed(own.id, on: laptop)
             }
+            #expect(await fixture.sessionFeedOpens == [own: 1])
 
             let sentence = "Session “Record one Run” unavailable"
             await fixture.finishSessionFeed(own.id, on: laptop, throwing: RegistryQueryError("transport: disconnected"))
@@ -763,23 +764,23 @@ struct WorkDesktopTests {
             let showsSwitcher = host.axElement("Switch conversation") != nil
             #expect(showsSwitcher == (location == .sameWorkspace))
 
-            workWindow.store.retryFleet()
-            try await eventually("fleet retry reopens only the mounted feed") {
+            try await host.pressAX("Retry")
+            try await eventually("retry reopens only the mounted feed") {
                 window.layoutIfNeeded()
                 host.displayIfNeeded()
                 guard host.axElement(sentence) == nil else { return false }
                 return await fixture.hasSessionFeed(own.id, on: laptop)
             }
-            #expect(await fixture.sessionFeedOpens == [own: 2, other: 1])
+            #expect(await fixture.sessionFeedOpens == [own: 2])
 
             guard location == .sameWorkspace else { return }
             let panes = try #require(workWindow.deck.existingPanes(for: selection))
             panes.openBeside(other, from: own)
-            try await eventually("opening beside restarts the feed") {
+            try await eventually("opening beside starts the second feed") {
                 window.layoutIfNeeded()
                 return await fixture.hasSessionFeed(other.id, on: laptop)
             }
-            #expect(await fixture.sessionFeedOpens == [own: 2, other: 2])
+            #expect(await fixture.sessionFeedOpens == [own: 2, other: 1])
             try await fixture.setSessionWorkspace(sibling.id, for: other.id, on: laptop)
             try await eventually("the moved Session leaves both the pane and switcher") {
                 window.layoutIfNeeded()
@@ -792,27 +793,29 @@ struct WorkDesktopTests {
         }
     }
 
-    @Test func workspacePageCanRetryBeforeTheFirstSessionReading() async throws {
+    @Test func revisitingAWorkspaceKeepsTheSelectedConversationWithoutOpeningThePrimary() async throws {
         try await withLiveFixture(query: RegistryQuery()) { workWindow, fixture in
             let laptop = await fixture.localMachine()
             let state = try #require(workWindow.store.machines[laptop]?.state)
-            let workspace = try #require(state.unboundWorkspaces.first)
-            let session = try #require(state.unboundSessions.first)
+            let workspace = try #require(state.works.first?.workspaces.first)
             let selection = ViewAddress.Place.workspace(machineId: laptop, id: workspace.id)
-            await fixture.failNextSessionFeed()
+            let session = try #require(state.unboundSessions.first)
+            let selected = WorkTreeProjection.SessionAddress(machine: laptop, id: session.id)
+            try await fixture.setSessionWorkspace(workspace.id, for: session.id, on: laptop)
+            try await awaitWorkChange { workWindow.store.projection.chatSessions(for: selection).contains(selected) }
+            let members = workWindow.store.projection.chatSessions(for: selection)
+            let panes = try #require(workWindow.deck.panes(for: selection, sessions: members))
+            panes.show(selected)
+
             workWindow.navigate(to: .init(place: selection))
-            let (window, host) = CompanionFixture.mount(WorkPage(window: workWindow, selection: selection), width: 1100)
+            let (window, _) = CompanionFixture.mount(WorkPage(window: workWindow, selection: selection), width: 1440)
             defer { window.contentView = nil }
-            let sentence = "Session “\(session.title)” unavailable"
-            try await host.waitForAX(sentence)
-            try await host.pressAX("Retry")
-            try await eventually("retry discovers the Session is outside this Workspace", timeout: .seconds(5)) {
+            try await eventually("the retained conversation mounts") {
                 window.layoutIfNeeded()
-                host.displayIfNeeded()
-                guard host.axElement(sentence) == nil,
-                      await fixture.sessionFeedOpens[.init(machine: laptop, id: session.id)] == 2 else { return false }
-                return await !fixture.hasSessionFeed(session.id, on: laptop)
+                return await fixture.hasSessionFeed(selected.id, on: laptop)
             }
+            #expect(panes.focused == selected)
+            #expect(await fixture.sessionFeedOpens == [selected: 1])
         }
     }
 

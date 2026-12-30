@@ -82,6 +82,36 @@ fn descendant_admission_excludes_registration_of_a_missing_root() {
     assert!(store.task_owned(&task.id).unwrap());
 }
 
+#[cfg(unix)]
+#[test]
+fn session_workspace_follows_symlinked_directories_at_admission_and_relocation() {
+    let (dir, store, task, _) = loopflow_storage::test_fixture::task();
+    let checkout = dir.path().canonicalize().unwrap().join("checkout");
+    std::fs::create_dir(&checkout).unwrap();
+    let alias = dir.path().join("alias");
+    std::os::unix::fs::symlink(&checkout, &alias).unwrap();
+    let workspace = store
+        .reserve_workspace(&task.repository_id, &checkout, "here", "base", "here", None)
+        .unwrap();
+    let mut input = unpublished_conversation(None, None, 1);
+    input.cwd = alias.join("missing");
+    let session = crate::store::sessions::create_session(&store, input, None).unwrap();
+    assert_eq!(session.cwd, checkout.join("missing"));
+    let membership = || {
+        store
+            .machine_sessions(None)
+            .unwrap()
+            .pop()
+            .unwrap()
+            .workspace
+    };
+    assert_eq!(membership().as_ref(), Some(&workspace.id));
+    store.relocate_session(&session.id, dir.path()).unwrap();
+    assert_eq!(membership(), None);
+    store.relocate_session(&session.id, &alias).unwrap();
+    assert_eq!(membership(), Some(workspace.id));
+}
+
 #[test]
 fn missing_root_exclusion_preserves_taskless_session_admission() {
     let (dir, store, existing) = store_with_task();

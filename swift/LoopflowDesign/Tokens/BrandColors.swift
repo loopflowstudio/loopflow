@@ -25,12 +25,11 @@ public struct PaletteDefinition: Equatable, Sendable {
     public var textSelectionInk: ThemeRGB
     public var shadow: ThemeRGB
     public var selectionFill: ThemePaint
+    /// Preserved for Review page and website CSS.
     public var workingTone: ThemeTone
     public var warningTone: ThemeTone
-    public var availableTone: ThemeTone
     public var failureTone: ThemeTone
     public var successTone: ThemeTone
-    public var stoppedTone: ThemeTone
     public var diffAdded: ThemeRGB
     public var diffRemoved: ThemeRGB
 }
@@ -47,6 +46,7 @@ public struct ThemePaint: Equatable, Sendable {
 
 public struct ThemeTone: Equatable, Sendable {
     public var inkRGB: ThemeRGB
+    /// Status fills round-trip for Review pages and the website.
     public var fillRGB: ThemeRGB
     public var ink: Color { inkRGB.color }
 }
@@ -81,10 +81,7 @@ public struct LoopflowPalette: Sendable {
     public var shadow: Color { definition.shadow.color }
     public var diffAdded: DiffHighlight { DiffHighlight(word: definition.diffAdded.color) }
     public var diffRemoved: DiffHighlight { DiffHighlight(word: definition.diffRemoved.color) }
-    public var working: Color { definition.workingTone.ink }
     public var warning: Color { definition.warningTone.ink }
-    /// A conversation available for you to work in; never a warning.
-    public var available: Color { definition.availableTone.ink }
     public var failure: Color { definition.failureTone.ink }
     public var success: Color { definition.successTone.ink }
     public var selectionFill: Color { definition.selectionFill.color }
@@ -218,7 +215,6 @@ extension PaletteDefinition {
     }
 
     public var readabilityErrors: [String] {
-        let tones = [workingTone, warningTone, availableTone, failureTone, successTone, stoppedTone]
         var errors: [String] = []
         func check(_ label: String, _ ink: ThemeRGB, on base: ThemeRGB, ratio: Double = 4.5) {
             if ink.contrast(base) < ratio {
@@ -226,8 +222,8 @@ extension PaletteDefinition {
             }
         }
         let surfaces = Set(Ground.allCases.map { self[$0] })
-        let inks = [text, textSecondary, textTertiary, emphasisInk, accentInk, workingTone.inkRGB,
-                    warningTone.inkRGB, availableTone.inkRGB, failureTone.inkRGB, successTone.inkRGB]
+        let statusInks = [warningTone.inkRGB, failureTone.inkRGB, successTone.inkRGB]
+        let inks = [text, textSecondary, textTertiary, emphasisInk, accentInk] + statusInks
         for base in surfaces.sorted(by: { $0.hex < $1.hex }) {
             for ink in inks {
                 check("text", ink, on: base)
@@ -242,8 +238,8 @@ extension PaletteDefinition {
             check("selected row text", text, on: selected)
             check("selected row secondary text", textSecondary, on: selected)
             check("selected row focus ring", accentInk, on: selected, ratio: 3)
-            for tone in tones {
-                check("selected status glyph", tone.inkRGB, on: selected, ratio: 3)
+            for ink in statusInks {
+                check("selected status glyph", ink, on: selected, ratio: 3)
             }
         }
         for (_, ground) in Self.insetGrounds(stage: stage, text: text) {
@@ -255,9 +251,6 @@ extension PaletteDefinition {
         check("button text", accentText, on: accent)
         check("hover button text", accentText, on: accentHover)
         check("pressed button text", accentText, on: accentPressed)
-        for tone in tones {
-            check("status text", tone.inkRGB, on: tone.fillRGB)
-        }
         for line in Self.selectedDiffLines(stage: stage, desk: desk, text: text, accentInk: accentInk) {
             check("selected diff line text", text, on: line)
         }

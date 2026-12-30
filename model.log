@@ -1,0 +1,14 @@
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/002a40-make-repositoryid-projectid/rust/loopflow-model)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.75s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_model-05acad2f05da0664)
+
+running 6 tests
+test id::tests::tracker_import_preserves_new_work_and_prefixes_legacy_issues ... ok
+test id::tests::work_paths_keep_names_under_the_current_scope ... ok
+test id::tests::ids_round_trip_as_uuid_strings ... ok
+test id::tests::agent_session_preserves_opaque_provider_bytes_in_json_and_sql ... ok
+test id::tests::work_ids_keep_saved_identities ... ok
+test id::tests::work_scope_ids_validate_json_and_sql_before_conversion ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 38 filtered out; finished in 0.01s
+

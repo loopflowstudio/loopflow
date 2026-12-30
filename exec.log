@@ -1,0 +1,10 @@
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/002a40-make-repositoryid-projectid/rust/loopflow-storage)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/002a40-make-repositoryid-projectid/rust/loopflow-execution)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 34.19s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-6cb52117cce8fd6f)
+
+running 1 test
+test config::migrate::tests::malformed_legacy_scopes_are_recovered_without_losing_global_settings ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2075 filtered out; finished in 4.10s
+

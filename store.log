@@ -1,0 +1,39 @@
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/002a40-make-repositoryid-projectid/rust/loopflow-model)
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/002a40-make-repositoryid-projectid/rust/loopflow-storage)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 36.40s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_storage-b81d08d2aa041444)
+
+running 30 tests
+test query_plans::tests::a_write_that_changes_nothing_is_reported_and_a_read_is_not ... ok
+test query_plans::tests::a_move_in_flight_reads_its_row_and_the_ownership_log_by_index ... ok
+test query_plans::tests::a_tasks_children_are_read_by_index ... ok
+test query_plans::tests::a_walk_of_a_large_partial_index_is_a_scan ... ok
+test query_plans::tests::an_unchanged_viewer_poll_does_not_wait_for_another_write ... ok
+test query_plans::tests::a_steer_read_does_not_wait_for_another_write ... ok
+test query_plans::tests::a_tracker_pass_reads_its_queue_by_index ... ok
+test query_plans::tests::a_wave_lists_tasks_and_sessions_by_index ... ok
+test query_plans::tests::auto_reads_and_writes_plan_by_index ... ok
+test query_plans::tests::every_partial_index_on_a_growing_table_is_measured ... ok
+test query_plans::tests::every_measured_row_names_an_index ... ok
+test query_plans::tests::foreign_key_children_on_growing_tables_are_indexed ... ok
+test query_plans::tests::context_walk_reads_settings_memories_and_workspaces_by_index ... ok
+test query_plans::tests::hub_changes_and_unsent_fields_are_read_by_index ... ok
+test query_plans::tests::landing_repair_reads_seek_by_checkout_and_pr ... ok
+test query_plans::tests::retirement_sweeps_and_viewer_polls_plan_by_index ... ok
+test query_plans::tests::machine_sessions_plan_over_candidates_and_seek_by_work ... ok
+test query_plans::tests::local_planning_writes_read_the_task_by_index ... ok
+test query_plans::tests::scans_of_active_links_and_plan_changes_are_flagged ... ok
+test query_plans::tests::project_membership_seeks_ancestors_and_descendants_by_index ... ok
+test work::ancestry::tests::repository_ancestors_include_ended_work_and_skip_unplaced_ids ... ok
+test query_plans::tests::session_summaries_seek_the_closest_workspace_once ... ok
+test query_plans::tests::task_workspace_selectors_resolve_by_index ... ok
+test query_plans::tests::work_name_and_link_selectors_resolve_by_index ... ok
+test work::ancestry::tests::wave_reads_follow_parent_tasks_across_tracker_projects ... ok
+test work::ancestry::tests::work_paths_round_trip_across_unnamed_parents_and_scopes ... ok
+test query_plans::tests::workspace_delivery_uses_partial_indexes_with_a_large_ended_history ... ok
+test query_plans::tests::local_planning_writes_scale_on_root_and_linked_boards ... ok
+test query_plans::tests::session_lookups_and_steer_reads_plan_by_index ... ok
+test sqlite::plan_carriers::tests::rewrite_adoption_project_ids ... ok
+
+test result: ok. 30 passed; 0 failed; 0 ignored; 0 measured; 605 filtered out; finished in 30.18s
+

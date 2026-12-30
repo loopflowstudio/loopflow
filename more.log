@@ -1,0 +1,13 @@
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/002a40-make-repositoryid-projectid/rust/loopflow-model)
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/002a40-make-repositoryid-projectid/rust/loopflow-storage)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 13.46s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_storage-b81d08d2aa041444)
+
+running 4 tests
+test sqlite::scope_defaults::tests::personal_root_has_no_repository_placement ... ok
+test sqlite::work_memories::tests::repository_memory_requires_the_stored_owner_even_when_the_channel_matches ... ok
+test work::ancestry::tests::opaque_task_keys_are_not_exact_work_addresses ... ok
+test sqlite::plan_carriers::tests::rewrite_adoption_project_ids ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 633 filtered out; finished in 15.02s
+

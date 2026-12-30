@@ -93,6 +93,33 @@ struct WorkPaletteTests {
         }
     }
 
+    @Test("Terminal and app failures name both colors and show the measured contrast before the minimum")
+    func contrastMessages() {
+        var terminal = ThemeDefinition.light.terminal
+        terminal.foreground = ThemeRGB(0x76767F)
+        terminal.selectionForeground = terminal.selectionBackground
+        terminal.cursor = ThemeRGB(0xDC8A78)
+        terminal.cursorText = terminal.cursor
+        var colors = LoopflowPalette.light.definition
+        colors.warningInk = ThemeRGB(0x966300)
+        colors.accentText = colors.accent
+        let theme = ThemeDefinition(name: "Broken", palette: LoopflowPalette(colors), terminal: terminal)
+        #expect(theme.readabilityErrors == [
+            "Terminal foreground on background has 4.49:1 contrast; requires 4.5:1 (#76767F on #FFFFFF).",
+            "Terminal selection text on selection has 1.00:1 contrast; requires 4.5:1 (#171615 on #171615).",
+            "Terminal cursor text on cursor has 1.00:1 contrast; requires 4.5:1 (#DC8A78 on #DC8A78).",
+            "App warning ink on raised surface has 4.22:1 contrast; requires 4.5:1 (#966300 on #E9E9E6).",
+            "App button text on button has 1.00:1 contrast; requires 4.5:1 (#8B1E2D on #8B1E2D).",
+            "App button text on button hover has 1.17:1 contrast; requires 4.5:1 (#8B1E2D on #781A27).",
+            "App button text on button pressed has 1.38:1 contrast; requires 4.5:1 (#8B1E2D on #641620).",
+        ])
+    }
+
+    private func appError(_ subject: String, _ ink: ThemeRGB, on base: ThemeRGB, requires minimum: String = "4.5") -> String {
+        let measured = ThemeRGB.ratioText(ink.contrast(base))
+        return "App \(subject) has \(measured) contrast; requires \(minimum):1 (\(ink.css) on \(base.css))."
+    }
+
     @Test("A raised surface that matches body text names every failing ink")
     func pressedSurfaceContrast() {
         var colors = LoopflowPalette.dark.definition
@@ -103,7 +130,7 @@ struct WorkPaletteTests {
             ("warning ink", colors.warningInk), ("error ink", colors.failureInk), ("success ink", colors.successInk),
         ]
         let expected = inks.map { role, ink in
-            "App \(role) on raised surface requires 4.5:1 contrast (\(ink.css) on \(colors.surfaceElement.css))."
+            appError("\(role) on raised surface", ink, on: colors.surfaceElement)
         }
         #expect(colors.readabilityErrors == expected)
     }
@@ -122,7 +149,7 @@ struct WorkPaletteTests {
         grounds += [("muted surface", palette.surfaceMuted), ("raised surface", palette.surfaceElement)]
 
         let expected = grounds.map { name, base in
-            "App heading text on \(name) requires 4.5:1 contrast (\(palette.emphasisInk.css) on \(base.css))."
+            appError("heading text on \(name)", palette.emphasisInk, on: base)
         }
         #expect(palette.readabilityErrors == expected)
     }
@@ -132,15 +159,15 @@ struct WorkPaletteTests {
         var light = LoopflowPalette.light.definition
         light.linkInk = light.stage
         #expect(light.readabilityErrors == [
-            "App link text on desk requires 4.5:1 contrast (\(light.linkInk.css) on \(light.desk.css)).",
-            "App link text on stage requires 4.5:1 contrast (\(light.linkInk.css) on \(light.stage.css)).",
-            "App link text on unfocused stage requires 4.5:1 contrast (\(light.linkInk.css) on \(light.stageUnfocused.css)).",
+            appError("link text on desk", light.linkInk, on: light.desk),
+            appError("link text on stage", light.linkInk, on: light.stage),
+            appError("link text on unfocused stage", light.linkInk, on: light.stageUnfocused),
         ])
 
         var contrast = try #require(ThemeDefinition.builtins.first { $0.name == "Contrast" }).palette.definition
         contrast.linkInk = contrast.stage
         #expect(contrast.readabilityErrors == [
-            "App link text on desk, stage, unfocused stage requires 4.5:1 contrast (#000000 on #000000)."
+            "App link text on desk, stage, unfocused stage has 1.00:1 contrast; requires 4.5:1 (#000000 on #000000)."
         ])
     }
 
@@ -159,7 +186,7 @@ struct WorkPaletteTests {
         #expect(colors.textSecondary.contrast(base) >= 4.5)
         let selected = colors.selectionFill.over(base)
         #expect(colors.readabilityErrors == [
-            "App selected row secondary text on \(ground.name) requires 4.5:1 contrast (\(colors.textSecondary.css) on \(selected.css))."
+            appError("selected row secondary text on \(ground.name)", colors.textSecondary, on: selected)
         ])
     }
 
@@ -171,11 +198,11 @@ struct WorkPaletteTests {
         let names = dark ? "stage, background" : "stage, background, surface"
         let errors = colors.readabilityErrors
         #expect(errors.contains(
-            "App selected row secondary text on \(names) requires 4.5:1 contrast (\(colors.textSecondary.css) on \(selected.css))."
+            appError("selected row secondary text on \(names)", colors.textSecondary, on: selected)
         ))
         if dark {
             #expect(errors.contains(
-                "App selected row focus ring on \(names) requires 3.0:1 contrast (\(colors.accentInk.css) on \(selected.css))."
+                appError("selected row focus ring on \(names)", colors.accentInk, on: selected, requires: "3")
             ))
         }
         #expect(Set(errors).count == errors.count)
@@ -189,7 +216,7 @@ struct WorkPaletteTests {
         colors.failureInk = colors.warningInk
         colors.successInk = colors.warningInk
         let expected = ["warning ink", "error ink", "success ink"].map { role in
-            "App selected row \(role) on desk, stage, unfocused stage, background, surface requires 3.0:1 contrast (#888888 on #CCCCCC)."
+            "App selected row \(role) on desk, stage, unfocused stage, background, surface has 2.20:1 contrast; requires 3:1 (#888888 on #CCCCCC)."
         }
         #expect(colors.readabilityErrors.filter { $0.hasPrefix("App selected row ") } == expected)
     }
@@ -204,13 +231,13 @@ struct WorkPaletteTests {
             }
         }
         #expect(insetErrors() == [
-            "App tertiary text on code well requires 4.5:1 contrast (#FFFFFF on #F3F3F3).",
-            "App tertiary text on request tint requires 4.5:1 contrast (#FFFFFF on #EBEBEB).",
+            "App tertiary text on code well has 1.10:1 contrast; requires 4.5:1 (#FFFFFF on #F3F3F3).",
+            "App tertiary text on request tint has 1.19:1 contrast; requires 4.5:1 (#FFFFFF on #EBEBEB).",
         ])
 
         colors.text = colors.stage
         #expect(insetErrors() == [
-            "App tertiary text on code well, request tint requires 4.5:1 contrast (#FFFFFF on #FFFFFF)."
+            "App tertiary text on code well, request tint has 1.00:1 contrast; requires 4.5:1 (#FFFFFF on #FFFFFF)."
         ])
     }
 
@@ -221,14 +248,14 @@ struct WorkPaletteTests {
         colors.diffRemoved = colors.diffAdded
         let errors = colors.readabilityErrors
         #expect(errors.contains(
-            "App text selection on desk, stage, unfocused stage requires 1.25:1 contrast (#000000 on #000000)."
+            "App text selection on desk, stage, unfocused stage has 1.00:1 contrast; requires 1.25:1 (#000000 on #000000)."
         ))
         #expect(errors.contains(
-            "App text selection on selected diff line on stage, selected diff line on unfocused stage requires 1.2:1 contrast (#3D3512 on #3D3512)."
+            "App text selection on selected diff line on stage, selected diff line on unfocused stage has 1.00:1 contrast; requires 1.2:1 (#3D3512 on #3D3512)."
         ))
         #expect(errors.contains(
             "App text selection on added line on stage, added line on unfocused stage, " +
-            "removed line on stage, removed line on unfocused stage requires 1.2:1 contrast (#001E00 on #001E00)."
+            "removed line on stage, removed line on unfocused stage has 1.00:1 contrast; requires 1.2:1 (#001E00 on #001E00)."
         ))
     }
 
@@ -242,7 +269,7 @@ struct WorkPaletteTests {
             "App selected text on desk, stage, unfocused stage, surface, code well, request tint, added word, removed word, " +
             "added line on stage, added line on unfocused stage, removed line on stage, removed line on unfocused stage, " +
             "selected diff line on stage, selected diff line on unfocused stage, cursor row on stage, cursor row on unfocused stage " +
-            "requires 4.5:1 contrast (#000000 on #000000)."
+            "has 1.00:1 contrast; requires 4.5:1 (#000000 on #000000)."
         ])
     }
 
@@ -266,8 +293,8 @@ struct WorkPaletteTests {
         colors.diffRemoved = colors.text
         let errors = colors.readabilityErrors.filter { $0.hasPrefix("App text on ") || $0.hasPrefix("App secondary text on ") }
         #expect(errors == [
-            "App text on added word, removed word requires 4.5:1 contrast (#171615 on #171615).",
-            "App secondary text on added word, removed word requires 4.5:1 contrast (#565551 on #171615).",
+            "App text on added word, removed word has 1.00:1 contrast; requires 4.5:1 (#171615 on #171615).",
+            "App secondary text on added word, removed word has 2.42:1 contrast; requires 4.5:1 (#565551 on #171615).",
         ])
     }
 
@@ -278,8 +305,8 @@ struct WorkPaletteTests {
         colors.accentInk = ThemeRGB(0xFFFFFF)
         let errors = colors.readabilityErrors.filter { $0.hasPrefix("App selected diff line text") }
         #expect(errors == [
-            "App selected diff line text on stage, unfocused stage requires 4.5:1 contrast (#606060 on #3D3D3D).",
-            "App selected diff line text on code well requires 4.5:1 contrast (#606060 on #414141).",
+            "App selected diff line text on stage, unfocused stage has 1.72:1 contrast; requires 4.5:1 (#606060 on #3D3D3D).",
+            "App selected diff line text on code well has 1.62:1 contrast; requires 4.5:1 (#606060 on #414141).",
         ])
     }
 

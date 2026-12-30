@@ -254,8 +254,9 @@ struct ThemeTests {
         let before = store.selectedTheme.palette.definition
         #expect(before.diffAdded.hex == 0x808080)
         #expect(!store.canApply)
-        #expect(store.draftErrors.count == 1)
-        #expect(store.draftErrors.first?.contains("App diff text requires 4.5:1 contrast on Added") == true)
+        #expect(store.draftErrors == [
+            "App secondary text on added word requires 4.5:1 contrast (\(before.textSecondary.css) on #808080)."
+        ])
         store.editTheme { palette, _ in palette.diffAdded = ThemeRGB(0xB8D4F0) }
         #expect(store.canApply)
         #expect(store.effectiveTheme.palette.definition.successInk == before.successInk)
@@ -263,7 +264,8 @@ struct ThemeTests {
         store.editTheme { palette, _ in palette.diffRemoved = palette.text }
         #expect(!store.canApply)
         let errors = store.draftErrors
-        #expect(errors.contains { $0.contains("contrast on Removed") })
+        #expect(errors.contains("App text on removed word requires 4.5:1 contrast (\(before.text.css) on \(before.text.css))."))
+        #expect(errors.contains("App secondary text on removed word requires 4.5:1 contrast (\(before.textSecondary.css) on \(before.text.css))."))
         #expect(errors.contains { $0.contains("text selection on removed word requires 1.2:1") })
         #expect(errors == store.selectedTheme.readabilityErrors)
 
@@ -702,14 +704,17 @@ struct ThemeTests {
         let original = store.selectedTheme.palette.definition.textSelectionFill
         store.editTheme { palette, _ in palette.textSelectionFill = ThemeRGB(0xE5E5E2) }
         #expect(!store.canApply)
-        #expect(store.draftErrors.contains { $0.contains("Mobile text selection on stage code well requires 1.25:1") })
+        #expect(store.draftErrors.contains(
+            "App Mobile text selection on stage code well, background code well requires 1.25:1 contrast (#E5E5E2 on #F3F3F3)."
+        ))
 
         store.editTheme { palette, _ in palette.textSelectionFill = ThemeRGB(0xF0F0ED) }
         let errors = store.draftErrors
-        for ground in ["desk", "stage", "unfocused stage", "surface", "code well", "request tint"] {
+        #expect(errors.contains("App Mobile text selection on background, surface requires 1.25:1 contrast (#F0F0ED on #FFFFFF)."))
+        for ground in ["desk", "stage, surface", "unfocused stage", "code well", "request tint"] {
             #expect(errors.contains { $0.contains("App text selection on \(ground) requires 1.25:1") })
         }
-        for tint in ["added word", "removed word", "note line on stage", "cursor row on unfocused stage"] {
+        for tint in ["added word", "removed word", "selected diff line on stage", "cursor row on unfocused stage"] {
             #expect(errors.contains { $0.contains("text selection on \(tint) requires 1.2:1") })
         }
         store.editTheme { palette, _ in palette.textSelectionFill = original }

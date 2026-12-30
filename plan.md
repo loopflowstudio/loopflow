@@ -30,11 +30,12 @@ Proving:
 | Noun | Disposition | Reason / behavior |
 |---|---|---|
 | `TaskFilesRevision` | `survives` | Wire DTO for `workspace.files.watch`; unchanged schema and round-trip fixtures. |
-| `TaskFilesWatch` | `survives` | Owns workspace record tracking, checkout identity, watch registration, and scratch/tree invalidation. Its `watching: Option<CheckoutWatch>` becomes one private `Checkout` enum: `Ended`, `Missing(PathBuf)`, `Installing(CheckoutWatch)`, `Watching(CheckoutWatch)`, `Refused { path, reason }`. `reading()` never blocks and returns `TaskFilesReading`; `retry()` moves `Refused` back to a fresh attempt. |
+| `TaskFilesWatch` | `survives` | Owns workspace record tracking, checkout identity, watch registration, and scratch/tree invalidation. Built with one private `Checkout` enum: `Ended`, `Missing(PathBuf)`, `Watching(CheckoutWatch)`, `Refused { path, reason }`. Installing is `Watching` with no published checkout and an empty batch. `reading()` never blocks and returns `TaskFilesReading`; `retry()` moves `Refused` back to a fresh attempt. |
 | `TaskFilesReading` | `added` | What `reading()` returns: `Current(&TaskFilesRevision)`, `Missing(&TaskFilesRevision, &Path)` (the caller stats `path/.git`), `Installing`. Refusal is `Err`. Each variant names the one timer `Producer::files` arms. |
 | Blocking `reading()` + `Condvar` wait | `deleted` | Its only callers outside the server are tests (`rust/loopflow/tests/task_diff_tests.rs`, the module's unit test). They wait on their own wake channel. |
 | `missing_checkout()` / `record_changed()` | `collapsed` | Into `TaskFilesReading::Missing` and the `Refused { path, .. }` state: `reading()` in `Refused` rereads the record and returns the held refusal unless the recorded path changed. |
 | `InstallState` | `collapsed` | Into `Checkout::Installing` / `Watching` / `Refused`. With `route_fs_events` gated on `WatchState::Installed`, the first callback is the verdict: `Ok` installs, `Err` refuses. |
+| `FsWatchGuard::invalidate` / `FsWatches.stale` | `added` | Retires the native watch when a checkout is replaced at the same path while a second listener keeps the root in demand. |
 | `CheckoutWatch` | `survives` | Holds one `FsWatchGuard`, the pending path buffer, and checkout `(dev, ino)` identity. |
 | `PendingPaths` | `survives` | Shared callback buffer between `observe-fs` and `TaskFilesWatch` under its existing mutex; unchanged shape. |
 | `WatchState` (`observe/fs.rs`) | `survives` | Existing `Pending` / `Installed` / `Failed` state on `FsWatcher`; enforced in `route_fs_events` so non-`Installed` watches never receive premature path events before `finish_watches` delivers their verdict. |
@@ -101,7 +102,10 @@ Edited in place before implementation (`write-docs`):
 
 ## Deferred findings
 
-For `ship-review`; none blocks the outcome.
+For `ship-review`; none blocks the outcome. Built review at 97a4d4d2e reran the focused suites and the two-server demo on macOS: all passed.
+
+- `Checkout` has no `Installing` variant and `Ended` doubles as "not looked yet" (initial state and after `retry()`). Correct today because every exit from `Watching` calls `clear()`. An explicit `Installing(CheckoutWatch)` and `Unread` would cost about twenty lines in `ops/task/workspace.rs` with no behavior change.
+- The non-root Linux branch of `files_watch_recovers_directly_and_through_one_peer_connection` (real inotify refusal naming `denied`) has only CI to run it. A failure there belongs to this Task.
 
 - The stall test holds the process-wide `observe-fs` thread for about `2s`. CI's nextest isolates processes; under plain `cargo test` a concurrent watch install in the same binary waits behind it. If that flakes, move the stall proof to `loopflow-execution` on `Cache::with_fake_watcher()` and keep only the responsiveness assertion in the server test.
 - On Linux, a refused recursive `watch_root` may leave the partial inotify watches added before the refusal; `reconcile_watches` never calls `unwatch_root` for a failed root. Check in the Pass 3 Linux run; a fix is its own small Task.

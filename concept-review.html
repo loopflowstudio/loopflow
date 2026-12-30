@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LOO-1140 concept review: Task Files watch</title>
+<title>LOO-1140 concept review: Task Files watch (built)</title>
 <style>
 /* Written by scripts/theme_catalogue.py from Loopflow Light and Loopflow Dark. Do not edit.
  * Override individual properties in .lf/theme.css. */
@@ -1151,131 +1151,103 @@ button.lf-mark-number {
 </head>
 <body>
 <main class="lf-page">
-<h1>LOO-1140 concept review: Task Files watch</h1>
+<h1>LOO-1140 concept review: Task Files watch (built)</h1>
 
-<p>Area: one <code>workspace.files.watch</code> subscription from Desktop or Mobile to a checkout, either on the same Mac or relayed to an always-on Linux Machine. Plan review at <code>HEAD</code> = the checkout base; no code exists yet. The plan's outcome and wire choices hold. Its model of the checkout does not, and four fixes are now applied to <code>.lf/scratch/plan.md</code>.</p>
+<p>Area: one <code>workspace.files.watch</code> subscription from Desktop or Mobile to a checkout, on the same Mac or relayed to an always-on Linux Machine. Built review at <code>97a4d4d2e</code>. The outcome holds on macOS and the code's concepts match the domain in every place a subscriber can see. One private state is still inferred from two fields; it is below the bar and waits for <code>ship-review</code>.</p>
+
+<h2>Evidence run in this pass (macOS)</h2>
+<table>
+<thead><tr><th>Command</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td><code>cargo test -p loopflow-execution --lib ops::task::workspace::</code></td><td>2 passed</td></tr>
+<tr><td><code>cargo test -p loopflow-execution --lib observe::fs::tests::</code></td><td>11 passed (includes the Task Files event walk and the gate on non-installed watches)</td></tr>
+<tr><td><code>cargo test -p loopflow --lib server::subscriptions::tests::</code></td><td>16 passed (refusal held across marks, joins and retries; stall with <code>max_blocking_threads(2)</code>; checkout missing at open)</td></tr>
+<tr><td><code>cargo test -p loopflow --test served_reads files_watch_recovers</code></td><td>1 passed: two servers, direct and relayed, refusal then recovery, move aside then restore, live edit, with the relay's reconnect path disabled</td></tr>
+</tbody>
+</table>
+<p>Not run here: the non-root Linux branch of the demo (unreadable directory refusing a real recursive <code>inotify</code> install). On macOS the same test fails Git path preparation instead. Left to Linux CI.</p>
+
+<h2>Review targets</h2>
+<p><code>plan.md</code> carries no <code>## Review targets</code>. The three outcome items stand in:</p>
+<table>
+<thead><tr><th>Outcome</th><th>Verdict</th><th>Evidence</th></tr></thead>
+<tbody>
+<tr><td>1. Steady <code>unavailable</code> first frame, backoff, no duplicates, direct and relayed recovery</td><td>Met</td><td><code>files_hold_refusal_across_marks_joins_and_retries</code> (attempts spaced ≥1s then ≥2s; a mark answers with the held frame); the two-server demo reads the recovery frame immediately after the refusal on both streams</td></tr>
+<tr><td>2. Unrelated reads stay responsive under a stalled watcher</td><td>Met</td><td><code>files_stall_leaves_unrelated_reads_responsive_and_resumes</code> on a runtime with two blocking threads</td></tr>
+<tr><td>3. Checkout recovery without a planning write</td><td>Met</td><td><code>files_recover_when_a_checkout_missing_at_open_appears</code>; move-aside and restore in the demo; in-place replacement in the <code>observe::fs</code> event walk</td></tr>
+</tbody>
+</table>
 
 <h2>Domain vs code concepts</h2>
-
 <table>
-<thead><tr><th>Domain concept</th><th>Code today</th><th>Plan before this review</th><th>Verdict</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Verdict</th></tr></thead>
 <tbody>
-<tr><td>What a subscriber sees: a body, or "unavailable" with a reason</td><td><code>SubscriptionFrame.unavailable</code> / <code>body</code>; every Swift consumer already handles both in-stream</td><td>Use it for refusal and stall; keep the stream open</td><td>Matches. No wire or Swift change.</td></tr>
-<tr><td>Where the Workspace's checkout is, and whether it can be seen</td><td><code>current.checkout: Option</code> + <code>watching: Option</code>: two states (none, watching). Installing and refused are invisible; missing and ended are the same <code>None</code>.</td><td>Five states spread over <code>recorded_path</code>, <code>watching</code>, <code>InstallState</code>, a "committed" bool, <code>current.checkout</code>, read back through four methods</td><td><strong>Mismatch</strong>: one concept, five fields. See below.</td></tr>
-<tr><td>When to look again</td><td>Only a planning write or a watcher callback</td><td><code>Producer::files</code> owns every timer (install bound, backoff, missing-checkout stat)</td><td>Matches. Time lives in the async producer, state in <code>TaskFilesWatch</code>.</td></tr>
-<tr><td>Whether a watch is installed</td><td><code>WatchState</code> on <code>observe-fs</code>, but <code>route_fs_events</code> ignores it</td><td>Route only to <code>Installed</code>, so the first callback is the verdict</td><td>Matches, and it makes a second install-state enum unnecessary.</td></tr>
-<tr><td>A subscriber asking again (join or checkpoint)</td><td><code>Requested.generation</code> / <code>marked</code></td><td>Joins reuse the held frame; checkpoints probe the watcher once</td><td><strong>Mismatch</strong>: the relay sends every relay-side join to the peer as a <code>Mark</code>, so the distinction does not survive one hop.</td></tr>
+<tr><td>What a subscriber sees: a body, or "unavailable" with a reason</td><td><code>SubscriptionFrame</code> unchanged; <code>Producer::files</code> keeps the stream open</td><td>Matches. No wire or Swift change.</td></tr>
+<tr><td>Where the checkout is and whether it can be seen</td><td>One private <code>Checkout</code> enum with four variants; <code>reading()</code> returns <code>TaskFilesReading</code></td><td>Matches for ended, missing, watching, refused. <strong>Installing is inferred</strong> (below).</td></tr>
+<tr><td>When to look again</td><td>All three timers live in one <code>select!</code> in <code>Producer::files</code></td><td>Matches. <code>TaskFilesWatch</code> holds no clock.</td></tr>
+<tr><td>Whether a watch is installed</td><td><code>route_fs_events</code> skips watches that are not <code>Installed</code></td><td>Matches. The first callback is the verdict.</td></tr>
+<tr><td>A subscriber asking again</td><td>Any wake re-reads; a held refusal is re-published at the new generation and backoff advances only on a new attempt</td><td>Matches. Joins and marks behave alike, so the rule survives the relay hop.</td></tr>
+<tr><td>A checkout replaced at the same path</td><td><code>CheckoutIdentity</code> plus <code>FsWatchGuard::invalidate</code> and a <code>stale</code> set on <code>FsWatches</code></td><td>Matches, with one addition the plan did not have: a second listener keeps the root in demand, so drop-and-register alone would not replace the native watch.</td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: five checkout states, no type</h2>
-
-<p>Each state has exactly one wire outcome and one timer. That is the whole feature, and the plan had it only as prose.</p>
-
-<table>
-<thead><tr><th>Checkout state</th><th>Frame</th><th>Next look</th></tr></thead>
-<tbody>
-<tr><td>Ended or rebound in SQLite</td><td><code>checkout: null</code></td><td>planning write</td></tr>
-<tr><td>Missing on disk (record live)</td><td><code>checkout: null</code></td><td>1s stat of <code>.git</code></td></tr>
-<tr><td>Installing</td><td>nothing for 2s, then <code>unavailable</code></td><td>watcher verdict</td></tr>
-<tr><td>Watching</td><td>body</td><td>watcher event</td></tr>
-<tr><td>Refused</td><td><code>unavailable: reason</code></td><td>backoff 1s..60s, or a changed record</td></tr>
-</tbody>
-</table>
+<h2>Biggest mismatch: installing has no variant</h2>
+<p>The plan named five states. The code has four variants and reads the fifth off two other fields: a <code>Watching</code> checkout whose published <code>current.checkout</code> is still <code>None</code> and whose batch is empty. It is correct today because every exit from <code>Watching</code> calls <code>clear()</code> and only the install rescan sets <code>current.checkout</code>. Nothing a subscriber sees depends on it.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p>Today: two states, and a first reading that answers before the watcher has.</p>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task/workspace.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task/workspace.rs</span><span class="lf-codeblock-range">:96-104</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="96"><td class="lf-ln lf-ln-single">96</td><td>    pub fn reading(&amp;mut self) -&gt; Result&lt;&amp;TaskFilesRevision&gt; {</td></tr>
-<tr class="lf-code-row" data-line="97"><td class="lf-ln lf-ln-single">97</td><td>        if self.follow_record()? {</td></tr>
-<tr class="lf-code-row" data-line="98"><td class="lf-ln lf-ln-single">98</td><td>            return Ok(&amp;self.current);</td></tr>
-<tr class="lf-code-row" data-line="99"><td class="lf-ln lf-ln-single">99</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="100"><td class="lf-ln lf-ln-single">100</td><td>        let Some(watching) = &amp;mut self.watching else {</td></tr>
-<tr class="lf-code-row" data-line="101"><td class="lf-ln lf-ln-single">101</td><td>            return Ok(&amp;self.current);</td></tr>
-<tr class="lf-code-row" data-line="102"><td class="lf-ln lf-ln-single">102</td><td>        };</td></tr>
-<tr class="lf-code-row" data-line="103"><td class="lf-ln lf-ln-single">103</td><td>        let batch = std::mem::take(&amp;mut *watching.pending.lock().expect(&quot;file watch paths&quot;));</td></tr>
-<tr class="lf-code-row" data-line="104"><td class="lf-ln lf-ln-single">104</td><td>        if let Some(error) = batch.error {</td></tr>
+<p>At HEAD: the state and the test that stands in for the missing variant.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task/workspace.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task/workspace.rs</span><span class="lf-codeblock-range">:64-69</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>enum Checkout {</td></tr>
+<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>    Ended,</td></tr>
+<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td>    Missing(PathBuf),</td></tr>
+<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>    Watching(CheckoutWatch),</td></tr>
+<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>    Refused { path: PathBuf, reason: String },</td></tr>
+<tr class="lf-code-row" data-line="69"><td class="lf-ln lf-ln-single">69</td><td>}</td></tr>
 </tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task/workspace.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task/workspace.rs</span><span class="lf-codeblock-range">:124-146</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="124"><td class="lf-ln lf-ln-single">124</td><td>        // The record names a checkout before Git makes it; its CheckoutReady</td></tr>
-<tr class="lf-code-row" data-line="125"><td class="lf-ln lf-ln-single">125</td><td>        // event is the next planning write, which reads it again.</td></tr>
-<tr class="lf-code-row" data-line="126"><td class="lf-ln lf-ln-single">126</td><td>        let checkout = self</td></tr>
-<tr class="lf-code-row" data-line="127"><td class="lf-ln lf-ln-single">127</td><td>            .store</td></tr>
-<tr class="lf-code-row" data-line="128"><td class="lf-ln lf-ln-single">128</td><td>            .live_workspace(&amp;self.workspace)?</td></tr>
-<tr class="lf-code-row" data-line="129"><td class="lf-ln lf-ln-single">129</td><td>            .filter(|record| record.work_id.as_ref() == Some(&amp;self.current.task_id))</td></tr>
-<tr class="lf-code-row" data-line="130"><td class="lf-ln lf-ln-single">130</td><td>            .map(|record| record.path)</td></tr>
-<tr class="lf-code-row" data-line="131"><td class="lf-ln lf-ln-single">131</td><td>            .filter(|worktree| worktree.join(&quot;.git&quot;).exists());</td></tr>
-<tr class="lf-code-row" data-line="132"><td class="lf-ln lf-ln-single">132</td><td>        if checkout == self.current.checkout {</td></tr>
-<tr class="lf-code-row" data-line="133"><td class="lf-ln lf-ln-single">133</td><td>            return Ok(false);</td></tr>
-<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="135"><td class="lf-ln lf-ln-single">135</td><td>        self.watching = checkout</td></tr>
-<tr class="lf-code-row" data-line="136"><td class="lf-ln lf-ln-single">136</td><td>            .as_deref()</td></tr>
-<tr class="lf-code-row" data-line="137"><td class="lf-ln lf-ln-single">137</td><td>            .map(|path| self.watch(path))</td></tr>
-<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td>            .transpose()?;</td></tr>
-<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>        self.current.revision = checkout.as_ref().map(|_| uuid::Uuid::new_v4().to_string());</td></tr>
-<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>        self.current.scratch_files = checkout</td></tr>
-<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>            .as_deref()</td></tr>
-<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>            .and_then(|path| scan_scratch_files(path).ok())</td></tr>
-<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>            .unwrap_or_default();</td></tr>
-<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>        self.current.checkout = checkout;</td></tr>
-<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>        Ok(true)</td></tr>
-<tr class="lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td>    }</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task/workspace.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task/workspace.rs</span><span class="lf-codeblock-range">:155-162</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="155"><td class="lf-ln lf-ln-single">155</td><td>        // The first successful callback is the install rescan, even if</td></tr>
+<tr class="lf-code-row" data-line="156"><td class="lf-ln lf-ln-single">156</td><td>        // subsequent changes have already coalesced into the same batch.</td></tr>
+<tr class="lf-code-row" data-line="157"><td class="lf-ln lf-ln-single">157</td><td>        if batch.paths.is_empty() &amp;&amp; self.current.checkout.is_none() {</td></tr>
+<tr class="lf-code-row" data-line="158"><td class="lf-ln lf-ln-single">158</td><td>            return Ok(TaskFilesReading::Installing);</td></tr>
+<tr class="lf-code-row" data-line="159"><td class="lf-ln lf-ln-single">159</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="160"><td class="lf-ln lf-ln-single">160</td><td>        if self.current.checkout.is_none() {</td></tr>
+<tr class="lf-code-row" data-line="161"><td class="lf-ln lf-ln-single">161</td><td>            self.current.checkout = Some(watching.identity.path.clone());</td></tr>
+<tr class="lf-code-row" data-line="162"><td class="lf-ln lf-ln-single">162</td><td>        }</td></tr>
 </tbody></table></div></div>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p>Proposed (not code yet): one state, one reading, one retry.</p>
+<p>If taken later: the install rescan moves the variant, and <code>current.checkout</code> is written in one place.</p>
 <pre><code>enum Checkout {
+    Unread,                       // before the first look, and after retry()
     Ended,
     Missing(PathBuf),
     Installing(CheckoutWatch),
     Watching(CheckoutWatch),
     Refused { path: PathBuf, reason: String },
-}
-
-pub enum TaskFilesReading&lt;'a&gt; {
-    Current(&amp;'a TaskFilesRevision),
-    Missing(&amp;'a TaskFilesRevision, &amp;'a Path),
-    Installing,
-}
-
-pub fn reading(&amp;mut self) -&gt; Result&lt;TaskFilesReading&lt;'_&gt;&gt;;
-pub fn retry(&amp;mut self); // Refused -&gt; look again</code></pre>
-<p><code>Producer::files</code> matches once and arms the timer that state names. <code>missing_checkout()</code>, <code>record_changed()</code>, <code>InstallState</code> and the "committed" bool have nothing left to do.</p>
+}</code></pre>
+<p>Cost: about twenty lines in one file, no behavior change, no test change beyond the constructor.</p>
 
   </div>
 </div>
 
-
-<p>Where the watcher drops the verdict today. Every registration receives events, whatever its state:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/observe/fs.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/observe/fs.rs</span><span class="lf-codeblock-range">:660-668</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="660"><td class="lf-ln lf-ln-single">660</td><td>                routed.rescan(watch, error);</td></tr>
-<tr class="lf-code-row" data-line="661"><td class="lf-ln lf-ln-single">661</td><td>                continue;</td></tr>
-<tr class="lf-code-row" data-line="662"><td class="lf-ln lf-ln-single">662</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="663"><td class="lf-ln lf-ln-single">663</td><td>            match &amp;watch.sink {</td></tr>
-<tr class="lf-code-row" data-line="664"><td class="lf-ln lf-ln-single">664</td><td>                Sink::Paths(callback) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="665"><td class="lf-ln lf-ln-single">665</td><td>                    let paths: Vec&lt;_&gt; = paths</td></tr>
-<tr class="lf-code-row" data-line="666"><td class="lf-ln lf-ln-single">666</td><td>                        .clone()</td></tr>
-<tr class="lf-code-row" data-line="667"><td class="lf-ln lf-ln-single">667</td><td>                        .filter_map(|(path, _)| watch.paths.relative(path))</td></tr>
-<tr class="lf-code-row" data-line="668"><td class="lf-ln lf-ln-single">668</td><td>                        .collect();</td></tr>
-</tbody></table></div></div>
 
 <h2>Findings</h2>
 
-<div class="lf-decision" data-decision-id="f1">
+<div class="lf-decision" data-decision-id="b1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. Model the checkout as one enum; the reading returns it</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">1. Make Installing a variant</span>
+    <span class="lf-decision-rec">Recommended: Defer to ship-review</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> Applied to the plan. Deletes two query methods and two fields the plan would have added. Reversible.</p>
+<p><em>Separate outcome, small; not a target.</em> Private to one module, reversible, and no failing case exists. Recorded under Deferred findings.</p>
 </div>
-  <div data-choice="f1" data-label="1. Model the checkout as one enum; the reading returns it">
+  <div data-choice="b1" data-label="1. Make Installing a variant">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1283,39 +1255,23 @@ pub fn retry(&amp;mut self); // Refused -&gt; look again</code></pre>
 </div>
 
 
-<div class="lf-decision" data-decision-id="f2">
+<div class="lf-decision" data-decision-id="b2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. Delete the synchronous reading() and its Condvar</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">2. Ended doubles as &#39;not looked yet&#39;</span>
+    <span class="lf-decision-rec">Recommended: Defer to ship-review</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> The plan kept a blocking <code>reading()</code> with a 2s <code>Condvar</code> wait "for direct callers". The only callers outside the server are tests: <code>rust/loopflow/tests/task_diff_tests.rs:287</code> and the module's own unit test. That is a production wait path that exists for tests, and it is the exact blocking wait the Task removes from the server. Tests wait on their own wake channel instead. Applied to the plan.</p>
-</div>
-  <div data-choice="f2" data-label="2. Delete the synchronous reading() and its Condvar">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f3">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">3. During backoff, any newer generation re-sends the held frame</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>This work.</em> The plan let an explicit checkpoint probe the watcher while a join did not. <code>Producer::peer</code> forwards every relay-side generation bump as a <code>Mark</code>, joins included, so a relayed join would bypass backoff and a direct one would not. One rule instead: only the backoff timer, <code>retry()</code> from it, or a changed record touches the watcher. Desktop's Retry button re-subscribes, which starts a fresh producer when it was the last subscriber. Applied to the plan.</p>
-<div class="lf-codeblock" data-path="rust/loopflow/src/server/subscriptions.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/subscriptions.rs</span><span class="lf-codeblock-range">:768-773</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="768"><td class="lf-ln lf-ln-single">768</td><td>        self.latest.send_modify(|latest| latest.ready = true);</td></tr>
-<tr class="lf-code-row" data-line="769"><td class="lf-ln lf-ln-single">769</td><td>        loop {</td></tr>
-<tr class="lf-code-row" data-line="770"><td class="lf-ln lf-ln-single">770</td><td>            let requested = lock(&amp;self.requested).generation;</td></tr>
-<tr class="lf-code-row" data-line="771"><td class="lf-ln lf-ln-single">771</td><td>            if requested &gt; asked {</td></tr>
-<tr class="lf-code-row" data-line="772"><td class="lf-ln lf-ln-single">772</td><td>                peer.checkpoint(requested).await?;</td></tr>
-<tr class="lf-code-row" data-line="773"><td class="lf-ln lf-ln-single">773</td><td>                asked = requested;</td></tr>
+<p><em>Note.</em> <code>open()</code> starts in <code>Checkout::Ended</code> and <code>retry()</code> returns to it, though the Workspace has not ended. <code>follow_record</code> always resolves it before anything reads it, so it never reaches a frame. Folds into finding 1.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task/workspace.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task/workspace.rs</span><span class="lf-codeblock-range">:129-134</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="129"><td class="lf-ln lf-ln-single">129</td><td>    /// Only the retry timer or a different record can start another attempt.</td></tr>
+<tr class="lf-code-row" data-line="130"><td class="lf-ln lf-ln-single">130</td><td>    pub fn retry(&amp;mut self) {</td></tr>
+<tr class="lf-code-row" data-line="131"><td class="lf-ln lf-ln-single">131</td><td>        if matches!(self.checkout, Checkout::Refused { .. }) {</td></tr>
+<tr class="lf-code-row" data-line="132"><td class="lf-ln lf-ln-single">132</td><td>            self.checkout = Checkout::Ended;</td></tr>
+<tr class="lf-code-row" data-line="133"><td class="lf-ln lf-ln-single">133</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>    }</td></tr>
 </tbody></table></div></div>
 </div>
-  <div data-choice="f3" data-label="3. During backoff, any newer generation re-sends the held frame">
+  <div data-choice="b2" data-label="2. Ended doubles as &#39;not looked yet&#39;">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1323,16 +1279,15 @@ pub fn retry(&amp;mut self); // Refused -&gt; look again</code></pre>
 </div>
 
 
-<div class="lf-decision" data-decision-id="f4">
+<div class="lf-decision" data-decision-id="b3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">4. Test seam: fault one root on the real watcher, not a swapped shared watcher</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">3. Linux refusal demo is unproven on this Machine</span>
+    <span class="lf-decision-rec">Recommended: Leave to CI</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> <code>Producer::files</code> reaches the watcher through <code>Cache::shared()</code>, which is one per test process. The plan's "fake watcher hook on <code>observe::Cache</code>" would replace it for every test in the <code>loopflow</code> lib binary under plain <code>cargo test</code>, and a fake backend delivers no real edits, so "a new edit arrives after recovery" would not be proven. Instead: a <code>#[cfg(any(test, feature = "test-support"))]</code> per-root fault (refuse or hold) consulted before <code>backend.watch_root</code>, keyed by a tempdir path. Recovery and the live edit then run through the real backend. Applied to the plan.</p>
-<p>Remaining cost: the stall test holds the shared <code>observe-fs</code> thread for about 2s. CI's nextest isolates processes; under plain <code>cargo test</code> a concurrent watch install waits behind it. Recorded under Deferred findings.</p>
+<p><em>This work, deferred check.</em> The non-root Linux branch asserts the refusal names the unreadable directory. It can only run on Linux CI. If it fails there, the fix belongs to this Task.</p>
 </div>
-  <div data-choice="f4" data-label="4. Test seam: fault one root on the real watcher, not a swapped shared watcher">
+  <div data-choice="b3" data-label="3. Linux refusal demo is unproven on this Machine">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1340,15 +1295,15 @@ pub fn retry(&amp;mut self); // Refused -&gt; look again</code></pre>
 </div>
 
 
-<div class="lf-decision" data-decision-id="f5">
+<div class="lf-decision" data-decision-id="b4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">5. Keep the acknowledgement where it is</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">4. Partial inotify watches after a refused recursive install</span>
+    <span class="lf-decision-rec">Recommended: Separate Task if confirmed</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> The plan moved <code>latest.ready = true</code> into each branch, delaying the subscription acknowledgement by up to 2s. Today it follows <code>TaskFilesWatch::open</code>, and the relay's open waits on exactly that acknowledgement. Leave it there; only the first reading waits. Applied to the plan.</p>
+<p><em>Separate outcome, small; speculative.</em> Carried from the plan review. <code>reconcile_watches</code> does not call <code>unwatch_root</code> for a root that failed to install, so a watch-limit refusal could keep the limit pinned across retries. The new <code>stale</code> set would be the natural place to fix it.</p>
 </div>
-  <div data-choice="f5" data-label="5. Keep the acknowledgement where it is">
+  <div data-choice="b4" data-label="4. Partial inotify watches after a refused recursive install">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1356,39 +1311,18 @@ pub fn retry(&amp;mut self); // Refused -&gt; look again</code></pre>
 </div>
 
 
-<div class="lf-decision" data-decision-id="f6">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">6. Stall wording: say it is still starting</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>This work.</em> Desktop renders the reason under "Live updates unavailable" while the tree stays browsable (<code>swift/LoopflowMac/Work/WorkFilesView.swift:117</code>). On a large Linux checkout a healthy recursive inotify install can pass 2s. "filesystem watch is still starting" is true in both the slow and the stuck case; "did not start in time" reads as a failure. Applied to the plan.</p>
-</div>
-  <div data-choice="f6" data-label="6. Stall wording: say it is still starting">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<h2>Survivors checked</h2>
+<h2>Survivors rechecked</h2>
 <ul>
-<li><strong><code>CheckoutIdentity</code> <code>(dev, ino)</code></strong> stays. Real case on Linux: a worktree removed and recreated at the same recorded path keeps the path and <code>.git</code>, while inotify still holds the old inodes. <code>observe::StatStamp</code> cannot stand in: it carries mtime and size, so a top-level file create would look like a new checkout.</li>
-<li><strong>1s stat poll</strong> stays over a parent-directory watch. It runs only in <code>Missing</code>, and <code>RootWatcher</code> has no non-recursive mode to watch a parent cheaply.</li>
-<li><strong>2s bound</strong> stays. The Task brief asks for a bounded first reading, and the stall frame costs a callout, not the tree.</li>
-</ul>
-
-<h2>Notes (speculative, not targets)</h2>
-<ul>
-<li><em>Separate outcome, small.</em> On Linux, a refused recursive <code>watch_root</code> may leave the partial inotify watches it added before the refusal; <code>reconcile_watches</code> never calls <code>unwatch_root</code> for a failed root. Under a watch-limit refusal that would hold the limit down across retries. Check during the Pass 3 Linux run before filing anything.</li>
-<li><em>Note.</em> Skipping non-<code>Installed</code> watches in <code>route_fs_events</code> also applies to held-checkout and transcript sinks. Both get a rescan from <code>finish_watches</code> at install, so nothing is lost; the existing <code>observe::fs::tests</code> should confirm it.</li>
+<li><strong><code>CheckoutIdentity</code></strong>: exercised by the in-place replacement walk; stays.</li>
+<li><strong><code>WatchFault</code></strong>: gated behind <code>cfg(any(test, feature = "test-support"))</code>, keyed by tempdir root, and the recovery edit runs through the real backend; stays.</li>
+<li><strong><code>FsWatchGuard::invalidate</code> and <code>FsWatches.stale</code></strong>: new since the plan. They exist for one real case (a held-checkout listener sharing the root across a replacement) and are covered by the event walk; stay.</li>
+<li><strong>2s bound, 1s stat poll</strong>: unchanged verdicts.</li>
 </ul>
 
 <h2>Open questions</h2>
-<p>None that cannot be undone. No schema, wire, or Swift change is in scope, and every choice above is local to two Rust modules.</p>
+<p>None that cannot be undone. No schema, wire, or Swift change shipped.</p>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1140"},"steer":{"kind":"work","work_id":"task_fa92c70acd4e475ca7c8e1bf9c51e713"},"operations":[],"images":[],"base":"9bc1473d9ecf4e5188414d702f7ffc341b9520d4","head":"9bc1473d9","path":".lf/scratch/concept-review.html","build_id":"5733e45876cecf9c","controls":[{"kind":"choice","id":"f1","label":"1. Model the checkout as one enum; the reading returns it","reference":"`.lf/scratch/concept-review.html` § 1. Model the checkout as one enum; the reading returns it: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. Delete the synchronous reading() and its Condvar","reference":"`.lf/scratch/concept-review.html` § 2. Delete the synchronous reading() and its Condvar: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. During backoff, any newer generation re-sends the held frame","reference":"`.lf/scratch/concept-review.html` § 3. During backoff, any newer generation re-sends the held frame: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. Test seam: fault one root on the real watcher, not a swapped shared watcher","reference":"`.lf/scratch/concept-review.html` § 4. Test seam: fault one root on the real watcher, not a swapped shared watcher: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. Keep the acknowledgement where it is","reference":"`.lf/scratch/concept-review.html` § 5. Keep the acknowledgement where it is: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"6. Stall wording: say it is still starting","reference":"`.lf/scratch/concept-review.html` § 6. Stall wording: say it is still starting: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":60,"min_revision":60}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1140"},"steer":{"kind":"work","work_id":"task_fa92c70acd4e475ca7c8e1bf9c51e713"},"operations":[],"images":[],"base":"9bc1473d9ecf4e5188414d702f7ffc341b9520d4","head":"97a4d4d2e","path":".lf/scratch/concept-review.html","build_id":"7ee15915de44e9b2","controls":[{"kind":"choice","id":"b1","label":"1. Make Installing a variant","reference":"`.lf/scratch/concept-review.html` § 1. Make Installing a variant: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b2","label":"2. Ended doubles as 'not looked yet'","reference":"`.lf/scratch/concept-review.html` § 2. Ended doubles as 'not looked yet': ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b3","label":"3. Linux refusal demo is unproven on this Machine","reference":"`.lf/scratch/concept-review.html` § 3. Linux refusal demo is unproven on this Machine: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b4","label":"4. Partial inotify watches after a refused recursive install","reference":"`.lf/scratch/concept-review.html` § 4. Partial inotify watches after a refused recursive install: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":60,"min_revision":60}}</script>
 <script>
 (function () {
   "use strict";

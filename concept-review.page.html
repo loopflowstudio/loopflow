@@ -1,106 +1,92 @@
-<h1>LOO-1140 concept review: Task Files watch</h1>
+<h1>LOO-1140 concept review: Task Files watch (built)</h1>
 
-<p>Area: one <code>workspace.files.watch</code> subscription from Desktop or Mobile to a checkout, either on the same Mac or relayed to an always-on Linux Machine. Plan review at <code>HEAD</code> = the checkout base; no code exists yet. The plan's outcome and wire choices hold. Its model of the checkout does not, and four fixes are now applied to <code>.lf/scratch/plan.md</code>.</p>
+<p>Area: one <code>workspace.files.watch</code> subscription from Desktop or Mobile to a checkout, on the same Mac or relayed to an always-on Linux Machine. Built review at <code>97a4d4d2e</code>. The outcome holds on macOS and the code's concepts match the domain in every place a subscriber can see. One private state is still inferred from two fields; it is below the bar and waits for <code>ship-review</code>.</p>
+
+<h2>Evidence run in this pass (macOS)</h2>
+<table>
+<thead><tr><th>Command</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td><code>cargo test -p loopflow-execution --lib ops::task::workspace::</code></td><td>2 passed</td></tr>
+<tr><td><code>cargo test -p loopflow-execution --lib observe::fs::tests::</code></td><td>11 passed (includes the Task Files event walk and the gate on non-installed watches)</td></tr>
+<tr><td><code>cargo test -p loopflow --lib server::subscriptions::tests::</code></td><td>16 passed (refusal held across marks, joins and retries; stall with <code>max_blocking_threads(2)</code>; checkout missing at open)</td></tr>
+<tr><td><code>cargo test -p loopflow --test served_reads files_watch_recovers</code></td><td>1 passed: two servers, direct and relayed, refusal then recovery, move aside then restore, live edit, with the relay's reconnect path disabled</td></tr>
+</tbody>
+</table>
+<p>Not run here: the non-root Linux branch of the demo (unreadable directory refusing a real recursive <code>inotify</code> install). On macOS the same test fails Git path preparation instead. Left to Linux CI.</p>
+
+<h2>Review targets</h2>
+<p><code>plan.md</code> carries no <code>## Review targets</code>. The three outcome items stand in:</p>
+<table>
+<thead><tr><th>Outcome</th><th>Verdict</th><th>Evidence</th></tr></thead>
+<tbody>
+<tr><td>1. Steady <code>unavailable</code> first frame, backoff, no duplicates, direct and relayed recovery</td><td>Met</td><td><code>files_hold_refusal_across_marks_joins_and_retries</code> (attempts spaced ≥1s then ≥2s; a mark answers with the held frame); the two-server demo reads the recovery frame immediately after the refusal on both streams</td></tr>
+<tr><td>2. Unrelated reads stay responsive under a stalled watcher</td><td>Met</td><td><code>files_stall_leaves_unrelated_reads_responsive_and_resumes</code> on a runtime with two blocking threads</td></tr>
+<tr><td>3. Checkout recovery without a planning write</td><td>Met</td><td><code>files_recover_when_a_checkout_missing_at_open_appears</code>; move-aside and restore in the demo; in-place replacement in the <code>observe::fs</code> event walk</td></tr>
+</tbody>
+</table>
 
 <h2>Domain vs code concepts</h2>
-
 <table>
-<thead><tr><th>Domain concept</th><th>Code today</th><th>Plan before this review</th><th>Verdict</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Verdict</th></tr></thead>
 <tbody>
-<tr><td>What a subscriber sees: a body, or "unavailable" with a reason</td><td><code>SubscriptionFrame.unavailable</code> / <code>body</code>; every Swift consumer already handles both in-stream</td><td>Use it for refusal and stall; keep the stream open</td><td>Matches. No wire or Swift change.</td></tr>
-<tr><td>Where the Workspace's checkout is, and whether it can be seen</td><td><code>current.checkout: Option</code> + <code>watching: Option</code>: two states (none, watching). Installing and refused are invisible; missing and ended are the same <code>None</code>.</td><td>Five states spread over <code>recorded_path</code>, <code>watching</code>, <code>InstallState</code>, a "committed" bool, <code>current.checkout</code>, read back through four methods</td><td><strong>Mismatch</strong>: one concept, five fields. See below.</td></tr>
-<tr><td>When to look again</td><td>Only a planning write or a watcher callback</td><td><code>Producer::files</code> owns every timer (install bound, backoff, missing-checkout stat)</td><td>Matches. Time lives in the async producer, state in <code>TaskFilesWatch</code>.</td></tr>
-<tr><td>Whether a watch is installed</td><td><code>WatchState</code> on <code>observe-fs</code>, but <code>route_fs_events</code> ignores it</td><td>Route only to <code>Installed</code>, so the first callback is the verdict</td><td>Matches, and it makes a second install-state enum unnecessary.</td></tr>
-<tr><td>A subscriber asking again (join or checkpoint)</td><td><code>Requested.generation</code> / <code>marked</code></td><td>Joins reuse the held frame; checkpoints probe the watcher once</td><td><strong>Mismatch</strong>: the relay sends every relay-side join to the peer as a <code>Mark</code>, so the distinction does not survive one hop.</td></tr>
+<tr><td>What a subscriber sees: a body, or "unavailable" with a reason</td><td><code>SubscriptionFrame</code> unchanged; <code>Producer::files</code> keeps the stream open</td><td>Matches. No wire or Swift change.</td></tr>
+<tr><td>Where the checkout is and whether it can be seen</td><td>One private <code>Checkout</code> enum with four variants; <code>reading()</code> returns <code>TaskFilesReading</code></td><td>Matches for ended, missing, watching, refused. <strong>Installing is inferred</strong> (below).</td></tr>
+<tr><td>When to look again</td><td>All three timers live in one <code>select!</code> in <code>Producer::files</code></td><td>Matches. <code>TaskFilesWatch</code> holds no clock.</td></tr>
+<tr><td>Whether a watch is installed</td><td><code>route_fs_events</code> skips watches that are not <code>Installed</code></td><td>Matches. The first callback is the verdict.</td></tr>
+<tr><td>A subscriber asking again</td><td>Any wake re-reads; a held refusal is re-published at the new generation and backoff advances only on a new attempt</td><td>Matches. Joins and marks behave alike, so the rule survives the relay hop.</td></tr>
+<tr><td>A checkout replaced at the same path</td><td><code>CheckoutIdentity</code> plus <code>FsWatchGuard::invalidate</code> and a <code>stale</code> set on <code>FsWatches</code></td><td>Matches, with one addition the plan did not have: a second listener keeps the root in demand, so drop-and-register alone would not replace the native watch.</td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: five checkout states, no type</h2>
-
-<p>Each state has exactly one wire outcome and one timer. That is the whole feature, and the plan had it only as prose.</p>
-
-<table>
-<thead><tr><th>Checkout state</th><th>Frame</th><th>Next look</th></tr></thead>
-<tbody>
-<tr><td>Ended or rebound in SQLite</td><td><code>checkout: null</code></td><td>planning write</td></tr>
-<tr><td>Missing on disk (record live)</td><td><code>checkout: null</code></td><td>1s stat of <code>.git</code></td></tr>
-<tr><td>Installing</td><td>nothing for 2s, then <code>unavailable</code></td><td>watcher verdict</td></tr>
-<tr><td>Watching</td><td>body</td><td>watcher event</td></tr>
-<tr><td>Refused</td><td><code>unavailable: reason</code></td><td>backoff 1s..60s, or a changed record</td></tr>
-</tbody>
-</table>
+<h2>Biggest mismatch: installing has no variant</h2>
+<p>The plan named five states. The code has four variants and reads the fifth off two other fields: a <code>Watching</code> checkout whose published <code>current.checkout</code> is still <code>None</code> and whose batch is empty. It is correct today because every exit from <code>Watching</code> calls <code>clear()</code> and only the install rescan sets <code>current.checkout</code>. Nothing a subscriber sees depends on it.</p>
 
 <lf-component name="before-after">
 <div slot="before">
-<p>Today: two states, and a first reading that answers before the watcher has.</p>
-<lf-file path="rust/loopflow-execution/src/ops/task/workspace.rs" lines="96-104"></lf-file>
-<lf-file path="rust/loopflow-execution/src/ops/task/workspace.rs" lines="124-146"></lf-file>
+<p>At HEAD: the state and the test that stands in for the missing variant.</p>
+<lf-file path="rust/loopflow-execution/src/ops/task/workspace.rs" lines="64-69"></lf-file>
+<lf-file path="rust/loopflow-execution/src/ops/task/workspace.rs" lines="155-162"></lf-file>
 </div>
 <div slot="after">
-<p>Proposed (not code yet): one state, one reading, one retry.</p>
+<p>If taken later: the install rescan moves the variant, and <code>current.checkout</code> is written in one place.</p>
 <pre><code>enum Checkout {
+    Unread,                       // before the first look, and after retry()
     Ended,
     Missing(PathBuf),
     Installing(CheckoutWatch),
     Watching(CheckoutWatch),
     Refused { path: PathBuf, reason: String },
-}
-
-pub enum TaskFilesReading&lt;'a&gt; {
-    Current(&amp;'a TaskFilesRevision),
-    Missing(&amp;'a TaskFilesRevision, &amp;'a Path),
-    Installing,
-}
-
-pub fn reading(&amp;mut self) -&gt; Result&lt;TaskFilesReading&lt;'_&gt;&gt;;
-pub fn retry(&amp;mut self); // Refused -&gt; look again</code></pre>
-<p><code>Producer::files</code> matches once and arms the timer that state names. <code>missing_checkout()</code>, <code>record_changed()</code>, <code>InstallState</code> and the "committed" bool have nothing left to do.</p>
+}</code></pre>
+<p>Cost: about twenty lines in one file, no behavior change, no test change beyond the constructor.</p>
 </div>
 </lf-component>
 
-<p>Where the watcher drops the verdict today. Every registration receives events, whatever its state:</p>
-<lf-file path="rust/loopflow-execution/src/observe/fs.rs" lines="660-668"></lf-file>
-
 <h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="1. Model the checkout as one enum; the reading returns it" recommendation="Fix here">
-<p><em>This work.</em> Applied to the plan. Deletes two query methods and two fields the plan would have added. Reversible.</p>
+<lf-component name="decision" id="b1" title="1. Make Installing a variant" recommendation="Defer to ship-review">
+<p><em>Separate outcome, small; not a target.</em> Private to one module, reversible, and no failing case exists. Recorded under Deferred findings.</p>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="2. Delete the synchronous reading() and its Condvar" recommendation="Fix here">
-<p><em>This work.</em> The plan kept a blocking <code>reading()</code> with a 2s <code>Condvar</code> wait "for direct callers". The only callers outside the server are tests: <code>rust/loopflow/tests/task_diff_tests.rs:287</code> and the module's own unit test. That is a production wait path that exists for tests, and it is the exact blocking wait the Task removes from the server. Tests wait on their own wake channel instead. Applied to the plan.</p>
+<lf-component name="decision" id="b2" title="2. Ended doubles as 'not looked yet'" recommendation="Defer to ship-review">
+<p><em>Note.</em> <code>open()</code> starts in <code>Checkout::Ended</code> and <code>retry()</code> returns to it, though the Workspace has not ended. <code>follow_record</code> always resolves it before anything reads it, so it never reaches a frame. Folds into finding 1.</p>
+<lf-file path="rust/loopflow-execution/src/ops/task/workspace.rs" lines="129-134"></lf-file>
 </lf-component>
 
-<lf-component name="decision" id="f3" title="3. During backoff, any newer generation re-sends the held frame" recommendation="Fix here">
-<p><em>This work.</em> The plan let an explicit checkpoint probe the watcher while a join did not. <code>Producer::peer</code> forwards every relay-side generation bump as a <code>Mark</code>, joins included, so a relayed join would bypass backoff and a direct one would not. One rule instead: only the backoff timer, <code>retry()</code> from it, or a changed record touches the watcher. Desktop's Retry button re-subscribes, which starts a fresh producer when it was the last subscriber. Applied to the plan.</p>
-<lf-file path="rust/loopflow/src/server/subscriptions.rs" lines="768-773"></lf-file>
+<lf-component name="decision" id="b3" title="3. Linux refusal demo is unproven on this Machine" recommendation="Leave to CI">
+<p><em>This work, deferred check.</em> The non-root Linux branch asserts the refusal names the unreadable directory. It can only run on Linux CI. If it fails there, the fix belongs to this Task.</p>
 </lf-component>
 
-<lf-component name="decision" id="f4" title="4. Test seam: fault one root on the real watcher, not a swapped shared watcher" recommendation="Fix here">
-<p><em>This work.</em> <code>Producer::files</code> reaches the watcher through <code>Cache::shared()</code>, which is one per test process. The plan's "fake watcher hook on <code>observe::Cache</code>" would replace it for every test in the <code>loopflow</code> lib binary under plain <code>cargo test</code>, and a fake backend delivers no real edits, so "a new edit arrives after recovery" would not be proven. Instead: a <code>#[cfg(any(test, feature = "test-support"))]</code> per-root fault (refuse or hold) consulted before <code>backend.watch_root</code>, keyed by a tempdir path. Recovery and the live edit then run through the real backend. Applied to the plan.</p>
-<p>Remaining cost: the stall test holds the shared <code>observe-fs</code> thread for about 2s. CI's nextest isolates processes; under plain <code>cargo test</code> a concurrent watch install waits behind it. Recorded under Deferred findings.</p>
+<lf-component name="decision" id="b4" title="4. Partial inotify watches after a refused recursive install" recommendation="Separate Task if confirmed">
+<p><em>Separate outcome, small; speculative.</em> Carried from the plan review. <code>reconcile_watches</code> does not call <code>unwatch_root</code> for a root that failed to install, so a watch-limit refusal could keep the limit pinned across retries. The new <code>stale</code> set would be the natural place to fix it.</p>
 </lf-component>
 
-<lf-component name="decision" id="f5" title="5. Keep the acknowledgement where it is" recommendation="Fix here">
-<p><em>This work.</em> The plan moved <code>latest.ready = true</code> into each branch, delaying the subscription acknowledgement by up to 2s. Today it follows <code>TaskFilesWatch::open</code>, and the relay's open waits on exactly that acknowledgement. Leave it there; only the first reading waits. Applied to the plan.</p>
-</lf-component>
-
-<lf-component name="decision" id="f6" title="6. Stall wording: say it is still starting" recommendation="Fix here">
-<p><em>This work.</em> Desktop renders the reason under "Live updates unavailable" while the tree stays browsable (<code>swift/LoopflowMac/Work/WorkFilesView.swift:117</code>). On a large Linux checkout a healthy recursive inotify install can pass 2s. "filesystem watch is still starting" is true in both the slow and the stuck case; "did not start in time" reads as a failure. Applied to the plan.</p>
-</lf-component>
-
-<h2>Survivors checked</h2>
+<h2>Survivors rechecked</h2>
 <ul>
-<li><strong><code>CheckoutIdentity</code> <code>(dev, ino)</code></strong> stays. Real case on Linux: a worktree removed and recreated at the same recorded path keeps the path and <code>.git</code>, while inotify still holds the old inodes. <code>observe::StatStamp</code> cannot stand in: it carries mtime and size, so a top-level file create would look like a new checkout.</li>
-<li><strong>1s stat poll</strong> stays over a parent-directory watch. It runs only in <code>Missing</code>, and <code>RootWatcher</code> has no non-recursive mode to watch a parent cheaply.</li>
-<li><strong>2s bound</strong> stays. The Task brief asks for a bounded first reading, and the stall frame costs a callout, not the tree.</li>
-</ul>
-
-<h2>Notes (speculative, not targets)</h2>
-<ul>
-<li><em>Separate outcome, small.</em> On Linux, a refused recursive <code>watch_root</code> may leave the partial inotify watches it added before the refusal; <code>reconcile_watches</code> never calls <code>unwatch_root</code> for a failed root. Under a watch-limit refusal that would hold the limit down across retries. Check during the Pass 3 Linux run before filing anything.</li>
-<li><em>Note.</em> Skipping non-<code>Installed</code> watches in <code>route_fs_events</code> also applies to held-checkout and transcript sinks. Both get a rescan from <code>finish_watches</code> at install, so nothing is lost; the existing <code>observe::fs::tests</code> should confirm it.</li>
+<li><strong><code>CheckoutIdentity</code></strong>: exercised by the in-place replacement walk; stays.</li>
+<li><strong><code>WatchFault</code></strong>: gated behind <code>cfg(any(test, feature = "test-support"))</code>, keyed by tempdir root, and the recovery edit runs through the real backend; stays.</li>
+<li><strong><code>FsWatchGuard::invalidate</code> and <code>FsWatches.stale</code></strong>: new since the plan. They exist for one real case (a held-checkout listener sharing the root across a replacement) and are covered by the event walk; stay.</li>
+<li><strong>2s bound, 1s stat poll</strong>: unchanged verdicts.</li>
 </ul>
 
 <h2>Open questions</h2>
-<p>None that cannot be undone. No schema, wire, or Swift change is in scope, and every choice above is local to two Rust modules.</p>
+<p>None that cannot be undone. No schema, wire, or Swift change shipped.</p>

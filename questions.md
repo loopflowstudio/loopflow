@@ -135,3 +135,7 @@ The footprint scan reads filesystem metadata only. Include its required report a
 ## Sync onto 125b524c86
 
 Share schema validation by store identity and reuse attachments only while history identity matches. Register the reader-floor shutdown signal before either server mode reads the store. The callback adds no store writes or background workers to a held start.
+
+## Sync conflict verification
+
+Use a disposable iOS 26.2 simulator to match local Xcode and keep the booted simulator untouched. Run only testClosingWhileTheHolderIsStillAttachingClosesTheByteStream, which exercises both the Work fixture rename and the diagnostic waits.

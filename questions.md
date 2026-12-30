@@ -39,8 +39,11 @@ Passed over:
 
 Dropping the `model.review != nil` precondition gives this Chat the same card
 as everyone else, queued to U with the footer. Docs currently promise "just a
-clickable path". Assumed the simpler rule wins. To keep the old behavior, gate
-`pages` on `key.task != nil` — one line, but it reintroduces the precondition.
+clickable path", and `WorkDesktopNavigationTests.unboundChatOpensAReportedPageWithoutACommentQueue`
+plus `OffscreenSnapshotHarnessTests` (`.unboundSessionBrief`) currently assert
+the bare path. Assumed the simpler rule wins and updated both in the plan. To
+keep the old behavior, gate `pages` on `key.task != nil` — one line, but it
+reintroduces the precondition.
 
 ## 3. TUI Insert uses a third rule (observed, not touched)
 
@@ -51,9 +54,11 @@ T's. After this change that means a card answer can be inserted into the asking
 Session from TUI on that canvas but not sent from its Chat. Not in the brief;
 it is the same question as the third option in §1.
 
-## 4. Not verified
+## 4. Browser-host stamp precedence (verified)
 
-`explain_context` precedence was read only as far as `source = "checkout"` with
-no Session selector. If the page stamp can resolve to a Session-bound Work some
-other way, the "browser agrees" observation in the plan weakens; the design does
-not depend on it.
+Checked `rust/loopflow/src/lf/commands/page/build.rs:266` (`resolve_work_stamp`)
+→ `rust/loopflow-execution/src/ops/context.rs:224-228` (`explain_context`) →
+`rust/loopflow-execution/src/ops/run.rs:297-316` (`select_execution_work`):
+`select_execution_work` resolves the checkout's bound Work first and falls back
+to `WORK_DECLARATION_ENV` (`LF_WORK`) only when the checkout is unbound. This
+matches `WorkTreeProjection.pageOwner(_:asking:)` 1:1.

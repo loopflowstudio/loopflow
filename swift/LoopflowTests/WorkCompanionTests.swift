@@ -10,6 +10,18 @@ import WebKit
 @testable import LoopflowMac
 
 @MainActor
+func sessionActions(_ window: WorkWindow, on place: ViewAddress.Place,
+                    for address: WorkTreeProjection.SessionAddress) async throws -> SessionChatActions {
+    window.navigate(to: .init(place: place))
+    let projection = window.store.projection
+    let panes = try #require(window.deck.panes(for: place, sessions: projection.chatSessions(for: place)))
+    panes.show(address)
+    let key = window.deck.transcriptKey(for: address, in: projection)
+    await window.deck.transcripts.open(key, query: window.deck.query)
+    return try WorkPage(window: window, selection: place).inspect().find(SessionChatView.self).actualView().actions
+}
+
+@MainActor
 struct WorkCompanionTests {
     typealias Fixture = CompanionFixture
     let files = WorkspaceAddress(workspace: Fixture.workspace, machine: Fixture.machine)
@@ -88,6 +100,71 @@ struct WorkCompanionTests {
                 .workspaceFileRead(remote.value.id, machine: remote.machine, path: Fixture.path, at: nil, maxBytes: 1_048_576)
             ])
             #expect(await transport.fileWatches == [remote.value.id])
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func sessionFilesAndPaletteFollowWorkspaceBinding(sessionBound: Bool) async throws {
+        try await withLiveFixture(query: Fixture.query()) { window, transport in
+            let machine = await transport.localMachine()
+            let state = try #require(window.store.machines[machine]?.state)
+            let work = try #require(state.works.first)
+            let session = try #require(state.unboundSessions.first)
+            let workspace = try #require(sessionBound ? state.unboundWorkspaces.first : work.workspaces.first)
+            let place = ViewAddress.Place.session(machineId: machine, id: session.id)
+            try await transport.setSessionWorkspace(workspace.id, for: session.id, on: machine)
+            if sessionBound { try await transport.bindSession(session.id, on: machine, to: work.workId) }
+            try await awaitWorkChange {
+                window.store.projection.session(place)?.value.workspaceId == workspace.id &&
+                    (window.store.projection.workID(for: place) != nil) == sessionBound
+            }
+            window.navigate(to: .init(place: place, target: .files))
+            let (mounted, host) = Fixture.mount(WorkDetailView(window: window, selection: place))
+            defer { mounted.contentView = nil }
+            try await host.waitForAX("README.md")
+            WorkAction.search.perform(window)
+            window.switcher.text = "Transport.swift"
+            await window.switcher.findFiles(using: RegistryQuery(serve: { read in
+                #expect(read == .workspaceFilesFind(workspace.id, machine: machine, query: "Transport.swift", limit: 20))
+                return ReadOutput(#"{"paths":["Sources/Transport.swift"],"truncated":false}"#)
+            }))
+            if workspace.workId == nil {
+                #expect(window.switcher.results.isEmpty)
+                #expect(await transport.fileWatches.isEmpty)
+                let chat = try await sessionActions(window, on: place, for: .init(machine: machine, id: session.id))
+                #expect(chat.openPage == nil && chat.readPage == nil)
+            } else {
+                window.switcher.commit(in: window)
+                try await host.waitForAX("func reconnect(to machine: Machine) async throws -> Connection {")
+                #expect(await transport.fileWatches == [workspace.id])
+                let chat = try await sessionActions(window, on: .workspace(machineId: machine, id: workspace.id),
+                                                    for: .init(machine: machine, id: session.id))
+                #expect(chat.forkTurn == nil)
+            }
+        }
+    }
+
+    @Test func unboundSessionUsesItsWorkspaceForShellAndFileCompletion() async throws {
+        try await withLiveFixture { window, transport in
+            let machine = await transport.localMachine()
+            let state = try #require(window.store.machines[machine]?.state)
+            let session = try #require(state.unboundSessions.first)
+            let workspace = try #require(state.unboundWorkspaces.first)
+            let place = ViewAddress.Place.session(machineId: machine, id: session.id)
+            try await transport.setSessionWorkspace(workspace.id, for: session.id, on: machine)
+            try await awaitWorkChange { window.store.projection.session(place)?.value.workspaceId == workspace.id }
+            let query = RegistryQuery(serve: { read in
+                #expect(read == .workspaceFilesFind(workspace.id, machine: machine, query: nil, limit: nil))
+                return ReadOutput(#"{"paths":["README.md"],"truncated":false}"#)
+            })
+            let page = window.store.fixtureWindow(for: WorkWindowID(), query: query)
+            let chat = try await sessionActions(page, on: place, for: .init(machine: machine, id: session.id))
+            let trigger = try #require(ChatCompletionTrigger(in: "@READ", caret: 5))
+            let matches = await chat.completions?(trigger)
+            #expect(matches?.candidates.first?.token == "@README.md")
+            #expect(chat.readPage == nil && chat.openPage == nil)
+            page.toggleShell()
+            #expect(page.shellDock?.checkout == WorkspaceAddress(workspace: workspace.id, machine: machine))
         }
     }
 

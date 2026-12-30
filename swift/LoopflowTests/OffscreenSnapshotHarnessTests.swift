@@ -410,8 +410,13 @@ struct OffscreenSnapshotHarnessTests {
                 window.navigate(to: .init(place: .work(repository.id), target: .brief))
             case .unboundSession:
                 let window = try #require(fixture.page)
+                let transport = try #require(window.store.transport as? WorkFixtureTransport)
                 let session = try #require(window.store.projection.unboundSessions.first)
-                window.navigate(to: .init(place: .session(machineId: session.machine, id: session.value.id), target: .brief))
+                let checkout = try #require(window.store.projection.unboundWorkspaces.first { $0.machine == session.machine })
+                let place = ViewAddress.Place.session(machineId: session.machine, id: session.value.id)
+                try await transport.setSessionWorkspace(checkout.value.id, for: session.value.id, on: session.machine)
+                try await awaitWorkChange { window.store.projection.session(place)?.value.workspaceId == checkout.value.id }
+                window.navigate(to: .init(place: place, target: .files))
             case .review, .reviewRevert, .reviewEmpty, .reviewUnavailable:
                 try await fixture.seedReview(surface.scene)
             case .repoScope, .workScope, .nestedScope, .collapsedScope:
@@ -523,7 +528,7 @@ struct OffscreenSnapshotHarnessTests {
                         let repository = surface.scene == .overview
                         bitmap = try await renderMounted(WorkWindowView(window: window),
                             press: nil, visible: repository ? "Overview" : "Brief", size: size,
-                            theme: theme, density: density, alsoVisible: repository ? "Review" : "Files")
+                            theme: theme, density: density, alsoVisible: repository ? "Review" : "README.md")
                     } else if [.agents, .agentsExpanded, .children].contains(surface.scene) {
                         let workWindow = try #require(fixture.page)
                         await fixture.seedTranscripts(in: workWindow)

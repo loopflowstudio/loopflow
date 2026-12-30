@@ -121,7 +121,6 @@ struct WorkDetailView: View {
     @ViewBuilder private var filesMode: some View {
         let choices = window.store.projection.checkouts(for: selection)
         let chosen = companion.resolve(choices)
-        let work = window.store.projection.workID(for: selection)
         if choices.isEmpty {
             StateView("No Workspace yet")
         } else {
@@ -137,7 +136,8 @@ struct WorkDetailView: View {
                 .padding(Spacing.sm)
             }
             if let files = chosen {
-                WorkFilesView(window: window, companion: companion, files: files, query: query, bound: work != nil)
+                WorkFilesView(window: window, companion: companion, files: files, query: query,
+                              bound: window.store.projection.workID(for: files.place) != nil)
                     .id(files)
             } else {
                 StateView("Select an active Workspace")

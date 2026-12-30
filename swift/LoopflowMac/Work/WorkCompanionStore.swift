@@ -31,6 +31,10 @@ extension WorkTreeProjection {
             guard let report = workspace(place), report.value.endedAt == nil else { return [] }
             return [.init(workspace: id, machine: machine)]
         }
+        if let session = session(place), let id = session.value.workspaceId {
+            let checkout = checkouts(for: .workspace(machineId: session.machine, id: id))
+            if !checkout.isEmpty { return checkout }
+        }
         guard let work = workID(for: place) else { return [] }
         return (states[work] ?? []).flatMap { report in
             report.value.workspaces.filter { $0.endedAt == nil }.map {

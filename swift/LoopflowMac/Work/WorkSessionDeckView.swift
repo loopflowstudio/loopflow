@@ -709,7 +709,10 @@ private struct WorkSessionPane: View {
     private func chatActions(for transcript: SessionTranscriptStore) -> SessionChatActions {
         let query = deck.query
         let key = presentation.key
-        let files = work.flatMap(checkoutFiles)
+        let files = sessionFiles
+        let pageFiles = files.flatMap { files in
+            window.store.projection.workID(for: files.place).map { (files: files, owner: $0) }
+        }
         let directory = localDirectory
         let checkout = self.checkout.map { WorkspaceIdentity(machineId: address.machine, worktree: $0.path) }
         let runShell = directory.map { directory -> SessionChatActions.RunShell in
@@ -731,14 +734,15 @@ private struct WorkSessionPane: View {
             openTask: openTask,
             openPullRequest: { openLink(TerminalHyperlink(pullRequest: $0, beside: self.checkout?.pullRequest?.url)) },
             openLink: openLink,
-            readPage: files.map { files in
+            readPage: pageFiles.map { files, _ in
                 { path, maxBytes in
                     try await query.workspaceFile(files.workspace, machine: files.machine, path: path, maxBytes: maxBytes)
                 }
             },
-            openPage: files.map { files in
+            openPage: pageFiles.map { files, owner in
                 { path in
-                    window.navigate(to: .init(place: selection, target: .page(machineId: files.machine,
+                    let included = work.map { window.store.projection.includes(owner, under: $0) } == true
+                    window.navigate(to: .init(place: included ? selection : .work(owner), target: .page(machineId: files.machine,
                         workspace: files.workspace, path: path)))
                 }
             },
@@ -780,23 +784,22 @@ private struct WorkSessionPane: View {
                 ? "Shell commands run locally. This Session is on \(window.store.machineName(address.machine))."
                 : "Shell commands need this Session’s local checkout.",
             modelSwitcher: switcher,
-            forkTurn: remote ? nil : forkTurn
+            forkTurn: remote || key.task == nil ? nil : forkTurn
         )
     }
 
     private func forkTurn(afterOID: String) async throws -> TurnFork {
-        try await deck.query.forkTurn(session: address.id, task: work?.rawValue, machine: nil, afterOID: afterOID)
+        let key = presentation.key
+        return try await deck.query.forkTurn(session: key.sessionId, task: key.task, machine: key.machineId, afterOID: afterOID)
     }
 
     private var checkout: Workspace? {
         window.store.activeCheckout(machine: address.machine, workspace: presentation.status.value.workspaceId)
     }
 
-    private func checkoutFiles(_ work: WorkId) -> WorkspaceAddress? {
-        if let checkout, checkout.workId == work {
-            return WorkspaceAddress(workspace: checkout.id, machine: address.machine)
-        }
-        let choices = window.store.projection.checkouts(for: .work(work)).filter { $0.machine == address.machine }
+    private var sessionFiles: WorkspaceAddress? {
+        let session = ViewAddress.Place.session(machineId: address.machine, id: address.id)
+        let choices = window.store.projection.checkouts(for: session).filter { $0.machine == address.machine }
         return choices.count == 1 ? choices.first : nil
     }
 

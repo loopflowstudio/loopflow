@@ -181,8 +181,9 @@ final class WorkPaletteController {
             message = nil
             return
         }
-        checkout = workWindow.companionWork == nil || !workWindow.canShowCompanion(.files) ? nil
-            : workWindow.companion(for: place).resolve(projection.checkouts(for: place))
+        let files = workWindow.canShowCompanion(.files)
+            ? workWindow.companion(for: place).resolve(projection.checkouts(for: place)) : nil
+        checkout = files.flatMap { projection.workID(for: $0.place) == nil ? nil : $0 }
         let commands = WorkAction.commands.filter { $0.enabled(workWindow) }
         let sessions = projection.retainedSessions.sorted { ($0.machine, $0.id) < ($1.machine, $1.id) }
         catalog.items.reserveCapacity(recent.count + commands.count + projection.catalog.count + sessions.count)

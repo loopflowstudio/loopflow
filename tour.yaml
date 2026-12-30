@@ -1,0 +1,10 @@
+at: 27de313db778337837bbc9e6567411b062772653
+first:
+  - path: swift/LoopflowDesign/Themes/README.md
+    why: Documents the shared contrast error format
+  - path: swift/LoopflowDesign/Tokens/ThemeDefinition.swift
+    why: App palette check and shared formatting
+  - path: swift/LoopflowDesign/Tokens/BrandColors.swift
+    why: Terminal palette check
+  - path: swift/LoopflowDesign/Tokens/ThemeFile.swift
+    why: Repair diagnostic uses same ratio text

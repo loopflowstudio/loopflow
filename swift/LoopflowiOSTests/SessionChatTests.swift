@@ -752,15 +752,18 @@ final class SessionChatTests: XCTestCase {
             let page = try fixture.page()
             let turn = try XCTUnwrap(page.conversation?.readTurns.last?.key)
             await fixture.server.showTranscript(page)
-            try await fixture.server.showTurnDiffs(joining: turn)
+            let diffs = try await fixture.server.showTurnDiffs(joining: turn)
+            let interval = try XCTUnwrap(diffs.first)
+            let base = try XCTUnwrap(interval.beforeOID)
+            let head = try XCTUnwrap(interval.afterOID)
             _ = try fixture.openWorkspace()
             let stream = fixture.workChat()
-            try await capture(fixture.root.scene(theme), name: "chat-checkout-snapshots-\(theme.name)", width: 375) { _ in
+            let image = try await capturePixels(fixture.root.scene(theme), name: "chat-checkout-patch-\(theme.name)",
+                                                width: 375) { window in
                 try await Self.until { stream.isLive }
                 try await Self.until { await !fixture.server.turnDiffReads.isEmpty }
 
                 let transcript = try XCTUnwrap(stream.model.reading.value)
-                let diffs = try await stream.loadTurnDiffs()
                 let targets = stream.model.timeline.scrollTargets(diffs, hasOlder: transcript.hasOlder, includePages: true)
                 let summaries = targets.compactMap { target -> String? in
                     guard case .diff(let id) = target,
@@ -771,6 +774,21 @@ final class SessionChatTests: XCTestCase {
                     "Checkout changes observed between snapshots · 3 files · +18 −2",
                     "Snapshot skipped: An untracked file exceeds 2 MiB",
                 ])
+                try await capture(window, name: "chat-checkout-snapshots-\(theme.name)")
+
+                stream.model.toggleExpanded(interval.id)
+                try await Self.until {
+                    await fixture.server.patchReads.contains {
+                        $0["base"] == .string(base) && $0["head"] == .string(head)
+                    }
+                }
+                stream.model.jumpToLatest()
+            }
+            let palette = theme.palette.definition
+            let well = palette.codeWell.over(palette.stage)
+            for color in [palette.diffAdded, palette.diffRemoved] {
+                let line = ThemePaint(rgb: color, opacity: DiffHighlight.lineOpacity)
+                try checkColor(image, fill: line.over(well), theme: theme)
             }
         }
     }

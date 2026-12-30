@@ -99,16 +99,7 @@ Probed unpacked `@earendil-works/pi-coding-agent@1.3.0` and `@1.12.0` in `--mode
 
 Pass 1 complete (9d75fcbec) — decoder, traces, redaction and reader error split/order passed 5 harness and 13 Pi execution tests. TurnError::new accepts a static code and sanitizes the message. Docs already updated in 57ec10f63.
 
-### Pass 2: Wire `pi::Driver`, `drive.rs` resumable boundary, `shares_credential`, and `Pi::classify_failure`
-- In `rust/loopflow-execution/src/harness/pi.rs`:
-  - Capture bounded startup stderr lines (up to 4 KiB) in `Driver`, drain up to 1s on **any** non-timeout `get_state` failure (including `stdin` `BrokenPipe`) *before* `start()` calls `stop()`, and classify via `pi_decode::classify` (`Some(kind)` → `anyhow::Error::new(AgentFailure::from(kind)).context(format!("{}: {sanitized}", kind.code()))`; empty stderr or timeout → `Transport`; unclassified non-empty stderr → plain `Err`).
-  - Filter `Driver::agent_session()` by `Path::new(path.as_str()).is_file()` so an uncreated `sessionFile` path never leaks into `resume_token`.
-  - In `send_input`: classify `prompt` RPC rejections via `pi_decode::classify` (and RPC timeout/disconnect as `Transport`), record the sanitized error on `turn.finish(Lifecycle::Failed, Some(...))`, and return `anyhow::Error::new(failure).context(format!("{code}: {sanitized}"))` when classified.
-  - Simplify `Pi::classify_failure` to delegate solely to non-routable exclusions, `pi_disconnected` / `pi_signed_out`, `AgentFailure::from_code`, and `pi_decode::classify` (no `routing_failure` fallback).
-- In `rust/loopflow-execution/src/harness/drive.rs`: pass `launch.start.thread()` (not `harness.agent_session()`) to `launch_failure` on `start()` / `send_input()` failure so fresh-launch prompt rejections never erase `task_prompt` / `skill_invocation`.
-- In `rust/loopflow-execution/src/agent/mod.rs`: add `shares_credential` for `CredentialInvalidated`/`SignedOut` skips so `pi:anthropic/...` falls back to `pi:openai/...` while still skipping `pi:anthropic/*`.
-- Update `pi_tests.rs`, `conformance_tests.rs`, and `agent/mod.rs` tests.
-- Verify: `cargo test -p loopflow-execution --lib harness::pi_tests` and `harness::conformance_tests::` and `agent::tests::`.
+Pass 2 complete (1268811cf) — Pi launch and RPC failures reach Graph routing, fresh prompts survive and credential skips respect upstream names. 61 focused tests passed, then all 15 Pi tests including pre-ack extension failure. Fixture model unpersisted suppresses file creation, unknown-model exits at startup.
 
 ### Pass 3: End-to-end Graph fallthrough tests and docs
 - Extend `rust/loopflow-execution/src/harness/testdata/pi_rpc.py` (or targeted fixtures in `rust/loopflow/tests/agent_tests.rs`) with real recorded Pi failure payloads (usage limit, revoked auth, missing API key, unknown `--model`, 529/503/disconnect, uncreated-session-file first-turn failure, prose quoting limit phrases, unclassified error).

@@ -9,3 +9,5 @@
    - **Assumption:** Classify bare Google 429 `RESOURCE_EXHAUSTED` (without explicit `quota exceeded` / `Monthly ... allowance reached` wording) as `AgentFailure::RateLimit` (matching Pi's own `RETRYABLE_PROVIDER_ERROR_PATTERN` vs `NON_RETRYABLE_PROVIDER_LIMIT_ERROR_PATTERN`), and explicit quota/allowance exhaustion as `AgentFailure::UsageLimit`. Both are single-line changes if live usage shows otherwise.
 
 3. The saved probe has failure RPC events only. The successful answer quoting errors in pi_prose_not_error.jsonl is synthetic. The failure traces retain the probe's provider text and omit timestamps, usage and other unrelated fields.
+
+4. For Pi and OpenCode, unqualified models share one unknown credential within their harness. An explicitly named upstream remains eligible after an unqualified model fails. A specific RPC error takes precedence over startup stderr warnings, which supply the cause when Pi disconnects before get_state answers.

@@ -45,7 +45,7 @@ struct ScopedSettingRow: View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
             control.help(definition.description)
             if let editError {
-                InlineCallout("Setting could not be saved", machine: editError.message, tone: .failure) {
+                InlineCallout("Setting could not be saved", failure: editError.failure) {
                     if editError.isConflict { Button("Refresh") { refreshRow() } }
                 }
             }

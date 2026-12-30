@@ -36,11 +36,11 @@ final class ScopedSettingsModel {
     private(set) var reading = Reading<ConfigurationScope>.loading
     private(set) var catalogue: [ConfigurationDefinition] = []
     struct RowError {
-        let message: String
+        let failure: FailureText
         let isConflict: Bool
 
         init(_ error: Error) {
-            message = error.localizedDescription
+            failure = FailureText(error)
             isConflict = (error as? ServerError)?.code == .conflict
         }
     }

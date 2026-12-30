@@ -119,7 +119,7 @@ struct RepositoriesWindowView: View {
             }
         }
         if let failure = store.curationError {
-            InlineCallout("Couldn’t change repository membership", machine: failure, tone: .failure) {
+            InlineCallout("Couldn’t change repository membership", failure: failure) {
                 Button("Dismiss") { store.curationError = nil }
             }
         }

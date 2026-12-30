@@ -237,7 +237,7 @@ struct SettingsWorkflowTests {
             #expect(await !model.apply(.set("no-such-graph"), to: defaultGraph, notices: notices, manager: nil))
             let graph = try pane(.project).inspect().find(viewWithId: "wave.graph")
             let typo = try #require(model.errors[defaultGraph.id])
-            _ = try graph.find(text: typo.message)
+            _ = try graph.find(text: #require(typo.failure.machine))
             #expect(!typo.isConflict)
             #expect(try !graph.find(ViewType.TextField.self).isDisabled())
 
@@ -276,7 +276,7 @@ struct SettingsWorkflowTests {
             #expect(hub.declaration.owner == .personalGlobal)
             let machineID = "home_11111111111111111111111111111111"
             let saved = await personal.apply(.set(machineID), to: hub.declaration, notices: notices, manager: nil)
-            try #require(saved, "\(personal.errors[hub.declaration.id]?.message ?? personal.reading.failure?.line ?? "Plan hub unavailable")")
+            try #require(saved, "\(personal.errors[hub.declaration.id]?.failure.line ?? personal.reading.failure?.line ?? "Plan hub unavailable")")
             #expect(notices.current?.text == "Saved Plan hub")
             #expect(model.file?.path == local.path)
             #expect(model.file?.hasOverrides == true)

@@ -23,7 +23,7 @@ struct MobilePairingTests {
         let address = "https://machine.example.ts.net:8443"
         var available = true
         let setup = MobileSetup { _ in
-            guard available else { throw RegistryQueryError("Machine unavailable") }
+            guard available else { throw RegistryQueryError("Machine unavailable", machine: "transport: EOF") }
             return #"{"ready":true,"error":null,"configuration":{"enabled":true,"endpoint":"\#(address)","owner":{"node":"node-host","user":1}}}"#
         }
         let window = SettingsWindow(navigation: .constant(SettingsNavigation(pane: .mobile)),
@@ -38,6 +38,8 @@ struct MobilePairingTests {
         #expect((try? window.inspect().find(viewWithAccessibilityIdentifier: "mobile-ready")) == nil)
         #expect((try? window.inspect().find(viewWithAccessibilityLabel: "Machine address QR code")) == nil)
         _ = try window.inspect().find(text: "Mobile connection unavailable")
+        _ = try window.inspect().find(text: "Machine unavailable")
+        _ = try window.inspect().find(text: "transport: EOF")
         _ = try window.inspect().find(text: address)
     }
 

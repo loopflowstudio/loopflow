@@ -1064,10 +1064,13 @@ struct WorkReviewTests {
             let proof = try #require(await transport.proofReads.last)
             #expect(proof.work == older)
             #expect(proof.machine == peer)
-            await transport.onFollowUp { _ in throw RegistryQueryError("Connection lost") }
+            await transport.onFollowUp { _ in
+                throw ServerError(code: "outcome_unknown", message: "transport: connection lost", data: .null)
+            }
             try await host.pressAX("Open revert PR")
             try await host.waitForAX("Could not confirm creation")
-            try await host.expectMachineError("Connection lost")
+            try await host.waitForAX(ServerError.uncertainOutcome)
+            try await host.expectMachineError("transport: connection lost")
             let data = try loadFixtureData("task_create_receipt.json")
             let receipt = try #require(JSONDecoder().decode([TaskCreateReceipt].self, from: data).first)
             await transport.onFollowUp { _ in receipt }

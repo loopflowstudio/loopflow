@@ -91,7 +91,7 @@ final class SessionTranscriptStore {
 
     let model: SessionChatModel
     let draftFile: ChatDraftFile
-    private(set) var pagingFailure: String?
+    private(set) var pagingFailure: FailureText?
 
     private static let waitingForTranscript = FailureText.sentence("Waiting for a fresh transcript")
     private let key: SessionTranscriptKey
@@ -306,7 +306,7 @@ final class SessionTranscriptStore {
             try await query.sessionTranscript(id: key.sessionId, task: key.task, before: cursor, machine: key.machineId)
         }) { page, cursor in
             if case .unreadable(let reason, _) = page.conversation?.content {
-                pagingFailure = reason
+                pagingFailure = .machine(reason)
                 return
             }
             guard window.prepend(page, before: cursor) else { return }
@@ -344,7 +344,7 @@ final class SessionTranscriptStore {
 
     private func pagingFailed(_ error: any Error, generation: Int) async {
         guard let error = error as? ServerError, error.code == .invalid, error.message == "cursor_expired" else {
-            pagingFailure = error.localizedDescription
+            pagingFailure = FailureText(error)
             return
         }
         window.discardHistory()

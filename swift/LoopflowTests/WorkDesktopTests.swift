@@ -824,7 +824,7 @@ struct WorkDesktopTests {
             var retries = 0
             let notices = [
                 SessionNotice(id: .init(machine: "a", id: "raw"), title: " Review ", reason: .closed) { retries += 1 },
-                SessionNotice(id: .init(machine: "b", id: "raw"), title: "Review", reason: .failed("rpc: EOF")) { retries += 1 },
+                SessionNotice(id: .init(machine: "b", id: "raw"), title: "Review", reason: .failed(.machine("rpc: EOF"))) { retries += 1 },
             ]
             let brief = WorkDetailView(window: window, selection: window.canvas, sessionNotices: notices)
             let callouts = try brief.inspect().findAll(InlineCallout<Button<Text>?>.self).map { try $0.actualView() }
@@ -842,18 +842,18 @@ struct WorkDesktopTests {
 
     @Test func paneNoticesCarryToneAndMachineText() {
         let error = "transport: access denied\n  (exit 1)"
-        let cases: [(PaneNotice, String, String?, CalloutTone)] = [
-            (.openViewerFailed(error), "Could not open viewer", error, .failure),
-            (.insertNotesFailed(error), "Could not insert notes", error, .failure),
-            (.waitForTerminal, "Wait for the terminal to open before inserting notes.", nil, .neutral),
-        ]
-        for (notice, sentence, machine, tone) in cases {
-            let callout = notice.callout
-            #expect(callout.sentence == sentence)
-            #expect(callout.detail == nil)
-            #expect(callout.machine == machine)
-            #expect(callout.tone == tone)
-        }
+        let viewer = PaneNotice.openViewerFailed(.sentence("Install Ghostty.", machine: error)).callout
+        #expect(viewer.sentence == "Could not open viewer" && viewer.tone == .failure)
+        #expect(viewer.detail == "Install Ghostty.")
+        #expect(viewer.machine == error)
+
+        let notes = PaneNotice.insertNotesFailed(.machine(error)).callout
+        #expect(notes.sentence == "Could not insert notes" && notes.tone == .failure)
+        #expect(notes.detail == nil && notes.machine == error)
+
+        let waiting = PaneNotice.waitForTerminal.callout
+        #expect(waiting.sentence == "Wait for the terminal to open before inserting notes.")
+        #expect(waiting.tone == .neutral && waiting.detail == nil && waiting.machine == nil)
     }
 
     @Test func workPageReservesTheComposerForChatBeforeItsTranscriptOpens() async throws {

@@ -12,14 +12,14 @@ uv run python scripts/test_ios.py --screenshots \
   -only-testing:LoopflowiOSTests/SessionChatTests/testMobileReviewScreens
 ```
 
-Each capture freezes test-host motion (text carets, the Ghostty cursor, and the
-Simulator software keyboard safe area) and waits for 600 ms of identical pixels
-(4 s cap) so repeated runs produce byte-identical PNGs. If a capture is still
-changing after 4 s, the test fails naming it, and `--screenshots` still exports
-any captured PNGs—including that capture's last frame—before exiting non-zero.
-In new fixture tests, wait for app-driven fetches, sheet transitions, or scrolls
-with `Self.until` inside `interact` instead of sleeps (`HeldServer` returns `[]`
-for `session.turn_diffs` unless the test calls `showTurnDiffs()`).
+In `interact`, use `Self.until` to wait for fetches, sheet transitions and
+scrolls. A still frame can precede a delayed update. For checkout snapshots,
+call `showTurnDiffs()` on `HeldServer`. By default it returns an empty list.
+
+The harness suppresses the software keyboard and blinking cursors, then waits
+for 600 ms of identical pixels. After 4 s without settling, the test fails by
+capture name. `--screenshots` exports the last frame with the other PNGs and
+returns the failing exit code.
 
 To capture recovery, add another SessionChatTests selector. Find the current
 methods with `rg 'func test.*(Offline|Recovered|Hold|Winner)' swift/LoopflowiOSTests/SessionChatTests.swift`.

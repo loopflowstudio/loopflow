@@ -122,7 +122,7 @@ def _screenshot_name(suggested: str, fallback: str) -> str:
 
 def _export_screenshots(result_bundle: Path, output: Path, env: dict[str, str]) -> int:
     export_dir = result_bundle.parent / "export"
-    subprocess.run(
+    export = subprocess.run(
         [
             "xcrun",
             "xcresulttool",
@@ -135,8 +135,9 @@ def _export_screenshots(result_bundle: Path, output: Path, env: dict[str, str]) 
         ],
         cwd=ROOT,
         env=env,
-        check=True,
     )
+    if export.returncode:
+        return export.returncode
     manifest = export_dir / "manifest.json"
     entries = json.loads(manifest.read_text(encoding="utf-8")) if manifest.is_file() else []
     selected: list[tuple[Path, str]] = []
@@ -257,10 +258,7 @@ def main() -> int:
             # A failed capture leaves its last frame in the result bundle.
             if result.returncode and not bundle.exists():
                 return result.returncode
-            try:
-                export_status = _export_screenshots(bundle, output, env)
-            except subprocess.CalledProcessError as error:
-                return result.returncode or error.returncode
+            export_status = _export_screenshots(bundle, output, env)
             return result.returncode or export_status
     finally:
         if not options.simulator:

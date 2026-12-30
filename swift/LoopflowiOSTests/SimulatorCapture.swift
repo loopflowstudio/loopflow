@@ -18,6 +18,11 @@ func assertTyping(_ input: UIKeyInput, _ expected: TypingTraits,
 }
 
 extension UIView {
+    fileprivate func forEachView(_ visit: (UIView) -> Void) {
+        visit(self)
+        for child in subviews { child.forEachView(visit) }
+    }
+
     func firstView<T: UIView>(_ type: T.Type, matching: (T) -> Bool = { _ in true }) -> T? {
         if let view = self as? T, matching(view) { return view }
         for child in subviews {
@@ -65,9 +70,7 @@ extension XCTestCase {
                                       interact: (UIWindow) async throws -> Void) async throws -> UIImage {
         try await withWindow(view, width: 390) { window in
             try await interact(window)
-            let image = try await render(window, name: name)
-            saveScreenshot(image, name: name)
-            return image
+            return try await capturePixels(window, name: name)
         }
     }
 
@@ -91,96 +94,88 @@ extension XCTestCase {
         controller.view.layoutIfNeeded()
         // Give SwiftUI time to mount navigation and inputs before interact runs.
         try await Task.sleep(for: .milliseconds(250))
-        func suppressKeyboard(in view: UIView) {
+        window.forEachView { view in
             if let field = view as? UITextField { field.inputView = UIView() }
             if let text = view as? UITextView { text.inputView = UIView() }
-            for child in view.subviews { suppressKeyboard(in: child) }
         }
-        suppressKeyboard(in: window)
         return try await run(window)
     }
 
     func capture(_ window: UIWindow, name: String) async throws {
         guard savesScreenshots else { return }
-        saveScreenshot(try await render(window, name: name), name: name)
+        _ = try await capturePixels(window, name: name)
     }
 
-    private func render(_ window: UIWindow, name: String) async throws -> UIImage {
-        var overlay: UIImageView?
+    private func capturePixels(_ window: UIWindow, name: String) async throws -> UIImage {
+        let overlay = try await overlayWebPage(in: window)
         defer { overlay?.removeFromSuperview() }
-        // UIKit omits WebKit's out-of-process drawing surface from drawHierarchy.
-        if let browser = window.firstView(WKWebView.self) {
-            // A finished load can precede the first composited frame.
-            _ = try await browser.callAsyncJavaScript("""
-                await document.fonts.ready
-                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
-                """, arguments: [:], in: nil, contentWorld: .page)
-            let config = WKSnapshotConfiguration()
-            config.afterScreenUpdates = true
-            let page = try await browser.takeSnapshot(configuration: config)
-            let pixels = try XCTUnwrap(page.cgImage)
-            var gray = [UInt8](repeating: 0, count: 128 * 128)
-            try gray.withUnsafeMutableBytes { bytes in
-                let context = try XCTUnwrap(CGContext(data: bytes.baseAddress, width: 128, height: 128,
-                    bitsPerComponent: 8, bytesPerRow: 128, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0))
-                context.draw(pixels, in: CGRect(x: 0, y: 0, width: 128, height: 128))
+        window.forEachView { view in
+            (view as? UIStandardTextCursorView)?.isBlinking = false
+            if let terminal = view as? GhosttySurfaceView {
+                // Disable cursor blinking and select a steady block.
+                terminal.feed(Data("\u{1b}[?12l\u{1b}[2 q".utf8))
+                terminal.prepareFrame()
             }
-            XCTAssertNotEqual(gray.min(), gray.max(), "The review page is blank")
-            // Keep the page behind SwiftUI overlays such as the link confirmation.
-            let snapshot = UIImageView(image: page)
-            snapshot.frame = browser.bounds
-            browser.addSubview(snapshot)
-            overlay = snapshot
         }
-        freezeMotion(in: window)
-        return try await settledFrame(window, name: name)
+        let image = try await settledFrame(window, name: name)
+        if savesScreenshots {
+            let attachment = XCTAttachment(image: image)
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+        return image
     }
 
-    private func freezeMotion(in view: UIView) {
-        (view as? UIStandardTextCursorView)?.isBlinking = false
-        if let terminal = view as? GhosttySurfaceView {
-            // Disable cursor blinking and select a steady block.
-            terminal.feed(Data("\u{1b}[?12l\u{1b}[2 q".utf8))
-            terminal.prepareFrame()
+    // UIKit omits WebKit's out-of-process drawing surface from drawHierarchy.
+    private func overlayWebPage(in window: UIWindow) async throws -> UIImageView? {
+        guard let browser = window.firstView(WKWebView.self) else { return nil }
+        // A finished load can precede the first composited frame.
+        _ = try await browser.callAsyncJavaScript("""
+            await document.fonts.ready
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+            """, arguments: [:], in: nil, contentWorld: .page)
+        let config = WKSnapshotConfiguration()
+        config.afterScreenUpdates = true
+        let page = try await browser.takeSnapshot(configuration: config)
+        let pixels = try XCTUnwrap(page.cgImage)
+        var gray = [UInt8](repeating: 0, count: 128 * 128)
+        try gray.withUnsafeMutableBytes { bytes in
+            let context = try XCTUnwrap(CGContext(data: bytes.baseAddress, width: 128, height: 128,
+                bitsPerComponent: 8, bytesPerRow: 128, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0))
+            context.draw(pixels, in: CGRect(x: 0, y: 0, width: 128, height: 128))
         }
-        for child in view.subviews { freezeMotion(in: child) }
+        XCTAssertNotEqual(gray.min(), gray.max(), "The review page is blank")
+        // Keep the page behind SwiftUI overlays such as the link confirmation.
+        let snapshot = UIImageView(image: page)
+        snapshot.frame = browser.bounds
+        browser.addSubview(snapshot)
+        return snapshot
     }
 
     private func settledFrame(_ window: UIWindow, name: String) async throws -> UIImage {
         let renderer = UIGraphicsImageRenderer(bounds: window.bounds)
-        func frame() -> UIImage {
-            renderer.image { _ in
+        var unchangedSince = ContinuousClock.now
+        let deadline = unchangedSince + .seconds(4)
+        var previous: CFData?
+        while true {
+            let image = renderer.image { _ in
                 XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
             }
-        }
-
-        // Glass shadows can pause between updates even after navigation completes.
-        let deadline = ContinuousClock.now + .seconds(4)
-        var image = frame()
-        var pixels = try XCTUnwrap(image.cgImage?.dataProvider?.data)
-        var unchangedSince = ContinuousClock.now
-        while true {
-            try await Task.sleep(for: .milliseconds(16))
-            image = frame()
-            let next = try XCTUnwrap(image.cgImage?.dataProvider?.data)
+            let pixels = try XCTUnwrap(image.cgImage?.dataProvider?.data)
             let now = ContinuousClock.now
-            guard now <= deadline else { break }
-            if next != pixels {
-                pixels = next
+            if now > deadline {
+                XCTFail("\(name) is still changing after 4 s. Freeze the animation or wait for it in interact.")
+                return image
+            }
+            // Glass shadows can pause between updates even after navigation completes.
+            if pixels != previous {
+                previous = pixels
                 unchangedSince = now
             } else if now - unchangedSince >= .milliseconds(600) {
                 return image
             }
+            try await Task.sleep(for: .milliseconds(16))
         }
-        XCTFail("\(name) is still changing after 4 s. Freeze the animation or wait for it in interact.")
-        return image
-    }
-
-    private func saveScreenshot(_ image: UIImage, name: String) {
-        guard savesScreenshots else { return }
-        let attachment = XCTAttachment(image: image)
-        attachment.name = name
-        attachment.lifetime = .keepAlways
-        add(attachment)
     }
 }

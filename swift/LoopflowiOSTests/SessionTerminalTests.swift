@@ -273,6 +273,7 @@ final class SessionTerminalTests: XCTestCase {
                         XCTAssertNil(opened)
                         notice.action?.perform()
                         XCTAssertEqual(opened?.absoluteString, url)
+                        return
                     case .file:
                         self.tap(controller, row: 8)
                         XCTAssertEqual(workspace.sheet.top, .fileReference(.init(path: "AGENTS.md", line: 12)))
@@ -283,11 +284,9 @@ final class SessionTerminalTests: XCTestCase {
                         self.tap(controller, row: 10)
                         try await self.until { workspace.sheet.top == .diff(path: "src/changed.swift", line: 42) }
                     }
-                    if scene != .notice {
-                        try await Self.until {
-                            guard let sheet = window.rootViewController?.presentedViewController else { return false }
-                            return sheet.transitionCoordinator == nil
-                        }
+                    try await Self.until {
+                        guard let sheet = window.rootViewController?.presentedViewController else { return false }
+                        return sheet.transitionCoordinator == nil
                     }
                 }
             }

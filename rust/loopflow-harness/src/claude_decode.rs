@@ -28,7 +28,6 @@ pub struct ClaudeDecoder {
 impl ClaudeDecoder {
     /// Loopflow wrote a user message carrying `request` as its UUID.
     pub fn outbound(&mut self, request: &str) {
-        self.failed_question = false;
         self.outbound.insert(request.to_owned());
     }
 
@@ -60,15 +59,21 @@ impl ClaudeDecoder {
         };
         // A denied question can be followed by another assistant message
         // and a successful result. Neither belongs to a new request.
-        if self.failed_question {
-            if value["type"] != "user"
-                || !value["uuid"]
-                    .as_str()
-                    .is_some_and(|id| self.outbound.contains(id))
-            {
-                return Ok(Vec::new());
+        let echo = match (
+            value["type"].as_str(),
+            value["session_id"].as_str(),
+            value["uuid"].as_str(),
+        ) {
+            (Some("user"), Some(thread), Some(request)) if self.outbound.remove(request) => {
+                Some(ProviderTurn {
+                    thread: thread.into(),
+                    turn: request.to_owned(),
+                })
             }
-            self.failed_question = false;
+            _ => None,
+        };
+        if self.failed_question && echo.is_none() {
+            return Ok(Vec::new());
         }
         if let Some(asked) = self.state.question(&value) {
             let message =
@@ -98,25 +103,16 @@ impl ClaudeDecoder {
             self.background = !tasks.is_empty();
         }
         let mut out = fact::activity(signals);
-        if value["type"] == "user" {
-            if let (Some(thread), Some(request)) =
-                (value["session_id"].as_str(), value["uuid"].as_str())
-            {
-                if self.outbound.remove(request) {
-                    let turn = ProviderTurn {
-                        thread: thread.into(),
-                        turn: request.to_owned(),
-                    };
-                    out.push(
-                        ProviderFact::TurnAnswered {
-                            turn: turn.clone(),
-                            request: request.to_owned(),
-                        }
-                        .into(),
-                    );
-                    self.pending.push_back(turn);
+        if let Some(turn) = echo {
+            self.failed_question = false;
+            out.push(
+                ProviderFact::TurnAnswered {
+                    request: turn.turn.clone(),
+                    turn: turn.clone(),
                 }
-            }
+                .into(),
+            );
+            self.pending.push_back(turn);
         }
         let ended = process_line(&value, turn_id, &mut out, &mut self.state);
         // Backgrounded tasks still running: Claude starts its own turn when
@@ -935,11 +931,11 @@ mod tests {
                         }))
                     ));
                     failed = true;
+                    decoder.outbound("next");
                 }
             }
             assert!(failed);
             assert!(decoder.interrupt_pending().is_empty());
-            decoder.outbound("next");
             assert!(!decoder
                 .decode(
                     r#"{"type":"user","uuid":"next","session_id":"thread"}"#,

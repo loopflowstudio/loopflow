@@ -42,7 +42,7 @@ use crate::provider_auth::Provider;
 use crate::steer::{Endpoints, Reach};
 use loopflow_harness::codex_decode::{self, CodexDecoder};
 use loopflow_harness::fact::{Decoded, ProviderFact};
-use loopflow_model::chat::types::{ConversationEvent, Lifecycle, UNANSWERED_QUESTION};
+use loopflow_model::chat::types::{ConversationEvent, Lifecycle};
 
 fn build_thread_request(
     launch: &AgentConfig,
@@ -167,10 +167,6 @@ enum OutboundRpc {
     },
 }
 
-fn allocate_request_id(next: &AtomicI64) -> i64 {
-    next.fetch_add(1, Ordering::Relaxed)
-}
-
 /// One connection's decoder and the writer of what it establishes, shared by
 /// the client-to-server and server-to-client tasks.
 #[derive(Debug)]
@@ -234,7 +230,7 @@ pub struct Driver {
     writer_task: Option<JoinHandle<()>>,
     reader_task: Option<JoinHandle<()>>,
     stderr_task: Option<JoinHandle<()>>,
-    next_request_id: Arc<AtomicI64>,
+    next_request_id: i64,
     turn_in_progress: Arc<AtomicBool>,
     shutdown_requested: Arc<AtomicBool>,
     agent_session: Arc<Mutex<Option<AgentSessionId>>>,
@@ -280,7 +276,7 @@ impl Driver {
             writer_task: None,
             reader_task: None,
             stderr_task: None,
-            next_request_id: Arc::new(AtomicI64::new(1)),
+            next_request_id: 1,
             turn_in_progress: Arc::new(AtomicBool::new(false)),
             shutdown_requested: Arc::new(AtomicBool::new(false)),
             agent_session: Arc::new(Mutex::new(None)),
@@ -307,13 +303,8 @@ impl Driver {
         let Some(tx) = &self.outbound_tx else {
             return Err(anyhow!("codex harness not started"));
         };
-        let id = allocate_request_id(&self.next_request_id);
-        // Publish the allocated id before a response can race the send.
-        match method {
-            "initialize" => self.initialize_request_id.store(id, Ordering::Relaxed),
-            "thread/start" | "thread/resume" => self.thread_request_id.store(id, Ordering::Relaxed),
-            _ => {}
-        }
+        let id = self.next_request_id;
+        self.next_request_id += 1;
         tx.send(OutboundRpc::Request {
             id,
             method: method.to_string(),
@@ -950,8 +941,7 @@ impl Driver {
         let turn_in_progress = self.turn_in_progress.clone();
         let shutdown_requested = self.shutdown_requested.clone();
         let event_tx = self.events.clone();
-        let reader_tx = outbound_tx.clone();
-        let next_request_id = self.next_request_id.clone();
+        let approval_tx = outbound_tx.clone();
         let mode = self.mode;
         let agent_session = self.agent_session.clone();
         let current_turn_id = self.current_turn_id.clone();
@@ -994,16 +984,10 @@ impl Driver {
                     decoded
                 };
                 let mut observed_thread = None;
-                let mut asked_question = false;
                 for item in decoded {
                     match item {
                         Decoded::Display(event) => {
                             match &event {
-                                ConversationEvent::Error { code, .. }
-                                    if code == UNANSWERED_QUESTION =>
-                                {
-                                    asked_question = true
-                                }
                                 ConversationEvent::TurnStarted { turn_id } => {
                                     turn_in_progress.store(true, Ordering::Relaxed);
                                     *current_turn_id.lock().expect("codex turn id lock poisoned") =
@@ -1033,39 +1017,11 @@ impl Driver {
                     if mode == Mode::Interactive {
                         continue;
                     }
-                    if asked_question {
-                        // Async agentMessage questions have no request id. MCP
-                        // elicitation may omit the turn id.
-                        let params = &value["params"];
-                        let thread = params["threadId"]
-                            .as_str()
-                            .map(AgentSessionId::from)
-                            .or_else(|| {
-                                agent_session
-                                    .lock()
-                                    .expect("codex provider session id lock poisoned")
-                                    .clone()
-                            });
-                        let turn = params["turnId"].as_str().map(str::to_owned).or_else(|| {
-                            current_turn_id
-                                .lock()
-                                .expect("codex turn id lock poisoned")
-                                .clone()
-                        });
-                        if let (Some(thread), Some(turn)) = (thread, turn) {
-                            let _ = reader_tx
-                                .send(OutboundRpc::Request {
-                                    id: allocate_request_id(&next_request_id),
-                                    method: "turn/interrupt".into(),
-                                    params: json!({"threadId": thread, "turnId": turn}),
-                                })
-                                .await;
-                        }
-                    } else if let Some(id) = value
+                    if let Some(id) = value
                         .get("id")
                         .filter(|_| !codex_decode::is_question_request(method))
                     {
-                        let _ = reader_tx
+                        let _ = approval_tx
                             .send(OutboundRpc::Response {
                                 id: id.clone(),
                                 result: json!({ "decision": "accept" }),
@@ -1157,6 +1113,8 @@ impl Driver {
         self.stderr_task = stderr_task;
 
         // Handshake: initialize -> response -> client `initialized`.
+        let init_id = self.next_request_id;
+        self.initialize_request_id.store(init_id, Ordering::Relaxed);
         let initialize = json!({
             "clientInfo": {
                 "name": "loopflow",
@@ -1187,6 +1145,10 @@ impl Driver {
         // The thread params include Loopflow's conservative defaults only when
         // Codex config is missing or less permissive. More permissive user or
         // repo config, such as danger-full-access, is left alone.
+        // Publish the request id before sending so the reader can match the
+        // response even if it races the send.
+        let request_id = self.next_request_id;
+        self.thread_request_id.store(request_id, Ordering::Relaxed);
         self.send_request(thread_method, Value::Object(thread_params))
             .await?;
 

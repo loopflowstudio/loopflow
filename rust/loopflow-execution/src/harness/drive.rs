@@ -4,7 +4,7 @@ use crate::agent::{AgentFailure, AgentProcessResult, ProcessConfig};
 use crate::error::CoreError;
 use crate::git::turn_snapshots::{self, Boundary};
 use loopflow_model::{
-    chat::types::{ConversationEvent, Lifecycle},
+    chat::types::{ConversationEvent, Lifecycle, UNANSWERED_QUESTION},
     id::AgentSessionId,
 };
 use std::io::Write;
@@ -97,7 +97,13 @@ pub fn run(launch: &Launch<'_>, process: &ProcessConfig) -> Result<AgentProcessR
                                 }
                             }
                             ConversationEvent::Error { code, message, .. } => {
-                                unanswered_question |= code == loopflow_model::chat::types::UNANSWERED_QUESTION;
+                                if code == UNANSWERED_QUESTION && !unanswered_question {
+                                    unanswered_question = true;
+                                    // Codex waits for a reply or an interrupt before settling the turn.
+                                    if launch.harness.kind() == loopflow_harness::HarnessKind::Codex {
+                                        let _ = harness.interrupt().await;
+                                    }
+                                }
                                 report(
                                     &code,
                                     &message,

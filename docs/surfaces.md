@@ -1253,8 +1253,12 @@ If automatic retries stop or the process exits, see
 
 Actions in Desktop (Complete, Abandon, Reopen, Claim, Unassign, Pause, Move, Rename)
 update the UI on the click, including for remote Machines and the phone. If the
-Machine refuses, the row returns and a Notice explains why for six seconds.
-After **Complete**, choose **Undo** to reopen the Task.
+Machine refuses, the row returns and a Notice explains why for six seconds. When
+the error carries a verbatim diagnostic (for example, `database is locked`), it
+appears in monospace beneath the sentence. Hover a diagnostic Notice on Desktop
+to hold it open and right-click the diagnostic to **Copy** it; on iPhone, select
+the diagnostic text directly. After **Complete**, choose **Undo** to reopen the
+Task.
 
 Completing a parent with open children asks before writing. In Desktop,
 **Complete Work…** opens a dialog naming the open children: when any open
@@ -1272,7 +1276,12 @@ If the Machine pauses briefly, edits still show immediately and flush once it
 reconnects. On Mobile and Desktop's Work memory editor, mutation controls
 disable after ~10 seconds offline until the connection returns; Desktop Task
 edits retry lost links up to a 60-second wall-clock cap before surfacing
-`outcome_unknown`. See [Connect clients](server.md) for connection recovery.
+`outcome_unknown`. When a change ends in `outcome_unknown` or is cancelled before
+the Machine answers, the Notice warns that it may not have taken effect alongside
+Loopflow’s guidance (for example, `Note may not have been saved. The request may
+have gone through. Inspect the affected work before retrying.`), rolls back the
+optimistic change, and rereads from the Machine so you can see whether it landed
+before retrying. See [Connect clients](server.md) for connection recovery.
 
 ### Repositories
 

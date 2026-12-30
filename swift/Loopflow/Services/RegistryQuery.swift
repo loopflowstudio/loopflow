@@ -679,6 +679,44 @@ public struct TaskCreateReceipt: Codable, Sendable, Hashable {
     }
 }
 
+extension TaskCreateReceipt.CreatedTask {
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(WorkId.self, forKey: .id)
+        identifier = try values.decode(String.self, forKey: .identifier)
+        title = try values.decode(String.self, forKey: .title)
+        shortName = try values.decode(String?.self, forKey: .shortName)
+        parentId = try values.decode(WorkId?.self, forKey: .parentId)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(id, forKey: .id)
+        try values.encode(identifier, forKey: .identifier)
+        try values.encode(title, forKey: .title)
+        try values.encode(shortName, forKey: .shortName)
+        try values.encode(parentId, forKey: .parentId)
+    }
+}
+
+extension TaskCreateReceipt {
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        task = try values.decode(CreatedTask.self, forKey: .task)
+        graph = try values.decode(String?.self, forKey: .graph)
+        sessionId = try values.decode(String?.self, forKey: .sessionId)
+        milestone = try values.decode(String.self, forKey: .milestone)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(task, forKey: .task)
+        try values.encode(graph, forKey: .graph)
+        try values.encode(sessionId, forKey: .sessionId)
+        try values.encode(milestone, forKey: .milestone)
+    }
+}
+
 /// The creation receipt and the primary conversation's record.
 public struct TaskCreated: Decodable, Sendable {
     public let receipt: TaskCreateReceipt

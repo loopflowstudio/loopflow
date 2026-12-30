@@ -879,7 +879,7 @@ final class SessionChatTests: XCTestCase {
         let card = ChatPageCard(
             path: path, comments: ReviewComments(),
             read: { filePath, _ in
-                TaskFileSnapshot(recoveries: [], issueIdentifier: "LOO-1", taskId: "work", path: filePath,
+                TaskFileSnapshot(recoveries: [], issueIdentifier: "LOO-1", taskId: WorkId("work"), path: filePath,
                                  content: html, data: nil, state: .text, revision: "r", readOnlyReason: nil,
                                  sizeBytes: UInt64(html.utf8.count))
             },
@@ -1371,6 +1371,7 @@ final class SessionChatTests: XCTestCase {
             "label": .string("LOO-1"), "url": .string(address), "markdown": .string(""),
             "fallback_argv": .array([]), "conversation": .string("unknown"), "conversation_reason": .null,
             "target": .object(["kind": .string("task"), "repo_path": .string("/repo"), "task": .string("LOO-1"),
+                               "repo_id": .null, "wave": .null, "session": .null, "execution_machine": .null,
                                "task_id": .string(HeldServer.task(1)), "path": .null, "line": .null]),
             "route": .object(["host": .null, "reason": .string("fixture")]),
         ]), url: address)
@@ -1536,6 +1537,7 @@ final class SessionChatTests: XCTestCase {
             "label": .string("LOO-1"), "url": .string(address), "markdown": .string(""),
             "fallback_argv": .array([]), "conversation": .string("unknown"), "conversation_reason": .null,
             "target": .object(["kind": .string("task"), "repo_path": .string("/repo"), "task": .string("LOO-1"),
+                               "repo_id": .null, "wave": .null, "session": .null, "execution_machine": .null,
                                "task_id": .string(fixture.work.id.rawValue), "path": .string(path), "line": .integer(2)]),
             "route": .object(["host": .null, "reason": .string("fixture")]),
         ]), url: address)

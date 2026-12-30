@@ -1,5 +1,6 @@
 //! Receipts outlive their resources: deleting work never makes an identity reusable.
 use loopflow_model::durable::{MachineId, RepositoryId, TaskId};
+use loopflow_model::id::WorkId;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
@@ -17,7 +18,7 @@ pub struct CreationReceipt {
     pub kind: String,
     pub milestone: String,
     #[serde(deserialize_with = "Option::deserialize")]
-    pub task_id: Option<String>,
+    pub task_id: Option<WorkId>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub session_id: Option<String>,
     #[serde(deserialize_with = "Option::deserialize")]
@@ -259,7 +260,9 @@ fn recovery_in(
                 .as_ref()
                 .map(RunAdmissionIds::deserialize)
                 .transpose()?;
-            let (Some(task), Some(recorded)) = (receipt.task_id.as_deref(), recorded) else {
+            let (Some(task), Some(recorded)) =
+                (receipt.task_id.as_ref().map(WorkId::as_str), recorded)
+            else {
                 return Ok((Inspect, "Run admission is missing its recorded IDs"));
             };
             // A completed receipt names historical rows directly. A pending

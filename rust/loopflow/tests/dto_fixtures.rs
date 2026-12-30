@@ -341,14 +341,11 @@ fn session_history_lists_turns_beside_observations() {
     );
 }
 
-fn assert_required_keys<T: serde::Serialize + serde::de::DeserializeOwned>(
-    value: &T,
-    keys: &[&str],
-) {
+fn assert_all_keys_required<T: serde::Serialize + serde::de::DeserializeOwned>(value: &T) {
     let wire = serde_json::to_value(value).unwrap();
-    for &key in keys {
+    for key in wire.as_object().unwrap().keys() {
         let mut missing = wire.clone();
-        missing.as_object_mut().unwrap().remove(key).unwrap();
+        missing.as_object_mut().unwrap().remove(key);
         assert!(serde_json::from_value::<T>(missing).is_err(), "{key}");
     }
 }
@@ -364,18 +361,7 @@ fn tracker_connect_requires_the_key_even_for_asana() {
         let wire = &fixture[provider];
         let result: TrackerConnectResult = serde_json::from_value(wire.clone()).unwrap();
         assert_eq!(serde_json::to_value(&result).unwrap(), *wire);
-        assert_required_keys(
-            &result,
-            &[
-                "tracker",
-                "team_id",
-                "team_name",
-                "key",
-                "repository",
-                "configured",
-                "config_yaml",
-            ],
-        );
+        assert_all_keys_required(&result);
     }
 }
 
@@ -399,9 +385,9 @@ fn task_files_share_exact_bases_rename_paths_and_lossless_revisions() {
     assert_eq!(files.changes.work_id, files.diff.work_id);
     assert_eq!(files.changes.identifier, "TEST-1");
     assert_eq!(files.changes.base_commit, files.diff.base_commit);
-    assert_required_keys(&files.find, &["paths", "truncated"]);
-    assert_required_keys(&files.diff, &["head_commit", "path"]);
-    assert_required_keys(&files.changes.files[0], &["old_path", "lines"]);
+    assert_all_keys_required(&files.find);
+    assert_all_keys_required(&files.diff);
+    assert_all_keys_required(&files.changes.files[0]);
     assert_eq!(files.changes.commits[0].parent, files.changes.base_commit);
     assert_eq!(files.changes.files[0].old_path.as_deref(), Some("old.txt"));
     assert_eq!(files.changes.files[0].changes, 1);
@@ -1035,6 +1021,8 @@ fn work_links_carry_readable_labels_routes_and_conversation_relation() {
         ConversationRelation::OtherConversation
     );
     assert!(links[0].target.execution_machine.is_some());
+    assert_all_keys_required(&links[0].target);
+    assert_all_keys_required(&links[0].route);
     assert!(links[0].route.host.is_none());
     assert_eq!(links[1].conversation, ConversationRelation::Unknown);
     assert!(links[1].url.contains("?repository="));
@@ -1047,14 +1035,6 @@ fn work_links_carry_readable_labels_routes_and_conversation_relation() {
     let mut missing: serde_json::Value = serde_json::from_str(json).unwrap();
     missing[0].as_object_mut().unwrap().remove("fallback_argv");
     assert!(serde_json::from_value::<Vec<WorkLink>>(missing).is_err());
-    let mut missing: serde_json::Value = serde_json::from_str(json).unwrap();
-    missing[0]["route"].as_object_mut().unwrap().remove("host");
-    assert!(serde_json::from_value::<Vec<WorkLink>>(missing).is_err());
-    for key in ["path", "line"] {
-        let mut missing: serde_json::Value = serde_json::from_str(json).unwrap();
-        missing[0]["target"].as_object_mut().unwrap().remove(key);
-        assert!(serde_json::from_value::<Vec<WorkLink>>(missing).is_err());
-    }
 }
 
 #[test]
@@ -1352,7 +1332,8 @@ fn task_create_answers_with_the_conversation_without_a_planning_row() {
         Some("Server has 64 connections; retry shortly")
     );
     assert_eq!(answers[1].launch_error, None);
-    assert_required_keys(&answers[1], &["session", "parent", "launch_error"]);
+    assert_all_keys_required(&answers[1]);
+    assert_all_keys_required(&answers[1].task);
     assert_eq!(
         serde_json::to_value(&answers).unwrap(),
         serde_json::from_str::<serde_json::Value>(json).unwrap()
@@ -1381,10 +1362,11 @@ fn creation_recovery_dispositions_round_trip() {
     let json = include_str!("../../../tests/fixtures/dto/creation_lookup.json");
     let receipts: Vec<CreationReceipt> = serde_json::from_str(json).unwrap();
     assert_eq!(receipts[0].kind, "work.create");
-    assert_required_keys(
-        &receipts[0],
-        &["task_id", "session_id", "artifact_key", "result", "launch"],
+    assert_eq!(
+        receipts[0].task_id.as_ref().unwrap().as_str(),
+        receipts[0].result.as_ref().unwrap()["task"]["id"]
     );
+    assert_all_keys_required(&receipts[0]);
     assert_eq!(
         serde_json::to_value(receipts).unwrap(),
         serde_json::from_str::<serde_json::Value>(json).unwrap()

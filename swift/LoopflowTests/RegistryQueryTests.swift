@@ -118,7 +118,6 @@ struct RegistryQueryTests {
         subscription.cancel()
     }
 
-    /// The JSON `read::tests::desktop_encodings_name_their_reads` decodes in Rust.
     @Test("Served reads encode as Rust's Read")
     func servedReadEncodings() throws {
         func object(_ value: some Encodable) throws -> NSDictionary {
@@ -129,8 +128,8 @@ struct RegistryQueryTests {
         }
         let run = ServedRead.runShow(RunId(rawValue: "run_1"), work: WorkId("task_1"), machine: "home")
         #expect(try object(run) == object(#"{"kind":"run.show","run_id":"run_1","work_id":"task_1","machine":"home"}"#))
-        let receipt = ServedRead.creationGet(requestID: "reset", task: WorkId("LOO-1"))
-        #expect(try object(receipt) == object(#"{"kind":"creation.get","creation_id":"reset","work_id":"LOO-1","machine":null}"#))
+        let receipt = ServedRead.creationGet(requestID: "reset", task: WorkId("task_0123456789ab40008000000000000001"))
+        #expect(try object(receipt) == object(#"{"kind":"creation.get","creation_id":"reset","work_id":"task_0123456789ab40008000000000000001","machine":null}"#))
         let pinned = ServedRead.creationGet(requestID: "reset", task: nil, machine: "home_origin")
         #expect(try object(pinned) == object(#"{"kind":"creation.get","creation_id":"reset","work_id":null,"machine":"home_origin"}"#))
         #expect(try object(ServedRead.creationGet(requestID: "new", task: nil))

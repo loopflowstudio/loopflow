@@ -7,12 +7,12 @@ use super::task::{
 use super::OpsResult;
 use crate::git::turn_snapshots;
 use crate::work::link::{WorkTarget, WorkUrl};
-use loopflow_model::id::LfSessionId;
+use loopflow_model::id::{LfSessionId, WorkId};
 
 /// The child Work a fork filed and where its checkout now holds the turn.
 #[derive(Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct TurnFork {
-    pub work: String,
+    pub work: WorkId,
     pub identifier: String,
     /// The `loopflow://` address that opens the child Work.
     pub url: String,
@@ -84,7 +84,7 @@ pub fn turn_fork(session: &LfSessionId, after_oid: &str) -> OpsResult<TurnFork> 
         .map(|name| name.to_string_lossy().into_owned())
         .ok_or_else(|| task_error("the repository folder has no readable name"))?;
     Ok(TurnFork {
-        work: child.id.to_string(),
+        work: WorkId::parse(child.id.as_str()).map_err(task_error)?,
         identifier: child.identifier.clone(),
         url: WorkUrl::new(repository, WorkTarget::Task(child.identifier.clone())).to_string(),
     })

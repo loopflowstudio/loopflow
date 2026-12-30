@@ -19,6 +19,13 @@ struct DTOFixtureTests {
         }
     }
 
+    @Test func fileSnapshotNamesItsWork() throws {
+        let files = try loadFixture("task_files.json")
+        let file = try #require(files["file"] as? [String: Any])
+        let snapshot = try JSONDecoder().decode(TaskFileSnapshot.self, from: JSONSerialization.data(withJSONObject: file))
+        #expect(snapshot.taskId == WorkId("task-files"))
+    }
+
     @Test func fileInventoryRequiresPathsAndTruncation() throws {
         let files = try loadFixture("task_files.json")
         let find = try #require(files["find"] as? [String: Any])
@@ -45,8 +52,8 @@ struct DTOFixtureTests {
         let objects = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
         let receipts = try roundTrip([CreationLookup].self, objects)
         #expect(receipts.first?.kind == "work.create")
-        #expect(receipts.first?.taskId == WorkId("original"))
-        try requireKeys(CreationLookup.self, in: objects[0], ["task_id", "session_id", "artifact_key", "result", "launch"])
+        #expect(receipts.first?.taskId == WorkId("task_0123456789ab40008000000000000001"))
+        try requireKeys(CreationLookup.self, in: objects[0], Array(objects[0].keys))
     }
 
     @Test func sessionImageSavedRoundTripsAndRequiresEveryField() throws {
@@ -278,8 +285,8 @@ struct DTOFixtureTests {
         let target = try #require(wire[0]["target"] as? [String: Any])
         let route = try #require(wire[0]["route"] as? [String: Any])
         try requireKeys(WorkLink.self, in: wire[0], ["fallback_argv"])
-        try requireKeys(WorkLink.Target.self, in: target, ["path", "line"])
-        try requireKeys(WorkLink.Route.self, in: route, ["host"])
+        try requireKeys(WorkLink.Target.self, in: target, Array(target.keys))
+        try requireKeys(WorkLink.Route.self, in: route, Array(route.keys))
     }
 
     @Test("Session states follow process evidence")
@@ -562,7 +569,12 @@ struct DTOFixtureTests {
         #expect(answers[1].session == nil)
         let objects = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
         #expect(objects.allSatisfy { $0["row"] == nil })
-        try requireKeys(TaskCreated.self, in: objects[1], ["session", "launch_error"])
+        try requireKeys(TaskCreated.self, in: objects[1], ["graph", "session_id", "session", "launch_error"])
+        let task = try #require(objects[1]["task"] as? [String: Any])
+        try requireKeys(TaskCreateReceipt.CreatedTask.self, in: task, ["short_name", "parent_id"])
+        var fields = task.filter { ["id", "identifier", "title", "short_name"].contains($0.key) }
+        fields["parent_id"] = NSNull()
+        _ = try roundTrip(TaskCreateReceipt.CreatedTask.self, fields)
     }
 }
 

@@ -23,6 +23,7 @@ use loopflow_execution::ops::context::{ContextExplanation, ContextFact};
 use loopflow_execution::session::PrimaryScope;
 use loopflow_execution::store::Store;
 use loopflow_execution::work::link::{WorkTarget, WorkUrl};
+use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::work_tree::WorkRow;
 use loopflow_storage::work::selection::WorkWorkspaceKind;
 
@@ -90,15 +91,20 @@ pub struct WorkLinkTarget {
     pub kind: WorkWorkspaceKind,
     #[serde(rename = "repo_path")]
     pub repository_path: String,
-    #[serde(rename = "repo_id")]
-    pub repository_id: Option<String>,
+    #[serde(rename = "repo_id", deserialize_with = "Option::deserialize")]
+    pub repository_id: Option<WorkId>,
     /// The Task's readable identifier, such as LOO-507.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub task: Option<String>,
-    pub task_id: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub task_id: Option<WorkId>,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub wave: Option<String>,
-    /// An explicit Session selection; ordinary Work links leave it absent.
+    /// An explicit Session selection; ordinary Work links leave it null.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub session: Option<String>,
     /// The execution owner when it is another Machine.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub execution_machine: Option<String>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub path: Option<String>,
@@ -157,7 +163,7 @@ struct Resolved {
     url: WorkUrl,
     label: String,
     repository_path: PathBuf,
-    repository_id: Option<String>,
+    repository_id: Option<WorkId>,
     task: Option<loopflow_storage::work::task::Task>,
     wave: Option<WorkRow>,
     /// An exact Session: explicit, or an available secondary conversation.
@@ -296,9 +302,9 @@ impl Resolved {
         }
     }
 
-    fn link(&self, route: OpenRoute) -> WorkLink {
+    fn link(&self, route: OpenRoute) -> Result<WorkLink> {
         let (conversation, conversation_reason) = self.relation();
-        WorkLink {
+        Ok(WorkLink {
             label: self.label.clone(),
             url: self.url.to_string(),
             markdown: loopflow_execution::work::link::markdown(&self.label, &self.url),
@@ -312,7 +318,11 @@ impl Resolved {
                 repository_path: self.repository_path.display().to_string(),
                 repository_id: self.repository_id.clone(),
                 task: self.task.as_ref().map(|task| task.identifier.clone()),
-                task_id: self.task.as_ref().map(|task| task.id.to_string()),
+                task_id: self
+                    .task
+                    .as_ref()
+                    .map(|task| WorkId::parse(task.id.as_str()))
+                    .transpose()?,
                 wave: self.wave_name().map(str::to_owned),
                 session: self.session.clone(),
                 execution_machine: self.execution_machine.clone(),
@@ -322,7 +332,7 @@ impl Resolved {
             conversation,
             conversation_reason,
             route,
-        }
+        })
     }
 
     /// Compare the calling conversation with this Work's selected destination.
@@ -488,7 +498,7 @@ fn describe(
 ) -> Result<Resolved> {
     let wave = match (&context.task, &context.wave) {
         (ContextFact::Unbound, ContextFact::Bound { value, .. }) => {
-            let id = loopflow_model::id::WorkId::parse(value)?;
+            let id = WorkId::parse(value)?;
             let store = store.context("Work records are unavailable on this Machine")?;
             Some(
                 store
@@ -559,11 +569,11 @@ fn describe_target(
         .unwrap_or_else(|_| repository_path.clone());
     let own = registered.iter().find(|repo| repo.canonical == canonical);
     let repository_id = match &context.repository {
-        ContextFact::Bound { value, .. } => Some(value.clone()),
-        _ => own
-            .and_then(|repo| repo.id.as_ref())
-            .map(|id| id.to_string()),
-    };
+        ContextFact::Bound { value, .. } => Some(value.as_str()),
+        _ => own.and_then(|repo| repo.id.as_ref()).map(|id| id.as_str()),
+    }
+    .map(WorkId::parse)
+    .transpose()?;
     let short_name = folder_name(&repository_path)
         .context("Repository folder has no readable name")?
         .to_owned();
@@ -602,7 +612,7 @@ fn describe_target(
                 (PrimaryScope::Repository(_), Some(repository)) => remote(
                     loopflow_execution::store::placement::repository_owning_machine(
                         &store.sqlite,
-                        &loopflow_model::durable::RepositoryId::from_raw(repository.clone()),
+                        &loopflow_model::durable::RepositoryId::parse(repository.as_str())?,
                         setting,
                     )?
                     .0,
@@ -767,7 +777,7 @@ fn available(cli: &crate::lf::Cli) -> Result<(Vec<Resolved>, Vec<String>)> {
         .task
         .as_deref()
         .or(cli.wave.as_deref())
-        .map(loopflow_model::id::WorkId::parse)
+        .map(WorkId::parse)
         .transpose()?;
     let records = loopflow_execution::runtime::block_on(loopflow_execution::ops::session::list(
         &store,
@@ -1351,14 +1361,14 @@ pub fn url_links(directory: &Path, url: &str) -> Result<Vec<WorkLink>> {
     } else {
         conversation::here_route()
     };
-    Ok(vec![target.link(presentation)])
+    Ok(vec![target.link(presentation)?])
 }
 
 pub fn explain(cli: &crate::lf::Cli, args: &OpenArgs) -> Result<()> {
     if args.opens_workspace() {
         return workspace::run(cli, args, true);
     }
-    let link = target(cli, &args.selection)?.link(conversation::presentation(args)?);
+    let link = target(cli, &args.selection)?.link(conversation::presentation(args)?)?;
     if cli.json {
         println!(
             "{}",
@@ -1497,7 +1507,7 @@ fn print_links(
     let links: Vec<_> = targets
         .iter()
         .map(|target| target.link(presentation.clone()))
-        .collect();
+        .collect::<Result<_>>()?;
     if cli.json {
         println!("{}", serde_json::to_string_pretty(&links)?);
     } else {

@@ -110,6 +110,7 @@ struct ContractFixtureTests {
         let admission = try check(AdmissionFixture.self, "run_admit")
         #expect(admission.request.machine == "home_00000000000000000000000000000002")
         #expect(admission.result.creationId == admission.request.creationId)
+        #expect(admission.request.workId == admission.result.workId)
         #expect(admission.result.workId == admission.result.workspace.workId)
         #expect(admission.result.runId == admission.result.workspace.primaryRunId)
     }

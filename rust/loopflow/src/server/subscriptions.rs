@@ -672,13 +672,12 @@ impl Producer {
             let active = async {
                 match current {
                     Some(route) => {
-                        let mut placed = query.clone();
-                        let (placed, machine, route) = tokio::task::spawn_blocking(move || {
-                            let machine = placed.address_peer(&route)?;
-                            anyhow::Ok((placed, machine, route))
+                        let machine_id = route.machine_id.clone();
+                        let machine = tokio::task::spawn_blocking(move || {
+                            crate::lf::commands::work_route::owner_machine(&machine_id)
                         })
                         .await??;
-                        self.peer(&machine, placed, Some(&route))
+                        self.peer(&machine, query.clone(), Some(&route))
                             .await
                             .map_err(|error| client::unavailable_on(&machine, error))
                     }

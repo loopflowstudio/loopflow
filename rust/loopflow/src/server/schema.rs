@@ -834,6 +834,8 @@ mod tests {
         let mut fixtures = fixtures();
         for (name, fields) in [
             ("checkpoint_get", &["work_id", "machine"][..]),
+            ("harness_catalog", &["work_id", "machine"][..]),
+            ("creation_get", &["work_id", "machine"][..]),
             ("repositories_set", &["machine"][..]),
             ("repositories_set_relocate", &["machine"][..]),
             (
@@ -841,7 +843,7 @@ mod tests {
                 &["machine", "draft", "expected_draft_revision"][..],
             ),
         ] {
-            let fixture = fixtures.remove(name).unwrap();
+            let mut fixture = fixtures.remove(name).unwrap();
             let request: ClientMessage = serde_json::from_value(fixture.clone()).unwrap();
             assert_eq!(serde_json::to_value(request).unwrap(), fixture);
             for field in fields {
@@ -852,7 +854,25 @@ mod tests {
                     "{name} requires {field}"
                 );
             }
+            if fields.contains(&"work_id") {
+                fixture["operation"]["work_id"] = "LOO-1".into();
+                assert!(
+                    serde_json::from_value::<ClientMessage>(fixture).is_err(),
+                    "{name} accepts a selector"
+                );
+            }
         }
+    }
+
+    #[test]
+    fn turn_fork_round_trips_the_work_id_and_rejects_the_display_identifier() {
+        use loopflow_execution::ops::turn_fork::TurnFork;
+
+        let mut result = fixtures().remove("session_turn_forked").unwrap()["result"].take();
+        let fork: TurnFork = serde_json::from_value(result.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&fork).unwrap(), result);
+        result["work"] = fork.identifier.into();
+        assert!(serde_json::from_value::<TurnFork>(result).is_err());
     }
 
     #[test]

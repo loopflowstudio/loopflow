@@ -51,7 +51,9 @@ fn read_created(id: &TaskId) -> Result<(Task, TaskFamily)> {
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CreationAnswer<T> {
     pub task: T,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub graph: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub session_id: Option<loopflow_model::id::LfSessionId>,
     pub milestone: String,
     #[serde(deserialize_with = "Option::deserialize")]
@@ -60,7 +62,9 @@ pub struct CreationAnswer<T> {
     pub launch_error: Option<String>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub parent: Option<T>,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub worktree: Option<std::path::PathBuf>,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub branch: Option<String>,
 }
 
@@ -72,8 +76,11 @@ pub struct CreationTask {
     #[serde(deserialize_with = "Option::deserialize")]
     state: Option<loopflow_execution::durable::TaskState>,
     reason: String,
+    #[serde(deserialize_with = "Option::deserialize")]
     graph: Option<TaskRowGraph>,
+    #[serde(deserialize_with = "Option::deserialize")]
     pr: Option<loopflow_model::plan::PublishedPullRequest>,
+    #[serde(deserialize_with = "Option::deserialize")]
     next: Option<String>,
     #[serde(deserialize_with = "Option::deserialize")]
     runs_on: Option<loopflow_model::durable::TaskRunsOn>,

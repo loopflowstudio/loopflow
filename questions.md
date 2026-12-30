@@ -70,3 +70,7 @@ The screenshot command has no scene selector. Limit the capture arguments locall
 ## 6. Canvas and history
 
 WorkVisitLog.record updates the current target in place when the canvas is unchanged. Opening a page from the Work row stays on the same Work. Only step back to test the Workspace link when opening the card actually changed canvases.
+
+## 7. Compression
+
+Treat the destination as an optional title and Open action, following the named tuples in SessionChatActions. Only Desktop supplies one when the page and Session have different owners. The queue remains required even when there’s no footer.

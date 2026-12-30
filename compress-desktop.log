@@ -1,0 +1,146 @@
+[0/1] Planning build
+Building for debugging...
+[0/9] Write sources
+[3/9] Write swift-version--58304C5D6DBC2206.txt
+[5/13] Compiling Loopflow SessionChatView.swift
+[6/13] Emitting module Loopflow
+[7/13] Compiling Loopflow ChatPageCard.swift
+[8/13] Compiling Loopflow QueuedNotesLine.swift
+[9/16] Compiling Loopflow ChatComposerView.swift
+[10/16] Compiling Loopflow ReviewList.swift
+[11/16] Compiling Loopflow ChatComposerInputMac.swift
+[12/19] Compiling LoopflowMac WorkSessionDeckView.swift
+[13/19] Emitting module LoopflowMac
+[14/19] Compiling LoopflowMac WorkSessionComposerView.swift
+[14/19] Write Objects.LinkFileList
+[15/19] Linking LoopflowMac
+[16/19] Applying LoopflowMac
+[18/26] Compiling LoopflowTests WorkCompanionTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/43f204-unify-comment-queue/swift/LoopflowTests/WorkCompanionTests.swift:926:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 924 |     @MainActor static func mount<Content: View>(_ view: Content, width: CGFloat = 650,
+ 925 |                                                 height: CGFloat = 760) -> (NSWindow, NSHostingView<Content>) {
+ 926 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+     |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 927 |         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: width, height: height),
+ 928 |                               styleMask: .borderless, backing: .buffered, defer: false)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[19/26] Compiling LoopflowTests WorkReviewTests.swift
+[20/26] Compiling LoopflowTests WorkDesktopNavigationTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/43f204-unify-comment-queue/swift/LoopflowTests/WorkDesktopNavigationTests.swift:1102:13: warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+1099 |         let png = try dropPNG()
+1100 |         let provider = NSItemProvider()
+1101 |         provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { reply in
+     |                                                                                                           `- note: calls to parameter 'reply' from outside of its actor context are implicitly asynchronous
+1102 |             reply(png, nil)
+     |             `- warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+1103 |             return nil
+1104 |         }
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[21/26] Compiling LoopflowTests ChatTurnDiffTests.swift
+[22/26] Compiling LoopflowTests SessionChatViewTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/43f204-unify-comment-queue/swift/LoopflowTests/SessionChatViewTests.swift:1542:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1540 |     private func host(_ view: some View, width: CGFloat = 680) -> NSWindow {
+1541 |         _ = NSApplication.shared
+1542 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1543 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: 540),
+1544 |                               styleMask: .titled, backing: .buffered, defer: false)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[23/26] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/43f204-unify-comment-queue/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1519:24: warning: no calls to throwing functions occur within 'try' expression
+1517 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1518 |             }
+1519 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1520 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1521 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/43f204-unify-comment-queue/swift/LoopflowTests/TerminalFeedbackTests.swift:146:13: warning: no calls to throwing functions occur within 'try' expression
+144 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+145 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+146 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+147 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+148 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/43f204-unify-comment-queue/swift/LoopflowTests/TerminalFeedbackTests.swift:151:13: warning: no calls to throwing functions occur within 'try' expression
+149 |         }
+150 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+151 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+152 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+153 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/43f204-unify-comment-queue/swift/LoopflowTests/TerminalFeedbackTests.swift:239:13: warning: no calls to throwing functions occur within 'try' expression
+237 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+238 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+239 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+240 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+241 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/43f204-unify-comment-queue/swift/LoopflowTests/TerminalFeedbackTests.swift:244:13: warning: no calls to throwing functions occur within 'try' expression
+242 |         }
+243 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+244 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+245 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+246 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[24/26] Compiling LoopflowTests OffscreenSnapshotHarnessTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/43f204-unify-comment-queue/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1006:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1004 |                                alsoVisible: String? = nil,
+1005 |                                capture: (@MainActor (NSView) async throws -> NSBitmapImageRep)? = nil) async throws -> NSBitmapImageRep {
+1006 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1007 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+1008 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/43f204-unify-comment-queue/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1487:44: warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1485 |             return nil
+1486 |         }
+1487 |         store.expandedReply = try #require(replies.first)
+     |                                            `- warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1488 |     }
+1489 | 
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[24/26] Write Objects.LinkFileList
+[25/26] Linking LoopflowSwiftPackageTests
+Build complete! (29.69s)
+Test Suite 'Selected tests' started at 2026-12-30 13:12:09.046.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-30 13:12:09.047.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-30 13:12:09.047.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-30 13:12:09.047.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite WorkCompanionTests started.
+◇ Test sessionFilesAndPaletteUseTheReportedWorkspace(sessionBound:workspaceBound:) started.
+◇ Test case passing 2 arguments sessionBound → false, workspaceBound → false to sessionFilesAndPaletteUseTheReportedWorkspace(sessionBound:workspaceBound:) started.
+◇ Test case passing 2 arguments sessionBound → false, workspaceBound → true to sessionFilesAndPaletteUseTheReportedWorkspace(sessionBound:workspaceBound:) started.
+◇ Test case passing 2 arguments sessionBound → true, workspaceBound → false to sessionFilesAndPaletteUseTheReportedWorkspace(sessionBound:workspaceBound:) started.
+◇ Test case passing 2 arguments sessionBound → true, workspaceBound → true to sessionFilesAndPaletteUseTheReportedWorkspace(sessionBound:workspaceBound:) started.
+✔ Test sessionFilesAndPaletteUseTheReportedWorkspace(sessionBound:workspaceBound:) with 4 test cases passed after 2.069 seconds.
+✔ Suite WorkCompanionTests passed after 2.069 seconds.
+◇ Suite WorkDesktopNavigationTests started.
+◇ Test boundChatReviewsAnUnboundWorkspaceFromEveryPlace() started.
+✔ Test boundChatReviewsAnUnboundWorkspaceFromEveryPlace() passed after 0.872 seconds.
+◇ Test chatQueuesPageChoicesWithTheWorkspaceOwner(sessionBound:) started.
+◇ Test case passing 1 argument sessionBound → false to chatQueuesPageChoicesWithTheWorkspaceOwner(sessionBound:) started.
+◇ Test case passing 1 argument sessionBound → true to chatQueuesPageChoicesWithTheWorkspaceOwner(sessionBound:) started.
+✔ Test chatQueuesPageChoicesWithTheWorkspaceOwner(sessionBound:) with 2 test cases passed after 0.799 seconds.
+◇ Test crossBoundChatOpensTheWorkspaceOwnersPageAndForksOnTheSessionMachine() started.
+✔ Test crossBoundChatOpensTheWorkspaceOwnersPageAndForksOnTheSessionMachine() passed after 0.043 seconds.
+✔ Suite WorkDesktopNavigationTests passed after 1.714 seconds.
+◇ Suite WorkReviewTests started.
+◇ Test reviewTracksThePageQueueWithoutReloading(fromWave:) started.
+◇ Test case passing 1 argument fromWave → true to reviewTracksThePageQueueWithoutReloading(fromWave:) started.
+◇ Test case passing 1 argument fromWave → false to reviewTracksThePageQueueWithoutReloading(fromWave:) started.
+✔ Test reviewTracksThePageQueueWithoutReloading(fromWave:) with 2 test cases passed after 0.552 seconds.
+✔ Suite WorkReviewTests passed after 0.553 seconds.
+✔ Test run with 5 tests in 3 suites passed after 4.336 seconds.

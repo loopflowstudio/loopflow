@@ -1,0 +1,137 @@
+<h1>Ship Review · Desktop Session Page Links, Changes Machine Default &amp; Brief Workspace Link</h1>
+
+<p><strong>Branch:</strong> <code>jack-heart/03042e-polish-desktop-session</code> at <code>8311dd5f0f</code> (<a href="https://github.com/loopflowstudio/loopflow/pull/2434">PR #2434</a>, Task <code>03042e</code>). Closes three <code>.session</code>-place follow-ups from PR #2429 without storage, CLI, or wire-format changes.</p>
+
+<h2>What changes for the person</h2>
+
+<ul>
+  <li><strong>Page links from a Session open Review instead of dropping to Brief.</strong> Clicking a <code>.page(...)</code> link from an unbound Session’s Chat page card, transcript, TUI, or Shell dock inside a bound Workspace navigates to <code>.work(owner)</code>’s Review (Back returns to the Session). Inside a bound Work or repository Review scope, sibling pages keep <code>canvas</code>. When neither the Session nor its Workspace is bound, Desktop leaves the current Companion pane intact and posts <em>“Review pages require a bound Workspace.”</em></li>
+  <li><strong>Changes defaults to the Session’s Machine.</strong> Opening <strong>Changes</strong> on a bound <code>.session</code> of a multi-Machine Work preselects that Session’s Machine (matching <code>.workspace</code>). Explicit dropdown or turn Machine selections stay strict, multi-Machine <code>.work</code> still prompts to choose a Machine, and a cross-Machine Session on a single-checkout Work opens that sole checkout instead of stranding on a one-item picker.</li>
+  <li><strong>Session Brief shows and links its Workspace.</strong> Opening <strong>Brief</strong> on a <code>.session</code> renders its reported Workspace right after the <strong>Session</strong> facet using the shared Workspace facet—clicking the branch opens <code>.workspace(machineId:id:)</code>, and Machine evidence appears once on the Session line instead of repeating. Absent or pruned Workspaces stay silent (Files already explains them).</li>
+</ul>
+
+<p><strong>Try &amp; verify locally:</strong></p>
+<pre><code>scripts/test_desktop.sh --filter 'WorkDesktopNavigationTests|WorkCompanionTests|WorkReviewTests|DesignDisciplineTests|DesignRatchetTests'</code></pre>
+
+<h3>Rendered UI verification (Dark · Light · Terracotta)</h3>
+
+<p>Rendered QA captures from <code>.lf/scratch/screenshots/</code> for the new <code>desktop-work-unbound-session-brief</code> scene were inspected directly across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and <strong>Terracotta</strong> (non-default bundled theme), alongside <code>desktop-work-wide</code> and <code>desktop-work-unbound-session-wide</code> to confirm no regression on Work Brief or unbound Session Files:</p>
+
+<ul>
+  <li><strong>Pane alignment:</strong> Sidebar search row, Chat <code>PaneHeader</code> (<code>Explore the fixture</code> + <code>Chat</code>/<code>TUI</code>), and Companion <code>PaneHeader</code> (<code>Brief</code> + Files icon) sit on one baseline with clean 1px hairlines and no clipping in all three themes.</li>
+  <li><strong>Control styling from <code>Design/</code>:</strong> <code>WorkFacet</code> sections (<code>Session</code>, <code>Workspace</code>, <code>Bind</code>), <code>experiment &gt;</code> branch button (<code>contentStrongFont</code> + <code>Typography.meta</code> chevron), <code>WorkspaceActionsView</code> (<code>Sync</code>, <code>Publish</code>, <code>Move…</code>), <code>Bind to Work…</code>, and the plain underlined <code>.lf/scratch/design.html</code> Chat link all use <code>LoopflowDesign</code> controls with zero accent spines, pills, nested cards, or stock chrome.</li>
+  <li><strong>Hierarchy:</strong> Brief reads cleanly top-to-bottom (<code>Session</code> → <code>Workspace</code> → <code>Bind</code>); Machine evidence (<code>Laptop</code>) appears once in the Session metadata line rather than repeating in <code>Workspace</code>; Chat remains primary.</li>
+  <li><strong>No leaked internal IDs or raw paths:</strong> No <code>ws_*</code>, <code>session_*</code>, <code>home_*</code>, UUIDs, or absolute paths appear anywhere (<code>.lf/scratch/design.html</code> is the repo-relative Review page path printed by <code>lf page show</code>).</li>
+</ul>
+
+<p>
+  <button data-show="theme:dark">Loopflow Dark</button>
+  <button data-show="theme:light">Loopflow Light</button>
+  <button data-show="theme:terracotta">Terracotta</button>
+</p>
+
+<section data-panel="theme:dark">
+  <img src="screenshots/desktop-work-unbound-session-brief-wide-loopflow-dark.png" alt="Unbound Session Chat page link and Brief Workspace facet in Loopflow Dark">
+</section>
+
+<section data-panel="theme:light">
+  <img src="screenshots/desktop-work-unbound-session-brief-wide-loopflow-light.png" alt="Unbound Session Chat page link and Brief Workspace facet in Loopflow Light">
+</section>
+
+<section data-panel="theme:terracotta">
+  <img src="screenshots/desktop-work-unbound-session-brief-wide-terracotta.png" alt="Unbound Session Chat page link and Brief Workspace facet in Terracotta">
+</section>
+
+<h2>How it works</h2>
+
+<p>All three changes sit on one model split: a <code>ViewAddress.Place</code> is either <strong>Machine-pinned</strong> (<code>.workspace</code>, <code>.session</code>) or <strong>Machine-spanning</strong> (<code>.work</code>, <code>.portfolio</code>), and a Session’s enclosing Workspace (<code>Report&lt;SessionStatus&gt;.workspacePlace</code>) is orthogonal to its Work binding. Select a subsystem below to inspect the diff.</p>
+
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map group="arch">
+      <lf-node key="identity" title="Place &amp; Projection" kicker="Identity" delta="machineId + workspacePlace" diff="changed">Pinned Machine &amp; enclosing Workspace</lf-node>
+      <lf-node key="routing" title="WorkWindow.openLink" kicker="Routing" delta="Single pagePlace rule" diff="changed">Unified .page router</lf-node>
+      <lf-node key="chat" title="ChatPageCard" kicker="Chat entry" delta="Optional comments" diff="changed">Unbound page link button</lf-node>
+      <lf-node key="changes" title="ChangesScope" kicker="Companion" delta="preferred vs. requested" diff="changed">3-tier Machine selection</lf-node>
+      <lf-node key="brief" title="WorkDetailView.brief" kicker="Companion" delta="Shared workspaceFacet" diff="changed">Session → Workspace facet</lf-node>
+      <lf-tier label="Identity">identity</lf-tier>
+      <lf-tier label="Page links">routing chat</lf-tier>
+      <lf-tier label="Companion">changes brief</lf-tier>
+      <lf-edge from="identity" to="routing"/>
+      <lf-edge from="identity" to="changes"/>
+      <lf-edge from="identity" to="brief"/>
+      <lf-edge from="chat" to="routing"/>
+    </lf-map>
+  </div>
+
+  <div>
+    <section data-panel="arch:identity">
+      <h3>Place identity &amp; shared Session Workspace lookup</h3>
+      <p><code>ViewAddress.Place.machineId</code> makes Machine-pinned vs. Machine-spanning Places explicit on the model type, replacing the unused <code>WorkTreeProjection.machine(for:)</code>. <code>WorkTreeProjection.Report&lt;SessionStatus&gt;.workspacePlace</code> gives Session indexing, Files checkout resolution, and Session Brief one derivation of a Session’s enclosing Workspace Place.</p>
+      <lf-diff path="swift/Loopflow/Models/ViewAddress.swift"></lf-diff>
+      <lf-diff path="swift/LoopflowMac/Work/WorkTreeProjection.swift"></lf-diff>
+    </section>
+
+    <section data-panel="arch:routing">
+      <h3>Unified <code>.page</code> routing on <code>WorkWindow</code></h3>
+      <p><code>WorkSessionDeckView.chatActions.openPage</code> drops its duplicate scope check and delegates to <code>WorkWindow.openLink</code>, so Chat page cards, Chat text, TUI, Shell dock, and live Review sibling pages all run through one private <code>pagePlace(machine:workspace:)</code> rule.</p>
+      <lf-diff path="swift/LoopflowMac/Work/WorkWindow.swift">
+        <lf-note line="368">Refuses unbound pages without mutating canvas, target, or navigationGeneration so Files/Brief stay open.</lf-note>
+        <lf-note line="389">Starts from companionWork/canvas rather than LinkFiles.workspace.place so repository Review keeps sibling pages in scope.</lf-note>
+      </lf-diff>
+      <lf-diff path="swift/LoopflowMac/Work/WorkSessionDeckView.swift"></lf-diff>
+    </section>
+
+    <section data-panel="arch:chat">
+      <h3>Link-only <code>ChatPageCard</code> for unbound Sessions</h3>
+      <p>Review comment queues (<code>model.review</code>) belong to a bound Work (<code>key.task</code>). Making <code>ChatPageCard.comments</code> optional keeps inline choices bound-only while letting an unbound Session in a bound Workspace render a clickable path button without fetching page bytes.</p>
+      <lf-diff path="swift/Loopflow/Views/Chat/ChatPageCard.swift">
+        <lf-note line="61">Skips the background workspace file read when no comment queue exists.</lf-note>
+      </lf-diff>
+      <lf-diff path="swift/Loopflow/Views/Chat/SessionChatView.swift"></lf-diff>
+    </section>
+
+    <section data-panel="arch:changes">
+      <h3>3-tier Machine selection in <code>ChangesScope</code></h3>
+      <p><code>ChangesScope</code> separates explicit selection (<code>requested</code>, strict—never silently swaps to another Machine if offline) from ambient Place preference (<code>preferred: selection.machineId</code>, applied only when multiple Machines report checkouts and that Machine is among them).</p>
+      <lf-diff path="swift/LoopflowMac/Work/WorkCompanionStore.swift">
+        <lf-note line="67">Precedence: explicit request &gt; sole Machine &gt; pinned Place’s Machine &gt; chooseMachine.</lf-note>
+      </lf-diff>
+      <lf-diff path="swift/LoopflowMac/Work/WorkDetailView.swift" lines="91-98"></lf-diff>
+    </section>
+
+    <section data-panel="arch:brief">
+      <h3>Shared <code>workspaceFacet</code> on Session Brief</h3>
+      <p>Session Brief renders <code>Session</code>, then its reported <code>Workspace</code> via <code>workspaceFacet</code>, then <code>Bind</code> when local and unbound. Branch buttons appear whenever <code>selection != place</code>, and Machine evidence stays inside <code>workspaceFacet</code> on <code>.work</code> only so <code>.workspace</code> and <code>.session</code> show it once.</p>
+      <lf-diff path="swift/LoopflowMac/Work/WorkDetailView.swift" lines="155-166"></lf-diff>
+      <lf-diff path="swift/LoopflowMac/Work/WorkDetailView.swift" lines="300-338">
+        <lf-note line="306">Work Brief still shows Machine per Workspace; Session and Workspace Brief show it once at the top.</lf-note>
+      </lf-diff>
+    </section>
+  </div>
+</div>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong><code>pagePlace</code> starts from <code>canvas</code>, not <code>LinkFiles.workspace.place</code>.</strong> Live Review passes <code>place: .work(owner)</code> so <code>.file(...)</code> links open the child Work’s Files pane, while sibling <code>.page(...)</code> links inside repository Review must stay on <code>.work(repository)</code>. Starting from <code>canvas</code> preserves repository Review and fixes unbound Sessions in one rule.</li>
+  <li><strong><code>preferred</code> vs. strict <code>requested</code> on <code>ChangesScope</code>.</strong> Treating a Session’s Machine as strict <code>requested</code> would strand a cross-Machine Session (Session on Machine A, Work’s only checkout on Machine B) on <em>“Select a Machine”</em> with a one-item picker. Separating <code>preferred</code> fixes that without weakening explicit or offline Machine requests.</li>
+  <li><strong>Unbound Chat page card stays link-only.</strong> Comment queues belong to a bound Work; an unbound Session inside a bound Workspace gets the clickable page path button without creating an orphan comment queue or fetching page bytes in the background.</li>
+  <li><strong>No live multi-Machine server run in QA.</strong> Multi-Machine Changes preference and live link routing were verified via mounted-view tests (<code>WorkCompanionTests</code>, <code>WorkDesktopNavigationTests</code>) and offscreen snapshots rather than a live two-Machine server pair.</li>
+  <li><strong>Security &amp; architecture scope:</strong> Pure in-memory Swift view/navigation logic over existing <code>WorkTreeProjection</code> reports—no auth, credential forwarding, telemetry, outbound data, storage, or wire DTO changes. Neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed.</li>
+</ul>
+
+<h2>Outside findings &amp; open questions</h2>
+
+<p><strong>Dropped (not worth a Task or further churn):</strong></p>
+<ul>
+  <li><strong><code>ChatPageCard</code> / <code>SessionChatView.pageCard</code> <code>actions.readPage</code> guard</strong> (from concept review <code>f1</code>) — both Desktop and Mobile always populate <code>readPage</code> alongside <code>openPage</code>, and <code>ChatPageCard</code> returns immediately from <code>.task</code> when <code>comments == nil</code>; only worth reshaping if a future link-only caller omits a reader.</li>
+  <li><strong><code>LinkFiles.workspace(place:...)</code> parameter label asymmetry</strong> — <code>.file</code> uses <code>place</code> while <code>.page</code> starts from <code>canvas</code>; documented by inline comment on <code>WorkWindow.LinkFiles</code> and not worth renaming across callers unless <code>LinkFiles</code> changes again.</li>
+  <li><strong><code>WorkSessionPane.openLink</code> vs. <code>chatActions.openPage</code> <code>workspaceId == nil</code> boundary</strong> — intentional that <code>chatActions.openPage</code> uses <code>checkouts(for:)</code> so a bound Session with <code>workspaceId == nil</code> keeps opening its Work’s sole checkout while <code>openLink</code> stays tied to the Session’s reported Workspace.</li>
+</ul>
+
+<div data-choice="session-brief-facet" data-label="1. Session Brief Workspace facet">
+  <p><strong>1. Session Brief Workspace facet:</strong> Session Brief reuses the full <code>workspaceFacet</code> (clickable <code>experiment &gt;</code> branch link plus <code>Sync</code>, <code>Publish</code>, and <code>Move…</code> actions, silent when the Workspace is absent or pruned) rather than rendering a branch-only link.</p>
+  <button data-value="1a">1a · Keep full Workspace facet on Session Brief (Recommended)</button>
+  <button data-value="1b">1b · Narrow Session Brief to a branch-only link without Workspace action buttons</button>
+</div>

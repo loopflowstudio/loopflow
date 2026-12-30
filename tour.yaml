@@ -1,0 +1,15 @@
+at: 8f2c1d61090d030f14259bd51c779011559b547f
+first:
+  - path: release/unreleased/session-status-workspace-id.md
+    why: outcome and upgrade note
+  - path: rust/loopflow-model/src/contract/session.rs
+    why: wire shape change
+  - path: rust/loopflow-storage/src/sqlite/sessions.rs
+    why: SQL membership derivation
+  - path: swift/LoopflowMac/Work/WorkTreeProjection.swift
+    why: Desktop indexes sessions by workspace
+hide:
+  - path: tests/fixtures/dto/
+    why: regenerated wire fixtures
+  - path: rust/loopflow-execution/tests/fixtures/dto/
+    why: regenerated wire fixtures

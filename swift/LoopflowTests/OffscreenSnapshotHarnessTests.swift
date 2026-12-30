@@ -138,6 +138,7 @@ struct OffscreenSnapshotHarnessTests {
         case queuedCheckpointTUI = "LoopflowMac.WorkWindowView · Queued notes and checkpoint in TUI"
         case routingFailure = "LoopflowMac.WorkRoutingMatrixView · Routing and spend unavailable"
         case paneFailures = "LoopflowMac.WorkWorkflowView + WorkShellDockView · Unavailable"
+        case sessionTerminalFailure = "LoopflowMac.WorkPage · Terminal unavailable"
         case sessionFailure = "LoopflowMac.WorkPage · Session feed and viewer failures"
         case shellCloseFailure = "LoopflowMac.WorkShellDockView · Unconfirmed closure"
         case staleTUI = "LoopflowMac.WorkWindowView · Reconnecting Session"
@@ -279,6 +280,7 @@ struct OffscreenSnapshotHarnessTests {
             workArea,
             Surface(group: "desktop", name: "routing-failure", scene: .routingFailure, viewports: [("pane", 440, 380)]),
             Surface(group: "desktop", name: "pane-failures", scene: .paneFailures, viewports: [("pane", 440, 560)]),
+            Surface(group: "desktop", name: "session-terminal-failure", scene: .sessionTerminalFailure, viewports: [("pane", 640, 620)]),
             Surface(group: "desktop", name: "session-failure", scene: .sessionFailure, viewports: [("pane", 640, 620)]),
             Surface(group: "desktop", name: "shell-close-failure", scene: .shellCloseFailure, viewports: [("pane", 640, 260)]),
             Surface(group: "desktop", name: "file-access", scene: .fileAccess,
@@ -378,7 +380,7 @@ struct OffscreenSnapshotHarnessTests {
         var snapshots = previous
         let reviewPage = Surface.reviewPages.contains { $0.scene == surface.scene }
         let includePage = reviewPage || surface.stage != nil
-            || [.overview, .unboundSession, .reviewUnavailable, .sessionFailure, .shellCloseFailure].contains(surface.scene)
+            || [.overview, .unboundSession, .reviewUnavailable, .sessionFailure, .sessionTerminalFailure, .shellCloseFailure].contains(surface.scene)
         try await WorkWindowSnapshotFixture.use(includePage: includePage, stage: surface.stage) { fixture in
             if let checkout = surface.checkout {
                 try await fixture.seedCheckouts(local: checkout.local, peer: checkout.peer, foundAt: checkout.foundAt)
@@ -482,7 +484,14 @@ struct OffscreenSnapshotHarnessTests {
                 }
                 for theme in themes {
                     let bitmap: NSBitmapImageRep
-                    if let peer {
+                    if surface.scene == .sessionTerminalFailure {
+                        let window = try #require(fixture.page)
+                        let transport = try #require(window.store.transport as? WorkFixtureTransport)
+                        let message = "relay: dial tcp: refused"
+                        let page = try await failedSessionTerminal(window, transport, message: message)
+                        bitmap = try await renderMounted(page, press: nil, visible: message, size: size,
+                                                         theme: theme, density: density, alsoVisible: "Reattach")
+                    } else if let peer {
                         bitmap = try await reviewSnapshot(surface.scene, peer: peer, size: size, theme: theme, density: density)
                     } else if let refusal {
                         bitmap = try await renderMounted(refusal.view.padding(Spacing.md), press: nil,

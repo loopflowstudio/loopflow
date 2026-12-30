@@ -64,48 +64,21 @@ final class WorkPanes {
     }
 }
 
-/// Opening keeps available history readable until the terminal takes its place.
-/// An empty pane delays its centered spinner briefly so fast opens never flash;
-/// retained output stays clear of overlays while the pane strip shows progress.
+/// Delay the spinner so fast opens never flash.
 struct SessionOpeningView: View {
     @Environment(\.paneWindowVisible) private var windowVisible
-    let screen: String?
-    var spinnerDelay: Duration = .milliseconds(180)
-    @Environment(\.palette) private var palette
-    @State private var showsSpinner: Bool
-
-    init(screen: String?, spinnerDelay: Duration = .milliseconds(180)) {
-        self.screen = screen
-        self.spinnerDelay = spinnerDelay
-        _showsSpinner = State(initialValue: spinnerDelay <= .zero)
-    }
+    @State private var showsSpinner = false
 
     var body: some View {
-        Group {
-            if let screen {
-                ScrollView {
-                    Text(screen).font(Typography.mono)
-                        .foregroundStyle(palette.text)
-                        .opacity(0.6)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            } else {
-                ZStack {
-                    if showsSpinner && windowVisible {
-                        ProgressView()
-                            .accessibilityLabel("Opening session")
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .task(id: spinnerDelay) {
-                    guard !showsSpinner else { return }
-                    try? await Task.sleep(for: spinnerDelay)
-                    guard !Task.isCancelled else { return }
-                    showsSpinner = true
-                }
+        ZStack {
+            if showsSpinner && windowVisible {
+                ProgressView().accessibilityLabel("Opening session")
             }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task {
+            try? await Task.sleep(for: .milliseconds(180))
+            if !Task.isCancelled { showsSpinner = true }
         }
     }
 }

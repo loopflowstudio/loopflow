@@ -118,14 +118,13 @@ final class MobileTaskCreationTests: XCTestCase {
         let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
-        let deadline = ContinuousClock.now + .seconds(3)
-        while !feed.loaded && ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        // Refresh completes after both subscriptions deliver the paired reading.
+        await feed.refresh()
         let before = await server.messages
         let model = feed.creation()
-        XCTAssertEqual(model.destinations?.repositories.map(\.id), [WorkId(HeldServer.repository), .archive])
-        XCTAssertEqual(model.destinations?.selected?.registration.path, "/src/fixture")
+        let cached = try XCTUnwrap(model.destinations)
+        XCTAssertEqual(cached.repositories.map(\.id), [WorkId(HeldServer.repository), .archive])
+        XCTAssertEqual(cached.selected?.registration.path, "/src/fixture")
         XCTAssertNil(model.progress)
         let sheet = MobileNewTaskView(model: model, onFinish: { _ in XCTFail() })
         try await capture(sheet, name: "new-work-paired")

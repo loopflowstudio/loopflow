@@ -1,0 +1,244 @@
+<h1>Ship Review — Rename Mobile <code>Task*</code> types to <code>Work*</code> (b452e0)</h1>
+
+<p><strong>Outcome:</strong> After #2295 (<code>e61dd9</code>), Loopflow Mobile’s list rows, opened-Work handle, live feed, observation pipeline, and two-panel detail views represent repositories, parent Work, and leaf Work uniformly. This PR (<code>#2427</code>) renames those Swift types, files, tests, docs, and the two-Machine CI filter from <code>Task*</code> to <code>Work*</code> across 36 files (612 insertions, 609 deletions) with zero compatibility aliases, zero wire DTO changes, and zero visual or behavioral changes.</p>
+
+<section data-region="what-changes">
+  <h2>What changes for the person</h2>
+  <p><strong>Screens, strings, and behavior are unchanged.</strong> Reading or editing Mobile code no longer requires mentally translating <code>TaskFeed</code>, <code>TaskListView</code>, <code>TaskWorkspaceView</code>, or <code>MobileTaskRow</code> back to Desktop and CLI’s <code>Work</code> vocabulary. Every renamed file used <code>git mv</code> so file history stays intact.</p>
+
+  <p>Verify zero stale references across <code>swift/</code>, <code>docs/</code>, and <code>.github/</code>:</p>
+  <pre><code>$ rg -n '\b(MobileTaskRow|MobileTask|TaskFeed|TaskListView|TaskWorkspaceView|TaskFilesTreeView|TaskFilesTree|TaskChangesView|TaskFileView|TaskDiffView|TaskSessionPicker|RemoteTaskObservation|observeTasks|MobileRemoteTaskWorkspaceTests|TaskActionsTests|TaskFeedTests|MobileTaskList)\b' swift docs .github
+(zero matches)</code></pre>
+
+  <h3>Rendered Simulator verification (Dark, Light, and Terracotta)</h3>
+  <p>Inspected rendered QA Simulator captures from <code>.lf/scratch/screenshots/</code> across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and <strong>Terracotta</strong> (plus Terracotta Light). Every screen composes strictly from <code>LoopflowDesign</code> controls (<code>DeckTabBar</code>, <code>ModeStrip</code>, <code>BorderedSurface</code>, <code>StatusDot</code>, <code>CodeSurface</code>, <code>DiffSurface</code>, <code>InlineCallout</code>):</p>
+  <ul>
+    <li><strong>Pane alignment &amp; chrome:</strong> Balanced 2-column <code>AgentsGrid</code>, clean hairline underlines on active <code>DeckTabBar</code> and <code>ModeStrip</code> tabs, quiet SF Symbol icons on inactive Companion tabs, zero vertical accent bars or pill chrome.</li>
+    <li><strong>Hierarchy &amp; typography:</strong> Clear weight contrast across scope headers (<code>All repositories</code>, <code>loopflow</code>, <code>LOO-1270</code>), status rows (<code>Waiting</code>, <code>Failed</code>, <code>Working</code>, <code>Stopped</code>), and monospaced line gutters in <code>WorkFileView</code> / <code>WorkDiffView</code>.</li>
+    <li><strong>No leaked internals:</strong> Zero raw <code>work_*</code> / <code>task_fixture_*</code> IDs or absolute filesystem paths appear in any list, header, or reader screen.</li>
+  </ul>
+
+  <div>
+    <button data-show="theme:dark">Loopflow Dark</button>
+    <button data-show="theme:light">Loopflow Light</button>
+    <button data-show="theme:terracotta">Terracotta (non-default)</button>
+  </div>
+
+  <section data-panel="theme:dark">
+    <h4>Loopflow Dark — WorkListView, WorkFilesTreeView, WorkDiffView, WorkFileView</h4>
+    <div class="lf-split">
+      <figure>
+        <img src="screenshots/work-agents-Loopflow-Dark.png" alt="WorkListView with AgentsGrid in Loopflow Dark"/>
+        <figcaption><code>WorkListView</code> + <code>AgentsGrid</code></figcaption>
+      </figure>
+      <figure>
+        <img src="screenshots/mobile-files.png" alt="WorkPanelsView Companion Files tab in Loopflow Dark"/>
+        <figcaption><code>WorkPanelsView</code> · <code>WorkFilesTreeView</code></figcaption>
+      </figure>
+    </div>
+    <div class="lf-split">
+      <figure>
+        <img src="screenshots/task-diff-Loopflow-Dark.png" alt="WorkDiffView in Loopflow Dark"/>
+        <figcaption><code>WorkDiffView</code> (<code>changed.swift</code>)</figcaption>
+      </figure>
+      <figure>
+        <img src="screenshots/task-file-Loopflow-Dark.png" alt="WorkFileView in Loopflow Dark"/>
+        <figcaption><code>WorkFileView</code> (<code>Reconnect.swift</code>)</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section data-panel="theme:light">
+    <h4>Loopflow Light — WorkListView, WorkPanelsView Chat, WorkDiffView, WorkFileView</h4>
+    <div class="lf-split">
+      <figure>
+        <img src="screenshots/work-agents-Loopflow-Light.png" alt="WorkListView with AgentsGrid in Loopflow Light"/>
+        <figcaption><code>WorkListView</code> + <code>AgentsGrid</code></figcaption>
+      </figure>
+      <figure>
+        <img src="screenshots/mobile-chat.png" alt="WorkPanelsView Chat panel with checkpoint prompt in Loopflow Light"/>
+        <figcaption><code>WorkPanelsView</code> · Chat panel</figcaption>
+      </figure>
+    </div>
+    <div class="lf-split">
+      <figure>
+        <img src="screenshots/task-diff-Loopflow-Light.png" alt="WorkDiffView in Loopflow Light"/>
+        <figcaption><code>WorkDiffView</code> (<code>changed.swift</code>)</figcaption>
+      </figure>
+      <figure>
+        <img src="screenshots/task-file-Loopflow-Light.png" alt="WorkFileView in Loopflow Light"/>
+        <figcaption><code>WorkFileView</code> (<code>Reconnect.swift</code>)</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section data-panel="theme:terracotta">
+    <h4>Terracotta (non-default bundled theme) — WorkListView, WorkChangesView, WorkDiffView, WorkFileView</h4>
+    <div class="lf-split">
+      <figure>
+        <img src="screenshots/work-agents-Terracotta.png" alt="WorkListView with AgentsGrid in Terracotta"/>
+        <figcaption><code>WorkListView</code> + <code>AgentsGrid</code></figcaption>
+      </figure>
+      <figure>
+        <img src="screenshots/mobile-changes.png" alt="WorkPanelsView Companion Changes tab in Terracotta"/>
+        <figcaption><code>WorkPanelsView</code> · <code>WorkChangesView</code></figcaption>
+      </figure>
+    </div>
+    <div class="lf-split">
+      <figure>
+        <img src="screenshots/task-diff-Terracotta.png" alt="WorkDiffView in Terracotta"/>
+        <figcaption><code>WorkDiffView</code> (<code>changed.swift</code>)</figcaption>
+      </figure>
+      <figure>
+        <img src="screenshots/task-file-Terracotta.png" alt="WorkFileView in Terracotta"/>
+        <figcaption><code>WorkFileView</code> (<code>Reconnect.swift</code>)</figcaption>
+      </figure>
+    </div>
+  </section>
+</section>
+
+<section data-region="how-it-works">
+  <h2>How it works</h2>
+  <p>The rename aligns three layers end-to-end — Tailscale observation client, shared <code>LoopflowMobile</code> models, and <code>LoopflowiOS</code> views — plus the CI machine-test filter and <code>docs/view-ontology.md</code>:</p>
+
+  <div class="lf-split">
+    <div class="lf-sticky">
+      <lf-map group="layer">
+        <lf-node key="client" title="RemoteMobileClient" kicker="observeWork / work(id:)" delta="was observeTasks / task(id:)" diff="changed">Tailscale RPCs &amp; subscriptions</lf-node>
+        <lf-node key="obs" title="RemoteWorkObservation" kicker="work.ls + machines.state" delta="was RemoteTaskObservation" diff="changed">Joins planning + fleet into Reading&lt;MobileWorkTree&gt;</lf-node>
+        <lf-node key="model" title="MobileWorkList + WorkFilesTree" kicker="MobileWorkRow / MobileWork" delta="MobileWork moved from Creation" diff="changed">Row model, opened-Work handle, Workspace tree</lf-node>
+        <lf-node key="views" title="WorkListView + WorkPanelsView" kicker="WorkFeed + 5 readers" delta="Task* views → Work*" diff="changed">Scoped list, Chat/Companion panels, file &amp; diff sheets</lf-node>
+        <lf-node key="ci" title="Docs &amp; CI filter" kicker="view-ontology.md + macos.yml" delta="MobileRemoteWorkTests" diff="changed">Ontology table, README, SWIFT_MACHINE_TESTS</lf-node>
+        <lf-tier label="Transport">client obs</lf-tier>
+        <lf-tier label="Shared models">model</lf-tier>
+        <lf-tier label="iOS &amp; CI">views ci</lf-tier>
+        <lf-edge from="client" to="obs" diff="changed"/>
+        <lf-edge from="obs" to="model" diff="changed"/>
+        <lf-edge from="model" to="views" diff="changed"/>
+        <lf-edge from="model" to="ci" diff="changed"/>
+      </lf-map>
+    </div>
+
+    <div>
+      <section data-panel="layer:client">
+        <h3><code>RemoteMobileClient</code> (observation &amp; single-Work fetch)</h3>
+        <lf-diff path="swift/LoopflowMobile/RemoteMobileClient.swift" lines="90-96"/>
+        <lf-diff path="swift/LoopflowMobile/RemoteMobileClient.swift" lines="262-267"/>
+      </section>
+
+      <section data-panel="layer:obs">
+        <h3><code>RemoteWorkObservation</code></h3>
+        <p>Renamed via <code>git mv</code> from <code>RemoteTaskObservation.swift</code>. Joins <code>.workLs(includeEnded: true)</code> and <code>.machinesState()</code> into <code>Reading&lt;MobileWorkTree&gt;</code> and restores cached frames on offline launch.</p>
+        <lf-file path="swift/LoopflowMobile/RemoteWorkObservation.swift" lines="1-22"/>
+      </section>
+
+      <section data-panel="layer:model">
+        <h3><code>MobileWorkList.swift</code> &amp; <code>WorkFilesTree.swift</code></h3>
+        <p><code>MobileWork</code> (formerly <code>MobileTask</code>) moved out of <code>MobileTaskCreation.swift</code> beside <code>MobileWorkRow</code> and <code>MobileWorkTree</code>. It remains distinct from <code>MobileWorkRow</code> because cold deep links, creation receipts, and Waiting opens need an opened-Work handle before <code>MobileWorkTree</code> resolves live.</p>
+        <lf-file path="swift/LoopflowMobile/MobileWorkList.swift" lines="4-20">
+          <lf-note line="6">Moved from MobileTaskCreation.swift so MobileTaskCreation only submits creations and returns a MobileWork.</lf-note>
+          <lf-note line="7">Intentionally kept as String in this PR; migrating the wider LoopflowMobile String → WorkId boundary is Finding f1.</lf-note>
+        </lf-file>
+      </section>
+
+      <section data-panel="layer:views">
+        <h3><code>WorkListView.swift</code>, <code>WorkPanelsView.swift</code> &amp; <code>WorkFilesTreeView.swift</code></h3>
+        <p>All four internal views inside <code>WorkPanelsView.swift</code> (<code>WorkChangesView</code>, <code>WorkFileView</code>, <code>WorkDiffView</code>, <code>WorkSessionPicker</code>) renamed with their host file so no half-renamed <code>Task*</code>/<code>Work*</code> seam sits beside <code>WorkFilesTreeView</code>.</p>
+        <lf-file path="swift/LoopflowiOS/WorkPanelsView.swift" lines="521-534">
+          <lf-note line="522">WorkChangesView sits beside WorkFilesTreeView (line 527) with unified Work* naming.</lf-note>
+        </lf-file>
+      </section>
+
+      <section data-panel="layer:ci">
+        <h3>Docs &amp; two-Machine CI filter</h3>
+        <p><code>docs/view-ontology.md</code> updates <code>WorkFeed</code> references and moves the three renamed iOS files into alphabetical order. <code>.github/workflows/macos.yml</code> updates <code>SWIFT_MACHINE_TESTS</code> to <code>MobileRemoteWorkTests</code> and drops the deleted Desktop entry <code>RemoteTaskWorkspaceTests</code> (removed in <code>c777cc5592</code>).</p>
+        <lf-diff path=".github/workflows/macos.yml" lines="32-38"/>
+        <lf-diff path="docs/view-ontology.md" lines="412-420"/>
+      </section>
+    </div>
+  </div>
+
+  <h3>Key renamed surfaces future work builds on</h3>
+  <table>
+    <thead>
+      <tr>
+        <th>Before</th>
+        <th>After</th>
+        <th>Location</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>MobileTaskRow</code> / <code>MobileTask</code></td>
+        <td><code>MobileWorkRow</code> / <code>MobileWork</code></td>
+        <td><code>swift/LoopflowMobile/MobileWorkList.swift</code></td>
+      </tr>
+      <tr>
+        <td><code>RemoteTaskObservation</code> / <code>observeTasks</code> / <code>task(id:)</code></td>
+        <td><code>RemoteWorkObservation</code> / <code>observeWork</code> / <code>work(id:)</code></td>
+        <td><code>swift/LoopflowMobile/RemoteWorkObservation.swift</code>, <code>RemoteMobileClient.swift</code></td>
+      </tr>
+      <tr>
+        <td><code>TaskFilesTree</code> / <code>TaskFilesTreeView</code></td>
+        <td><code>WorkFilesTree</code> / <code>WorkFilesTreeView</code></td>
+        <td><code>swift/LoopflowMobile/WorkFilesTree.swift</code>, <code>swift/LoopflowiOS/WorkFilesTreeView.swift</code></td>
+      </tr>
+      <tr>
+        <td><code>TaskFeed</code> / <code>TaskListView</code></td>
+        <td><code>WorkFeed</code> / <code>WorkListView</code></td>
+        <td><code>swift/LoopflowiOS/WorkListView.swift</code></td>
+      </tr>
+      <tr>
+        <td><code>TaskWorkspaceView</code> (+ 4 internal views)</td>
+        <td><code>WorkPanelsView</code> (<code>WorkChangesView</code>, <code>WorkFileView</code>, <code>WorkDiffView</code>, <code>WorkSessionPicker</code>)</td>
+        <td><code>swift/LoopflowiOS/WorkPanelsView.swift</code></td>
+      </tr>
+      <tr>
+        <td><code>MobileRemoteTaskWorkspaceTests</code> / <code>TaskFeedTests</code> / <code>TaskActionsTests</code></td>
+        <td><code>MobileRemoteWorkTests</code> / <code>WorkFeedTests</code> / <code>WorkActionsTests</code></td>
+        <td><code>swift/LoopflowTests/</code>, <code>swift/LoopflowiOSTests/</code></td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section data-region="tradeoffs">
+  <h2>Trade-offs &amp; security</h2>
+  <ul>
+    <li><strong><code>WorkPanelsView</code> over <code>WorkWorkspaceView</code>:</strong> <em>Workspace</em> is reserved for a branch/checkout on a Machine; naming the Chat + Companion host <code>WorkPanelsView</code> keeps that distinction sharp.</li>
+    <li><strong>No compatibility <code>typealias</code> shims:</strong> Every caller lives in this repository, so deprecated aliases would only prolong the split vocabulary. Open branches touching the old filenames will conflict on the renames and should rebase onto the new paths.</li>
+    <li><strong>Kept <code>MobileWork.id: String</code> in this PR:</strong> Changing it alone trades <code>WorkId(work.id)</code> wrappers for <code>.rawValue</code> unwraps across <code>RemoteMobileClient</code>, <code>RegistryQuery</code>, <code>SessionChats</code>, and <code>TaskCheckout</code>. Migrating that ID boundary cleanly belongs in one dedicated Task (<code>f1</code> below).</li>
+    <li><strong>Dropped <code>RemoteTaskWorkspaceTests</code> from <code>SWIFT_MACHINE_TESTS</code>:</strong> Verified that Desktop’s <code>RemoteTaskWorkspaceTests</code> was deleted in <code>c777cc5592</code> (#2177), so <code>MobileRemoteWorkTests</code> is the sole remaining two-Machine test suite in that CI step.</li>
+    <li><strong>Security &amp; architecture review:</strong> Zero changes to Tailscale/mobile auth, wire DTOs, persistence, credentials, or outbound data. Neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed.</li>
+  </ul>
+</section>
+
+<section data-region="outside-findings">
+  <h2>Outside findings</h2>
+  <p>Concept review found zero blocking issues for this PR and deferred the remaining Mobile vocabulary and ID-boundary mismatches to separate Tasks. Bundled into three calls:</p>
+
+  <lf-component name="decision" id="f1" title="1. Migrate LoopflowMobile ID boundary from String to WorkId and rename TaskCheckout" recommendation="File Task">
+    <p><code>MobileWorkRow.id</code> is already <code>WorkId</code>, while <code>MobileWork.id</code>, <code>RemoteMobileClient.file(task:)</code>/<code>checkout(task:)</code>/<code>shell(task:)</code>, <code>WorkFilesTree.issue</code>, <code>SessionChats.stream(for:task:)</code>, and <code>RegistryQuery.workDetail(_:)</code> still pass raw <code>String</code>. That forces repeated <code>WorkId(work.id)</code> wrappers (including <code>WorkPanelsView.workID</code>). <code>TaskCheckout</code> / <code>TaskNotStarted</code> sit directly on that same RPC seam and still use two retired nouns (<code>Task</code> and <code>Checkout</code>).</p>
+    <p><strong>Recommendation:</strong> File one Task to convert the <code>LoopflowMobile</code> + <code>RegistryQuery</code> ID boundary to <code>WorkId</code> and rename <code>TaskCheckout</code> / <code>TaskNotStarted</code> together.</p>
+    <button data-lf='{"kind":"work.create","title":"Migrate LoopflowMobile String IDs to WorkId and rename TaskCheckout"}'>File Task</button>
+  </lf-component>
+
+  <lf-component name="decision" id="f2" title="2. Rename Mobile creation cluster and shared Loopflow TaskRow / TaskRowStatus" recommendation="File Task">
+    <p>The last <code>Task*</code> Mobile types are the creation family (<code>MobileTaskCreation*</code>, <code>MobileNewTaskView</code>, tied to wire <code>TaskCreated</code> / <code>receipt.task</code>) and the shared <code>Loopflow</code> row view (<code>TaskRow</code> / <code>TaskRowStatus</code>, also used by Desktop snapshot and palette tests).</p>
+    <p><strong>Recommendation:</strong> File one Task to finish the remaining <code>Task*</code> → <code>Work*</code> Swift vocabulary once creation wire alignment is ready.</p>
+    <button data-lf='{"kind":"work.create","title":"Rename MobileTaskCreation cluster and shared TaskRow to Work"}'>File Task</button>
+  </lf-component>
+
+  <lf-component name="decision" id="f3" title="3. Rename MobileReadyFeed / MobileReadyView internal types to Waiting" recommendation="Drop">
+    <p>User-visible chrome already reads <strong>Waiting</strong> per <code>docs/view-ontology.md</code>; only the internal feed/view types still say <code>Ready</code>. Low leverage as a standalone Task compared to the <code>WorkId</code> boundary.</p>
+    <p><strong>Recommendation:</strong> Drop as a standalone Task (rename opportunistically when Waiting code changes next).</p>
+  </lf-component>
+
+  <p><strong>Dropped (deliberate invariant):</strong> Runtime accessibility identifiers (<code>"task-agents"</code>, <code>"task-metadata-menu"</code>, <code>"task-actions-refusal"</code>), notice keys (<code>"tasks"</code>), and Perf signpost keys (<code>"tasks_saved"</code>, <code>"tasks_current"</code>) stay unchanged so UI selectors and telemetry remain invariant.</p>
+
+  <h3>Open questions</h3>
+  <ol>
+    <li><strong>Bundle <code>TaskCheckout</code> into the <code>WorkId</code> Task (<code>f1</code>) or into the creation/<code>TaskRow</code> rename (<code>f2</code>)?</strong> Default: keep <code>TaskCheckout</code> in <code>f1</code> because both touch the same <code>RemoteMobileClient</code> / <code>WorkFilesTree</code> signatures.</li>
+    <li><strong>File <code>f3</code> (<code>MobileReadyFeed</code> / <code>MobileReadyView</code> → <code>Waiting</code>) now or drop until Waiting code changes?</strong> Default: drop for now.</li>
+  </ol>
+</section>

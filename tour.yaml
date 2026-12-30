@@ -1,15 +1,19 @@
 at: 9a79bda14e5bc84446a2291239f47caa100b8dc7
 first:
   - path: docs/view-ontology.md
-    why: names the Work vocabulary
+    why: updates Mobile Work vocabulary and view table
   - path: swift/LoopflowMobile/MobileWorkList.swift
-    why: core renamed types
+    why: renames MobileWorkRow and co-locates MobileWork
+  - path: swift/LoopflowMobile/RemoteMobileClient.swift
+    why: renames observeWork and work(id:) client APIs
   - path: swift/LoopflowiOS/WorkListView.swift
-    why: list view
+    why: renames WorkFeed and WorkListView
   - path: swift/LoopflowiOS/WorkPanelsView.swift
-    why: detail panels
+    why: renames WorkPanelsView and four internal readers
+  - path: .github/workflows/macos.yml
+    why: updates SWIFT_MACHINE_TESTS filter to MobileRemoteWorkTests
 hide:
   - path: swift/LoopflowiOSTests/
-    why: rename fallout
+    why: mechanical rename fallout in iOS tests
   - path: swift/LoopflowTests/
-    why: rename fallout
+    why: mechanical rename fallout in macOS tests

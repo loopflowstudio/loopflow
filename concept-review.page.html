@@ -1,8 +1,8 @@
-<h1>Concept Review (Built): LOO-1003 Pi Failure Classification &amp; Graph Recovery</h1>
+<h1>Concept Review (Built, Pass 2): LOO-1003 Pi Failure Classification &amp; Graph Recovery</h1>
 
-<p><strong>Area &amp; setup:</strong> Pi headless failure classification, turn settlement, session persistence, and Graph-step recovery (<code>loopflow-harness::pi_decode</code>, <code>loopflow-execution::harness::{pi, drive}</code>, and <code>loopflow-execution::agent</code>), serving headless Flow/Graph steps (<code>lf run</code>, <code>lf flow run</code>, <code>lf -b</code>) on a laptop or always-on Machine with a fallback order such as <code>agents: [pi:anthropic/claude-sonnet-4-6, pi:openai/gpt-5, claude:fable]</code>, followed by resuming or inspecting completed headless Pi sessions via <code>lf resume</code> or Loopflow Desktop.</p>
+<p><strong>Area &amp; setup:</strong> Pi headless failure classification, turn settlement, session persistence, and Graph-step recovery (<code>loopflow-harness::pi_decode</code>, <code>loopflow-execution::harness::{pi, drive}</code>, and <code>loopflow-execution::agent</code>), serving headless Flow/Graph steps (<code>lf run</code>, <code>lf flow run</code>, <code>lf -b</code>) on a laptop or always-on Machine with a fallback order such as <code>agents: [pi:anthropic/claude-sonnet-4-6, pi:openai/gpt-5, claude:fable]</code>, including resuming existing bare/interactive Pi sessions via RPC.</p>
 
-<p><strong>Review stage:</strong> Built review at <code>9a4bbceda</code> (no prior <code>## Review targets</code> in <code>plan.md</code>). Failure classification, turn settlement, startup stderr capture, crash ordering, and multi-provider credential skipping all match the domain model cleanly. One regression introduced in <code>9a4bbceda</code> breaks session persistence on real Pi and is recorded under <code>## Review targets</code> in <code>.lf/scratch/plan.md</code>.</p>
+<p><strong>Review stage:</strong> Built review pass 2 at <code>37cc452f2</code>. Pass 1's lazy <code>SessionObserved</code> target is met and verified across <code>pi_decode</code>, <code>pi_tests</code>, <code>conformance_tests</code>, and <code>agent_tests</code>. One remaining split-owner regression in <code>drive.rs</code> (introduced in <code>1268811cf</code>) breaks same-harness retry/fallback when resuming a bare Pi session ID and <code>prompt</code> fails with a classified error; recorded under <code>## Review targets</code> in <code>.lf/scratch/plan.md</code>.</p>
 
 <section data-region="review-targets">
   <h2>Review targets</h2>
@@ -17,8 +17,13 @@
     <tbody>
       <tr>
         <td>Record <code>ProviderFact::SessionObserved</code> when a fresh Pi process creates its <code>sessionFile</code> lazily during a turn, and verify it through a lazy-file fixture test</td>
+        <td><strong>Met</strong> (<code>37cc452f2</code>)</td>
+        <td><code>pi.rs:35,45-50,335-337</code> tracks <code>pending_session</code> on <code>State</code> and emits <code>SessionObserved</code> once in <code>State::record</code> as soon as <code>Path::is_file()</code> becomes true. Verified by <code>pi_records_the_reserved_session_only_after_the_first_turn_saves_it</code> (<code>pi_tests.rs:301-326</code>) using <code>lazy-session</code> in <code>testdata/pi_rpc.py</code>.</td>
+      </tr>
+      <tr>
+        <td>Restore <code>harness.agent_session()</code> on <code>start()</code> and <code>send_input()</code> errors in <code>drive.rs</code> and test bare-ID Pi resume when <code>prompt</code> fails with a classified failure</td>
         <td><strong>Unmet (new)</strong></td>
-        <td><code>pi.rs:329-334</code> checks <code>self.agent_session()</code> only inside <code>start_process()</code> (before <code>prompt</code> runs), and nothing in <code>spawn_reader()</code> or <code>State::record()</code> observes the file once Pi flushes it during the turn. <code>testdata/pi_rpc.py:34</code> eagerly writes the file before <code>get_state</code> on every completing run, masking the gap.</td>
+        <td><code>drive.rs:38-40</code> observes <code>harness.agent_session()</code> into <code>runtime</code> after <code>start()</code> resolves a bare Pi UUID to its absolute JSONL path and persists <code>SessionObserved</code>, but <code>drive.rs:55</code> discards it and passes <code>launch.start.thread()</code> (the raw UUID) to <code>launch_failure</code>. On a same-harness retry or <code>pi:anthropic/...</code> → <code>pi:openai/...</code> fallback, <code>retry_agent_process</code> (<code>runtime.rs:344-348</code>) rejects <code>Some(abs_path) != Some(uuid)</code> with <code>"AgentProcess retry must retain its thread"</code>.</td>
       </tr>
     </tbody>
   </table>
@@ -30,7 +35,7 @@
     <thead>
       <tr>
         <th>Domain concept</th>
-        <th>Built code at <code>HEAD</code></th>
+        <th>Built code at <code>37cc452f2</code></th>
         <th>Verdict</th>
       </tr>
     </thead>
@@ -56,9 +61,14 @@
         <td><strong>Aligned.</strong></td>
       </tr>
       <tr>
-        <td><strong>Resumable Pi thread lifecycle</strong> — a Pi thread exists in Loopflow once its JSONL file exists on disk (never before; always once created)</td>
-        <td><code>Driver::agent_session()</code> filters by <code>Path::is_file()</code>, and <code>drive.rs</code> passes <code>launch.start.thread()</code> on <code>start()</code>/<code>send_input()</code> failure. However, <code>pi.rs:329-334</code> checks <code>self.agent_session()</code> <em>only</em> in <code>start_process()</code> before <code>prompt</code> runs. On real Pi 1.3.0/1.12.0 (which creates <code>sessionFile</code> lazily during the turn), <code>ProviderFact::SessionObserved</code> is <strong>never</strong> emitted to <code>FactWriter</code>, leaving <code>loopflow.db::agent_sessions.provider_thread</code> <code>NULL</code> and <code>session_threads</code> empty after a completed turn.</td>
-        <td><strong>Mismatch #1 (blocking regression — fixed in next pass):</strong> Track the reserved session path on <code>State</code> and emit <code>ProviderFact::SessionObserved</code> once in <code>State::record</code> as soon as the file exists on disk.</td>
+        <td><strong>Resumable Pi thread lifecycle in <code>pi::Driver</code></strong> — a Pi thread exists in Loopflow once its JSONL file exists on disk (never before; always once created)</td>
+        <td><code>Driver::agent_session()</code> and <code>State::pending_session</code> both gate on <code>Path::is_file()</code>; <code>start_process()</code> and <code>State::record()</code> emit <code>ProviderFact::SessionObserved</code> once when the file first appears, while unsaved failures leave <code>agent_session()</code> and <code>store.session_thread()</code> as <code>None</code>.</td>
+        <td><strong>Aligned.</strong></td>
+      </tr>
+      <tr>
+        <td><strong>Single thread owner in <code>drive::run</code></strong> — <code>Driver::agent_session()</code> reports the persisted thread observed by this launch on every exit path (<code>start</code>, <code>send_input</code>, and turn completion)</td>
+        <td><code>drive.rs:38-40</code> observes <code>harness.agent_session()</code> into <code>runtime</code> after <code>start()</code>, and <code>drive.rs:146</code> returns <code>harness.agent_session()</code> after the event loop, but <code>drive.rs:36,55</code> override it with <code>launch.start.thread()</code>. When Pi resolves a resumed bare UUID to its canonical file path during <code>start()</code> and <code>send_input()</code> fails with a classified error, <code>drive.rs:55</code> returns the stale UUID while SQLite and <code>runtime</code> hold the canonical path.</td>
+        <td><strong>Mismatch #1 (blocking regression):</strong> Revert <code>drive.rs:36,55</code> to <code>harness.agent_session()</code> so <code>Driver::agent_session()</code> stays the sole owner and <code>drive.rs</code> has zero diff from <code>origin/main</code>.</td>
       </tr>
     </tbody>
   </table>
@@ -70,9 +80,9 @@
     <div class="lf-sticky">
       <lf-map group="node">
         <lf-node key="decode" title="pi_decode" kicker="classify · TurnError · settle" diff="changed">Single classifier &amp; sanitized settlement.</lf-node>
-        <lf-node key="driver" title="pi::Driver" kicker="gap: lazy SessionObserved" diff="changed">Only checks is_file() in start_process(), never during turn.</lf-node>
-        <lf-node key="drive" title="drive::run" kicker="launch_failure · observe_provider" diff="changed">Writes capture provider_session, not SQLite agent_sessions.</lf-node>
-        <lf-node key="retry" title="_run_with_retries" kicker="shares_credential · replay" diff="changed">Replays prompt when unsaved; skips same upstream on auth failure.</lf-node>
+        <lf-node key="driver" title="pi::Driver" kicker="pending_session · is_file" diff="changed">Emits SessionObserved once when file exists.</lf-node>
+        <lf-node key="drive" title="drive::run" kicker="gap: launch.start.thread()" diff="changed">Line 38 observes agent_session; line 55 drops it.</lf-node>
+        <lf-node key="retry" title="_run_with_retries" kicker="retry_agent_process · replay" diff="changed">Rejects stale UUID against saved canonical path.</lf-node>
         <lf-tier label="Decode">decode</lf-tier>
         <lf-tier label="Transport">driver</lf-tier>
         <lf-tier label="Loop">drive retry</lf-tier>
@@ -89,31 +99,28 @@
       </section>
 
       <section data-panel="node:driver">
-        <h3><code>pi::Driver</code> — lazy <code>sessionFile</code> never reaches <code>FactWriter</code></h3>
-        <p><code>start_process</code> gates <code>SessionObserved</code> on <code>self.agent_session()</code> (which checks <code>is_file()</code>) right after <code>get_state</code>, before <code>prompt</code> runs:</p>
-        <lf-diff path="rust/loopflow-execution/src/harness/pi.rs" lines="323-342">
-          <lf-note line="329">On real Pi, the JSONL file does not exist yet at get_state time, so SessionObserved is skipped here and never emitted again.</lf-note>
-        </lf-diff>
-        <p>During the turn, <code>spawn_reader</code> records decoded events through <code>state.record(decoded)</code>, which never checks whether Pi has now flushed the file to disk:</p>
-        <lf-file path="rust/loopflow-execution/src/harness/pi.rs" lines="422-462">
-          <lf-note line="425">Neither Turn::event nor State::record emits SessionObserved once Pi creates the file during the turn.</lf-note>
-        </lf-file>
-        <p>The RPC fixture masked this by creating <code>file</code> before <code>get_state</code> on every completing run:</p>
-        <lf-diff path="rust/loopflow-execution/src/harness/testdata/pi_rpc.py" lines="25-37">
-          <lf-note line="34">Only "unpersisted" and trace-replay failure tests skip eager creation; no test exercises lazy file creation on a completing turn.</lf-note>
-        </lf-diff>
+        <h3><code>pi::Driver</code> — lazy <code>SessionObserved</code> now aligned</h3>
+        <p><code>State::record</code> observes <code>pending_session</code> once when <code>Path::is_file()</code> turns true (at <code>start_process</code> for existing files, or during the turn for fresh lazy files):</p>
+        <lf-file path="rust/loopflow-execution/src/harness/pi.rs" lines="30-63"></lf-file>
+        <lf-file path="rust/loopflow-execution/src/harness/pi.rs" lines="485-492"></lf-file>
       </section>
 
       <section data-panel="node:drive">
-        <h3><code>drive::run</code> — capture dir vs. SQLite authority</h3>
-        <p><code>drive::run</code> calls <code>runtime.observe_provider(harness.agent_session())</code> on each event, which writes <code>provider_session</code> in the capture directory — it does <em>not</em> update <code>loopflow.db::agent_sessions.provider_thread</code> or <code>session_threads</code>. <code>FactWriter</code> (on <code>ProviderFact::SessionObserved</code>) is the sole SQLite writer read by <code>lf resume</code>, <code>lf session ls</code>, Desktop, and <code>turns.rs</code>.</p>
-        <lf-file path="rust/loopflow-execution/src/harness/drive.rs" lines="32-58"></lf-file>
+        <h3><code>drive::run</code> — line 55 contradicts line 38</h3>
+        <p>On a resumed bare Pi session (<code>Start::Resume { thread: "&lt;uuid&gt;" }</code>), <code>harness.start()</code> resolves the UUID to its canonical file path and persists <code>SessionObserved(abs_path)</code>. Line 38 observes <code>Some(abs_path)</code> into <code>runtime</code>, then line 55 hands <code>Some("&lt;uuid&gt;")</code> to <code>launch_failure</code>:</p>
+        <lf-diff path="rust/loopflow-execution/src/harness/drive.rs" lines="31-58">
+          <lf-note line="36">Unnecessary override: on start() failure, Pi's agent_session() is None for fresh or bare-UUID starts, and _run_with_retries preserves attempt.resume_token when result.agent_session is None.</lf-note>
+          <lf-note line="55">Breaks resumed bare-UUID Pi recovery: line 38 already observed the resolved absolute path into runtime and SQLite, so returning launch.start.thread() hands retry_agent_process the pre-canonicalized UUID.</lf-note>
+        </lf-diff>
       </section>
 
       <section data-panel="node:retry">
-        <h3><code>_run_with_retries</code> &amp; <code>shares_credential</code></h3>
-        <p>Credential skip scoping and prompt replay when <code>agent_session</code> is <code>None</code> work as designed:</p>
-        <lf-file path="rust/loopflow-execution/src/agent/mod.rs" lines="980-998"></lf-file>
+        <h3><code>_run_with_retries</code> &amp; <code>retry_agent_process</code></h3>
+        <p><code>_run_with_retries</code> only overwrites <code>attempt.resume_token</code> when <code>result.agent_session.is_some()</code>, so returning <code>None</code> preserves an existing token while returning <code>Some(abs_path)</code> updates a bare UUID to match SQLite:</p>
+        <lf-file path="rust/loopflow-execution/src/agent/mod.rs" lines="858-866"></lf-file>
+        <p><code>retry_agent_process</code> enforces exact thread retention for same-harness retries and moves (<code>pi:anthropic/...</code> → <code>pi:openai/...</code>):</p>
+        <lf-file path="rust/loopflow-execution/src/process/runtime.rs" lines="57-63"></lf-file>
+        <lf-file path="rust/loopflow-execution/src/process/runtime.rs" lines="335-352"></lf-file>
       </section>
     </div>
   </div>
@@ -121,58 +128,16 @@
 
 <section data-region="biggest-mismatch">
   <h2>Biggest mismatch &amp; recommendation</h2>
-  <p><code>Driver::agent_session()</code> and <code>FactWriter::select_session</code> are meant to express one invariant: <strong>a Pi thread exists once its JSONL file exists on disk</strong>. Right now, <code>Driver::agent_session()</code> re-checks <code>Path::is_file()</code> dynamically on every call, while <code>ProviderFact::SessionObserved</code> is checked only once during <code>start_process()</code> before <code>prompt</code> runs. On real Pi 1.3.0 / 1.12.0, where the file is created lazily after <code>prompt</code>, every fresh headless Pi run finishes with <code>agent_sessions.provider_thread = NULL</code> and no <code>session_threads</code> row — breaking <code>lf resume</code>, Desktop session inspection, and owned-transcript lookup.</p>
+  <p>Now that <code>pi::Driver::agent_session()</code> and <code>State::pending_session</code> enforce <code>Path::is_file()</code>, <code>drive.rs</code> no longer needs to distrust <code>harness.agent_session()</code>. Keeping <code>launch.start.thread()</code> in <code>drive.rs:55</code> splits thread ownership right after <code>drive.rs:38-40</code> already observed <code>harness.agent_session()</code> into <code>runtime</code>, causing same-harness retry or multi-provider Pi fallback (<code>pi:anthropic/...</code> → <code>pi:openai/...</code>) on a resumed bare Pi session to abort in <code>retry_agent_process</code> with <code>"AgentProcess retry must retain its thread"</code>. Reverting <code>drive.rs</code> to <code>origin/main</code> fixes the bug and shrinks the branch diff.</p>
 
   <lf-component name="before-after">
     <div slot="before">
-      <h4>Before (HEAD <code>9a4bbceda</code> — one-shot check before <code>prompt</code>)</h4>
-      <lf-file path="rust/loopflow-execution/src/harness/pi.rs" lines="29-55"></lf-file>
-      <lf-file path="rust/loopflow-execution/src/harness/pi.rs" lines="325-336"></lf-file>
+      <h4>Before (HEAD <code>37cc452f2</code> — splits thread owner in <code>drive.rs</code>)</h4>
+      <lf-file path="rust/loopflow-execution/src/harness/drive.rs" lines="31-58"></lf-file>
     </div>
     <div slot="after">
-      <h4>After (observe once as soon as the file appears)</h4>
-      <pre><code>struct State {
-    turn: Option&lt;Turn&gt;,
-    writer: Option&lt;FactWriter&gt;,
-    /// Reserved sessionFile from get_state; cleared once SessionObserved is recorded.
-    pending_session: Option&lt;AgentSessionId&gt;,
-    responses: HashMap&lt;String, oneshot::Sender&lt;Value&gt;&gt;,
-    dead: Option&lt;TurnError&gt;,
-}
-
-impl State {
-    fn observe_persisted_session(&amp;mut self) -&gt; Result&lt;()&gt; {
-        let Some(thread) = self
-            .pending_session
-            .as_ref()
-            .filter(|path| Path::new(path.as_str()).is_file())
-            .cloned()
-        else {
-            return Ok(());
-        };
-        self.writer
-            .as_mut()
-            .ok_or_else(|| anyhow!("Pi has not started"))?
-            .record(&amp;[ProviderFact::SessionObserved(thread).into()])?;
-        self.pending_session = None;
-        Ok(())
-    }
-
-    fn record(&amp;mut self, decoded: Vec&lt;Decoded&gt;) -&gt; Result&lt;Vec&lt;ConversationEvent&gt;&gt; {
-        self.observe_persisted_session()?;
-        self.writer
-            .as_mut()
-            .ok_or_else(|| anyhow!("Pi has not started"))?
-            .record(&amp;decoded)?;
-        // ... return Display events
-    }
-}
-
-// In start_process():
-self.session = Some(file.into());
-let mut state = self.state.lock().expect("Pi state lock poisoned");
-state.pending_session = self.session.clone();
-state.observe_persisted_session()?;</code></pre>
+      <h4>After (reverted to <code>origin/main</code> — <code>Driver::agent_session()</code> is the single owner)</h4>
+      <lf-file path="rust/loopflow-execution/src/harness/drive.rs" lines="31-58" rev="base"></lf-file>
     </div>
   </lf-component>
 </section>
@@ -180,20 +145,26 @@ state.observe_persisted_session()?;</code></pre>
 <section data-region="findings">
   <h2>Findings &amp; decisions</h2>
 
-  <lf-component name="decision" id="f1" title="Emit SessionObserved lazily when Pi creates its sessionFile during a turn" recommendation="Fix here">
-    <p><strong>Scope:</strong> <em>This work — blocking Review target</em> (~25 lines in <code>pi.rs</code> + lazy-file test in <code>pi_tests.rs</code> / <code>testdata/pi_rpc.py</code>). Without this, every real fresh headless Pi run ends with <code>agent_sessions.provider_thread = NULL</code> in <code>loopflow.db</code>, breaking <code>lf resume</code>, Desktop session display, and <code>session_threads</code> ownership. Keeping <code>pending_session</code> on <code>State</code> and calling <code>observe_persisted_session()</code> from both <code>start_process()</code> and <code>State::record()</code> ensures failed unsaved attempts still leave <code>provider_thread = NULL</code> (preserving fresh prompt replay and <code>retry_agent_process</code>) while any attempt that flushes the JSONL file populates SQLite once.</p>
+  <lf-component name="decision" id="f1" title="Restore harness.agent_session() in drive.rs and test bare-ID Pi resume on prompt failure" recommendation="Fix here">
+    <p><strong>Scope:</strong> <em>This work — blocking Review target</em> (revert 2 lines in <code>drive.rs</code> + add 1 regression test in <code>agent_tests.rs</code> or <code>pi_tests.rs</code>). Trace across every case with <code>drive.rs</code> restored:</p>
+    <ul>
+      <li><strong>Fresh Pi, unpersisted file (<code>start</code> or <code>send_input</code> fails):</strong> <code>harness.agent_session()</code> is <code>None</code> → <code>attempt.resume_token</code> stays <code>None</code> → full prompt &amp; skill replay.</li>
+      <li><strong>Resumed bare-UUID Pi, <code>start()</code> fails:</strong> <code>harness.agent_session()</code> is <code>None</code> → <code>_run_with_retries</code> keeps <code>attempt.resume_token = Some("&lt;uuid&gt;")</code> → matches <code>store.session_thread()</code>.</li>
+      <li><strong>Resumed bare-UUID Pi, <code>send_input()</code> fails:</strong> <code>harness.agent_session()</code> is <code>Some("/.../_&lt;uuid&gt;.jsonl")</code> → updates <code>attempt.resume_token</code> to match <code>store.session_thread()</code> and <code>runtime.agent_session</code> → transient retry, refusal wait, and <code>pi:openai/...</code> fallback all succeed.</li>
+      <li><strong>Fresh Codex, <code>send_input()</code> fails:</strong> <code>harness.agent_session()</code> returns the thread observed in <code>start()</code>, matching <code>store.session_thread()</code> and <code>runtime.agent_session</code>.</li>
+    </ul>
   </lf-component>
 
   <lf-component name="decision" id="f2" title="Unclassified Pi startup stderr falls back to pi_model_error code" recommendation="Drop">
-    <p><strong>Scope:</strong> <em>Deferred polish (below review-target bar)</em>. When Pi exits during <code>get_state</code> with non-empty unclassified stderr (for example a bad CLI flag or Node crash), <code>startup_state</code> wraps it via <code>TurnError::model</code>, yielding <code>pi_model_error: &lt;stderr&gt;</code>. Routing behavior is already right (stops immediately without retry, message is sanitized and preserved); recorded under <code>## Deferred findings</code> for <code>ship-review</code>.</p>
+    <p><strong>Scope:</strong> <em>Deferred polish (below review-target bar)</em>. When Pi exits during <code>get_state</code> with non-empty unclassified stderr (for example a bad CLI flag or Node crash), <code>startup_state</code> wraps it via <code>TurnError::model</code>, yielding <code>pi_model_error: &lt;stderr&gt;</code>. Stops immediately without retry as intended; carried in <code>## Deferred findings</code> for <code>ship-review</code>.</p>
   </lf-component>
 
   <lf-component name="decision" id="f3" title="Post-startup Pi stderr drains to sink() instead of tracing::debug!" recommendation="Drop">
-    <p><strong>Scope:</strong> <em>Deferred polish (below review-target bar)</em>. After <code>get_state</code> succeeds, <code>startup_state</code>'s stderr task copies remaining stderr bytes to <code>tokio::io::sink()</code> rather than <code>tracing::debug!</code>. The pipe still drains cleanly without blocking Pi; recorded under <code>## Deferred findings</code> for <code>ship-review</code>.</p>
+    <p><strong>Scope:</strong> <em>Deferred polish (below review-target bar)</em>. After <code>get_state</code> succeeds, trailing stderr beyond the initial 4 KiB drains to <code>tokio::io::sink()</code> rather than <code>tracing::debug!</code>. Pipe drains cleanly without blocking Pi; carried in <code>## Deferred findings</code> for <code>ship-review</code>.</p>
   </lf-component>
 
   <lf-component name="decision" id="f4" title="Per-upstream-provider refusal_waits and unanswered_refusal scoping" recommendation="File Task">
-    <p><strong>Scope:</strong> <em>Separate outcome — already tracked by LOO-760</em> (medium cost: SQLite <code>agent_limit_recoveries</code>, <code>lf machine auth ls</code>, and Pi account identity). Unchanged from plan review.</p>
+    <p><strong>Scope:</strong> <em>Separate outcome — already tracked by LOO-760</em> (medium cost: SQLite <code>agent_limit_recoveries</code>, <code>lf machine auth ls</code>, and Pi account identity).</p>
   </lf-component>
 
   <h3>Speculative notes (not fixes)</h3>

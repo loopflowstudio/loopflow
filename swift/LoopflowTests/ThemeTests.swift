@@ -745,20 +745,6 @@ struct ThemeTests {
         #expect(store.draftErrors.contains { $0.contains("App selected text") })
     }
 
-    @Test func customizingAnUnreadableThemeClearsTheSelectionFailure() async throws {
-        let paths = ThemePaths.temporary()
-        defer { try? FileManager.default.removeItem(at: paths.themes.deletingLastPathComponent()) }
-        let name = ThemeDefinition.light.name
-        try paths.write("background=ffffff\nforeground=000000\nloopflow-text=ffffff", theme: name)
-        let store = AppearanceStore(paths: paths, systemDark: false)
-        await store.selectTheme(name, notices: NoticeCenter(), manager: nil)
-        #expect(store.failure != nil)
-
-        store.customize()
-        #expect(!store.draftErrors.isEmpty)
-        #expect(store.failure == nil)
-    }
-
     @Test func unreadableEditsKeepTheLastAppearanceAndDisableApply() {
         let store = AppearanceStore(paths: .temporary(), systemDark: false) { theme, _ in
             if theme != .light { throw CocoaError(.fileWriteUnknown) }

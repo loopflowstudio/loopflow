@@ -262,8 +262,20 @@ struct ThemeTests {
         #expect(store.effectiveTheme.palette.definition.diffRemoved == before.diffRemoved)
         store.editTheme { palette, _ in palette.diffRemoved = palette.text }
         #expect(!store.canApply)
-        #expect(store.draftErrors.contains { $0.contains("contrast on Removed") })
-        #expect(store.draftErrors.contains { $0.contains("text selection on removed word requires 1.2:1") })
+        let errors = store.draftErrors
+        #expect(errors.contains { $0.contains("contrast on Removed") })
+        #expect(errors.contains { $0.contains("text selection on removed word requires 1.2:1") })
+        #expect(errors == store.selectedTheme.readabilityErrors)
+
+        let editor = try ThemeEditor(appearance: store).inspect()
+        #expect(try editor.find(button: "Apply").isDisabled())
+        let callouts = editor.findAll(InlineCallout<EmptyView>.self)
+        try #require(callouts.count == 1)
+        let callout = try callouts[0].actualView()
+        #expect(callout.sentence == "Theme cannot be applied")
+        #expect(callout.tone == .failure)
+        #expect(callout.detail == nil)
+        #expect(callout.machine == errors.joined(separator: "\n"))
     }
 
     @Test func ghosttyMappingUsesAnsiForAccentAndStatusInks() throws {
@@ -723,10 +735,9 @@ struct ThemeTests {
         let store = AppearanceStore(paths: .temporary(), systemDark: false)
         store.editTheme { _, terminal in terminal.foreground = terminal.background }
         #expect(!store.canApply)
-        #expect(store.draftErrors.first?.hasPrefix("Loopflow Light:") == true)
+        #expect(store.draftErrors.first?.hasPrefix("Default text:") == true)
         #expect(store.effectiveTheme.terminal.foreground != store.effectiveTheme.terminal.background)
         #expect(store.failure == nil)
-        #expect(store.draftErrors.contains { $0.contains("Default text") })
     }
 
     @Test func boundedImportRetainsColorsAndReportsOmissions() throws {
@@ -886,7 +897,7 @@ struct ThemeTests {
         let selected = colors.selectionFill.over(colors[ground])
         #expect(colors.accentInk.contrast(selected) < 3)
         #expect(store.draftErrors == [
-            "Personal: App selected row focus ring requires 3.0:1 contrast (\(ink) on \(selected.css))."
+            "App selected row focus ring requires 3.0:1 contrast (\(ink) on \(selected.css))."
         ])
         #expect(!store.canApply)
 

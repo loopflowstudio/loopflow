@@ -1,0 +1,10 @@
+<h1>QA: Mobile speaks WorkId; WorkPlacement</h1>
+<h2>Walked</h2>
+<p>Full <code>LoopflowiOS</code> suite plus screenshot capture in the Simulator (165 tests). Files tab lists Workspace files through the served watch; Work list shows rows without leaked IDs or paths.</p>
+<p><img src="screenshots/mobile-files.png" width="260"> <img src="screenshots/mobile-work.png" width="260"></p>
+<h2>Fixed</h2>
+<p><code>testReturningToReviewWhilePeerIsAway</code> failed in 3 themes: the fixture's new <code>fileWorkspace</code> asserted every file read targets the local Machine, but a peer-page review correctly routes to <code>mini</code>. The assertion now accepts the peer. <code>SessionChatTests</code>: 63 tests, 0 failures.</p>
+<h2>Not reached</h2>
+<p>Physical iPhone and live Tailscale pairing (no wire shapes changed, so left unchecked). Dark theme only inspected by eye; Light/Terracotta covered by the capture suite without layout changes.</p>
+<h2>Still broken</h2>
+<p>Nothing known.</p>

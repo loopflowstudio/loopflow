@@ -213,7 +213,7 @@ fn diff_files_preserves_comparison_identity_and_draft_editing() {
 #[test]
 fn workspace_files_keep_the_selected_checkout_through_binding_and_retirement() {
     use loopflow::lf::commands::read::Read;
-    use loopflow_execution::ops::task::TaskFilesWatch;
+    use loopflow_execution::ops::task::{TaskFilesReading, TaskFilesWatch};
     let home = tempfile::tempdir().unwrap();
     let _env = EnvGuard::with_lf_home(&[], home.path());
     let repo = TestRepo::new();
@@ -284,10 +284,18 @@ fn workspace_files_keep_the_selected_checkout_through_binding_and_retirement() {
     )
     .unwrap();
     let bound = store.live_workspace(id).unwrap().unwrap();
-    let mut watch = TaskFilesWatch::open(bound, || {}).unwrap();
-    assert_eq!(
-        watch.reading().unwrap().checkout.as_deref(),
-        Some(other.path())
+    let (wake, wakes) = std::sync::mpsc::channel();
+    let mut watch = TaskFilesWatch::open(bound, move || {
+        let _ = wake.send(());
+    })
+    .unwrap();
+    while matches!(watch.reading().unwrap(), TaskFilesReading::Installing) {
+        wakes
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+    }
+    assert!(
+        matches!(watch.reading().unwrap(), TaskFilesReading::Current(body) if body.checkout.as_deref() == Some(other.path()))
     );
     assert_eq!(
         read(None).unwrap()["content"],
@@ -302,7 +310,9 @@ fn workspace_files_keep_the_selected_checkout_through_binding_and_retirement() {
         [id.as_str()],
     )
     .unwrap();
-    assert!(watch.reading().unwrap().checkout.is_none());
+    assert!(
+        matches!(watch.reading().unwrap(), TaskFilesReading::Current(body) if body.checkout.is_none())
+    );
     assert!(listing().is_err());
     assert!(read(None).is_err());
 }

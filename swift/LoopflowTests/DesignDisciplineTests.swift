@@ -9,7 +9,7 @@ struct DesignDisciplineTests {
 
     private static let catalog = "LoopflowTests/DesignCatalog"
 
-    private static let inputTargets = ["LoopflowDesign", "Loopflow", "LoopflowMac", "LoopflowMobile", "LoopflowiOS", catalog]
+    private static let viewTargets = ["LoopflowDesign", "Loopflow", "LoopflowMac", "LoopflowMobile", "LoopflowiOS", catalog]
 
     private typealias Rule = (pattern: String, reason: String, outsideDesignOnly: Bool)
 
@@ -49,7 +49,7 @@ struct DesignDisciplineTests {
 
     @Test("No view draws a leading-edge stripe")
     func noLeadingEdgeStripes() throws {
-        let violations = try Self.violations(in: ["LoopflowDesign", "Loopflow", "LoopflowMac", "LoopflowiOS", Self.catalog], [
+        let violations = try Self.violations(in: Self.viewTargets, [
             (#"alignment:\s*\.leading\)\s*\{?\s*Rectangle\(\)"#, "a bar on a leading edge", false),
             (#"\bCapsule\(\)"#, "a Capsule in chrome", false),
             (#"width:\s*Mark\.spine"#, "a vertical bar (`width: Mark.spine`)", false),
@@ -60,7 +60,7 @@ struct DesignDisciplineTests {
 
     @Test("Shared and app views set every font from the ramp")
     func everyFontComesFromTheRamp() throws {
-        let violations = try Self.violations(in: ["LoopflowDesign", "Loopflow", "LoopflowMac", "LoopflowiOS", Self.catalog], [
+        let violations = try Self.violations(in: Self.viewTargets, [
             (#"(Font)?\.custom\("#, "a face chosen outside Design/", true),
             (#"\.system\("#, "a system font outside the design ramp's fallback", true),
             (#"\.font\(\.(largeTitle|title|title2|title3|headline|subheadline|body|callout|footnote|caption|caption2)\b"#, "a system text style", false),
@@ -77,9 +77,9 @@ struct DesignDisciplineTests {
         #expect(violations.isEmpty, "\(violations.joined(separator: "\n"))")
     }
 
-    @Test("Loopflow and LoopflowMac take every font size, padding, spacing and radius from the design system")
+    @Test("Shared, Desktop and LoopflowMobile views take font sizes, padding, spacing and radii from the design system")
     func everyMeasureIsNamed() throws {
-        let violations = try Self.violations(in: ["LoopflowDesign", "Loopflow", "LoopflowMac", Self.catalog], [
+        let violations = try Self.violations(in: ["LoopflowDesign", "Loopflow", "LoopflowMac", "LoopflowMobile", Self.catalog], [
             (#"\b(size|fixedSize): *[0-9]"#, "a font size outside the ramp", true),
             (#"\.padding\(([^)]*, *)?-?[0-9]"#, "a padding outside Spacing", false),
             (#"spacing: *[1-9]"#, "a spacing outside Spacing", false),
@@ -88,9 +88,9 @@ struct DesignDisciplineTests {
         #expect(violations.isEmpty, "\(violations.joined(separator: "\n"))")
     }
 
-    @Test("Loopflow, LoopflowMac and LoopflowiOS draw buttons from LoopflowButtonStyle")
+    @Test("Shared and app views draw buttons from LoopflowButtonStyle")
     func noStockBorderedButtons() throws {
-        let violations = try Self.violations(in: ["Loopflow", "LoopflowMac", "LoopflowiOS", Self.catalog], [
+        let violations = try Self.violations(in: ["Loopflow", "LoopflowMac", "LoopflowMobile", "LoopflowiOS", Self.catalog], [
             (#"\.buttonStyle\(\.(bordered|borderedProminent)\b"#, "a stock bordered button; use LoopflowButtonStyle", true),
         ])
         #expect(violations.isEmpty, "\(violations.joined(separator: "\n"))")
@@ -98,7 +98,7 @@ struct DesignDisciplineTests {
 
     @Test("Desktop and Mobile Work views compose strictly from shared Design controls")
     func workUsesSharedControls() throws {
-        let violations = try Self.violations(in: ["LoopflowMac/Work", "LoopflowiOS", Self.catalog], [
+        let violations = try Self.violations(in: ["LoopflowMac/Work", "LoopflowMobile", "LoopflowiOS", Self.catalog], [
             (#"\.buttonStyle\(\.borderless\b"#, "a raw borderless button; use LoopflowButtonStyle(.quiet)", false),
             (#"\.menuStyle\(\.borderlessButton\b"#, "a stock accent dropdown; use DropdownMenu or LoopflowButtonStyle(.quiet)", false),
             (#"\.textFieldStyle\(\.(roundedBorder|squareBorder)\b"#, "a stock text field bezel; use InputField", false),
@@ -109,7 +109,7 @@ struct DesignDisciplineTests {
 
     @Test("InputField owns SwiftUI text input with one external Mobile selection tint caller")
     func everyTextInputIsAnInputField() throws {
-        let calls = try Self.violations(in: Self.inputTargets, [
+        let calls = try Self.violations(in: Self.viewTargets, [
             (#"(?:\b(?:TextField|TextEditor|SecureField)|\.searchable)\s*\("#, "use InputField", false),
             (#"\.textSelectionTint\s*\("#, "InputField owns selection tint", false),
             (#"\b(?:autocorrectionDisabled|textInputAutocapitalization)\s*\("#,
@@ -123,7 +123,7 @@ struct DesignDisciplineTests {
 
     @Test("Work frame composition uses the scaffold and framed panes")
     func noRetiredFrameParts() throws {
-        let violations = try Self.violations(in: ["LoopflowDesign", "Loopflow", "LoopflowMac", "LoopflowiOS", Self.catalog], [
+        let violations = try Self.violations(in: Self.viewTargets, [
             (#"\b(?:WorkFreshnessStrip|PaneStage|windowTitleBarMerged|movingOrder|workspaceShape|WorkCommandSlipView|WorkInputLineView|WorkNoticeRow|SearchBox|EmptyState|FailureLine|stateTitleUsesSerif|WorkPageLayoutPicker|WorkCheckoutBrowser|WorkCheckoutBrowserView|WorkReviewPageSheet|MRUSwitcherHUD)\b|\bpaneStage\s*\("#,
              "a retired Work frame API", false),
         ])
@@ -132,7 +132,7 @@ struct DesignDisciplineTests {
 
     @Test("Serif is reserved for reading pages and repository titles")
     func serifStaysOnReadingPagesAndPlaceTitles() throws {
-        let chrome = try Self.violations(in: ["LoopflowDesign", "Loopflow", "LoopflowMac", "LoopflowiOS"], [
+        let chrome = try Self.violations(in: ["LoopflowDesign", "Loopflow", "LoopflowMac", "LoopflowMobile", "LoopflowiOS"], [
             (#"\.serif\("#, "an editorial face in workspace chrome", false),
         ])
         let editorial = ["LoopflowMac/OpenSourceLicenses.swift", "LoopflowDesign/Data/PlaceTitle.swift"]
@@ -151,9 +151,9 @@ struct DesignDisciplineTests {
     }
 
     /// `spacing: 0` passes: it says "no gap", which is not a step on the scale.
-    @Test("LoopflowiOS draws buttons, states and spacing from the shared design")
+    @Test("Phone views draw buttons, states and spacing from the shared design")
     func thePhoneUsesTheSharedButtonStateViewAndSteps() throws {
-        let violations = try Self.violations(in: ["LoopflowiOS"], [
+        let violations = try Self.violations(in: ["LoopflowMobile", "LoopflowiOS"], [
             (#"\.borderedProminent"#, "a hand-made primary button; use LoopflowButtonStyle(.accent)", false),
             (#"ContentUnavailableView"#, "a stock empty view; use StateView", false),
             (#"padding\((\.\w+, *)?\d|EdgeInsets\([^)]*\d"#, "a literal padding; use a Spacing step", false),

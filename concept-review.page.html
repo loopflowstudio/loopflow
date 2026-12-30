@@ -1,0 +1,53 @@
+<h1>Concept review: the phone's Work-list row moves to <code>LoopflowMobile</code></h1>
+<p>Area: the Swift module graph around the phone's Work list, for the setup of one Mac running Loopflow Desktop and one iPhone running Loopflow Mobile against the same Machine. Plan review at <code data-no-check>62df58f2ea</code>; no code exists on this branch yet.</p>
+<p><strong>Verdict: the plan's concept holds.</strong> Two small fixes went straight into <code>.lf/scratch/plan.md</code>; four items wait under <em>Deferred findings</em>. No irreversible choice is open.</p>
+
+<h2>Domain vs code concepts</h2>
+<table>
+<tr><th>Domain concept</th><th>Code today</th><th>After the plan</th><th>Aligned?</th></tr>
+<tr><td>One Work on the phone, joined across Machines</td><td><code>LoopflowMobile.MobileWorkRow</code></td><td>unchanged</td><td>yes</td></tr>
+<tr><td>What that row says about itself (word, tone, reason)</td><td><code>Loopflow.WorkListRowStatus</code>, produced only by <code>MobileWorkRow.status</code> and <code>LoopflowiOS/WorkListView.swift</code></td><td><code>LoopflowMobile.WorkListRowStatus</code>, beside its producer</td><td>today no: the shared module owns a vocabulary only the phone speaks. After: yes</td></tr>
+<tr><td>How the phone draws that row</td><td><code>Loopflow.WorkListRow</code>, compiled into Desktop, called by nothing there</td><td><code>LoopflowMobile.WorkListRow</code></td><td>after: yes</td></tr>
+<tr><td>Status mark shared by Desktop and phone</td><td><code>WorkExecution.statusMark</code> in <code>Loopflow/Design/</code></td><td>unchanged; Desktop's sidebar, outliner and drawer call it</td><td>yes</td></tr>
+<tr><td>"Domain adapter": a view binding a domain type to design primitives</td><td><code>&lt;Target&gt;/Design/</code>, exempt from the ratchet</td><td>same category at <code>LoopflowMobile/Design/</code></td><td>yes</td></tr>
+<tr><td>Rules a phone view answers to</td><td>two phone rules scan <code>LoopflowiOS</code> only</td><td>plan as written kept the row outside them</td><td>fixed in the plan (below)</td></tr>
+</table>
+<p>Checked premises: the Mac app target links <code>Loopflow</code> and <code>LoopflowDesign</code> only, in both <code>swift/Package.swift</code> and <code>swift/project.yml</code>; <code>LoopflowTests</code> links <code>LoopflowMobile</code>, so the macOS snapshot harness and <code>WorkPaletteTests</code> still reach the row. <code>rg WorkListRow swift/LoopflowMac</code> is empty. <code>LoopflowiOS</code> is not a SwiftPM target, which rules it out as the owner.</p>
+
+<h2>Biggest mismatch and recommendation</h2>
+<p>The phone's data type returns a status type owned by the module Desktop ships. One real row, start to finish: <code>work.ls</code> plus <code>machines.state</code> build a <code>MobileWorkRow</code>; its <code>status</code> property picks <code>.unavailable</code>, <code>.pending("Pausing…")</code> or the Machine's word; <code>WorkListView</code> hands that to <code>WorkListRow</code>. Every step is phone-only, and two of the three types live elsewhere.</p>
+<lf-component name="before-after">
+<div slot="before">
+<p><code>Loopflow</code> (shared, in the Mac app) owns the vocabulary and the view:</p>
+<lf-file path="swift/Loopflow/Design/WorkListRow.swift" lines="1-12"></lf-file>
+</div>
+<div slot="after">
+<p>The only producer already sits in <code>LoopflowMobile</code>; the type and view join it under <code>LoopflowMobile/Design/WorkListRow.swift</code> with one added <code>import Loopflow</code>:</p>
+<lf-file path="swift/LoopflowMobile/MobileWorkList.swift" lines="194-198"></lf-file>
+</div>
+</lf-component>
+<p>Recommendation: build the plan as amended. Someone using either app sees nothing change; the Mac binary stops carrying a phone view.</p>
+
+<h2>Applied to the plan</h2>
+<ul>
+<li><strong>Phone rules follow the phone view.</strong> The plan added <code>LoopflowMobile</code> to the six discipline rules the row had in <code>Loopflow</code>. It now also joins <code>workUsesSharedControls</code> and <code>thePhoneUsesTheSharedButtonStateViewAndSteps</code>, which scanned <code>LoopflowiOS</code> alone. Probed: zero matches in <code>swift/LoopflowMobile/</code> and in the row file. Two test titles that list targets get retitled.</li>
+<li><strong>Noun inventory.</strong> Added <code>WorkListRowStatus.mark</code> (survives: <code>AgentsGrid.swift</code> reads it, though the row view does not) and the new <code>LoopflowMobile/Design/</code> folder (survives: both design tests read <code>/Design/</code> as the adapter category).</li>
+</ul>
+<lf-file path="swift/LoopflowTests/DesignDisciplineTests.swift" lines="153-158"></lf-file>
+
+<h2>Findings and open questions</h2>
+<lf-component name="decision" id="f1" title="Three row nouns: WorkRow, MobileWorkRow, WorkListRow" recommendation="File Task">
+<p><em>Separate outcome.</em> <code>LoopflowDesign.WorkRow</code> is Desktop's outliner row view, <code>MobileWorkRow</code> is the phone's row data, <code>WorkListRow</code> is the phone's row view. After this move the last two share a module and differ by one word. Renaming touches about 40 call sites across two targets and three test files; accessibility IDs and snapshot names must stay put. Reversible.</p>
+</lf-component>
+<lf-component name="decision" id="f2" title="The list of view-holding targets is spelled eight times" recommendation="File Task">
+<p><em>Separate outcome, test-only, small.</em> <code>DesignDisciplineTests.swift</code> repeats near-identical directory lists per rule; this move edits all eight. One named list per audience (shared, Desktop, phone) makes the next move a one-line change.</p>
+</lf-component>
+<lf-component name="decision" id="f3" title="Design/ subfolder instead of the target root" recommendation="Drop">
+<p><em>This work, already assumed in questions.md.</em> The brief said "beside MobileWorkRow". At the root the ratchet would count the row's plain button style, one <code>Rectangle()</code> and seven palette references against a baseline of zero. <code>Design/</code> keeps the row in the category it already had. The other option is the root plus three raised baseline numbers. One <code>git mv</code> apart.</p>
+</lf-component>
+<p><strong>Notes (speculative, no action):</strong></p>
+<ul>
+<li><code>LoopflowMobile</code> gains its first <code>import SwiftUI</code>; until now it held phone state only. Its only other possible owner cannot be reached from the macOS tests.</li>
+<li><code>WorkListRowStatus</code> is data and could sit at the root beside <code>MobileWorkRow</code>, leaving only the view in <code>Design/</code>. Kept as one file so <code>git mv</code> carries history.</li>
+</ul>
+<p>No irreversible choices, no challenged constraints, no migration or wire shape involved.</p>

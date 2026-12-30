@@ -468,7 +468,7 @@ workflow alongside it.
   toggle icon (**⌘\\**) lives in the top `32 pt` zone clear of the window
   buttons, alongside the quiet `‹ <parent>` back link when scoped.
 - **Command Palette.** Press **⌘K** to search app-wide across Work,
-  Conversations, Companion modes, files in the active bound Workspace and
+  Conversations, Companion modes, files in the active Workspace and
   available commands. **Esc** returns focus to the previous pane or terminal.
   - **⌘K** lists only Work that matches directly. Exact tracker identifiers
     and Work IDs come first, ahead of recent visits and commands, before
@@ -566,12 +566,13 @@ workflow alongside it.
     save. Files and Shell use the Session’s own live Workspace. A bound
     Session without one falls back to its Work’s live checkouts.
 
-    You can browse and search filenames in any Workspace. Opening files,
-    following live edits and finding files through **⌘K** require a bound
-    Workspace. The Session itself can be unbound. If the file watch fails
-    or takes over two seconds to start, **Files** shows **Live updates
-    unavailable** and keeps the tree browsable. Live updates resume
-    automatically when watching recovers or a missing checkout returns.
+    Browsing, opening files, following live edits, and finding files through
+    **⌘P** or **⌘K** work in any live Workspace, bound or unbound—whether
+    opened directly or from an unbound Session. Binding the Workspace to Work
+    keeps open files and live updates running without dropping the checkout. If
+    the file watch fails or takes over two seconds to start, **Files** shows
+    **Live updates unavailable** and keeps the tree browsable. Live updates
+    resume automatically when watching recovers or a missing checkout returns.
   - **Workflow (⌥⌘4)** lists executed steps in order with status, exit
     codes, errors and links to conversations and checkpoints. Choose an
     earlier workflow to inspect its steps.

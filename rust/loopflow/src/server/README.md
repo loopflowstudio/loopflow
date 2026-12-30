@@ -34,7 +34,7 @@ nc -U ~/.lf/machine.sock
 ## Operation catalog & authority
 
 `catalog.rs` has one row per operation kind. `lf server describe --json`
-publishes revision 62 and each row's `x-effect`, `x-subscribable`, `x-callers`,
+publishes revision 63 and each row's `x-effect`, `x-subscribable`, `x-callers`,
 `x-audience`, `x-replay`, and `x-runs`. Schema tests check the routing fields
 against each wire type.
 
@@ -85,6 +85,11 @@ and `target.task_id`. Every field on `CreationAnswer`, `CreationTask`, and
 
 `workspace.files.find` returns `TaskFileInventory` with two required fields,
 `paths` and `truncated`. Search includes ignored files under `.lf/scratch/`.
+`workspace.file.read`, `workspace.file.save`, and `workspace.files.watch` serve
+any live Workspace (bound or unbound). Every field on `TaskFileSnapshot` and
+`TaskFilesRevision` is required, including explicit nulls (`content`, `data`,
+`revision`, `read_only_reason`, `checkout`); neither carries Work ownership or
+`machine_label`.
 
 For [`workspace.files.watch`](../../../../docs/server.md#watching-workspace-files),
 release the blocking thread, cache lock and `Materializing` permit before

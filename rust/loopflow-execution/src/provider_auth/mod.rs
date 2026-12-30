@@ -3042,7 +3042,7 @@ mod tests {
         const CLIENT_ID_ENV: &str = "LOOPFLOW_TEST_LINEAR_CLIENT_ID";
         const CLIENT_SECRET_ENV: &str = "LOOPFLOW_TEST_LINEAR_CLIENT_SECRET";
 
-        let _env = crate::test_ambient::EnvGuard::clear(&[CLIENT_ID_ENV, CLIENT_SECRET_ENV]);
+        let _env = crate::test_ambient::EnvGuard::snapshot(&[CLIENT_ID_ENV, CLIENT_SECRET_ENV]);
         std::env::set_var(CLIENT_ID_ENV, " env-client ");
         std::env::set_var(CLIENT_SECRET_ENV, " env-secret ");
 

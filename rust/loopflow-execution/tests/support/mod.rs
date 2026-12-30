@@ -1,8 +1,6 @@
 pub mod planning;
 
-use loopflow_test_support::env_lock;
 use std::env;
-use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -216,39 +214,12 @@ pub fn github_merge_response(
     }}}}).to_string()
 }
 
-struct HomeOverride {
-    _ambient: ambient::EnvGuard,
-    previous_lf_home: Option<OsString>,
-    _temp: TempDir,
-}
-
-impl HomeOverride {
-    fn new_temp() -> Self {
-        let ambient = ambient::EnvGuard::new();
-        let temp = TempDir::new().expect("temp home dir");
-        let previous_lf_home = env::var_os("LF_HOME");
-        env::set_var("LF_HOME", temp.path());
-        Self {
-            _ambient: ambient,
-            previous_lf_home,
-            _temp: temp,
-        }
-    }
-}
-
-impl Drop for HomeOverride {
-    fn drop(&mut self) {
-        match &self.previous_lf_home {
-            Some(prev) => env::set_var("LF_HOME", prev),
-            None => env::remove_var("LF_HOME"),
-        }
-    }
-}
-
 #[allow(dead_code)] // Shared helper compiled into multiple test crates.
 pub fn with_clean_home<T>(f: impl FnOnce() -> T) -> T {
-    let _lock = env_lock().lock().unwrap_or_else(|err| err.into_inner());
-    let _home = HomeOverride::new_temp();
+    let temp = TempDir::new().expect("temp home dir");
+    let _ambient = ambient::EnvGuard::new();
+    let _home = ambient::EnvGuard::snapshot(&["LF_HOME"]);
+    env::set_var("LF_HOME", temp.path());
     f()
 }
 
@@ -425,14 +396,10 @@ impl Drop for InDirectory {
 }
 
 pub struct EnvGuard {
-    previous_path: Option<String>,
-    previous_home: Option<String>,
-    previous_lf_home: Option<OsString>,
-    previous_lf_bin: Option<OsString>,
+    _environment: ambient::EnvGuard,
     _ambient: ambient::EnvGuard,
     _bin: TempDir,
     _lf_home: TempDir,
-    _lock: loopflow_test_support::EnvLockGuard,
 }
 
 impl EnvGuard {
@@ -456,7 +423,14 @@ impl EnvGuard {
         home: Option<&Path>,
         include_existing_path: bool,
     ) -> Self {
-        let lock = env_lock().lock().unwrap_or_else(|err| err.into_inner());
+        let ambient = ambient::EnvGuard::new();
+        let environment = ambient::EnvGuard::snapshot(&[
+            "PATH",
+            "HOME",
+            "LF_HOME",
+            "CODEX_HOME",
+            "CLAUDE_CONFIG_DIR",
+        ]);
         let cli = loopflow_test_support::lf_binary();
         let bin = TempDir::new().expect("temp bin dir");
         write_executable(bin.path(), "security", FAKE_SECURITY);
@@ -473,13 +447,9 @@ impl EnvGuard {
             _ => bin.path().display().to_string(),
         };
         env::set_var("PATH", new_path);
-        let previous_home = env::var("HOME").ok();
         if let Some(home) = home {
             env::set_var("HOME", home);
         }
-        let previous_lf_home = env::var_os("LF_HOME");
-        let ambient = ambient::EnvGuard::new();
-        let previous_lf_bin = env::var_os("LF_BIN");
         env::set_var("LF_BIN", cli);
         let lf_home = TempDir::new().expect("temp lf machine dir");
         if let Some(home) = home {
@@ -492,11 +462,7 @@ impl EnvGuard {
         env::set_var("CODEX_HOME", lf_home.path().join("native-codex"));
         env::set_var("CLAUDE_CONFIG_DIR", lf_home.path().join("native-claude"));
         Self {
-            _lock: lock,
-            previous_path,
-            previous_home,
-            previous_lf_home,
-            previous_lf_bin,
+            _environment: environment,
             _ambient: ambient,
             _bin: bin,
             _lf_home: lf_home,
@@ -508,32 +474,6 @@ impl EnvGuard {
         let guard = Self::with_home(entries, None);
         env::set_var("LF_HOME", home);
         guard
-    }
-}
-
-impl Drop for EnvGuard {
-    fn drop(&mut self) {
-        if let Some(prev) = &self.previous_path {
-            env::set_var("PATH", prev);
-        } else {
-            env::remove_var("PATH");
-        }
-        if let Some(prev) = &self.previous_home {
-            env::set_var("HOME", prev);
-        } else {
-            env::remove_var("HOME");
-        }
-        match &self.previous_lf_bin {
-            Some(previous) => env::set_var("LF_BIN", previous),
-            None => env::remove_var("LF_BIN"),
-        }
-        match &self.previous_lf_home {
-            Some(prev) => env::set_var("LF_HOME", prev),
-            None => env::remove_var("LF_HOME"),
-        }
-        // The pre-main scrub left no provider home to restore.
-        env::remove_var("CODEX_HOME");
-        env::remove_var("CLAUDE_CONFIG_DIR");
     }
 }
 

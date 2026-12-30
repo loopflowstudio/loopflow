@@ -44,13 +44,11 @@ struct Table {
     task: Task,
     runtime: tokio::runtime::Runtime,
     home: SessionHome,
-    _lock: loopflow_test_support::EnvLockGuard,
 }
 
 impl Table {
     /// `branch` exists locally when `created`; restoration reads it.
     fn new(branch: &str, created: bool) -> Self {
-        let lock = crate::journal::test_env_lock();
         let home = SessionHome::new();
         let repo = loopflow_test_support::TestRepo::new();
         crate::test_support::bind_task_planning(&repo);
@@ -74,7 +72,6 @@ impl Table {
             task: registered.task,
             runtime: tokio::runtime::Runtime::new().unwrap(),
             home,
-            _lock: lock,
         }
     }
 

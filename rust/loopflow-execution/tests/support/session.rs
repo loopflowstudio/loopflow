@@ -1,11 +1,12 @@
 //! Shared conversation fixtures for runtime and adapter checks.
 use crate::store::{open_ephemeral_store, SharedStore, StorageConfig};
-use std::ffi::OsString;
+use crate::test_ambient::EnvGuard;
+
 #[derive(Debug)]
 pub struct SessionHome {
     pub home: tempfile::TempDir,
-    previous: Vec<(&'static str, Option<OsString>)>,
-    _ambient: crate::test_ambient::EnvGuard,
+    _selection: EnvGuard,
+    _ambient: EnvGuard,
 }
 
 impl Default for SessionHome {
@@ -16,17 +17,14 @@ impl Default for SessionHome {
 
 impl SessionHome {
     pub fn new() -> Self {
-        let ambient = crate::test_ambient::EnvGuard::new();
+        let ambient = EnvGuard::new();
         let home = tempfile::tempdir().unwrap();
-        let previous = ["LF_HOME", "LF_BIN"]
-            .into_iter()
-            .map(|name| (name, std::env::var_os(name)))
-            .collect();
+        let selection = EnvGuard::snapshot(&["LF_HOME"]);
         std::env::set_var("LF_HOME", home.path());
         std::env::set_var("LF_BIN", std::env::current_exe().unwrap());
         Self {
             home,
-            previous,
+            _selection: selection,
             _ambient: ambient,
         }
     }
@@ -41,16 +39,5 @@ impl SessionHome {
                 .await
                 .unwrap(),
         )
-    }
-}
-
-impl Drop for SessionHome {
-    fn drop(&mut self) {
-        for (key, value) in self.previous.drain(..) {
-            match value {
-                Some(value) => std::env::set_var(key, value),
-                None => std::env::remove_var(key),
-            }
-        }
     }
 }

@@ -2490,7 +2490,6 @@ fn git_stdout(repo: &Path, args: &[&str]) -> OpsResult<String> {
 
 #[cfg(test)]
 mod tests {
-    use std::ffi::OsString;
     use std::os::unix::fs::PermissionsExt;
 
     use super::{
@@ -2659,13 +2658,12 @@ mod tests {
 
     struct CheckFixture {
         directory: tempfile::TempDir,
-        path: Option<OsString>,
-        _lock: loopflow_test_support::EnvLockGuard,
+        _path: crate::test_ambient::EnvGuard,
     }
 
     impl CheckFixture {
         fn new(first: Value, second: Value) -> Self {
-            let lock = crate::journal::test_env_lock();
+            let guard = crate::test_ambient::EnvGuard::snapshot(&["PATH"]);
             let directory = tempfile::tempdir().unwrap();
             std::fs::write(directory.path().join("first.json"), first.to_string()).unwrap();
             std::fs::write(directory.path().join("second.json"), second.to_string()).unwrap();
@@ -2695,22 +2693,12 @@ esac
             std::env::set_var("PATH", std::env::join_paths(paths).unwrap());
             Self {
                 directory,
-                path,
-                _lock: lock,
+                _path: guard,
             }
         }
 
         fn read(&self) -> crate::ops::error::OpsResult<Option<MergeGateReading>> {
             merge_gate_state(self.directory.path(), 1325, "head-1")
-        }
-    }
-
-    impl Drop for CheckFixture {
-        fn drop(&mut self) {
-            match &self.path {
-                Some(path) => std::env::set_var("PATH", path),
-                None => std::env::remove_var("PATH"),
-            }
         }
     }
 

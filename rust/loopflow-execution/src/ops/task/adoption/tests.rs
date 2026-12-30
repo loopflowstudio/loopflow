@@ -24,14 +24,12 @@ struct Table {
     store: SharedStore,
     runtime: tokio::runtime::Runtime,
     home: SessionHome,
-    _lock: loopflow_test_support::EnvLockGuard,
 }
 
 impl Table {
     /// Planning sync and base fetches fail fast without an origin; rows about
     /// the remote keep it.
     fn new(origin: bool) -> Self {
-        let lock = crate::journal::test_env_lock();
         let home = SessionHome::new();
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let store = runtime.block_on(home.store());
@@ -44,7 +42,6 @@ impl Table {
             store,
             runtime,
             home,
-            _lock: lock,
         }
     }
 

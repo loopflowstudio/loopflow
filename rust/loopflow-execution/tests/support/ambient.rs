@@ -43,16 +43,19 @@ impl EnvGuard {
     }
 
     pub fn clear(names: &[&str]) -> Self {
-        let lock = loopflow_test_support::env_lock().lock().unwrap();
+        let guard = Self::snapshot(names);
+        for name in names {
+            std::env::remove_var(name);
+        }
+        guard
+    }
+
+    pub fn snapshot(names: &[&str]) -> Self {
         Self {
-            _lock: lock,
+            _lock: loopflow_test_support::env_lock().lock().unwrap(),
             previous: names
                 .iter()
-                .map(|&name| {
-                    let value = std::env::var_os(name);
-                    std::env::remove_var(name);
-                    (name.to_owned(), value)
-                })
+                .map(|&name| (name.to_owned(), std::env::var_os(name)))
                 .collect(),
         }
     }

@@ -1251,20 +1251,10 @@ mod tests {
         Reopen,
     }
 
-    // Fields drop in order. Restore LF_HOME before another test can take the lock.
-    struct PinnedLfHome {
-        _guard: crate::test_ambient::EnvGuard,
-        _lock: loopflow_test_support::EnvLockGuard,
-    }
-
-    fn pin_lf_home(home: &Path) -> PinnedLfHome {
-        let lock = loopflow_execution::journal::test_env_lock();
-        let guard = crate::test_ambient::EnvGuard::clear(&["LF_HOME"]);
+    fn pin_lf_home(home: &Path) -> crate::test_ambient::EnvGuard {
+        let guard = crate::test_ambient::EnvGuard::snapshot(&["LF_HOME"]);
         std::env::set_var("LF_HOME", home);
-        PinnedLfHome {
-            _guard: guard,
-            _lock: lock,
-        }
+        guard
     }
 
     fn check_waiting_steer(harness: HarnessKind, wake_at: WakeAt) {

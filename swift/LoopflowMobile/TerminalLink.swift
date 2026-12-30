@@ -32,7 +32,7 @@ public enum TerminalTarget: Hashable {
 public final class TerminalLink {
     public enum State: Equatable {
         case opening, live, elsewhere, ended, notRunning, notStarted
-        case disconnected(String), unavailable(String)
+        case disconnected(FailureText), unavailable(String)
     }
 
     public struct TimingObserver {
@@ -103,7 +103,7 @@ public final class TerminalLink {
                 do {
                     try attachment?.resize(columns: columns, rows: rows)
                     sentSize = size
-                } catch { fail(error.localizedDescription) }
+                } catch { fail(FailureText(error)) }
             }
         }
     }
@@ -132,7 +132,7 @@ public final class TerminalLink {
                     self.receive(event)
                 }
                 guard let self, self.generation == opening else { return }
-                self.fail("Connection closed.")
+                self.fail(.sentence("Connection closed."))
             }
         } catch is SessionNotRunning {
             guard opening == generation else { return }
@@ -181,12 +181,15 @@ public final class TerminalLink {
             state = .notStarted
         } catch let refusal as ServerError where !refusal.mayHaveHappened {
             guard opening == generation else { return }
-            fail(refusal.message)
+            fail(FailureText(refusal))
         } catch {
             guard opening == generation else { return }
             switch target {
             case .session:
-                fail("Starting was not confirmed. Reconnect to check before trying again. \(error.localizedDescription)")
+                let guidance = "Starting was not confirmed. Reconnect to check before trying again."
+                let failure = FailureText(error)
+                let sentence = failure.machine == nil ? "\(guidance) \(failure.line)" : guidance
+                fail(.sentence(sentence, machine: failure.machine))
             case .shell:
                 // A repeated shell ID starts nothing, so trying again is safe.
                 fail(machineConnectionMessage(error))
@@ -200,14 +203,14 @@ public final class TerminalLink {
         do {
             try attachment?.takeSize(size)
             sentSize = size
-        } catch { fail(error.localizedDescription) }
+        } catch { fail(FailureText(error)) }
     }
 
     public func send(_ bytes: Data) {
         guard state == .live, !bytes.isEmpty else { return }
         if echo == nil { echo = timing?.begin(.echo) }
         do { try attachment?.send(bytes) }
-        catch { fail("That may not have been delivered. Reconnect and check before sending it again.") }
+        catch { fail(.sentence("That may not have been delivered. Reconnect and check before sending it again.")) }
     }
 
     public func reply(_ text: String, bracketed: Bool) -> Bool {
@@ -217,7 +220,7 @@ public final class TerminalLink {
             if echo == nil { echo = timing?.begin(.echo) }
             return true
         } catch {
-            fail("Couldn’t queue the reply. Reconnect before sending it again.")
+            fail(.sentence("Couldn’t queue the reply. Reconnect before sending it again."))
             return false
         }
     }
@@ -258,7 +261,7 @@ public final class TerminalLink {
         case .ended:
             close()
             state = .ended
-        case .disconnected(let reason): fail(reason)
+        case .disconnected(let reason): fail(.sentence(reason))
         case .geometry, .programStatus: break
         }
         finishOpeningIfUsable()
@@ -274,7 +277,7 @@ public final class TerminalLink {
         }
     }
 
-    private func fail(_ message: String) {
+    private func fail(_ message: FailureText) {
         opening?.finish(.failed)
         echo?.finish(.failed)
         disconnect()

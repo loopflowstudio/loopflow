@@ -55,6 +55,15 @@ extension NSView {
         return try #require(found)
     }
 
+    func expectMachineError(_ message: String) async throws {
+        let element = try await waitForAX(message)
+        let text = try #require(element as? NSAccessibilityProtocol)
+        let range = NSRange(location: 0, length: message.utf16.count)
+        let rendered = try #require(text.accessibilityAttributedString(for: range))
+        let font = rendered.attribute(.accessibilityFont, at: 0, effectiveRange: nil) as? [NSAccessibility.FontAttributeKey: Any]
+        #expect(font?[.fontName] as? String == Typography.monoFace)
+    }
+
     func pressAX(_ label: String) async throws {
         let button = try await waitForAX(label)
         let press = NSSelectorFromString("accessibilityPerformPress")
@@ -126,6 +135,8 @@ struct OffscreenSnapshotHarnessTests {
         case workflow = "LoopflowMac.WorkWindowView · Workflow"
         case queuedTUI = "LoopflowMac.WorkWindowView · Queued notes in TUI"
         case queuedCheckpointTUI = "LoopflowMac.WorkWindowView · Queued notes and checkpoint in TUI"
+        case routingFailure = "LoopflowMac.WorkRoutingMatrixView · Routing and spend unavailable"
+        case paneFailures = "LoopflowMac.WorkWorkflowView + WorkShellDockView · Unavailable"
         case sessionFailure = "LoopflowMac.WorkPage · Session feed and viewer failures"
         case shellCloseFailure = "LoopflowMac.WorkShellDockView · Unconfirmed closure"
         case staleTUI = "LoopflowMac.WorkWindowView · Reconnecting Session"
@@ -264,6 +275,8 @@ struct OffscreenSnapshotHarnessTests {
         ] + portfolio + repositories + refusals + cards + companion
         static let all = detailed + [
             workArea,
+            Surface(group: "desktop", name: "routing-failure", scene: .routingFailure, viewports: [("pane", 440, 380)]),
+            Surface(group: "desktop", name: "pane-failures", scene: .paneFailures, viewports: [("pane", 440, 560)]),
             Surface(group: "desktop", name: "session-failure", scene: .sessionFailure, viewports: [("pane", 640, 620)]),
             Surface(group: "desktop", name: "shell-close-failure", scene: .shellCloseFailure, viewports: [("pane", 640, 260)]),
             Surface(group: "desktop", name: "file-access", scene: .fileAccess,
@@ -432,6 +445,29 @@ struct OffscreenSnapshotHarnessTests {
                     let file = "\(surface.id)-\(viewport.name)-\(OffscreenSnapshot.slug(theme.name)).png"
                     snapshots.append(try OffscreenSnapshot.write(bitmap, file: file, surface: surface.id,
                         group: surface.group, view: surface.scene.rawValue, theme: theme, density: density, in: directory))
+                }
+                if surface.scene == .routingFailure || surface.scene == .paneFailures {
+                    try await withLiveFixture { window, transport in
+                        if surface.scene == .routingFailure {
+                            let view = try await failedRouting(window, transport)
+                                .transaction { transaction in
+                                    transaction.disablesAnimations = true
+                                    transaction.animation = nil
+                                }
+                            for theme in themes {
+                                try await save(renderMounted(view.padding(Spacing.lg), press: "Settings & Routing",
+                                    visible: "Routing unavailable", size: size, theme: theme, density: density,
+                                    alsoVisible: "Spend unavailable"), theme)
+                            }
+                        } else {
+                            let panes = try await failedWorkflowAndShell(window, transport)
+                            for theme in themes {
+                                try await save(renderMounted(panes, press: nil, visible: "rpc: stream reset",
+                                    size: size, theme: theme, density: density, alsoVisible: "chdir /src/fixture: ENOENT"), theme)
+                            }
+                        }
+                    }
+                    continue
                 }
                 if surface.scene == .sessionFailure {
                     try await sessionFailureSnapshots(fixture, size: size, themes: themes, density: density, save: save)
@@ -660,7 +696,7 @@ struct OffscreenSnapshotHarnessTests {
             panel.layoutIfNeeded()
             return await transport.hasSessionFeed(id, on: studio)
         }
-        await transport.finishSessionFeed(id, on: studio, throwing: RegistryQueryError("transport: stream reset"))
+        await transport.finishSessionFeed(id, on: studio, throwing: RegistryQueryError(machine: "transport: stream reset"))
         try await host.waitForAX("Session “Fixture Work 4” unavailable")
         try await host.waitForAX("Retry")
         try await OpenViewerMenu().select(in: host)
@@ -1502,7 +1538,7 @@ final class WorkWindowSnapshotFixture {
         readers.append(Task { await workWindow.store.observe() })
         try await awaitWorkChange {
             workWindow.store.localMachineId != nil && workWindow.store.machines.count == (self.stage == nil ? 2 : 1)
-                && workWindow.store.machines.keys.allSatisfy(workWindow.store.isLive) && workWindow.store.workListError == failure
+                && workWindow.store.machines.keys.allSatisfy(workWindow.store.isLive) && workWindow.store.workListError?.line == failure
         }
         for position in workWindow.store.projection.reportedRunPositions {
             await workWindow.store.readRun(at: position)

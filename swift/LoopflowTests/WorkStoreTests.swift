@@ -534,12 +534,14 @@ struct WorkStoreTests {
         #expect(report.cachedAt == nil)
         #expect(report.freshness == "awaiting report")
         #expect(report.staleness == "awaiting report")
+        #expect(report.unavailability == .sentence("awaiting report"))
 
         report.stateReach = .unreachable(lastSeenAt: UnixSeconds(rawValue: 42), reason: "offline")
         #expect(report.cachedAt == nil)
         report.stateReach = .unreachable(lastSeenAt: nil, reason: "offline")
         #expect(report.freshness == "unreachable: offline")
         #expect(report.staleness == "unreachable: offline")
+        #expect(report.unavailability == .sentence("unreachable", machine: "offline"))
     }
 
     @Test(.timeLimit(.minutes(1)))

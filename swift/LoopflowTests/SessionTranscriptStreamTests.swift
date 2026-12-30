@@ -307,7 +307,7 @@ struct SessionTranscriptStreamTests {
         try await eventually("recorded end", timeout: .seconds(2)) { stream.model.session?.isEnded == true }
         #expect(stream.isLive)
         #expect(!stream.model.canSubmit)
-        #expect(stream.model.reading.failure == "Provider busy")
+        #expect(stream.model.reading.failure == .machine("Provider busy"))
         #expect(stream.model.receivedAt == receivedAt)
         #expect(rows(stream) == ["latest"])
 
@@ -419,7 +419,7 @@ struct SessionTranscriptStreamTests {
 
         try await second.reading(nil, unavailable: "Machine offline")
         try await eventually("server outage returns held text", timeout: .seconds(2)) {
-            stream.model.reading.failure == "Machine offline"
+            stream.model.reading.failure == .machine("Machine offline")
         }
         #expect(stream.model.awaitingFirstLive == nil)
         #expect(stream.model.draft == "Wait for a live answer")
@@ -589,7 +589,7 @@ struct SessionTranscriptStreamTests {
         try await first.reading(nil, unavailable: "Store unavailable")
         try await eventually("machine failure", timeout: .seconds(2)) { !stream.model.canSubmit }
         #expect(rows(stream) == ["working"])
-        #expect(stream.model.reading.failure == "Store unavailable")
+        #expect(stream.model.reading.failure == .machine("Store unavailable"))
         try await first.reading(tail)
         try await eventually("store recovered", timeout: .seconds(2)) { stream.isLive }
 
@@ -599,7 +599,7 @@ struct SessionTranscriptStreamTests {
         #expect(resumed["resume"] != .null)
         let checkpoint = try await second.nextCheckpoint()
         #expect(checkpoint == 0)
-        #expect(stream.model.reading.failure == "Reconnecting for a live transcript.")
+        #expect(stream.model.reading.failure == .sentence("Reconnecting for a live transcript."))
         #expect(!stream.isLive)
         #expect(!stream.model.canSubmit)
         #expect(rows(stream) == ["working"])

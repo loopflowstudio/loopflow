@@ -28,7 +28,7 @@ struct WorkTopBarView: View {
     }
 
     var location: WindowHeaderLocation<ViewAddress.Place> {
-        if let message = Self.alert(workList: window.store.workListError, fleet: window.store.fleetError) {
+        if let message = Self.alert(workList: window.store.workListError?.line, fleet: window.store.fleetError?.line) {
             return .alert(message)
         }
         let selection = window.canvas

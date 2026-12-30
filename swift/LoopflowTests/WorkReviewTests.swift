@@ -1102,7 +1102,7 @@ struct WorkReviewTests {
             await transport.onFollowUp { _ in throw RegistryQueryError("Connection lost") }
             try await host.pressAX("Open revert PR")
             try await host.waitForAX("Could not confirm creation")
-            try await expectMachineError("Connection lost", in: host)
+            try await host.expectMachineError("Connection lost")
             let data = try loadFixtureData("task_create_receipt.json")
             let receipt = try #require(JSONDecoder().decode([TaskCreateReceipt].self, from: data).first)
             await transport.onFollowUp { _ in receipt }
@@ -1126,15 +1126,6 @@ struct WorkReviewTests {
             try await host.pressAX("All 4")
             try await host.waitForAX("Older landing")
         }
-    }
-
-    private func expectMachineError(_ message: String, in host: NSView) async throws {
-        let element = try await host.waitForAX(message)
-        let text = try #require(element as? NSAccessibilityProtocol)
-        let range = NSRange(location: 0, length: message.utf16.count)
-        let rendered = try #require(text.accessibilityAttributedString(for: range))
-        let font = rendered.attribute(.accessibilityFont, at: 0, effectiveRange: nil) as? [NSAccessibility.FontAttributeKey: Any]
-        #expect(font?[.fontName] as? String == Typography.monoFace)
     }
 
     @Test func retainedPageReturnsToLandingAndRetrySuppliesRevertCommit() async throws {
@@ -1161,7 +1152,7 @@ struct WorkReviewTests {
             defer { window.contentView = nil }
             try await host.pressAX(row.title)
             try await host.waitForAX("PR summary unavailable")
-            try await expectMachineError("Offline", in: host)
+            try await host.expectMachineError("Offline")
             try await host.waitForAX("Preserve earlier runs.")
             let read = ServedRead.workReviewPr(work: row.workId, machine: local)
             #expect(await transport.reviewReads == [read])

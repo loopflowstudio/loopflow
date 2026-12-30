@@ -33,23 +33,35 @@ private struct WorkRoutingScopeView: View {
     let scope: WorkId
     @State private var routes: [ConfigExplain] = []
     @State private var usage: UsageReport?
-    @State private var routingError: String?
-    @State private var usageError: String?
+    @State private var routingError: FailureText?
+    @State private var usageError: FailureText?
+    @State private var routingAttempt = 0
+    @State private var usageAttempt = 0
     @State private var editing: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             WorkRoutingTable(window: window, routes: routes, usage: usage) { editing = $0 }
-            if let routingError { Text("Routing unavailable · \(routingError)") }
-            if let usageError { Text("Spend unavailable · \(usageError)") }
+            if let routingError {
+                InlineCallout("Routing unavailable", failure: routingError) {
+                    Button("Retry") { routingAttempt += 1 }
+                }
+            }
+            if let usageError {
+                InlineCallout("Spend unavailable", failure: usageError) {
+                    Button("Retry") { usageAttempt += 1 }
+                }
+            }
         }
-        .task {
+        .task(id: routingAttempt) {
+            routingError = nil
             do { routes = try await window.store.transport.routing(for: scope) }
-            catch { if !Task.isCancelled { routingError = error.localizedDescription } }
+            catch { if !Task.isCancelled { routingError = FailureText(error) } }
         }
-        .task {
+        .task(id: usageAttempt) {
+            usageError = nil
             do { usage = try await window.store.transport.usage(for: scope) }
-            catch { if !Task.isCancelled { usageError = error.localizedDescription } }
+            catch { if !Task.isCancelled { usageError = FailureText(error) } }
         }
         .sheet(isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
             if let route = routes.first(where: { $0.key == editing }) {

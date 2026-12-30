@@ -31,7 +31,7 @@ public struct PageReader<Content: View>: View {
     private var watch: (@MainActor () async throws -> Void)?
     let path: String
     let away: PageAway?
-    let message: (any Error) -> String
+    let message: (any Error) -> FailureText
     let content: (String, String) -> Content
     @State private var html: String?
     @State private var failure: Failure?
@@ -45,12 +45,12 @@ public struct PageReader<Content: View>: View {
     // An offline failure has no diagnostic to show while the first live read is pending.
     enum Failure {
         case interrupted
-        case read(String)
+        case read(FailureText)
     }
 
     public init(query: RegistryQuery, address: WorkspaceAddress, path: String, attempt: Binding<Int>,
                 away: PageAway? = nil,
-                message: @escaping (any Error) -> String = { $0.localizedDescription },
+                message: @escaping (any Error) -> FailureText = FailureText.init,
                 @ViewBuilder content: @escaping (String, String) -> Content) {
         self.init(path: path, attempt: attempt, away: away, message: message, load: {
             let file = try await query.workspaceFile(address.workspace, machine: address.machine, path: path)
@@ -71,7 +71,7 @@ public struct PageReader<Content: View>: View {
     }
 
     public init(path: String, attempt: Binding<Int>, away: PageAway? = nil,
-                message: @escaping (any Error) -> String = { $0.localizedDescription },
+                message: @escaping (any Error) -> FailureText = FailureText.init,
                 load: @escaping @MainActor () async throws -> String,
                 @ViewBuilder content: @escaping (String, String) -> Content) {
         self.load = load
@@ -83,9 +83,9 @@ public struct PageReader<Content: View>: View {
     }
 
     func display(_ html: String?, failure: Failure?) -> some View {
-        let reason: String? = switch (failure, away) {
+        let reason: FailureText? = switch (failure, away) {
         case (.read(let message), nil): message
-        case (.some, let away?): html == nil ? away.empty : nil
+        case (.some, let away?): html == nil ? .sentence(away.empty) : nil
         default: nil
         }
         let page = Reading(value: html, readAt: nil, failure: reason)
@@ -112,7 +112,7 @@ public struct PageReader<Content: View>: View {
                     let value = try await load()
                     try Task.checkCancellation()
                     html = value.isEmpty ? nil : value
-                    failure = value.isEmpty ? .read("Empty page") : nil
+                    failure = value.isEmpty ? .read(.sentence("Empty page")) : nil
                 } catch {
                     guard !Task.isCancelled else { return }
                     failure = away == nil ? .read(message(error)) : .interrupted

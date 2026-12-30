@@ -6,7 +6,7 @@ public struct Reading<Value> {
     public let value: Value?
     /// The revisions `value` was read at; nil before a reading or without a store.
     public let readAt: Revisions?
-    public let failure: String?
+    public let failure: FailureText?
 
     public static var loading: Reading { Reading(value: nil, readAt: nil, failure: nil) }
 
@@ -14,7 +14,7 @@ public struct Reading<Value> {
         Reading(value: value, readAt: readAt, failure: nil)
     }
 
-    public static func unavailable(lastGood: Value?, reason: String, readAt: Revisions? = nil) -> Reading {
+    public static func unavailable(lastGood: Value?, reason: FailureText, readAt: Revisions? = nil) -> Reading {
         Reading(value: lastGood, readAt: readAt, failure: reason)
     }
 
@@ -24,7 +24,7 @@ public struct Reading<Value> {
     public var current: Value? { failure == nil ? value : nil }
 
     /// This reading's value kept as the last good one behind `reason`.
-    public func failed(_ reason: String) -> Reading {
+    public func failed(_ reason: FailureText) -> Reading {
         .unavailable(lastGood: value, reason: reason, readAt: readAt)
     }
 

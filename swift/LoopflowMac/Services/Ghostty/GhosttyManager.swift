@@ -113,7 +113,7 @@ final class GhosttyManager: ObservableObject {
         case uninitialized
         case initializing
         case ready
-        case failed(String)
+        case failed(FailureText)
     }
 
     @Published private(set) var state: State = .uninitialized
@@ -243,13 +243,13 @@ final class GhosttyManager: ObservableObject {
 
         // Initialize Ghostty library
         guard Self.libraryReady else {
-            state = .failed("Could not initialize Ghostty with its bundled shell resources")
+            state = .failed(.sentence("Could not initialize Ghostty with its bundled shell resources"))
             return
         }
 
         // Create configuration
         guard let cfg = ghostty_config_new() else {
-            state = .failed("Failed to create Ghostty config")
+            state = .failed(.sentence("Failed to create Ghostty config"))
             return
         }
 
@@ -274,7 +274,7 @@ final class GhosttyManager: ObservableObject {
             themeConfigs[theme.id] = (theme.terminal, config)
         } catch {
             if baseline == nil { ghostty_config_free(cfg) }
-            state = .failed(error.localizedDescription)
+            state = .failed(FailureText(error))
             return
         }
         // Create runtime config with callbacks
@@ -464,7 +464,7 @@ final class GhosttyManager: ObservableObject {
         }
 
         guard let ghosttyApp = ghostty_app_new(&runtimeConfig, config) else {
-            state = .failed("Failed to create Ghostty app")
+            state = .failed(.sentence("Failed to create Ghostty app"))
             return
         }
 
@@ -535,10 +535,10 @@ final class GhosttyManager: ObservableObject {
         case uninitialized
         case initializing
         case ready
-        case failed(String)
+        case failed(FailureText)
     }
 
-    @Published private(set) var state: State = .failed("GhosttyKit not available")
+    @Published private(set) var state: State = .failed(.sentence("GhosttyKit not available"))
 
     static let shared = GhosttyManager()
 
@@ -548,7 +548,7 @@ final class GhosttyManager: ObservableObject {
     private init() {}
 
     func initialize() {
-        state = .failed("GhosttyKit not available - build Ghostty first")
+        state = .failed(.sentence("GhosttyKit not available - build Ghostty first"))
     }
 
     func tick() {}

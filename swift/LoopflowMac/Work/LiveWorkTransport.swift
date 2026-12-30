@@ -251,7 +251,7 @@ actor LiveWorkTransport: WorkTransport {
             let args = try await terminalArguments(session: session, machine: machine)
             let result = try await LocalWaveAgentLauncher.run(
                 ["/usr/bin/open", "-na", "Ghostty", "--args", "-e", lf] + args)
-            guard result.status == 0 else { throw RegistryQueryError(result.stderr) }
+            guard result.status == 0 else { throw RegistryQueryError(machine: result.stderr) }
         case .herdr, .rex:
             _ = try await runLf(
                 ["open", "--machine", machine, "--session", session, "--host", viewer.rawValue, "--tab"], "/")

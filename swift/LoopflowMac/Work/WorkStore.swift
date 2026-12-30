@@ -46,7 +46,7 @@ final class WorkStore {
     @MainActor @Observable
     final class RunReading {
         fileprivate(set) var value: Run?
-        fileprivate(set) var failure: String?
+        fileprivate(set) var failure: FailureText?
         @ObservationIgnored fileprivate var request: Task<Void, Never>?
     }
 
@@ -57,8 +57,8 @@ final class WorkStore {
 
     private(set) var projection: WorkTreeProjection
     private(set) var localMachineId: String?
-    private(set) var workListError: String?
-    private(set) var fleetError: String?
+    private(set) var workListError: FailureText?
+    private(set) var fleetError: FailureText?
 
     private struct WindowReference {
         weak var window: WorkWindow?
@@ -511,9 +511,9 @@ final class WorkStore {
                 if run.status == position.status {
                     reading?.value = run
                     reading?.failure = nil
-                } else { reading?.failure = "Workflow changed. Waiting for a new report." }
+                } else { reading?.failure = .sentence("Workflow changed. Waiting for a new report.") }
             } catch {
-                if !Task.isCancelled { reading?.failure = error.localizedDescription }
+                if !Task.isCancelled { reading?.failure = FailureText(error) }
             }
             reading?.request = nil
         }
@@ -551,7 +551,12 @@ final class WorkStore {
     }
 
     func machineFreshness(_ id: String) -> String {
-        machines[id]?.freshness ?? "awaiting report"
+        machineUnavailability(id)?.line ?? "live"
+    }
+
+    func machineUnavailability(_ id: String) -> FailureText? {
+        guard let machine = machines[id] else { return .sentence("awaiting report") }
+        return machine.unavailability
     }
 
     func canSteer(_ target: SteerTarget, on machine: String?) -> Bool {
@@ -633,7 +638,7 @@ final class WorkStore {
                 }
             }
         } catch {
-            if !Task.isCancelled { workListError = error.localizedDescription }
+            if !Task.isCancelled { workListError = FailureText(error) }
         }
     }
 
@@ -654,7 +659,7 @@ final class WorkStore {
                 }
             }
         } catch {
-            if !Task.isCancelled { fleetError = error.localizedDescription }
+            if !Task.isCancelled { fleetError = FailureText(error) }
         }
         await markFleetCached()
     }

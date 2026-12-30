@@ -117,12 +117,14 @@ public struct ServerError: LocalizedError, Sendable, Equatable {
         self.revisions = revisions
     }
 
+    static let uncertainOutcome = "It may have happened; refresh before retrying."
+
     /// Only `outcome_unknown` means the effect may have happened: read state
     /// before retrying. Every other code means nothing changed.
     public var mayHaveHappened: Bool { code == .outcomeUnknown }
 
     public var errorDescription: String? {
-        mayHaveHappened ? "\(message). It may have happened; refresh before retrying." : message
+        mayHaveHappened ? "\(message). \(Self.uncertainOutcome)" : message
     }
 }
 

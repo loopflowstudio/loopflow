@@ -93,7 +93,7 @@ struct ChatTurnDiffCard: View {
                 Button("Show more files") { fileLimit += 12 }.buttonStyle(LoopflowButtonStyle())
             }
         } else if let reason = patch.failure {
-            Text(verbatim: reason)
+            reason.inlineText
             Button("Retry patch") { Task { await load() } }.buttonStyle(LoopflowButtonStyle())
         } else {
             ProgressView("Loading patch…").controlSize(.small)
@@ -133,7 +133,7 @@ struct ChatTurnDiffCard: View {
         } catch is CancellationError {
         } catch {
             guard !Task.isCancelled else { return }
-            patch = patch.failed(error.localizedDescription)
+            patch = patch.failed(FailureText(error))
         }
     }
 }

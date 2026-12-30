@@ -118,12 +118,12 @@ final class ScopedSettingsModel {
                     if let value = frame.body {
                         delay = .seconds(1)
                         reading = .available(value)
-                    } else { reading = reading.failed(frame.unavailable ?? "Settings unavailable") }
+                    } else { reading = reading.failed(frame.unavailable ?? .sentence("Settings unavailable")) }
                     if let answered = frame.answers { finishConfirmations(through: answered) }
                 }
                 throw RegistryQueryError("Settings disconnected")
             } catch {
-                if !Task.isCancelled, observation == id { reading = reading.failed(error.localizedDescription) }
+                if !Task.isCancelled, observation == id { reading = reading.failed(FailureText(error)) }
             }
             guard observation == id else { return }
             stream = nil

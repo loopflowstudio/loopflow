@@ -1,12 +1,13 @@
+import Loopflow
 import LoopflowDesign
 import SwiftUI
 
 struct MachineThemeNoticeView: View {
     let notice: ThemeNotice
-    let check: () async -> String?
+    let check: () async -> FailureText?
     @Environment(\.dismiss) private var dismiss
     @State private var checking = false
-    @State private var failure: String?
+    @State private var failure: FailureText?
 
     var body: some View {
         NavigationStack {
@@ -16,7 +17,9 @@ struct MachineThemeNoticeView: View {
                         InlineCallout(problem.sentence, detail: problem.fix(in: notice.places),
                                       machine: problem.detail, tone: .warning)
                     }
-                    if let failure { InlineCallout(failure, tone: .failure) }
+                    if let failure {
+                        InlineCallout("Couldn’t check theme", failure: failure)
+                    }
                     Button(checking ? "Checking…" : "Check again") {
                         checking = true
                         failure = nil

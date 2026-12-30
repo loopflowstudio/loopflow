@@ -1,0 +1,15 @@
+at: 65fb608e5170886eb54a24376d8fb91a1246e5e0
+first:
+  - path: docs/server.md
+    why: wire contract for sentence and machine
+  - path: rust/loopflow-execution/src/engine/mod.rs
+    why: Error type with sentence/machine
+  - path: rust/loopflow-execution/src/machine/wire.rs
+    why: peer frame decoding
+  - path: rust/loopflow/src/server/service.rs
+    why: server emits split frames
+  - path: swift/Loopflow/Services/ServerProtocol.swift
+    why: Swift decodes into FailureText
+hide:
+  - path: tests/fixtures/dto/
+    why: fixture updates

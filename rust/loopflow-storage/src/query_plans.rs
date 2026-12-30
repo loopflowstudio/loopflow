@@ -437,6 +437,7 @@ mod tests {
         assert_no_empty_writes, foreign_key_lookups, growing_scans, statements, GROWING, MEASURED,
     };
     use crate::sqlite::{SqliteStore, ViewerHold};
+    use crate::work::task::NewTask;
     use crate::write_holds::empty_writes;
 
     use loopflow_model::id::WorkId;
@@ -757,7 +758,7 @@ mod tests {
         let (_home, store, _task, _viewer) = fixture();
         let task = WorkId::new();
         store
-            .create_task(&crate::work::task::NewTask {
+            .create_task(&NewTask {
                 parent_task_id: None,
                 id: task.clone(),
                 repository_id: crate::test_fixture::repository(&store, "/repo"),
@@ -882,42 +883,43 @@ mod tests {
         );
     }
 
-    fn planning_boards(
-        store: &SqliteStore,
-    ) -> (
-        loopflow_model::durable::RepositoryId,
-        crate::work::project::Project,
-    ) {
+    fn planning_inputs(store: &SqliteStore, count: usize) -> [NewTask; 2] {
         let repo = crate::test_fixture::repository(store, "/repo");
         let project = crate::test_fixture::project(store, "/repo", "platform");
-        let board = store.project_work(&project.id);
+        let board = project.wave_id.as_str();
         let conn = store.conn.lock().unwrap();
         conn.execute(
             "INSERT INTO work_links(id,repo_id,work_id,domain,provider,external_kind,external_id,created_at,updated_at)
              VALUES('link_project',?1,?2,'tracker','linear','project','platform',1,1)",
             rusqlite::params![repo.as_str(), board],
         ).unwrap();
-        (repo, project)
+        if count > 0 {
+            conn.execute(
+                "WITH RECURSIVE seed(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seed WHERE n<?1)
+                 INSERT INTO tasks(id,repository_id,parent_task_id,planning_rank,created_at)
+                 SELECT 'task_'||printf('%032x',n),?2,CASE WHEN n%2=0 THEN ?3 ELSE ?2 END,n,1 FROM seed",
+                rusqlite::params![count, repo.as_str(), board],
+            ).unwrap();
+        }
+        [None, Some(project.id)].map(|project_id| NewTask {
+            id: WorkId::new(),
+            repository_id: repo.clone(),
+            parent_task_id: None,
+            project_id,
+            title: "Append".into(),
+            description: String::new(),
+            due_date: None,
+        })
     }
 
     #[test]
     fn local_planning_writes_read_the_task_by_index() {
         let home = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&home.path().join("loopflow.db")).unwrap();
-        let (repository_id, project) = planning_boards(&store);
+        let inputs = planning_inputs(&store, 0);
         let traced = statements(&store, || {
-            for project_id in [None, Some(project.id)] {
-                store
-                    .create_task(&crate::work::task::NewTask {
-                        parent_task_id: None,
-                        repository_id: repository_id.clone(),
-                        id: WorkId::new(),
-                        project_id,
-                        title: "Plan by index".into(),
-                        description: String::new(),
-                        due_date: None,
-                    })
-                    .unwrap();
+            for input in &inputs {
+                store.create_task(input).unwrap();
             }
         });
         let rank = traced
@@ -934,7 +936,7 @@ mod tests {
                 "{plan:?}"
             );
             let mut explain = conn.prepare(&format!("EXPLAIN {rank}")).unwrap();
-            let mut rows = explain.query([repository_id.as_str()]).unwrap();
+            let mut rows = explain.query([inputs[0].repository_id.as_str()]).unwrap();
             while let Some(row) = rows.next().unwrap() {
                 if row.get::<_, String>(1).unwrap() == "SeekLE" {
                     return;
@@ -951,36 +953,19 @@ mod tests {
     #[test]
     fn local_planning_writes_scale_on_root_and_linked_boards() {
         use crate::instrumentation::testing::{measure, observe};
-        use crate::work::task::NewTask;
 
         let sample = |count: usize| {
             let home = tempfile::tempdir().unwrap();
             let store = crate::test_fixture::open(&home.path().join("db")).unwrap();
-            let (repo, project) = planning_boards(&store);
-            let board = store.project_work(&project.id);
+            let inputs = planning_inputs(&store, count);
             {
                 let conn = store.conn.lock().unwrap();
-                conn.execute(
-                    "WITH RECURSIVE seed(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seed WHERE n<?1)
-                     INSERT INTO tasks(id,repository_id,parent_task_id,planning_rank,created_at)
-                     SELECT 'task_'||printf('%032x',n),?2,CASE WHEN n%2=0 THEN ?3 ELSE ?2 END,n,1 FROM seed",
-                    rusqlite::params![count, repo.as_str(), board],
-                ).unwrap();
                 conn.execute_batch("ANALYZE main").unwrap();
                 observe(&conn);
             }
-            [None, Some(project.id)].map(|project_id| {
+            inputs.map(|input| {
                 // SQLite accumulates VM steps over the lifetime of a prepared statement.
                 store.conn.lock().unwrap().flush_prepared_statement_cache();
-                let input = NewTask {
-                    id: WorkId::new(),
-                    repository_id: repo.clone(),
-                    parent_task_id: None,
-                    project_id,
-                    title: "Append".into(),
-                    description: String::new(),
-                    due_date: None,
-                };
                 let (task, work) = measure(|| store.create_task(&input).unwrap());
                 assert!(task.rank as usize > count);
                 work

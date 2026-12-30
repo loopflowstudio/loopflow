@@ -1,0 +1,2 @@
+{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"You've hit your usage limit or 503 Service Unavailable"}],"stopReason":"stop"}}
+{"type":"agent_settled","aborted":false}

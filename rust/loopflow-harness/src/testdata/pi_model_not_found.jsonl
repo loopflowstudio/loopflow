@@ -1,0 +1,2 @@
+{"type":"message_end","message":{"role":"assistant","content":[],"provider":"openai","stopReason":"error","errorMessage":"OpenAI API error (404): {\"message\":\"The model `gpt-5` does not exist or you do not have access to it.\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"model_not_found\"}"}}
+{"type":"agent_settled","aborted":false}

@@ -1,0 +1,5 @@
+{"type":"message_end","message":{"role":"assistant","content":[],"provider":"anthropic","stopReason":"error","errorMessage":"529 {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}"}}
+{"type":"auto_retry_start","attempt":1,"maxAttempts":1,"delayMs":50,"errorMessage":"529 {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}"}
+{"type":"message_end","message":{"role":"assistant","content":[],"provider":"anthropic","stopReason":"error","errorMessage":"529 {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}"}}
+{"type":"auto_retry_end","success":false,"attempt":1,"finalError":"529 {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}"}
+{"type":"agent_settled","aborted":false}

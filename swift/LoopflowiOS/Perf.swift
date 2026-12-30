@@ -18,16 +18,16 @@ enum Perf {
                                   identity: identity)
     }()
 
-    private static var openings: [String: Interaction] = [:]
+    private static var openings: [WorkId: Interaction] = [:]
 
-    static func opening(_ task: String) {
-        openings.removeValue(forKey: task)?.finish(.superseded)
+    static func opening(_ work: WorkId) {
+        openings.removeValue(forKey: work)?.finish(.superseded)
         let interaction = begin("return_session", scenario: "remote_attach")
-        openings[task] = interaction
+        openings[work] = interaction
         acknowledged(interaction)
     }
 
-    static func takeOpening(_ task: String) -> Interaction? { openings.removeValue(forKey: task) }
+    static func takeOpening(_ work: WorkId) -> Interaction? { openings.removeValue(forKey: work) }
 
     static func begin(_ name: StaticString, scenario: String) -> Interaction {
         Interaction(name: "\(name)", scenario: scenario, input: InteractionTrace.input,

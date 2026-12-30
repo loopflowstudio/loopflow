@@ -49,23 +49,22 @@ struct WorkPanelsView: View {
         self.connectionRetry = connectionRetry
         _selectedSession = selectedSession
         self.openDeepLink = openDeepLink
-        _files = State(initialValue: WorkFilesTree(client: feed.client, issue: work.id))
+        _files = State(initialValue: WorkFilesTree(client: feed.client, work: work.id))
     }
 
-    private var workID: WorkId { WorkId(work.id) }
     /// The Work as the Machines last read it, with this phone's pending changes.
-    private var row: MobileWorkRow? { feed.row(workID) }
+    private var row: MobileWorkRow? { feed.row(work.id) }
     private var primarySession: String? { row?.primarySession ?? work.primarySession }
     private var session: String? { selectedSession ?? primarySession }
     private var sessionSeed: TranscriptSession? {
         taskSessions.first { $0.id == session }?.transcriptSession
     }
     private var sessionStream: SessionTranscriptStream? {
-        session.map { feed.sessionChats.stream(for: $0, task: work.id) }
+        session.map { feed.sessionChats.stream(for: $0, work: work.id) }
     }
 
     private var sheetStream: SessionTranscriptStream? {
-        sheet.shownSession.map { feed.sessionChats.stream(for: $0.id, task: work.id) }
+        sheet.shownSession.map { feed.sessionChats.stream(for: $0.id, work: work.id) }
     }
 
     private var terminalTarget: String? {
@@ -163,7 +162,7 @@ struct WorkPanelsView: View {
         .confirmationDialog("Abandon \(current?.identifier ?? work.title)?", isPresented: $confirmingAbandon,
                             presenting: current) { row in
             Button("Abandon Work", role: .destructive) {
-                feed.change(.workAbandon(work: workID), issue: row.issue, verb: "abandoned")
+                feed.change(.workAbandon(work: work.id), issue: row.issue, verb: "abandoned")
             }
         } message: { _ in
             Text("Cancels the Work, closes its PRs and deletes its branches.")
@@ -226,7 +225,7 @@ struct WorkPanelsView: View {
                     .padding(.bottom, Spacing.xs)
                     .accessibilityIdentifier("task-machine")
             }
-            if panel == deck.resting, raw == nil, let callout = feed.checkoutCallout(for: workID) {
+            if panel == deck.resting, raw == nil, let callout = feed.checkoutCallout(for: work.id) {
                 callout.padding(.horizontal, Spacing.sm)
             }
         }
@@ -249,7 +248,7 @@ struct WorkPanelsView: View {
     /// A lost link keeps the last list; the deck says the Machine is away.
     private func watchSessions() async {
         guard scenePhase == .active else { return }
-        let watch = client.observeSessions(work: workID, machine: row?.workspace?.machine ?? row?.owner)
+        let watch = client.observeSessions(work: work.id, machine: row?.workspace?.machine ?? row?.owner)
         defer { watch.cancel() }
         do {
             for try await update in watch.updates {
@@ -265,7 +264,7 @@ struct WorkPanelsView: View {
     private func sessionsFailed(_ error: any Error) {
         guard !ServerLink.lostLink(error) else { return }
         feed.notices.post(Notice("Sessions couldn’t be read: \(machineConnectionMessage(error).line)",
-                                 key: "task-sessions-\(work.id)"))
+                                 key: "task-sessions-\(work.id.rawValue)"))
     }
 
     private func readDetails() async {
@@ -282,13 +281,13 @@ struct WorkPanelsView: View {
             guard !Task.isCancelled else { return }
             brief = .failed(machineConnectionMessage(error))
         }
-        if let repository = row?.repository, let path = try? await query.repositoryPath(repository.rawValue) {
+        if let repository = row?.repository, let path = try? await query.repositoryPath(repository) {
             next.repositoryPath = path
         }
         if let primary {
             let run: Run
             do {
-                run = try await query.runShow(primary.status.id, work: workID, machine: primary.machine)
+                run = try await query.runShow(primary.status.id, work: work.id, machine: primary.machine)
                 try Task.checkCancellation()
                 workflow = .value(run)
             } catch {
@@ -316,12 +315,12 @@ struct WorkPanelsView: View {
     }
 
     private func run(_ row: MobileWorkRow, from step: String?) {
-        feed.change(.runContinue(work: workID, from: step), issue: row.issue, verb: "started")
+        feed.change(.runContinue(work: work.id, from: step), issue: row.issue, verb: "started")
     }
 
     private func pause(_ row: MobileWorkRow, stop: Bool) {
         guard let running = row.runningRun else { return }
-        feed.change(.runPause(work: workID, run: running.status.id, stop: stop, machine: running.machine),
+        feed.change(.runPause(work: work.id, run: running.status.id, stop: stop, machine: running.machine),
                     issue: row.issue, verb: stop ? "interrupted" : "paused")
     }
 
@@ -349,11 +348,11 @@ struct WorkPanelsView: View {
     @ViewBuilder
     private func workMetadata(_ row: MobileWorkRow) -> some View {
         let issue = row.issue
-        let pending = feed.pendingChanges.hasPendingRunControl(for: workID)
+        let pending = feed.pendingChanges.hasPendingRunControl(for: work.id)
         if feed.pendingChanges.acceptsChanges {
             if row.ended {
                 Button("Reopen Work") {
-                    feed.change(.workReopen(work: workID), issue: issue, verb: "reopened")
+                    feed.change(.workReopen(work: work.id), issue: issue, verb: "reopened")
                 }
             } else {
                 runItems(row, pending: pending)
@@ -366,11 +365,11 @@ struct WorkPanelsView: View {
                 }
                 if row.owned {
                     Button("Unassign Work") {
-                        feed.change(.workUnassign(work: workID), issue: issue, verb: "unassigned")
+                        feed.change(.workUnassign(work: work.id), issue: issue, verb: "unassigned")
                     }
                 } else {
                     Button("Claim Work") {
-                        feed.change(.workClaim(work: workID), issue: issue, verb: "claimed")
+                        feed.change(.workClaim(work: work.id), issue: issue, verb: "claimed")
                     }
                 }
                 if !row.isRepository {
@@ -400,7 +399,7 @@ struct WorkPanelsView: View {
         if let unread = row.unread {
             // The owner's execution is unknown, so nothing here starts or stops it.
             Text(unread).accessibilityIdentifier("task-actions-refusal")
-        } else if ready.readyTarget(for: workID) != nil {
+        } else if ready.readyTarget(for: work.id) != nil {
             Button("Review checkpoint") { showPanel(.chat) }
                 .accessibilityIdentifier("task-workflow-primary")
         } else if row.runningRun != nil {
@@ -411,13 +410,13 @@ struct WorkPanelsView: View {
                 .accessibilityIdentifier("task-workflow-primary")
         }
         Button(row.auto ? "Turn Auto off" : "Turn Auto on") {
-            feed.change(.workAuto(work: workID, auto: !row.auto, reason: nil, machine: nil),
+            feed.change(.workAuto(work: work.id, auto: !row.auto, reason: nil, machine: nil),
                         issue: issue, verb: row.auto ? "taken off auto" : "put on auto")
         }
         .disabled(!row.auto && pending)
         .accessibilityIdentifier("task-auto")
         Button(row.attended ? "Unattend" : "Attend") {
-            feed.change(.workAttend(work: workID, attended: !row.attended, machine: nil),
+            feed.change(.workAttend(work: work.id, attended: !row.attended, machine: nil),
                         issue: issue, verb: row.attended ? "left unattended" : "attended")
         }
         .accessibilityIdentifier("task-attend")
@@ -455,11 +454,11 @@ struct WorkPanelsView: View {
                 TerminalRecoveryView(replies: client.terminalReplies(for: work.id), title: replyTitle)
                 if let stream = sessionStream {
                     chat(stream, seed: sessionSeed, visible: visible).id(stream.sessionID)
-                } else if ready.readyTarget(for: workID) != nil || ready.hasRecovery(for: workID) {
+                } else if ready.readyTarget(for: work.id) != nil || ready.hasRecovery(for: work.id) {
                     ScrollView {
                         VStack(alignment: .leading, spacing: Spacing.md) {
-                            CheckpointReceipts(feed: feed, visible: visible, work: workID)
-                            if let target = ready.readyTarget(for: workID) {
+                            CheckpointReceipts(feed: feed, visible: visible, work: work.id)
+                            if let target = ready.readyTarget(for: work.id) {
                                 ReadyCheckpointView(target: target, ready: ready)
                             }
                         }
@@ -508,7 +507,7 @@ struct WorkPanelsView: View {
                                     return .handled
                                 })
                         }
-                        if row?.primaryRun != nil, CompanionMode.modes(for: workID).contains(.workflow) {
+                        if row?.primaryRun != nil, CompanionMode.modes(for: work.id).contains(.workflow) {
                             Button("View Workflow") { deck.mode = .workflow }.buttonStyle(LoopflowButtonStyle())
                         }
                         ProofOfWorkStrip(revision: detailKey) { try await client.query.workProof(work: work.id) }
@@ -533,15 +532,15 @@ struct WorkPanelsView: View {
                     await files.follow()
                 }
         case .mode(.workflow):
-            MobileWorkflowView(query: client.query, work: workID, machine: detailKey.machine,
+            MobileWorkflowView(query: client.query, work: work.id, machine: detailKey.machine,
                                primary: detailKey.run?.id, current: workflow, retry: { retryDetails += 1 },
-                               waiting: ready.readyTarget(for: workID), open: { id in
+                               waiting: ready.readyTarget(for: work.id), open: { id in
                 if let id { selectedSession = id }
                 showPanel(.chat)
             })
             .id(detailKey)
         case .mode(.review):
-            MobileReviewView(feed: feed, work: workID, title: work.title, target: $reviewTarget,
+            MobileReviewView(feed: feed, work: work.id, title: work.title, target: $reviewTarget,
                              connectionRetry: connectionRetry, openWork: openWork, showChat: { showPanel(.chat) },
                              links: links)
         case .shell:
@@ -566,7 +565,7 @@ struct WorkPanelsView: View {
             pullRequest: row?.workspace?.workspace.pullRequest?.url,
             links: links,
             readPage: { path, maxBytes in
-                try await client.file(task: work.id, path: path, maxBytes: maxBytes)
+                try await client.file(work: work.id, path: path, maxBytes: maxBytes)
             },
             openPage: { path in
                 if inSheet { sheet.push(.reviewPage(path: path)) }
@@ -580,7 +579,7 @@ struct WorkPanelsView: View {
                     showPanel(.companion)
                 }
             }, readPatch: { before, after in
-                try await client.query.workDiff(work: workID, base: before, head: after, machine: workspace?.machineId)
+                try await client.query.workDiff(work: work.id, base: before, head: after, machine: workspace?.machineId)
             }, visible: visible)
     }
 
@@ -593,7 +592,7 @@ struct WorkPanelsView: View {
             WorkFileView(client: client, work: work, path: path, line: line)
         case .reviewPage(let path, let fragment):
             let openLink = links.reviewHandler { sheet.push(.reviewPage(path: $0, fragment: $1)) }
-            WorkFileView(client: client, work: work, path: path, review: (feed.reviewQueues[workID], fragment, openLink, {
+            WorkFileView(client: client, work: work, path: path, review: (feed.reviewQueues[work.id], fragment, openLink, {
                 sheet.replace(page, with: .reviewPage(path: path, fragment: $0))
             }))
         case .diff(let path, let line):
@@ -722,7 +721,7 @@ struct WorkChangesView: View {
 
     private func load() async {
         do {
-            let snapshot = try await client.query.workChanges(work: WorkId(work.id), machine: machine)
+            let snapshot = try await client.query.workChanges(work: work.id, machine: machine)
             try Task.checkCancellation()
             changes = .value(snapshot)
             receivedAt = .now
@@ -770,7 +769,7 @@ struct WorkFileView: View {
                     if let review {
                         MobileReviewPage(html: content, path: path, fragment: review.fragment, client: client,
                                          interaction: (review.comments, {
-                            try await client.file(task: work.id, path: $0)
+                            try await client.file(work: work.id, path: $0)
                         }), openLink: review.openLink, fragmentChanged: review.fragmentChanged)
                     } else {
                         CodeSurface(source: content, path: path, line: line, inset: Spacing.md)
@@ -786,7 +785,7 @@ struct WorkFileView: View {
             file = .loading
             let result: Loaded<TaskFileSnapshot>
             do {
-                result = .value(try await client.file(task: work.id, path: path))
+                result = .value(try await client.file(work: work.id, path: path))
             } catch {
                 result = .failed(machineConnectionMessage(error))
             }
@@ -853,7 +852,7 @@ struct WorkDiffView: View {
 
     private func load() async {
         do {
-            let snapshot = try await client.query.workDiff(work: WorkId(work.id), path: path, machine: machine)
+            let snapshot = try await client.query.workDiff(work: work.id, path: path, machine: machine)
             guard !Task.isCancelled else { return }
             let patch = await Patch(snapshot, line: line)
             guard !Task.isCancelled else { return }

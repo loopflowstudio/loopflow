@@ -87,7 +87,7 @@ struct MobileDeckView: View {
             }
             if let work = deck.work {
                 if deck.resting == .companion {
-                    ModeStrip(items: MobileCompanion.items(for: WorkId(work.id)),
+                    ModeStrip(items: MobileCompanion.items(for: work.id),
                               selection: MobileCompanion(deck.mode, terminal: terminal)) { destination in
                         switch destination {
                         case .shell:
@@ -137,7 +137,7 @@ struct MobileDeckView: View {
         .onChange(of: feed.reading) { _, _ in
             feed.observed()
             guard awaitingScope, let work = deck.work,
-                  let enclosing = feed.tree?.scopes.nearestScope(of: WorkId(work.id)) else { return }
+                  let enclosing = feed.tree?.scopes.nearestScope(of: work.id) else { return }
             scope = enclosing
         }
         .task(id: incomingLink) {
@@ -296,9 +296,9 @@ struct MobileDeckView: View {
             let target = try await client.query.workLink(url).target
             guard !Task.isCancelled else { return }
             if let id = target.taskId {
-                let work = try await client.work(id: id)
+                let work = try await client.work(id: WorkId(id))
                 if let path = target.path {
-                    let file = try await client.file(task: work.id, path: path)
+                    let file = try await client.file(work: work.id, path: path)
                     guard file.state != .missing else {
                         throw RegistryQueryError("The file could not be found in the Workspace.")
                     }
@@ -334,7 +334,7 @@ struct MobileDeckView: View {
         withTransaction(transaction) {
             prepareWorkList(scope: nil)
             let agents = feed.shown(in: nil).agents
-            let hasActiveTile = agents.contains { $0.id.rawValue == deck.work?.id }
+            let hasActiveTile = agents.contains { $0.id == deck.work?.id }
             // A fresh root avoids a pop restoring its offset and puts the heading at the top.
             deck.jumpToAgents(replacingWorkNavigation: !agents.isEmpty && (wasScoped || !hasActiveTile))
         }
@@ -349,10 +349,9 @@ struct MobileDeckView: View {
     }
 
     private func open(_ work: MobileWork) {
-        let id = WorkId(work.id)
-        feed.submissions.opened(id)
+        feed.submissions.opened(work.id)
         // A cold link can open Chat before the first list reading.
-        let enclosing = feed.tree?.scopes.nearestScope(of: id)
+        let enclosing = feed.tree?.scopes.nearestScope(of: work.id)
         scope = enclosing ?? scope
         awaitingScope = enclosing == nil
         incomingLink = nil

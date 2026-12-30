@@ -27,14 +27,14 @@ public final class TerminalReplies {
     }
 
     private var cache: SessionTranscriptCache?
-    private let task: String
+    private let work: WorkId
     private var record: Record?
     private var inFlight: Set<UUID> = []
     public private(set) var warning: String?
 
-    init(cache: SessionTranscriptCache?, task: String) {
+    init(cache: SessionTranscriptCache?, work: WorkId) {
         self.cache = cache
-        self.task = task
+        self.work = work
         retryStorage()
     }
 
@@ -102,8 +102,8 @@ public final class TerminalReplies {
         guard let cache else { return }
         if record != nil { save(); return }
         do {
-            let saved = try cache.load(Record.self, file: .terminal(task)) ?? Record(machineID: cache.machineID, task: task)
-            guard saved.task == task, saved.machineID == cache.machineID,
+            let saved = try cache.load(Record.self, file: .terminal(work)) ?? Record(machineID: cache.machineID, task: work.rawValue)
+            guard saved.task == work.rawValue, saved.machineID == cache.machineID,
                   Set(saved.attempts.map(\.id)).count == saved.attempts.count else {
                 throw RegistryQueryError("Invalid terminal reply record.")
             }
@@ -121,7 +121,7 @@ public final class TerminalReplies {
     private func write(_ next: Record) -> Bool {
         guard let cache else { return false }
         do {
-            try cache.save(next, file: .terminal(task))
+            try cache.save(next, file: .terminal(work))
             warning = nil
             return true
         } catch {

@@ -23,8 +23,8 @@ public enum AgentGridRow: Hashable, Sendable {
 }
 
 public extension Array where Element == MobileWorkRow {
-    func agentJumpTarget(active: String?, columns: Int) -> AgentGridRow {
-        guard let active, let index = firstIndex(where: { $0.id.rawValue == active }) else { return .heading }
+    func agentJumpTarget(active: WorkId?, columns: Int) -> AgentGridRow {
+        guard let active, let index = firstIndex(where: { $0.id == active }) else { return .heading }
         return .tiles(index - index % Swift.max(1, columns))
     }
 

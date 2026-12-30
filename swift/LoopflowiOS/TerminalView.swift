@@ -34,8 +34,8 @@ final class MobileTerminal {
         if case .session = target { Perf.opening(work.id) }
         mode = .open(TerminalLink(client: client, work: work, target: target, timing: .init(begin: { event in
             switch event {
-            case .opening(let task):
-                Perf.takeOpening(task) ?? Perf.begin("return_session", scenario: "remote_attach")
+            case .opening(let work):
+                Perf.takeOpening(work) ?? Perf.begin("return_session", scenario: "remote_attach")
             case .echo:
                 Perf.begin("typing_echo", scenario: "remote_terminal")
             }

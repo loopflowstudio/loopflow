@@ -44,7 +44,7 @@ struct SettingsProjects: Equatable {
         var projects = Self()
         for root in works where root.isRepository && root.ended == nil {
             // A repository planned here without a local checkout has no files to edit.
-            guard let checkout = try? await ServerClient.read(.repoPath(id: root.id.rawValue), location: location)
+            guard let checkout = try? await ServerClient.read(.repoPath(id: root.id), location: location)
                 .decode(String.self) else { continue }
             projects.repositories[checkout] = waves(under: root.id, in: scopes)
         }

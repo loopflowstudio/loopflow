@@ -43,6 +43,13 @@ fn snapshot_preview_fixture() {
         resume_fixture(&case);
         return;
     }
+    if case == "rename" {
+        std::env::set_var("LF_TERMINAL_ID", "pane");
+        std::env::set_var(
+            "LF_TERMINAL_TTY",
+            crate::session_record::stdin_tty().unwrap(),
+        );
+    }
     let mut preview = ViewerTerminal::preview(Some(SESSION)).unwrap();
     assert!(preview.is_some());
     if case == "cancel" {
@@ -108,6 +115,9 @@ fn snapshot_preview_fixture() {
         let mut live = Terminal::new(24);
         if case == "modes" {
             live.write(MODES, false);
+        } else if case == "focus" {
+            live.write(&vec![b'x'; 65536], false);
+            live.write(b"\x1b[?1004h", false);
         }
         let bytes = live.snapshot(&[]);
         let reply = Outgoing {
@@ -126,8 +136,13 @@ fn snapshot_preview_fixture() {
                 &serde_json::to_vec(&reply).unwrap(),
             ))
             .unwrap();
+        for chunk in bytes.chunks(65536) {
+            socket
+                .write_all(&wire::frame(Tag::Snapshot, chunk))
+                .unwrap();
+        }
         socket
-            .write_all(&wire::frame(Tag::Snapshot, &bytes))
+            .write_all(&wire::frame(Tag::Position, &wire::position(0)))
             .unwrap();
         if case == "completed" {
             // The agent finished before the viewer could acknowledge readiness.
@@ -147,6 +162,18 @@ fn snapshot_preview_fixture() {
                 .write_all(&wire::frame(Tag::Close, br#"{"reason":"finished"}"#))
                 .unwrap();
             return;
+        }
+        if case == "rename" {
+            for (seq, line) in [(1, "old"), (2, "fresh\x07 title")] {
+                let bytes = wire::event(
+                    "nonce",
+                    seq,
+                    Event::Return {
+                        detach: line.into(),
+                    },
+                );
+                socket.write_all(&wire::frame(Tag::Aside, &bytes)).unwrap();
+            }
         }
         if reports_directory {
             socket
@@ -174,6 +201,11 @@ fn snapshot_preview_fixture() {
             }
             assert_eq!(received, b"typed while opening\n");
             std::fs::write(home.join("forwarded"), received).unwrap();
+        }
+        if case == "focus_reset" {
+            for bytes in [b"\x1b[?1004l".as_slice(), b"text", b"\x1bc", b"more"] {
+                socket.write_all(&wire::frame(Tag::Out, bytes)).unwrap();
+            }
         }
         // A marker outside the screen lets the parent inspect the blank handoff.
         socket
@@ -214,13 +246,23 @@ fn snapshot_preview_fixture() {
         let mut input = Vec::new();
         socket.read_to_end(&mut input).unwrap();
         decoder.extend(&input);
+        let mut acknowledgements = Vec::new();
+        let mut placements = Vec::new();
         while let Some((tag, payload)) = decoder.next().unwrap() {
             assert_eq!(tag, Tag::Request, "preview input reached the new provider");
             let request: Incoming = serde_json::from_slice(&payload).unwrap();
-            assert!(matches!(
-                request.request,
-                Request::Leave | Request::Controlled { .. }
-            ));
+            match request.request {
+                Request::Leave | Request::Controlled { ready: None } => {}
+                Request::Controlled { ready: Some(line) } => acknowledgements.push(line),
+                Request::Placement { placement } => placements.push(placement),
+                other => panic!("unexpected request {other:?}"),
+            }
+        }
+        if case == "rename" {
+            assert_eq!(acknowledgements, ["old", "fresh\x07 title"]);
+            assert_eq!(placements, [Some("pane".into())]);
+        } else {
+            assert!(placements.is_empty());
         }
     });
     attach_with_terminal(&terminal, None, preview, &mut super::RelayInput::new(true)).unwrap();
@@ -448,6 +490,17 @@ fn preview_case(case: &str) -> (tempfile::TempDir, Vec<u8>) {
             if case == "modes" {
                 expected.write(MODES, false);
             }
+            if matches!(case, "focus" | "blank" | "focus_reset") {
+                let enable = super::FOCUS_ON;
+                assert_eq!(
+                    output
+                        .windows(enable.len())
+                        .filter(|w| *w == enable)
+                        .count(),
+                    if case == "focus_reset" { 3 } else { 1 }
+                );
+                assert!(display.focus_reporting());
+            }
             assert_eq!(mode_replies(&mut display), mode_replies(&mut expected));
             master
                 .write_all(if case == "paste_detach" {
@@ -507,6 +560,10 @@ fn preview_case(case: &str) -> (tempfile::TempDir, Vec<u8>) {
         "{error}\n{}",
         String::from_utf8_lossy(&output)
     );
+    if case == "rename" {
+        assert!(error.contains("fresh title"), "{error}");
+        assert!(!error.contains("fresh\x07"));
+    }
     assert!(!display.alternate_screen());
     let mut fresh = Terminal::new(24);
     assert_eq!(mode_replies(&mut display), mode_replies(&mut fresh));
@@ -534,8 +591,27 @@ fn snapshot_preview_hands_off_to_a_fresh_primary_screen() {
     preview_case("blank");
 }
 #[test]
+fn snapshot_preview_hands_off_focus_once_across_frames() {
+    preview_case("focus");
+}
+#[test]
+fn live_mode_resets_each_restore_focus_reporting_once() {
+    preview_case("focus_reset");
+}
+#[test]
 fn snapshot_preview_hands_off_to_mode_only_live_state() {
     preview_case("modes");
+}
+
+#[test]
+fn rename_refreshes_detach_without_repeating_placement_or_input_ready() {
+    let (_, output) = preview_case("rename");
+    assert_eq!(
+        String::from_utf8_lossy(&output)
+            .matches("loopflow:input-ready")
+            .count(),
+        1
+    );
 }
 
 #[test]

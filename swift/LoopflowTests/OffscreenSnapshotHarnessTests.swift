@@ -55,6 +55,15 @@ extension NSView {
         return try #require(found)
     }
 
+    func expectMachineError(_ message: String) async throws {
+        let element = try await waitForAX(message)
+        let text = try #require(element as? NSAccessibilityProtocol)
+        let range = NSRange(location: 0, length: message.utf16.count)
+        let rendered = try #require(text.accessibilityAttributedString(for: range))
+        let font = rendered.attribute(.accessibilityFont, at: 0, effectiveRange: nil) as? [NSAccessibility.FontAttributeKey: Any]
+        #expect(font?[.fontName] as? String == Typography.monoFace)
+    }
+
     func pressAX(_ label: String) async throws {
         let button = try await waitForAX(label)
         let press = NSSelectorFromString("accessibilityPerformPress")
@@ -103,6 +112,7 @@ struct OffscreenSnapshotHarnessTests {
         case pinnedDiff = "Loopflow.SessionChatView · Pinned range note"
         case provenance = "Loopflow.SessionChatView · Turn provenance"
         case settings = "LoopflowMac.SettingsWindow"
+        case themeEditor = "LoopflowMac.SettingsWindow · Theme editor"
         case themeProblems = "LoopflowMac.SettingsWindow · Theme problems"
         case themeBanner = "LoopflowMac.WorkWindowView · Theme problems"
         case fileAccess = "LoopflowMac.SettingsWindow · Machines"
@@ -126,6 +136,10 @@ struct OffscreenSnapshotHarnessTests {
         case workflow = "LoopflowMac.WorkWindowView · Workflow"
         case queuedTUI = "LoopflowMac.WorkWindowView · Queued notes in TUI"
         case queuedCheckpointTUI = "LoopflowMac.WorkWindowView · Queued notes and checkpoint in TUI"
+        case routingFailure = "LoopflowMac.WorkRoutingMatrixView · Routing and spend unavailable"
+        case paneFailures = "LoopflowMac.WorkWorkflowView + WorkShellDockView · Unavailable"
+        case sessionFailure = "LoopflowMac.WorkPage · Session feed and viewer failures"
+        case shellCloseFailure = "LoopflowMac.WorkShellDockView · Unconfirmed closure"
         case staleTUI = "LoopflowMac.WorkWindowView · Reconnecting Session"
         case staleShell = "LoopflowMac.WorkWindowView · Reconnecting Shell"
         case endedShell = "LoopflowMac.WorkWindowView · Ended Shell"
@@ -255,6 +269,7 @@ struct OffscreenSnapshotHarnessTests {
         }
         static let detailed = [
             mobileChat, work, settings,
+            Surface(group: "desktop", name: "settings-theme-editor", scene: .themeEditor, viewports: settings.viewports),
             desktop(.themeBanner, "theme-banner", .narrow),
             Surface(group: "desktop", name: "theme-problems", scene: .themeProblems, viewports: [("window", 960, 1840)]),
             Surface(group: "desktop", name: "chat-restored-draft", scene: .restoredDraft, viewports: [("narrow", 520, 720)]),
@@ -262,6 +277,10 @@ struct OffscreenSnapshotHarnessTests {
         ] + portfolio + repositories + refusals + cards + companion
         static let all = detailed + [
             workArea,
+            Surface(group: "desktop", name: "routing-failure", scene: .routingFailure, viewports: [("pane", 440, 380)]),
+            Surface(group: "desktop", name: "pane-failures", scene: .paneFailures, viewports: [("pane", 440, 560)]),
+            Surface(group: "desktop", name: "session-failure", scene: .sessionFailure, viewports: [("pane", 640, 620)]),
+            Surface(group: "desktop", name: "shell-close-failure", scene: .shellCloseFailure, viewports: [("pane", 640, 260)]),
             Surface(group: "desktop", name: "file-access", scene: .fileAccess,
                     viewports: [("per-folder", 760, 560), ("granted", 760, 560), ("binary", 760, 560)]),
             Surface(group: "desktop", name: "chat", scene: .chat,
@@ -359,7 +378,7 @@ struct OffscreenSnapshotHarnessTests {
         var snapshots = previous
         let reviewPage = Surface.reviewPages.contains { $0.scene == surface.scene }
         let includePage = reviewPage || surface.stage != nil
-            || [.overview, .unboundSession, .reviewUnavailable].contains(surface.scene)
+            || [.overview, .unboundSession, .reviewUnavailable, .sessionFailure, .shellCloseFailure].contains(surface.scene)
         try await WorkWindowSnapshotFixture.use(includePage: includePage, stage: surface.stage) { fixture in
             if let checkout = surface.checkout {
                 try await fixture.seedCheckouts(local: checkout.local, peer: checkout.peer, foundAt: checkout.foundAt)
@@ -377,6 +396,14 @@ struct OffscreenSnapshotHarnessTests {
                 fixture.page?.navigate(to: .init(place: .portfolio))
             case .changes, .queuedTUI, .queuedCheckpointTUI:
                 try await fixture.seedNotes(surface.scene)
+            case .shellCloseFailure:
+                let window = try #require(fixture.page)
+                let transport = try #require(window.store.transport as? WorkFixtureTransport)
+                let checkout = try #require(window.store.projection.checkouts(for: window.canvas).first)
+                window.openShell(in: checkout)
+                let dock = try #require(window.shellDock)
+                await transport.failShellClose(ServerError(code: "unavailable", message: "transport: connection lost", data: .null))
+                await dock.close(dock.selected)
             case .overview:
                 let window = try #require(fixture.page)
                 let repository = try #require(window.store.projection.catalog.first { $0.work.isRepository })
@@ -415,8 +442,40 @@ struct OffscreenSnapshotHarnessTests {
             let peer = reviewPage ? try await PeerReview(fixture) : nil
             if surface.scene == .reviewUnread { try await peer?.disconnect() }
             for viewport in surface.viewports {
+                let size = NSSize(width: viewport.width, height: viewport.height)
+                func save(_ bitmap: NSBitmapImageRep, _ theme: ThemeDefinition) throws {
+                    let file = "\(surface.id)-\(viewport.name)-\(OffscreenSnapshot.slug(theme.name)).png"
+                    snapshots.append(try OffscreenSnapshot.write(bitmap, file: file, surface: surface.id,
+                        group: surface.group, view: surface.scene.rawValue, theme: theme, density: density, in: directory))
+                }
+                if surface.scene == .routingFailure || surface.scene == .paneFailures {
+                    try await withLiveFixture { window, transport in
+                        if surface.scene == .routingFailure {
+                            let view = try await failedRouting(window, transport)
+                                .transaction { transaction in
+                                    transaction.disablesAnimations = true
+                                    transaction.animation = nil
+                                }
+                            for theme in themes {
+                                try await save(renderMounted(view.padding(Spacing.lg), press: "Settings & Routing",
+                                    visible: "Routing unavailable", size: size, theme: theme, density: density,
+                                    alsoVisible: "Spend unavailable"), theme)
+                            }
+                        } else {
+                            let panes = try await failedWorkflowAndShell(window, transport)
+                            for theme in themes {
+                                try await save(renderMounted(panes, press: nil, visible: "rpc: stream reset",
+                                    size: size, theme: theme, density: density, alsoVisible: "chdir /src/fixture: ENOENT"), theme)
+                            }
+                        }
+                    }
+                    continue
+                }
+                if surface.scene == .sessionFailure {
+                    try await sessionFailureSnapshots(fixture, size: size, themes: themes, density: density, save: save)
+                    continue
+                }
                 for theme in themes {
-                    let size = NSSize(width: viewport.width, height: viewport.height)
                     let bitmap: NSBitmapImageRep
                     if let peer {
                         bitmap = try await reviewSnapshot(surface.scene, peer: peer, size: size, theme: theme, density: density)
@@ -440,28 +499,8 @@ struct OffscreenSnapshotHarnessTests {
                     } else if let card = try await Fixtures.card(for: surface.scene) {
                         bitmap = try await renderMounted(card.view, press: card.press, visible: card.visible,
                                                          size: size, theme: theme, density: density, alsoVisible: card.alsoVisible)
-                    } else if surface.scene == .themeBanner || surface.scene == .themeProblems {
-                        let paths = ThemePaths.temporary(root: fixture.directory.appendingPathComponent(theme.name))
-                        try paths.write("broken", theme: "Latte")
-                        try paths.write("broken", theme: "Scratch")
-                        try paths.write(ThemeFile.text(theme), theme: theme.isDark ? "Loopflow Dark" : "Loopflow Light")
-                        let appearance = AppearanceStore(paths: paths, systemDark: theme.isDark)
-                        let declaration = RawJSON(Data(#"""
-                        {"path":"/Users/me/Library/Application Support/Loopflow/Personal Configuration/.lf/config.yaml",
-                         "key":"theme","value":"light:Latte,dark:Onxy","lifecycle":"next_read"}
-                        """#.utf8))
-                        appearance.apply(try declaration.decode(ThemeDeclaration.self))
-                        if surface.scene == .themeBanner {
-                            let window = try #require(fixture.page)
-                            await fixture.seedTranscripts(in: window)
-                            let view = WorkWindowView(window: window).modifier(AppAppearance(appearance: appearance))
-                            bitmap = try await renderMounted(view, press: nil, visible: "2 theme problems", size: size,
-                                                             theme: theme, density: density, alsoVisible: "Choose Theme…")
-                        } else {
-                            let view = SettingsWindow(navigation: .constant(SettingsNavigation(pane: .appearance)),
-                                                      appearance: appearance, checkout: nil)
-                            bitmap = try OffscreenSnapshot.render(view, size: size, theme: theme, density: density)
-                        }
+                    } else if [.settings, .themeEditor, .themeProblems, .themeBanner].contains(surface.scene) {
+                        bitmap = try await appearanceSnapshot(surface.scene, fixture: fixture, size: size, theme: theme, density: density)
                     } else if surface.scene == .indexAll {
                         let view = WorkWindowView(window: try #require(fixture.page))
                         bitmap = try renderPortfolio(view, row: "loopflow", size: size, theme: theme, density: density)
@@ -555,9 +594,7 @@ struct OffscreenSnapshotHarnessTests {
                             Fixtures().view(for: surface.scene, viewport: viewport.name, fixture: fixture),
                             size: size, theme: theme, density: density)
                     }
-                    let file = "\(surface.id)-\(viewport.name)-\(OffscreenSnapshot.slug(theme.name)).png"
-                    snapshots.append(try OffscreenSnapshot.write(bitmap, file: file, surface: surface.id,
-                        group: surface.group, view: surface.scene.rawValue, theme: theme, density: density, in: directory))
+                    try save(bitmap, theme)
                 }
             }
         }
@@ -569,6 +606,45 @@ struct OffscreenSnapshotHarnessTests {
         let press: String?
         let visible: String
         let alsoVisible: String?
+    }
+
+    private func appearanceSnapshot(_ scene: Scene, fixture: WorkWindowSnapshotFixture, size: NSSize,
+                                    theme: ThemeDefinition, density: InterfaceDensity) async throws -> NSBitmapImageRep {
+        let paths = ThemePaths.temporary(root: fixture.directory.appendingPathComponent(theme.name))
+        var declaration = try loadFixture("theme_declaration.json")
+        var choice = theme.name
+        if scene == .themeBanner || scene == .themeProblems {
+            try paths.write("broken", theme: "Latte")
+            try paths.write("broken", theme: "Scratch")
+            try paths.write(ThemeFile.text(theme), theme: theme.isDark ? "Loopflow Dark" : "Loopflow Light")
+            declaration["path"] = "/Users/me/Library/Application Support/Loopflow/Personal Configuration/.lf/config.yaml"
+            choice = "light:Latte,dark:Onxy"
+        }
+        declaration["value"] = choice
+        declaration["entries"] = [["path": ["theme"], "value": choice]]
+        let appearance = AppearanceStore(paths: paths, systemDark: theme.isDark)
+        let data = try JSONSerialization.data(withJSONObject: declaration)
+        appearance.apply(try JSONDecoder().decode(ThemeDeclaration.self, from: data))
+        if scene == .themeBanner {
+            let window = try #require(fixture.page)
+            await fixture.seedTranscripts(in: window)
+            let view = WorkWindowView(window: window).modifier(AppAppearance(appearance: appearance))
+            return try await renderMounted(view, press: nil, visible: "2 theme problems", size: size,
+                                           theme: theme, density: density, alsoVisible: "Choose Theme…")
+        }
+        let settings = SettingsWindow(navigation: .constant(SettingsNavigation(pane: .appearance)),
+                                      appearance: appearance, checkout: nil)
+        if scene == .themeEditor {
+            appearance.customize()
+            // Accessibility exposes the picker labels before the disclosure finishes opening.
+            let editor = settings.transaction {
+                $0.disablesAnimations = true
+                $0.animation = nil
+            }
+            return try await renderMounted(editor, press: "Status", visible: "Warning", size: size,
+                                           theme: theme, density: density, alsoVisible: "Success")
+        }
+        return try OffscreenSnapshot.render(settings, size: size, theme: theme, density: density)
     }
 
     private func renderPortfolio(_ view: WorkWindowView, row: String, size: NSSize, theme: ThemeDefinition,
@@ -619,6 +695,62 @@ struct OffscreenSnapshotHarnessTests {
         })
         try await peer.reconnect()
         return bitmap
+    }
+
+    // Keep the same failed feed and viewer launch mounted while switching themes.
+    private func sessionFailureSnapshots(_ fixture: WorkWindowSnapshotFixture, size: NSSize,
+                                         themes: [ThemeDefinition], density: InterfaceDensity,
+                                         save: (NSBitmapImageRep, ThemeDefinition) throws -> Void) async throws {
+        let window = try #require(fixture.page)
+        let transport = try #require(window.store.transport as? WorkFixtureTransport)
+        let studio = try #require(window.store.machines.first { $0.value.name == "Studio Mac" }?.key)
+        let id = "session_work_fixture"
+        let selection = ViewAddress.Place.session(machineId: studio, id: id)
+        window.navigate(to: .init(place: selection))
+        await transport.failViewerLaunch(ServerError(code: "unavailable", message: "Ghostty is not installed.", data: .null))
+        let page = WorkPage(window: window, selection: selection)
+        let (panel, host) = CompanionFixture.mount(
+            OffscreenSnapshot.themed(page, size: size, theme: try #require(themes.first), density: density),
+            width: size.width, height: size.height)
+        defer { panel.contentView = nil }
+        try await eventually("session feed opens") {
+            panel.layoutIfNeeded()
+            return await transport.hasSessionFeed(id, on: studio)
+        }
+        await transport.finishSessionFeed(id, on: studio, throwing: RegistryQueryError(machine: "transport: stream reset"))
+        try await host.waitForAX("Session “Fixture Work 4” unavailable")
+        try await host.waitForAX("Retry")
+        try await OpenViewerMenu().select(in: host)
+        for theme in themes {
+            host.appearance = NSAppearance(named: theme.isDark ? .darkAqua : .aqua)
+            host.rootView = OffscreenSnapshot.themed(page, size: size, theme: theme, density: density)
+            try await host.waitForAX("Ghostty is not installed.")
+            try save(OffscreenSnapshot.bitmap(of: host), theme)
+        }
+    }
+
+    @MainActor private final class OpenViewerMenu: NSObject {
+        func select(in host: NSView) async throws {
+            let button = try await host.waitForAX("Pane options")
+            let show = NSSelectorFromString("accessibilityPerformShowMenu")
+            try #require(button.responds(to: show))
+            NotificationCenter.default.addObserver(self, selector: #selector(opened),
+                                                   name: NSMenu.didBeginTrackingNotification, object: nil)
+            defer { NotificationCenter.default.removeObserver(self) }
+            button.perform(show)
+            try await host.waitForAX("Could not open viewer")
+        }
+
+        @objc func opened(_ notification: Notification) {
+            guard let menu = notification.object as? NSMenu,
+                  let viewers = menu.item(withTitle: "Open in…")?.submenu else { return }
+            // Dispatch the real menu action, then leave AppKit nothing to position on a headless screen.
+            menu.cancelTrackingWithoutAnimation()
+            defer { menu.removeAllItems() }
+            viewers.update()
+            let index = viewers.indexOfItem(withTitle: "Open in Ghostty")
+            if index >= 0 { viewers.performActionForItem(at: index) }
+        }
     }
 
     private func connectionSnapshot(_ scene: Scene, fixture: WorkWindowSnapshotFixture,
@@ -819,13 +951,15 @@ struct OffscreenSnapshotHarnessTests {
             case .repositories, .repositoriesEmpty:
                 RepositoriesWindowView(store: try #require(fixture.repositories),
                                        settings: .constant(.init()))
+            case .shellCloseFailure:
+                let window = try #require(fixture.page)
+                let dock = try #require(window.shellDock)
+                WorkShellDockView(window: window, dock: dock, id: dock.selected, focused: true,
+                                  visible: true, destinationSwitcher: nil)
             case .workArea:
                 WorkWindowView(window: try #require(fixture.page))
             case .chat: try chat(terminalPrompt: viewport == "terminal-prompt")
             case .picker: try picker(withFilter: viewport == "filter")
-            case .settings:
-                SettingsWindow(navigation: .constant(SettingsNavigation(pane: .appearance)),
-                               appearance: AppearanceStore(paths: .temporary(), systemDark: false), checkout: nil)
             case .fileAccess:
                 try machines(viewport)
             case .shortcuts: KeyboardShortcutsView()
@@ -1422,7 +1556,7 @@ final class WorkWindowSnapshotFixture {
         readers.append(Task { await workWindow.store.observe() })
         try await awaitWorkChange {
             workWindow.store.localMachineId != nil && workWindow.store.machines.count == (self.stage == nil ? 2 : 1)
-                && workWindow.store.machines.keys.allSatisfy(workWindow.store.isLive) && workWindow.store.workListError == failure
+                && workWindow.store.machines.keys.allSatisfy(workWindow.store.isLive) && workWindow.store.workListError?.line == failure
         }
         for position in workWindow.store.projection.reportedRunPositions {
             await workWindow.store.readRun(at: position)

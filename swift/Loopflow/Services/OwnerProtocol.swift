@@ -175,7 +175,7 @@ public struct OwnerStream: Sendable {
             ended = true
             sizing = false
             events.append(.disconnected("This Session attachment was closed"))
-        case .theme, .hint, .returnToSession, .directory, .live:
+        case .theme, .hint, .returnToSession, .directory, .title, .live:
             // These carry presentation hints, never commands for the phone to run.
             break
         }
@@ -258,18 +258,24 @@ private struct OwnerReply: Decodable {
     }
 }
 
+private struct OwnerWorkspaceName: Decodable {
+    let identifier: String
+    let name: String
+}
+
 private struct OwnerEvent: Decodable {
     enum Value {
         case resize(columns: UInt16, rows: UInt16)
         case theme(JSONValue)
         case directory(String)
+        case title(terminal: String, workspace: OwnerWorkspaceName?)
         case programStatus(ProgramStatusRecords)
         case owner(viewer: String?, name: String?, held: Bool)
         case childExited(UInt8), detached, hint(String), returnToSession(String), live
     }
     let sequence: UInt64
     let value: Value
-    enum Keys: String, CodingKey { case seq, type, rows, cols, theme, viewer, name, held, code, text, detach, status, cwd }
+    enum Keys: String, CodingKey { case seq, type, rows, cols, theme, viewer, name, held, code, text, detach, status, cwd, terminal, workspace }
 
     init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: Keys.self)
@@ -277,6 +283,11 @@ private struct OwnerEvent: Decodable {
         switch try box.decode(String.self, forKey: .type) {
         case "resize": value = .resize(columns: try box.decode(UInt16.self, forKey: .cols), rows: try box.decode(UInt16.self, forKey: .rows))
         case "theme": value = .theme(try box.decode(JSONValue.self, forKey: .theme))
+        case "title":
+            value = .title(
+                terminal: try box.decode(String.self, forKey: .terminal),
+                workspace: try box.decode(OwnerWorkspaceName?.self, forKey: .workspace)
+            )
         case "directory": value = .directory(try box.decode(String.self, forKey: .cwd))
         case "program_status": value = .programStatus(try box.decode(ProgramStatusRecords.self, forKey: .status))
         case "owner": value = .owner(viewer: try box.decodeIfPresent(String.self, forKey: .viewer), name: try box.decodeIfPresent(String.self, forKey: .name), held: try box.decode(Bool.self, forKey: .held))

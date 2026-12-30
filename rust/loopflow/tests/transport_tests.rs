@@ -353,16 +353,21 @@ read -r answer < /dev/tty
         }
     }
     fn wait_file(&self, name: &str) -> String {
+        self.wait_file_containing(name, "")
+    }
+
+    fn wait_file_containing(&self, name: &str, expected: &str) -> String {
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
             if let Ok(text) = std::fs::read_to_string(self.home.path().join(name)) {
-                if !text.is_empty() {
+                if !text.is_empty() && text.contains(expected) {
                     return text;
                 }
             }
             assert!(
                 Instant::now() < deadline,
-                "{name} missing; logs: {:?}",
+                "missing {expected:?} in {name}: {:?}; logs: {:?}",
+                std::fs::read_to_string(self.home.path().join(name)),
                 std::fs::read_to_string(self.home.path().join("logs/lf.log"))
             );
             std::thread::sleep(Duration::from_millis(20));
@@ -420,6 +425,7 @@ struct Viewer {
     id: String,
     nonce: String,
     ids: u64,
+    position: u64,
 }
 impl Viewer {
     fn new(socket: UnixStream) -> Self {
@@ -431,11 +437,13 @@ impl Viewer {
             id: String::new(),
             nonce: String::new(),
             ids: 0,
+            position: 0,
         }
     }
 
     #[track_caller]
     fn attach(mut self, request: Value) -> Self {
+        self.position = request["from"].as_u64().unwrap_or(0);
         self.request(request);
         let attached = self.until_reply();
         assert_eq!(attached["kind"], "attached", "{attached}");
@@ -460,7 +468,11 @@ impl Viewer {
     fn next(&mut self) -> Option<Item> {
         let (mut tag, mut payload) = read_frame(&mut self.socket)?;
         while tag == POSITION {
+            self.position = u64::from_be_bytes(payload.try_into().unwrap());
             (tag, payload) = read_frame(&mut self.socket)?;
+        }
+        if tag == OUT {
+            self.position += payload.len() as u64;
         }
         Some(match tag {
             REPLY => Item::Reply(serde_json::from_slice(&payload).unwrap()),
@@ -833,6 +845,218 @@ read -r answer < /dev/tty
     second.stop();
     drop(provider_guard);
     fixture.held_ends(&held);
+}
+
+#[test]
+fn local_tmux_and_remote_cmux_follow_held_titles() {
+    held_titles(View::Local, View::Stream);
+}
+
+#[test]
+fn remote_tmux_and_local_cmux_follow_held_titles() {
+    held_titles(View::Stream, View::Local);
+}
+
+#[test]
+fn routed_titles_follow_renames_and_keep_the_return_command() {
+    use loopflow_execution::transport::{relay_socket, ReturnCommand, TicketView};
+    // Run the ticket viewer in a child with its own PTY and host environment.
+    if let Ok(session) = std::env::var("LOOPFLOW_TEST_TICKET_SESSION") {
+        let path = PathBuf::from(std::env::var_os("LOOPFLOW_TEST_TICKET_SOCKET").unwrap());
+        let returns = ReturnCommand::for_session(&session, "lf open --task SHELL-1".into());
+        let ticket = client::Connection::open_at(&path)
+            .unwrap()
+            .session_ticket(&session.into(), None, None, None)
+            .unwrap();
+        let socket = client::redeem_terminal(&path, ticket).unwrap();
+        relay_socket(socket, TicketView::Session(&returns), || Ok(None)).unwrap();
+        return;
+    }
+    held_titles(View::Ticket, View::Ticket);
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum View {
+    Local,
+    Stream,
+    Ticket,
+}
+
+fn held_titles(window: View, tab: View) {
+    let fixture = Fixture::new();
+    let service = ServerProof::start(&fixture, false);
+    let task = "task_5e55105e000040008000000000000008";
+    fixture.shell_task(task);
+    let path = fixture.waiting_provider();
+    fixture.named_provider("tmux", "#!/bin/sh\necho \"$*\" >> \"$HOST_LOG_DIR/tmux\"\n");
+    fixture.named_provider(
+        "cmux",
+        r#"#!/bin/sh
+case "$1" in
+    workspace) printf '{"workspaces":[{"id":"ws:2","title":"%s"}]}\n' "$(cat "$HOST_LOG_DIR/shown")";;
+    rename-workspace) echo "$5" > "$HOST_LOG_DIR/shown";;
+esac
+echo "$*" >> "$HOST_LOG_DIR/cmux"
+"#,
+    );
+    let shown = fixture.home.path().join("shown");
+    std::fs::write(&shown, "SHELL-1").unwrap();
+    let session = service.prepare_held_session(Some(task));
+    let held = service.start_held_session(&session);
+    let session = session.as_str();
+    let viewer = |view| {
+        let mut command = match view {
+            View::Local => fixture.command(&["resume", session]),
+            View::Ticket => {
+                let mut command = fixture.command_from(
+                    &std::env::current_exe().unwrap(),
+                    &[
+                        "--exact",
+                        "routed_titles_follow_renames_and_keep_the_return_command",
+                        "--nocapture",
+                    ],
+                );
+                command
+                    .env("LOOPFLOW_TEST_TICKET_SESSION", session)
+                    .env("LOOPFLOW_TEST_TICKET_SOCKET", fixture.endpoint("machine"));
+                command
+            }
+            // Stand in for SSH with the destination’s raw stream.
+            View::Stream => fixture.command(&[
+                "session",
+                "resume",
+                "--",
+                "/usr/bin/env",
+                "LF_VIEWER_STREAM=1",
+                env!("CARGO_BIN_EXE_lf"),
+                "session",
+                "resume",
+                "--terminal",
+                &held,
+            ]),
+        };
+        command
+            .env("PATH", &path)
+            .env("HOST_LOG_DIR", fixture.home.path());
+        command
+    };
+    let rename = |name| {
+        let result = fixture
+            .command(&["session", "rename", session, name])
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+    };
+    let mut command = viewer(window);
+    command
+        .env("TMUX", "/tmp/lf-fixture-tmux,1,0")
+        .env("TMUX_PANE", "%1")
+        .env("TERM_PROGRAM", "tmux");
+    let mut first = Terminal::spawn_with_placement(command, Some(false));
+    first.wait_text("ready for");
+    fixture.wait_file_containing("tmux", "rename-window");
+    let tmux = r#"tmux:{"socket":"/tmp/lf-fixture-tmux","pane":"%1"}"#;
+    if window == View::Local {
+        fixture.wait_for_placement(session, tmux);
+        first.assert_no_store();
+    }
+    rename("Fresh title");
+    fixture.wait_file_containing("tmux", "rename-window -t %1 -- SHELL-1 Fresh title");
+    if window == View::Local {
+        first.assert_no_store();
+    }
+    first.keyboard.as_mut().unwrap().write_all(&[0x1d]).unwrap();
+    let returns = if window == View::Ticket {
+        "lf open --task SHELL-1".to_owned()
+    } else {
+        format!("lf resume {session}")
+    };
+    first.wait_text(&format!(
+        "Detached from “Fresh title”; it keeps running. Return with: {returns}"
+    ));
+    assert!(first.wait_exit().success());
+    fixture.wait_file_containing("tmux", "set-option -wu -t %1 automatic-rename");
+
+    let mut command = viewer(tab);
+    command
+        .env("CMUX_SOCKET_PATH", "/tmp/lf-fixture-cmux")
+        .env("CMUX_WORKSPACE_ID", "ws:2")
+        .env("CMUX_SURFACE_ID", "tab");
+    let mut second = Terminal::spawn_with_placement(command, Some(false));
+    fixture.wait_file_containing(
+        "cmux",
+        "rename-tab --workspace ws:2 --surface tab -- SHELL-1 Fresh title",
+    );
+    if tab == View::Local {
+        second.assert_no_store();
+    }
+    let update = |title| {
+        fixture
+            .sql()
+            .execute("UPDATE tasks SET issue_title=?1 WHERE id=?2", [title, task])
+            .unwrap();
+    };
+    update("New task");
+    fixture.wait_file_containing(
+        "cmux",
+        "rename-workspace --workspace ws:2 -- New task · SHELL-1",
+    );
+    std::fs::write(&shown, "Hand edited").unwrap();
+    update("Another task");
+    rename("Final title");
+    fixture.wait_file_containing(
+        "cmux",
+        "rename-tab --workspace ws:2 --surface tab -- SHELL-1 Final title",
+    );
+    if tab != View::Ticket {
+        fixture.wait_for_placement(
+            session,
+            if window == View::Local {
+                tmux
+            } else {
+                r#"cmux:{"socket":"/tmp/lf-fixture-cmux","workspace":"ws:2"}"#
+            },
+        );
+    }
+    if tab == View::Local {
+        second.assert_no_store();
+    }
+    second
+        .keyboard
+        .as_mut()
+        .unwrap()
+        .write_all(b"finish\r")
+        .unwrap();
+    second.wait_text(&format!("Left “Final title”. Continue with: {returns}"));
+    assert!(second.wait_exit().success());
+    assert_eq!(std::fs::read_to_string(shown).unwrap(), "Hand edited");
+    fixture.held_ends(&held);
+}
+
+impl Terminal {
+    fn assert_no_store(&self) {
+        let pid = self.child.id();
+        #[cfg(target_os = "linux")]
+        let files = std::fs::read_dir(format!("/proc/{pid}/fd"))
+            .unwrap()
+            .filter_map(|fd| std::fs::read_link(fd.unwrap().path()).ok())
+            .map(|path| path.display().to_string())
+            .collect::<Vec<_>>()
+            .join("\n");
+        #[cfg(not(target_os = "linux"))]
+        let files = {
+            let result = Command::new("lsof")
+                .args(["-nP", "-Fn", "-p", &pid.to_string()])
+                .output()
+                .unwrap();
+            assert!(result.status.success(), "{result:?}");
+            String::from_utf8(result.stdout).unwrap()
+        };
+        assert!(
+            !files.is_empty() && !files.contains("loopflow.db"),
+            "{files}"
+        );
+    }
 }
 
 /// Unviewed and quiet, a held terminal runs until its agent exits or Task
@@ -1694,6 +1918,92 @@ fn fresh_attach_replays_history_and_resizes_the_pty() {
 }
 
 #[test]
+fn unviewed_held_session_is_not_resized_during_server_recovery() {
+    let fixture = Fixture::new();
+    let mut service = ServerProof::start(&fixture, false);
+    let start = |name: &str| {
+        let held = fixture.start_held(&[
+            "python3",
+            "-c",
+            r#"
+import os, signal, sys, tty
+from pathlib import Path
+
+tty.setraw(0)
+home = Path.home()
+name = sys.argv[1]
+log = (home / name).open("wb", buffering=0)
+def resized(*args):
+    size = f"width={os.get_terminal_size().columns}\n".encode()
+    log.write(size)
+    os.write(1, size)
+
+signal.signal(signal.SIGWINCH, resized)
+if name == "wrapped":
+    sys.stdout.buffer.write(b"\x1b[H" * 750_000)
+    sys.stdout.buffer.flush()
+os.write(1, b"before\x1b[6n")
+assert sys.stdin.buffer.read(6) == b"\x1b[1;1R"
+(home / (name + "-ready")).write_text("ready")
+while os.read(0, 1) == b"?":
+    os.write(1, b"online")
+"#,
+            name,
+        ]);
+        fixture.wait_file(&format!("{name}-ready"));
+        held
+    };
+    let widths = |name: &str| std::fs::read_to_string(fixture.home.path().join(name)).unwrap();
+    let idle = start("idle");
+    let wrapped = start("wrapped");
+    let active = start("active");
+    let mut view = fixture.held_viewer(&active);
+    until_out(&mut view, "width=80\n");
+    for cols in [80, 100] {
+        service.restart();
+        service.ready();
+        view = fixture.held_attach(
+            &active,
+            json!({"kind":"attach","rows":24,"cols":cols,"from":view.position}),
+        );
+        let caught_up = view.until_event("live");
+        assert!(!caught_up
+            .iter()
+            .any(|item| matches!(item, Item::Snapshot(_))));
+        view.input("?");
+        until_out(&mut view, "online");
+        assert_eq!(widths("idle"), "");
+        assert_eq!(widths("wrapped"), "");
+    }
+    let mut repaint = fixture.held_viewer(&wrapped);
+    let initial = repaint.until_event("owner");
+    assert!(String::from_utf8_lossy(&out(&initial)).contains("before"));
+    until_out(&mut repaint, "width=80\n");
+    repaint.input("!");
+    repaint.finish();
+    assert_eq!(widths("wrapped"), "width=79\nwidth=80\n");
+
+    let mut later = fixture.held_viewer(&idle);
+    let initial = later.until_event("owner");
+    assert!(String::from_utf8_lossy(&out(&initial)).contains("before"));
+    until_out(&mut later, "width=80\n");
+
+    // Handoff at a new width, then reclaim at the same width.
+    let mut wide = fixture.held_attach(&active, json!({"kind":"attach","rows":24,"cols":120}));
+    until_out(&mut wide, "width=120\n");
+    view.request(json!({"kind":"resize","rows":24,"cols":120}));
+    view.request(json!({"kind":"focus","focused":true}));
+    until_owner(&mut wide, &view.id);
+    view.request(json!({"kind":"resize","rows":24,"cols":120}));
+    view.input("!");
+    view.finish();
+    later.input("!");
+    later.finish();
+    assert_eq!(widths("active"), "width=80\nwidth=100\nwidth=120\n");
+    assert_eq!(widths("idle"), "width=80\n");
+}
+
+#[test]
 fn wrapped_alt_screen_redraws_and_leaves_a_bounded_preview() {
     let fixture = Fixture::new();
     let _server = fixture.machine_server();
@@ -1701,7 +2011,7 @@ fn wrapped_alt_screen_redraws_and_leaves_a_bounded_preview() {
         "/bin/sh",
         "-c",
         r#"stty raw -echo
-trap 'printf "\r\nredraw:%s\r\n" "$(stty size)"' WINCH
+trap 'size=$(stty size); echo "$size" >> "$HOME/widths"; printf "\r\nredraw:%s\r\n" "$size"' WINCH
 printf '\033[?1049h\033[?2004h\033[?1000h\033[?1006h\033[>1u'
 for batch in 1 2 3 4 5 6 7; do
     awk 'BEGIN { for (i = 0; i < 10000; i++) printf "\033[H%064d", i }'
@@ -1756,6 +2066,7 @@ printf 'preview-end\033[6n\033]52;c;aGlzdG9yeQ==\007'
     assert_eq!(sizes[0]["rows"], 24);
     assert_eq!(sizes[0]["cols"], 80);
     assert!(events(&redraw, "resize").is_empty());
+    assert_eq!(fixture.wait_file("widths"), "24 79\n24 80\n");
 
     let mut changed = fixture.held_attach(&held, json!({"kind":"attach","rows":30,"cols":100}));
     let redraw = until(&mut changed, |items| {
@@ -1769,6 +2080,7 @@ printf 'preview-end\033[6n\033]52;c;aGlzdG9yeQ==\007'
     assert_eq!(sizes[0]["cols"], 100);
     std::fs::write(fixture.home.path().join("stop-wrap"), "").unwrap();
     changed.finish();
+    assert_eq!(fixture.wait_file("widths"), "24 79\n24 80\n30 100\n");
     fixture.held_ends(&held);
     let preview = fixture.wait_file(&format!("screens/{held}.screen"));
     let body = preview.strip_prefix("lf-terminal-screen/1\n").unwrap();
@@ -1940,10 +2252,12 @@ done
     assert!(!fixture.home.path().join("winch").exists());
 
     second.request(json!({"kind":"focus","focused":true}));
+    second.request(json!({"kind":"focus","focused":true}));
     until_owner(&mut first, &second.id);
     first.request(json!({"kind":"focus","focused":false}));
     first.request(json!({"kind":"controlled"}));
     first.until_reply();
+    second.request(json!({"kind":"focus","focused":false}));
     second.request(json!({"kind":"focus","focused":false}));
     second.input("second\n");
     until_out(&mut second, "24 80");
@@ -2216,12 +2530,13 @@ fn desktop_shell_bootstrap() -> String {
 }
 
 #[test]
-fn desktop_shell_reopens_an_unbound_workspace_from_outside_the_repo() {
+fn desktop_shell_reopens_an_unbound_workspace_without_title_commands() {
     let fixture = Fixture::new();
     let _server = fixture.machine_server();
     let task = "task_5e55105e000040008000000000000009";
     let machine = fixture.shell_task(task);
     let shell = fixture.shell(task, "unbound");
+    let path = fixture.named_provider("tmux", "#!/bin/sh\ntouch \"$HOME/tmux-called\"\n");
     fixture
         .sql()
         .execute(
@@ -2240,6 +2555,9 @@ fn desktop_shell_reopens_an_unbound_workspace_from_outside_the_repo() {
             "--id",
             &shell.id,
         ]);
+        cmd.env("PATH", &path)
+            .env("TMUX", "/tmp/lf-fixture-tmux,1,0")
+            .env("TMUX_PANE", "%1");
         cmd.current_dir(fixture.home.path());
         cmd
     };
@@ -2275,6 +2593,7 @@ fn desktop_shell_reopens_an_unbound_workspace_from_outside_the_repo() {
     assert_eq!(fixture.wait_file("second-pid"), pid);
     shell.close();
     second.wait_exit();
+    assert!(!fixture.home.path().join("tmux-called").exists());
     fixture.shell_settles(owner.as_str());
 }
 

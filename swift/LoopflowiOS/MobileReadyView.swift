@@ -4,14 +4,14 @@ import LoopflowMobile
 import SwiftUI
 
 struct MobileReadyView: View {
-    let feed: TaskFeed
+    let feed: WorkFeed
     let visible: Bool
     private var ready: MobileReadyFeed { feed.ready }
     private var hasRecovery: Bool { ready.warning != nil || !ready.receipts.isEmpty }
     let retry: () -> Void
-    let open: (MobileTask) -> Void
+    let open: (MobileWork) -> Void
     let openDeepLink: (URL) -> Void
-    @State private var opening: MobileTask?
+    @State private var opening: MobileWork?
     @State private var selected: Entry?
     @Environment(\.palette) private var palette
 
@@ -61,7 +61,7 @@ struct MobileReadyView: View {
                 if !hasRecovery && !ready.loaded && ready.failure == nil {
                     ProgressView()
                 } else if !hasRecovery, let failure = ready.failure, reports.isEmpty {
-                    StateView("Couldn’t load Waiting", sentence: failure) {
+                    StateView("Couldn’t load Waiting", failure: failure) {
                         Button("Retry", action: retry).buttonStyle(LoopflowButtonStyle())
                     }
                 } else if !hasRecovery && ready.loaded && ready.failure == nil
@@ -72,7 +72,7 @@ struct MobileReadyView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if let failure = ready.failure, !reports.isEmpty || hasRecovery {
                     HStack {
-                        MetaText(failure)
+                        MetaText(failure.line)
                         Spacer()
                         Button("Retry", action: retry).buttonStyle(LoopflowButtonStyle())
                     }
@@ -103,8 +103,8 @@ struct MobileReadyView: View {
     }
 
     func detail(_ entry: Entry) -> some View {
-        MobileReadyDetail(entry: entry, feed: feed, visible: visible) { task in
-            opening = task
+        MobileReadyDetail(entry: entry, feed: feed, visible: visible) { work in
+            opening = work
             selected = nil
         } openDeepLink: { url in
             selected = nil
@@ -115,9 +115,9 @@ struct MobileReadyView: View {
 
 private struct MobileReadyDetail: View {
     let entry: MobileReadyView.Entry
-    let feed: TaskFeed
+    let feed: WorkFeed
     let visible: Bool
-    let open: (MobileTask) -> Void
+    let open: (MobileWork) -> Void
     let openDeepLink: (URL) -> Void
     private var ready: MobileReadyFeed { feed.ready }
     @State private var previewingSession = false
@@ -128,9 +128,9 @@ private struct MobileReadyDetail: View {
         let checkpoints = work?.waitingStops(on: entry.machine) ?? []
         return List {
             Button("Open Work") {
-                let row = feed.row(entry.id) ?? MobileTaskRow(
+                let row = feed.row(entry.id) ?? MobileWorkRow(
                     id: entry.id, title: entry.title, placements: [.init(machine: entry.machine, execution: entry.work)])
-                open(MobileTask(row))
+                open(MobileWork(row))
             }
             .buttonStyle(LoopflowButtonStyle())
             .listRowGround()
@@ -197,7 +197,7 @@ struct ReadyCheckpointView: View {
 
 /// Always inside a List or ScrollView. Mounted rows can be outside its viewport.
 struct CheckpointReceipts: View {
-    let feed: TaskFeed
+    let feed: WorkFeed
     let visible: Bool
     var work: WorkId?
     var machine: String?
@@ -225,7 +225,7 @@ struct CheckpointReceipts: View {
 }
 
 struct MobileCheckpointReceiptView: View {
-    let feed: TaskFeed
+    let feed: WorkFeed
     let reply: CheckpointReply
     let visible: Bool
     @Environment(\.scenePhase) private var scenePhase
@@ -272,7 +272,7 @@ struct MobileCheckpointReceiptView: View {
 private struct ReadySessionView: View {
     let entry: MobileReadyView.Entry
     let session: SessionStatus
-    let feed: TaskFeed
+    let feed: WorkFeed
     let openWork: (URL) -> Void
     @Environment(\.openURL) private var openURL
     @State private var stream: SessionTranscriptStream?

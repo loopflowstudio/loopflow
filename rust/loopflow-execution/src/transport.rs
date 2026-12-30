@@ -9,6 +9,7 @@ pub mod input;
 mod lifetime;
 mod live_tail;
 mod native;
+pub(crate) use native::return_lines;
 mod output;
 mod relay;
 use relay::{attach_with_terminal, RelayInput, STDOUT_HOLDS_RECORD};
@@ -515,7 +516,13 @@ pub fn resize(fd: RawFd, rows: u16, cols: u16) -> io::Result<()> {
 /// Resize the PTY at `fd` and ask its foreground program to repaint: resizing
 /// to the same dimensions sends no signal.
 pub(crate) fn resize_foreground(fd: RawFd, rows: u16, cols: u16) -> io::Result<()> {
+    let unchanged = winsize(fd).is_some_and(|size| {
+        (size.ws_row, size.ws_col, size.ws_xpixel, size.ws_ypixel) == (rows, cols, 0, 0)
+    });
     resize(fd, rows, cols)?;
+    if !unchanged {
+        return Ok(());
+    }
     // SAFETY: the descriptor is a PTY this process holds; only its current
     // foreground group receives the nonterminating signal.
     unsafe {
@@ -550,6 +557,7 @@ struct Viewer {
     /// Tags this viewer's events; a program printing the same bytes lacks it.
     nonce: String,
     attached: bool,
+    placement: Option<hosted::LocalPlacement>,
     /// When this view last received input or focus, on its terminal's
     /// clock; the most recent live view sizes the terminal.
     active: u64,
@@ -569,7 +577,8 @@ struct Viewer {
     from: Option<u64>,
     /// Behind or ahead of the live stream: it receives only the PTY bytes
     /// that bring it to the live position, then the current state again.
-    catching_up: bool,
+    /// A resize or gap since this revision already requested a repaint.
+    catch_up_revision: Option<u64>,
     catch_up: Option<held::CatchUp>,
 }
 
@@ -584,6 +593,7 @@ impl Viewer {
             id: token()[..12].to_owned(),
             nonce: token()[..16].to_owned(),
             attached: false,
+            placement: None,
             active: 0,
             ready: false,
             heartbeat_at: Instant::now(),
@@ -595,7 +605,7 @@ impl Viewer {
             leaving: false,
             position: 0,
             from: None,
-            catching_up: false,
+            catch_up_revision: None,
             catch_up: None,
         }
     }
@@ -671,7 +681,7 @@ impl Viewer {
     /// Whether lf's reports and events may reach this viewer now. One
     /// catching up receives them once it reaches the live stream.
     fn current(&self) -> bool {
-        self.attached && !self.catching_up
+        self.attached && self.catch_up_revision.is_none()
     }
 
     fn reply(&mut self, answers: u64, reply: Reply) {
@@ -923,7 +933,7 @@ fn place_events(output: &output::Output, viewers: &mut Vec<Viewer>, announced: b
             return false;
         }
         !ready
-            || viewer.catching_up
+            || viewer.catch_up_revision.is_some()
             || viewer.events.is_empty()
             || viewer.flush_events().and_then(|()| viewer.flush()).is_ok()
     });
@@ -939,18 +949,18 @@ enum Span {
     Aside { through: Option<u64> },
 }
 
-pub fn size() -> (u16, u16) {
-    let mut size = libc::winsize {
-        ws_row: 24,
-        ws_col: 80,
-        ws_xpixel: 0,
-        ws_ypixel: 0,
-    };
-    // SAFETY: ioctl writes into a live winsize; failure leaves the defaults.
+fn winsize(fd: RawFd) -> Option<libc::winsize> {
+    // SAFETY: winsize contains only integers and ioctl borrows it for this call.
     unsafe {
-        libc::ioctl(0, libc::TIOCGWINSZ, &mut size);
+        let mut size = std::mem::zeroed::<libc::winsize>();
+        (libc::ioctl(fd, libc::TIOCGWINSZ, &mut size) == 0).then_some(size)
     }
-    dimensions(size.ws_row, size.ws_col)
+}
+
+pub fn size() -> (u16, u16) {
+    winsize(libc::STDIN_FILENO)
+        .map(|size| dimensions(size.ws_row, size.ws_col))
+        .unwrap_or((24, 80))
 }
 
 struct ViewerTerminal {
@@ -961,13 +971,10 @@ struct ViewerState {
     // ViewerTerminal restores modes before this announces any diagnostics.
     output: crate::terminal_output::TerminalOutput,
     original: Option<libc::termios>,
-    alternate: terminal::AlternateScreen,
+    modes: terminal::ViewerModes,
     restored: bool,
     /// This viewer took over a caller's terminal and reported a directory.
     retire_directory: bool,
-    /// The terminal reports focus to this view (DEC mode 1004), even after
-    /// the agent turns its own focus reports off.
-    reports_focus: bool,
 }
 
 impl ViewerState {
@@ -984,11 +991,11 @@ impl ViewerState {
     fn reset_display(&mut self) -> io::Result<()> {
         // Kitty keyboard state belongs to each screen; reset both when leaving.
         self.output.stdout.write_all(terminal::RESET_MODES)?;
-        if self.alternate.entered {
+        if self.modes.alternate_screen {
             self.output.stdout.write_all(b"\x1b[?1049l")?;
-            self.alternate.entered = false;
             self.output.stdout.write_all(terminal::RESET_MODES)?;
         }
+        self.modes = Default::default();
         self.output.stdout.write_all(terminal::RESET_DRAWING)
     }
 
@@ -1031,10 +1038,9 @@ impl ViewerTerminal {
         let state = Arc::new(Mutex::new(ViewerState {
             output,
             original,
-            alternate: Default::default(),
+            modes: Default::default(),
             restored: false,
             retire_directory: false,
-            reports_focus: false,
         }));
         let cleanup = Arc::downgrade(&state);
         crate::agent::register_interrupt_cleanup(move || {
@@ -1083,10 +1089,13 @@ impl ViewerTerminal {
     }
 
     /// Ask the terminal to report focus in and out; restoring it turns that off.
-    fn report_focus(&mut self) -> io::Result<()> {
+    fn ensure_focus_reporting(&mut self) -> io::Result<()> {
         let mut state = self.state.lock().expect("viewer terminal lock poisoned");
-        state.reports_focus = true;
-        state.screen(1).write_all(FOCUS_ON)
+        if !state.modes.focus_reporting && state.modes.at_ground() {
+            state.screen(1).write_all(FOCUS_ON)?;
+            state.modes.focus_reporting = true;
+        }
+        Ok(())
     }
 
     fn handoff(&mut self) -> io::Result<()> {
@@ -1099,20 +1108,11 @@ impl ViewerTerminal {
     fn write(&mut self, stream: u8, bytes: &[u8]) -> io::Result<()> {
         // An interrupt cannot restore the terminal midway through an output write.
         let mut state = self.state.lock().expect("viewer terminal lock poisoned");
-        state.alternate.observe(bytes);
-        state.screen(stream).write_all(bytes)?;
-        // An agent that stops its own focus reports leaves this view's on.
-        if stream != 2 && state.reports_focus && contains(bytes, b"\x1b[?1004l") {
-            state.screen(stream).write_all(FOCUS_ON)?;
-        }
-        Ok(())
+        state.modes.observe(bytes);
+        state.screen(stream).write_all(bytes)
     }
 }
 const FOCUS_ON: &[u8] = b"\x1b[?1004h";
-
-fn contains(bytes: &[u8], needle: &[u8]) -> bool {
-    bytes.windows(needle.len()).any(|window| window == needle)
-}
 
 /// Input on either side of a focus report must reach the holder in that order.
 fn focus_reports(mut bytes: &[u8]) -> impl Iterator<Item = (&[u8], Option<bool>)> {
@@ -1204,7 +1204,7 @@ fn relay_with_preview(
         state.output.configure_child(&mut command)?;
         command.env(
             RELAY_PREVIEW_ENV,
-            if state.alternate.entered {
+            if state.modes.alternate_screen {
                 "alternate"
             } else {
                 "primary"
@@ -1218,7 +1218,7 @@ fn relay_with_preview(
     pass_open(&mut command);
     let error = command.exec();
     tracing::warn!(%error, "cannot exec the terminal relay; relaying here");
-    attach_with_terminal(id, session, terminal, &mut RelayInput::new(focused))
+    attach_with_terminal(id, session, terminal, &mut RelayInput::new(focused)).map(drop)
 }
 
 const RELAY_FOCUSED_ENV: &str = "LF_RELAY_FOCUSED";

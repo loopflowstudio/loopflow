@@ -1200,8 +1200,17 @@ Work, Session, **Chat** or **TUI** mode, and keyboard focus.
   selection.
 - **Chat** keeps your transcript visible. You can edit your draft, including
   quotes and file references, while you wait to send it.
+- If a **Session feed** fails, its pane shows the error and **Retry**. Look in
+  **Brief** when no Session pane is visible. **Retry** clears the error and
+  reopens only that feed. If it fails again, you’ll see the new error. When a
+  feed ends normally, the notice says “feed closed” and has no button.
+  A Workspace page watches only the Sessions open in its panes.
 - **Changes**, **Files**, and **Workflow** keep the last content they
   loaded. If a refresh fails, use **Retry** above the content.
+- In **Brief → Settings & Routing**, a failed routing or spend read shows
+  **Routing unavailable** or **Spend unavailable** with the selectable machine
+  error and **Retry**. Retrying clears that notice and re-runs only that read,
+  leaving any loaded table data on screen.
 - **Review** keeps a Machine’s pages until it answers again or leaves the
   fleet. Other Machines still update their pages and synced landings. If
   none answer, the last landings stay visible. When Mini goes away, you

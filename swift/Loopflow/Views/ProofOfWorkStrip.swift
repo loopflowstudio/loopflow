@@ -54,7 +54,8 @@ public struct ProofOfWorkStrip<Revision: Equatable>: View {
                 if report.truncated { Text("Showing a limited set of verification receipts") }
             }
             if let reason = proof.failure {
-                Text("Could not refresh verification receipts. \(reason)")
+                Text("Could not refresh verification receipts.")
+                reason.inlineText
                 Button("Retry verification receipts") { retry += 1 }.buttonStyle(LoopflowButtonStyle())
             }
         }
@@ -84,8 +85,8 @@ public struct ProofOfWorkStrip<Revision: Equatable>: View {
 
     private func row(_ receipt: ProofReceipt) -> some View {
         let (symbol, color): (String, Color) = switch receipt.outcome {
-        case .passed: ("checkmark.circle", palette.successTone.ink)
-        case .failed: ("xmark.circle", palette.failureTone.ink)
+        case .passed: ("checkmark.circle", palette.success)
+        case .failed: ("xmark.circle", palette.failure)
         case .running: ("clock", palette.textSecondary)
         case .unknown: ("questionmark.circle", palette.textSecondary)
         }
@@ -122,7 +123,7 @@ public struct ProofOfWorkStrip<Revision: Equatable>: View {
         } catch is CancellationError {
         } catch {
             guard !Task.isCancelled else { return }
-            proof = proof.failed(error.localizedDescription)
+            proof = proof.failed(FailureText(error))
         }
     }
 }

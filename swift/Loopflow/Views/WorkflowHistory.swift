@@ -16,7 +16,7 @@ public struct WorkflowHistory<Current: View, Steps: View>: View {
     private let machine: String?
     private let primary: RunId?
     private let cachedAt: UnixSeconds?
-    private let message: (any Error) -> String
+    private let message: (any Error) -> FailureText
     private let current: () -> Current
     private let steps: (Run) -> Steps
 
@@ -33,7 +33,7 @@ public struct WorkflowHistory<Current: View, Steps: View>: View {
     @State private var retry = 0
 
     public init(query: RegistryQuery, work: WorkId, machine: String?, primary: RunId?, cachedAt: UnixSeconds? = nil,
-                message: @escaping (any Error) -> String = { $0.localizedDescription },
+                message: @escaping (any Error) -> FailureText = FailureText.init,
                 @ViewBuilder current: @escaping () -> Current, @ViewBuilder steps: @escaping (Run) -> Steps) {
         self.query = query
         self.work = work

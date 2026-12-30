@@ -4,15 +4,15 @@ import Observation
 import SwiftUI
 import LoopflowMobile
 
-/// The Machine's Tasks under one filter, kept current while the list is on screen.
+/// The live Work tree and the phone’s pending changes.
 @MainActor
 @Observable
-final class TaskFeed {
+final class WorkFeed {
     /// The last reading; while reads fail it keeps what the list showed and the Notice says why.
-    private var tasks: Reading<MobileWorkTree> = .loading {
+    private var works: Reading<MobileWorkTree> = .loading {
         didSet {
             cachedTree = nil
-            notices.read("tasks", "Work", from: oldValue.failure, to: tasks.failure, link: pendingChanges.link,
+            notices.read("tasks", "Work", from: oldValue.failure?.line, to: works.failure?.line, link: pendingChanges.link,
                          action: Notice.Action("Try again") { [weak self] in Task { await self?.start() } })
         }
     }
@@ -31,8 +31,8 @@ final class TaskFeed {
     var currentReadingLink: Int? { pendingChanges.isCurrent(readingLink) ? readingLink : nil }
 
     var tree: MobileWorkTree? {
-        if let current = tasks.current, currentReadingLink != nil { return current }
-        if cachedTree == nil { cachedTree = tasks.value?.cached }
+        if let current = works.current, currentReadingLink != nil { return current }
+        if cachedTree == nil { cachedTree = works.value?.cached }
         return cachedTree
     }
 
@@ -59,7 +59,7 @@ final class TaskFeed {
     @ObservationIgnored private var requested: Interaction?
     @ObservationIgnored private var waiting: Interaction?
     let client: RemoteMobileClient
-    @ObservationIgnored private var observation: RemoteTaskObservation?
+    @ObservationIgnored private var observation: RemoteWorkObservation?
     @ObservationIgnored private var generation = 0
     private enum Lifetime { case active, replaced, forgetting, forgotten }
     @ObservationIgnored private var lifetime = Lifetime.active
@@ -68,7 +68,7 @@ final class TaskFeed {
         self.client = client
         sessionChats = SessionChats(client: client)
         pendingChanges = PendingChanges(send: { try await client.change($0, requestID: $1) },
-                                        describe: machineConnectionMessage, transportReportsLink: true)
+                                        describe: { machineConnectionMessage($0).line }, transportReportsLink: true)
         ready = MobileReadyFeed(client: client, changes: pendingChanges, notices: notices)
     }
 
@@ -77,7 +77,7 @@ final class TaskFeed {
             self.tree?.destinations(on: self.client.machineID)
         }, refresh: {
             await self.refresh()
-            if let failure = self.tasks.failure { throw RegistryQueryError(failure) }
+            if let failure = self.works.failure { throw RegistryQueryError(failure: failure) }
         })
     }
 
@@ -107,8 +107,8 @@ final class TaskFeed {
             .first { $0.id == id }?.title
     }
 
-    var loaded: Bool { tasks.value != nil }
-    var failed: Bool { tasks.failure != nil }
+    var loaded: Bool { works.value != nil }
+    var failed: Bool { works.failure != nil }
     var emptyTitle: String {
         switch filter {
         case .all: "No open Work"
@@ -117,43 +117,43 @@ final class TaskFeed {
         }
     }
 
-    func shown(in scope: WorkId?) -> (agents: [MobileTaskRow], rows: [MobileTaskRow]) {
+    func shown(in scope: WorkId?) -> (agents: [MobileWorkRow], rows: [MobileWorkRow]) {
         guard let tree else { return ([], []) }
         let term = self.term
         let candidates = browsingTree ? tree.rows(in: scope) : tree.descendants(of: scope)
-        let rows = pendingChanges.apply(to: candidates, readAt: tasks.readAt).filter { row in
+        let rows = pendingChanges.apply(to: candidates, readAt: works.readAt).filter { row in
             row.belongs(to: filter) && (term.isEmpty || row.title.localizedStandardContains(term)
                 || row.shortName?.localizedStandardContains(term) == true
                 || row.identifier?.localizedStandardContains(term) == true
                 || row.location?.worktree.localizedStandardContains(term) == true)
         }
         guard term.isEmpty else { return ([], rows) }
-        let agents = pendingChanges.apply(to: tree.agents(under: scope), readAt: tasks.readAt)
+        let agents = pendingChanges.apply(to: tree.agents(under: scope), readAt: works.readAt)
             .filter { !$0.ended && !$0.placements.isEmpty }
         return (agents, rows)
     }
 
-    /// One Task with this phone's pending changes made.
-    func row(_ id: WorkId) -> MobileTaskRow? {
-        tree?.rows[id].flatMap { pendingChanges.apply(to: [$0], readAt: tasks.readAt).first }
+    /// A row with this phone’s pending changes applied.
+    func row(_ id: WorkId) -> MobileWorkRow? {
+        tree?.rows[id].flatMap { pendingChanges.apply(to: [$0], readAt: works.readAt).first }
     }
 
     /// The parent awaiting a decision about its open children.
-    var completing: MobileTaskRow?
+    var completing: MobileWorkRow?
 
-    func complete(_ task: MobileTaskRow, children: TaskChildPolicy? = nil, show: (@MainActor () -> Void)? = nil) {
-        let work = task.id
-        let parent = task.openChildren > 0 ? task : tree?.rows[work]
+    func complete(_ row: MobileWorkRow, children: TaskChildPolicy? = nil, show: (@MainActor () -> Void)? = nil) {
+        let work = row.id
+        let parent = row.openChildren > 0 ? row : tree?.rows[work]
         if children == nil, let parent, parent.openChildren > 0 {
             completing = parent
             return
         }
         completing = nil
-        let issue = task.issue
+        let issue = row.issue
         let action = Notice.Action(children == nil ? "Undo" : "Reopen") { [weak self] in
             self?.change(.workReopen(work: work), issue: issue, verb: "reopened")
         }
-        notices.post(Notice("Completed \(task.noticeName)", key: "complete-\(work.rawValue)", action: action))
+        notices.post(Notice("Completed \(row.noticeName)", key: "complete-\(work.rawValue)", action: action))
         change(.workComplete(work: work, children: children), issue: issue, verb: "completed",
                show: show.map { Notice.Action("Show", perform: $0) })
     }
@@ -175,19 +175,19 @@ final class TaskFeed {
         // The last reading, shown at once while the Machine answers.
         let saved = client.savedReadings
         let (restored, savedAt) = await Task.detached(priority: .userInitiated) {
-            (RemoteTaskObservation.restore(saved), saved.savedAt(.works))
+            (RemoteWorkObservation.restore(saved), saved.savedAt(.works))
         }.value
         guard current == generation else { return }
         if let restored {
-            tasks = restored
+            works = restored
             receivedAt = savedAt
             Perf.launch("tasks_saved")
         } else {
-            tasks = .loading
+            works = .loading
             receivedAt = nil
         }
         observation = InteractionTrace.$current.withValue(waiting) {
-            client.observeTasks { [weak self] result in
+            client.observeWork { [weak self] result in
                 guard let self, current == self.generation else { return }
                 switch result {
                 case .success(let update):
@@ -195,12 +195,12 @@ final class TaskFeed {
                     if let reason = update.failure {
                         self.waiting?.finish(.failed)
                         self.waiting = nil
-                        self.tasks = self.tasks.failed(reason)
+                        self.works = self.works.failed(reason)
                         return
                     }
-                    guard self.tasks.yields(to: update) else { return }
+                    guard self.works.yields(to: update) else { return }
                     self.readingLink = self.pendingChanges.linkGeneration
-                    if update != self.tasks { self.tasks = update }
+                    if update != self.works { self.works = update }
                     if let tree = update.current {
                         self.submissions.observed(tree.rows)
                     }
@@ -210,7 +210,7 @@ final class TaskFeed {
                 case .failure(let error):
                     self.waiting?.finish(.failed)
                     self.stop()
-                    self.tasks = self.tasks.failed(machineConnectionMessage(error))
+                    self.works = self.works.failed(machineConnectionMessage(error))
                 }
             }
         }
@@ -233,7 +233,7 @@ final class TaskFeed {
         submissions.reconcile()
         do { try await observation.refresh() } catch {
             guard self.observation === observation, !Task.isCancelled else { return }
-            tasks = tasks.failed(machineConnectionMessage(error))
+            works = works.failed(machineConnectionMessage(error))
         }
     }
 
@@ -257,7 +257,7 @@ final class TaskFeed {
         sessionChats.invalidate()
         client.invalidate()
         completing = nil
-        tasks = .loading
+        works = .loading
         receivedAt = nil
     }
 
@@ -278,7 +278,7 @@ final class TaskFeed {
     }
 }
 
-extension MobileTaskRow {
+extension MobileWorkRow {
     var issue: String { identifier ?? "Work" }
     var noticeName: String { shortName ?? identifier ?? title }
 }
@@ -289,10 +289,10 @@ struct MachineMenu {
     let forget: () -> Void
 }
 
-struct TaskListView: View {
-    let feed: TaskFeed
+struct WorkListView: View {
+    let feed: WorkFeed
     let machineMenu: MachineMenu
-    let open: (MobileTask) -> Void
+    let open: (MobileWork) -> Void
     let scope: WorkId?
     let active: String?
     @Binding var agentsExpanded: Bool
@@ -302,7 +302,7 @@ struct TaskListView: View {
     @State private var handledAgentsJump = 0
     @State private var laidOutAgents = false
     @State private var creation: MobileTaskCreation?
-    @State private var created: MobileTask?
+    @State private var created: MobileWork?
     @State private var captureError: String?
     @Environment(\.theme) private var theme
 
@@ -316,20 +316,20 @@ struct TaskListView: View {
         }
     }
 
-    private func grouped(_ tasks: [MobileTaskRow]) -> (visible: [MobileTaskRow], quiet: [MobileTaskRow]) {
-        var visible: [MobileTaskRow] = [], quiet: [MobileTaskRow] = []
-        for task in tasks {
-            if task.primarySession == nil, task.state?.isAgent != true,
-               feed.tree?.scopes.canScope(task.id) != true, feed.submissions.note(for: task.id) == nil {
-                quiet.append(task)
+    private func grouped(_ rows: [MobileWorkRow]) -> (visible: [MobileWorkRow], quiet: [MobileWorkRow]) {
+        var visible: [MobileWorkRow] = [], quiet: [MobileWorkRow] = []
+        for row in rows {
+            if row.primarySession == nil, row.state?.isAgent != true,
+               feed.tree?.scopes.canScope(row.id) != true, feed.submissions.note(for: row.id) == nil {
+                quiet.append(row)
             } else {
-                visible.append(task)
+                visible.append(row)
             }
         }
         return (visible, quiet)
     }
 
-    private var current: MobileTaskRow? { scope.flatMap(feed.row) }
+    private var current: MobileWorkRow? { scope.flatMap(feed.row) }
 
     var body: some View {
         @Bindable var feed = feed
@@ -397,9 +397,9 @@ struct TaskListView: View {
             if let created { open(created) }
             created = nil
         }) { model in
-            MobileNewTaskView(model: model) { task in
+            MobileNewTaskView(model: model) { work in
                 guard creation === model else { return }
-                created = task
+                created = work
                 creation = nil
             }
         }
@@ -407,7 +407,7 @@ struct TaskListView: View {
             if let current {
                 ToolbarItem(placement: .principal) {
                     Button {
-                        open(MobileTask(current))
+                        open(MobileWork(current))
                     } label: {
                         Text(verbatim: title)
                             .font(Typography.textStrong)
@@ -517,28 +517,28 @@ struct TaskListView: View {
         .listRowGround()
     }
 
-    func link(_ task: MobileTaskRow) -> some View {
-        let parent = feed.browsingTree ? feed.tree?.parentRollup(task.id) : nil
-        let status = parent?.strongest.map(TaskRowStatus.init) ?? task.status
+    func link(_ row: MobileWorkRow) -> some View {
+        let parent = feed.browsingTree ? feed.tree?.parentRollup(row.id) : nil
+        let status = parent?.strongest.map(TaskRowStatus.init) ?? row.status
         let context: String? = if case .unavailable(let reason) = status {
-            feed.submissions.note(for: task.id) ?? reason
+            feed.submissions.note(for: row.id) ?? reason
         } else if parent == nil {
-            task.context ?? feed.submissions.note(for: task.id)
+            row.context ?? feed.submissions.note(for: row.id)
         } else { nil }
-        let title = parent == nil ? task.title : task.displayName
+        let title = parent == nil ? row.title : row.displayName
         return Button {
-            if parent != nil { stepIn(task.id) } else { open(MobileTask(task)) }
+            if parent != nil { stepIn(row.id) } else { open(MobileWork(row)) }
         } label: {
-            TaskRow(id: task.id.rawValue, title: title, identifier: task.identifier, status: status,
-                    auto: task.auto, context: context,
-                    openCount: parent?.open, selected: task.id.rawValue == active)
+            TaskRow(id: row.id.rawValue, title: title, identifier: row.identifier, status: status,
+                    auto: row.auto, context: context,
+                    openCount: parent?.open, selected: row.id.rawValue == active)
                 .contentShape(Rectangle())
                 .accessibilityElement(children: .combine)
         }
         .buttonStyle(.plain)
         .swipeActions(edge: .trailing) {
-            if !task.isRepository && !task.ended {
-                Button("Complete", systemImage: "checkmark") { feed.complete(task) { open(MobileTask(task)) } }
+            if !row.isRepository && !row.ended {
+                Button("Complete", systemImage: "checkmark") { feed.complete(row) { open(MobileWork(row)) } }
                     .tint(theme.palette.success)
                     .disabled(!feed.pendingChanges.acceptsChanges)
             }

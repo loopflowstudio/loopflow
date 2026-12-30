@@ -106,8 +106,8 @@ struct WorkCompanionTests {
         await tree.receive(.available(frame))
         #expect(await log.reads.count == 3)
         await tree.toggle("Sources")
-        await tree.receive(.unavailable(lastGood: frame, reason: "Offline"))
-        #expect(tree.failure == "Offline")
+        await tree.receive(.unavailable(lastGood: frame, reason: .machine("Offline")))
+        #expect(tree.failure == .machine("Offline"))
         await tree.receive(.available(frame))
         #expect(tree.failure == nil && tree.listings["Sources"] == nil)
         let reads = await log.reads

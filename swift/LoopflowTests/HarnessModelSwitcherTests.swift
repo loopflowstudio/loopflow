@@ -110,7 +110,7 @@ struct HarnessModelSwitcherTests {
         }
         #expect(loads == [false, false])
         #expect(cache.readings["mac"]?.current == catalog)
-        #expect(cache.readings["rental"]?.failure == "Machine unreachable")
+        #expect(cache.readings["rental"]?.failure == .sentence("Machine unreachable"))
         await cache.load("rental", refresh: true) { refresh in loads.append(refresh); return catalog }
         #expect(loads == [false, false, true])
         #expect(cache.readings["rental"]?.current == catalog)

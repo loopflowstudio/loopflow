@@ -75,7 +75,7 @@ struct PendingChangesTests {
     func completeThenUndo(commitBeforeDrop: Bool) async throws {
         let complete = ServedWrite.workComplete(work: work, children: .rehome)
         let reopen = ServedWrite.workReopen(work: work)
-        var row = MobileTaskRow(id: work, identifier: "LOO-2", title: "Review")
+        var row = MobileWorkRow(id: work, identifier: "LOO-2", title: "Review")
         var saved: [String: Revisions] = [:]
         var writes: [ServedWrite] = []
         var keys: [String] = []
@@ -163,11 +163,11 @@ struct PendingChangesTests {
     private typealias Updates = AsyncThrowingStream<ServerSubscriptionUpdate, any Error>
     private typealias WorkReadings = AsyncThrowingStream<Reading<MobileWorkTree>, any Error>
 
-    private func observeTasks(_ saved: SavedReadings) -> (RemoteTaskObservation, WorkReadings, Updates.Continuation, Updates.Continuation) {
+    private func observeWork(_ saved: SavedReadings) -> (RemoteWorkObservation, WorkReadings, Updates.Continuation, Updates.Continuation) {
         let works = Updates.makeStream()
         let machines = Updates.makeStream()
         let readings = WorkReadings.makeStream(bufferingPolicy: .bufferingNewest(1))
-        let observation = RemoteTaskObservation(saved: saved, observe: { read in
+        let observation = RemoteWorkObservation(saved: saved, observe: { read in
             let feed = read == .machinesState() ? machines : works
             return ServerWatch(updates: feed.stream, checkpoint: { _ in }, cancel: { feed.continuation.finish() })
         }) { result in
@@ -192,10 +192,10 @@ struct PendingChangesTests {
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let saved = SavedReadings(machine: "home_fixture", directory: directory)
-        let (observation, joined, works, machines) = observeTasks(saved)
+        let (observation, joined, works, machines) = observeWork(saved)
         defer { observation.close() }
-        works.yield(.unavailable(ServerLink.disconnected))
-        machines.yield(.unavailable(ServerLink.disconnected))
+        works.yield(.unavailable(.sentence(ServerLink.disconnected)))
+        machines.yield(.unavailable(.sentence(ServerLink.disconnected)))
         let refresh = Task { try await observation.refresh() }
         refresh.cancel()
         await #expect(throws: CancellationError.self) { try await refresh.value }
@@ -211,10 +211,10 @@ struct PendingChangesTests {
         let attendance = try JSONDecoder().decode(WorkAttendance.self, from: loadFixtureData("contract_work_attendance.json"))
         let execution = attendance.execution
         let run = try #require(execution.primaryRun)
-        let row = MobileTaskRow(id: execution.workId, title: "Review",
+        let row = MobileWorkRow(id: execution.workId, title: "Review",
                                 placements: [.init(machine: "mini", execution: execution)])
         let pause = ServedWrite.runPause(work: row.id, run: run.id, machine: "mini")
-        func preview(_ write: ServedWrite, on source: MobileTaskRow) -> MobileTaskRow {
+        func preview(_ write: ServedWrite, on source: MobileWorkRow) -> MobileWorkRow {
             let changes = PendingChanges { _, _ in nil }
             changes.make(write, subject: source.title, verb: "changed", notices: notices)
             return changes.apply(to: [source], readAt: nil)[0]
@@ -254,7 +254,7 @@ struct PendingChangesTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let paired = "home_00000000000000000000000000000002"
         let saved = SavedReadings(machine: paired, directory: directory)
-        let (observation, joined, works, machines) = observeTasks(saved)
+        let (observation, joined, works, machines) = observeWork(saved)
         defer { observation.close() }
         var readings = joined.makeAsyncIterator()
         func nextReading() async throws -> Reading<MobileWorkTree> {
@@ -284,7 +284,7 @@ struct PendingChangesTests {
         machines.yield(try fleet(fence - 1))
         let initial = try await nextReading()
         let row = try #require(initial.current?.agents(under: nil).first)
-        let restored = try #require(RemoteTaskObservation.restore(saved)?.value)
+        let restored = try #require(RemoteWorkObservation.restore(saved)?.value)
         #expect(restored == initial.current?.cached)
         #expect(restored.agents(under: nil).isEmpty)
         #expect(restored.rows[row.id]?.unread != nil)
@@ -403,8 +403,8 @@ struct PendingChangesTests {
     @Test(.timeLimit(.minutes(1)))
     func completionUsesWorkIdentityForOrderingAndPreviews() async {
         let other = WorkId("task_22222222222222222222222222222222")
-        let rows = [MobileTaskRow(id: work, identifier: "RENAMED", title: "First"),
-                    MobileTaskRow(id: other, identifier: "LOO-2", title: "Second")]
+        let rows = [MobileWorkRow(id: work, identifier: "RENAMED", title: "First"),
+                    MobileWorkRow(id: other, identifier: "LOO-2", title: "Second")]
         var independent: [ServedWrite] = []
         let changes = PendingChanges { write, key in
             if write == .workComplete(work: work, children: nil) { return try await machine.send(write, key) }
@@ -426,7 +426,7 @@ struct PendingChangesTests {
     @Test func unassignClearsLocalControlsUntilRefreshed() async {
         let changes = changes()
         let work = WorkId("repo_studio")
-        var row = MobileTaskRow(id: work, identifier: "LOO-2", title: "Second", owner: "Laptop",
+        var row = MobileWorkRow(id: work, identifier: "LOO-2", title: "Second", owner: "Laptop",
                                 shortName: "studio", repository: work, openChildren: 3, unread: "Offline")
         row.auto = true
         row.attended = true
@@ -570,7 +570,7 @@ struct PendingChangesTests {
         let newer = reading(6)
         #expect(!newer.yields(to: reading(5)))
         #expect(reading(5).yields(to: newer))
-        #expect(newer.yields(to: newer.failed("offline")))
+        #expect(newer.yields(to: newer.failed(.machine("offline"))))
     }
 
     @Test func aNewEventReplacesTheLastAndARefreshedOneRestarts() {

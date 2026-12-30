@@ -19,8 +19,8 @@ struct MobileWorkflowView: View {
             if primary != nil {
                 switch current {
                 case .loading: StateView("Reading workflow…")
-                case .failed(let message):
-                    StateView("Workflow unavailable", sentence: message) { Button("Retry", action: retry) }
+                case .failed(let failure):
+                    StateView("Workflow unavailable", failure: failure) { Button("Retry", action: retry) }
                 case .value(let run): steps(run)
                 }
             }

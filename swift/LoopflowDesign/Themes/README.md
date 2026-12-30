@@ -63,10 +63,20 @@ the editor explains why and disables **Apply**.
 
 ## Derived app roles
 
-`GhosttyThemeMapping` uses ANSI 4 for action, focus, and a muted Working color,
-3 for Waiting, 1 for failure, 2 for success, and 5 for Available. Available
-status text uses secondary text with no dot. The ready bell uses
-`loopflow-available-ink`.
+**Customize → Status** edits the three inks Desktop and Mobile use for status
+dots, callouts, and Machine health. Each ink needs 4.5:1 contrast on app
+surfaces and 3:1 on selected rows. Missing inks derive from the ANSI palette.
+
+| Picker | Theme key | ANSI | Theme card |
+| --- | --- | --- | --- |
+| Warning | `loopflow-warning-ink` | 3 | Waiting |
+| Error | `loopflow-failure-ink` | 1 | Failed |
+| Success | `loopflow-success-ink` | 2 | Landed |
+
+ANSI 4 supplies action and focus colors and a muted `loopflow-working-ink`.
+Working and Stopped rows stay neutral. Desktop preserves the Working ink and
+all four status fills for Review pages and the website. These colors have
+no pickers and their contrast never blocks **Apply**.
 
 If `loopflow-desk` is missing, Desktop darkens the stage color until it reaches
 1.17:1 contrast or black. Loopflow Light sets `loopflow-desk` to `#f6f6f4`
@@ -80,12 +90,34 @@ to `loopflow-text` at 12% opacity in dark themes and 13% in light themes.
 
 Loopflow checks the blended color on the desk, both stages, `loopflow-surface`
 (bordered rows and pickers) and `loopflow-background` (sheets and the Choose
-Theme preview). Primary and secondary text need 4.5:1 contrast and status
-icons need 3:1. Ghostty imports fit text to these colors by default.
+Theme preview). Primary and secondary text need 4.5:1 contrast. Status icons
+and the keyboard focus ring (`loopflow-accent-ink`) need 3:1.
 
-In Loopflow Dark, raising opacity to 18% keeps the desk and stage readable
-but drops secondary text on bordered rows to 4.32:1. Desktop disables
-**Apply** and reports each failing blend once.
+Loopflow uses the row tint and opacity to derive missing app backgrounds,
+text, status colors and focus ink. This import passes on Desktop and Mobile
+with a 30% highlight.
+
+```text
+background = #1e1e2e
+foreground = #8c8fa1
+loopflow-selection-opacity = 0.30
+```
+
+Adding `loopflow-accent-ink = #acb2ba` makes the focus ring too faint on
+bordered rows. Choose a lighter ink or omit the key to let Loopflow derive it.
+
+```text
+App selected row focus ring requires 3.0:1 contrast (#ACB2BA on #5E5E69).
+```
+
+With the default tint, derived colors can keep rows readable through 45%
+in dark themes and 49% in light themes. A muted tint can preserve more of
+the original background. Loopflow keeps the requested opacity even when
+contrast falls short.
+
+Explicit `loopflow-` colors stay fixed. In Loopflow Dark, raising opacity to
+18% keeps the desk and stage readable but drops secondary text on bordered rows
+to 4.32:1. Desktop disables **Apply** and reports each failing blend once.
 
 ```text
 App selected row secondary text requires 4.5:1 contrast (#C9C6C1 on #555657).
@@ -144,11 +176,11 @@ In `~/.config/ghostty/themes`, make the same edits by hand.
 - `loopflow-waiting-ink` → `loopflow-warning-ink`
 - `loopflow-waiting-fill` → `loopflow-warning-fill`
 
-Desktop ignores `loopflow-titlebar` and `loopflow-work-selected-secondary-text`.
-**Apply** saves the personal theme with current keys only.
-
-**Import file…** leaves the source untouched, lists old keys under the theme
-name and derives colors for missing roles.
+Desktop ignores `loopflow-titlebar`, `loopflow-work-selected-secondary-text`,
+`loopflow-available-ink`, `loopflow-available-fill`, `loopflow-stopped-ink`,
+and `loopflow-stopped-fill`. **Import file…** lists each retired key under
+the theme name and leaves the source untouched. **Apply** writes the personal
+theme with current keys only.
 
 ## Diff highlights
 

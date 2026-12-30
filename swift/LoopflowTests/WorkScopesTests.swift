@@ -329,7 +329,7 @@ struct MobileWorkTreeTests {
         #expect(branch.strongest?.failed == true)
         #expect(tree.agents(under: repo).map(\.id) == [WorkId("failed"), WorkId("working")])
         #expect(tree.parentRollup(WorkId("intermediate")) == nil)
-        #expect(MobileTaskRow(id: WorkId("named"), identifier: "LOO-9", title: "Full title", shortName: "short").displayName == "short")
-        #expect(MobileTaskRow(id: WorkId("plain"), identifier: "LOO-9", title: "Full title").displayName == "Full title")
+        #expect(MobileWorkRow(id: WorkId("named"), identifier: "LOO-9", title: "Full title", shortName: "short").displayName == "short")
+        #expect(MobileWorkRow(id: WorkId("plain"), identifier: "LOO-9", title: "Full title").displayName == "Full title")
     }
 }

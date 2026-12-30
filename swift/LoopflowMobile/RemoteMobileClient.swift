@@ -87,11 +87,11 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         RegistryQuery.served(readDeadline: ServerLink.readDeadline) { [self] in try await connection() }
     }
 
-    /// Tasks in the fleet’s visible repositories, kept current.
-    public func observeTasks(
+    /// Work in the fleet’s visible repositories, kept current.
+    public func observeWork(
         deliver: @escaping @MainActor (Result<Reading<MobileWorkTree>, any Error>) -> Void
-    ) -> RemoteTaskObservation {
-        RemoteTaskObservation(saved: savedReadings, observe: observe, deliver: deliver)
+    ) -> RemoteWorkObservation {
+        RemoteWorkObservation(saved: savedReadings, observe: observe, deliver: deliver)
     }
 
     /// A Work's unfinished Sessions on the Machine that runs it, headless ones
@@ -125,7 +125,7 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         enum CodingKeys: String, CodingKey { case ticket, expiresInMs = "expires_in_ms" }
     }
 
-    /// The Session the Task opens on, as the Machines report it; nil before it
+    /// The Session the Work opens on, as the Machines report it; nil before it
     /// has one. An unreachable owner throws, so it never reads as none.
     public func primarySession(task: String) async throws -> String? {
         try await primarySession(of: query.workDetail(task).work)
@@ -133,7 +133,7 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
 
     private func primarySession(of work: Work) async throws -> String? {
         let owner = work.owner?.machineId
-        var placements: [MobileTaskRow.Placement] = []
+        var placements: [MobileWorkRow.Placement] = []
         var unread: String?
         let machines = try await connection().read(.machinesState(), deadline: ServerLink.readDeadline)
             .decode(FleetState.self).machines
@@ -146,9 +146,9 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
                 if machine.machine == owner { unread = reason }
             }
         }
-        let row = MobileTaskRow(id: work.id, title: work.title, owner: owner, placements: placements)
+        let row = MobileWorkRow(id: work.id, title: work.title, owner: owner, placements: placements)
         if let session = row.primarySession { return session }
-        if let unread { throw RegistryQueryError(unread) }
+        if let unread { throw RegistryQueryError(machine: unread) }
         return nil
     }
 
@@ -206,9 +206,9 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         enum CodingKeys: String, CodingKey { case terminalID = "terminal_id" }
     }
 
-    /// Start the terminal where the Task runs: continue a recorded conversation
+    /// Start the terminal where the Work runs: continue a recorded conversation
     /// whose terminal stopped under a fresh request ID, or the
-    /// phone's shell in the Task's checkout (repeating its ID starts nothing).
+    /// phone's shell in the Work's checkout (repeating its ID starts nothing).
     func start(_ terminal: TerminalTarget, task: String, size: TerminalGeometry,
                progress: @escaping @Sendable (String) -> Void = { _ in }) async throws {
         let operation: ServerOperation
@@ -226,7 +226,7 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         _ = try await connection().request(operation, progress: progress).decode(Started.self)
     }
 
-    /// The phone's one shell in a Task, named the same on every Machine.
+    /// The phone's one shell in a Work, named the same on every Machine.
     static func shellID(task: String) -> String { "mobile-\(task)" }
 
     public func reconnect(_ repository: WorkId, at path: String, on machine: String?) async throws {
@@ -259,10 +259,10 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
                                     deadline: ServerLink.readDeadline).decode(CreationLookup?.self)
     }
 
-    /// One Task as `work.show` reads it, with the conversation it has now.
-    public func task(id: String) async throws -> MobileTask {
+    /// One Work as `work.show` reads it, with the conversation it has now.
+    public func work(id: String) async throws -> MobileWork {
         let detail = try await query.workDetail(id)
-        return MobileTask(detail, primarySession: try await primarySession(of: detail.work))
+        return MobileWork(detail, primarySession: try await primarySession(of: detail.work))
     }
 
     /// The Machine's identity from its welcome. The negotiated revision is the
@@ -332,7 +332,7 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         }
     }
 
-    /// A Task change under its request ID; a repeat after a lost answer runs nothing.
+    /// A Work change under its request ID; a repeat after a lost answer runs nothing.
     public func change(_ change: ServedWrite, requestID: String) async throws -> Revisions? {
         try await connection().write(change, requestID: requestID).revisions
     }

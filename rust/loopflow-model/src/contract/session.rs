@@ -15,8 +15,6 @@ pub struct Session {
     #[serde(deserialize_with = "Option::deserialize")]
     pub work_id: Option<WorkId>,
     #[serde(deserialize_with = "Option::deserialize")]
-    pub workspace_id: Option<WorkspaceId>,
-    #[serde(deserialize_with = "Option::deserialize")]
     pub run_id: Option<RunId>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub run_step_id: Option<RunStepId>,
@@ -44,6 +42,8 @@ pub struct SessionStatus {
     pub state: SessionState,
     #[serde(deserialize_with = "Option::deserialize")]
     pub availability: Option<SessionAvailability>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub workspace_id: Option<WorkspaceId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

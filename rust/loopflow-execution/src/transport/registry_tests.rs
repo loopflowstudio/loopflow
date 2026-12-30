@@ -278,6 +278,18 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
     let mut view = View::attach_sized(&terminal, None, 96);
     view.wait_for("first-ready");
     wait_until("viewer size to reach the PTY", || listing().cols == 96);
+    let report = Incoming {
+        id: 2,
+        request: Request::Placement {
+            placement: Some("desktop-shell".into()),
+        },
+    };
+    view.socket
+        .write_all(&frame(Tag::Request, &serde_json::to_vec(&report).unwrap()))
+        .unwrap();
+    // A later remote viewer never reports placement.
+    let mut remote = View::attach_sized(&terminal, None, 96);
+    remote.wait_for("first-ready");
     let old_terminal = listing();
 
     let mut child = shell(
@@ -336,6 +348,21 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
         assert_eq!((cycle.pid, cycle.previous.code), (next, Some(0)));
     }
     view.wait_for("size: 24 96");
+    remote.wait_for("size: 24 96");
+    wait_until("local placement on the replacement attachment", || {
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT attached_terminal_id FROM agent_sessions WHERE id=?1",
+                [&session.id],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .unwrap()
+            .as_deref()
+            == Some("desktop-shell")
+    });
     assert!(view.position.unwrap() > old_terminal.written);
     assert_eq!(
         view.tags
@@ -997,24 +1024,6 @@ fn a_view_continues_from_its_position_after_the_server_restarts() {
     kill(&place, &terminal);
 }
 
-/// A server taking up a terminal narrows it by a column and widens it back to
-/// ask for a repaint. A view that takes the size meanwhile keeps it.
-#[test]
-fn a_view_sizing_the_terminal_during_the_repaint_nudge_keeps_its_size() {
-    let now = Instant::now();
-    let mut nudge = super::Nudge::Pending;
-    assert_eq!(nudge.resize(true, 80, now), None);
-    assert_eq!(nudge.resize(false, 80, now), Some(79));
-
-    // A wider view takes the size before the nudge restores it.
-    assert_eq!(nudge.resize(false, 120, now + super::NUDGE / 2), None);
-    let restore_at = now + super::NUDGE;
-    assert_eq!(nudge.deadline(), Some(restore_at));
-    assert_eq!(nudge.resize(false, 120, restore_at), Some(120));
-    assert_eq!(nudge.deadline(), None);
-    assert_eq!(nudge.resize(false, 120, restore_at), None);
-}
-
 #[test]
 fn a_view_the_ring_no_longer_reaches_is_painted_afresh() {
     let _ledger = TestLedgerGuard::new();
@@ -1159,6 +1168,19 @@ fn adoption_filters_history_across_a_holder_gap_before_admitting_a_viewer() {
     let mut answer = [0; 4];
     input.read_exact(&mut answer).unwrap();
     assert_eq!(&answer, b"\x1b[0n");
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+
+    // A continuation from before the gap must fall back to the rebuilt screen.
+    let mut view = View::attach_from(&terminal, Some(0));
+    let (mut continuation, request) = accept();
+    assert!(matches!(request, Request::Read { from: 0, .. }));
+    let mut missed = held::line(&Answer::Reading);
+    held::encode(held::Tag::Gap, &gap, &mut missed);
+    continuation.write_all(&missed).unwrap();
+    view.wait_for(LIVE);
     let (mut resize, request) = accept();
     assert!(matches!(
         request,
@@ -1170,14 +1192,6 @@ fn adoption_filters_history_across_a_holder_gap_before_admitting_a_viewer() {
     ));
     resize.write_all(&held::line(&Answer::Done)).unwrap();
 
-    // A continuation from before the gap must fall back to the rebuilt screen.
-    let mut view = View::attach_from(&terminal, Some(0));
-    let (mut continuation, request) = accept();
-    assert!(matches!(request, Request::Read { from: 0, .. }));
-    let mut missed = held::line(&Answer::Reading);
-    held::encode(held::Tag::Gap, &gap, &mut missed);
-    continuation.write_all(&missed).unwrap();
-    view.wait_for(LIVE);
     view.wait_for("retained");
     assert!(view.tags.contains(&Tag::Snapshot));
     assert!(!view.seen.windows(9).any(|bytes| bytes == b"discarded"));
@@ -1196,6 +1210,38 @@ fn adoption_filters_history_across_a_holder_gap_before_admitting_a_viewer() {
     output.write_all(&live).unwrap();
     view.wait_for("live-query");
     assert_eq!(view.out, payload);
+    drop(view);
+    assert!(matches!(
+        read_request(&mut resize),
+        Request::Resize {
+            rows: 24,
+            cols: 80,
+            ..
+        }
+    ));
+
+    // Discover the missed position only after the new width has reached the
+    // holder. That resize already asked for a repaint.
+    let mut wider = View::attach_sized(&terminal, Some(0), 120);
+    let (mut continuation, request) = accept();
+    assert!(matches!(request, Request::Read { from: 0, .. }));
+    continuation
+        .write_all(&held::line(&Answer::Reading))
+        .unwrap();
+    assert!(matches!(
+        read_request(&mut resize),
+        Request::Resize { cols: 120, .. }
+    ));
+    let mut missed = Vec::new();
+    held::encode(held::Tag::Gap, &gap, &mut missed);
+    continuation.write_all(&missed).unwrap();
+    wider.wait_for(LIVE);
+    assert!(wider.tags.contains(&Tag::Snapshot));
+    let _next = View::attach_sized(&terminal, None, 100);
+    assert!(matches!(
+        read_request(&mut resize),
+        Request::Resize { cols: 100, .. }
+    ));
     registry.close();
 }
 

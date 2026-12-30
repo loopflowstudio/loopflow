@@ -135,6 +135,25 @@ struct ThemeWorkflowTests {
         }
     }
 
+    @Test func statusPickersEditTheThreeInksPreviewedOnTheCard() throws {
+        let appearance = AppearanceStore(paths: .temporary(), systemDark: false)
+        appearance.customize()
+        let editor = try ThemeEditor(appearance: appearance).inspect()
+        let status = try editor.find(ViewType.DisclosureGroup.self) {
+            try $0.labelView().text().string() == "Status"
+        }
+        let pickers = status.findAll(ViewType.ColorPicker.self)
+        try #require(pickers.map { try $0.labelView().text().string() } == ["Warning", "Error", "Success"])
+        let inks = [ThemeRGB(0x593300), ThemeRGB(0x8F2222), ThemeRGB(0x224422)]
+        for (picker, ink) in zip(pickers, inks) {
+            try picker.select(color: ink.color)
+        }
+        let card = try ThemeCard(theme: appearance.selectedTheme).inspect()
+        for (word, ink) in zip(["Waiting", "Failed", "Landed"], inks) {
+            #expect(try card.find(text: word).attributes().foregroundColor() == ink.color)
+        }
+    }
+
     @Test func themeCardRespondsToRowOpacityButIgnoresNativeTextSelection() throws {
         let appearance = AppearanceStore(paths: .temporary(), systemDark: false)
         func card() throws -> Data {

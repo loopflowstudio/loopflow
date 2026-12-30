@@ -403,7 +403,7 @@ struct SessionChatModelTests {
         let unreadable = ChatTranscript(source: .unreadable(reason: "SQLite busy"))
         model.apply(.available(unreadable))
         #expect(model.reading.value == nil)
-        #expect(model.reading.failure == "SQLite busy")
+        #expect(model.reading.failure == .machine("SQLite busy"))
 
         let good = transcript([turn([tool(1, .runs)], state: .running)], hasOlder: true)
         let readAt = Date(timeIntervalSince1970: 1_000)
@@ -415,13 +415,13 @@ struct SessionChatModelTests {
 
         let later = readAt.addingTimeInterval(30)
         model.apply(.available(unreadable), receivedAt: later)
-        #expect(model.reading == Reading.available(good).failed("SQLite busy"))
+        #expect(model.reading == Reading.available(good).failed(.machine("SQLite busy")))
         #expect(model.receivedAt == readAt)
         #expect(model.expandedKeys == [key(1)])
         #expect(model.canSubmit)
 
-        model.apply(.unavailable(lastGood: nil, reason: "connection lost"), receivedAt: later)
-        #expect(model.reading == Reading.available(good).failed("connection lost"))
+        model.apply(.unavailable(lastGood: nil, reason: .machine("connection lost")), receivedAt: later)
+        #expect(model.reading == Reading.available(good).failed(.machine("connection lost")))
         #expect(model.receivedAt == readAt)
         #expect(!model.canSubmit)
 
@@ -450,12 +450,12 @@ struct SessionChatModelTests {
         let unconfirmed = try #require(model.submissions.first)
         #expect(model.canResend(unconfirmed))
 
-        model.apply(.available(unreadable).failed("Offline"))
+        model.apply(.available(unreadable).failed(.machine("Offline")))
         model.draft = "keep this draft"
         #expect(!model.canSubmit)
         #expect(!model.canResend(unconfirmed))
         #expect(model.reading.value == good)
-        #expect(model.reading.failure == "Offline")
+        #expect(model.reading.failure == .machine("Offline"))
 
         model.apply(.available(unreadable))
         #expect(model.canSubmit)
@@ -795,7 +795,7 @@ struct SessionChatModelTests {
         #expect(unconfirmed.body == "check the queue")
         #expect(model.draft.isEmpty)
 
-        model.apply(fresh.failed("offline"))
+        model.apply(fresh.failed(.machine("offline")))
         model.draft = "another draft"
         await model.submit { _, _, _ in
             Issue.record("A stale reading must not submit")

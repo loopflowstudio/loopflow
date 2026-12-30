@@ -6,12 +6,25 @@
 
 use std::time::{Duration, Instant};
 
-use super::terminal::{AlternateScreen, RESET_MODES};
+use super::terminal::{ViewerModes, RESET_MODES};
 use super::LIMIT;
 
 /// Output after a client restores its terminal is exit text only if the client
 /// exits within this window; otherwise it was ordinary output.
 const EXIT_WINDOW: Duration = Duration::from_secs(5);
+
+pub(crate) fn return_lines(session: &str, title: &str) -> (String, String) {
+    let name = if title.is_empty() {
+        "the conversation".to_owned()
+    } else {
+        format!("“{}”", title)
+    };
+    let command = format!("lf resume {session}");
+    (
+        format!("Left {name}. Continue with: {command}"),
+        format!("Detached from {name}; it keeps running. Return with: {command}"),
+    )
+}
 
 #[derive(Debug)]
 pub(super) struct NativeClient {
@@ -21,7 +34,7 @@ pub(super) struct NativeClient {
     was_raw: bool,
     held: Vec<u8>,
     since: Option<Instant>,
-    alternate: AlternateScreen,
+    modes: ViewerModes,
 }
 
 impl NativeClient {
@@ -32,14 +45,22 @@ impl NativeClient {
             was_raw: false,
             held: Vec::new(),
             since: None,
-            alternate: AlternateScreen::default(),
+            modes: ViewerModes::default(),
         }
+    }
+
+    pub fn rename(&mut self, session: &str, title: &str) -> bool {
+        let (exit, detach) = return_lines(session, title);
+        self.exit = exit;
+        let changed = self.detach != detach;
+        self.detach = detach;
+        changed
     }
 
     /// Bytes to deliver now from output read while the client's terminal was
     /// `raw` or not.
     pub fn accept(&mut self, raw: bool, bytes: &[u8]) -> Vec<u8> {
-        self.alternate.observe(bytes);
+        self.modes.observe(bytes);
         if raw {
             self.was_raw = true;
             self.since = None;
@@ -92,7 +113,7 @@ impl NativeClient {
         let mut bytes = Vec::new();
         if self.was_raw && raw {
             restore();
-            if self.alternate.entered {
+            if self.modes.alternate_screen {
                 bytes.extend_from_slice(b"\x1b[?1049l");
             }
             bytes.extend_from_slice(RESET_MODES);
@@ -209,6 +230,22 @@ mod tests {
             }
             libc::tcsetattr(fd, libc::TCSANOW, &termios);
         }
+    }
+
+    #[test]
+    fn rename_updates_both_return_lines_even_when_the_short_title_is_unchanged() {
+        let mut client = NativeClient::new("old".into(), "old".into());
+        assert!(client.rename("session", "one two three four"));
+        assert!(!client.rename("session", "one two three four"));
+        assert!(client.rename("session", "one two three five"));
+        assert_eq!(
+            client.detach,
+            "Detached from “one two three five”; it keeps running. Return with: lf resume session"
+        );
+        assert_eq!(
+            client.finish(false, || panic!()),
+            "\r\nLeft “one two three five”. Continue with: lf resume session\r\n".as_bytes()
+        );
     }
 
     #[test]

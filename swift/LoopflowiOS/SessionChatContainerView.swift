@@ -6,7 +6,7 @@ import SwiftUI
 /// Chat uses the paired Machine's control connection. The raw terminal is
 /// created by the workspace only after the phone confirms a grid takeover.
 struct SessionChatContainerView: View {
-    let feed: TaskFeed
+    let feed: WorkFeed
     let stream: SessionTranscriptStream
     let session: TranscriptSession?
     let machine: String?
@@ -96,19 +96,19 @@ struct SessionChatContainerView: View {
     }
 }
 
-/// Resolve against the Task's current changed files only when a link is tapped.
+/// Resolve against the Work's current changed files only when a link is tapped.
 struct SessionFileReferenceView: View {
     let client: RemoteMobileClient
-    let task: MobileTask
+    let work: MobileWork
     let sheet: MobileSheetStack
     let reference: CheckoutFileReference
     let machine: String?
-    @State private var failure: String?
+    @State private var failure: FailureText?
 
     var body: some View {
         Group {
             if let failure {
-                StateView("Couldn’t open the file reference", sentence: failure) {
+                StateView("Couldn’t open the file reference", failure: failure) {
                     Button("Try again") { Task { await load() } }.buttonStyle(LoopflowButtonStyle(.accent))
                 }
             } else {
@@ -121,12 +121,12 @@ struct SessionFileReferenceView: View {
     private func load() async {
         failure = nil
         do {
-            let changes = try await client.query.workChanges(work: WorkId(task.id), machine: machine)
+            let changes = try await client.query.workChanges(work: WorkId(work.id), machine: machine)
             guard !Task.isCancelled else { return }
             func changed(_ path: String) -> Bool { changes.files.contains { $0.path == path } }
             let path = try await reference.resolvedPath {
                 if changed($0) { return false }
-                return try await client.file(task: task.id, path: $0, maxBytes: 0).state == .missing
+                return try await client.file(task: work.id, path: $0, maxBytes: 0).state == .missing
             }
             guard !Task.isCancelled else { return }
             let showDiff = changed(path)

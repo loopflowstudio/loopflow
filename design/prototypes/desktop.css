@@ -96,7 +96,7 @@
   .side .tasks a:hover { background: var(--surface-element); }
   .side .tasks p:last-child { display: flex; justify-content: space-between; align-items: baseline; gap: var(--sm); margin-top: var(--xs); color: var(--text-secondary); }
   .side .tasks .st { font-size: var(--meta); white-space: nowrap; }
-  .side .tasks .st.blocked { color: var(--waiting); } .side .tasks .st.available { color: var(--available); }
+  .side .tasks .st.blocked { color: var(--waiting); }
   .side .tasks a[aria-current] { background: var(--row-selection); color: var(--text); }
   .side .tasks a[aria-current] p:first-child { font-weight: var(--strong); }
   .side .tasks .ask { margin-top: var(--xs); color: var(--text-secondary); }
@@ -227,7 +227,7 @@
   .tile > header .r1 b { font-weight: var(--strong); flex: 1; }
   .tile > header .r2 { display: flex; justify-content: space-between; gap: var(--sm); color: var(--text-secondary); align-items: baseline; }
   .tile > header .r3 { color: var(--text-secondary); }
-  .tile .st.blocked { color: var(--waiting); } .tile .st.working { color: var(--working); } .tile .st.available { color: var(--available); }
+  .tile .st.blocked { color: var(--waiting); } .tile .st.working { color: var(--working); }
   .tile .term { white-space: pre-wrap; overflow-wrap: anywhere; }
   .dash .pager { display: flex; justify-content: center; align-items: center; gap: var(--sm); padding: var(--sm); color: var(--text-secondary); }
 

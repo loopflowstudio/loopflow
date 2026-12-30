@@ -11,28 +11,28 @@ struct SessionNotRunning: LocalizedError {
     var errorDescription: String? { "The Session is saved, but its terminal is not running." }
 }
 
-/// What a phone terminal shows in a Task: one of its Sessions, or the phone's
-/// own shell in the Task's checkout. Either runs wherever the Task runs.
+/// What a phone terminal shows in a Work: one of its Sessions, or the phone's
+/// own shell in the Work's checkout. Either runs wherever the Work runs.
 public enum TerminalTarget: Hashable {
     case session(String)
     case shell
 }
 
-/// The phone's hold on one terminal of a Task, a Session or its shell.
+/// The phone's hold on one terminal of a Work, a Session or its shell.
 ///
 /// Every device viewing the terminal may type; the one touched last sizes
 /// it. Opening fits it to the phone. When another device takes the size,
 /// this one stops drawing and waits for **Continue here**. Nothing typed is
 /// ever sent twice.
 ///
-/// The shell starts on first open. Once it has ended, or the Task moved to a
+/// The shell starts on first open. Once it has ended, or the Work moved to a
 /// Machine that never started it, it waits for **New shell**.
 @MainActor
 @Observable
 public final class TerminalLink {
     public enum State: Equatable {
         case opening, live, elsewhere, ended, notRunning, notStarted
-        case disconnected(String), unavailable(String)
+        case disconnected(FailureText), unavailable(String)
     }
 
     public struct TimingObserver {
@@ -48,7 +48,7 @@ public final class TerminalLink {
         }
     }
 
-    let task: MobileTask
+    let work: MobileWork
     public let target: TerminalTarget
     public let replies: TerminalReplies
     public var address: TerminalAddress? { attachment?.address }
@@ -80,11 +80,11 @@ public final class TerminalLink {
     @ObservationIgnored private var hasSnapshot = false
     @ObservationIgnored private var openingObserved = false
 
-    public init(client: RemoteMobileClient, task: MobileTask, target: TerminalTarget, timing: TimingObserver? = nil) {
+    public init(client: RemoteMobileClient, work: MobileWork, target: TerminalTarget, timing: TimingObserver? = nil) {
         self.client = client
-        self.task = task
+        self.work = work
         self.target = target
-        replies = client.terminalReplies(for: task.id)
+        replies = client.terminalReplies(for: work.id)
         self.timing = timing
     }
 
@@ -103,7 +103,7 @@ public final class TerminalLink {
                 do {
                     try attachment?.resize(columns: columns, rows: rows)
                     sentSize = size
-                } catch { fail(error.localizedDescription) }
+                } catch { fail(FailureText(error)) }
             }
         }
     }
@@ -115,11 +115,11 @@ public final class TerminalLink {
         hasSnapshot = false
         openingObserved = false
         if case .session = target {
-            self.opening = timing?.begin(.opening(task: task.id))
+            self.opening = timing?.begin(.opening(task: work.id))
         }
         let opening = generation
         do {
-            let link = try await client.terminalAttachment(target, task: task.id) { opening == generation }
+            let link = try await client.terminalAttachment(target, task: work.id) { opening == generation }
             guard opening == generation else { link.close(); return }
             attachment = link
             try await link.attach(size: size)
@@ -132,7 +132,7 @@ public final class TerminalLink {
                     self.receive(event)
                 }
                 guard let self, self.generation == opening else { return }
-                self.fail("Connection closed.")
+                self.fail(.sentence("Connection closed."))
             }
         } catch is SessionNotRunning {
             guard opening == generation else { return }
@@ -167,7 +167,7 @@ public final class TerminalLink {
         state = .opening
         let opening = generation
         do {
-            try await client.start(target, task: task.id, size: size) { [weak self] step in
+            try await client.start(target, task: work.id, size: size) { [weak self] step in
                 Task { @MainActor [weak self] in
                     guard let self, self.generation == opening, self.state == .opening else { return }
                     self.startupStep = step
@@ -181,12 +181,15 @@ public final class TerminalLink {
             state = .notStarted
         } catch let refusal as ServerError where !refusal.mayHaveHappened {
             guard opening == generation else { return }
-            fail(refusal.message)
+            fail(FailureText(refusal))
         } catch {
             guard opening == generation else { return }
             switch target {
             case .session:
-                fail("Starting was not confirmed. Reconnect to check before trying again. \(error.localizedDescription)")
+                let guidance = "Starting was not confirmed. Reconnect to check before trying again."
+                let failure = FailureText(error)
+                let sentence = failure.machine == nil ? "\(guidance) \(failure.line)" : guidance
+                fail(.sentence(sentence, machine: failure.machine))
             case .shell:
                 // A repeated shell ID starts nothing, so trying again is safe.
                 fail(machineConnectionMessage(error))
@@ -200,14 +203,14 @@ public final class TerminalLink {
         do {
             try attachment?.takeSize(size)
             sentSize = size
-        } catch { fail(error.localizedDescription) }
+        } catch { fail(FailureText(error)) }
     }
 
     public func send(_ bytes: Data) {
         guard state == .live, !bytes.isEmpty else { return }
         if echo == nil { echo = timing?.begin(.echo) }
         do { try attachment?.send(bytes) }
-        catch { fail("That may not have been delivered. Reconnect and check before sending it again.") }
+        catch { fail(.sentence("That may not have been delivered. Reconnect and check before sending it again.")) }
     }
 
     public func reply(_ text: String, bracketed: Bool) -> Bool {
@@ -217,7 +220,7 @@ public final class TerminalLink {
             if echo == nil { echo = timing?.begin(.echo) }
             return true
         } catch {
-            fail("Couldn’t queue the reply. Reconnect before sending it again.")
+            fail(.sentence("Couldn’t queue the reply. Reconnect before sending it again."))
             return false
         }
     }
@@ -258,7 +261,7 @@ public final class TerminalLink {
         case .ended:
             close()
             state = .ended
-        case .disconnected(let reason): fail(reason)
+        case .disconnected(let reason): fail(.sentence(reason))
         case .geometry, .programStatus: break
         }
         finishOpeningIfUsable()
@@ -274,7 +277,7 @@ public final class TerminalLink {
         }
     }
 
-    private func fail(_ message: String) {
+    private func fail(_ message: FailureText) {
         opening?.finish(.failed)
         echo?.finish(.failed)
         disconnect()

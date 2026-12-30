@@ -215,9 +215,9 @@ struct ThemeCard: View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             Text(theme.name).font(Typography.textStrong).foregroundStyle(palette.emphasisInk).lineLimit(1)
             HStack(spacing: Spacing.sm) {
-                Text("Working").foregroundStyle(palette.working)
                 Text("Waiting").foregroundStyle(palette.warning)
                 Text("Failed").foregroundStyle(palette.failure)
+                Text("Landed").foregroundStyle(palette.success)
             }
             .font(Typography.meta)
             HStack(spacing: Spacing.xxs) {

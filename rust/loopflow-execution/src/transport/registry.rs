@@ -38,8 +38,6 @@ use super::{dimensions, drain, wait_for_activity, STREAM_ENV, WITHIN_ENV};
 
 /// How long a connection has to name its terminal.
 pub(super) const ARRIVAL: Duration = Duration::from_secs(5);
-/// How long the narrowed size stands before a rebuilt screen's size returns.
-const NUDGE: Duration = Duration::from_millis(400);
 /// How often an exit the store could not record is offered again.
 const SETTLE_RETRY: Duration = Duration::from_secs(2);
 /// How long a holder has to answer while a server starts. One that does not is
@@ -122,8 +120,8 @@ pub struct Start {
 
 /// The revision of the viewer protocol following the answer. The first exchange stays fixed,
 /// so either side of an install reads the other's revision.
-// Revision 4: every view types; attach carries no input claim.
-pub const REVISION: u32 = 4;
+// Revision 5 adds server titles and local viewer placement reports.
+pub const REVISION: u32 = 5;
 
 /// Where connections to held terminals enter the server.
 pub fn entrance() -> Result<PathBuf> {
@@ -266,49 +264,19 @@ struct Entry {
     hosted: Hosted,
     child: Source,
     place: Place,
-    /// A screen rebuilt from the ring asks its program to repaint.
-    nudge: Nudge,
     /// The Program Status last handed to the store.
     reported: Option<Records>,
-}
-
-/// Both steps read the terminal's size when they act: a view that takes the
-/// size meanwhile is what the program is narrowed from and returned to.
-enum Nudge {
-    Idle,
-    Pending,
-    Narrowed { restore_at: Instant },
-}
-
-impl Nudge {
-    fn resize(&mut self, replaying: bool, cols: u16, now: Instant) -> Option<u16> {
-        match *self {
-            Self::Pending if !replaying => {
-                *self = Self::Narrowed {
-                    restore_at: now + NUDGE,
-                };
-                Some(cols.saturating_sub(1).max(2))
-            }
-            Self::Narrowed { restore_at } if now >= restore_at => {
-                *self = Self::Idle;
-                Some(cols)
-            }
-            _ => None,
-        }
-    }
-
-    fn deadline(&self) -> Option<Instant> {
-        match *self {
-            Self::Narrowed { restore_at } => Some(restore_at),
-            _ => None,
-        }
-    }
 }
 
 /// SQLite and file settlement work dispatched off the held-terminals relay loop
 /// onto the `held-status` worker thread.
 pub(super) enum StoreWork {
     ProgramStatus(TerminalId, Records),
+    ViewerPlacement {
+        session: String,
+        attachment: crate::process::SessionAttachment,
+        placement: Option<String>,
+    },
     EndShellJobs {
         terminal: TerminalId,
         pid: u32,
@@ -1203,9 +1171,6 @@ impl Registry {
         entry
             .hosted
             .take_up(held.rows, held.cols, held.ring_start, held.written);
-        // The screen is rebuilt from the ring, then the program repaints what
-        // the ring no longer holds of the visible screen.
-        entry.nudge = Nudge::Pending;
         Ok(entry)
     }
 }
@@ -1450,6 +1415,17 @@ fn run_store_worker(
         for action in actions {
             match action {
                 StoreWork::ProgramStatus(..) => unreachable!("separated above"),
+                StoreWork::ViewerPlacement {
+                    session,
+                    attachment,
+                    placement,
+                } => {
+                    if let Err(error) = crate::journal::process_ledger().and_then(|store| {
+                        store.record_session_terminal(&session, &attachment, placement.as_deref())
+                    }) {
+                        tracing::debug!(%error, %session, "cannot record viewer placement");
+                    }
+                }
                 StoreWork::EndShellJobs { terminal, pid } => {
                     let is_shell = crate::journal::process_ledger()
                         .and_then(|store| store.is_shell_terminal(&terminal))
@@ -1741,9 +1717,6 @@ fn run(
             // One terminal's failure is never another's.
             let pass = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let pass = entry.hosted.pass(&mut entry.child, &worker);
-                // Reading the last replay bytes can leave no descriptor ready.
-                // Start the repaint before waiting for another event.
-                entry.nudge();
                 entry.report(terminal, &worker);
                 pass
             }));
@@ -1879,7 +1852,6 @@ fn run(
             deadline = deadline
                 .into_iter()
                 .chain(entry.hosted.deadline(&entry.child))
-                .chain(entry.nudge.deadline())
                 .min();
         }
         if !arriving.is_empty() {
@@ -1921,7 +1893,6 @@ impl Entry {
             hosted,
             child: Source::new(place.clone(), terminal.clone(), pid, at, revision),
             place: place.clone(),
-            nudge: Nudge::Idle,
             reported: None,
         })
     }
@@ -1936,26 +1907,6 @@ impl Entry {
         }
         self.reported = Some(records.clone());
         let _ = worker.send(StoreWork::ProgramStatus(terminal.clone(), records.clone()));
-    }
-
-    /// Ask a program whose screen was rebuilt from the ring to repaint: one
-    /// column narrower, then back.
-    fn nudge(&mut self) {
-        let source = &mut self.child;
-        // Output the ring dropped before it was read is missing from the
-        // screen; the program is asked to draw it again.
-        let gap = source.take_gap().is_some();
-        let redraw = self.hosted.take_redraw();
-        if (gap || redraw) && matches!(self.nudge, Nudge::Idle) {
-            self.nudge = Nudge::Pending;
-        }
-        let (rows, cols) = self.hosted.size();
-        if let Some(cols) = self
-            .nudge
-            .resize(self.hosted.replaying(), cols, Instant::now())
-        {
-            source.resize(rows, cols);
-        }
     }
 }
 

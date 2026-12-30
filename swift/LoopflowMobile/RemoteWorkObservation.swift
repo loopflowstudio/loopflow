@@ -1,19 +1,19 @@
 import Foundation
 import Loopflow
 
-/// The phone's Task list: `work.ls` joined to `machines.state`. Whole replacement
+/// The phone's Work list: `work.ls` joined to `machines.state`. Whole replacement
 /// readings may coalesce while they are built off-main. The refresh finishes
 /// after the joined reading has been delivered. A lost connection resumes the
 /// same reading on the next one. Each good frame's wire bytes are saved for the
 /// next launch.
 @MainActor
-public final class RemoteTaskObservation {
+public final class RemoteWorkObservation {
     private typealias Part = SavedReadings.Part
 
     private enum Content: Sendable {
         case works(WorkList)
         case fleet(FleetState)
-        case unavailable(String)
+        case unavailable(FailureText)
     }
 
     private let saved: SavedReadings

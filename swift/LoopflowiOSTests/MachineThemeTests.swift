@@ -221,12 +221,12 @@ final class MachineThemeTests: XCTestCase {
     }
 
     func testWorkSearchSelectionFollowsTheMachineTheme() async throws {
-        let feed = TaskFeed(client: try HeldServer(machineID: machineID).client())
+        let feed = WorkFeed(client: try HeldServer(machineID: machineID).client())
         defer { try? feed.forget() }
         await feed.start()
         try await Self.until { feed.loaded }
         let work = NavigationStack {
-            TaskListView(feed: feed, machineMenu: .fixture, open: { _ in }, scope: nil, active: nil,
+            WorkListView(feed: feed, machineMenu: .fixture, open: { _ in }, scope: nil, active: nil,
                          agentsExpanded: .constant(false), stepIn: { _ in })
         }
         for theme in try captureThemes() {
@@ -247,16 +247,16 @@ final class MachineThemeTests: XCTestCase {
         }
     }
 
-    func testTaskFileViewRendersCodeSurfaceAcrossThemes() async throws {
+    func testWorkFileViewRendersCodeSurfaceAcrossThemes() async throws {
         let server = try HeldServer(machineID: machineID)
         let client = server.client()
-        let task = try await client.task(id: HeldServer.task(1))
+        let work = try await client.work(id: HeldServer.task(1))
 
         func file(_ path: String, line: Int? = nil) -> some View {
             let sheet = MobileSheetStack()
             sheet.present(.file(path: path, line: line))
             return MobileSheetContainerView(stack: sheet) { _ in
-                TaskFileView(client: client, task: task, path: path, line: line)
+                WorkFileView(client: client, work: work, path: path, line: line)
             }
         }
         for theme in try captureThemes() {
@@ -282,7 +282,7 @@ final class MachineThemeTests: XCTestCase {
         }
     }
 
-    func testTaskDiffViewRendersDiffSurfaceAcrossThemes() async throws {
+    func testWorkDiffViewRendersDiffSurfaceAcrossThemes() async throws {
         let server = try HeldServer(machineID: machineID)
         let path = HeldServer.changedPath
         await server.showTruncatedHunk("""
@@ -295,11 +295,11 @@ final class MachineThemeTests: XCTestCase {
              }
             """)
         let client = server.client()
-        let task = try await client.task(id: HeldServer.task(1))
+        let work = try await client.work(id: HeldServer.task(1))
         let sheet = MobileSheetStack()
         sheet.present(.diff(path: path, line: 42))
         let view = MobileSheetContainerView(stack: sheet) { _ in
-            TaskDiffView(client: client, task: task, path: path, line: 42, sheet: sheet, machine: client.machineID)
+            WorkDiffView(client: client, work: work, path: path, line: 42, sheet: sheet, machine: client.machineID)
         }
         for theme in try captureThemes() {
             let image = try await capturePixels(themed(view, theme), name: "task-diff-\(theme.name)") { window in
@@ -508,7 +508,7 @@ final class MachineThemeTests: XCTestCase {
         let old = RawJSON(Data(#"{"path":"/m/.lf/config.yaml","key":"theme","value":"Fig","lifecycle":"next_read"}"#.utf8))
         await server.showTheme(old)
         let legacy = await relaunched.refreshTheme()
-        XCTAssertEqual(legacy, "Update lf on your Machine to check theme files.")
+        XCTAssertEqual(legacy, .sentence("Update lf on your Machine to check theme files."))
         XCTAssertEqual(relaunched.themeNotice, notice)
         XCTAssertEqual(relaunched.theme(dark: false).name, "Fig Leaf")
         XCTAssertEqual(UserDefaults.standard.data(forKey: "theme-\(machineID)"), broken.bytes)
@@ -564,7 +564,7 @@ final class MachineThemeTests: XCTestCase {
             XCTAssertTrue(labels.contains(problem.fix(in: notice.places)))
             if let detail = problem.detail { XCTAssertTrue(labels.contains(detail)) }
         }
-        let list = try deck.inspect().find(TaskListView.self).actualView()
+        let list = try deck.inspect().find(WorkListView.self).actualView()
         let work = NavigationStack { list }
         for theme in try captureThemes() {
             try await capture(themed(sheet, theme), name: "theme-problem-sheet-\(theme.name)")

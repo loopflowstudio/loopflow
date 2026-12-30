@@ -62,3 +62,5 @@ swift test --package-path swift \
 - Keep counts stable while loading. Show one delayed spinner per empty pane or toolbar progress over content.
 - Give icon-only `.plain` buttons a hover state, tooltip and toggle state.
 - Use [`InputField`](../DESIGN.md) for SwiftUI text input, search (`InputField.search`), and mono editors (`InputField.code`). Paint enclosing [surfaces](../DESIGN.md#surfaces-borders-radii--lift) with `.ground(_:)`, `.codeWell()`, or `.listRowGround(_:)` so selection follows the background.
+- Keep errors as `FailureText(error)` and pass them via `failure:` to `StateView` or `InlineCallout`. Both keep guidance in Atkinson and verbatim diagnostics in selectable Spline Sans Mono. Use `failure.line` for compact labels and notices.
+- Throw `RegistryQueryError("Check the connection.")` for guidance. Pass server, OS, or subprocess output via `machine:`, with or without guidance.

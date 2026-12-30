@@ -4,12 +4,12 @@ import LoopflowMobile
 import SwiftUI
 
 struct MobileReviewView: View {
-    let feed: TaskFeed
+    let feed: WorkFeed
     let work: WorkId
     let title: String
     @Binding var target: ViewAddress.Target
     let connectionRetry: Int
-    let openWork: (MobileTask) -> Void
+    let openWork: (MobileWork) -> Void
     let showChat: () -> Void
     let links: MobileLinks
 
@@ -206,13 +206,13 @@ struct MobileReviewView: View {
 
     private func open(_ id: WorkId) {
         if let row = feed.row(id) {
-            openWork(MobileTask(row))
+            openWork(MobileWork(row))
             return
         }
         // The creation receipt can arrive before work.ls catches up.
         Task {
-            do { openWork(try await feed.client.task(id: id.rawValue)) }
-            catch { feed.notices.post(Notice(machineConnectionMessage(error), key: "review-open")) }
+            do { openWork(try await feed.client.work(id: id.rawValue)) }
+            catch { feed.notices.post(Notice(machineConnectionMessage(error).line, key: "review-open")) }
         }
     }
 }

@@ -143,6 +143,14 @@ struct WorkDesktopTests {
         }
     }
 
+    @Test func machineHealthDistinguishesCachedFromUnreachable() {
+        var report = MachineReport(name: "Mini", state: nil)
+        #expect(WorkHealthSummary(machines: ["mini": report]).tone == nil)
+
+        report.stateReach = .unreachable(lastSeenAt: nil, reason: "offline")
+        #expect(WorkHealthSummary(machines: ["mini": report]).tone == .warning)
+    }
+
     @Test(.timeLimit(.minutes(1)))
     func portfolioAndMachineHealthFollowLiveReports() async throws {
         try await withFixture { workWindow, fixture in
@@ -502,7 +510,7 @@ struct WorkDesktopTests {
             let address = try #require(live.first { workWindow.store.machineName($0.machine) == "Laptop" })
             var stream = await workWindow.store.observeSession(address).makeAsyncIterator()
             let first = try #require(try await stream.next())
-            let workspace = try #require(first.workspaceId)
+            let workspace = try #require(first.status.workspaceId)
             let workspaceSelection = ViewAddress.Place.workspace(machineId: address.machine, id: workspace)
             #expect(workWindow.store.projection.liveSessions(for: workspaceSelection) == [address])
             let strip = WorkSessionHeader(presence: first.status, viewers: first.viewers,
@@ -538,7 +546,7 @@ struct WorkDesktopTests {
     @Test func onlyClosedAndLiveSessionsAreWakeableButUnknownIsNot() throws {
         func status(_ state: String) throws -> SessionStatus {
             try JSONDecoder().decode(SessionStatus.self, from: Data(
-                #"{"id":"s","title":"t","state":"\#(state)","availability":null}"#.utf8))
+                #"{"id":"s","title":"t","state":"\#(state)","availability":null,"workspace_id":null}"#.utf8))
         }
         #expect(try WorkTreeProjection.isWakeable(status("closed")))
         #expect(try WorkTreeProjection.isWakeable(status("detached")))
@@ -659,7 +667,7 @@ struct WorkDesktopTests {
                 window.layoutIfNeeded()
                 return await fixture.hasSessionFeed(address.id, on: studio)
             }
-            let error = failed ? RegistryQueryError("transport: stream reset") : nil
+            let error = failed ? RegistryQueryError(machine: "transport: stream reset") : nil
             await fixture.finishSessionFeed(address.id, on: studio, throwing: error)
             let sentence = failed ? "Session “Fixture Work 4” unavailable" : "Session “Fixture Work 4” feed closed"
             try await host.waitForAX(sentence)
@@ -667,20 +675,190 @@ struct WorkDesktopTests {
         }
     }
 
+    @Test func workPageRetryReopensAFailedSessionFeed() async throws {
+        try await withLiveFixture(query: RegistryQuery()) { workWindow, fixture in
+            let studio = try #require(workWindow.store.machines.first { $0.value.name == "Studio Mac" }?.key)
+            let address = WorkTreeProjection.SessionAddress(machine: studio, id: "session_work_fixture")
+            let work = try #require(workWindow.store.projection.work(for: address))
+            let local = await fixture.localMachine()
+            let session = try #require(await fixture.snapshot().machines[local]?.state?.unboundSessions.first)
+            let other = WorkTreeProjection.SessionAddress(machine: local, id: session.id)
+            try await fixture.bindSession(other.id, on: local, to: work)
+            let selection = ViewAddress.Place.work(work)
+            try await awaitWorkChange { workWindow.store.projection.chatSessions(for: selection).contains(other) }
+            workWindow.navigate(to: .init(place: selection))
+            let panes = try #require(workWindow.deck.panes(for: selection, sessions: [address, other]))
+            panes.openBeside(other, from: address)
+            let generation = workWindow.store.observationGeneration
+            let (window, host) = CompanionFixture.mount(WorkPage(window: workWindow, selection: selection), width: 1440)
+            defer { window.contentView = nil }
+            try await eventually("both session feeds open") {
+                window.layoutIfNeeded()
+                return await fixture.sessionFeedOpens == [address: 1, other: 1]
+            }
+            let sentence = "Session “Fixture Work 4” unavailable"
+            await fixture.finishSessionFeed(address.id, on: studio, throwing: RegistryQueryError(machine: "transport: stream reset"))
+            try await host.waitForAX(sentence)
+            try await host.pressAX("Retry")
+            try await eventually("Retry reopens the feed and clears the failure") {
+                window.layoutIfNeeded()
+                host.displayIfNeeded()
+                guard host.axElement(sentence) == nil else { return false }
+                return await fixture.hasSessionFeed(address.id, on: studio)
+            }
+            await fixture.finishSessionFeed(address.id, on: studio, throwing: RegistryQueryError(machine: "transport: disconnected"))
+            try await host.waitForAX("transport: disconnected")
+            #expect(await fixture.sessionFeedOpens == [address: 2, other: 1])
+            #expect(workWindow.store.observationGeneration == generation)
+        }
+    }
+
+    enum SessionLocation: CaseIterable {
+        case sameWorkspace, siblingWorkspace, noWorkspace
+    }
+
+    @Test(arguments: SessionLocation.allCases)
+    func workspacePageWatchesOnlyMountedSessions(location: SessionLocation) async throws {
+        try await withLiveFixture(query: RegistryQuery()) { workWindow, fixture in
+            let laptop = await fixture.localMachine()
+            let state = try #require(workWindow.store.machines[laptop]?.state)
+            let work = try #require(state.works.first)
+            let workspace = try #require(work.workspaces.first)
+            let sibling = try #require(state.unboundWorkspaces.first)
+            let selection = ViewAddress.Place.workspace(machineId: laptop, id: workspace.id)
+            let own = try #require(workWindow.store.projection.chatSessions(for: selection).first)
+            let session = try #require(state.unboundSessions.first)
+            let other = WorkTreeProjection.SessionAddress(machine: laptop, id: session.id)
+
+            switch location {
+            case .sameWorkspace:
+                try await fixture.setSessionWorkspace(workspace.id, for: other.id, on: laptop)
+            case .siblingWorkspace:
+                try await fixture.reportWorkspace(sibling, on: laptop, for: work.workId)
+                try await fixture.setSessionWorkspace(sibling.id, for: other.id, on: laptop)
+            case .noWorkspace:
+                break
+            }
+            try await fixture.bindSession(other.id, on: laptop, to: work.workId)
+            try await awaitWorkChange { workWindow.store.projection.work(for: other) == work.workId }
+            let expected = location == .sameWorkspace ? [own, other] : [own]
+            #expect(workWindow.store.projection.chatSessions(for: selection) == expected)
+            #expect(workWindow.store.projection.liveSessions(for: selection) == expected)
+
+            workWindow.navigate(to: .init(place: selection))
+            let (window, host) = CompanionFixture.mount(WorkPage(window: workWindow, selection: selection), width: 1440)
+            defer { window.contentView = nil }
+            try await eventually("only the primary Session mounts") {
+                window.layoutIfNeeded()
+                guard workWindow.deck.existingPanes(for: selection)?.open == [own] else { return false }
+                return await fixture.hasSessionFeed(own.id, on: laptop)
+            }
+            #expect(await fixture.sessionFeedOpens == [own: 1])
+
+            let sentence = "Session “Record one Run” unavailable"
+            await fixture.finishSessionFeed(own.id, on: laptop, throwing: RegistryQueryError("transport: disconnected"))
+            try await host.waitForAX(sentence)
+            try await host.waitForAX("Retry")
+            #expect(host.axElement("Session “\(session.title)” feed closed") == nil)
+            #expect(host.axElement("Session “\(session.title)” unavailable") == nil)
+            let showsSwitcher = host.axElement("Switch conversation") != nil
+            #expect(showsSwitcher == (location == .sameWorkspace))
+
+            try await host.pressAX("Retry")
+            try await eventually("retry reopens only the mounted feed") {
+                window.layoutIfNeeded()
+                host.displayIfNeeded()
+                guard host.axElement(sentence) == nil else { return false }
+                return await fixture.hasSessionFeed(own.id, on: laptop)
+            }
+            #expect(await fixture.sessionFeedOpens == [own: 2])
+
+            guard location == .sameWorkspace else { return }
+            let panes = try #require(workWindow.deck.existingPanes(for: selection))
+            panes.openBeside(other, from: own)
+            try await eventually("opening beside starts the second feed") {
+                window.layoutIfNeeded()
+                return await fixture.hasSessionFeed(other.id, on: laptop)
+            }
+            #expect(await fixture.sessionFeedOpens == [own: 2, other: 1])
+            try await fixture.setSessionWorkspace(sibling.id, for: other.id, on: laptop)
+            try await eventually("the moved Session leaves both the pane and switcher") {
+                window.layoutIfNeeded()
+                host.displayIfNeeded()
+                guard panes.open == [own], host.axElement("Switch conversation") == nil else { return false }
+                return await !fixture.hasSessionFeed(other.id, on: laptop)
+            }
+            #expect(host.axElement("Session “\(session.title)” feed closed") == nil)
+            #expect(await fixture.hasSessionFeed(own.id, on: laptop))
+        }
+    }
+
+    @Test func revisitingAWorkspaceKeepsTheSelectedConversationWithoutOpeningThePrimary() async throws {
+        try await withLiveFixture(query: RegistryQuery()) { workWindow, fixture in
+            let laptop = await fixture.localMachine()
+            let state = try #require(workWindow.store.machines[laptop]?.state)
+            let workspace = try #require(state.works.first?.workspaces.first)
+            let selection = ViewAddress.Place.workspace(machineId: laptop, id: workspace.id)
+            let session = try #require(state.unboundSessions.first)
+            let selected = WorkTreeProjection.SessionAddress(machine: laptop, id: session.id)
+            try await fixture.setSessionWorkspace(workspace.id, for: session.id, on: laptop)
+            try await awaitWorkChange { workWindow.store.projection.chatSessions(for: selection).contains(selected) }
+            let members = workWindow.store.projection.chatSessions(for: selection)
+            let panes = try #require(workWindow.deck.panes(for: selection, sessions: members))
+            panes.show(selected)
+
+            workWindow.navigate(to: .init(place: selection))
+            let (window, _) = CompanionFixture.mount(WorkPage(window: workWindow, selection: selection), width: 1440)
+            defer { window.contentView = nil }
+            try await eventually("the retained conversation mounts") {
+                window.layoutIfNeeded()
+                return await fixture.hasSessionFeed(selected.id, on: laptop)
+            }
+            #expect(panes.focused == selected)
+            #expect(await fixture.sessionFeedOpens == [selected: 1])
+        }
+    }
+
     @Test func briefKeepsCleanAndFailedFeedsDistinctEvenWithMatchingTitles() async throws {
         try await withFixture { window, _ in
+            var retries = 0
             let notices = [
-                SessionNotice(id: .init(machine: "a", id: "raw"), title: " Review ", reason: .closed),
-                SessionNotice(id: .init(machine: "b", id: "raw"), title: "Review", reason: .failed("rpc: EOF")),
+                SessionNotice(id: .init(machine: "a", id: "raw"), title: " Review ", reason: .closed) { retries += 1 },
+                SessionNotice(id: .init(machine: "b", id: "raw"), title: "Review", reason: .failed("rpc: EOF")) { retries += 1 },
             ]
             let brief = WorkDetailView(window: window, selection: window.canvas, sessionNotices: notices)
-            let callouts = try brief.inspect().findAll(InlineCallout<EmptyView>.self).map { try $0.actualView() }
-            #expect(callouts.map(\.sentence) == ["Session “Review” feed closed", "Session “Review” unavailable"])
+            let callouts = try brief.inspect().findAll(InlineCallout<Button<Text>?>.self).map { try $0.actualView() }
+            try #require(callouts.map(\.sentence) == ["Session “Review” feed closed", "Session “Review” unavailable"])
             #expect(callouts.map(\.tone) == [.neutral, .failure])
             #expect(callouts.map(\.machine) == [nil, "rpc: EOF"])
             #expect(callouts.allSatisfy { $0.detail == nil })
-            let blank = SessionNotice(id: notices[0].id, title: " \n", reason: .closed)
+            #expect(callouts[0].actions == nil)
+            try callouts[1].inspect().find(button: "Retry").tap()
+            #expect(retries == 1)
+            let blank = SessionNotice(id: notices[0].id, title: " \n", reason: .closed) { retries += 1 }
             #expect(blank.callout.sentence == "Session feed closed")
+        }
+    }
+
+    @Test func paneNoticesCarryToneAndMachineText() {
+        let error = "transport: access denied\n  (exit 1)"
+        let cases: [(PaneNotice, String, String?, String?, CalloutTone)] = [
+            (.openViewerFailed(error), "Could not open viewer", nil, error, .failure),
+            (.insertNotesFailed(error), "Could not insert notes", nil, error, .failure),
+            (.startTerminalFailed(.machine(error)), "Terminal failed to start", nil, error, .failure),
+            (.startTerminalFailed(.sentence("Terminal unavailable.")), "Terminal failed to start", "Terminal unavailable.", nil, .failure),
+            (.startTerminalFailed(.sentence("Status unavailable.", machine: error)),
+             "Terminal failed to start", "Status unavailable.", error, .failure),
+            (.attachTerminalFailed(error), "Could not attach terminal", nil, error, .failure),
+            (.attachmentUnavailable, "Terminal attachment unavailable", "Use Open in… to try another viewer.", nil, .failure),
+            (.waitForTerminal, "Wait for the terminal to open before inserting notes.", nil, nil, .neutral),
+        ]
+        for (notice, sentence, detail, machine, tone) in cases {
+            let callout = notice.callout
+            #expect(callout.sentence == sentence)
+            #expect(callout.detail == detail)
+            #expect(callout.machine == machine)
+            #expect(callout.tone == tone)
         }
     }
 
@@ -765,6 +943,48 @@ struct WorkDesktopTests {
             #expect(workWindow.canvas == .work(reply))
             #expect(deck.mode(for: address) == .chat)
             #expect(await fixture.attachmentCalls == 0)
+        }
+    }
+
+    @Test func routingAndSpendRetryIndependently() async throws {
+        try await withFixture { window, transport in
+            let view = try await failedRouting(window, transport)
+            let (panel, host) = CompanionFixture.mount(view)
+            defer { panel.contentView = nil }
+            try await host.pressAX("Settings & Routing")
+            try await host.waitForAX("Routing unavailable")
+            try await host.waitForAX("Check the routing file.")
+            try await host.expectMachineError("yaml: line 8: invalid key")
+            try await host.waitForAX("Spend unavailable")
+            try await host.expectMachineError("sqlite: database is locked (5)")
+
+            await transport.fail(.routing, with: nil)
+            await transport.fail(.usage, with: nil)
+            try await host.pressAX("Retry")
+            try await host.waitForAX("Edit implement routing")
+            #expect(host.axElement("Routing unavailable") == nil)
+            #expect(host.axElement("Spend unavailable") != nil)
+            try await host.pressAX("Retry")
+            try await host.waitForAX("Top 10 Work items by spend")
+            #expect(host.axElement("Spend unavailable") == nil)
+            #expect(host.axElement("Edit implement routing") != nil)
+            #expect(await transport.callCount == 4)
+        }
+    }
+
+    @Test func workflowAndShellSeparateDiagnostics() async throws {
+        try await withLiveFixture { window, transport in
+            let panes = try await failedWorkflowAndShell(window, transport)
+            let (panel, host) = CompanionFixture.mount(panes)
+            defer { panel.contentView = nil }
+            try await host.waitForAX("Workflow unavailable")
+            try await host.waitForAX("Check the connection.")
+            try await host.expectMachineError("rpc: stream reset")
+            try await host.waitForAX("Retry")
+            try await host.waitForAX("Shell unavailable")
+            try await host.waitForAX("Check the workspace path.")
+            try await host.expectMachineError("chdir /src/fixture: ENOENT")
+            try await host.waitForAX("Reattach")
         }
     }
 
@@ -887,6 +1107,30 @@ struct WorkDesktopTests {
 extension WorkStore {
     func fixtureWindow(for id: WorkWindowID? = nil, query: RegistryQuery) -> WorkWindow {
         window(for: id, deck: WorkSessionDeckStore(query: query, transcripts: transcripts))
+    }
+}
+
+@MainActor
+func failedRouting(_ window: WorkWindow, _ transport: WorkFixtureTransport) async throws -> some View {
+    let task = try #require(window.store.projection.catalog(matching: "record-run").last?.id)
+    let root = try #require(window.store.projection.ancestors(of: task).last)
+    await transport.fail(.routing, with: .init("Check the routing file.", machine: "yaml: line 8: invalid key"))
+    await transport.fail(.usage, with: .init(machine: "sqlite: database is locked (5)"))
+    return WorkRoutingMatrixView(window: window, work: root.id)
+}
+
+@MainActor
+func failedWorkflowAndShell(_ window: WorkWindow, _ transport: WorkFixtureTransport) async throws -> some View {
+    let work = try #require(window.store.projection.waiting.first?.work)
+    let machine = try #require(window.checkpointTarget(for: work)?.machine)
+    let checkout = try #require(window.store.projection.checkouts(for: .work(work)).first)
+    let dock = WorkShellDockStore(checkout: checkout, store: window.store)
+    await transport.fail(.run, with: .init("Check the connection.", machine: "rpc: stream reset"))
+    await transport.fail(.shell, with: .init("Check the workspace path.", machine: "chdir /src/fixture: ENOENT"))
+    return VStack(spacing: Spacing.sm) {
+        WorkWorkflowView(window: window, query: CompanionFixture.query(), work: work, machine: machine)
+        WorkShellDockView(window: window, dock: dock, id: dock.selected, focused: true,
+                          visible: true, destinationSwitcher: nil)
     }
 }
 

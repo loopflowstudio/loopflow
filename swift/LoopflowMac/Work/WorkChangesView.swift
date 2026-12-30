@@ -93,8 +93,8 @@ struct WorkChangesView: View {
     }
 
     var body: some View {
-        let live = window.store.isLive(files.machine)
-        let listing = live ? changes : changes.failed(window.store.machineFreshness(files.machine))
+        let failure = window.store.machineUnavailability(files.machine)
+        let listing = failure.map(changes.failed) ?? changes
         VStack(alignment: .leading, spacing: Spacing.sm) {
             if let turn {
                 HStack {
@@ -128,7 +128,7 @@ struct WorkChangesView: View {
             }
             return .handled
         }
-        .onChange(of: live) { _, live in
+        .onChange(of: failure == nil) { _, live in
             if live { attempt += 1 }
         }
         .task(id: attempt) {
@@ -141,7 +141,7 @@ struct WorkChangesView: View {
                 }
                 changes = .available(value)
             } catch {
-                if !Task.isCancelled { changes = changes.failed(error.localizedDescription) }
+                if !Task.isCancelled { changes = changes.failed(FailureText(error)) }
             }
         }
     }
@@ -219,7 +219,7 @@ struct WorkChangesView: View {
             comments.reconcile(path: path, revision: value.after, file: value.file)
             patch = .available(value)
         } catch {
-            if !Task.isCancelled, companion.diff.path == path { patch = patch.failed(error.localizedDescription) }
+            if !Task.isCancelled, companion.diff.path == path { patch = patch.failed(FailureText(error)) }
         }
     }
 }

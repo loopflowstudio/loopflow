@@ -152,7 +152,7 @@ struct WorkShellDockView: View {
     let destinationSwitcher: AnyView?
     @Environment(\.palette) private var palette
     @State private var attachment: WorkTerminalAttachment?
-    @State private var failure: String?
+    @State private var failure: FailureText?
     @State private var attempt = 0
 
     private var terminal: TerminalIdentity { dock.terminal(id) }
@@ -177,10 +177,10 @@ struct WorkShellDockView: View {
                 if case .failed(let error) = close {
                     InlineCallout("Could not confirm shell closure", machine: error, tone: .failure) {
                         Button("Retry") { Task { await dock.close(id) } }
-                    }
+                    }.padding([.horizontal, .top], Spacing.paneInset)
                 }
                 if let failure, !deck.surfaces.hasSurface(terminal) {
-                    StateView("Shell unavailable", sentence: failure) {
+                    StateView("Shell unavailable", failure: failure) {
                         Button("Reattach") { attempt += 1 }
                         Button("New shell") { dock.add(in: window) }
                     }
@@ -264,6 +264,6 @@ struct WorkShellDockView: View {
             let launch = try await dock.attachment(id)
             guard !Task.isCancelled else { return }
             attachment = launch
-        } catch { if !Task.isCancelled { failure = error.localizedDescription } }
+        } catch { if !Task.isCancelled { failure = FailureText(error) } }
     }
 }

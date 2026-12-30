@@ -23,7 +23,7 @@ struct RegistryQueryTests {
         let watch = ServerWatch(updates: updates, checkpoint: { _ in }, cancel: { cancelled.withLock { $0 = true } })
         let invalid = RawJSON(Data("{}".utf8))
         output.yield(.reading(ReadOutput(invalid, unreadable: "Cannot read build A")))
-        output.yield(.unavailable("Lost connection"))
+        output.yield(.unavailable(.sentence("Lost connection")))
         output.yield(.reading(ReadOutput(invalid, unreadable: "Cannot read build B")))
         var frames = watch.frames(String.self).updates.makeAsyncIterator()
         await #expect { try await frames.next() } throws: { $0.localizedDescription == "Cannot read build A (missing answers at root)" }
@@ -91,7 +91,7 @@ struct RegistryQueryTests {
         #expect(live.body == page)
         let unavailable = try #require(try await frames.next())
         #expect(unavailable.body == nil)
-        #expect(unavailable.unavailable == "store unavailable")
+        #expect(unavailable.unavailable == .machine("store unavailable"))
     }
 
     @Test func steerUsesTheIdempotentWriteAndReadsDeliverySeparately() async throws {

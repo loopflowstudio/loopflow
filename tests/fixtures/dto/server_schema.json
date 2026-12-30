@@ -6973,7 +6973,8 @@
               "availability": "available",
               "id": "session_5e55105e000040008000000000000001",
               "state": "active",
-              "title": "MTG-419 parser"
+              "title": "MTG-419 parser",
+              "workspace_id": "ws_00000000000000000000000000000001"
             },
             "usage": {
               "cached_input_tokens": 140000,
@@ -6986,8 +6987,7 @@
               "terminal_id": "7c1d9a40-e5b2-4f6a-8d3e-2b1c0f9a8e7d",
               "viewer_count": 2
             },
-            "work_id": "task_00000000000040008000000000000001",
-            "workspace_id": "ws_00000000000000000000000000000001"
+            "work_id": "task_00000000000040008000000000000001"
           },
           "x-runs": "on_machine_or_work",
           "x-subscribable": true
@@ -7678,7 +7678,8 @@
                 "availability": null,
                 "id": "session_00000000000000000000000000000002",
                 "state": "active",
-                "title": "Explore the fixture"
+                "title": "Explore the fixture",
+                "workspace_id": null
               }
             ],
             "unbound_workspaces": [
@@ -7748,7 +7749,8 @@
                     "availability": "available",
                     "id": "session_00000000000000000000000000000001",
                     "state": "detached",
-                    "title": "Record one Run"
+                    "title": "Record one Run",
+                    "workspace_id": "ws_00000000000000000000000000000001"
                   }
                 ],
                 "status": "waiting",
@@ -13469,18 +13471,11 @@
               "type": "null"
             }
           ]
-        },
-        "workspace_id": {
-          "type": [
-            "string",
-            "null"
-          ]
         }
       },
       "required": [
         "status",
         "work_id",
-        "workspace_id",
         "run_id",
         "run_step_id",
         "ended_at",
@@ -14360,13 +14355,20 @@
         },
         "title": {
           "type": "string"
+        },
+        "workspace_id": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
         "id",
         "title",
         "state",
-        "availability"
+        "availability",
+        "workspace_id"
       ],
       "type": "object"
     },
@@ -22199,8 +22201,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 58,
-  "x-revision": 58,
+  "x-min-revision": 59,
+  "x-revision": 59,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

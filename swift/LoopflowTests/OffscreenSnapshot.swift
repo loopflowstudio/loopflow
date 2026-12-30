@@ -45,17 +45,22 @@ struct OffscreenSnapshot: Codable {
     @MainActor
     static func host(_ view: some View, size: NSSize, theme: ThemeDefinition,
                      density: InterfaceDensity) -> NSView {
-        let host = NSHostingView(rootView: view
+        let host = NSHostingView(rootView: themed(view, size: size, theme: theme, density: density))
+        host.appearance = NSAppearance(named: theme.isDark ? .darkAqua : .aqua)
+        host.frame = NSRect(origin: .zero, size: size)
+        return host
+    }
+
+    @MainActor
+    static func themed(_ view: some View, size: NSSize, theme: ThemeDefinition, density: InterfaceDensity) -> some View {
+        view
             .frame(width: size.width, height: size.height)
             .background(theme.palette.definition.background.color)
             .environment(\.windowMetrics, windowMetrics)
             .environment(\.theme, theme)
             .environment(\.palette, theme.palette)
             .environment(\.interfaceDensity, density)
-            .environment(\.colorScheme, theme.colorScheme))
-        host.appearance = NSAppearance(named: theme.isDark ? .darkAqua : .aqua)
-        host.frame = NSRect(origin: .zero, size: size)
-        return host
+            .environment(\.colorScheme, theme.colorScheme)
     }
 
     @MainActor

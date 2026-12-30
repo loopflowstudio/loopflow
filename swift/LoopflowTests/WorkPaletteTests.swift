@@ -22,11 +22,8 @@ struct WorkPaletteTests {
         var environment = EnvironmentValues()
         environment.colorScheme = dark ? .dark : .light
         let text = [palette.text, palette.textSecondary, palette.textTertiary,
-                    palette.actionInk, palette.emphasisInk, palette.accentInk, palette.working,
-                    palette.available, palette.warning, palette.failure, palette.success]
-        for tone in [WorkTone.available, .warning, .failure, .stopped] {
-            #expect(ratio(rgb(tone.text(in: palette), environment), rgb(tone.fill(in: palette), environment)) >= 4.5)
-        }
+                    palette.actionInk, palette.emphasisInk, palette.accentInk,
+                    palette.warning, palette.failure, palette.success]
         let minimum = theme.hasPrefix("Contrast") ? 7.0 : 4.5
         let colors = palette.definition
         #expect(colors.textSelectionPaint.over(colors.stage) == colors.textSelectionFill)
@@ -53,8 +50,8 @@ struct WorkPaletteTests {
             for ink in [palette.text, palette.textSecondary] {
                 #expect(ratio(rgb(ink, environment), selected) >= 4.5, "\(theme): \(ink) on selected \(ground)")
             }
-            for ink in [palette.selectionEdge, palette.keyboardFocus, palette.working, palette.available,
-                        palette.warning, palette.failure, palette.success, palette.stoppedTone.ink] {
+            for ink in [palette.selectionEdge, palette.keyboardFocus,
+                        palette.warning, palette.failure, palette.success] {
                 #expect(ratio(rgb(ink, environment), selected) >= 3, "\(theme): \(ink) on selected \(ground)")
             }
         }
@@ -127,6 +124,9 @@ struct WorkPaletteTests {
         let selected = colors.selectionFill.over(colors.stage)
         let errors = colors.readabilityErrors
         #expect(errors.contains { $0.hasPrefix("App selected row secondary text") && $0.contains(selected.css) })
+        if dark {
+            #expect(errors.contains { $0.hasPrefix("App selected row focus ring") && $0.contains(selected.css) })
+        }
         #expect(Set(errors).count == errors.count)
     }
 
@@ -273,8 +273,6 @@ struct WorkPaletteTests {
         #expect(CalloutTone.failure.ink(in: palette) == palette.failure)
         #expect(WorkTone.failure.ink(in: palette) == palette.failure)
         #expect(WorkTone.warning.ink(in: palette) == palette.warning)
-        #expect(WorkTone.available.ink(in: palette) == palette.textSecondary)
-        #expect(palette.available != palette.warning, "availability is not a warning")
     }
 
     @Test @MainActor func taskRowsUseTheReportedWordAndOmitIdleStatus() throws {
@@ -290,19 +288,6 @@ struct WorkPaletteTests {
         let failure = try TaskRow(id: "task", title: "Draft", identifier: nil, status: TaskRowStatus(failed))
             .environment(\.palette, palette).inspect()
         #expect(try failure.find(text: "Xyzzy").attributes().foregroundColor() == palette.failure)
-    }
-
-    @Test("Status chip colors follow the supplied palette, independently of native appearance")
-    func chipPalette() {
-        var environment = EnvironmentValues()
-        environment.colorScheme = .light
-        for tone in [WorkTone.available, .warning, .failure, .stopped] {
-            let darkFill = rgb(tone.fill(in: .dark), environment)
-            let lightFill = rgb(tone.fill(in: .light), environment)
-            #expect(darkFill != lightFill)
-            #expect(ratio(rgb(tone.text(in: .dark), environment), darkFill) >= 4.5)
-            #expect(ratio(rgb(tone.text(in: .light), environment), lightFill) >= 4.5)
-        }
     }
 
     @Test("Status wording, selection and focus survive every appearance", arguments: ThemeFixture.allCases)

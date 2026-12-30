@@ -151,15 +151,18 @@ struct SessionNotice: Identifiable {
     let id: WorkTreeProjection.SessionAddress
     let title: String
     let reason: Reason
+    let retry: @MainActor () -> Void
 
-    @MainActor var callout: InlineCallout<EmptyView> {
+    @MainActor var callout: InlineCallout<Button<Text>?> {
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let subject = name.isEmpty ? "Session" : "Session “\(name)”"
         switch reason {
         case .closed:
-            return InlineCallout("\(subject) feed closed", tone: .neutral)
+            return InlineCallout("\(subject) feed closed", tone: .neutral) { Button<Text>?.none }
         case .failed(let error):
-            return InlineCallout("\(subject) unavailable", machine: error, tone: .failure)
+            return InlineCallout("\(subject) unavailable", machine: error, tone: .failure) {
+                Button("Retry", action: retry)
+            }
         }
     }
 }
@@ -172,6 +175,7 @@ struct WorkPage: View {
     private struct Feed {
         var reading: Session?
         var interruption: SessionNotice.Reason?
+        var attempt = 0
     }
 
     @State private var feeds: [Address: Feed] = [:]
@@ -182,23 +186,22 @@ struct WorkPage: View {
     private var workspace: WorkPanes? { deck.existingPanes(for: selection) }
 
     var body: some View {
-        let candidates = window.store.projection.chatSessions(for: selection)
-        let panes = candidates.compactMap { address -> WorkSessionPresentation? in
-            let reading = feeds[address]?.reading
-            if case .workspace(_, let id) = selection, reading?.workspaceId != id { return nil }
-            return deck.presentation(for: address, reading: reading, in: window.store.projection)
+        let sessions = window.store.projection.chatSessions(for: selection)
+        let panes = sessions.compactMap { address in
+            deck.presentation(for: address, reading: feeds[address]?.reading, in: window.store.projection)
         }
-        let sessions = panes.map(\.address)
-        let mounted = sessions.isEmpty ? [] : workspace?.open ?? Array(sessions.prefix(1))
+        let mounted = WorkPanes.mounted(in: sessions, keeping: workspace?.open ?? [])
         let terminals = Set(panes.filter { $0.showsTerminal && mounted.contains($0.address) }.map(\.address))
         let composer = window.composer(for: selection)
         let work = window.store.projection.workID(for: selection)
         let checkpoint = work.flatMap { window.checkpointTarget(for: $0) }
         let pendingPane = panes.first { $0.address == pendingTerminalFocus }
-        let sessionNotices = candidates.compactMap { address -> SessionNotice? in
+        let sessionNotices = mounted.compactMap { address -> SessionNotice? in
             guard let reason = feeds[address]?.interruption,
                   let session = window.store.projection.wakeableSession(at: address) else { return nil }
-            return SessionNotice(id: address, title: session.title, reason: reason)
+            return SessionNotice(id: address, title: session.title, reason: reason) {
+                feeds[address]?.attempt += 1
+            }
         }
         let emptySession = sessions.isEmpty && (checkpoint != nil ||
             (composer.hasDraft && work.map { window.store.projection.children(of: $0).isEmpty } == true))
@@ -207,16 +210,14 @@ struct WorkPage: View {
                    checkpoint: checkpoint, sessionNotices: sessionNotices)
         }
         .background {
-            let readsAll = if case .workspace = selection { true } else { false }
-            ForEach(readsAll ? candidates : mounted, id: \.self) { address in
-                Color.clear.task(id: window.store.observationGeneration) { await read(address) }
+            ForEach(mounted, id: \.self) { address in
+                let attempt = feeds[address]?.attempt ?? 0
+                Color.clear.task(id: [attempt, window.store.observationGeneration]) { await read(address) }
             }
         }
-        .onChange(of: candidates) { _, current in
-            let current = Set(current)
-            feeds = feeds.filter { current.contains($0.key) }
-        }
         .onChange(of: sessions, initial: true) { _, current in
+            let available = Set(current)
+            feeds = feeds.filter { available.contains($0.key) }
             _ = deck.panes(for: selection, sessions: current)
             restoreTerminalFocus(in: pendingPane)
         }
@@ -264,6 +265,11 @@ struct WorkPage: View {
         }
         var frames = paneFrames(layout, conversations: conversations, active: active)
         if let shell { frames[shell] = layout.frames[.shell] }
+        let fallback = emptySession || frames[active] == nil ? WorkCanvasPane.companion : active
+        let notices = Dictionary(grouping: sessionNotices) { notice in
+            let pane = WorkCanvasPane.session(notice.id)
+            return frames[pane] == nil ? fallback : pane
+        }
         let editable = panes.filter { frames[.session($0.address)] != nil && $0.ownsChatComposer }.map(\.address)
         let preferredChat = editable.first { $0 == workspace?.focused } ?? editable.first
         let composerFocus = window.visitFocus == .composer && composer.receipt == nil ? preferredChat : nil
@@ -294,7 +300,7 @@ struct WorkPage: View {
                         let zoom: (() -> Void)? = (conversations.isEmpty && shell == nil) || layout.narrow ? nil : { toggleZoom(.companion) }
                         WorkDetailView(window: window, selection: selection, zoomed: zoomed,
                             toggleZoom: zoom, focused: lit, destinationSwitcher: switcher,
-                            sessionNotices: conversations.isEmpty ? sessionNotices : [],
+                            sessionNotices: notices[pane] ?? [],
                             didFocus: focusDetail)
                         if panes.isEmpty && !emptySession {
                             WorkSessionComposerView(window: window, selection: selection)
@@ -325,7 +331,7 @@ struct WorkPage: View {
                             else { workspace.focus(address); workspace.show(next.address) }
                             focus(next.address, terminal: next.showsTerminal, in: workspace)
                         },
-                        sessionNotices: pane == active ? sessionNotices : [],
+                        sessionNotices: notices[pane] ?? [],
                         focus: { terminal in focus(address, terminal: terminal, in: workspace) })
                 }
             }
@@ -397,11 +403,12 @@ struct WorkPage: View {
     }
 
     private func read(_ address: Address) async {
+        feeds[address]?.interruption = nil
         let interruption: SessionNotice.Reason
         do {
             for try await session in await window.store.observeSession(address) {
                 guard !Task.isCancelled else { return }
-                feeds[address] = Feed(reading: session)
+                feeds[address, default: Feed()].reading = session
             }
             interruption = .closed
         } catch {
@@ -418,6 +425,32 @@ private extension WorkPage {
         if terminal { deck.surfaces.focus(address.terminal) }
         checkpointFocus = nil
         window.noteFocus(.terminal(address), on: selection)
+    }
+}
+
+enum PaneNotice {
+    case openViewerFailed(String)
+    case insertNotesFailed(String)
+    case startTerminalFailed(FailureText)
+    case attachTerminalFailed(String)
+    case attachmentUnavailable
+    case waitForTerminal
+
+    @MainActor var callout: InlineCallout<EmptyView> {
+        switch self {
+        case .openViewerFailed(let error):
+            InlineCallout("Could not open viewer", machine: error, tone: .failure)
+        case .insertNotesFailed(let error):
+            InlineCallout("Could not insert notes", machine: error, tone: .failure)
+        case .startTerminalFailed(let error):
+            InlineCallout("Terminal failed to start", failure: error)
+        case .attachTerminalFailed(let error):
+            InlineCallout("Could not attach terminal", machine: error, tone: .failure)
+        case .attachmentUnavailable:
+            InlineCallout("Terminal attachment unavailable", detail: "Use Open in… to try another viewer.", tone: .failure)
+        case .waitForTerminal:
+            InlineCallout("Wait for the terminal to open before inserting notes.", tone: .neutral)
+        }
     }
 }
 
@@ -448,7 +481,7 @@ private struct WorkSessionPane: View {
     @State private var steerFocus = 0
     @State private var attachment: WorkTerminalAttachment?
     @State private var readingAttachment = true
-    @State private var message: String?
+    @State private var notice: PaneNotice?
     @State private var insertion: Task<Void, Never>?
     @State private var completions = SessionChatCompletions()
 
@@ -479,8 +512,8 @@ private struct WorkSessionPane: View {
                     Task {
                         do {
                             try await window.store.openViewer(viewer, for: address)
-                            message = nil
-                        } catch { message = error.localizedDescription }
+                            notice = nil
+                        } catch { notice = .openViewerFailed(error.localizedDescription) }
                     }
                 }
                 .onTapGesture { if !focused { focus(showsTerminal) } }
@@ -495,12 +528,11 @@ private struct WorkSessionPane: View {
                         }
                     }
                 }
-                ForEach(sessionNotices) { notice in
-                    notice.callout
-                        .padding(.horizontal, Spacing.paneInset)
+                ForEach(sessionNotices) { interruption in
+                    interruption.callout.padding([.horizontal, .top], Spacing.paneInset)
                 }
-                if let message {
-                    Text(message).font(Typography.meta).padding(Spacing.xs)
+                if let notice {
+                    notice.callout.padding([.horizontal, .top], Spacing.paneInset)
                 }
                 if showsTerminal {
                     if let model = transcript?.model {
@@ -635,10 +667,11 @@ private struct WorkSessionPane: View {
             if let warning = transcript.draftFile.warning {
                 InlineCallout(warning, tone: .warning) {
                     Button("Retry", action: transcript.draftFile.retryStorage)
-                }.padding(Spacing.sm)
+                }.padding([.horizontal, .top], Spacing.paneInset)
             }
             if let failure = transcript.pagingFailure {
-                InlineCallout("Could not load more transcript.", machine: failure, tone: .failure).padding(Spacing.sm)
+                InlineCallout("Could not load more transcript.", machine: failure, tone: .failure)
+                    .padding([.horizontal, .top], Spacing.paneInset)
             }
             SessionChatView(model: transcript.model, actions: chatActions(for: transcript),
                 waitingInTerminal: deck.waitingInTerminal(for: address), referencePrefixes: prefixes,
@@ -756,7 +789,7 @@ private struct WorkSessionPane: View {
     }
 
     private var checkout: Workspace? {
-        window.store.activeCheckout(machine: address.machine, workspace: presentation.reading?.workspaceId)
+        window.store.activeCheckout(machine: address.machine, workspace: presentation.status.value.workspaceId)
     }
 
     private func checkoutFiles(_ work: WorkId) -> WorkspaceAddress? {
@@ -784,7 +817,7 @@ private struct WorkSessionPane: View {
 
     private func openLink(_ link: TerminalHyperlink) {
         window.openLink(link, files: .workspace(place: selection, machine: address.machine,
-                                                workspace: presentation.reading?.workspaceId))
+                                                workspace: presentation.status.value.workspaceId))
     }
 
     private func openTask(_ id: String) {
@@ -805,10 +838,10 @@ private struct WorkSessionPane: View {
         guard insertion == nil else { return }
         let terminal = address.terminal
         guard let surface = deck.surfaces.surfaceIncarnation(for: terminal) else {
-            message = "Wait for the terminal to open before inserting notes."
+            notice = .waitForTerminal
             return
         }
-        message = nil
+        notice = nil
         insertion = Task {
             defer { if !Task.isCancelled { insertion = nil } }
             do {
@@ -822,7 +855,7 @@ private struct WorkSessionPane: View {
                 }
                 focus(true)
             } catch {
-                if !Task.isCancelled { message = error.localizedDescription }
+                if !Task.isCancelled { notice = .insertNotesFailed(error.localizedDescription) }
             }
         }
     }
@@ -834,12 +867,17 @@ private struct WorkSessionPane: View {
                     isFocused: terminalFocused,
                     onSurfaceCreated: {
                         Task {
+                            switch notice {
+                            case .waitForTerminal, .startTerminalFailed: notice = nil
+                            default: break
+                            }
                             if let status = deck.surfaces.programStatus(for: address.terminal) {
                                 deck.trackProgramStatus(status, for: address)
                             }
                         }
                     },
-                    onSurfaceFailed: { message = $0 }, onFocus: { focus(true) },
+                    onSurfaceFailed: { error in Task { notice = .startTerminalFailed(error) } },
+                    onFocus: { focus(true) },
                     chatModel: presentation.transcript?.model, onOpenLink: openLink)
                     .padding(Spacing.paneInset)
             } else if readingAttachment {
@@ -856,14 +894,14 @@ private struct WorkSessionPane: View {
                 let result = try await deck.attachment(for: address, from: window.store)
                 try Task.checkCancellation()
                 attachment = result
-                message = result == nil ? "Terminal attachment unavailable. Use Open in… to try another viewer." : nil
+                notice = result == nil ? .attachmentUnavailable : nil
             } catch {
-                if !Task.isCancelled { message = error.localizedDescription }
+                if !Task.isCancelled { notice = .attachTerminalFailed(error.localizedDescription) }
             }
         }
         .onDisappear {
             cancelInsertion()
-            message = nil
+            notice = nil
         }
     }
 }

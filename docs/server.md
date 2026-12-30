@@ -271,6 +271,7 @@ identifier such as `LOO-1` in `work_id` returns `invalid`.
 | `work.proof` | Takes `{ work_id, machine }` and returns up to 64 recent verification receipts across up to 24 Sessions (at most 500 tool items or 16 transcript pages per Session), with `outcome` (`passed`, `failed`, `running`, or `unknown`), `stale_after_edits`, and `truncated`. |
 | `workspace.*` | `workspace.ls` (`{ work_id, machine }`) lists Workspaces; `workspace.{commit,sync}` commit and sync branch changes; `workspace.files.{ls,watch,find,grep,symbols}` and `workspace.file.{read,save}` browse and edit checkout files (with `max_bytes` truncation support); `workspace.shell.{start,attach,close}` manage server-owned shells keyed by `(workspace_id, shell_id)`. All resolve the checkout path on the hosting Machine from `workspace_id`. File reads, saves and watches require a bound Work. Directory listing and search also work in unbound Workspaces. |
 | `workspace.files.find` | Returns `{ paths, truncated }`. Search includes ignored files under `.lf/scratch/`. Use `work.review` for compiled pages and `workspace.files.watch` for change stamps in `scratch_files`. |
+| `workspace.files.watch` | Subscribes to file and scratch changes for `{ workspace_id, machine }`, returning `TaskFilesRevision`. Keeps the subscription open across filesystem watch refusals and absent checkouts. See [Watching Workspace files](#watching-workspace-files). |
 | `machines.state` | Returns [`FleetState`](#machine-routing). The `status` filter (`waiting`, `working`, `stopped`, `idle`) applies to execution in `machines` and leaves `set_aside` intact. `lf machine state --json` passes `status: null` and `lf ready --json` passes `status: ["waiting"]`. |
 | `machine.{state,ls,doctor}` | `machine.state` returns local `MachineState` with `observed_at`, `read_at` (the `planning` revision read in the snapshot), `works`, `unbound_workspaces`, `unbound_sessions`, `provider_limits`, `disk` (`null` when healthy, or `{ condition: "warning" | "unknown", sentence }`), and `repositories` (each registered checkout's `repository_id`, `path`, `standing` — `current`, `earlier_id`, `not_selected`, `checkout_missing`, or `temporary` — `launchable`, `found_at`, and verbatim `sentence`). A `status` filter retains matching `works`, clears both unbound lists, and passes active provider waits, `disk`, and `repositories` through. `machine.ls` lists registered Machines; `machine.doctor` runs the ledger self-audit. |
 | `machine.file_access` | Returns [file access for a new holder](security.md#macos-file-access-tcc) on this Mac (`{ subject, full_disk, sentence, warning, settings_url }`) or `null` off macOS. |
@@ -861,6 +862,25 @@ once a newer primary Run supersedes it. Run detail also includes each step's
 `session_id`, `exit_code`, and `error`. For checkpoints, `lf run show` prints the
 step ID, generation, and any recorded answer. Named Projects completed only by their
 tracker and Tasks canceled only upstream stay open here.
+
+### Watching Workspace files
+
+`workspace.files.watch` confirms a bound Workspace immediately. A missing
+or unbound Workspace fails at open with `not_found` or `invalid`. The first
+live checkout reading waits for watch installation. Its `revision` tracks
+working-tree changes and `scratch_files` carries scratch page stamps.
+
+Direct and relayed subscriptions stay open through these interruptions.
+
+| Situation | Reading and recovery |
+|---|---|
+| Installation takes over 2 seconds | `unavailable: "filesystem watch is still starting"` with `body: null`. Installation continues. |
+| Installation fails or a running watch reports an error | `unavailable` gives the reason and `body` is null. Retries start after 1 second and double up to 60 seconds. Identical failures are suppressed. |
+| Checkout missing at open or moved aside | The body has `checkout: null`, `revision: null`, and `scratch_files: []`. The server checks `<checkout>/.git` once per second until the checkout returns or the Workspace ends. |
+
+When watching resumes, the same stream delivers a fresh revision with
+`unavailable: null`. Ending the Workspace clears the checkout and stops
+polling. Other errors, including store version mismatches, end the stream.
 
 ### Repositories and usage
 

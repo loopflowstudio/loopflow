@@ -253,8 +253,143 @@ fn describe_prints_the_protocol_with_no_server_and_no_store() {
 }
 
 #[test]
+fn files_watch_recovers_directly_and_through_one_peer_connection() {
+    use loopflow::lf::commands::read::Read;
+    use loopflow_execution::machine::{client::Connection, socket_path_at};
+    use loopflow_execution::store::{machines, opening::open_ephemeral};
+    use loopflow_test_support::MachineServer;
+
+    let homes = tempfile::tempdir().unwrap();
+    let root = homes.path().canonicalize().unwrap();
+    let laptop = root.join("laptop");
+    let mini = root.join("mini");
+    let lf = env!("CARGO_BIN_EXE_lf");
+    let _env = peer_environment(&laptop, &mini, lf);
+    support::seed_store(&laptop);
+    let local = open_ephemeral(&laptop.join("loopflow.db")).unwrap();
+    let repo = TestRepo::new_in(&root);
+    let task = register_task_with_pr(&mini, repo.path(), "main", &repo.head_sha());
+    let remote = &task.store.sqlite;
+    let peer = machines::local_machine(remote).unwrap().id;
+    machines::add_machine(&local, &peer, "mini", "Mini").unwrap();
+    let workspace_id = remote.workspace_at(repo.path()).unwrap().unwrap().id;
+    let _server = MachineServer::start_with_path(lf, &laptop, &std::env::var("PATH").unwrap());
+    let _peer_server = MachineServer::start(lf, &mini);
+    wait_for_peer(&mini, &peer);
+
+    use std::os::unix::fs::PermissionsExt;
+    // SAFETY: `geteuid` takes no pointers or preconditions and always succeeds.
+    let euid = unsafe { libc::geteuid() };
+    let inotify = cfg!(target_os = "linux") && euid != 0;
+    let denied = repo.path().join("denied");
+    let git = repo.path().join(".git");
+    let saved = root.join("saved-git");
+    if inotify {
+        // Git can prepare both roots, but recursive inotify installation fails.
+        fs::create_dir(&denied).unwrap();
+        fs::set_permissions(&denied, fs::Permissions::from_mode(0o000)).unwrap();
+    } else {
+        // FSEvents and root can watch unreadable directories. Fail preparation.
+        fs::rename(&git, &saved).unwrap();
+        fs::write(&git, "gitdir: missing\n").unwrap();
+    }
+    let mut watchers = [(&mini, None), (&laptop, Some(peer))].map(|(home, machine)| {
+        let mut client = Connection::open_at(&socket_path_at(home).unwrap()).unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        let id = client
+            .subscribe(Read::WorkspaceFilesWatch {
+                workspace_id: workspace_id.clone(),
+                machine,
+            })
+            .unwrap();
+        let first = client.reading(&id).unwrap().unwrap();
+        assert!(
+            first["unavailable"].is_string() && first["body"].is_null(),
+            "{first}"
+        );
+        if inotify {
+            assert!(
+                first["unavailable"].as_str().unwrap().contains("denied"),
+                "{first}"
+            );
+        }
+        (client, id)
+    });
+    // A relay reconnect would now fail.
+    fs::write(mini.join("down"), "").unwrap();
+    // Hold through the first retry. Neither stream should queue a duplicate.
+    std::thread::sleep(Duration::from_millis(1500));
+    if inotify {
+        fs::set_permissions(&denied, fs::Permissions::from_mode(0o755)).unwrap();
+    } else {
+        fs::remove_file(&git).unwrap();
+        fs::rename(saved, git).unwrap();
+    }
+    let mut readings = || {
+        watchers.each_mut().map(|(client, id)| {
+            let frame = client.reading(id).unwrap().unwrap();
+            assert!(frame["unavailable"].is_null(), "{frame}");
+            frame["body"].clone()
+        })
+    };
+    let before = readings();
+    for body in &before {
+        assert!(body["revision"].is_string(), "{body}");
+    }
+    let away = root.join("away");
+    fs::rename(repo.path(), &away).unwrap();
+    for body in readings() {
+        assert!(body["checkout"].is_null(), "{body}");
+    }
+    fs::rename(away, repo.path()).unwrap();
+    let restored = readings();
+    repo.create_file("after.txt", "live");
+    let edited = readings();
+    for i in 0..2 {
+        assert_eq!(restored[i]["checkout"], serde_json::json!(repo.path()));
+        assert_ne!(before[i]["revision"], restored[i]["revision"]);
+        assert!(edited[i]["revision"].is_string());
+        assert_ne!(restored[i]["revision"], edited[i]["revision"]);
+    }
+}
+
+fn peer_environment(laptop: &Path, mini: &Path, lf: &str) -> EnvGuard {
+    use loopflow_execution::machine::ssh::sh_quote;
+    let ssh = format!(
+        "#!/bin/sh\n[ ! -e {0}/down ] || exit 255\nexport HOME={0} LF_HOME={0}\nexec {1} server connect\n",
+        sh_quote(mini.to_str().unwrap()), sh_quote(lf)
+    );
+    let env = EnvGuard::with_home(&[("ssh", &ssh)], Some(laptop));
+    std::env::set_var("LF_HOME", laptop);
+    env
+}
+
+fn wait_for_peer(mini: &Path, peer: &loopflow_model::durable::MachineId) {
+    use loopflow_execution::machine::{client::Connection, socket_path_at};
+    // The peer can answer status before its background identity read finishes.
+    let socket = socket_path_at(mini).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while !Connection::open_at(&socket).ok().is_some_and(|connection| {
+        connection
+            .welcome()
+            .machine
+            .as_ref()
+            .and_then(|machine| machine["id"].as_str())
+            == Some(peer.as_str())
+    }) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "Mini did not advertise its Machine identity"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
 fn machines_state_keeps_stale_checkouts_set_aside_after_restart() {
-    use loopflow_execution::machine::{client::Connection, socket_path_at, ssh::sh_quote};
+    use loopflow_execution::machine::client::Connection;
     use loopflow_execution::store::{machines, opening::open_ephemeral};
     use loopflow_storage::test_fixture::{bind_repository, repository};
     use loopflow_test_support::MachineServer;
@@ -265,12 +400,7 @@ fn machines_state_keeps_stale_checkouts_set_aside_after_restart() {
     let laptop = root.join("laptop");
     let mini = root.join("mini");
     let lf = env!("CARGO_BIN_EXE_lf");
-    let ssh = format!(
-        "#!/bin/sh\n[ ! -e {0}/down ] || exit 255\nexport HOME={0} LF_HOME={0}\nexec {1} server connect\n",
-        sh_quote(mini.to_str().unwrap()), sh_quote(lf)
-    );
-    let _env = EnvGuard::with_home(&[("ssh", &ssh)], Some(&laptop));
-    std::env::set_var("LF_HOME", &laptop);
+    let _env = peer_environment(&laptop, &mini, lf);
     let path = std::env::var("PATH").unwrap();
     support::seed_store(&laptop);
     support::seed_store(&mini);
@@ -287,23 +417,7 @@ fn machines_state_keeps_stale_checkouts_set_aside_after_restart() {
     };
     let server = MachineServer::start_with_path(lf, &laptop, &path);
     let peer_server = MachineServer::start(lf, &mini);
-    // The peer can answer status before its background identity read finishes.
-    let socket = socket_path_at(&mini).unwrap();
-    let deadline = std::time::Instant::now() + Duration::from_secs(20);
-    while !Connection::open_at(&socket).ok().is_some_and(|connection| {
-        connection
-            .welcome()
-            .machine
-            .as_ref()
-            .and_then(|machine| machine["id"].as_str())
-            == Some(peer.as_str())
-    }) {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "Mini did not advertise its Machine identity"
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    wait_for_peer(&mini, &peer);
     let known = json!({"state":"known", "repositories":[stale]});
     let live = cli(&["machine", "state", "--json"]);
     assert_eq!(live["set_aside"], known);

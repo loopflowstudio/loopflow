@@ -64,7 +64,10 @@ def test_failed_native_test_removes_only_its_disposable_device(monkeypatch):
     assert devices == {"personal-phone"}
 
 
-def test_screenshots_exports_normalized_pngs_and_cleans_up(monkeypatch, tmp_path, capsys):
+@pytest.mark.parametrize("test_status", [0, 65])
+def test_screenshots_exports_normalized_pngs_and_cleans_up(
+    monkeypatch, tmp_path, capsys, test_status
+):
     output_dir = tmp_path / "screenshots"
     bundle_paths: list[Path] = []
     monkeypatch.setattr(
@@ -90,6 +93,7 @@ def test_screenshots_exports_normalized_pngs_and_cleans_up(monkeypatch, tmp_path
             bundle = Path(command[command.index("-resultBundlePath") + 1])
             bundle_paths.append(bundle)
             bundle.mkdir()
+            return subprocess.CompletedProcess(command, test_status)
         elif command[:4] == ["xcrun", "xcresulttool", "export", "attachments"]:
             export_dir = Path(command[command.index("--output-path") + 1])
             export_dir.mkdir(parents=True)
@@ -128,7 +132,7 @@ def test_screenshots_exports_normalized_pngs_and_cleans_up(monkeypatch, tmp_path
         return subprocess.CompletedProcess(command, 0, stdout=output)
 
     monkeypatch.setattr(test_ios.subprocess, "run", run)
-    assert test_ios.main() == 0
+    assert test_ios.main() == test_status
     assert (output_dir / "offline-chat-Loopflow-Light.png").read_bytes() == b"png-light"
     assert (output_dir / "offline-chat-Loopflow-Light-2.png").read_bytes() == b"png-dup"
     assert not (output_dir / "notes.txt").exists()

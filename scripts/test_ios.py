@@ -254,9 +254,14 @@ def main() -> int:
                 env=env,
                 stdin=subprocess.DEVNULL,
             )
-            if result.returncode != 0:
+            # A failed capture leaves its last frame in the result bundle.
+            if result.returncode and not bundle.exists():
                 return result.returncode
-            return _export_screenshots(bundle, output, env)
+            try:
+                export_status = _export_screenshots(bundle, output, env)
+            except subprocess.CalledProcessError as error:
+                return result.returncode or error.returncode
+            return result.returncode or export_status
     finally:
         if not options.simulator:
             _delete_device(device, env)

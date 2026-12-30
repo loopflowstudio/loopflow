@@ -451,13 +451,15 @@ fn a_stopped_setup_shows_on_the_task_and_a_reopened_conversation_retries_it() {
     );
     drop(gate);
     let output = creating.wait_with_output().unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stderr}");
     assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
+        stderr.contains("Open its conversation after recovery: lf resume --work"),
+        "{stderr}"
     );
     let answer: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(answer["task"]["id"], id);
+    assert_eq!(answer["launch_error"], "Checkout failed");
     let issue = answer["task"]["identifier"].as_str().unwrap().to_owned();
     let session = answer["session_id"].as_str().unwrap().to_owned();
     let deadline = Instant::now() + Duration::from_secs(30);
@@ -501,7 +503,13 @@ fn task_create_with_an_agent_runs_its_conversation_and_graph_on_it() {
     let task = CreationFixture::new();
     task.repo.push();
     let codex = task.home.path().join("bin/codex");
-    fs::write(&codex, PARENTED_PROVIDER).unwrap();
+    support::install_native_codex(codex.parent().unwrap());
+    fs::rename(&codex, codex.with_file_name("codex-native")).unwrap();
+    fs::write(
+        &codex,
+        PARENTED_PROVIDER.replace("exit 99", r#"exec "$0-native" "$@""#),
+    )
+    .unwrap();
     fs::set_permissions(&codex, fs::Permissions::from_mode(0o755)).unwrap();
     // Every `lf` the Start causes, with the agent its environment names.
     let starts = task.home.path().join("lf-starts");
@@ -553,7 +561,7 @@ fn task_create_with_an_agent_runs_its_conversation_and_graph_on_it() {
         .unwrap();
     assert_eq!(provider, "codex");
     let parent = task.provider_parent();
-    // This stub fails in the app-server probe, before the terminal client starts.
+    // The machine server owns the native provider launch.
     assert!(parent.contains("lf server run"), "{parent}");
     let calls = fs::read_to_string(&starts).unwrap();
     assert!(
@@ -1553,4 +1561,146 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         })
         .unwrap();
     assert_eq!(violations, 0);
+}
+
+#[test]
+fn busy_server_returns_the_saved_work_and_reopen_command_without_installing() {
+    use loopflow::lf::commands::write::Write;
+    use loopflow::server::wire::Operation;
+    use loopflow_execution::machine::wire::MAX_CONNECTIONS;
+
+    let task = CreationFixture::new();
+    let parent_id = task.repository_work();
+    let service = Service::start(&task);
+    let mut clients: Vec<_> = (0..MAX_CONNECTIONS).map(|_| service.connect()).collect();
+    let status = loopflow_execution::machine::client::status_at(&service.socket);
+    assert!(status.ready);
+    let create = Write::WorkCreate {
+        follows: None,
+        creation_id: uuid::Uuid::new_v4().to_string(),
+        parent_id,
+        title: None,
+        request: Some("Saved on the server".into()),
+        flow: Some("feature".into()),
+        session_id: None,
+        run: true,
+    };
+    let mut submit = || {
+        clients[0]
+            .request(Operation::Write(create.clone()))
+            .unwrap()
+            .result
+    };
+    let saved = submit();
+    assert!(saved["session_id"].is_string(), "{saved}");
+    assert!(
+        saved["launch_error"]
+            .as_str()
+            .unwrap()
+            .contains("connections"),
+        "{saved}"
+    );
+    let replay = submit();
+    assert_same_creation(&saved, &replay);
+    assert_eq!(replay["launch_error"], serde_json::Value::Null);
+
+    let selected = task.home.path().join("selected");
+    let marker = task.home.path().join("installed");
+    fs::write(
+        &selected,
+        format!("#!/bin/sh\ntouch '{}'\nexit 1\n", marker.display()),
+    )
+    .unwrap();
+    fs::set_permissions(&selected, fs::Permissions::from_mode(0o755)).unwrap();
+    let output = task
+        .command()
+        .env("LF_BIN", &selected)
+        .args([
+            "work",
+            "create",
+            "Saved from CLI",
+            "--run",
+            "--graph",
+            "feature",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stderr}");
+    assert!(!marker.exists(), "{stderr}");
+    let answer: loopflow::lf::commands::task_create::WorkCreated =
+        serde_json::from_slice(&output.stdout).unwrap_or_else(|e| panic!("{e}: {stderr}"));
+    let receipt = answer.receipt;
+    assert_eq!(receipt.task.title, "Saved from CLI");
+    assert!(
+        receipt.launch_error.unwrap().contains("connections"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains(&format!("lf resume --work {}", receipt.task.identifier)),
+        "{stderr}"
+    );
+    assert_eq!(
+        loopflow_execution::machine::client::status_at(&service.socket).instance,
+        status.instance
+    );
+}
+
+#[test]
+fn stopped_server_prints_the_saved_work_before_the_launch_error() {
+    let task = CreationFixture::new();
+    let output = task
+        .command()
+        .env("LF_BIN", "/usr/bin/false")
+        .args([
+            "work",
+            "create",
+            "Saved locally",
+            "--run",
+            "--graph",
+            "feature",
+        ])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stdout}");
+    let (identifier, _) = stdout
+        .split_once(" · Saved locally")
+        .unwrap_or_else(|| panic!("{stdout} {stderr}"));
+    assert!(
+        stderr.contains("Loopflow server is not running"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains(&format!("lf resume --work {identifier}")),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn batch_launch_failure_prints_the_filed_work() {
+    let task = CreationFixture::new();
+    let output = task
+        .command()
+        .env("LF_BIN", "/usr/bin/false")
+        .args([
+            "-b",
+            "work",
+            "create",
+            "Saved before batch",
+            "--run",
+            "--graph",
+            "gate",
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains(" · Saved before batch"),
+        "{stdout} {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }

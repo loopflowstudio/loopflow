@@ -3297,7 +3297,7 @@ fn listening_server(home: &Path) -> Result<Option<PathBuf>> {
     use loopflow_execution::machine::{client::status_at, socket_path_at};
 
     let socket = socket_path_at(home)?;
-    Ok(status_at(&socket)?.listening.then_some(socket))
+    Ok(status_at(&socket).listening.then_some(socket))
 }
 
 fn start_fenced_server(receipt: &SwitchReceipt) -> Result<()> {

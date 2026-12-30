@@ -19,10 +19,22 @@ nc -U ~/.lf/machine.sock
   restarts and upgrades. The server resolves the Session under its launch lock
   and keeps the data needed to settle its exit.
 
+- Pre-hello `Readiness` (`ClientMessage::Readiness` / `ServerMessage::Readiness`)
+  and served `server.status` share one single-flight, 2-second Work readiness
+  probe (`WorkProbe`) outside `server.slots` and outside Tokio's blocking pool,
+  exercising `observe::Cache` and (when `loopflow.db` exists) a read-only
+  validated store check. `Admission::Page` rejects `Readiness` with `invalid`.
+  Legacy `ClientMessage::Status` / `ServerMessage::Status` stays unchanged
+  outside `server.slots` for older clients; clients fall back to it once on
+  `invalid`/EOF/reset (reporting `work.state: "unknown"`), never on timeout.
+- Mobile config saves (`mobile::save`, `mobile::save_disabled`) run on a
+  dedicated short-lived OS thread rather than Tokio's blocking pool so
+  `lf server mobile --off` and `--status` return promptly during a Work stall.
+
 ## Operation catalog & authority
 
 `catalog.rs` has one row per operation kind. `lf server describe --json`
-publishes revision 59 and each row's `x-effect`, `x-subscribable`, `x-callers`,
+publishes revision 60 and each row's `x-effect`, `x-subscribable`, `x-callers`,
 `x-audience`, `x-replay`, and `x-runs`. Schema tests check the routing fields
 against each wire type.
 
@@ -61,8 +73,10 @@ Operations use typed IDs (`work_id`, `workspace_id`, `run_id`, `session_id`,
 and `work.diff` return `work_id` (`WorkId`) and `identifier`. Clients must
 accept explicit nulls and reject missing keys for `files[].old_path` and
 `files[].lines` in `work.changes`, and `head_commit` and `path` in `work.diff`.
-`work.create` returns `CreationAnswer<CreationTask>` so clients can open the
-Session before the planning subscription lists the new Work.
+`work.create` returns `CreationAnswer<CreationTask>` (including required-nullable
+`launch_error`, populated when `run: true` filed the Task but conversation
+launch failed) so clients can open or reopen the saved Work without filing
+twice.
 
 `workspace.files.find` returns `TaskFileInventory` with two required fields,
 `paths` and `truncated`. Search includes ignored files under `.lf/scratch/`.

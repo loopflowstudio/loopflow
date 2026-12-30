@@ -212,16 +212,18 @@ fn configuration_readiness_recognizes_an_older_server_for_replacement() {
     let _env = EnvGuard::with_home(&[], Some(home.path()));
     std::env::set_var("LF_HOME", home.path().canonicalize().unwrap());
     let listener = UnixListener::bind(loopflow::server::socket_path().unwrap()).unwrap();
-    // A revision-1 listener reads the probe's first bytes as an absurd frame
-    // length and closes without answering.
+    // A revision-1 listener rejects both readiness and its Status fallback
+    // because it reads their first bytes as an absurd frame length.
     let older = std::thread::spawn(move || {
-        let (mut socket, _) = listener.accept().unwrap();
-        socket
-            .set_read_timeout(Some(Duration::from_secs(5)))
-            .unwrap();
-        let mut header = [0; 4];
-        socket.read_exact(&mut header).unwrap();
-        assert_eq!(&header, b"{\"ty");
+        for _ in 0..2 {
+            let (mut socket, _) = listener.accept().unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut header = [0; 4];
+            socket.read_exact(&mut header).unwrap();
+            assert_eq!(&header, b"{\"ty");
+        }
     });
     let status = loopflow_execution::machine::client::status().unwrap();
     older.join().unwrap();
@@ -2235,7 +2237,15 @@ fn configuration_edits_use_the_server_without_work_processes() {
     let _server = Server::start(repo.path(), home.path());
     let status: Value =
         serde_json::from_str(&read(repo.path(), home.path(), &["server", "status"], None)).unwrap();
-    assert_eq!(status["ready"], true, "{status}");
+    assert_eq!(status["listening"], true, "{status}");
+    assert_eq!(status["ready"], false, "{status}");
+    assert_eq!(status["work"]["state"], "unavailable", "{status}");
+    assert!(
+        status["work"]["error"]
+            .as_str()
+            .is_some_and(|error| error.contains("not a database")),
+        "{status}"
+    );
     let mut connection = loopflow_execution::machine::client::Connection::open().unwrap();
     assert!(
         connection.welcome().machine.is_none(),

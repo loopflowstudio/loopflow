@@ -486,6 +486,14 @@ struct ServerProtocolTests {
 
     @Test func readinessProbesWithoutHello() throws {
         #expect(try encoded(.status) == value("status_request"))
+        #expect(try encoded(.readiness) == value("readiness_request"))
+        guard case .readiness(let responder, let work) = try message("readiness") else {
+            Issue.record("Missing readiness")
+            return
+        }
+        #expect(responder.instance == "server-1")
+        #expect(work.state == .ready)
+        #expect(work.error == nil)
         guard case .status(let status) = try message("status") else { Issue.record("Missing status"); return }
         #expect(status.revision == ServerProtocol.revision)
         #expect(status.minRevision == ServerProtocol.minRevision)

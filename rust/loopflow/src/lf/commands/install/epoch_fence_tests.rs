@@ -323,7 +323,7 @@ fn assert_fenced_cutover(fixture: &mut Rehearsal) {
             receipt.candidate.path
         );
         replacement = Some(fixture.start(&receipt.candidate.sha256));
-        let ready = client::status_at(&fixture.socket).unwrap();
+        let ready = client::status_at(&fixture.socket);
         assert!(verify_promoted_server(
             &fixture.socket,
             &ready,
@@ -461,7 +461,7 @@ fn assert_recovery_after_commit(before: &str) {
     let _replacement = fixture.start(&receipt.candidate.sha256);
     verify_promoted_server(
         &fixture.socket,
-        &client::status_at(&fixture.socket).unwrap(),
+        &client::status_at(&fixture.socket),
         Some(&receipt.candidate.sha256),
     )
     .unwrap();

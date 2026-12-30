@@ -27,6 +27,7 @@ use super::answers::{Answer, Remembered};
 use super::catalog::{self, Callers, Effect, OperationSpec, PeerContext, Replay, Runs};
 use super::outbox::{Outbox, Reservation, MAX_OPEN, MAX_RETAINED, MAX_WRITES};
 use super::peers::PeerPool;
+use super::readiness::WorkProbe;
 use super::remote::Control;
 use super::subscriptions::{Member, SubscriptionOrigin, Subscriptions};
 use super::ticket::{Admission, Purpose, RedeemOutcome, Tickets, UploadedRequest};
@@ -148,6 +149,8 @@ pub(super) struct LocalAuthority {
 /// State shared by every carrier for one running server.
 pub(super) struct Server {
     mode: StartMode,
+    socket: PathBuf,
+    work: WorkProbe,
     instance: Arc<str>,
     executable_sha256: String,
     pub(super) identity: Identity,
@@ -168,6 +171,8 @@ impl Server {
         instance: Arc<str>,
         executable_sha256: String,
         terminals: Option<Arc<Registry>>,
+        socket: PathBuf,
+        work: WorkProbe,
     ) -> Arc<Self> {
         let hosted = Arc::new(super::HostedSessions {
             terminals,
@@ -177,6 +182,8 @@ impl Server {
             mode,
             instance,
             executable_sha256,
+            socket,
+            work,
             subscriptions: Arc::new(Subscriptions::new(hosted.clone())),
             hosted,
             identity: Identity::default(),
@@ -190,6 +197,31 @@ impl Server {
         })
     }
 
+    fn protocol_status(&self) -> Status {
+        Status {
+            revision: REVISION,
+            min_revision: MIN_REVISION,
+            instance: self.instance.to_string(),
+            executable_sha256: self.executable_sha256.clone(),
+            clients: connected(self),
+        }
+    }
+
+    async fn readiness(&self) -> super::wire::Readiness {
+        let work = self.work.read().await;
+        super::wire::Readiness {
+            status: self.protocol_status(),
+            work,
+        }
+    }
+
+    async fn status(&self) -> loopflow_execution::machine::client::Status {
+        loopflow_execution::machine::client::Status::from_readiness(
+            self.socket.clone(),
+            self.readiness().await,
+        )
+    }
+
     #[cfg(test)]
     pub(super) fn fixture() -> Arc<Self> {
         Self::new(
@@ -197,6 +229,8 @@ impl Server {
             "incarnation".into(),
             "fixture".into(),
             None,
+            "machine.sock".into(),
+            WorkProbe::checking(|| Ok(())),
         )
     }
 }
@@ -275,7 +309,7 @@ struct ClientState {
 
 /// A welcomed connection's row, removed when the connection ends.
 pub(super) struct Listed<'a> {
-    server: &'a Server,
+    server: &'a Arc<Server>,
     id: String,
     /// Another Machine connected: its operations run here.
     machine: bool,
@@ -286,7 +320,7 @@ pub(super) struct Listed<'a> {
 
 impl<'a> Listed<'a> {
     fn new(
-        server: &'a Server,
+        server: &'a Arc<Server>,
         id: String,
         client: ClientIdentity,
         permit: tokio::sync::SemaphorePermit<'a>,
@@ -380,9 +414,8 @@ pub(super) async fn run(
     // that turn store errors into wire messages before returning.
     let (_reader_floor, stale) = watch_reader_floor(&loopflow_execution::store::default_db_path());
     let normal = mode == StartMode::Normal;
-    let _transcripts = normal.then(|| {
-        loopflow_execution::transcript::watch::watch(&loopflow_execution::observe::Cache::shared())
-    });
+    let observations = loopflow_execution::observe::Cache::shared();
+    let _transcripts = normal.then(|| loopflow_execution::transcript::watch::watch(&observations));
     let environment = normal.then(loopflow_execution::os_process::MachineEnvironment::snapshot);
     if path.exists() {
         std::fs::remove_file(&path)?;
@@ -391,7 +424,7 @@ pub(super) async fn run(
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
     let instance: Arc<str> = uuid::Uuid::new_v4().to_string().into();
     let (remote_control, remote_requests) = mpsc::channel(8);
-    let (server, loopback, plan) = if let Some(environment) = environment {
+    let (terminals, loopback) = if let Some(environment) = environment {
         let loopback = super::loopback::Loopback::bind(&path)
             .await
             .inspect_err(|error| tracing::warn!(%error, "Browser review pages are unavailable"))
@@ -412,17 +445,27 @@ pub(super) async fn run(
                 tracing::error!(%instance, %error, "Held terminals are not hosted by this server");
             })
             .ok();
-        let server = Server::new(mode, instance.clone(), executable_sha256, terminals);
+        (terminals, loopback)
+    } else {
+        (None, Err(HELD.to_owned()))
+    };
+    let server = Server::new(
+        mode,
+        instance.clone(),
+        executable_sha256,
+        terminals,
+        path.clone(),
+        WorkProbe::new(home.clone(), observations),
+    );
+    let plan = if normal {
         super::recovery::start(server.hosted.clone(), server.stop.clone());
-        let plan = super::plan_sync::start(server.stop.clone())
+        super::plan_sync::start(server.stop.clone())
             .inspect_err(
                 |error| tracing::warn!(%error, "plan synchronization worker did not start"),
             )
-            .ok();
-        (server, loopback, plan)
+            .ok()
     } else {
-        let server = Server::new(mode, instance.clone(), executable_sha256, None);
-        (server, Err(HELD.to_owned()), None)
+        None
     };
     let (loopback_server, loopback_handle) = match loopback {
         Ok((listener, handle)) => (Some(listener), Ok(handle)),
@@ -729,7 +772,7 @@ async fn local(
 /// `local_authority` is absent on remote and loopback carriers.
 async fn connection(
     mut socket: UnixStream,
-    server: &Server,
+    server: &Arc<Server>,
     local_authority: Option<LocalAuthority>,
 ) -> Result<()> {
     loopflow_storage::instrumentation::enable_request_tracing();
@@ -786,7 +829,7 @@ pub(super) enum Greeting<'a> {
 /// a ticket to redeem, or the last message after a `status` probe or a refusal.
 pub(super) async fn welcome<'a, C: Carrier>(
     carrier: &mut C,
-    server: &'a Server,
+    server: &'a Arc<Server>,
     admission: &Admission,
 ) -> Result<Greeting<'a>> {
     let first = tokio::time::timeout(FIRST_MESSAGE, carrier.next())
@@ -803,17 +846,11 @@ pub(super) async fn welcome<'a, C: Carrier>(
             return Ok(Greeting::Ticket(ticket));
         }
         Ok(ClientMessage::Status) if admission != &Admission::Page => {
-            send(
-                carrier,
-                &ServerMessage::Status(Status {
-                    revision: REVISION,
-                    min_revision: MIN_REVISION,
-                    instance: server.instance.to_string(),
-                    executable_sha256: server.executable_sha256.clone(),
-                    clients: connected(server),
-                }),
-            )
-            .await?;
+            send(carrier, &ServerMessage::Status(server.protocol_status())).await?;
+            return Ok(Greeting::Ended);
+        }
+        Ok(ClientMessage::Readiness) if admission != &Admission::Page => {
+            send(carrier, &ServerMessage::Readiness(server.readiness().await)).await?;
             return Ok(Greeting::Ended);
         }
         Ok(_) => {
@@ -1077,7 +1114,7 @@ pub(super) async fn session<C: Carrier>(
         stop,
         sessions,
         ..
-    } = listed.server;
+    } = listed.server.as_ref();
     let held = listed.server.mode == StartMode::Held;
     let peers = (!held).then_some(&listed.server.peers);
     let terminals = &hosted.terminals;
@@ -1234,7 +1271,10 @@ pub(super) async fn session<C: Carrier>(
                 }
                 continue;
             }
-            ClientMessage::Hello(_) | ClientMessage::Status | ClientMessage::Attach { .. } => {
+            ClientMessage::Hello(_)
+            | ClientMessage::Status
+            | ClientMessage::Readiness
+            | ClientMessage::Attach { .. } => {
                 send(
                     lines,
                     &error(None, ErrorCode::Invalid, "hello was already exchanged"),
@@ -1578,14 +1618,13 @@ pub(super) async fn session<C: Carrier>(
                 } else {
                     None
                 };
-                let (request_id, instance, outgoing, local_authority) = (
+                let (request_id, server, outgoing, local_authority) = (
                     id.clone(),
-                    instance.clone(),
+                    listed.server.clone(),
                     outgoing.clone(),
                     local_authority.clone(),
                 );
                 let uploaded_reservation = uploaded_reservation.take();
-                let hosted = hosted.clone();
                 let task = tasks.spawn(async move {
                     let Some(reservation) =
                         reserve_answer(&outgoing, uploaded_reservation, (slot, write)).await
@@ -1597,11 +1636,10 @@ pub(super) async fn session<C: Carrier>(
                         operation,
                         origin,
                         named,
-                        instance,
+                        server,
                         outgoing,
                         reservation,
                         local_authority,
-                        hosted,
                     )
                     .await;
                 });
@@ -2290,18 +2328,29 @@ async fn request(
     operation: Operation,
     origin: Origin,
     idempotency_key: Option<String>,
-    instance: Arc<str>,
+    server: Arc<Server>,
     outgoing: Outbox,
     reservation: Arc<Reservation>,
     local_authority: Option<LocalAuthority>,
-    hosted: Arc<super::HostedSessions>,
 ) {
+    let instance = &server.instance;
+    let hosted = server.hosted.clone();
     #[cfg(test)]
     let completion = tests::take_request_completion(&id);
     let write = operation.spec().effect == Effect::Write;
     let started = Instant::now();
     let trace_id = loopflow_model::id::TraceId::default();
+    let measured = matches!(&operation, Operation::Measured(_));
     let answer = match operation {
+        Operation::Read(Read::ServerStatus {})
+        | Operation::Measured(super::wire::MeasuredOperation::Read {
+            query: Read::ServerStatus {},
+        }) => {
+            let status = server.status().await;
+            Answer::read(measured_result(measured, || {
+                serde_json::to_value(status).map_err(unavailable)
+            }))
+        }
         Operation::Server(ServerOperation::SessionBoundary(boundary)) => {
             let local_terminals = local_authority.and_then(|_| hosted.terminals.clone());
             Answer::read(session_boundary(boundary, reservation.clone(), local_terminals).await)
@@ -2312,7 +2361,7 @@ async fn request(
                 origin,
                 idempotency_key,
                 &id,
-                &instance,
+                instance,
                 &trace_id,
                 reservation.clone(),
                 local_authority,
@@ -4900,6 +4949,168 @@ mod tests {
         assert_eq!(reply["result"]["code"], "incompatible");
         assert_eq!(client.read(&mut [0]).await.unwrap(), 0);
         server.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn work_readiness_accepts_authenticated_phones_and_refuses_review_pages() {
+        let server = Server::fixture();
+        for admission in [
+            Admission::Page,
+            Admission::Remote {
+                node: "phone".into(),
+                user: 1,
+            },
+        ] {
+            let (mut client, socket) = UnixStream::pair().unwrap();
+            client
+                .write_all(b"{\"type\":\"readiness\"}\n")
+                .await
+                .unwrap();
+            let mut lines = Framed::new(socket, LinesCodec::new());
+            assert!(matches!(
+                super::welcome(&mut lines, &server, &admission)
+                    .await
+                    .unwrap(),
+                super::Greeting::Ended
+            ));
+            let mut line = String::new();
+            BufReader::new(client).read_line(&mut line).await.unwrap();
+            let answer = serde_json::from_str::<ServerMessage>(&line).unwrap();
+            if admission == Admission::Page {
+                assert!(matches!(
+                    answer,
+                    ServerMessage::Error {
+                        code: ErrorCode::Invalid,
+                        ..
+                    }
+                ));
+            } else {
+                assert!(matches!(answer, ServerMessage::Readiness(_)));
+            }
+        }
+    }
+
+    #[test]
+    fn work_readiness_and_mobile_controls_bypass_full_pools() {
+        use crate::server::wire::{MeasuredOperation, WorkReadinessState};
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let _env = loopflow_test_support::env_lock().lock().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let _home = loopflow_execution::config::environment::EnvVarGuard::set(
+            "LF_HOME",
+            home.path().to_str().unwrap(),
+        );
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .max_blocking_threads(12)
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let stall = Arc::new(AtomicBool::new(false));
+            let stalled = stall.clone();
+            let (release, wait) = std::sync::mpsc::channel();
+            let wait = Mutex::new(wait);
+            let work = super::WorkProbe::checking(move || {
+                if stalled.load(Ordering::Relaxed) {
+                    wait.lock().unwrap().recv()?;
+                }
+                Ok(())
+            });
+            let server = Server::new(
+                super::StartMode::Normal,
+                "test".into(),
+                "fixture".into(),
+                None,
+                home.path().join("machine.sock"),
+                work,
+            );
+            let (remote, control) = mpsc::channel(4);
+            let manager = tokio::spawn(crate::server::remote::manage(
+                Ok(None),
+                control,
+                server.clone(),
+            ));
+            let mut client = Client::connect_with(
+                &server,
+                Some(super::LocalAuthority {
+                    remote,
+                    plan: None,
+                    loopback: Err("unused".into()),
+                }),
+            );
+            client.hello(REVISION, REVISION).await;
+            let _slots = server
+                .slots
+                .try_acquire_many((MAX_CONNECTIONS - 1) as u32)
+                .unwrap();
+            let mut workers = Vec::new();
+            for _ in 0..12 {
+                let (entered, began) = tokio::sync::oneshot::channel();
+                let (release, wait) = std::sync::mpsc::channel::<()>();
+                workers.push(release);
+                tokio::task::spawn_blocking(move || {
+                    entered.send(()).unwrap();
+                    let _ = wait.recv();
+                });
+                began.await.unwrap();
+            }
+            tokio::time::timeout(Duration::from_secs(5), async {
+                let mut probe = Client::connect_to(&server);
+                probe.send(&ClientMessage::Readiness).await;
+                let Some(ServerMessage::Readiness(answer)) = probe.receive().await else {
+                    panic!("missing readiness")
+                };
+                assert_eq!(answer.work.state, WorkReadinessState::Ready);
+                probe.ended().await;
+
+                stall.store(true, Ordering::Relaxed);
+                for (id, operation) in [
+                    ("status", Operation::Read(Read::ServerStatus {})),
+                    (
+                        "measured",
+                        Operation::Measured(MeasuredOperation::Read {
+                            query: Read::ServerStatus {},
+                        }),
+                    ),
+                    (
+                        "off",
+                        Operation::Server(ServerOperation::MobileConfigure {
+                            configuration: None,
+                        }),
+                    ),
+                    ("phone", Operation::Server(ServerOperation::MobileStatus {})),
+                ] {
+                    client
+                        .send(&ClientMessage::Request {
+                            id: id.into(),
+                            operation,
+                            idempotency_key: None,
+                        })
+                        .await;
+                }
+                let mut answers = HashMap::new();
+                for _ in 0..4 {
+                    let message = client.receive().await.unwrap();
+                    let ServerMessage::Response { id, result, .. } = message else {
+                        panic!("{message:?}")
+                    };
+                    answers.insert(id, result);
+                }
+                assert_eq!(answers["status"]["work"]["state"], "stalled");
+                assert_eq!(answers["status"]["ready"], false);
+                assert_eq!(answers["measured"]["result"]["work"]["state"], "stalled");
+                assert_eq!(answers["phone"]["ready"], false);
+                assert_eq!(answers["off"], serde_json::json!({"configuration": null}));
+            })
+            .await
+            .unwrap();
+            release.send(()).unwrap();
+            drop(workers);
+            client.disconnect().await;
+            server.stop.cancel();
+            manager.await.unwrap().unwrap();
+        });
     }
 
     #[tokio::test]

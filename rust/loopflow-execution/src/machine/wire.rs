@@ -19,9 +19,10 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 59 moves Workspace membership onto SessionStatus.
-pub const REVISION: u32 = 59;
-pub const MIN_REVISION: u32 = 59;
+/// Revision 60 adds Work readiness and post-filing launch errors. Revision 59
+/// moved Workspace membership onto SessionStatus.
+pub const REVISION: u32 = 60;
+pub const MIN_REVISION: u32 = 60;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);
@@ -47,11 +48,14 @@ pub enum ClientMessage<O = serde_json::Value, R = serde_json::Value> {
     Hello(Hello),
     /// A pre-hello readiness probe; the server answers `status` and closes.
     Status,
+    Readiness,
     /// A bridge's first and only message: the ticket `session.attach` issued.
     /// The server answers `bridged`, and the connection then speaks the owner
     /// protocol. A ticket opens one bridge, within [`TICKET_LIFETIME`], for the
     /// user who requested it; otherwise the answer is `error` and the connection closes.
-    Attach { ticket: String },
+    Attach {
+        ticket: String,
+    },
     /// `id` is 1–128 bytes and unique among this connection's unanswered requests.
     Request {
         id: String,
@@ -97,9 +101,14 @@ pub enum ClientMessage<O = serde_json::Value, R = serde_json::Value> {
     },
     /// Ask the live subscription `id` for a reading now; the next reading's
     /// `answers` carries `mark` even when the reading is unchanged.
-    Mark { id: String, mark: u64 },
+    Mark {
+        id: String,
+        mark: u64,
+    },
     /// Forget a request's answer, or end a subscription.
-    Cancel { id: String },
+    Cancel {
+        id: String,
+    },
 }
 
 impl<O, R> ClientMessage<O, R> {
@@ -760,6 +769,7 @@ pub struct SessionAttached {
 pub enum ServerMessage {
     Welcome(Welcome),
     Status(Status),
+    Readiness(Readiness),
     /// What the request returned: the value its operation's `x-result` names,
     /// null once a subscription is confirmed. `trace_id` correlates the server's
     /// diagnostics for it.
@@ -848,6 +858,32 @@ pub struct Status {
     pub clients: Vec<ConnectedClient>,
 }
 
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Readiness {
+    #[serde(flatten)]
+    pub status: Status,
+    pub work: WorkReadiness,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WorkReadiness {
+    pub state: WorkReadinessState,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum WorkReadinessState {
+    Ready,
+    Stalled,
+    Unavailable,
+    Unknown,
+}
+
 /// One welcomed connection, from `welcome` until it closes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -919,6 +955,7 @@ mod tests {
         for raw in [
             include_str!("../../tests/fixtures/dto/server/welcome.json"),
             include_str!("../../tests/fixtures/dto/server/status.json"),
+            include_str!("../../tests/fixtures/dto/server/readiness.json"),
             include_str!("../../tests/fixtures/dto/server/response.json"),
             include_str!("../../tests/fixtures/dto/server/attached.json"),
             include_str!("../../tests/fixtures/dto/server/bridged.json"),

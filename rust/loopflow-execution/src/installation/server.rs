@@ -2,6 +2,7 @@
 //! is registered with launchd or systemd; custom `LF_HOME` servers run as
 //! detached processes and exit when idle or when their home is removed.
 use crate::machine::client::{status_at, Status};
+use crate::machine::wire::WorkReadinessState;
 use anyhow::{Context, Result};
 use fs2::FileExt;
 use sha2::{Digest, Sha256};
@@ -100,41 +101,95 @@ fn start(restart: bool) -> Result<Status> {
 fn start_locked(home: &Path, socket: &Path, restart: bool) -> Result<Status> {
     let selected = super::file_sha256(&std::env::current_exe()?)?;
     super::authorize_server_start(&selected)?;
-    let before = status_at(socket)?;
-    if !restart && readiness(&before, &selected, None).is_ok() {
-        return Ok(before);
-    }
+    let probe = || status_at(socket);
+    let before = if restart {
+        probe()
+    } else {
+        let status = confirm_stall(&selected, probe)?;
+        if readiness(&status, &selected, Target::Selected(None)).is_ok() {
+            return Ok(status);
+        }
+        status
+    };
     let executable = crate::os_process::resolve_lf_binary()?;
     register(home, &executable, restart || before.listening)?;
-    wait_until_ready(socket, &selected, before.instance.as_deref())
+    wait_until_ready(
+        socket,
+        &selected,
+        Target::Selected(before.instance.as_deref()),
+    )
 }
 
-fn readiness<'a>(
-    status: &'a Status,
-    sha256: &str,
-    prior_instance: Option<&str>,
-) -> Result<(), &'a str> {
-    if !status.ready {
-        return Err(status.error.as_deref().unwrap_or("server is not ready"));
+// Each probe waits a full window, even when joining a wedged check.
+fn confirm_stall(selected: &str, mut probe: impl FnMut() -> Status) -> Result<Status> {
+    let mut previous = None;
+    for attempt in 0..3 {
+        if attempt > 0 {
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        let status = probe();
+        if !status.listening || status.executable_sha256.as_deref() != Some(selected) {
+            return Ok(status);
+        }
+        match status.work.state {
+            WorkReadinessState::Ready | WorkReadinessState::Unknown => return Ok(status),
+            WorkReadinessState::Unavailable => {
+                let detail = status
+                    .work
+                    .error
+                    .as_deref()
+                    .unwrap_or("Work is unavailable");
+                anyhow::bail!("{detail}")
+            }
+            WorkReadinessState::Stalled => {
+                anyhow::ensure!(status.instance.is_some(), "stalled server has no instance");
+                if status.instance == previous {
+                    return Ok(status);
+                }
+                previous = status.instance;
+            }
+        }
     }
-    // Supervisor replacement is asynchronous. The old server may still
-    // answer with the selected executable before the new shell probe runs.
-    if prior_instance.is_some() && status.instance.as_deref() == prior_instance {
-        return Err("previous server instance still answers");
+    anyhow::bail!("Loopflow server instance changed repeatedly while confirming stalled Work")
+}
+
+#[derive(Clone, Copy)]
+enum Target<'a> {
+    Selected(Option<&'a str>),
+    Prior,
+}
+
+fn readiness<'a>(status: &'a Status, sha256: &str, target: Target<'_>) -> Result<(), &'a str> {
+    if !status.listening {
+        return Err("server is not listening");
     }
     if status.executable_sha256.as_deref() != Some(sha256) {
         return Err("another executable still answers");
     }
+    // A verified rollback can predate both our protocol and the Work probe.
+    if let Target::Selected(prior_instance) = target {
+        if prior_instance.is_some() && status.instance.as_deref() == prior_instance {
+            return Err("previous server instance still answers");
+        }
+        if !status.ready || status.work.state != WorkReadinessState::Ready {
+            return Err(status.error.as_deref().unwrap_or("server is not ready"));
+        }
+    } else if matches!(
+        status.work.state,
+        WorkReadinessState::Stalled | WorkReadinessState::Unavailable
+    ) {
+        return Err(status.work.error.as_deref().unwrap_or("Work is not ready"));
+    }
     Ok(())
 }
 
-fn wait_until_ready(socket: &Path, sha256: &str, prior_instance: Option<&str>) -> Result<Status> {
+fn wait_until_ready(socket: &Path, sha256: &str, target: Target<'_>) -> Result<Status> {
     // The server does not listen until its login-shell probe finishes.
     let startup = crate::os_process::SHELL_DEADLINE + Duration::from_secs(10);
     let deadline = Instant::now() + startup;
     loop {
-        let status = status_at(socket)?;
-        let Err(reason) = readiness(&status, sha256, prior_instance) else {
+        let status = status_at(socket);
+        let Err(reason) = readiness(&status, sha256, target) else {
             return Ok(status);
         };
         if Instant::now() >= deadline {
@@ -327,17 +382,17 @@ impl EpochFence {
         drop(self.admission.take());
         #[cfg(target_os = "linux")]
         if linux::restore_enablement(&self.home, true)? {
-            wait_until_ready(&self.socket, &prior.sha256, None)?;
+            wait_until_ready(&self.socket, &prior.sha256, Target::Prior)?;
             return Ok(());
         }
-        let before = status_at(&self.socket)?;
-        if readiness(&before, &prior.sha256, None).is_ok() {
+        let before = status_at(&self.socket);
+        if readiness(&before, &prior.sha256, Target::Prior).is_ok() {
             return Ok(());
         }
         // A released macOS installer cannot restore an unloaded but still
         // approved SMAppService. Resume the verified prior executable directly.
         detached::start(&self.home, &prior.path, false)?;
-        wait_until_ready(&self.socket, &prior.sha256, None)?;
+        wait_until_ready(&self.socket, &prior.sha256, Target::Prior)?;
         Ok(())
     }
 
@@ -569,30 +624,89 @@ mod tests {
     use std::io::ErrorKind;
     use std::path::Path;
 
-    #[test]
-    fn restart_waits_for_a_new_instance_of_the_selected_build() {
-        let status = Status {
+    use super::{Target::*, WorkReadinessState::*};
+
+    fn healthy() -> Status {
+        Status {
             socket: "machine.sock".into(),
             ready: true,
             listening: true,
+            work: crate::machine::wire::WorkReadiness {
+                state: Ready,
+                error: None,
+            },
             instance: Some("old".into()),
             revision: None,
             executable_sha256: Some("selected".into()),
             clients: vec![],
             error: None,
-        };
-        assert_eq!(super::readiness(&status, "selected", None), Ok(()));
+        }
+    }
+
+    #[test]
+    fn restart_waits_for_a_new_instance_of_the_selected_build() {
+        let status = healthy();
         assert_eq!(
-            super::readiness(&status, "selected", Some("old")),
+            super::readiness(&status, "selected", Selected(None)),
+            Ok(())
+        );
+        assert_eq!(
+            super::readiness(&status, "selected", Selected(Some("old"))),
             Err("previous server instance still answers")
         );
         assert_eq!(
-            super::readiness(&status, "other", Some("earlier")),
+            super::readiness(&status, "other", Selected(Some("earlier"))),
             Err("another executable still answers")
         );
         assert_eq!(
-            super::readiness(&status, "selected", Some("earlier")),
+            super::readiness(&status, "selected", Selected(Some("earlier"))),
             Ok(())
+        );
+    }
+
+    #[test]
+    fn only_rollback_accepts_a_verified_older_responder() {
+        let mut status = healthy();
+        status.work.state = Unknown;
+        assert!(super::readiness(&status, "selected", Selected(None)).is_err());
+        status.ready = false;
+        status.error = Some("incompatible protocol".into());
+        assert!(super::readiness(&status, "selected", Prior).is_ok());
+        assert!(super::readiness(&status, "other", Prior).is_err());
+        for state in [Stalled, Unavailable] {
+            status.work.state = state;
+            assert!(super::readiness(&status, "selected", Prior).is_err());
+        }
+    }
+
+    #[test]
+    fn recovery_requires_consecutive_timeouts_on_one_instance() {
+        let check = |answers: &[(&str, super::WorkReadinessState)]| {
+            let mut answers = answers.iter();
+            super::confirm_stall("selected", || {
+                let &(instance, state) = answers.next().unwrap();
+                let mut status = healthy();
+                status.instance = Some(instance.into());
+                status.ready = state == Ready;
+                status.work.state = state;
+                status.work.error = (state == Unavailable).then(|| "reader floor".into());
+                status
+            })
+        };
+        assert!(check(&[("a", Stalled), ("a", Ready)]).unwrap().ready);
+        assert_eq!(
+            check(&[("a", Stalled), ("b", Stalled), ("b", Stalled)])
+                .unwrap()
+                .instance
+                .as_deref(),
+            Some("b")
+        );
+        assert!(check(&[("a", Stalled), ("b", Stalled), ("c", Stalled)]).is_err());
+        assert_eq!(
+            check(&[("a", Stalled), ("a", Unavailable)])
+                .unwrap_err()
+                .to_string(),
+            "reader floor"
         );
     }
 

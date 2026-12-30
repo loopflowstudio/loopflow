@@ -19,3 +19,5 @@ Assumptions taken headless. Each is reversible before the PR merges.
 8. **Scope.** `launch_error`, `WorkReadiness.error`, `MachineMobileStatus.error`, `SubscriptionFrame.unavailable`, and `RunStep.error` are also untagged failure strings on the wire. Left alone here; not filed.
 
 9. **Field name `machine`.** It collides with the Machine noun in the same frame (`machine` beside `data.machine_id`). Kept to match Swift `FailureText`. Renaming to `verbatim` everywhere is cheapest before revision 64 ships and costs a revision bump after. Recommendation carried to ship-review: keep unless the collision bothers a reader of `docs/server.md`.
+
+10. **Rust and wire slice.** Kept passes 1 and 2 together so no intermediary drops diagnostic provenance or reads pre-64 command answers. Also moved the two JavaScript consumers found by searching for the old field (review page and session recording hook). They report an unreadable frame if text is missing or mistyped. Peer subscriptions use the same unreadable-hello rule as ordinary SSH requests. The schema enforces at least one non-null string.

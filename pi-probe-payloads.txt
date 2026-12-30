@@ -1,0 +1,175 @@
+Command exited with code 0.
+
+Command output:
+
+==================== Pi 1.3.0 ====================
+Duration: 16s
+Command exited with code 0.
+Command output:
+=== startup: unknown model (exit=1) ===
+STDERR: Error: Model "no-such-provider/no-such-model" not found. Use --list-models to see available models.
+=== startup: bare no auth (exit=null) ===
+=== preflight: model without api key (exit=0) ===
+=== anthropic 429 rate_limit_error (transient) (exit=0) ===
+STDOUT: {"id":"p1","type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"anthropic-messages","provider":"anthropic","model":"claude-sonnet-4-6","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610620103,"errorMessage":"429 {\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\",\"message\":\"This request would exceed your organization's rate limit of 40,000 input tokens per minute.\"}}","durationMs":46,"thinkingLevel":"off"}}
+STDOUT: {"type":"auto_retry_start","attempt":1,"maxAttempts":1,"delayMs":50,"errorMessage":"429 {\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\",\"message\":\"This request would exceed your organization's rate limit of 40,000 input tokens per minute.\"}}"}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"anthropic-messages","provider":"anthropic","model":"claude-sonnet-4-6","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610620204,"errorMessage":"429 {\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\",\"message\":\"This request would exceed your organization's rate limit of 40,000 input tokens per minute.\"}}","durationMs":2,"thinkingLevel":"off"}}
+STDOUT: {"type":"auto_retry_end","success":false,"attempt":1,"finalError":"429 {\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\",\"message\":\"This request would exceed your organization's rate limit of 40,000 input tokens per minute.\"}}"}
+STDOUT: {"type":"agent_settled","aborted":false}
+=== anthropic 400 credit balance (usage limit) (exit=0) ===
+STDOUT: {"id":"p1","type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"anthropic-messages","provider":"anthropic","model":"claude-sonnet-4-6","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610620502,"errorMessage":"400 {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.\"}}","durationMs":38,"thinkingLevel":"off"}}
+STDOUT: {"type":"agent_settled","aborted":false}
+=== anthropic 529 overloaded_error (exit=0) ===
+STDOUT: {"id":"p1","type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"anthropic-messages","provider":"anthropic","model":"claude-sonnet-4-6","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610620807,"errorMessage":"529 {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}","durationMs":36,"thinkingLevel":"off"}}
+STDOUT: {"type":"auto_retry_start","attempt":1,"maxAttempts":1,"delayMs":50,"errorMessage":"529 {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}"}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"anthropic-messages","provider":"anthropic","model":"claude-sonnet-4-6","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610620899,"errorMessage":"529 {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}","durationMs":3,"thinkingLevel":"off"}}
+STDOUT: {"type":"auto_retry_end","success":false,"attempt":1,"finalError":"529 {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}"}
+STDOUT: {"type":"agent_settled","aborted":false}
+=== anthropic 401 authentication_error (exit=0) ===
+STDOUT: {"id":"p1","type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"anthropic-messages","provider":"anthropic","model":"claude-sonnet-4-6","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610621196,"errorMessage":"401 {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"invalid x-api-key\"}}","durationMs":37,"thinkingLevel":"off"}}
+STDOUT: {"type":"agent_settled","aborted":false}
+=== anthropic 404 model not_found_error (exit=0) ===
+STDOUT: {"id":"p1","type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"anthropic-messages","provider":"anthropic","model":"claude-sonnet-4-6","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610621493,"errorMessage":"404 {\"type\":\"error\",\"error\":{\"type\":\"not_found_error\",\"message\":\"model: claude-sonnet-4-6\"}}","durationMs":38,"thinkingLevel":"off"}}
+STDOUT: {"type":"agent_settled","aborted":false}
+=== openai 429 insufficient_quota (exit=0) ===
+STDOUT: {"id":"p1","type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"openai-responses","provider":"openai","model":"gpt-5","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610621854,"errorMessage":"OpenAI API error (429): {\"message\":\"You exceeded your current quota, please check your plan and billing details.\",\"type\":\"insufficient_quota\",\"param\":null,\"code\":\"insufficient_quota\"}","durationMs":39,"thinkingLevel":"off"}}
+STDOUT: {"type":"agent_settled","aborted":false}
+=== openai 401 invalid_api_key (exit=0) ===
+STDOUT: {"id":"p1","type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"openai-responses","provider":"openai","model":"gpt-5","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610622180,"errorMessage":"OpenAI API error (401): {\"message\":\"Incorrect API key provided: sk-***.\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"invalid_api_key\"}","durationMs":51,"thinkingLevel":"off"}}
+STDOUT: {"type":"agent_settled","aborted":false}
+=== openai 404 model_not_found (exit=0) ===
+STDOUT: {"id":"p1","type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"openai-responses","provider":"openai","model":"gpt-5","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610622521,"errorMessage":"OpenAI API error (404): {\"message\":\"The model `gpt-5` does not exist or you do not have access to it.\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"model_not_found\"}","durationMs":41,"thinkingLevel":"off"}}
+STDOUT: {"type":"agent_settled","aborted":false}
+=== openai 503 service unavailable (exit=0) ===
+STDOUT: {"id":"p1","type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"openai-responses","provider":"openai","model":"gpt-5","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610622836,"errorMessage":"OpenAI API error (503): {\"message\":\"The server is currently unavailable.\",\"type\":\"server_error\",\"code\":\"server_error\"}","durationMs":36,"thinkingLevel":"off"}}
+STDOUT: {"type":"auto_retry_start","attempt":1,"maxAttempts":1,"delayMs":50,"errorMessage":"OpenAI API error (503): {\"message\":\"The server is currently unavailable.\",\"type\":\"server_error\",\"code\":\"server_error\"}"}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"openai-responses","provider":"openai","model":"gpt-5","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610622928,"errorMessage":"OpenAI API error (503): {\"message\":\"The server is currently unavailable.\",\"type\":\"server_error\",\"code\":\"server_error\"}","durationMs":2,"thinkingLevel":"off"}}
+STDOUT: {"type":"auto_retry_end","success":false,"attempt":1,"finalError":"OpenAI API error (503): {\"message\":\"The server is currently unavailable.\",\"type\":\"server_error\",\"code\":\"server_error\"}"}
+STDOUT: {"type":"agent_settled","aborted":false}
+=== openai socket reset (exit=0) ===
+STDOUT: {"id":"p1","type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"openai-responses","provider":"openai","model":"gpt-5","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610623233,"errorMessage":"Connection error.","durationMs":39,"thinkingLevel":"off"}}
+STDOUT: {"type":"auto_retry_start","attempt":1,"maxAttempts":1,"delayMs":50,"errorMessage":"Connection error."}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"openai-responses","provider":"openai","model":"gpt-5","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610623328,"errorMessage":"Connection error.","durationMs":2,"thinkingLevel":"off"}}
+STDOUT: {"type":"auto_retry_end","success":false,"attempt":1,"finalError":"Connection error."}
+STDOUT: {"type":"agent_settled","aborted":false}
+=== google 429 RESOURCE_EXHAUSTED (exit=0) ===
+STDOUT: {"id":"p1","type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"google-generative-ai","provider":"google","model":"gemini-2.5-pro","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610623687,"errorMessage":"{\"error\":{\"code\":429,\"message\":\"Resource has been exhausted (e.g. check quota).\",\"status\":\"RESOURCE_EXHAUSTED\"}}","durationMs":60,"thinkingLevel":"off"}}
+STDOUT: {"type":"auto_retry_start","attempt":1,"maxAttempts":1,"delayMs":50,"errorMessage":"{\"error\":{\"code\":429,\"message\":\"Resource has been exhausted (e.g. check quota).\",\"status\":\"RESOURCE_EXHAUSTED\"}}"}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"google-generative-ai","provider":"google","model":"gemini-2.5-pro","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610623808,"errorMessage":"{\"error\":{\"code\":429,\"message\":\"Resource has been exhausted (e.g. check quota).\",\"status\":\"RESOURCE_EXHAUSTED\"}}","durationMs":7,"thinkingLevel":"off"}}
+STDOUT: {"type":"auto_retry_end","success":false,"attempt":1,"finalError":"{\"error\":{\"code\":429,\"message\":\"Resource has been exhausted (e.g. check quota).\",\"status\":\"RESOURCE_EXHAUSTED\"}}"}
+STDOUT: {"type":"agent_settled","aborted":false}
+=== google 503 UNAVAILABLE (exit=0) ===
+STDOUT: {"id":"p1","type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"google-generative-ai","provider":"google","model":"gemini-2.5-pro","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610624304,"errorMessage":"{\"error\":{\"code\":503,\"message\":\"The model is overloaded. Please try again later.\",\"status\":\"UNAVAILABLE\"}}","durationMs":56,"thinkingLevel":"off"}}
+STDOUT: {"type":"auto_retry_start","attempt":1,"maxAttempts":1,"delayMs":50,"errorMessage":"{\"error\":{\"code\":503,\"message\":\"The model is overloaded. Please try again later.\",\"status\":\"UNAVAILABLE\"}}"}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"google-generative-ai","provider":"google","model":"gemini-2.5-pro","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610624418,"errorMessage":"{\"error\":{\"code\":503,\"message\":\"The model is overloaded. Please try again later.\",\"status\":\"UNAVAILABLE\"}}","durationMs":2,"thinkingLevel":"off"}}
+STDOUT: {"type":"auto_retry_end","success":false,"attempt":1,"finalError":"{\"error\":{\"code\":503,\"message\":\"The model is overloaded. Please try again later.\",\"status\":\"UNAVAILABLE\"}}"}
+STDOUT: {"type":"agent_settled","aborted":false}
+=== google 400 API_KEY_INVALID (exit=0) ===
+STDOUT: {"id":"p1","type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"google-generative-ai","provider":"google","model":"gemini-2.5-pro","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610624780,"errorMessage":"{\"error\":{\"code\":400,\"message\":\"API key not valid. Please pass a valid API key.\",\"status\":\"INVALID_ARGUMENT\",\"details\":[{\"@type\":\"type.googleapis.com/google.rpc.ErrorInfo\",\"reason\":\"API_KEY_INVALID\"}]}}","durationMs":39,"thinkingLevel":"off"}}
+STDOUT: {"type":"agent_settled","aborted":false}
+=== moonshot 429 engine overloaded (exit=0) ===
+STDOUT: {"id":"p1","type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"openai-completions","provider":"moonshotai","model":"kimi-k2","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610625147,"errorMessage":"429: {\"message\":\"The engine is currently overloaded, please try again later\",\"type\":\"engine_overloaded_error\"}","durationMs":35,"thinkingLevel":"off"}}
+STDOUT: {"type":"auto_retry_start","attempt":1,"maxAttempts":1,"delayMs":50,"errorMessage":"429: {\"message\":\"The engine is currently overloaded, please try again later\",\"type\":\"engine_overloaded_error\"}"}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"openai-completions","provider":"moonshotai","model":"kimi-k2","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610625238,"errorMessage":"429: {\"message\":\"The engine is currently overloaded, please try again later\",\"type\":\"engine_overloaded_error\"}","durationMs":2,"thinkingLevel":"off"}}
+STDOUT: {"type":"auto_retry_end","success":false,"attempt":1,"finalError":"429: {\"message\":\"The engine is currently overloaded, please try again later\",\"type\":\"engine_overloaded_error\"}"}
+STDOUT: {"type":"agent_settled","aborted":false}
+
+==================== Pi 1.12.0 ====================
+Duration: 16s
+Command exited with code 0.
+Command output:
+=== startup: unknown model (exit=1) ===
+STDERR: Error: Model "no-such-provider/no-such-model" not found. Use --list-models to see available models.
+=== startup: bare no auth (exit=null) ===
+=== preflight: model without api key (exit=0) ===
+=== anthropic 429 rate_limit_error (transient) (exit=0) ===
+STDOUT: {"id":"p1","type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"anthropic-messages","provider":"anthropic","model":"claude-sonnet-4-6","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610620136,"errorMessage":"429 {\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\",\"message\":\"This request would exceed your organization's rate limit of 40,000 input tokens per minute.\"}}","durationMs":18,"thinkingLevel":"off"}}
+STDOUT: {"type":"auto_retry_start","attempt":1,"maxAttempts":1,"delayMs":50,"errorMessage":"429 {\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\",\"message\":\"This request would exceed your organization's rate limit of 40,000 input tokens per minute.\"}}"}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"anthropic-messages","provider":"anthropic","model":"claude-sonnet-4-6","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610620211,"errorMessage":"429 {\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\",\"message\":\"This request would exceed your organization's rate limit of 40,000 input tokens per minute.\"}}","durationMs":7,"thinkingLevel":"off"}}
+STDOUT: {"type":"auto_retry_end","success":false,"attempt":1,"finalError":"429 {\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\",\"message\":\"This request would exceed your organization's rate limit of 40,000 input tokens per minute.\"}}"}
+STDOUT: {"type":"agent_settled","aborted":false}
+=== anthropic 400 credit balance (usage limit) (exit=0) ===
+STDOUT: {"id":"p1","type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"anthropic-messages","provider":"anthropic","model":"claude-sonnet-4-6","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610620510,"errorMessage":"400 {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.\"}}","durationMs":34,"thinkingLevel":"off"}}
+STDOUT: {"type":"agent_settled","aborted":false}
+=== anthropic 529 overloaded_error (exit=0) ===
+STDOUT: {"id":"p1","type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"anthropic-messages","provider":"anthropic","model":"claude-sonnet-4-6","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610620810,"errorMessage":"529 {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}","durationMs":33,"thinkingLevel":"off"}}
+STDOUT: {"type":"auto_retry_start","attempt":1,"maxAttempts":1,"delayMs":50,"errorMessage":"529 {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}"}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"anthropic-messages","provider":"anthropic","model":"claude-sonnet-4-6","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610620899,"errorMessage":"529 {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}","durationMs":2,"thinkingLevel":"off"}}
+STDOUT: {"type":"auto_retry_end","success":false,"attempt":1,"finalError":"529 {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}"}
+STDOUT: {"type":"agent_settled","aborted":false}
+=== anthropic 401 authentication_error (exit=0) ===
+STDOUT: {"id":"p1","type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"anthropic-messages","provider":"anthropic","model":"claude-sonnet-4-6","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610621201,"errorMessage":"401 {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"invalid x-api-key\"}}","durationMs":35,"thinkingLevel":"off"}}
+STDOUT: {"type":"agent_settled","aborted":false}
+=== anthropic 404 model not_found_error (exit=0) ===
+STDOUT: {"id":"p1","type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"anthropic-messages","provider":"anthropic","model":"claude-sonnet-4-6","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610621500,"errorMessage":"404 {\"type\":\"error\",\"error\":{\"type\":\"not_found_error\",\"message\":\"model: claude-sonnet-4-6\"}}","durationMs":35,"thinkingLevel":"off"}}
+STDOUT: {"type":"agent_settled","aborted":false}
+=== openai 429 insufficient_quota (exit=0) ===
+STDOUT: {"id":"p1","type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"openai-responses","provider":"openai","model":"gpt-5","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610621850,"errorMessage":"OpenAI API error (429): {\"message\":\"You exceeded your current quota, please check your plan and billing details.\",\"type\":\"insufficient_quota\",\"param\":null,\"code\":\"insufficient_quota\"}","durationMs":19,"thinkingLevel":"off"}}
+STDOUT: {"type":"agent_settled","aborted":false}
+=== openai 401 invalid_api_key (exit=0) ===
+STDOUT: {"id":"p1","type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"openai-responses","provider":"openai","model":"gpt-5","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610622187,"errorMessage":"OpenAI API error (401): {\"message\":\"Incorrect API key provided: sk-***.\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"invalid_api_key\"}","durationMs":44,"thinkingLevel":"off"}}
+STDOUT: {"type":"agent_settled","aborted":false}
+=== openai 404 model_not_found (exit=0) ===
+STDOUT: {"id":"p1","type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"openai-responses","provider":"openai","model":"gpt-5","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610622524,"errorMessage":"OpenAI API error (404): {\"message\":\"The model `gpt-5` does not exist or you do not have access to it.\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"model_not_found\"}","durationMs":40,"thinkingLevel":"off"}}
+STDOUT: {"type":"agent_settled","aborted":false}
+=== openai 503 service unavailable (exit=0) ===
+STDOUT: {"id":"p1","type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"openai-responses","provider":"openai","model":"gpt-5","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610622848,"errorMessage":"OpenAI API error (503): {\"message\":\"The server is currently unavailable.\",\"type\":\"server_error\",\"code\":\"server_error\"}","durationMs":34,"thinkingLevel":"off"}}
+STDOUT: {"type":"auto_retry_start","attempt":1,"maxAttempts":1,"delayMs":50,"errorMessage":"OpenAI API error (503): {\"message\":\"The server is currently unavailable.\",\"type\":\"server_error\",\"code\":\"server_error\"}"}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"openai-responses","provider":"openai","model":"gpt-5","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610622939,"errorMessage":"OpenAI API error (503): {\"message\":\"The server is currently unavailable.\",\"type\":\"server_error\",\"code\":\"server_error\"}","durationMs":7,"thinkingLevel":"off"}}
+STDOUT: {"type":"auto_retry_end","success":false,"attempt":1,"finalError":"OpenAI API error (503): {\"message\":\"The server is currently unavailable.\",\"type\":\"server_error\",\"code\":\"server_error\"}"}
+STDOUT: {"type":"agent_settled","aborted":false}
+=== openai socket reset (exit=0) ===
+STDOUT: {"id":"p1","type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"openai-responses","provider":"openai","model":"gpt-5","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610623236,"errorMessage":"Connection error.: other side closed (UND_ERR_SOCKET)","durationMs":36,"thinkingLevel":"off"}}
+STDOUT: {"type":"auto_retry_start","attempt":1,"maxAttempts":1,"delayMs":50,"errorMessage":"Connection error.: other side closed (UND_ERR_SOCKET)"}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"openai-responses","provider":"openai","model":"gpt-5","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610623329,"errorMessage":"Connection error.: other side closed (UND_ERR_SOCKET)","durationMs":2,"thinkingLevel":"off"}}
+STDOUT: {"type":"auto_retry_end","success":false,"attempt":1,"finalError":"Connection error.: other side closed (UND_ERR_SOCKET)"}
+STDOUT: {"type":"agent_settled","aborted":false}
+=== google 429 RESOURCE_EXHAUSTED (exit=0) ===
+STDOUT: {"id":"p1","type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"google-generative-ai","provider":"google","model":"gemini-2.5-pro","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610623691,"errorMessage":"{\"error\":{\"code\":429,\"message\":\"Resource has been exhausted (e.g. check quota).\",\"status\":\"RESOURCE_EXHAUSTED\"}}","durationMs":32,"thinkingLevel":"off"}}
+STDOUT: {"type":"auto_retry_start","attempt":1,"maxAttempts":1,"delayMs":50,"errorMessage":"{\"error\":{\"code\":429,\"message\":\"Resource has been exhausted (e.g. check quota).\",\"status\":\"RESOURCE_EXHAUSTED\"}}"}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"google-generative-ai","provider":"google","model":"gemini-2.5-pro","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610623787,"errorMessage":"{\"error\":{\"code\":429,\"message\":\"Resource has been exhausted (e.g. check quota).\",\"status\":\"RESOURCE_EXHAUSTED\"}}","durationMs":4,"thinkingLevel":"off"}}
+STDOUT: {"type":"auto_retry_end","success":false,"attempt":1,"finalError":"{\"error\":{\"code\":429,\"message\":\"Resource has been exhausted (e.g. check quota).\",\"status\":\"RESOURCE_EXHAUSTED\"}}"}
+STDOUT: {"type":"agent_settled","aborted":false}
+=== google 503 UNAVAILABLE (exit=0) ===
+STDOUT: {"id":"p1","type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"google-generative-ai","provider":"google","model":"gemini-2.5-pro","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610624293,"errorMessage":"{\"error\":{\"code\":503,\"message\":\"The model is overloaded. Please try again later.\",\"status\":\"UNAVAILABLE\"}}","durationMs":30,"thinkingLevel":"off"}}
+STDOUT: {"type":"auto_retry_start","attempt":1,"maxAttempts":1,"delayMs":50,"errorMessage":"{\"error\":{\"code\":503,\"message\":\"The model is overloaded. Please try again later.\",\"status\":\"UNAVAILABLE\"}}"}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"google-generative-ai","provider":"google","model":"gemini-2.5-pro","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610624384,"errorMessage":"{\"error\":{\"code\":503,\"message\":\"The model is overloaded. Please try again later.\",\"status\":\"UNAVAILABLE\"}}","durationMs":3,"thinkingLevel":"off"}}
+STDOUT: {"type":"auto_retry_end","success":false,"attempt":1,"finalError":"{\"error\":{\"code\":503,\"message\":\"The model is overloaded. Please try again later.\",\"status\":\"UNAVAILABLE\"}}"}
+STDOUT: {"type":"agent_settled","aborted":false}
+=== google 400 API_KEY_INVALID (exit=0) ===
+STDOUT: {"id":"p1","type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"google-generative-ai","provider":"google","model":"gemini-2.5-pro","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610624709,"errorMessage":"{\"error\":{\"code\":400,\"message\":\"API key not valid. Please pass a valid API key.\",\"status\":\"INVALID_ARGUMENT\",\"details\":[{\"@type\":\"type.googleapis.com/google.rpc.ErrorInfo\",\"reason\":\"API_KEY_INVALID\"}]}}","durationMs":31,"thinkingLevel":"off"}}
+STDOUT: {"type":"agent_settled","aborted":false}
+=== moonshot 429 engine overloaded (exit=0) ===
+STDOUT: {"id":"p1","type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"openai-completions","provider":"moonshotai","model":"kimi-k2","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610625083,"errorMessage":"429: {\"message\":\"The engine is currently overloaded, please try again later\",\"type\":\"engine_overloaded_error\"}","durationMs":41,"thinkingLevel":"off"}}
+STDOUT: {"type":"auto_retry_start","attempt":1,"maxAttempts":1,"delayMs":50,"errorMessage":"429: {\"message\":\"The engine is currently overloaded, please try again later\",\"type\":\"engine_overloaded_error\"}"}
+STDOUT: {"type":"message_end","message":{"role":"assistant","content":[],"api":"openai-completions","provider":"moonshotai","model":"kimi-k2","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798610625181,"errorMessage":"429: {\"message\":\"The engine is currently overloaded, please try again later\",\"type\":\"engine_overloaded_error\"}","durationMs":4,"thinkingLevel":"off"}}
+STDOUT: {"type":"auto_retry_end","success":false,"attempt":1,"finalError":"429: {\"message\":\"The engine is currently overloaded, please try again later\",\"type\":\"engine_overloaded_error\"}"}
+STDOUT: {"type":"agent_settled","aborted":false}

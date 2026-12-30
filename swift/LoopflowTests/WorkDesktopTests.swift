@@ -966,9 +966,9 @@ struct WorkDesktopTests {
         }
     }
 
-    enum TerminalLoss { case relayExit, statusLoss, ended(ServerConnectionReading.Close) }
+    enum TerminalLoss { case relayExit, statusLoss, ended(ServerConnectionReading.Close?) }
 
-    @Test(arguments: [TerminalLoss.relayExit, .statusLoss, .ended(.replaced), .ended(.retired)])
+    @Test(arguments: [TerminalLoss.relayExit, .statusLoss, .ended(nil), .ended(.replaced), .ended(.retired)])
     func sessionTerminalPostConnectReattach(loss: TerminalLoss) async throws {
         _ = NSApplication.shared
         GhosttyManager.shared.initialize()
@@ -997,6 +997,7 @@ struct WorkDesktopTests {
                 try fixture.exitRelay()
                 try await waitForTerminal(view) { view.childExited }
                 #expect(view.connectionReading.close == reason)
+                #expect(view.connectionLabel.stringValue == "Terminal closed")
             case .relayExit:
                 try fixture.exitRelay()
                 try await waitForTerminal(view) { view.childExited }

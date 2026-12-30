@@ -145,6 +145,7 @@ struct OffscreenSnapshotHarnessTests {
         case shellCloseFailure = "LoopflowMac.WorkShellDockView · Unconfirmed closure"
         case staleTUI = "LoopflowMac.WorkWindowView · Reconnecting Session"
         case disconnectedTUI = "LoopflowMac.WorkWindowView · Disconnected Session"
+        case disconnectedEndTUI = "LoopflowMac.WorkWindowView · Session terminal ended while disconnected"
         case staleShell = "LoopflowMac.WorkWindowView · Reconnecting Shell"
         case replacedTUI = "LoopflowMac.WorkWindowView · Replaced Session terminal"
         case endedTUI = "LoopflowMac.WorkWindowView · Ended Session"
@@ -181,7 +182,7 @@ struct OffscreenSnapshotHarnessTests {
             case .fresh: .fresh
             case .work, .themeBanner, .indexAll, .repoScope, .workScope, .nestedScope, .collapsedScope, .workArea,
                  .live, .files, .palette, .shell, .staleShell, .endedShell, .staleTUI, .disconnectedTUI,
-                 .replacedTUI, .endedTUI: .live
+                 .disconnectedEndTUI, .replacedTUI, .endedTUI: .live
             case .kickoff, .clean: .kickoff
             case .changes, .workflow, .review, .reviewRevert, .staleChanges, .queuedCheckpointTUI: .review
             case .reviewEmpty, .queuedTUI: .live
@@ -266,6 +267,8 @@ struct OffscreenSnapshotHarnessTests {
             desktop(.queuedCheckpointTUI, "tui-queued-notes-checkpoint"),
             desktop(.staleTUI, "stale-tui"),
             desktop(.disconnectedTUI, "disconnected-tui"),
+            Surface(group: "desktop", name: "disconnected-end-tui", scene: .disconnectedEndTUI,
+                    viewports: WorkWindowViewport.allCases.map(\.dimensions)),
             desktop(.replacedTUI, "replaced-tui"),
             desktop(.endedTUI, "ended-tui"),
             desktop(.staleShell, "stale-shell"),
@@ -590,7 +593,8 @@ struct OffscreenSnapshotHarnessTests {
                             density: density, alsoVisible: showsList ? "Landed" : nil,
                             capture: page ? capturePage : reverting ? captureRevert : nil)
                     } else if [.queuedTUI, .queuedCheckpointTUI, .staleTUI, .disconnectedTUI,
-                               .replacedTUI, .endedTUI, .staleShell, .endedShell, .staleChanges].contains(surface.scene) {
+                               .disconnectedEndTUI, .replacedTUI, .endedTUI, .staleShell, .endedShell,
+                               .staleChanges].contains(surface.scene) {
                         bitmap = try await connectionSnapshot(surface.scene, fixture: fixture, size: size, theme: theme, density: density)
                     } else if let stage = surface.stage, surface.scene != .workArea {
                         let workWindow = try #require(fixture.page)
@@ -839,6 +843,7 @@ struct OffscreenSnapshotHarnessTests {
         defer { try? manager.applyTheme(previous) }
         let exit: (close: ServerConnectionReading.Close?, message: String, action: String?)? = switch scene {
         case .disconnectedTUI: (nil, "Terminal disconnected.", "Reattach")
+        case .disconnectedEndTUI: (nil, "Session terminal ended while disconnected; reattach to continue.", "Reattach")
         case .replacedTUI: (.replaced, "Session terminal replaced; reattach by Session.", "Reattach")
         case .endedTUI: (.finished, "Session ended.", nil)
         case .endedShell: (.retired, "Shell ended", "New shell")
@@ -865,6 +870,7 @@ struct OffscreenSnapshotHarnessTests {
             await transport.setSessionScript(script)
             let address = try #require(deck.existingPanes(for: workWindow.canvas)?.focused)
             deck.setMode(.tui, for: address, model: nil)
+            workWindow.noteFocus(.terminal(address), on: workWindow.canvas)
             id = .session(address.id, machineId: address.machine)
         } else {
             await transport.setShellScript(script)
@@ -875,7 +881,7 @@ struct OffscreenSnapshotHarnessTests {
         }
         let view = deck.surfaces.view(for: id)
         defer { deck.surfaces.release(id) }
-        let visible = queued ? line : (isTUI ? WorkflowStage.live.brief : "Workspace shell")
+        let visible = queued ? line : (isTUI ? "TUI" : "Workspace shell")
         return try await renderMounted(window, press: nil, visible: visible,
                                        size: size, theme: theme, density: density, capture: { host in
             let lastLine = try #require(output.components(separatedBy: "\n").last)
@@ -893,9 +899,9 @@ struct OffscreenSnapshotHarnessTests {
                 return try composited(await terminalImage(view), over: view, in: host)
             }
             if let exit {
-                if let close = exit.close {
+                if scene != .disconnectedTUI {
                     try relay.publish(generation: 2, state: .ended,
-                                      message: scene == .endedTUI ? nil : exit.message, close: close)
+                                      message: scene == .endedTUI ? nil : exit.message, close: exit.close)
                 }
                 try fixture.exitRelay()
                 try await waitForTerminal(view) { view.childExited && view.connectionLabel.stringValue == exit.message }

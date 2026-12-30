@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use loopflow::server::wire::{ServerMessage, ServerOperation};
 use loopflow_execution::machine::{client, wire::SessionAttached};
-use loopflow_model::id::{LfSessionId, WorkspaceId};
+use loopflow_model::id::{LfSessionId, TerminalId, WorkspaceId};
 use loopflow_test_support::{MachineServer, TestRepo};
 use rusqlite::OptionalExtension;
 use serde_json::{json, Value};
@@ -252,6 +252,16 @@ read -r answer < /dev/tty
         (socket, answer["answer"].clone())
     }
 
+    fn desktop_relay(&self, args: &[&str], path: &str) -> (Terminal, ConnectionStatus) {
+        let status = ConnectionStatus::new(self.home.path().join("connection.sock"));
+        let mut command = self.command(args);
+        command
+            .env("PATH", path)
+            .env("LF_SERVER", "1")
+            .env("LF_SERVER_STATUS", &status.path);
+        (Terminal::spawn(command), status)
+    }
+
     fn desktop_session(
         &self,
         verb: &str,
@@ -259,14 +269,10 @@ read -r answer < /dev/tty
         session: &str,
         path: &str,
     ) -> (Terminal, ConnectionStatus) {
-        let status = ConnectionStatus::new(self.home.path().join("connection.sock"));
-        let mut command =
-            self.command(&["session", verb, "--terminal", held, "--session", session]);
-        command
-            .env("PATH", path)
-            .env("LF_SERVER", "1")
-            .env("LF_SERVER_STATUS", &status.path);
-        let relay = Terminal::spawn(command);
+        let (relay, status) = self.desktop_relay(
+            &["session", verb, "--terminal", held, "--session", session],
+            path,
+        );
         let connected = status.wait_for("connected", 1);
         assert_eq!(connected.get("close"), Some(&Value::Null));
         (relay, status)
@@ -1911,6 +1917,43 @@ exit 7
     assert_eq!(relay.wait_exit().code(), Some(7));
     assert_eq!(ended["close"], "finished");
     fixture.held_ends(&held);
+}
+
+#[test]
+fn server_status_terminal_gone_before_first_attach() {
+    let fixture = Fixture::new();
+    let _server = fixture.machine_server();
+    let terminal = TerminalId::new();
+    let (mut relay, status) = fixture.desktop_relay(
+        &["session", "resume", "--terminal", terminal.as_str()],
+        "/usr/bin:/bin",
+    );
+    let ended = status.wait_for("ended", 1);
+    assert_eq!(ended.get("close"), Some(&Value::Null));
+    assert_eq!(
+        ended["message"],
+        "Session terminal ended; reattach to continue."
+    );
+    relay.wait_exit();
+}
+
+#[test]
+fn server_status_open_failure_reports_its_error() {
+    let fixture = Fixture::new();
+    let service = ServerProof::start(&fixture, false);
+    let path = fixture.waiting_provider();
+    let session = service.prepare_held_session(None);
+    // Provider preparation cannot write its context delivery under a file.
+    std::fs::write(fixture.home.path().join("context-deliveries"), "").unwrap();
+    let (mut relay, status) =
+        fixture.desktop_relay(&["session", "resume", session.as_str()], &path);
+    assert!(!relay.wait_exit().success());
+    let ended = status.wait_for("ended", 0);
+    assert_eq!(ended.get("close"), Some(&Value::Null));
+    assert!(
+        ended["message"].as_str().unwrap().contains("File exists"),
+        "{ended}"
+    );
 }
 
 #[test]
@@ -5609,7 +5652,7 @@ exit 3
 "#,
     );
     let mut command = fixture.command(&["-a", "claude", "resume"]);
-    command.env("PATH", path).env("RESUME_FIXTURE", "supplied");
+    command.env("PATH", &path).env("RESUME_FIXTURE", "supplied");
     let mut view = Terminal::spawn_with_placement(command, Some(true));
     let started = fixture.launches(1).pop().unwrap();
     let agent: libc::pid_t = started.split(':').next().unwrap().parse().unwrap();
@@ -5690,8 +5733,10 @@ exit 3
         "{text:?}"
     );
 
-    // SIGKILL the server; the agent exits 3 while none runs.
+    // SIGKILL the server; the agent exits 3 while neither viewer can observe its close.
+    let (mut desktop, status) = fixture.desktop_session("resume", &terminal, &session, &path);
     service.stop();
+    status.wait_for("reconnecting", 2);
     std::fs::write(home.join("stop"), "").unwrap();
     let deadline = Instant::now() + Duration::from_secs(20);
     while alive(agent) {
@@ -5729,7 +5774,15 @@ exit 3
             .any(|name| name.to_string_lossy() == terminal),
         "the terminal's directory outlived its settlement: {receipts:?}"
     );
-    // The view ends as the agent did, not as a refused attach.
+    let reading = status.wait_for("ended", 2);
+    assert_eq!(reading.get("close"), Some(&Value::Null));
+    assert_eq!(
+        reading["message"],
+        "Session terminal ended while disconnected; reattach to continue."
+    );
+    desktop.wait_exit();
+
+    // The CLI view ends as the agent did, not as a refused attach.
     assert_eq!(view.wait_exit().code(), Some(3));
     // The same line a view connected at the exit prints.
     view.wait_text("claude exited with 3.");

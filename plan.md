@@ -24,23 +24,12 @@ env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-s
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test dto_fixtures < /dev/null
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --lib lf::commands::work_route:: < /dev/null
 
-# 4. Real-store parity on BOTH Machines' stores (copies only, then cleaned up).
-#    Each Machine keeps its own store; strict decode must hold on the hub's too.
-mkdir -p /tmp/lf-6a74fe/{laptop,mini}
-sqlite3 "file:$HOME/.lf/loopflow.db?mode=ro" ".backup /tmp/lf-6a74fe/laptop/loopflow.db"
-ssh -o BatchMode=yes mini-heart 'sqlite3 "file:$HOME/.lf/loopflow.db?mode=ro" ".backup /tmp/lf-6a74fe-mini.db"' \
-  && scp -q mini-heart:/tmp/lf-6a74fe-mini.db /tmp/lf-6a74fe/mini/loopflow.db \
-  && ssh mini-heart 'rm -f /tmp/lf-6a74fe-mini.db'
-for store in laptop mini; do
-  for bin in "$(command -v lf)" target/debug/lf; do   # installed lf = origin/main baseline
-    LF_HOME=/tmp/lf-6a74fe/$store "$bin" machine state --json | jq '.works | length'
-    LF_HOME=/tmp/lf-6a74fe/$store "$bin" work ls --json | jq 'length'
-  done
-done
-rm -rf /tmp/lf-6a74fe   # also ends any server started for these LF_HOMEs
+# 4. Compare full Work ID sets on disposable copies of both stores.
+env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo build -p loopflow --bin lf < /dev/null
+uv run python .lf/scratch/parity.py
 ```
 
-Step 4 proves nothing if a command answers from the live `~/.lf` server: confirm each read came from the copy (a deliberately renamed Work title in the copy, or `lf doctor` naming the `LF_HOME`). The baseline and branch binaries must report equal counts per store. If the baseline binary migrates the copy differently from the branch, take a fresh copy per binary. Stop any server left running for a temporary `LF_HOME` by PID.
+The script marks titles and the planning revision in each copy, reads the local Machine by that revision inside `machines[].reading.value`, and checks for marked titles in `work ls`. A top-level `.works | length` gives a false zero even when a Machine is unreachable. The mini copy needs a disposable checkout with its own Git locator. The installed CLI refuses the laptop checkout for that Machine. All modifications stay in temporary directories.
 
 Acceptance bar: exit 0 on every command, zero `TaskId` hits, `check_repo_rules.py` passes on protocol 62, DTO round-trip tests pass in Rust and Swift, and `machine state` / `work ls` counts on copies of the laptop's and the hub's (`mini`) stores match the installed baseline `lf`.
 
@@ -116,7 +105,7 @@ Acceptance bar: exit 0 on every command, zero `TaskId` hits, `check_repo_rules.p
 
 Land as **one coherent PR** (4 passes; Pass 4 is its own mechanical rename commit for clean review):
 
-1. **Model & strict decode (riskiest first).** Move `WORK_CREATION_MARKER` mint (`WorkId::new`), `WorkId::from_issue`, and `WorkId::from_issue_uuid` onto `WorkId` (pinning v8-marked and plain-v4 behavior in `loopflow-model` tests). Delete `struct TaskId`, leave temporary `pub type TaskId = WorkId;` in `durable.rs`. Fix every compiler error: replace ~98 SQLite `TaskId::from_raw` decode sites with `row.get::<_, WorkId>` / `Option<WorkId>`, replace non-SQL `from_raw`/`From<String>` with strict `WorkId::parse(..)?` (never `unwrap`), and update non-UUID test literals. Run focused model/storage tests + the real-store copy check (`machine state` & `work ls`).
+1. **Done in `fe5babc361`** — WorkId mint, tracker import, strict SQLite and serde, nullable unbound Workspace PRs. 61 focused tests passed. Copy ID sets matched the installed CLI (Machine / work ls counts laptop 315 / 265, mini 283 / 438). Temporary alias remains through Pass 3.
 2. **Round-trips & exact-ID routing.** Remove all same-type `WorkId::parse(<WorkId>.as_str())` / `TaskId::parse` round-trips across `loopflow-storage`, `loopflow-execution`, and `loopflow` (verified via grep). Reshape `machine::task::{remote_task, task_on, remote_ownership_writer}` and `work_route::terminal_machine` to take `&WorkId` with exact routable-task SQL lookup (`t.id = ?1 AND t.id <> t.repository_id`); delete `addressed_task`; ensure `addressed_work` resolves local selectors (including bare Linear issue UUIDs) before falling back to `WorkId::parse`. Run `work_route` tests.
 3. **Wire fields, Swift parity, fixtures & protocol 62.** Type the 6 Rust DTOs (`TaskRow`, `TaskSnapshot`, `TaskControlResult`, `TaskFileSnapshot`, `TaskRuntimeSnapshot`, `SessionBindingPreview`) to `WorkId` / `Option<WorkId>` and Swift `SessionWorkspace.taskId` to `WorkId?`. Bump protocol to **62** in Rust (`wire.rs`), Swift (`ServerProtocol.swift`), handshake fixtures, `docs/server.md`, `rust/loopflow/src/server/README.md`, and add `release/unreleased/protocol-62-work-id-unification.md`. Regenerate `tests/fixtures/dto/server_schema.json`, update affected DTO fixtures and Rust/Swift DTO tests, and run `scripts/check_repo_rules.py`, `dto_fixtures`, and Swift `DTOFixtureTests` / `ServerProtocolTests`.
 4. **Delete alias & mechanical rename.** Word-boundary replace `TaskId` → `WorkId` across `rust/` (and any remaining docs/comments), clean up duplicate imports, delete `pub type TaskId = WorkId;`, and commit as its own commit. Run full acceptance check from **Outcome & demo** (and `lf tech-review` if warranted before publishing).
@@ -139,4 +128,3 @@ For `ship-review`; none blocks this outcome.
 - **Protocol 62 is forced by a schema name, not by bytes (note).** `$defs.TaskId` and `$defs.WorkId` are both `{"type":"string"}`; `_wire_shape` keeps `$defs` names, so dropping one requires the bump. The two request fields that newly reject non-ID strings (`tracker.sync` claim target, `rental.place`) are the only behavior a 61 client could observe. Lockstep `MIN_REVISION` follows the convention of the previous 61 revisions.
 - **A bare tracker issue UUID arriving as a typed wire `work_id` (note, no real case found).** Today the selector scan below `route_to` would still route it; after exact-ID routing it reads as unknown Work. Desktop and Mobile only send IDs the server gave them; the CLI resolves through `addressed_work` first.
 - **`TaskId::parse` returned `DurableDataError`, `WorkId::parse` returns `IdError` (note for Pass 1).** Callers that match on the error type change with the compiler; none is a wire error code.
-

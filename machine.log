@@ -1,0 +1,11 @@
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/6a74fe-unify-rust-taskid/rust/loopflow-model)
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/6a74fe-unify-rust-taskid/rust/loopflow-storage)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.44s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_storage-641838b10227ce60)
+
+running 2 tests
+test sqlite::machine_state::tests::machine_facts_cover_live_work_and_unowned_workspaces_by_search ... ok
+test sqlite::linear_events::tests::tracker_only_replay_preserves_new_and_released_filing_ids ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 631 filtered out; finished in 0.36s
+

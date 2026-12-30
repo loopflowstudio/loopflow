@@ -1,0 +1,14 @@
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/6a74fe-unify-rust-taskid/rust/loopflow)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 18.18s
+     Running tests/global_commands.rs (target/debug/deps/global_commands-0701be8b32a81b23)
+
+running 1 test
+test machine_state_and_work_show_name_the_running_step_agent ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 45 filtered out; finished in 7.52s
+

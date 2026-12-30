@@ -1,0 +1,28 @@
+   Compiling syn v3.0.3
+   Compiling libc v0.2.190
+   Compiling bitflags v2.11.0
+   Compiling rusqlite v0.40.2
+   Compiling serde_derive_internals v0.30.0
+   Compiling getrandom v0.4.1
+   Compiling serde_derive v1.0.229
+   Compiling ref-cast-impl v1.0.27
+   Compiling thiserror-impl v2.0.21
+   Compiling uuid v1.27.0
+   Compiling schemars_derive v1.2.2
+   Compiling ref-cast v1.0.27
+   Compiling thiserror v2.0.21
+   Compiling serde v1.0.229
+   Compiling schemars v1.2.2
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/6a74fe-unify-rust-taskid/rust/loopflow-model)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.31s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_model-7ee92d905dcc2912)
+
+running 5 tests
+test id::tests::tracker_import_preserves_new_work_and_prefixes_legacy_issues ... ok
+test id::tests::work_paths_keep_names_under_the_current_scope ... ok
+test id::tests::agent_session_preserves_opaque_provider_bytes_in_json_and_sql ... ok
+test id::tests::ids_round_trip_as_uuid_strings ... ok
+test id::tests::work_ids_keep_saved_identities ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 38 filtered out; finished in 0.00s
+

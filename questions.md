@@ -16,3 +16,7 @@ Kickoff ran headless. All 5 open questions from design were probed and resolved:
 
 7. **Concept review (plan stage, headless) → no irreversible question.** Stored bytes do not change and there is no migration. Assumptions taken: the `directory` parameter is dropped with the selector on the three routing helpers; `WorkRef::Task` keeps its variant name; the hub (`mini`) store joins the real-store acceptance check after a read-only SSH shape check found 0 off-shape `tasks.id` among 2,834 rows.
 
+
+8. Real-store check found one live unbound Workspace PR on the laptop. Expose its nullable owner in Workspace reads and omit unowned PRs from Work-only resync reports, which require a Work ID. Keep Task PR ownership required and preserve PR, landing and incident visibility on the unbound Workspace.
+
+9. The installed CLI rejects the laptop Git directory when reading the mini copy because the locator is Machine-specific. For parity, use a disposable Git repository with the mini locator and change only that copy's repository path, plus title and revision markers on both copies. Check actual IDs for the marked Machine, since the CLI can return exit 0 with an unreachable reading.

@@ -1,0 +1,50 @@
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/6a74fe-unify-rust-taskid/rust/loopflow-storage)
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/6a74fe-unify-rust-taskid/rust/loopflow-model)
+   Compiling loopflow-test-support v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/6a74fe-unify-rust-taskid/rust/loopflow-test-support)
+warning: unused import: `durable::TaskId`
+    --> rust/loopflow-storage/src/sqlite/linear_events.rs:1933:30
+     |
+1933 |         use loopflow_model::{durable::TaskId, id::WorkId, plan::PlanField};
+     |                              ^^^^^^^^^^^^^^^
+     |
+     = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `TaskId`
+ --> rust/loopflow-storage/src/sqlite/work_context.rs:5:45
+  |
+5 | use loopflow_model::durable::{RepositoryId, TaskId};
+  |                                             ^^^^^^
+
+warning: unused import: `TaskId`
+  --> rust/loopflow-storage/src/sqlite/work_detail.rs:10:41
+   |
+10 | use loopflow_model::durable::{MemoryId, TaskId, TaskOwner};
+   |                                         ^^^^^^
+
+warning: unused import: `TaskId`
+   --> rust/loopflow-storage/src/sqlite/work_detail.rs:433:46
+    |
+433 |     use loopflow_model::durable::{MachineId, TaskId};
+    |                                              ^^^^^^
+
+warning: unused import: `TaskId`
+   --> rust/loopflow-storage/src/sqlite/work_memories.rs:614:53
+    |
+614 |         use loopflow_model::durable::{RepositoryId, TaskId};
+    |                                                     ^^^^^^
+
+warning: `loopflow-storage` (lib test) generated 5 warnings (run `cargo fix --lib -p loopflow-storage --tests` to apply 5 suggestions)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 37.17s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_storage-641838b10227ce60)
+
+running 7 tests
+test sqlite::children::local_planning_tests::task_list_rejects_a_malformed_saved_id ... ok
+test sqlite::children::local_planning_tests::task_list_keeps_labels_by_saved_id_not_normalized_uuid ... ok
+test sqlite::children::local_planning_tests::tracker_project_lookup_requires_the_external_id ... ok
+test sqlite::children::local_planning_tests::a_saved_work_id_wins_over_an_external_id_in_the_selected_repository ... ok
+test sqlite::children::local_planning_tests::a_wave_is_made_with_one_project_and_its_tasks_are_in_it ... ok
+test sqlite::children::local_planning_tests::retired_branch_lookup_preserves_history_without_full_scans ... ok
+test sqlite::children::local_planning_tests::the_migration_leaves_every_live_wave_one_project_with_its_tasks ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 626 filtered out; finished in 6.98s
+

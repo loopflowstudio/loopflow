@@ -1,0 +1,14 @@
+at: 1c8ee7f011c63dcd84717801967e9ce1e5dc8ac3
+first:
+  - path: docs/surfaces.md
+    why: Behavior contract for page owner queue
+  - path: swift/Loopflow/Views/QueuedNotesLine.swift
+    why: Shared footer naming the destination
+  - path: swift/Loopflow/Views/Chat/ChatPageCard.swift
+    why: Card writes the owner's queue
+  - path: swift/Loopflow/Views/Chat/SessionChatView.swift
+  - path: swift/LoopflowTests/WorkDesktopNavigationTests.swift
+    why: Cross-bound acceptance test
+hide:
+  - path: swift/LoopflowiOSTests/SimulatorCapture.swift
+    why: Harness refactor

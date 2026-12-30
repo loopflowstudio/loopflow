@@ -1,104 +1,124 @@
 <h1>Concept Review · 03042e Desktop Session Place &amp; Companion</h1>
 
-<p><strong>Area &amp; setup:</strong> Loopflow Desktop’s Place &amp; Companion surface (<code>swift/LoopflowMac/Work/</code>), serving one Mac running Desktop connected to <em>This Mac</em> and one always-on peer Machine (<em>Studio Mac</em>), with Tasks spanning one or both Machines and standalone unbound Sessions running inside either bound or unbound Workspaces.</p>
+<p><strong>Area &amp; setup:</strong> Loopflow Desktop’s Place &amp; Companion surface (<code>swift/LoopflowMac/Work/</code> and shared Chat/Place models in <code>swift/Loopflow/</code>), serving one Mac running Desktop connected to <em>This Mac</em> and one always-on peer Machine (<em>Studio Mac</em>), with Tasks spanning one or both Machines and standalone unbound Sessions running inside either bound or unbound Workspaces.</p>
 
-<p><strong>Review posture:</strong> Pre-implementation plan review against <code>HEAD</code> (<code>63bb190bfa</code>) and <code>.lf/scratch/plan.md</code> (no prior <code>## Review targets</code>). Two conceptual fixes are applied directly to <code>plan.md</code>; four lower-bar items are deferred for <code>ship-review</code>. No irreversible choices or wire/storage changes.</p>
+<p><strong>Review posture:</strong> Built review (pass 1) against <code>HEAD</code> (<code>8311dd5f0f</code>) after implementation, QA, and compress. No prior <code>## Review targets</code> existed in <code>.lf/scratch/plan.md</code>; all three intended outcomes hold across the codebase, docs, and rendered screenshots. No blocking mismatches remain; three small cleanup/boundary items are recorded under <code>## Deferred findings</code> for <code>ship-review</code>.</p>
+
+<h2>Review targets &amp; outcome verification</h2>
+
+<table>
+  <thead>
+    <tr>
+      <th>Target (from <code>.lf/scratch/plan.md</code>)</th>
+      <th>Status</th>
+      <th>Evidence at <code>8311dd5f0f</code></th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>1. Session page links open Review instead of dropping to Brief</strong> (Chat page card, transcript/terminal, Shell dock; bound/repo Review keeps <code>canvas</code>; unowned unbound posts notice without navigating)</td>
+      <td><strong>Met</strong></td>
+      <td><code>WorkWindow.pagePlace(machine:workspace:)</code> unifies all <code>.page</code> entry points; <code>ChatPageCard</code> renders a clickable path button when <code>comments == nil</code>; verified by <code>WorkDesktopNavigationTests</code> (including mounted <code>SessionChatView</code> click, bound/unbound routing, Back restoration, and unowned refusal) and <code>WorkReviewTests</code>.</td>
+    </tr>
+    <tr>
+      <td><strong>2. Changes defaults to the Session’s Machine</strong> (multi-Machine Work prefers pinned Machine; explicit selection wins; multi-Machine <code>.work</code> still prompts; cross-Machine Session falls back to sole checkout)</td>
+      <td><strong>Met</strong></td>
+      <td><code>ViewAddress.Place.machineId</code> feeds <code>ChangesScope(_:requested:preferred:)</code> from <code>WorkDetailView.changes</code>; verified by unit and mounted-view tests in <code>WorkCompanionTests</code>.</td>
+    </tr>
+    <tr>
+      <td><strong>3. Session Brief shows and links its Workspace</strong> (reuses <code>workspaceFacet</code> after <code>Session</code>, silent when absent/pruned, Machine evidence shown once)</td>
+      <td><strong>Met</strong></td>
+      <td><code>WorkDetailView.brief</code> resolves <code>report.workspacePlace</code> and renders <code>workspaceFacet(workspace)</code> with branch link to <code>.workspace(machineId:id:)</code>; Machine evidence renders once per Place; verified by <code>WorkCompanionTests</code> and rendered Dark, Light, and Terracotta screenshots.</td>
+    </tr>
+  </tbody>
+</table>
 
 <h2>Domain vs. code concepts</h2>
 
-<p>In Loopflow’s domain, a <code>.session</code> Place has two orthogonal attachments that do not have to match: its <strong>Work binding</strong> (determining Companion modes, Changes, Workflow, and Review scope) and its <strong>enclosing Workspace</strong> (<code>status.value.workspaceId</code> on its Machine, which may belong to the same Work, another Work, or no Work at all). Meanwhile, Places split into <strong>Machine-pinned</strong> (<code>.workspace</code>, <code>.session</code>) and <strong>Machine-spanning</strong> (<code>.work</code>, <code>.portfolio</code>). Click any node below to inspect alignment and mismatches.</p>
+<p>In Loopflow’s domain, a <code>.session</code> Place has two orthogonal attachments that do not have to agree: its <strong>Work binding</strong> (which owns Companion modes, Changes, Workflow, Review scope, and Review comment queues) and its <strong>enclosing Workspace</strong> (<code>status.value.workspaceId</code> on its Machine, which may belong to the same Work, another Work, or no Work). Places also split cleanly into <strong>Machine-pinned</strong> (<code>.workspace</code>, <code>.session</code>) and <strong>Machine-spanning</strong> (<code>.work</code>, <code>.portfolio</code>). Click any node below to inspect how the built code aligns with the model.</p>
 
 <div class="lf-split">
   <div class="lf-sticky">
     <lf-map group="concept">
-      <lf-node key="place" title="ViewAddress.Place" kicker="Identity" delta="Add machineId" diff="changed">Pinned vs. spanning Places</lf-node>
+      <lf-node key="place" title="ViewAddress.Place" kicker="Identity" delta="Added machineId + workspacePlace" diff="changed">Pinned vs. spanning Places</lf-node>
       <lf-node key="links" title="WorkWindow.openLink" kicker="Routing" delta="Single .page rule + notice" diff="changed">Unified .page router</lf-node>
+      <lf-node key="chat" title="ChatPageCard" kicker="Entry" delta="Optional comments" diff="changed">Unbound Chat page button</lf-node>
       <lf-node key="changes" title="ChangesScope" kicker="Companion" delta="preferred vs. requested" diff="changed">3-tier Machine choice</lf-node>
-      <lf-node key="brief" title="WorkDetailView.brief" kicker="Companion" delta="Reuse workspaceFacet" diff="changed">Session → Workspace link</lf-node>
+      <lf-node key="brief" title="WorkDetailView.brief" kicker="Companion" delta="Shared workspaceFacet" diff="changed">Session → Workspace link</lf-node>
       <lf-tier label="Identity">place</lf-tier>
-      <lf-tier label="Routing &amp; Companion">links changes brief</lf-tier>
+      <lf-tier label="Routing &amp; Entry">links chat</lf-tier>
+      <lf-tier label="Companion">changes brief</lf-tier>
       <lf-edge from="place" to="links"/>
-      <lf-edge from="place" to="changes" diff="changed"/>
+      <lf-edge from="place" to="changes"/>
       <lf-edge from="place" to="brief"/>
+      <lf-edge from="chat" to="links"/>
     </lf-map>
   </div>
 
   <div>
     <section data-panel="concept:place">
-      <h3>1. <code>ViewAddress.Place</code> · Machine-pinned vs. Machine-spanning</h3>
-      <p><strong>Domain match:</strong> <code>.workspace(machineId:id:)</code> and <code>.session(machineId:id:)</code> are pinned to one Machine; <code>.work(WorkId)</code> and <code>.portfolio</code> span Machines.</p>
-      <p><strong>Mismatch in <code>plan.md</code>:</strong> <code>plan.md</code> recovered the Session/Workspace Machine in <code>WorkDetailView.changes</code> via two projection lookups (<code>projection.workspace(selection)?.machine ?? projection.session(selection)?.machine</code>), obscuring that the Place enum itself already carries <code>machineId</code>. Meanwhile, <code>WorkTreeProjection.machine(for:)</code> has zero callers and conflates a Place’s own Machine with <code>states[id]?.first?.machine</code> on <code>.work</code>.</p>
-      <p><strong>Plan update:</strong> Add <code>ViewAddress.Place.machineId: String?</code> (returning <code>machine</code> for <code>.workspace</code> and <code>.session</code>, <code>nil</code> for <code>.work</code> and <code>.portfolio</code>) and pass <code>preferred: selection.machineId</code> directly.</p>
-      <lf-file path="swift/Loopflow/Models/ViewAddress.swift" lines="13-19"></lf-file>
-      <lf-file path="swift/LoopflowMac/Work/WorkTreeProjection.swift" lines="1020-1028"></lf-file>
+      <h3>1. <code>ViewAddress.Place</code> &amp; <code>Report&lt;SessionStatus&gt;.workspacePlace</code> · Aligned</h3>
+      <p><strong>Alignment:</strong> <code>ViewAddress.Place.machineId</code> makes Machine-pinned (<code>.workspace</code>, <code>.session</code>) vs. Machine-spanning (<code>.work</code>, <code>.portfolio</code>) explicit on the type itself, and the unused <code>WorkTreeProjection.machine(for:)</code> (which conflated pinned Machines with <code>states[id]?.first?.machine</code>) is deleted. <code>Report&lt;SessionStatus&gt;.workspacePlace</code> gives Session indexing, Files checkout resolution, and Session Brief one definition of a Session’s enclosing Workspace Place.</p>
+      <lf-diff path="swift/Loopflow/Models/ViewAddress.swift"></lf-diff>
+      <lf-diff path="swift/LoopflowMac/Work/WorkTreeProjection.swift"></lf-diff>
     </section>
 
     <section data-panel="concept:links">
-      <h3>2. <code>WorkWindow.openLink</code> · Unified <code>.page</code> routing &amp; unbound refusal</h3>
-      <p><strong>Code mismatch today:</strong> Two separate <code>.page</code> routers exist. <code>WorkSessionDeckView.chatActions.openPage</code> checks <code>projection.includes(owner, under: work)</code> and switches to <code>.work(owner)</code> when outside scope, while <code>WorkWindow.openLink</code> always targets <code>canvas</code>—so clicked <code>.page(...)</code> links from Chat text, TUI, or Shell dock on an unbound Session (whose Workspace belongs to a Work) land on the unbound Session, where <code>WorkDetailView</code> drops <code>.page</code> to <code>.brief</code>.</p>
-      <p><strong>Second mismatch caught in <code>plan.md</code>:</strong> When <em>both</em> <code>canvas</code> and the Workspace are unbound (or <code>workspace == nil</code>), <code>plan.md</code> still returned <code>canvas</code> and called <code>navigate</code>. On an unbound Session currently viewing <strong>Files</strong>, clicking a <code>.page</code> link would silently jump Companion from Files to Brief with zero explanation—unlike every other unopenable link in <code>openLink</code>, which posts a notice and leaves Companion alone.</p>
-      <p><strong>Plan update:</strong> Return <code>ViewAddress.Place?</code> from <code>pagePlace(machine:workspace:)</code>—returning <code>nil</code> when neither the Workspace nor <code>canvas</code> is bound—and post <code>Notice("Review pages require a bound Workspace.")</code> without navigating.</p>
-      <lf-file path="swift/LoopflowMac/Work/WorkWindow.swift" lines="351-378"></lf-file>
-      <lf-file path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="742-751"></lf-file>
+      <h3>2. <code>WorkWindow.openLink</code> · Aligned</h3>
+      <p><strong>Alignment:</strong> Every <code>.page</code> entry point (Chat page card, Chat text, TUI, Shell dock, and live Review sibling pages) now flows through <code>WorkWindow.openLink</code> and one private rule, <code>pagePlace(machine:workspace:)</code>: stay on <code>canvas</code> when <code>companionWork</code> includes the Workspace’s owner, jump to <code>.work(owner)</code> when the Workspace is bound outside scope, and refuse with <code>Notice("Review pages require a bound Workspace.")</code> when both are unbound. <code>WorkTreeProjection.boundCheckout(_:)</code> no longer returns a redundant owner tuple.</p>
+      <lf-diff path="swift/LoopflowMac/Work/WorkWindow.swift"></lf-diff>
+      <lf-diff path="swift/LoopflowMac/Work/WorkSessionDeckView.swift"></lf-diff>
+    </section>
+
+    <section data-panel="concept:chat">
+      <h3>3. <code>ChatPageCard</code> &amp; <code>SessionChatView</code> · Aligned (minor deferred seam)</h3>
+      <p><strong>Alignment:</strong> Review comment queues belong to a bound Work (<code>key.task</code>), so an unbound Session in a bound Workspace has <code>model.review == nil</code> while still having a bound checkout (<code>pageFiles != nil</code>). Making <code>ChatPageCard.comments</code> optional preserves the domain boundary: inline controls stay bound-only (and never fetch page bytes when <code>comments == nil</code>), while the path button still opens the Workspace owner’s Review.</p>
+      <p><strong>Minor seam (deferred):</strong> <code>SessionChatView.pageCard</code> still requires a non-nil <code>actions.readPage</code> even when <code>model.review == nil</code> and <code>ChatPageCard</code> will never call <code>read</code>. Harmless today because Desktop and Mobile both supply <code>readPage</code> alongside <code>openPage</code>; noted under deferred findings.</p>
+      <lf-diff path="swift/Loopflow/Views/Chat/ChatPageCard.swift"></lf-diff>
+      <lf-diff path="swift/Loopflow/Views/Chat/SessionChatView.swift"></lf-diff>
     </section>
 
     <section data-panel="concept:changes">
-      <h3>3. <code>ChangesScope</code> · Strict <code>requested</code> vs. ambient <code>preferred</code></h3>
-      <p><strong>Domain match:</strong> Changes compares a Work’s checkout on one Machine. An explicit Machine request (dropdown choice or Chat turn jump) must stay strict so an offline Machine never silently displays another Machine’s diff. A Machine-pinned Place (<code>.workspace</code> or <code>.session</code>) should default to its Machine <em>only when that Machine has a live checkout</em>, falling back to a sole checkout elsewhere for a cross-Machine bound Session or ended local Workspace.</p>
-      <p><strong>Code mismatch today:</strong> <code>WorkDetailView.changes</code> passes <code>requested: machine ?? workspace?.machine</code>, omitting <code>.session</code> and conflating an ambient default with a strict request.</p>
-      <p><strong>Verdict:</strong> <code>ChangesScope(_:requested:preferred:)</code> earns its extra parameter by owning the complete 3-tier precedence (<code>requested</code> strict &gt; <code>preferred</code> if in <code>groups</code> &gt; sole Machine) in one pure, unit-testable type.</p>
-      <lf-file path="swift/LoopflowMac/Work/WorkCompanionStore.swift" lines="52-75"></lf-file>
-      <lf-file path="swift/LoopflowMac/Work/WorkDetailView.swift" lines="92-97"></lf-file>
+      <h3>4. <code>ChangesScope</code> · Aligned</h3>
+      <p><strong>Alignment:</strong> <code>ChangesScope(_:requested:preferred:)</code> separates explicit user/turn selection (<code>requested</code>, strict—never silently falls back to another Machine if offline) from ambient Place preference (<code>preferred: selection.machineId</code>, used only when multiple Machines report checkouts and that Machine is among them). Multi-Machine <code>.work</code> still asks; cross-Machine Sessions on a single-checkout Work open the sole checkout instead of stranding.</p>
+      <lf-diff path="swift/LoopflowMac/Work/WorkCompanionStore.swift"></lf-diff>
+      <lf-diff path="swift/LoopflowMac/Work/WorkDetailView.swift" lines="91-98"></lf-diff>
     </section>
 
     <section data-panel="concept:brief">
-      <h3>4. <code>WorkDetailView.brief</code> · One Workspace presentation across Places</h3>
-      <p><strong>Domain match:</strong> A Session runs in an enclosing Workspace; Brief on <code>.session</code> should show and link that Workspace (branch, PR, landing, local actions) just like <code>.work</code> Brief does, and stay silent when no Workspace is reported.</p>
-      <p><strong>Code mismatch today:</strong> <code>WorkDetailView.brief</code> renders only <code>Session</code> (and <code>Bind</code>) on <code>.session</code>, and <code>workspaceFacet</code> gates its branch button on <code>if case .work = selection</code> rather than the true invariant: <em>link to the Workspace unless already viewing that Workspace</em>.</p>
-      <p><strong>Watch item for Pass 2 screenshots:</strong> <code>brief</code> prints <code>workEvidence(report)</code> at the top, inside <code>sessionLine</code>, and inside <code>workspaceFacet</code>—repeating the Machine label three times in a short stack. Inspect rendered screenshots in Pass 2 before deciding whether to trim the top line on <code>.session</code>/<code>.workspace</code>.</p>
-      <lf-file path="swift/LoopflowMac/Work/WorkDetailView.swift" lines="153-165"></lf-file>
-      <lf-file path="swift/LoopflowMac/Work/WorkDetailView.swift" lines="301-317"></lf-file>
+      <h3>5. <code>WorkDetailView.brief</code> &amp; <code>workspaceFacet</code> · Aligned</h3>
+      <p><strong>Alignment:</strong> Session Brief renders <code>Session</code>, then its reported <code>Workspace</code> via the shared <code>workspaceFacet</code> (with branch link whenever <code>selection != place</code>), then <code>Bind</code> when local and unbound. Machine evidence renders once per distinct Machine: inside each facet on Machine-spanning <code>.work</code>, once at top on <code>.workspace</code>, and once in <code>sessionLine</code> on <code>.session</code> (since a Session’s <code>workspacePlace</code> is always on the same Machine report).</p>
+      <lf-diff path="swift/LoopflowMac/Work/WorkDetailView.swift" lines="153-164"></lf-diff>
+      <lf-diff path="swift/LoopflowMac/Work/WorkDetailView.swift" lines="301-336"></lf-diff>
     </section>
   </div>
 </div>
 
-<h2>Biggest mismatch &amp; recommendation</h2>
+<h2>Biggest resolved mismatch &amp; rendered check</h2>
 
-<p>The highest-leverage mismatch is split <code>.page</code> link routing—and the silent Files → Brief drop when an unbound Session clicks a page link in an unowned or missing Workspace. Collapsing <code>chatActions.openPage</code> into <code>WorkWindow.openLink</code> with an optional-returning <code>pagePlace(machine:workspace:)</code> enforces one invariant: <strong><code>openLink(.page)</code> never navigates to a Place whose Companion modes exclude Review</strong>.</p>
+<p>Before this branch, <code>.page</code> routing was split between <code>WorkSessionDeckView.chatActions.openPage</code> and <code>WorkWindow.openLink</code>, and <code>SessionChatView</code> hid the Chat page link altogether whenever <code>model.review == nil</code>—leaving an unbound Session inside a bound Workspace unable to open its own Review page from Chat, TUI, or Shell. Collapsing both paths into <code>WorkWindow.pagePlace</code> and separating clickable page opening from comment-queue inline controls resolves the mismatch in one rule.</p>
 
 <lf-component name="before-after">
   <div slot="before">
-    <h4>Current code (split routers + unbound drop)</h4>
-    <p><code>WorkSessionDeckView.swift</code> checks scope inline for Chat page cards, while <code>WorkWindow.openLink</code> blindly sends TUI, Chat text, and Shell <code>.page</code> links to <code>canvas</code>—falling back to Brief on unbound Sessions.</p>
-    <lf-file path="swift/LoopflowMac/Work/WorkWindow.swift" lines="364-368"></lf-file>
-    <lf-file path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="744-750"></lf-file>
+    <h4>Before (<code>origin/main</code>)</h4>
+    <p><code>WorkWindow.openLink</code> sent every <code>.page</code> to <code>canvas</code> (dropping to Brief on unbound Sessions), while <code>WorkSessionDeckView</code> duplicated the scope check inline and <code>SessionChatView</code> suppressed the card without a review queue.</p>
+    <lf-file path="swift/LoopflowMac/Work/WorkWindow.swift" lines="360-375" rev="base"></lf-file>
+    <lf-file path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="742-754" rev="base"></lf-file>
+    <lf-file path="swift/Loopflow/Views/Chat/SessionChatView.swift" lines="387-392" rev="base"></lf-file>
   </div>
   <div slot="after">
-    <h4>Proposed (single owner + explicit unbound notice)</h4>
-    <p>One private <code>pagePlace(machine:workspace:) -&gt; ViewAddress.Place?</code> on <code>WorkWindow</code> handles every <code>.page</code> entry point (Chat card, Chat text, TUI, Shell, and repository Review sibling pages):</p>
-<pre><code>private func pagePlace(machine: String, workspace: WorkspaceId?) -&gt; ViewAddress.Place? {
-    let current = store.projection.workID(for: canvas)
-    if let workspace,
-       let owner = store.projection.workID(for: .workspace(machineId: machine, id: workspace)) {
-        return current.map { store.projection.includes(owner, under: $0) } == true
-            ? canvas : .work(owner)
-    }
-    return current == nil ? nil : canvas
-}
-
-// In WorkWindow.openLink:
-case let (.page(path, fragment), .workspace(_, machine, workspace)):
-    guard let place = pagePlace(machine: machine, workspace: workspace) else {
-        notices.post(Notice("Review pages require a bound Workspace."))
-        return
-    }
-    navigate(to: .init(place: place, target: .page(machineId: machine, workspace: workspace,
-                                                   path: path, fragment: fragment)))</code></pre>
-    <p>And <code>WorkSessionDeckView.chatActions.openPage</code> collapses to a single call to <code>window.openLink</code> (preserving <code>files</code> from <code>checkouts(for:)</code> so a bound Session with <code>workspaceId == nil</code> still opens its Work’s sole checkout).</p>
+    <h4>After (<code>HEAD</code>)</h4>
+    <p>One <code>pagePlace(machine:workspace:)</code> invariant on <code>WorkWindow</code> handles every <code>.page</code> link, and <code>ChatPageCard</code> exposes a plain path button when <code>comments == nil</code>.</p>
+    <lf-file path="swift/LoopflowMac/Work/WorkWindow.swift" lines="365-394"></lf-file>
+    <lf-file path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="742-752"></lf-file>
+    <lf-file path="swift/Loopflow/Views/Chat/SessionChatView.swift" lines="388-392"></lf-file>
   </div>
 </lf-component>
 
-<h2>Noun inventory</h2>
+<p>Rendered unbound Session Brief alongside its Chat page link (<code>Loopflow Dark</code>; <code>Loopflow Light</code> and <code>Terracotta</code> verified in QA): Machine evidence (<code>Laptop</code>) appears once, the Workspace facet links to <code>experiment</code>, and <code>.lf/scratch/design.html</code> opens the Workspace owner’s Review.</p>
+<img src="screenshots/desktop-work-unbound-session-brief-wide-loopflow-dark.png" alt="Unbound Session Chat page link and Brief Workspace facet in Loopflow Dark">
+
+<h2>Noun inventory (verified at <code>8311dd5f0f</code>)</h2>
 
 <table>
   <thead>
@@ -112,12 +132,12 @@ case let (.page(path, fragment), .workspace(_, machine, workspace)):
     <tr>
       <td><code>WorkWindow.openLink(_:files:)</code></td>
       <td><strong>Survives</strong></td>
-      <td>Canonical Desktop link router across Chat, TUI, Shell, and Review; owns the single <code>.page</code> routing and refusal rule.</td>
+      <td>Canonical Desktop link router across Chat, TUI, Shell, and Review; owns the single <code>.page</code> routing and unbound refusal rule.</td>
     </tr>
     <tr>
       <td><code>WorkWindow.pagePlace(machine:workspace:)</code></td>
-      <td><strong>Survives (optional)</strong></td>
-      <td>Private helper returning <code>ViewAddress.Place?</code>: stays on <code>canvas</code> when scope includes <code>owner</code>, jumps to <code>.work(owner)</code> when outside scope, returns <code>nil</code> when both are unbound so <code>openLink</code> posts a notice instead of dropping to Brief.</td>
+      <td><strong>Added (private)</strong></td>
+      <td>Single rule returning <code>ViewAddress.Place?</code>: stays on <code>canvas</code> when scope includes <code>owner</code>, switches to <code>.work(owner)</code> when bound outside scope, returns <code>nil</code> when both are unbound.</td>
     </tr>
     <tr>
       <td><code>WorkSessionDeckView.chatActions.openPage</code> inline check</td>
@@ -125,63 +145,58 @@ case let (.page(path, fragment), .workspace(_, machine, workspace)):
       <td>Duplicate scope check collapsed into <code>window.openLink(.page(...), files: .workspace(...))</code>.</td>
     </tr>
     <tr>
+      <td><code>ChatPageCard.comments: ReviewComments?</code></td>
+      <td><strong>Widened (optional)</strong></td>
+      <td>Separates opening a compiled Review page (requires bound Workspace) from inline controls &amp; comment queuing (requires bound Session).</td>
+    </tr>
+    <tr>
+      <td><code>WorkTreeProjection.boundCheckout(_:)</code></td>
+      <td><strong>Narrowed</strong></td>
+      <td>Returns <code>WorkspaceAddress?</code> instead of a tuple with unused <code>owner</code>; still gates Chat page actions, <code>WorkFilesView</code>, and <code>WorkPalette</code>.</td>
+    </tr>
+    <tr>
       <td><code>ViewAddress.Place.machineId</code></td>
       <td><strong>Added</strong></td>
-      <td>Computed property naming Machine-pinned Places (<code>.workspace</code>, <code>.session</code>) vs. Machine-spanning Places (<code>.work</code>, <code>.portfolio</code>); eliminates double projection lookups in <code>WorkDetailView.changes</code>.</td>
+      <td>Names Machine-pinned Places (<code>.workspace</code>, <code>.session</code>) vs. Machine-spanning Places (<code>.work</code>, <code>.portfolio</code>); feeds <code>ChangesScope</code> directly.</td>
+    </tr>
+    <tr>
+      <td><code>WorkTreeProjection.machine(for:)</code></td>
+      <td><strong>Deleted</strong></td>
+      <td>Zero callers; conflated a Place’s pinned Machine with <code>states[id]?.first?.machine</code>.</td>
+    </tr>
+    <tr>
+      <td><code>WorkTreeProjection.Report&lt;SessionStatus&gt;.workspacePlace</code></td>
+      <td><strong>Added</strong></td>
+      <td>Single derivation of a Session’s enclosing Workspace Place shared by <code>SessionIndex</code>, <code>checkouts(for:)</code>, and <code>WorkDetailView.brief</code>.</td>
     </tr>
     <tr>
       <td><code>ChangesScope(_:requested:preferred:)</code></td>
       <td><strong>Survives</strong></td>
-      <td>Single pure owner of Changes’ 3-tier Machine precedence (<code>requested</code> strict &gt; <code>preferred</code> if present &gt; sole Machine).</td>
+      <td>Pure owner of Changes’ 3-tier Machine precedence (<code>requested</code> strict &gt; <code>preferred</code> if present &gt; sole Machine).</td>
     </tr>
     <tr>
       <td><code>WorkDetailView.workspaceFacet(_:)</code></td>
       <td><strong>Survives</strong></td>
-      <td>One Workspace presentation across <code>.work</code>, <code>.workspace</code>, and <code>.session</code> Brief; link guard widens to <code>selection != .workspace(machineId: report.machine, id: workspace.id)</code>.</td>
-    </tr>
-    <tr>
-      <td><code>WorkTreeProjection.boundCheckout(_:)</code></td>
-      <td><strong>Survives</strong></td>
-      <td>Gates <code>readPage</code>/<code>openPage</code> card availability, <code>WorkFilesView</code> file opening, and <code>WorkPalette</code> file search.</td>
-    </tr>
-    <tr>
-      <td><code>WorkTreeProjection.machine(for:)</code></td>
-      <td><strong>Deferred removal</strong></td>
-      <td>Zero callers in <code>swift/</code>; intentionally unused by Changes because its <code>.work</code> arm picks the first reporting Machine and would override multi-Machine <code>.work</code> prompting.</td>
+      <td>One Workspace presentation across <code>.work</code>, <code>.workspace</code>, and <code>.session</code> Brief; link guard is <code>selection != place</code> and evidence line renders on <code>.work</code> only.</td>
     </tr>
     <tr>
       <td><code>OffscreenSnapshotHarnessTests.Scene.unboundSessionBrief</code></td>
-      <td><strong>Survives (test)</strong></td>
-      <td>Covers the new <code>.session</code> Brief Workspace facet across Dark, Light, and Terracotta alongside existing <code>.unboundSession</code> (Files).</td>
+      <td><strong>Added (test)</strong></td>
+      <td>Covers the unbound Session Chat page button + Brief Workspace facet across Dark, Light, and Terracotta.</td>
     </tr>
   </tbody>
 </table>
 
-<h2>Findings &amp; deferred notes</h2>
+<h2>Deferred findings &amp; notes (for <code>ship-review</code>)</h2>
 
-<lf-component name="decision" id="f1" title="Post a notice instead of dropping to Brief on unbound .page clicks" recommendation="Fix here">
-  <p><strong>Scope:</strong> This work (~4 lines, applied to <code>plan.md</code>). <strong>Reversible:</strong> Yes.</p>
-  <p>Returning <code>nil</code> from <code>pagePlace</code> when both <code>canvas</code> and the Workspace are unbound stops <code>openLink(.page)</code> from silently flipping an unbound Session’s Companion from Files to Brief with no feedback. Matches <code>openLink</code>’s refusal pattern for missing checkouts and landed pages and mirrors <code>WorkFilesView</code>’s wording (<em>“Review pages require a bound Workspace.”</em>).</p>
-</lf-component>
-
-<lf-component name="decision" id="f2" title="Use ViewAddress.Place.machineId for ChangesScope preferred Machine" recommendation="Fix here">
-  <p><strong>Scope:</strong> This work (~5 lines, applied to <code>plan.md</code>). <strong>Reversible:</strong> Yes.</p>
-  <p><code>WorkDetailView.changes</code> does not need two projection dictionary lookups to recover the Machine ID already stored on <code>.workspace(machineId:id:)</code> and <code>.session(machineId:id:)</code>. Putting <code>var machineId: String?</code> on <code>ViewAddress.Place</code> makes the Machine-pinned vs. Machine-spanning distinction explicit at the type level.</p>
-</lf-component>
-
-<lf-component name="decision" id="f3" title="Delete unused WorkTreeProjection.machine(for:)" recommendation="File Task">
-  <p><strong>Scope:</strong> Separate outcome (tiny cleanup, 7 lines in <code>WorkTreeProjection.swift</code>; deferred to <code>ship-review</code>). <strong>Reversible:</strong> Yes.</p>
-  <p><code>WorkTreeProjection.machine(for:)</code> has zero callers across <code>swift/</code> and conflates a Place’s pinned Machine with <code>states[id]?.first?.machine</code>. Leaving <code>WorkTreeProjection.swift</code> untouched keeps <code>03042e</code> focused on the three Session UX gaps.</p>
-</lf-component>
-
-<lf-component name="decision" id="f4" title="Repeated Machine label on .session Brief (3×)" recommendation="Drop">
-  <p><strong>Scope:</strong> Visual check during Pass 2 screenshot inspection (deferred note for <code>ship-review</code>). <strong>Reversible:</strong> Yes.</p>
-  <p>On a <code>.session</code> Brief, <code>workEvidence(report)</code> renders at the top, inside <code>sessionLine</code>, and inside <code>workspaceFacet</code> (mirroring existing <code>.workspace</code> Brief). Keeping one uniform <code>workspaceFacet</code> avoids a presentation-only flag; verify legibility in the rendered Dark, Light, and Terracotta PNGs in Pass 2 before considering trimming the top evidence line.</p>
+<lf-component name="decision" id="f1" title="Decouple ChatPageCard link-only mode from actions.readPage" recommendation="Drop">
+  <p><strong>Scope:</strong> Separate outcome (~8 lines in <code>ChatPageCard.swift</code> / <code>SessionChatView.swift</code>; deferred). <strong>Reversible:</strong> Yes.</p>
+  <p>When <code>model.review == nil</code> (unbound Session in a bound Workspace), <code>ChatPageCard</code> returns immediately from its <code>.task</code> without calling <code>read</code>, yet <code>SessionChatView.pageCard</code> still requires <code>actions.readPage != nil</code> alongside <code>actions.openPage</code>. Desktop and Mobile always populate both together today; only worth reshaping into an optional inline-controls pair <code>(ReviewComments, ReadPage)?</code> if a future caller wants link-only page buttons without a file reader.</p>
 </lf-component>
 
 <p><strong>Notes (intentional boundaries, not fixes):</strong></p>
 <ul>
-  <li><strong><code>LinkFiles.workspace(place:...)</code> asymmetry:</strong> <code>.file</code> links open in <code>place</code> while <code>.page</code> links start from <code>canvas</code>. This reflects a real domain difference—Review is hierarchical (repository Review hosts child pages, verified by <code>WorkReviewTests.swift:658-663</code>), whereas Files is per-Work/Workspace (a child file opens in <code>.work(owner)</code>). Document with a brief inline comment rather than churning call sites.</li>
-  <li><strong><code>WorkSessionPane.openLink</code> vs. <code>chatActions.openPage</code>:</strong> Keep <code>chatActions.openPage</code> passing <code>files.machine</code>/<code>files.workspace</code> from <code>checkouts(for:)</code> instead of delegating to <code>self.openLink</code>, because a bound Session with <code>workspaceId == nil</code> still resolves its Work’s sole checkout for Chat page cards while terminal/chat text links stay tied to <code>status.value.workspaceId</code>.</li>
-  <li><strong>Speculative edge case (not fixing):</strong> An ended-but-still-reported owned Workspace clicked from an unbound Session routes to <code>.work(owner)</code>’s Review, where <code>WorkReviewView</code> shows <em>“This page is no longer available”</em> with a <em>Back to Review</em> button (giving direct access to retained landed pages). No special-casing needed.</li>
+  <li><strong><code>LinkFiles.workspace(place:...)</code> naming asymmetry:</strong> <code>.file</code> opens in <code>place</code> while <code>.page</code> starts from <code>canvas</code> because Review is hierarchical (repository Review hosts child pages) whereas Files is per-Work/Workspace. Documented by inline comment on <code>LinkFiles</code>.</li>
+  <li><strong><code>WorkSessionPane.openLink</code> vs. <code>chatActions.openPage</code> <code>workspaceId == nil</code> boundary:</strong> Intentional that <code>chatActions.openPage</code> uses <code>files</code> from <code>checkouts(for:)</code> (so a bound Session with <code>workspaceId == nil</code> still opens its Work’s sole checkout) while <code>WorkSessionPane.openLink</code> stays tied to <code>presentation.status.value.workspaceId</code>.</li>
+  <li><strong>Speculative edge case (not fixing):</strong> An ended-but-still-reported owned Workspace clicked from an unbound Session routes to <code>.work(owner)</code>’s Review, where <code>WorkReviewView</code> shows its unavailable state with <em>Back to Review</em> (giving direct access to retained landed pages).</li>
 </ul>

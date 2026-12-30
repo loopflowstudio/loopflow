@@ -1153,18 +1153,47 @@ button.lf-mark-number {
 <main class="lf-page">
 <h1>Concept Review · 03042e Desktop Session Place &amp; Companion</h1>
 
-<p><strong>Area &amp; setup:</strong> Loopflow Desktop’s Place &amp; Companion surface (<code>swift/LoopflowMac/Work/</code>), serving one Mac running Desktop connected to <em>This Mac</em> and one always-on peer Machine (<em>Studio Mac</em>), with Tasks spanning one or both Machines and standalone unbound Sessions running inside either bound or unbound Workspaces.</p>
+<p><strong>Area &amp; setup:</strong> Loopflow Desktop’s Place &amp; Companion surface (<code>swift/LoopflowMac/Work/</code> and shared Chat/Place models in <code>swift/Loopflow/</code>), serving one Mac running Desktop connected to <em>This Mac</em> and one always-on peer Machine (<em>Studio Mac</em>), with Tasks spanning one or both Machines and standalone unbound Sessions running inside either bound or unbound Workspaces.</p>
 
-<p><strong>Review posture:</strong> Pre-implementation plan review against <code>HEAD</code> (<code>63bb190bfa</code>) and <code>.lf/scratch/plan.md</code> (no prior <code>## Review targets</code>). Two conceptual fixes are applied directly to <code>plan.md</code>; four lower-bar items are deferred for <code>ship-review</code>. No irreversible choices or wire/storage changes.</p>
+<p><strong>Review posture:</strong> Built review (pass 1) against <code>HEAD</code> (<code>8311dd5f0f</code>) after implementation, QA, and compress. No prior <code>## Review targets</code> existed in <code>.lf/scratch/plan.md</code>; all three intended outcomes hold across the codebase, docs, and rendered screenshots. No blocking mismatches remain; three small cleanup/boundary items are recorded under <code>## Deferred findings</code> for <code>ship-review</code>.</p>
+
+<h2>Review targets &amp; outcome verification</h2>
+
+<table>
+  <thead>
+    <tr>
+      <th>Target (from <code>.lf/scratch/plan.md</code>)</th>
+      <th>Status</th>
+      <th>Evidence at <code>8311dd5f0f</code></th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>1. Session page links open Review instead of dropping to Brief</strong> (Chat page card, transcript/terminal, Shell dock; bound/repo Review keeps <code>canvas</code>; unowned unbound posts notice without navigating)</td>
+      <td><strong>Met</strong></td>
+      <td><code>WorkWindow.pagePlace(machine:workspace:)</code> unifies all <code>.page</code> entry points; <code>ChatPageCard</code> renders a clickable path button when <code>comments == nil</code>; verified by <code>WorkDesktopNavigationTests</code> (including mounted <code>SessionChatView</code> click, bound/unbound routing, Back restoration, and unowned refusal) and <code>WorkReviewTests</code>.</td>
+    </tr>
+    <tr>
+      <td><strong>2. Changes defaults to the Session’s Machine</strong> (multi-Machine Work prefers pinned Machine; explicit selection wins; multi-Machine <code>.work</code> still prompts; cross-Machine Session falls back to sole checkout)</td>
+      <td><strong>Met</strong></td>
+      <td><code>ViewAddress.Place.machineId</code> feeds <code>ChangesScope(_:requested:preferred:)</code> from <code>WorkDetailView.changes</code>; verified by unit and mounted-view tests in <code>WorkCompanionTests</code>.</td>
+    </tr>
+    <tr>
+      <td><strong>3. Session Brief shows and links its Workspace</strong> (reuses <code>workspaceFacet</code> after <code>Session</code>, silent when absent/pruned, Machine evidence shown once)</td>
+      <td><strong>Met</strong></td>
+      <td><code>WorkDetailView.brief</code> resolves <code>report.workspacePlace</code> and renders <code>workspaceFacet(workspace)</code> with branch link to <code>.workspace(machineId:id:)</code>; Machine evidence renders once per Place; verified by <code>WorkCompanionTests</code> and rendered Dark, Light, and Terracotta screenshots.</td>
+    </tr>
+  </tbody>
+</table>
 
 <h2>Domain vs. code concepts</h2>
 
-<p>In Loopflow’s domain, a <code>.session</code> Place has two orthogonal attachments that do not have to match: its <strong>Work binding</strong> (determining Companion modes, Changes, Workflow, and Review scope) and its <strong>enclosing Workspace</strong> (<code>status.value.workspaceId</code> on its Machine, which may belong to the same Work, another Work, or no Work at all). Meanwhile, Places split into <strong>Machine-pinned</strong> (<code>.workspace</code>, <code>.session</code>) and <strong>Machine-spanning</strong> (<code>.work</code>, <code>.portfolio</code>). Click any node below to inspect alignment and mismatches.</p>
+<p>In Loopflow’s domain, a <code>.session</code> Place has two orthogonal attachments that do not have to agree: its <strong>Work binding</strong> (which owns Companion modes, Changes, Workflow, Review scope, and Review comment queues) and its <strong>enclosing Workspace</strong> (<code>status.value.workspaceId</code> on its Machine, which may belong to the same Work, another Work, or no Work). Places also split cleanly into <strong>Machine-pinned</strong> (<code>.workspace</code>, <code>.session</code>) and <strong>Machine-spanning</strong> (<code>.work</code>, <code>.portfolio</code>). Click any node below to inspect how the built code aligns with the model.</p>
 
 <div class="lf-split">
   <div class="lf-sticky">
-    <div class="lf-map" data-lf-edges='[{"start":{"node":"place","side":"bottom","index":0,"count":3},"end":{"node":"links","side":"top","index":0,"count":1},"kind":"adjacent","track":2,"tracks":3,"start_arrow":false,"end_arrow":true,"dashed":false},{"start":{"node":"place","side":"bottom","index":1,"count":3},"end":{"node":"changes","side":"top","index":0,"count":1},"kind":"adjacent","track":1,"tracks":3,"start_arrow":false,"end_arrow":true,"dashed":false,"diff":"changed"},{"start":{"node":"place","side":"bottom","index":2,"count":3},"end":{"node":"brief","side":"top","index":0,"count":1},"kind":"adjacent","track":0,"tracks":3,"start_arrow":false,"end_arrow":true,"dashed":false}]'>
-<div class="lf-map-stage" style="--lf-map-columns: 3">
+    <div class="lf-map" data-lf-edges='[{"start":{"node":"place","side":"bottom","index":0,"count":1},"end":{"node":"links","side":"top","index":0,"count":1},"kind":"adjacent","track":0,"tracks":1,"start_arrow":false,"end_arrow":true,"dashed":false},{"start":{"node":"place","side":"left","index":0,"count":1},"end":{"node":"changes","side":"left","index":0,"count":1},"kind":"skip","side":"left","lane":0,"start_arrow":false,"end_arrow":true,"dashed":false},{"start":{"node":"place","side":"right","index":0,"count":1},"end":{"node":"brief","side":"right","index":0,"count":1},"kind":"skip","side":"right","lane":0,"start_arrow":false,"end_arrow":true,"dashed":false},{"start":{"node":"links","side":"right","index":0,"count":1},"end":{"node":"chat","side":"left","index":0,"count":1},"kind":"same","start_arrow":true,"end_arrow":false,"dashed":false}]'>
+<div class="lf-map-stage" style="--lf-map-columns: 2">
 <svg class="lf-map-wires" aria-hidden="true"></svg>
 <div class="lf-map-row">
 <p class="lf-map-tier-label">Identity</p>
@@ -1173,12 +1202,12 @@ button.lf-mark-number {
 <span class="lf-kicker">Identity</span>
 <strong class="lf-map-title">ViewAddress.Place</strong>
 <span class="lf-map-detail">Pinned vs. spanning Places</span>
-<span class="lf-delta">Add machineId</span>
+<span class="lf-delta">Added machineId + workspacePlace</span>
 </button>
 </div>
 </div>
 <div class="lf-map-row">
-<p class="lf-map-tier-label">Routing &amp; Companion</p>
+<p class="lf-map-tier-label">Routing &amp; Entry</p>
 <div class="lf-map-tier">
 <button type="button" class="lf-map-node" data-lf-node="links" data-show="concept:links" data-lf-diff="changed">
 <span class="lf-kicker">Routing</span>
@@ -1186,6 +1215,17 @@ button.lf-mark-number {
 <span class="lf-map-detail">Unified .page router</span>
 <span class="lf-delta">Single .page rule + notice</span>
 </button>
+<button type="button" class="lf-map-node" data-lf-node="chat" data-show="concept:chat" data-lf-diff="changed">
+<span class="lf-kicker">Entry</span>
+<strong class="lf-map-title">ChatPageCard</strong>
+<span class="lf-map-detail">Unbound Chat page button</span>
+<span class="lf-delta">Optional comments</span>
+</button>
+</div>
+</div>
+<div class="lf-map-row">
+<p class="lf-map-tier-label">Companion</p>
+<div class="lf-map-tier">
 <button type="button" class="lf-map-node" data-lf-node="changes" data-show="concept:changes" data-lf-diff="changed">
 <span class="lf-kicker">Companion</span>
 <strong class="lf-map-title">ChangesScope</strong>
@@ -1196,7 +1236,7 @@ button.lf-mark-number {
 <span class="lf-kicker">Companion</span>
 <strong class="lf-map-title">WorkDetailView.brief</strong>
 <span class="lf-map-detail">Session → Workspace link</span>
-<span class="lf-delta">Reuse workspaceFacet</span>
+<span class="lf-delta">Shared workspaceFacet</span>
 </button>
 </div>
 </div>
@@ -1207,223 +1247,404 @@ button.lf-mark-number {
 
   <div>
     <section data-panel="concept:place">
-      <h3>1. <code>ViewAddress.Place</code> · Machine-pinned vs. Machine-spanning</h3>
-      <p><strong>Domain match:</strong> <code>.workspace(machineId:id:)</code> and <code>.session(machineId:id:)</code> are pinned to one Machine; <code>.work(WorkId)</code> and <code>.portfolio</code> span Machines.</p>
-      <p><strong>Mismatch in <code>plan.md</code>:</strong> <code>plan.md</code> recovered the Session/Workspace Machine in <code>WorkDetailView.changes</code> via two projection lookups (<code>projection.workspace(selection)?.machine ?? projection.session(selection)?.machine</code>), obscuring that the Place enum itself already carries <code>machineId</code>. Meanwhile, <code>WorkTreeProjection.machine(for:)</code> has zero callers and conflates a Place’s own Machine with <code>states[id]?.first?.machine</code> on <code>.work</code>.</p>
-      <p><strong>Plan update:</strong> Add <code>ViewAddress.Place.machineId: String?</code> (returning <code>machine</code> for <code>.workspace</code> and <code>.session</code>, <code>nil</code> for <code>.work</code> and <code>.portfolio</code>) and pass <code>preferred: selection.machineId</code> directly.</p>
-      <div class="lf-codeblock" data-path="swift/Loopflow/Models/ViewAddress.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Models/ViewAddress.swift</span><span class="lf-codeblock-range">:13-19</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="13"><td class="lf-ln lf-ln-single">13</td><td>    public enum Place: Codable, Hashable, Sendable {</td></tr>
-<tr class="lf-code-row" data-line="14"><td class="lf-ln lf-ln-single">14</td><td>        case portfolio</td></tr>
-<tr class="lf-code-row" data-line="15"><td class="lf-ln lf-ln-single">15</td><td>        case work(WorkId)</td></tr>
-<tr class="lf-code-row" data-line="16"><td class="lf-ln lf-ln-single">16</td><td>        case workspace(machineId: String, id: WorkspaceId)</td></tr>
-<tr class="lf-code-row" data-line="17"><td class="lf-ln lf-ln-single">17</td><td>        case session(machineId: String, id: String)</td></tr>
-<tr class="lf-code-row" data-line="18"><td class="lf-ln lf-ln-single">18</td><td></td></tr>
-<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>        public var selection: Self? { self == .portfolio ? nil : self }</td></tr>
+      <h3>1. <code>ViewAddress.Place</code> &amp; <code>Report&lt;SessionStatus&gt;.workspacePlace</code> · Aligned</h3>
+      <p><strong>Alignment:</strong> <code>ViewAddress.Place.machineId</code> makes Machine-pinned (<code>.workspace</code>, <code>.session</code>) vs. Machine-spanning (<code>.work</code>, <code>.portfolio</code>) explicit on the type itself, and the unused <code>WorkTreeProjection.machine(for:)</code> (which conflated pinned Machines with <code>states[id]?.first?.machine</code>) is deleted. <code>Report&lt;SessionStatus&gt;.workspacePlace</code> gives Session indexing, Files checkout resolution, and Session Brief one definition of a Session’s enclosing Workspace Place.</p>
+      <div class="lf-codeblock" data-path="swift/Loopflow/Models/ViewAddress.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Models/ViewAddress.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -18,6 +18,13 @@ public struct ViewAddress: Codable, Hashable, Sendable {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="18" data-line="18"><td class="lf-ln lf-ln-old">18</td><td class="lf-ln lf-ln-new">18</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="19" data-line="19"><td class="lf-ln lf-ln-old">19</td><td class="lf-ln lf-ln-new">19</td><td class="lf-sign"> </td><td>        public var selection: Self? { self == .portfolio ? nil : self }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="20" data-line="20"><td class="lf-ln lf-ln-old">20</td><td class="lf-ln lf-ln-new">20</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="21"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">21</td><td class="lf-sign">+</td><td>        public var machineId: String? {</td></tr>
+<tr class="lf-add lf-code-row" data-line="22"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">22</td><td class="lf-sign">+</td><td>            switch self {</td></tr>
+<tr class="lf-add lf-code-row" data-line="23"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">23</td><td class="lf-sign">+</td><td>            case .workspace(let machine, _), .session(let machine, _): machine</td></tr>
+<tr class="lf-add lf-code-row" data-line="24"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">24</td><td class="lf-sign">+</td><td>            case .portfolio, .work: nil</td></tr>
+<tr class="lf-add lf-code-row" data-line="25"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">25</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="26"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">26</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="27"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">27</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="21" data-line="28"><td class="lf-ln lf-ln-old">21</td><td class="lf-ln lf-ln-new">28</td><td class="lf-sign"> </td><td>        private enum Key: String, CodingKey { case portfolio, allWork, work, workspace, session, ready, page }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="22" data-line="29"><td class="lf-ln lf-ln-old">22</td><td class="lf-ln lf-ln-new">29</td><td class="lf-sign"> </td><td>        private enum Field: String, CodingKey { case _0, machineId, id }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="23" data-line="30"><td class="lf-ln lf-ln-old">23</td><td class="lf-ln lf-ln-new">30</td><td class="lf-sign"> </td><td></td></tr>
 </tbody></table></div></div>
-      <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkTreeProjection.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkTreeProjection.swift</span><span class="lf-codeblock-range">:1020-1028</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1020"><td class="lf-ln lf-ln-single">1020</td><td>    /// The Machine a selection lives on: its own, or the first Machine reporting the Work.</td></tr>
-<tr class="lf-code-row" data-line="1021"><td class="lf-ln lf-ln-single">1021</td><td>    func machine(for selection: ViewAddress.Place) -&gt; String? {</td></tr>
-<tr class="lf-code-row" data-line="1022"><td class="lf-ln lf-ln-single">1022</td><td>        switch selection {</td></tr>
-<tr class="lf-code-row" data-line="1023"><td class="lf-ln lf-ln-single">1023</td><td>        case .portfolio: nil</td></tr>
-<tr class="lf-code-row" data-line="1024"><td class="lf-ln lf-ln-single">1024</td><td>        case .workspace(let machine, _), .session(let machine, _): machine</td></tr>
-<tr class="lf-code-row" data-line="1025"><td class="lf-ln lf-ln-single">1025</td><td>        case .work(let id): states[id]?.first?.machine</td></tr>
-<tr class="lf-code-row" data-line="1026"><td class="lf-ln lf-ln-single">1026</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="1027"><td class="lf-ln lf-ln-single">1027</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="1028"><td class="lf-ln lf-ln-single">1028</td><td></td></tr>
+      <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkTreeProjection.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkTreeProjection.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -384,8 +384,8 @@ struct WorkTreeProjection: Sendable {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="384" data-line="384"><td class="lf-ln lf-ln-old">384</td><td class="lf-ln lf-ln-new">384</td><td class="lf-sign"> </td><td>            } else {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="385" data-line="385"><td class="lf-ln lf-ln-old">385</td><td class="lf-ln lf-ln-new">385</td><td class="lf-sign"> </td><td>                unbound.append(status)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="386" data-line="386"><td class="lf-ln lf-ln-old">386</td><td class="lf-ln lf-ln-new">386</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="387"><td class="lf-ln lf-ln-old">387</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            if let id = status.value.workspaceId {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="388"><td class="lf-ln lf-ln-old">388</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                byPlace[.workspace(machineId: status.machine, id: id), default: []].append(address)</td></tr>
+<tr class="lf-add lf-code-row" data-line="387"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">387</td><td class="lf-sign">+</td><td>            if let workspace = status.workspacePlace {</td></tr>
+<tr class="lf-add lf-code-row" data-line="388"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">388</td><td class="lf-sign">+</td><td>                byPlace[workspace, default: []].append(address)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="389" data-line="389"><td class="lf-ln lf-ln-old">389</td><td class="lf-ln lf-ln-new">389</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="390" data-line="390"><td class="lf-ln lf-ln-old">390</td><td class="lf-ln lf-ln-new">390</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="391" data-line="391"><td class="lf-ln lf-ln-old">391</td><td class="lf-ln lf-ln-new">391</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -1017,15 +1017,6 @@ struct WorkTreeProjection: Sendable {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1017" data-line="1017"><td class="lf-ln lf-ln-old">1017</td><td class="lf-ln lf-ln-new">1017</td><td class="lf-sign"> </td><td>        machines[id]?.displayName ?? MachineReport.unnamed</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1018" data-line="1018"><td class="lf-ln lf-ln-old">1018</td><td class="lf-ln lf-ln-new">1018</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1019" data-line="1019"><td class="lf-ln lf-ln-old">1019</td><td class="lf-ln lf-ln-new">1019</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1020"><td class="lf-ln lf-ln-old">1020</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    /// The Machine a selection lives on: its own, or the first Machine reporting the Work.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1021"><td class="lf-ln lf-ln-old">1021</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    func machine(for selection: ViewAddress.Place) -&gt; String? {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1022"><td class="lf-ln lf-ln-old">1022</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        switch selection {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1023"><td class="lf-ln lf-ln-old">1023</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        case .portfolio: nil</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1024"><td class="lf-ln lf-ln-old">1024</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        case .workspace(let machine, _), .session(let machine, _): machine</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1025"><td class="lf-ln lf-ln-old">1025</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        case .work(let id): states[id]?.first?.machine</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1026"><td class="lf-ln lf-ln-old">1026</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1027"><td class="lf-ln lf-ln-old">1027</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1028"><td class="lf-ln lf-ln-old">1028</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1029" data-line="1020"><td class="lf-ln lf-ln-old">1029</td><td class="lf-ln lf-ln-new">1020</td><td class="lf-sign"> </td><td>    func work(for address: SessionAddress) -&gt; WorkId? {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1030" data-line="1021"><td class="lf-ln lf-ln-old">1030</td><td class="lf-ln lf-ln-new">1021</td><td class="lf-sign"> </td><td>        sessionIndex.byAddress[address]?.work</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1031" data-line="1022"><td class="lf-ln lf-ln-old">1031</td><td class="lf-ln lf-ln-new">1022</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -1062,6 +1053,12 @@ struct WorkTreeProjection: Sendable {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1062" data-line="1053"><td class="lf-ln lf-ln-old">1062</td><td class="lf-ln lf-ln-new">1053</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1063" data-line="1054"><td class="lf-ln lf-ln-old">1063</td><td class="lf-ln lf-ln-new">1054</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1064" data-line="1055"><td class="lf-ln lf-ln-old">1064</td><td class="lf-ln lf-ln-new">1055</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="1056"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1056</td><td class="lf-sign">+</td><td>extension WorkTreeProjection.Report where Value == SessionStatus {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1057"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1057</td><td class="lf-sign">+</td><td>    var workspacePlace: ViewAddress.Place? {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1058"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1058</td><td class="lf-sign">+</td><td>        value.workspaceId.map { .workspace(machineId: machine, id: $0) }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1059"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1059</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1060"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1060</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="1061"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1061</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1065" data-line="1062"><td class="lf-ln lf-ln-old">1065</td><td class="lf-ln lf-ln-new">1062</td><td class="lf-sign"> </td><td>extension WorkTreeProjection.Report: WorkExecutionReading where Value == WorkExecution {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1066" data-line="1063"><td class="lf-ln lf-ln-old">1066</td><td class="lf-ln lf-ln-new">1063</td><td class="lf-sign"> </td><td>    var execution: WorkExecution { value }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1067" data-line="1064"><td class="lf-ln lf-ln-old">1067</td><td class="lf-ln lf-ln-new">1064</td><td class="lf-sign"> </td><td>}</td></tr>
 </tbody></table></div></div>
     </section>
 
     <section data-panel="concept:links">
-      <h3>2. <code>WorkWindow.openLink</code> · Unified <code>.page</code> routing &amp; unbound refusal</h3>
-      <p><strong>Code mismatch today:</strong> Two separate <code>.page</code> routers exist. <code>WorkSessionDeckView.chatActions.openPage</code> checks <code>projection.includes(owner, under: work)</code> and switches to <code>.work(owner)</code> when outside scope, while <code>WorkWindow.openLink</code> always targets <code>canvas</code>—so clicked <code>.page(...)</code> links from Chat text, TUI, or Shell dock on an unbound Session (whose Workspace belongs to a Work) land on the unbound Session, where <code>WorkDetailView</code> drops <code>.page</code> to <code>.brief</code>.</p>
-      <p><strong>Second mismatch caught in <code>plan.md</code>:</strong> When <em>both</em> <code>canvas</code> and the Workspace are unbound (or <code>workspace == nil</code>), <code>plan.md</code> still returned <code>canvas</code> and called <code>navigate</code>. On an unbound Session currently viewing <strong>Files</strong>, clicking a <code>.page</code> link would silently jump Companion from Files to Brief with zero explanation—unlike every other unopenable link in <code>openLink</code>, which posts a notice and leaves Companion alone.</p>
-      <p><strong>Plan update:</strong> Return <code>ViewAddress.Place?</code> from <code>pagePlace(machine:workspace:)</code>—returning <code>nil</code> when neither the Workspace nor <code>canvas</code> is bound—and post <code>Notice("Review pages require a bound Workspace.")</code> without navigating.</p>
-      <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkWindow.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkWindow.swift</span><span class="lf-codeblock-range">:351-378</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="351"><td class="lf-ln lf-ln-single">351</td><td>    enum LinkFiles {</td></tr>
-<tr class="lf-code-row" data-line="352"><td class="lf-ln lf-ln-single">352</td><td>        case workspace(place: ViewAddress.Place, machine: String, workspace: WorkspaceId?)</td></tr>
-<tr class="lf-code-row" data-line="353"><td class="lf-ln lf-ln-single">353</td><td>        case landed</td></tr>
-<tr class="lf-code-row" data-line="354"><td class="lf-ln lf-ln-single">354</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="355"><td class="lf-ln lf-ln-single">355</td><td></td></tr>
-<tr class="lf-code-row" data-line="356"><td class="lf-ln lf-ln-single">356</td><td>    func openLink(_ link: TerminalHyperlink, files: LinkFiles) {</td></tr>
-<tr class="lf-code-row" data-line="357"><td class="lf-ln lf-ln-single">357</td><td>        switch (link, files) {</td></tr>
-<tr class="lf-code-row" data-line="358"><td class="lf-ln lf-ln-single">358</td><td>        case (.web(let url), _), (.mail(let url), _):</td></tr>
-<tr class="lf-code-row" data-line="359"><td class="lf-ln lf-ln-single">359</td><td>            if !NSWorkspace.shared.open(url) { notices.post(Notice(&quot;No app could open the link.&quot;)) }</td></tr>
-<tr class="lf-code-row" data-line="360"><td class="lf-ln lf-ln-single">360</td><td>        case (.externalScheme(let url), _):</td></tr>
-<tr class="lf-code-row" data-line="361"><td class="lf-ln lf-ln-single">361</td><td>            notices.post(Notice(TerminalHyperlink.externalSchemeMessage(for: url)))</td></tr>
-<tr class="lf-code-row" data-line="362"><td class="lf-ln lf-ln-single">362</td><td>        case (.work(let url), _):</td></tr>
-<tr class="lf-code-row" data-line="363"><td class="lf-ln lf-ln-single">363</td><td>            openDeepLink(url, using: deck.query)</td></tr>
-<tr class="lf-code-row" data-line="364"><td class="lf-ln lf-ln-single">364</td><td>        case (.page, .landed), (.file, .landed):</td></tr>
-<tr class="lf-code-row" data-line="365"><td class="lf-ln lf-ln-single">365</td><td>            notices.post(Notice(ReviewLanding.filesUnavailable))</td></tr>
-<tr class="lf-code-row" data-line="366"><td class="lf-ln lf-ln-single">366</td><td>        case let (.page(path, fragment), .workspace(_, machine, workspace)):</td></tr>
-<tr class="lf-code-row" data-line="367"><td class="lf-ln lf-ln-single">367</td><td>            navigate(to: .init(place: canvas, target: .page(machineId: machine, workspace: workspace,</td></tr>
-<tr class="lf-code-row" data-line="368"><td class="lf-ln lf-ln-single">368</td><td>                                                            path: path, fragment: fragment)))</td></tr>
-<tr class="lf-code-row" data-line="369"><td class="lf-ln lf-ln-single">369</td><td>        case let (.file(file), .workspace(place, machine, workspace)):</td></tr>
-<tr class="lf-code-row" data-line="370"><td class="lf-ln lf-ln-single">370</td><td>            do {</td></tr>
-<tr class="lf-code-row" data-line="371"><td class="lf-ln lf-ln-single">371</td><td>                let checkout = store.activeCheckout(machine: machine, workspace: workspace)</td></tr>
-<tr class="lf-code-row" data-line="372"><td class="lf-ln lf-ln-single">372</td><td>                try openFileLink(file, in: place, machine: machine, checkout: checkout) {</td></tr>
-<tr class="lf-code-row" data-line="373"><td class="lf-ln lf-ln-single">373</td><td>                    NSWorkspace.shared.activateFileViewerSelecting([$0])</td></tr>
-<tr class="lf-code-row" data-line="374"><td class="lf-ln lf-ln-single">374</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="375"><td class="lf-ln lf-ln-single">375</td><td>            } catch { notices.post(Notice(error.localizedDescription)) }</td></tr>
-<tr class="lf-code-row" data-line="376"><td class="lf-ln lf-ln-single">376</td><td>        case (.refused(let reason), _):</td></tr>
-<tr class="lf-code-row" data-line="377"><td class="lf-ln lf-ln-single">377</td><td>            notices.post(Notice(reason))</td></tr>
-<tr class="lf-code-row" data-line="378"><td class="lf-ln lf-ln-single">378</td><td>        }</td></tr>
+      <h3>2. <code>WorkWindow.openLink</code> · Aligned</h3>
+      <p><strong>Alignment:</strong> Every <code>.page</code> entry point (Chat page card, Chat text, TUI, Shell dock, and live Review sibling pages) now flows through <code>WorkWindow.openLink</code> and one private rule, <code>pagePlace(machine:workspace:)</code>: stay on <code>canvas</code> when <code>companionWork</code> includes the Workspace’s owner, jump to <code>.work(owner)</code> when the Workspace is bound outside scope, and refuse with <code>Notice("Review pages require a bound Workspace.")</code> when both are unbound. <code>WorkTreeProjection.boundCheckout(_:)</code> no longer returns a redundant owner tuple.</p>
+      <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkWindow.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkWindow.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -348,6 +348,7 @@ final class WorkWindow {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="348" data-line="348"><td class="lf-ln lf-ln-old">348</td><td class="lf-ln lf-ln-new">348</td><td class="lf-sign"> </td><td>        return composer</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="349" data-line="349"><td class="lf-ln lf-ln-old">349</td><td class="lf-ln lf-ln-new">349</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="350" data-line="350"><td class="lf-ln lf-ln-old">350</td><td class="lf-ln lf-ln-new">350</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="351"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">351</td><td class="lf-sign">+</td><td>    // Files open in the supplied place. Pages keep the canvas when its Review includes the owner.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="351" data-line="352"><td class="lf-ln lf-ln-old">351</td><td class="lf-ln lf-ln-new">352</td><td class="lf-sign"> </td><td>    enum LinkFiles {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="352" data-line="353"><td class="lf-ln lf-ln-old">352</td><td class="lf-ln lf-ln-new">353</td><td class="lf-sign"> </td><td>        case workspace(place: ViewAddress.Place, machine: String, workspace: WorkspaceId?)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="353" data-line="354"><td class="lf-ln lf-ln-old">353</td><td class="lf-ln lf-ln-new">354</td><td class="lf-sign"> </td><td>        case landed</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -364,7 +365,11 @@ final class WorkWindow {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="364" data-line="365"><td class="lf-ln lf-ln-old">364</td><td class="lf-ln lf-ln-new">365</td><td class="lf-sign"> </td><td>        case (.page, .landed), (.file, .landed):</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="365" data-line="366"><td class="lf-ln lf-ln-old">365</td><td class="lf-ln lf-ln-new">366</td><td class="lf-sign"> </td><td>            notices.post(Notice(ReviewLanding.filesUnavailable))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="366" data-line="367"><td class="lf-ln lf-ln-old">366</td><td class="lf-ln lf-ln-new">367</td><td class="lf-sign"> </td><td>        case let (.page(path, fragment), .workspace(_, machine, workspace)):</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="367"><td class="lf-ln lf-ln-old">367</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            navigate(to: .init(place: canvas, target: .page(machineId: machine, workspace: workspace,</td></tr>
+<tr class="lf-add lf-code-row" data-line="368"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">368</td><td class="lf-sign">+</td><td>            guard let place = pagePlace(machine: machine, workspace: workspace) else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="369"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">369</td><td class="lf-sign">+</td><td>                notices.post(Notice(&quot;Review pages require a bound Workspace.&quot;))</td></tr>
+<tr class="lf-add lf-code-row" data-line="370"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">370</td><td class="lf-sign">+</td><td>                return</td></tr>
+<tr class="lf-add lf-code-row" data-line="371"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">371</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="372"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">372</td><td class="lf-sign">+</td><td>            navigate(to: .init(place: place, target: .page(machineId: machine, workspace: workspace,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="368" data-line="373"><td class="lf-ln lf-ln-old">368</td><td class="lf-ln lf-ln-new">373</td><td class="lf-sign"> </td><td>                                                            path: path, fragment: fragment)))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="369" data-line="374"><td class="lf-ln lf-ln-old">369</td><td class="lf-ln lf-ln-new">374</td><td class="lf-sign"> </td><td>        case let (.file(file), .workspace(place, machine, workspace)):</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="370" data-line="375"><td class="lf-ln lf-ln-old">370</td><td class="lf-ln lf-ln-new">375</td><td class="lf-sign"> </td><td>            do {</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -378,6 +383,15 @@ final class WorkWindow {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="378" data-line="383"><td class="lf-ln lf-ln-old">378</td><td class="lf-ln lf-ln-new">383</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="379" data-line="384"><td class="lf-ln lf-ln-old">379</td><td class="lf-ln lf-ln-new">384</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="380" data-line="385"><td class="lf-ln lf-ln-old">380</td><td class="lf-ln lf-ln-new">385</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="386"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">386</td><td class="lf-sign">+</td><td>    private func pagePlace(machine: String, workspace: WorkspaceId?) -&gt; ViewAddress.Place? {</td></tr>
+<tr class="lf-add lf-code-row" data-line="387"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">387</td><td class="lf-sign">+</td><td>        let projection = store.projection</td></tr>
+<tr class="lf-add lf-code-row" data-line="388"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">388</td><td class="lf-sign">+</td><td>        guard let workspace, let owner = projection.workID(for: .workspace(machineId: machine, id: workspace)) else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="389"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">389</td><td class="lf-sign">+</td><td>            return companionWork == nil ? nil : canvas</td></tr>
+<tr class="lf-add lf-code-row" data-line="390"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">390</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="391"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">391</td><td class="lf-sign">+</td><td>        if let companionWork, projection.includes(owner, under: companionWork) { return canvas }</td></tr>
+<tr class="lf-add lf-code-row" data-line="392"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">392</td><td class="lf-sign">+</td><td>        return .work(owner)</td></tr>
+<tr class="lf-add lf-code-row" data-line="393"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">393</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="394"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">394</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="381" data-line="395"><td class="lf-ln lf-ln-old">381</td><td class="lf-ln lf-ln-new">395</td><td class="lf-sign"> </td><td>    func openDeepLink(_ url: URL, using query: RegistryQuery) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="382" data-line="396"><td class="lf-ln lf-ln-old">382</td><td class="lf-ln lf-ln-new">396</td><td class="lf-sign"> </td><td>        Task {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="383" data-line="397"><td class="lf-ln lf-ln-old">383</td><td class="lf-ln lf-ln-new">397</td><td class="lf-sign"> </td><td>            do { try await openChatLink(url, using: query) }</td></tr>
 </tbody></table></div></div>
-      <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkSessionDeckView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkSessionDeckView.swift</span><span class="lf-codeblock-range">:742-751</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="742"><td class="lf-ln lf-ln-single">742</td><td>            readPage: pageFiles.map { files, _ in</td></tr>
-<tr class="lf-code-row" data-line="743"><td class="lf-ln lf-ln-single">743</td><td>                { path, maxBytes in</td></tr>
-<tr class="lf-code-row" data-line="744"><td class="lf-ln lf-ln-single">744</td><td>                    try await query.workspaceFile(files, path: path, maxBytes: maxBytes)</td></tr>
-<tr class="lf-code-row" data-line="745"><td class="lf-ln lf-ln-single">745</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="746"><td class="lf-ln lf-ln-single">746</td><td>            },</td></tr>
-<tr class="lf-code-row" data-line="747"><td class="lf-ln lf-ln-single">747</td><td>            openPage: pageFiles.map { files, owner in</td></tr>
-<tr class="lf-code-row" data-line="748"><td class="lf-ln lf-ln-single">748</td><td>                { path in</td></tr>
-<tr class="lf-code-row" data-line="749"><td class="lf-ln lf-ln-single">749</td><td>                    let included = work.map { window.store.projection.includes(owner, under: $0) } == true</td></tr>
-<tr class="lf-code-row" data-line="750"><td class="lf-ln lf-ln-single">750</td><td>                    let target = ViewAddress.Target.page(machineId: files.machine, workspace: files.workspace, path: path)</td></tr>
-<tr class="lf-code-row" data-line="751"><td class="lf-ln lf-ln-single">751</td><td>                    window.navigate(to: .init(place: included ? selection : .work(owner), target: target))</td></tr>
+      <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkSessionDeckView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkSessionDeckView.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -739,16 +739,15 @@ private struct WorkSessionPane: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="739" data-line="739"><td class="lf-ln lf-ln-old">739</td><td class="lf-ln lf-ln-new">739</td><td class="lf-sign"> </td><td>            openTask: openTask,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="740" data-line="740"><td class="lf-ln lf-ln-old">740</td><td class="lf-ln lf-ln-new">740</td><td class="lf-sign"> </td><td>            openPullRequest: { openLink(TerminalHyperlink(pullRequest: $0, beside: self.checkout?.pullRequest?.url)) },</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="741" data-line="741"><td class="lf-ln lf-ln-old">741</td><td class="lf-ln lf-ln-new">741</td><td class="lf-sign"> </td><td>            openLink: openLink,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="742"><td class="lf-ln lf-ln-old">742</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            readPage: pageFiles.map { files, _ in</td></tr>
+<tr class="lf-add lf-code-row" data-line="742"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">742</td><td class="lf-sign">+</td><td>            readPage: pageFiles.map { files in</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="743" data-line="743"><td class="lf-ln lf-ln-old">743</td><td class="lf-ln lf-ln-new">743</td><td class="lf-sign"> </td><td>                { path, maxBytes in</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="744" data-line="744"><td class="lf-ln lf-ln-old">744</td><td class="lf-ln lf-ln-new">744</td><td class="lf-sign"> </td><td>                    try await query.workspaceFile(files, path: path, maxBytes: maxBytes)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="745" data-line="745"><td class="lf-ln lf-ln-old">745</td><td class="lf-ln lf-ln-new">745</td><td class="lf-sign"> </td><td>                }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="746" data-line="746"><td class="lf-ln lf-ln-old">746</td><td class="lf-ln lf-ln-new">746</td><td class="lf-sign"> </td><td>            },</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="747"><td class="lf-ln lf-ln-old">747</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            openPage: pageFiles.map { files, owner in</td></tr>
+<tr class="lf-add lf-code-row" data-line="747"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">747</td><td class="lf-sign">+</td><td>            openPage: pageFiles.map { files in</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="748" data-line="748"><td class="lf-ln lf-ln-old">748</td><td class="lf-ln lf-ln-new">748</td><td class="lf-sign"> </td><td>                { path in</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="749"><td class="lf-ln lf-ln-old">749</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    let included = work.map { window.store.projection.includes(owner, under: $0) } == true</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="750"><td class="lf-ln lf-ln-old">750</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    let target = ViewAddress.Target.page(machineId: files.machine, workspace: files.workspace, path: path)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="751"><td class="lf-ln lf-ln-old">751</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    window.navigate(to: .init(place: included ? selection : .work(owner), target: target))</td></tr>
+<tr class="lf-add lf-code-row" data-line="749"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">749</td><td class="lf-sign">+</td><td>                    window.openLink(.page(path: path, fragment: nil),</td></tr>
+<tr class="lf-add lf-code-row" data-line="750"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">750</td><td class="lf-sign">+</td><td>                                    files: .workspace(place: selection, machine: files.machine, workspace: files.workspace))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="752" data-line="751"><td class="lf-ln lf-ln-old">752</td><td class="lf-ln lf-ln-new">751</td><td class="lf-sign"> </td><td>                }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="753" data-line="752"><td class="lf-ln lf-ln-old">753</td><td class="lf-ln lf-ln-new">752</td><td class="lf-sign"> </td><td>            },</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="754" data-line="753"><td class="lf-ln lf-ln-old">754</td><td class="lf-ln lf-ln-new">753</td><td class="lf-sign"> </td><td>            openChanges: work.map { _ in</td></tr>
+</tbody></table></div></div>
+    </section>
+
+    <section data-panel="concept:chat">
+      <h3>3. <code>ChatPageCard</code> &amp; <code>SessionChatView</code> · Aligned (minor deferred seam)</h3>
+      <p><strong>Alignment:</strong> Review comment queues belong to a bound Work (<code>key.task</code>), so an unbound Session in a bound Workspace has <code>model.review == nil</code> while still having a bound checkout (<code>pageFiles != nil</code>). Making <code>ChatPageCard.comments</code> optional preserves the domain boundary: inline controls stay bound-only (and never fetch page bytes when <code>comments == nil</code>), while the path button still opens the Workspace owner’s Review.</p>
+      <p><strong>Minor seam (deferred):</strong> <code>SessionChatView.pageCard</code> still requires a non-nil <code>actions.readPage</code> even when <code>model.review == nil</code> and <code>ChatPageCard</code> will never call <code>read</code>. Harmless today because Desktop and Mobile both supply <code>readPage</code> alongside <code>openPage</code>; noted under deferred findings.</p>
+      <div class="lf-codeblock" data-path="swift/Loopflow/Views/Chat/ChatPageCard.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/Chat/ChatPageCard.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -3,7 +3,7 @@ import SwiftUI</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="3" data-line="3"><td class="lf-ln lf-ln-old">3</td><td class="lf-ln lf-ln-new">3</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="4" data-line="4"><td class="lf-ln lf-ln-old">4</td><td class="lf-ln lf-ln-new">4</td><td class="lf-sign"> </td><td>struct ChatPageCard: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="5" data-line="5"><td class="lf-ln lf-ln-old">5</td><td class="lf-ln lf-ln-new">5</td><td class="lf-sign"> </td><td>    let path: String</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="6"><td class="lf-ln lf-ln-old">6</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let comments: ReviewComments</td></tr>
+<tr class="lf-add lf-code-row" data-line="6"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">6</td><td class="lf-sign">+</td><td>    let comments: ReviewComments?</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="7" data-line="7"><td class="lf-ln lf-ln-old">7</td><td class="lf-ln lf-ln-new">7</td><td class="lf-sign"> </td><td>    let read: (String, UInt64) async throws -&gt; TaskFileSnapshot</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="8" data-line="8"><td class="lf-ln lf-ln-old">8</td><td class="lf-ln lf-ln-new">8</td><td class="lf-sign"> </td><td>    let open: (String) -&gt; Void</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="9" data-line="9"><td class="lf-ln lf-ln-old">9</td><td class="lf-ln lf-ln-new">9</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -13,7 +13,7 @@ struct ChatPageCard: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="13" data-line="13"><td class="lf-ln lf-ln-old">13</td><td class="lf-ln lf-ln-new">13</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="14" data-line="14"><td class="lf-ln lf-ln-old">14</td><td class="lf-ln lf-ln-new">14</td><td class="lf-sign"> </td><td>    var body: some View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="15" data-line="15"><td class="lf-ln lf-ln-old">15</td><td class="lf-ln lf-ln-new">15</td><td class="lf-sign"> </td><td>        VStack(alignment: .leading, spacing: Spacing.xs) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="16"><td class="lf-ln lf-ln-old">16</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            if let page = reading {</td></tr>
+<tr class="lf-add lf-code-row" data-line="16"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">16</td><td class="lf-sign">+</td><td>            if let page = reading, let comments {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="17" data-line="17"><td class="lf-ln lf-ln-old">17</td><td class="lf-ln lf-ln-new">17</td><td class="lf-sign"> </td><td>                HStack {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="18" data-line="18"><td class="lf-ln lf-ln-old">18</td><td class="lf-ln lf-ln-new">18</td><td class="lf-sign"> </td><td>                    Text(verbatim: URL(fileURLWithPath: path).lastPathComponent).font(Typography.textStrong)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="19" data-line="19"><td class="lf-ln lf-ln-old">19</td><td class="lf-ln lf-ln-new">19</td><td class="lf-sign"> </td><td>                    Spacer()</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -58,6 +58,7 @@ struct ChatPageCard: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="58" data-line="58"><td class="lf-ln lf-ln-old">58</td><td class="lf-ln lf-ln-new">58</td><td class="lf-sign"> </td><td>        .padding(.horizontal, density.textInset)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="59" data-line="59"><td class="lf-ln lf-ln-old">59</td><td class="lf-ln lf-ln-new">59</td><td class="lf-sign"> </td><td>        .padding(.vertical, Spacing.xs)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="60" data-line="60"><td class="lf-ln lf-ln-old">60</td><td class="lf-ln lf-ln-new">60</td><td class="lf-sign"> </td><td>        .task(id: path) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="61"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">61</td><td class="lf-sign">+</td><td>            guard let comments else { return }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="61" data-line="62"><td class="lf-ln lf-ln-old">61</td><td class="lf-ln lf-ln-new">62</td><td class="lf-sign"> </td><td>            let page = try? await read(path, ReviewPage.maxBytes)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="62" data-line="63"><td class="lf-ln lf-ln-old">62</td><td class="lf-ln lf-ln-new">63</td><td class="lf-sign"> </td><td>            guard !Task.isCancelled else { return }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="63" data-line="64"><td class="lf-ln lf-ln-old">63</td><td class="lf-ln lf-ln-new">64</td><td class="lf-sign"> </td><td>            let stamp = page.flatMap(ReviewPage.read)</td></tr>
+</tbody></table></div></div>
+      <div class="lf-codeblock" data-path="swift/Loopflow/Views/Chat/SessionChatView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/Chat/SessionChatView.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -386,8 +386,8 @@ public struct SessionChatView: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="386" data-line="386"><td class="lf-ln lf-ln-old">386</td><td class="lf-ln lf-ln-new">386</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="387" data-line="387"><td class="lf-ln lf-ln-old">387</td><td class="lf-ln lf-ln-new">387</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="388" data-line="388"><td class="lf-ln lf-ln-old">388</td><td class="lf-ln lf-ln-new">388</td><td class="lf-sign"> </td><td>    private var pageCard: ((String) -&gt; ChatPageCard)? {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="389"><td class="lf-ln lf-ln-old">389</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        guard let comments = model.review, let read = actions.readPage, let open = actions.openPage else { return nil }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="390"><td class="lf-ln lf-ln-old">390</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        return { ChatPageCard(path: $0, comments: comments, read: read, open: open) }</td></tr>
+<tr class="lf-add lf-code-row" data-line="389"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">389</td><td class="lf-sign">+</td><td>        guard let read = actions.readPage, let open = actions.openPage else { return nil }</td></tr>
+<tr class="lf-add lf-code-row" data-line="390"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">390</td><td class="lf-sign">+</td><td>        return { ChatPageCard(path: $0, comments: model.review, read: read, open: open) }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="391" data-line="391"><td class="lf-ln lf-ln-old">391</td><td class="lf-ln lf-ln-new">391</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="392" data-line="392"><td class="lf-ln lf-ln-old">392</td><td class="lf-ln lf-ln-new">392</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="393" data-line="393"><td class="lf-ln lf-ln-old">393</td><td class="lf-ln lf-ln-new">393</td><td class="lf-sign"> </td><td>    private func willToggleDisclosure(_ wasExpanded: Bool) {</td></tr>
 </tbody></table></div></div>
     </section>
 
     <section data-panel="concept:changes">
-      <h3>3. <code>ChangesScope</code> · Strict <code>requested</code> vs. ambient <code>preferred</code></h3>
-      <p><strong>Domain match:</strong> Changes compares a Work’s checkout on one Machine. An explicit Machine request (dropdown choice or Chat turn jump) must stay strict so an offline Machine never silently displays another Machine’s diff. A Machine-pinned Place (<code>.workspace</code> or <code>.session</code>) should default to its Machine <em>only when that Machine has a live checkout</em>, falling back to a sole checkout elsewhere for a cross-Machine bound Session or ended local Workspace.</p>
-      <p><strong>Code mismatch today:</strong> <code>WorkDetailView.changes</code> passes <code>requested: machine ?? workspace?.machine</code>, omitting <code>.session</code> and conflating an ambient default with a strict request.</p>
-      <p><strong>Verdict:</strong> <code>ChangesScope(_:requested:preferred:)</code> earns its extra parameter by owning the complete 3-tier precedence (<code>requested</code> strict &gt; <code>preferred</code> if in <code>groups</code> &gt; sole Machine) in one pure, unit-testable type.</p>
-      <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkCompanionStore.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkCompanionStore.swift</span><span class="lf-codeblock-range">:52-75</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="52"><td class="lf-ln lf-ln-single">52</td><td>/// Work comparisons identify a Machine, even from a specific Workspace.</td></tr>
-<tr class="lf-code-row" data-line="53"><td class="lf-ln lf-ln-single">53</td><td>struct ChangesScope {</td></tr>
-<tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>    enum Destination: Equatable {</td></tr>
-<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>        case chooseMachine</td></tr>
-<tr class="lf-code-row" data-line="56"><td class="lf-ln lf-ln-single">56</td><td>        case ambiguous</td></tr>
-<tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td>        case checkout(WorkspaceAddress)</td></tr>
-<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td></td></tr>
-<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>    let machines: [String]</td></tr>
-<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>    let machine: String?</td></tr>
-<tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td>    let destination: Destination</td></tr>
-<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td></td></tr>
-<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>    init(_ choices: [WorkspaceAddress], requested: String?) {</td></tr>
-<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>        let groups = Dictionary(grouping: choices, by: \.machine)</td></tr>
-<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td>        machines = groups.keys.sorted()</td></tr>
-<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>        let selected = requested ?? (machines.count == 1 ? machines.first : nil)</td></tr>
-<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>        guard let selected, let matches = groups[selected], let first = matches.first else {</td></tr>
-<tr class="lf-code-row" data-line="69"><td class="lf-ln lf-ln-single">69</td><td>            machine = nil</td></tr>
-<tr class="lf-code-row" data-line="70"><td class="lf-ln lf-ln-single">70</td><td>            destination = .chooseMachine</td></tr>
-<tr class="lf-code-row" data-line="71"><td class="lf-ln lf-ln-single">71</td><td>            return</td></tr>
-<tr class="lf-code-row" data-line="72"><td class="lf-ln lf-ln-single">72</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>        machine = selected</td></tr>
-<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>        destination = matches.count == 1 ? .checkout(first) : .ambiguous</td></tr>
-<tr class="lf-code-row" data-line="75"><td class="lf-ln lf-ln-single">75</td><td>    }</td></tr>
+      <h3>4. <code>ChangesScope</code> · Aligned</h3>
+      <p><strong>Alignment:</strong> <code>ChangesScope(_:requested:preferred:)</code> separates explicit user/turn selection (<code>requested</code>, strict—never silently falls back to another Machine if offline) from ambient Place preference (<code>preferred: selection.machineId</code>, used only when multiple Machines report checkouts and that Machine is among them). Multi-Machine <code>.work</code> still asks; cross-Machine Sessions on a single-checkout Work open the sole checkout instead of stranding.</p>
+      <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkCompanionStore.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkCompanionStore.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -26,9 +26,9 @@ extension ViewAddress.Target {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="26" data-line="26"><td class="lf-ln lf-ln-old">26</td><td class="lf-ln lf-ln-new">26</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="27" data-line="27"><td class="lf-ln lf-ln-old">27</td><td class="lf-ln lf-ln-new">27</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="28" data-line="28"><td class="lf-ln lf-ln-old">28</td><td class="lf-ln lf-ln-new">28</td><td class="lf-sign"> </td><td>extension WorkTreeProjection {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="29"><td class="lf-ln lf-ln-old">29</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    func boundCheckout(_ files: WorkspaceAddress?) -&gt; (files: WorkspaceAddress, owner: WorkId)? {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="30"><td class="lf-ln lf-ln-old">30</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        guard let files, let owner = workID(for: files.place) else { return nil }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="31"><td class="lf-ln lf-ln-old">31</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        return (files, owner)</td></tr>
+<tr class="lf-add lf-code-row" data-line="29"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">29</td><td class="lf-sign">+</td><td>    func boundCheckout(_ files: WorkspaceAddress?) -&gt; WorkspaceAddress? {</td></tr>
+<tr class="lf-add lf-code-row" data-line="30"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">30</td><td class="lf-sign">+</td><td>        guard let files, workID(for: files.place) != nil else { return nil }</td></tr>
+<tr class="lf-add lf-code-row" data-line="31"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">31</td><td class="lf-sign">+</td><td>        return files</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="32" data-line="32"><td class="lf-ln lf-ln-old">32</td><td class="lf-ln lf-ln-new">32</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="33" data-line="33"><td class="lf-ln lf-ln-old">33</td><td class="lf-ln lf-ln-new">33</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="34" data-line="34"><td class="lf-ln lf-ln-old">34</td><td class="lf-ln lf-ln-new">34</td><td class="lf-sign"> </td><td>    func checkouts(for place: ViewAddress.Place) -&gt; [WorkspaceAddress] {</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -36,8 +36,8 @@ extension WorkTreeProjection {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="36" data-line="36"><td class="lf-ln lf-ln-old">36</td><td class="lf-ln lf-ln-new">36</td><td class="lf-sign"> </td><td>            guard let report = workspace(place), report.value.endedAt == nil else { return [] }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="37" data-line="37"><td class="lf-ln lf-ln-old">37</td><td class="lf-ln lf-ln-new">37</td><td class="lf-sign"> </td><td>            return [.init(workspace: id, machine: machine)]</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="38" data-line="38"><td class="lf-ln lf-ln-old">38</td><td class="lf-ln lf-ln-new">38</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="39"><td class="lf-ln lf-ln-old">39</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        if let session = session(place), let id = session.value.workspaceId {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="40"><td class="lf-ln lf-ln-old">40</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            let checkout = checkouts(for: .workspace(machineId: session.machine, id: id))</td></tr>
+<tr class="lf-add lf-code-row" data-line="39"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">39</td><td class="lf-sign">+</td><td>        if let workspace = session(place)?.workspacePlace {</td></tr>
+<tr class="lf-add lf-code-row" data-line="40"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">40</td><td class="lf-sign">+</td><td>            let checkout = checkouts(for: workspace)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="41" data-line="41"><td class="lf-ln lf-ln-old">41</td><td class="lf-ln lf-ln-new">41</td><td class="lf-sign"> </td><td>            if !checkout.isEmpty { return checkout }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="42" data-line="42"><td class="lf-ln lf-ln-old">42</td><td class="lf-ln lf-ln-new">42</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="43" data-line="43"><td class="lf-ln lf-ln-old">43</td><td class="lf-ln lf-ln-new">43</td><td class="lf-sign"> </td><td>        guard let work = workID(for: place) else { return [] }</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -61,10 +61,10 @@ struct ChangesScope {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="61" data-line="61"><td class="lf-ln lf-ln-old">61</td><td class="lf-ln lf-ln-new">61</td><td class="lf-sign"> </td><td>    let machine: String?</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="62" data-line="62"><td class="lf-ln lf-ln-old">62</td><td class="lf-ln lf-ln-new">62</td><td class="lf-sign"> </td><td>    let destination: Destination</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="63" data-line="63"><td class="lf-ln lf-ln-old">63</td><td class="lf-ln lf-ln-new">63</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="64"><td class="lf-ln lf-ln-old">64</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    init(_ choices: [WorkspaceAddress], requested: String?) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="64"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">64</td><td class="lf-sign">+</td><td>    init(_ choices: [WorkspaceAddress], requested: String?, preferred: String? = nil) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="65" data-line="65"><td class="lf-ln lf-ln-old">65</td><td class="lf-ln lf-ln-new">65</td><td class="lf-sign"> </td><td>        let groups = Dictionary(grouping: choices, by: \.machine)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="66" data-line="66"><td class="lf-ln lf-ln-old">66</td><td class="lf-ln lf-ln-new">66</td><td class="lf-sign"> </td><td>        machines = groups.keys.sorted()</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="67"><td class="lf-ln lf-ln-old">67</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        let selected = requested ?? (machines.count == 1 ? machines.first : nil)</td></tr>
+<tr class="lf-add lf-code-row" data-line="67"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">67</td><td class="lf-sign">+</td><td>        let selected = requested ?? (machines.count == 1 ? machines.first : preferred)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="68" data-line="68"><td class="lf-ln lf-ln-old">68</td><td class="lf-ln lf-ln-new">68</td><td class="lf-sign"> </td><td>        guard let selected, let matches = groups[selected], let first = matches.first else {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="69" data-line="69"><td class="lf-ln lf-ln-old">69</td><td class="lf-ln lf-ln-new">69</td><td class="lf-sign"> </td><td>            machine = nil</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="70" data-line="70"><td class="lf-ln lf-ln-old">70</td><td class="lf-ln lf-ln-new">70</td><td class="lf-sign"> </td><td>            destination = .chooseMachine</td></tr>
 </tbody></table></div></div>
-      <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkDetailView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkDetailView.swift</span><span class="lf-codeblock-range">:92-97</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="92"><td class="lf-ln lf-ln-single">92</td><td>    @ViewBuilder private func changes(_ work: WorkId, machine: String?, turn: ViewAddress.Turn?) -&gt; some View {</td></tr>
-<tr class="lf-code-row" data-line="93"><td class="lf-ln lf-ln-single">93</td><td>        let choices = window.store.projection.checkouts(for: .work(work))</td></tr>
-<tr class="lf-code-row" data-line="94"><td class="lf-ln lf-ln-single">94</td><td>        let workspace = window.store.projection.workspace(selection)</td></tr>
-<tr class="lf-code-row" data-line="95"><td class="lf-ln lf-ln-single">95</td><td>        let scope = ChangesScope(choices, requested: machine ?? workspace?.machine)</td></tr>
-<tr class="lf-code-row" data-line="96"><td class="lf-ln lf-ln-single">96</td><td>        if choices.isEmpty {</td></tr>
-<tr class="lf-code-row" data-line="97"><td class="lf-ln lf-ln-single">97</td><td>            StateView(&quot;No Workspace yet&quot;)</td></tr>
+      <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkDetailView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkDetailView.swift</span><span class="lf-codeblock-range">:91-98</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -91,8 +91,7 @@ struct WorkDetailView: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="91" data-line="91"><td class="lf-ln lf-ln-old">91</td><td class="lf-ln lf-ln-new">91</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="92" data-line="92"><td class="lf-ln lf-ln-old">92</td><td class="lf-ln lf-ln-new">92</td><td class="lf-sign"> </td><td>    @ViewBuilder private func changes(_ work: WorkId, machine: String?, turn: ViewAddress.Turn?) -&gt; some View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="93" data-line="93"><td class="lf-ln lf-ln-old">93</td><td class="lf-ln lf-ln-new">93</td><td class="lf-sign"> </td><td>        let choices = window.store.projection.checkouts(for: .work(work))</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="94"><td class="lf-ln lf-ln-old">94</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        let workspace = window.store.projection.workspace(selection)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="95"><td class="lf-ln lf-ln-old">95</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        let scope = ChangesScope(choices, requested: machine ?? workspace?.machine)</td></tr>
+<tr class="lf-add lf-code-row" data-line="94"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">94</td><td class="lf-sign">+</td><td>        let scope = ChangesScope(choices, requested: machine, preferred: selection.machineId)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="96" data-line="95"><td class="lf-ln lf-ln-old">96</td><td class="lf-ln lf-ln-new">95</td><td class="lf-sign"> </td><td>        if choices.isEmpty {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="97" data-line="96"><td class="lf-ln lf-ln-old">97</td><td class="lf-ln lf-ln-new">96</td><td class="lf-sign"> </td><td>            StateView(&quot;No Workspace yet&quot;)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="98" data-line="97"><td class="lf-ln lf-ln-old">98</td><td class="lf-ln lf-ln-new">97</td><td class="lf-sign"> </td><td>        } else {</td></tr>
 </tbody></table></div></div>
     </section>
 
     <section data-panel="concept:brief">
-      <h3>4. <code>WorkDetailView.brief</code> · One Workspace presentation across Places</h3>
-      <p><strong>Domain match:</strong> A Session runs in an enclosing Workspace; Brief on <code>.session</code> should show and link that Workspace (branch, PR, landing, local actions) just like <code>.work</code> Brief does, and stay silent when no Workspace is reported.</p>
-      <p><strong>Code mismatch today:</strong> <code>WorkDetailView.brief</code> renders only <code>Session</code> (and <code>Bind</code>) on <code>.session</code>, and <code>workspaceFacet</code> gates its branch button on <code>if case .work = selection</code> rather than the true invariant: <em>link to the Workspace unless already viewing that Workspace</em>.</p>
-      <p><strong>Watch item for Pass 2 screenshots:</strong> <code>brief</code> prints <code>workEvidence(report)</code> at the top, inside <code>sessionLine</code>, and inside <code>workspaceFacet</code>—repeating the Machine label three times in a short stack. Inspect rendered screenshots in Pass 2 before deciding whether to trim the top line on <code>.session</code>/<code>.workspace</code>.</p>
-      <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkDetailView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkDetailView.swift</span><span class="lf-codeblock-range">:153-165</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="153"><td class="lf-ln lf-ln-single">153</td><td>                if let work {</td></tr>
-<tr class="lf-code-row" data-line="154"><td class="lf-ln lf-ln-single">154</td><td>                    workFacets(work)</td></tr>
-<tr class="lf-code-row" data-line="155"><td class="lf-ln lf-ln-single">155</td><td>                } else if let report = window.store.projection.workspace(selection) {</td></tr>
-<tr class="lf-code-row" data-line="156"><td class="lf-ln lf-ln-single">156</td><td>                    Text(workEvidence(report)).foregroundStyle(palette.textSecondary)</td></tr>
-<tr class="lf-code-row" data-line="157"><td class="lf-ln lf-ln-single">157</td><td>                    workspaceFacet(report)</td></tr>
-<tr class="lf-code-row" data-line="158"><td class="lf-ln lf-ln-single">158</td><td>                } else if let report = window.store.projection.session(selection) {</td></tr>
-<tr class="lf-code-row" data-line="159"><td class="lf-ln lf-ln-single">159</td><td>                    Text(workEvidence(report)).foregroundStyle(palette.textSecondary)</td></tr>
-<tr class="lf-code-row" data-line="160"><td class="lf-ln lf-ln-single">160</td><td>                    WorkFacet(&quot;Session&quot;) { sessionLine(report.value, evidence: workEvidence(report)) }</td></tr>
-<tr class="lf-code-row" data-line="161"><td class="lf-ln lf-ln-single">161</td><td>                    if report.machine == window.store.localMachineId, window.store.projection.workID(for: selection) == nil { bindFacet }</td></tr>
-<tr class="lf-code-row" data-line="162"><td class="lf-ln lf-ln-single">162</td><td>                } else {</td></tr>
-<tr class="lf-code-row" data-line="163"><td class="lf-ln lf-ln-single">163</td><td>                    Text(&quot;No Machine reports this selection.&quot;)</td></tr>
-<tr class="lf-code-row" data-line="164"><td class="lf-ln lf-ln-single">164</td><td>                        .foregroundStyle(palette.textSecondary)</td></tr>
-<tr class="lf-code-row" data-line="165"><td class="lf-ln lf-ln-single">165</td><td>                }</td></tr>
+      <h3>5. <code>WorkDetailView.brief</code> &amp; <code>workspaceFacet</code> · Aligned</h3>
+      <p><strong>Alignment:</strong> Session Brief renders <code>Session</code>, then its reported <code>Workspace</code> via the shared <code>workspaceFacet</code> (with branch link whenever <code>selection != place</code>), then <code>Bind</code> when local and unbound. Machine evidence renders once per distinct Machine: inside each facet on Machine-spanning <code>.work</code>, once at top on <code>.workspace</code>, and once in <code>sessionLine</code> on <code>.session</code> (since a Session’s <code>workspacePlace</code> is always on the same Machine report).</p>
+      <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkDetailView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkDetailView.swift</span><span class="lf-codeblock-range">:153-164</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -156,8 +155,10 @@ struct WorkDetailView: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="156" data-line="155"><td class="lf-ln lf-ln-old">156</td><td class="lf-ln lf-ln-new">155</td><td class="lf-sign"> </td><td>                    Text(workEvidence(report)).foregroundStyle(palette.textSecondary)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="157" data-line="156"><td class="lf-ln lf-ln-old">157</td><td class="lf-ln lf-ln-new">156</td><td class="lf-sign"> </td><td>                    workspaceFacet(report)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="158" data-line="157"><td class="lf-ln lf-ln-old">158</td><td class="lf-ln lf-ln-new">157</td><td class="lf-sign"> </td><td>                } else if let report = window.store.projection.session(selection) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="159"><td class="lf-ln lf-ln-old">159</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    Text(workEvidence(report)).foregroundStyle(palette.textSecondary)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="160" data-line="158"><td class="lf-ln lf-ln-old">160</td><td class="lf-ln lf-ln-new">158</td><td class="lf-sign"> </td><td>                    WorkFacet(&quot;Session&quot;) { sessionLine(report.value, evidence: workEvidence(report)) }</td></tr>
+<tr class="lf-add lf-code-row" data-line="159"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">159</td><td class="lf-sign">+</td><td>                    if let place = report.workspacePlace, let workspace = window.store.projection.workspace(place) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="160"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">160</td><td class="lf-sign">+</td><td>                        workspaceFacet(workspace)</td></tr>
+<tr class="lf-add lf-code-row" data-line="161"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">161</td><td class="lf-sign">+</td><td>                    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="161" data-line="162"><td class="lf-ln lf-ln-old">161</td><td class="lf-ln lf-ln-new">162</td><td class="lf-sign"> </td><td>                    if report.machine == window.store.localMachineId, window.store.projection.workID(for: selection) == nil { bindFacet }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="162" data-line="163"><td class="lf-ln lf-ln-old">162</td><td class="lf-ln lf-ln-new">163</td><td class="lf-sign"> </td><td>                } else {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="163" data-line="164"><td class="lf-ln lf-ln-old">163</td><td class="lf-ln lf-ln-new">164</td><td class="lf-sign"> </td><td>                    Text(&quot;No Machine reports this selection.&quot;)</td></tr>
 </tbody></table></div></div>
-      <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkDetailView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkDetailView.swift</span><span class="lf-codeblock-range">:301-317</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="301"><td class="lf-ln lf-ln-single">301</td><td>    private func workspaceFacet(_ report: WorkTreeProjection.Report&lt;Workspace&gt;) -&gt; some View {</td></tr>
-<tr class="lf-code-row" data-line="302"><td class="lf-ln lf-ln-single">302</td><td>        let workspace = report.value</td></tr>
-<tr class="lf-code-row" data-line="303"><td class="lf-ln lf-ln-single">303</td><td>        return WorkFacet(&quot;Workspace&quot;) {</td></tr>
-<tr class="lf-code-row" data-line="304"><td class="lf-ln lf-ln-single">304</td><td>            Text(workEvidence(report)).metadataStyle(palette)</td></tr>
-<tr class="lf-code-row" data-line="305"><td class="lf-ln lf-ln-single">305</td><td>            if case .work = selection {</td></tr>
-<tr class="lf-code-row" data-line="306"><td class="lf-ln lf-ln-single">306</td><td>                Button { window.navigate(to: .init(place: .workspace(machineId: report.machine, id: workspace.id))) } label: {</td></tr>
-<tr class="lf-code-row" data-line="307"><td class="lf-ln lf-ln-single">307</td><td>                    HStack(spacing: Spacing.xs) {</td></tr>
-<tr class="lf-code-row" data-line="308"><td class="lf-ln lf-ln-single">308</td><td>                        Text(workspace.branch).contentStrongFont()</td></tr>
-<tr class="lf-code-row" data-line="309"><td class="lf-ln lf-ln-single">309</td><td>                        Image(systemName: &quot;chevron.right&quot;)</td></tr>
-<tr class="lf-code-row" data-line="310"><td class="lf-ln lf-ln-single">310</td><td>                            .font(Typography.meta)</td></tr>
-<tr class="lf-code-row" data-line="311"><td class="lf-ln lf-ln-single">311</td><td>                            .foregroundStyle(palette.textTertiary)</td></tr>
-<tr class="lf-code-row" data-line="312"><td class="lf-ln lf-ln-single">312</td><td>                    }</td></tr>
-<tr class="lf-code-row" data-line="313"><td class="lf-ln lf-ln-single">313</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="314"><td class="lf-ln lf-ln-single">314</td><td>                .buttonStyle(.plain)</td></tr>
-<tr class="lf-code-row" data-line="315"><td class="lf-ln lf-ln-single">315</td><td>            } else {</td></tr>
-<tr class="lf-code-row" data-line="316"><td class="lf-ln lf-ln-single">316</td><td>                Text(workspace.branch).contentStrongFont()</td></tr>
-<tr class="lf-code-row" data-line="317"><td class="lf-ln lf-ln-single">317</td><td>            }</td></tr>
+      <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkDetailView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkDetailView.swift</span><span class="lf-codeblock-range">:301-336</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -300,10 +301,11 @@ struct WorkDetailView: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="300" data-line="301"><td class="lf-ln lf-ln-old">300</td><td class="lf-ln lf-ln-new">301</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="301" data-line="302"><td class="lf-ln lf-ln-old">301</td><td class="lf-ln lf-ln-new">302</td><td class="lf-sign"> </td><td>    private func workspaceFacet(_ report: WorkTreeProjection.Report&lt;Workspace&gt;) -&gt; some View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="302" data-line="303"><td class="lf-ln lf-ln-old">302</td><td class="lf-ln lf-ln-new">303</td><td class="lf-sign"> </td><td>        let workspace = report.value</td></tr>
+<tr class="lf-add lf-code-row" data-line="304"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">304</td><td class="lf-sign">+</td><td>        let place = ViewAddress.Place.workspace(machineId: report.machine, id: workspace.id)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="303" data-line="305"><td class="lf-ln lf-ln-old">303</td><td class="lf-ln lf-ln-new">305</td><td class="lf-sign"> </td><td>        return WorkFacet(&quot;Workspace&quot;) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="304"><td class="lf-ln lf-ln-old">304</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            Text(workEvidence(report)).metadataStyle(palette)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="305"><td class="lf-ln lf-ln-old">305</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            if case .work = selection {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="306"><td class="lf-ln lf-ln-old">306</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                Button { window.navigate(to: .init(place: .workspace(machineId: report.machine, id: workspace.id))) } label: {</td></tr>
+<tr class="lf-add lf-code-row" data-line="306"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">306</td><td class="lf-sign">+</td><td>            if case .work = selection { Text(workEvidence(report)).metadataStyle(palette) }</td></tr>
+<tr class="lf-add lf-code-row" data-line="307"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">307</td><td class="lf-sign">+</td><td>            if selection != place {</td></tr>
+<tr class="lf-add lf-code-row" data-line="308"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">308</td><td class="lf-sign">+</td><td>                Button { window.navigate(to: .init(place: place)) } label: {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="307" data-line="309"><td class="lf-ln lf-ln-old">307</td><td class="lf-ln lf-ln-new">309</td><td class="lf-sign"> </td><td>                    HStack(spacing: Spacing.xs) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="308" data-line="310"><td class="lf-ln lf-ln-old">308</td><td class="lf-ln lf-ln-new">310</td><td class="lf-sign"> </td><td>                        Text(workspace.branch).contentStrongFont()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="309" data-line="311"><td class="lf-ln lf-ln-old">309</td><td class="lf-ln lf-ln-new">311</td><td class="lf-sign"> </td><td>                        Image(systemName: &quot;chevron.right&quot;)</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -330,7 +332,7 @@ struct WorkDetailView: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="330" data-line="332"><td class="lf-ln lf-ln-old">330</td><td class="lf-ln lf-ln-new">332</td><td class="lf-sign"> </td><td>                Text(&quot;Failing checks · \(ci.failingChecks.joined(separator: &quot;, &quot;))&quot;)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="331" data-line="333"><td class="lf-ln lf-ln-old">331</td><td class="lf-ln lf-ln-new">333</td><td class="lf-sign"> </td><td>                    .foregroundStyle(palette.textSecondary)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="332" data-line="334"><td class="lf-ln lf-ln-old">332</td><td class="lf-ln lf-ln-new">334</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="333"><td class="lf-ln lf-ln-old">333</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            WorkspaceActionsView(window: window, selection: .workspace(machineId: report.machine, id: workspace.id))</td></tr>
+<tr class="lf-add lf-code-row" data-line="335"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">335</td><td class="lf-sign">+</td><td>            WorkspaceActionsView(window: window, selection: place)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="334" data-line="336"><td class="lf-ln lf-ln-old">334</td><td class="lf-ln lf-ln-new">336</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="335" data-line="337"><td class="lf-ln lf-ln-old">335</td><td class="lf-ln lf-ln-new">337</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="336" data-line="338"><td class="lf-ln lf-ln-old">336</td><td class="lf-ln lf-ln-new">338</td><td class="lf-sign"> </td><td></td></tr>
 </tbody></table></div></div>
     </section>
   </div>
 </div>
 
-<h2>Biggest mismatch &amp; recommendation</h2>
+<h2>Biggest resolved mismatch &amp; rendered check</h2>
 
-<p>The highest-leverage mismatch is split <code>.page</code> link routing—and the silent Files → Brief drop when an unbound Session clicks a page link in an unowned or missing Workspace. Collapsing <code>chatActions.openPage</code> into <code>WorkWindow.openLink</code> with an optional-returning <code>pagePlace(machine:workspace:)</code> enforces one invariant: <strong><code>openLink(.page)</code> never navigates to a Place whose Companion modes exclude Review</strong>.</p>
+<p>Before this branch, <code>.page</code> routing was split between <code>WorkSessionDeckView.chatActions.openPage</code> and <code>WorkWindow.openLink</code>, and <code>SessionChatView</code> hid the Chat page link altogether whenever <code>model.review == nil</code>—leaving an unbound Session inside a bound Workspace unable to open its own Review page from Chat, TUI, or Shell. Collapsing both paths into <code>WorkWindow.pagePlace</code> and separating clickable page opening from comment-queue inline controls resolves the mismatch in one rule.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <h4>Current code (split routers + unbound drop)</h4>
-    <p><code>WorkSessionDeckView.swift</code> checks scope inline for Chat page cards, while <code>WorkWindow.openLink</code> blindly sends TUI, Chat text, and Shell <code>.page</code> links to <code>canvas</code>—falling back to Brief on unbound Sessions.</p>
-    <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkWindow.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkWindow.swift</span><span class="lf-codeblock-range">:364-368</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="364"><td class="lf-ln lf-ln-single">364</td><td>        case (.page, .landed), (.file, .landed):</td></tr>
-<tr class="lf-code-row" data-line="365"><td class="lf-ln lf-ln-single">365</td><td>            notices.post(Notice(ReviewLanding.filesUnavailable))</td></tr>
-<tr class="lf-code-row" data-line="366"><td class="lf-ln lf-ln-single">366</td><td>        case let (.page(path, fragment), .workspace(_, machine, workspace)):</td></tr>
-<tr class="lf-code-row" data-line="367"><td class="lf-ln lf-ln-single">367</td><td>            navigate(to: .init(place: canvas, target: .page(machineId: machine, workspace: workspace,</td></tr>
-<tr class="lf-code-row" data-line="368"><td class="lf-ln lf-ln-single">368</td><td>                                                            path: path, fragment: fragment)))</td></tr>
+    <h4>Before (<code>origin/main</code>)</h4>
+    <p><code>WorkWindow.openLink</code> sent every <code>.page</code> to <code>canvas</code> (dropping to Brief on unbound Sessions), while <code>WorkSessionDeckView</code> duplicated the scope check inline and <code>SessionChatView</code> suppressed the card without a review queue.</p>
+    <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkWindow.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkWindow.swift</span><span class="lf-codeblock-range">:360-375 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="360"><td class="lf-ln lf-ln-single">360</td><td>        case (.externalScheme(let url), _):</td></tr>
+<tr class="lf-code-row" data-old-line="361"><td class="lf-ln lf-ln-single">361</td><td>            notices.post(Notice(TerminalHyperlink.externalSchemeMessage(for: url)))</td></tr>
+<tr class="lf-code-row" data-old-line="362"><td class="lf-ln lf-ln-single">362</td><td>        case (.work(let url), _):</td></tr>
+<tr class="lf-code-row" data-old-line="363"><td class="lf-ln lf-ln-single">363</td><td>            openDeepLink(url, using: deck.query)</td></tr>
+<tr class="lf-code-row" data-old-line="364"><td class="lf-ln lf-ln-single">364</td><td>        case (.page, .landed), (.file, .landed):</td></tr>
+<tr class="lf-code-row" data-old-line="365"><td class="lf-ln lf-ln-single">365</td><td>            notices.post(Notice(ReviewLanding.filesUnavailable))</td></tr>
+<tr class="lf-code-row" data-old-line="366"><td class="lf-ln lf-ln-single">366</td><td>        case let (.page(path, fragment), .workspace(_, machine, workspace)):</td></tr>
+<tr class="lf-code-row" data-old-line="367"><td class="lf-ln lf-ln-single">367</td><td>            navigate(to: .init(place: canvas, target: .page(machineId: machine, workspace: workspace,</td></tr>
+<tr class="lf-code-row" data-old-line="368"><td class="lf-ln lf-ln-single">368</td><td>                                                            path: path, fragment: fragment)))</td></tr>
+<tr class="lf-code-row" data-old-line="369"><td class="lf-ln lf-ln-single">369</td><td>        case let (.file(file), .workspace(place, machine, workspace)):</td></tr>
+<tr class="lf-code-row" data-old-line="370"><td class="lf-ln lf-ln-single">370</td><td>            do {</td></tr>
+<tr class="lf-code-row" data-old-line="371"><td class="lf-ln lf-ln-single">371</td><td>                let checkout = store.activeCheckout(machine: machine, workspace: workspace)</td></tr>
+<tr class="lf-code-row" data-old-line="372"><td class="lf-ln lf-ln-single">372</td><td>                try openFileLink(file, in: place, machine: machine, checkout: checkout) {</td></tr>
+<tr class="lf-code-row" data-old-line="373"><td class="lf-ln lf-ln-single">373</td><td>                    NSWorkspace.shared.activateFileViewerSelecting([$0])</td></tr>
+<tr class="lf-code-row" data-old-line="374"><td class="lf-ln lf-ln-single">374</td><td>                }</td></tr>
+<tr class="lf-code-row" data-old-line="375"><td class="lf-ln lf-ln-single">375</td><td>            } catch { notices.post(Notice(error.localizedDescription)) }</td></tr>
 </tbody></table></div></div>
-    <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkSessionDeckView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkSessionDeckView.swift</span><span class="lf-codeblock-range">:744-750</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="744"><td class="lf-ln lf-ln-single">744</td><td>                    try await query.workspaceFile(files, path: path, maxBytes: maxBytes)</td></tr>
-<tr class="lf-code-row" data-line="745"><td class="lf-ln lf-ln-single">745</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="746"><td class="lf-ln lf-ln-single">746</td><td>            },</td></tr>
-<tr class="lf-code-row" data-line="747"><td class="lf-ln lf-ln-single">747</td><td>            openPage: pageFiles.map { files, owner in</td></tr>
-<tr class="lf-code-row" data-line="748"><td class="lf-ln lf-ln-single">748</td><td>                { path in</td></tr>
-<tr class="lf-code-row" data-line="749"><td class="lf-ln lf-ln-single">749</td><td>                    let included = work.map { window.store.projection.includes(owner, under: $0) } == true</td></tr>
-<tr class="lf-code-row" data-line="750"><td class="lf-ln lf-ln-single">750</td><td>                    let target = ViewAddress.Target.page(machineId: files.machine, workspace: files.workspace, path: path)</td></tr>
+    <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkSessionDeckView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkSessionDeckView.swift</span><span class="lf-codeblock-range">:742-754 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="742"><td class="lf-ln lf-ln-single">742</td><td>            readPage: pageFiles.map { files, _ in</td></tr>
+<tr class="lf-code-row" data-old-line="743"><td class="lf-ln lf-ln-single">743</td><td>                { path, maxBytes in</td></tr>
+<tr class="lf-code-row" data-old-line="744"><td class="lf-ln lf-ln-single">744</td><td>                    try await query.workspaceFile(files, path: path, maxBytes: maxBytes)</td></tr>
+<tr class="lf-code-row" data-old-line="745"><td class="lf-ln lf-ln-single">745</td><td>                }</td></tr>
+<tr class="lf-code-row" data-old-line="746"><td class="lf-ln lf-ln-single">746</td><td>            },</td></tr>
+<tr class="lf-code-row" data-old-line="747"><td class="lf-ln lf-ln-single">747</td><td>            openPage: pageFiles.map { files, owner in</td></tr>
+<tr class="lf-code-row" data-old-line="748"><td class="lf-ln lf-ln-single">748</td><td>                { path in</td></tr>
+<tr class="lf-code-row" data-old-line="749"><td class="lf-ln lf-ln-single">749</td><td>                    let included = work.map { window.store.projection.includes(owner, under: $0) } == true</td></tr>
+<tr class="lf-code-row" data-old-line="750"><td class="lf-ln lf-ln-single">750</td><td>                    let target = ViewAddress.Target.page(machineId: files.machine, workspace: files.workspace, path: path)</td></tr>
+<tr class="lf-code-row" data-old-line="751"><td class="lf-ln lf-ln-single">751</td><td>                    window.navigate(to: .init(place: included ? selection : .work(owner), target: target))</td></tr>
+<tr class="lf-code-row" data-old-line="752"><td class="lf-ln lf-ln-single">752</td><td>                }</td></tr>
+<tr class="lf-code-row" data-old-line="753"><td class="lf-ln lf-ln-single">753</td><td>            },</td></tr>
+<tr class="lf-code-row" data-old-line="754"><td class="lf-ln lf-ln-single">754</td><td>            openChanges: work.map { _ in</td></tr>
+</tbody></table></div></div>
+    <div class="lf-codeblock" data-path="swift/Loopflow/Views/Chat/SessionChatView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/Chat/SessionChatView.swift</span><span class="lf-codeblock-range">:387-392 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="387"><td class="lf-ln lf-ln-single">387</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="388"><td class="lf-ln lf-ln-single">388</td><td>    private var pageCard: ((String) -&gt; ChatPageCard)? {</td></tr>
+<tr class="lf-code-row" data-old-line="389"><td class="lf-ln lf-ln-single">389</td><td>        guard let comments = model.review, let read = actions.readPage, let open = actions.openPage else { return nil }</td></tr>
+<tr class="lf-code-row" data-old-line="390"><td class="lf-ln lf-ln-single">390</td><td>        return { ChatPageCard(path: $0, comments: comments, read: read, open: open) }</td></tr>
+<tr class="lf-code-row" data-old-line="391"><td class="lf-ln lf-ln-single">391</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="392"><td class="lf-ln lf-ln-single">392</td><td></td></tr>
 </tbody></table></div></div>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <h4>Proposed (single owner + explicit unbound notice)</h4>
-    <p>One private <code>pagePlace(machine:workspace:) -&gt; ViewAddress.Place?</code> on <code>WorkWindow</code> handles every <code>.page</code> entry point (Chat card, Chat text, TUI, Shell, and repository Review sibling pages):</p>
-<pre><code>private func pagePlace(machine: String, workspace: WorkspaceId?) -&gt; ViewAddress.Place? {
-    let current = store.projection.workID(for: canvas)
-    if let workspace,
-       let owner = store.projection.workID(for: .workspace(machineId: machine, id: workspace)) {
-        return current.map { store.projection.includes(owner, under: $0) } == true
-            ? canvas : .work(owner)
-    }
-    return current == nil ? nil : canvas
-}
-
-// In WorkWindow.openLink:
-case let (.page(path, fragment), .workspace(_, machine, workspace)):
-    guard let place = pagePlace(machine: machine, workspace: workspace) else {
-        notices.post(Notice("Review pages require a bound Workspace."))
-        return
-    }
-    navigate(to: .init(place: place, target: .page(machineId: machine, workspace: workspace,
-                                                   path: path, fragment: fragment)))</code></pre>
-    <p>And <code>WorkSessionDeckView.chatActions.openPage</code> collapses to a single call to <code>window.openLink</code> (preserving <code>files</code> from <code>checkouts(for:)</code> so a bound Session with <code>workspaceId == nil</code> still opens its Work’s sole checkout).</p>
+    <h4>After (<code>HEAD</code>)</h4>
+    <p>One <code>pagePlace(machine:workspace:)</code> invariant on <code>WorkWindow</code> handles every <code>.page</code> link, and <code>ChatPageCard</code> exposes a plain path button when <code>comments == nil</code>.</p>
+    <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkWindow.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkWindow.swift</span><span class="lf-codeblock-range">:365-394</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="365"><td class="lf-ln lf-ln-single">365</td><td>        case (.page, .landed), (.file, .landed):</td></tr>
+<tr class="lf-code-row" data-line="366"><td class="lf-ln lf-ln-single">366</td><td>            notices.post(Notice(ReviewLanding.filesUnavailable))</td></tr>
+<tr class="lf-code-row" data-line="367"><td class="lf-ln lf-ln-single">367</td><td>        case let (.page(path, fragment), .workspace(_, machine, workspace)):</td></tr>
+<tr class="lf-code-row" data-line="368"><td class="lf-ln lf-ln-single">368</td><td>            guard let place = pagePlace(machine: machine, workspace: workspace) else {</td></tr>
+<tr class="lf-code-row" data-line="369"><td class="lf-ln lf-ln-single">369</td><td>                notices.post(Notice(&quot;Review pages require a bound Workspace.&quot;))</td></tr>
+<tr class="lf-code-row" data-line="370"><td class="lf-ln lf-ln-single">370</td><td>                return</td></tr>
+<tr class="lf-code-row" data-line="371"><td class="lf-ln lf-ln-single">371</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="372"><td class="lf-ln lf-ln-single">372</td><td>            navigate(to: .init(place: place, target: .page(machineId: machine, workspace: workspace,</td></tr>
+<tr class="lf-code-row" data-line="373"><td class="lf-ln lf-ln-single">373</td><td>                                                            path: path, fragment: fragment)))</td></tr>
+<tr class="lf-code-row" data-line="374"><td class="lf-ln lf-ln-single">374</td><td>        case let (.file(file), .workspace(place, machine, workspace)):</td></tr>
+<tr class="lf-code-row" data-line="375"><td class="lf-ln lf-ln-single">375</td><td>            do {</td></tr>
+<tr class="lf-code-row" data-line="376"><td class="lf-ln lf-ln-single">376</td><td>                let checkout = store.activeCheckout(machine: machine, workspace: workspace)</td></tr>
+<tr class="lf-code-row" data-line="377"><td class="lf-ln lf-ln-single">377</td><td>                try openFileLink(file, in: place, machine: machine, checkout: checkout) {</td></tr>
+<tr class="lf-code-row" data-line="378"><td class="lf-ln lf-ln-single">378</td><td>                    NSWorkspace.shared.activateFileViewerSelecting([$0])</td></tr>
+<tr class="lf-code-row" data-line="379"><td class="lf-ln lf-ln-single">379</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="380"><td class="lf-ln lf-ln-single">380</td><td>            } catch { notices.post(Notice(error.localizedDescription)) }</td></tr>
+<tr class="lf-code-row" data-line="381"><td class="lf-ln lf-ln-single">381</td><td>        case (.refused(let reason), _):</td></tr>
+<tr class="lf-code-row" data-line="382"><td class="lf-ln lf-ln-single">382</td><td>            notices.post(Notice(reason))</td></tr>
+<tr class="lf-code-row" data-line="383"><td class="lf-ln lf-ln-single">383</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="384"><td class="lf-ln lf-ln-single">384</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="385"><td class="lf-ln lf-ln-single">385</td><td></td></tr>
+<tr class="lf-code-row" data-line="386"><td class="lf-ln lf-ln-single">386</td><td>    private func pagePlace(machine: String, workspace: WorkspaceId?) -&gt; ViewAddress.Place? {</td></tr>
+<tr class="lf-code-row" data-line="387"><td class="lf-ln lf-ln-single">387</td><td>        let projection = store.projection</td></tr>
+<tr class="lf-code-row" data-line="388"><td class="lf-ln lf-ln-single">388</td><td>        guard let workspace, let owner = projection.workID(for: .workspace(machineId: machine, id: workspace)) else {</td></tr>
+<tr class="lf-code-row" data-line="389"><td class="lf-ln lf-ln-single">389</td><td>            return companionWork == nil ? nil : canvas</td></tr>
+<tr class="lf-code-row" data-line="390"><td class="lf-ln lf-ln-single">390</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="391"><td class="lf-ln lf-ln-single">391</td><td>        if let companionWork, projection.includes(owner, under: companionWork) { return canvas }</td></tr>
+<tr class="lf-code-row" data-line="392"><td class="lf-ln lf-ln-single">392</td><td>        return .work(owner)</td></tr>
+<tr class="lf-code-row" data-line="393"><td class="lf-ln lf-ln-single">393</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="394"><td class="lf-ln lf-ln-single">394</td><td></td></tr>
+</tbody></table></div></div>
+    <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkSessionDeckView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkSessionDeckView.swift</span><span class="lf-codeblock-range">:742-752</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="742"><td class="lf-ln lf-ln-single">742</td><td>            readPage: pageFiles.map { files in</td></tr>
+<tr class="lf-code-row" data-line="743"><td class="lf-ln lf-ln-single">743</td><td>                { path, maxBytes in</td></tr>
+<tr class="lf-code-row" data-line="744"><td class="lf-ln lf-ln-single">744</td><td>                    try await query.workspaceFile(files, path: path, maxBytes: maxBytes)</td></tr>
+<tr class="lf-code-row" data-line="745"><td class="lf-ln lf-ln-single">745</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="746"><td class="lf-ln lf-ln-single">746</td><td>            },</td></tr>
+<tr class="lf-code-row" data-line="747"><td class="lf-ln lf-ln-single">747</td><td>            openPage: pageFiles.map { files in</td></tr>
+<tr class="lf-code-row" data-line="748"><td class="lf-ln lf-ln-single">748</td><td>                { path in</td></tr>
+<tr class="lf-code-row" data-line="749"><td class="lf-ln lf-ln-single">749</td><td>                    window.openLink(.page(path: path, fragment: nil),</td></tr>
+<tr class="lf-code-row" data-line="750"><td class="lf-ln lf-ln-single">750</td><td>                                    files: .workspace(place: selection, machine: files.machine, workspace: files.workspace))</td></tr>
+<tr class="lf-code-row" data-line="751"><td class="lf-ln lf-ln-single">751</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="752"><td class="lf-ln lf-ln-single">752</td><td>            },</td></tr>
+</tbody></table></div></div>
+    <div class="lf-codeblock" data-path="swift/Loopflow/Views/Chat/SessionChatView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/Chat/SessionChatView.swift</span><span class="lf-codeblock-range">:388-392</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="388"><td class="lf-ln lf-ln-single">388</td><td>    private var pageCard: ((String) -&gt; ChatPageCard)? {</td></tr>
+<tr class="lf-code-row" data-line="389"><td class="lf-ln lf-ln-single">389</td><td>        guard let read = actions.readPage, let open = actions.openPage else { return nil }</td></tr>
+<tr class="lf-code-row" data-line="390"><td class="lf-ln lf-ln-single">390</td><td>        return { ChatPageCard(path: $0, comments: model.review, read: read, open: open) }</td></tr>
+<tr class="lf-code-row" data-line="391"><td class="lf-ln lf-ln-single">391</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="392"><td class="lf-ln lf-ln-single">392</td><td></td></tr>
+</tbody></table></div></div>
   
   </div>
 </div>
 
 
-<h2>Noun inventory</h2>
+<p>Rendered unbound Session Brief alongside its Chat page link (<code>Loopflow Dark</code>; <code>Loopflow Light</code> and <code>Terracotta</code> verified in QA): Machine evidence (<code>Laptop</code>) appears once, the Workspace facet links to <code>experiment</code>, and <code>.lf/scratch/design.html</code> opens the Workspace owner’s Review.</p>
+<img width="2880" height="1800" data-lf-src="screenshots/desktop-work-unbound-session-brief-wide-loopflow-dark.png"  alt="Unbound Session Chat page link and Brief Workspace facet in Loopflow Dark">
+
+<h2>Noun inventory (verified at <code>8311dd5f0f</code>)</h2>
 
 <table>
   <thead>
@@ -1437,12 +1658,12 @@ case let (.page(path, fragment), .workspace(_, machine, workspace)):
     <tr>
       <td><code>WorkWindow.openLink(_:files:)</code></td>
       <td><strong>Survives</strong></td>
-      <td>Canonical Desktop link router across Chat, TUI, Shell, and Review; owns the single <code>.page</code> routing and refusal rule.</td>
+      <td>Canonical Desktop link router across Chat, TUI, Shell, and Review; owns the single <code>.page</code> routing and unbound refusal rule.</td>
     </tr>
     <tr>
       <td><code>WorkWindow.pagePlace(machine:workspace:)</code></td>
-      <td><strong>Survives (optional)</strong></td>
-      <td>Private helper returning <code>ViewAddress.Place?</code>: stays on <code>canvas</code> when scope includes <code>owner</code>, jumps to <code>.work(owner)</code> when outside scope, returns <code>nil</code> when both are unbound so <code>openLink</code> posts a notice instead of dropping to Brief.</td>
+      <td><strong>Added (private)</strong></td>
+      <td>Single rule returning <code>ViewAddress.Place?</code>: stays on <code>canvas</code> when scope includes <code>owner</code>, switches to <code>.work(owner)</code> when bound outside scope, returns <code>nil</code> when both are unbound.</td>
     </tr>
     <tr>
       <td><code>WorkSessionDeckView.chatActions.openPage</code> inline check</td>
@@ -1450,101 +1671,60 @@ case let (.page(path, fragment), .workspace(_, machine, workspace)):
       <td>Duplicate scope check collapsed into <code>window.openLink(.page(...), files: .workspace(...))</code>.</td>
     </tr>
     <tr>
+      <td><code>ChatPageCard.comments: ReviewComments?</code></td>
+      <td><strong>Widened (optional)</strong></td>
+      <td>Separates opening a compiled Review page (requires bound Workspace) from inline controls &amp; comment queuing (requires bound Session).</td>
+    </tr>
+    <tr>
+      <td><code>WorkTreeProjection.boundCheckout(_:)</code></td>
+      <td><strong>Narrowed</strong></td>
+      <td>Returns <code>WorkspaceAddress?</code> instead of a tuple with unused <code>owner</code>; still gates Chat page actions, <code>WorkFilesView</code>, and <code>WorkPalette</code>.</td>
+    </tr>
+    <tr>
       <td><code>ViewAddress.Place.machineId</code></td>
       <td><strong>Added</strong></td>
-      <td>Computed property naming Machine-pinned Places (<code>.workspace</code>, <code>.session</code>) vs. Machine-spanning Places (<code>.work</code>, <code>.portfolio</code>); eliminates double projection lookups in <code>WorkDetailView.changes</code>.</td>
+      <td>Names Machine-pinned Places (<code>.workspace</code>, <code>.session</code>) vs. Machine-spanning Places (<code>.work</code>, <code>.portfolio</code>); feeds <code>ChangesScope</code> directly.</td>
+    </tr>
+    <tr>
+      <td><code>WorkTreeProjection.machine(for:)</code></td>
+      <td><strong>Deleted</strong></td>
+      <td>Zero callers; conflated a Place’s pinned Machine with <code>states[id]?.first?.machine</code>.</td>
+    </tr>
+    <tr>
+      <td><code>WorkTreeProjection.Report&lt;SessionStatus&gt;.workspacePlace</code></td>
+      <td><strong>Added</strong></td>
+      <td>Single derivation of a Session’s enclosing Workspace Place shared by <code>SessionIndex</code>, <code>checkouts(for:)</code>, and <code>WorkDetailView.brief</code>.</td>
     </tr>
     <tr>
       <td><code>ChangesScope(_:requested:preferred:)</code></td>
       <td><strong>Survives</strong></td>
-      <td>Single pure owner of Changes’ 3-tier Machine precedence (<code>requested</code> strict &gt; <code>preferred</code> if present &gt; sole Machine).</td>
+      <td>Pure owner of Changes’ 3-tier Machine precedence (<code>requested</code> strict &gt; <code>preferred</code> if present &gt; sole Machine).</td>
     </tr>
     <tr>
       <td><code>WorkDetailView.workspaceFacet(_:)</code></td>
       <td><strong>Survives</strong></td>
-      <td>One Workspace presentation across <code>.work</code>, <code>.workspace</code>, and <code>.session</code> Brief; link guard widens to <code>selection != .workspace(machineId: report.machine, id: workspace.id)</code>.</td>
-    </tr>
-    <tr>
-      <td><code>WorkTreeProjection.boundCheckout(_:)</code></td>
-      <td><strong>Survives</strong></td>
-      <td>Gates <code>readPage</code>/<code>openPage</code> card availability, <code>WorkFilesView</code> file opening, and <code>WorkPalette</code> file search.</td>
-    </tr>
-    <tr>
-      <td><code>WorkTreeProjection.machine(for:)</code></td>
-      <td><strong>Deferred removal</strong></td>
-      <td>Zero callers in <code>swift/</code>; intentionally unused by Changes because its <code>.work</code> arm picks the first reporting Machine and would override multi-Machine <code>.work</code> prompting.</td>
+      <td>One Workspace presentation across <code>.work</code>, <code>.workspace</code>, and <code>.session</code> Brief; link guard is <code>selection != place</code> and evidence line renders on <code>.work</code> only.</td>
     </tr>
     <tr>
       <td><code>OffscreenSnapshotHarnessTests.Scene.unboundSessionBrief</code></td>
-      <td><strong>Survives (test)</strong></td>
-      <td>Covers the new <code>.session</code> Brief Workspace facet across Dark, Light, and Terracotta alongside existing <code>.unboundSession</code> (Files).</td>
+      <td><strong>Added (test)</strong></td>
+      <td>Covers the unbound Session Chat page button + Brief Workspace facet across Dark, Light, and Terracotta.</td>
     </tr>
   </tbody>
 </table>
 
-<h2>Findings &amp; deferred notes</h2>
+<h2>Deferred findings &amp; notes (for <code>ship-review</code>)</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Post a notice instead of dropping to Brief on unbound .page clicks</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><strong>Scope:</strong> This work (~4 lines, applied to <code>plan.md</code>). <strong>Reversible:</strong> Yes.</p>
-  <p>Returning <code>nil</code> from <code>pagePlace</code> when both <code>canvas</code> and the Workspace are unbound stops <code>openLink(.page)</code> from silently flipping an unbound Session’s Companion from Files to Brief with no feedback. Matches <code>openLink</code>’s refusal pattern for missing checkouts and landed pages and mirrors <code>WorkFilesView</code>’s wording (<em>“Review pages require a bound Workspace.”</em>).</p>
-</div>
-  <div data-choice="f1" data-label="Post a notice instead of dropping to Brief on unbound .page clicks">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f2">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Use ViewAddress.Place.machineId for ChangesScope preferred Machine</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><strong>Scope:</strong> This work (~5 lines, applied to <code>plan.md</code>). <strong>Reversible:</strong> Yes.</p>
-  <p><code>WorkDetailView.changes</code> does not need two projection dictionary lookups to recover the Machine ID already stored on <code>.workspace(machineId:id:)</code> and <code>.session(machineId:id:)</code>. Putting <code>var machineId: String?</code> on <code>ViewAddress.Place</code> makes the Machine-pinned vs. Machine-spanning distinction explicit at the type level.</p>
-</div>
-  <div data-choice="f2" data-label="Use ViewAddress.Place.machineId for ChangesScope preferred Machine">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f3">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Delete unused WorkTreeProjection.machine(for:)</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><strong>Scope:</strong> Separate outcome (tiny cleanup, 7 lines in <code>WorkTreeProjection.swift</code>; deferred to <code>ship-review</code>). <strong>Reversible:</strong> Yes.</p>
-  <p><code>WorkTreeProjection.machine(for:)</code> has zero callers across <code>swift/</code> and conflates a Place’s pinned Machine with <code>states[id]?.first?.machine</code>. Leaving <code>WorkTreeProjection.swift</code> untouched keeps <code>03042e</code> focused on the three Session UX gaps.</p>
-</div>
-  <div data-choice="f3" data-label="Delete unused WorkTreeProjection.machine(for:)">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f4">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Repeated Machine label on .session Brief (3×)</span>
+    <span class="lf-decision-title">Decouple ChatPageCard link-only mode from actions.readPage</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><strong>Scope:</strong> Visual check during Pass 2 screenshot inspection (deferred note for <code>ship-review</code>). <strong>Reversible:</strong> Yes.</p>
-  <p>On a <code>.session</code> Brief, <code>workEvidence(report)</code> renders at the top, inside <code>sessionLine</code>, and inside <code>workspaceFacet</code> (mirroring existing <code>.workspace</code> Brief). Keeping one uniform <code>workspaceFacet</code> avoids a presentation-only flag; verify legibility in the rendered Dark, Light, and Terracotta PNGs in Pass 2 before considering trimming the top evidence line.</p>
+  <p><strong>Scope:</strong> Separate outcome (~8 lines in <code>ChatPageCard.swift</code> / <code>SessionChatView.swift</code>; deferred). <strong>Reversible:</strong> Yes.</p>
+  <p>When <code>model.review == nil</code> (unbound Session in a bound Workspace), <code>ChatPageCard</code> returns immediately from its <code>.task</code> without calling <code>read</code>, yet <code>SessionChatView.pageCard</code> still requires <code>actions.readPage != nil</code> alongside <code>actions.openPage</code>. Desktop and Mobile always populate both together today; only worth reshaping into an optional inline-controls pair <code>(ReviewComments, ReadPage)?</code> if a future caller wants link-only page buttons without a file reader.</p>
 </div>
-  <div data-choice="f4" data-label="Repeated Machine label on .session Brief (3×)">
+  <div data-choice="f1" data-label="Decouple ChatPageCard link-only mode from actions.readPage">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1554,12 +1734,12 @@ case let (.page(path, fragment), .workspace(_, machine, workspace)):
 
 <p><strong>Notes (intentional boundaries, not fixes):</strong></p>
 <ul>
-  <li><strong><code>LinkFiles.workspace(place:...)</code> asymmetry:</strong> <code>.file</code> links open in <code>place</code> while <code>.page</code> links start from <code>canvas</code>. This reflects a real domain difference—Review is hierarchical (repository Review hosts child pages, verified by <code>WorkReviewTests.swift:658-663</code>), whereas Files is per-Work/Workspace (a child file opens in <code>.work(owner)</code>). Document with a brief inline comment rather than churning call sites.</li>
-  <li><strong><code>WorkSessionPane.openLink</code> vs. <code>chatActions.openPage</code>:</strong> Keep <code>chatActions.openPage</code> passing <code>files.machine</code>/<code>files.workspace</code> from <code>checkouts(for:)</code> instead of delegating to <code>self.openLink</code>, because a bound Session with <code>workspaceId == nil</code> still resolves its Work’s sole checkout for Chat page cards while terminal/chat text links stay tied to <code>status.value.workspaceId</code>.</li>
-  <li><strong>Speculative edge case (not fixing):</strong> An ended-but-still-reported owned Workspace clicked from an unbound Session routes to <code>.work(owner)</code>’s Review, where <code>WorkReviewView</code> shows <em>“This page is no longer available”</em> with a <em>Back to Review</em> button (giving direct access to retained landed pages). No special-casing needed.</li>
+  <li><strong><code>LinkFiles.workspace(place:...)</code> naming asymmetry:</strong> <code>.file</code> opens in <code>place</code> while <code>.page</code> starts from <code>canvas</code> because Review is hierarchical (repository Review hosts child pages) whereas Files is per-Work/Workspace. Documented by inline comment on <code>LinkFiles</code>.</li>
+  <li><strong><code>WorkSessionPane.openLink</code> vs. <code>chatActions.openPage</code> <code>workspaceId == nil</code> boundary:</strong> Intentional that <code>chatActions.openPage</code> uses <code>files</code> from <code>checkouts(for:)</code> (so a bound Session with <code>workspaceId == nil</code> still opens its Work’s sole checkout) while <code>WorkSessionPane.openLink</code> stays tied to <code>presentation.status.value.workspaceId</code>.</li>
+  <li><strong>Speculative edge case (not fixing):</strong> An ended-but-still-reported owned Workspace clicked from an unbound Session routes to <code>.work(owner)</code>’s Review, where <code>WorkReviewView</code> shows its unavailable state with <em>Back to Review</em> (giving direct access to retained landed pages).</li>
 </ul>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"03042e"},"steer":{"kind":"work","work_id":"03042efa-b336-8ddd-8d33-ec946c667700"},"operations":[],"images":[],"base":"63bb190bfa1061aa4cf615366a894cc066eb1639","head":"63bb190bfa","path":".lf/scratch/concept-review.html","build_id":"ac5e7d94fcfcc9bb","controls":[{"kind":"choice","id":"f1","label":"Post a notice instead of dropping to Brief on unbound .page clicks","reference":"`.lf/scratch/concept-review.html` § Post a notice instead of dropping to Brief on unbound .page clicks: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Use ViewAddress.Place.machineId for ChangesScope preferred Machine","reference":"`.lf/scratch/concept-review.html` § Use ViewAddress.Place.machineId for ChangesScope preferred Machine: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Delete unused WorkTreeProjection.machine(for:)","reference":"`.lf/scratch/concept-review.html` § Delete unused WorkTreeProjection.machine(for:): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Repeated Machine label on .session Brief (3×)","reference":"`.lf/scratch/concept-review.html` § Repeated Machine label on .session Brief (3×): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":60,"min_revision":60}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"03042e"},"steer":{"kind":"work","work_id":"03042efa-b336-8ddd-8d33-ec946c667700"},"operations":[],"images":[{"src":"screenshots/desktop-work-unbound-session-brief-wide-loopflow-dark.png","path":".lf/scratch/screenshots/desktop-work-unbound-session-brief-wide-loopflow-dark.png","sha256":"61f7c6f885adba1b49c72e853abfdf3d54cd113021df929fe943c16b51bd701e","width":2880,"height":1800,"mime":"image/png"}],"base":"63bb190bfa1061aa4cf615366a894cc066eb1639","head":"8311dd5f0f","path":".lf/scratch/concept-review.html","build_id":"898f6a89788921f7","controls":[{"kind":"choice","id":"f1","label":"Decouple ChatPageCard link-only mode from actions.readPage","reference":"`.lf/scratch/concept-review.html` § Decouple ChatPageCard link-only mode from actions.readPage: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":60,"min_revision":60}}</script>
 <script>
 (function () {
   "use strict";

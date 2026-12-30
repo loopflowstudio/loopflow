@@ -37,10 +37,13 @@ Proves:
 | `WorkWindow.openLink(_:files:)` | **survives** | Canonical Desktop link router; `.page` arm uses `pagePlace(machine:workspace:)` starting from `canvas` and posts a notice instead of navigating when `nil`. |
 | `WorkWindow.pagePlace(machine:workspace:)` | **survives** (private helper, optional) | Single rule returning `ViewAddress.Place?`: stays on `canvas` when bound scope includes `owner`, switches to `.work(owner)` when Workspace is bound outside scope, returns `nil` when both `canvas` and Workspace are unbound. |
 | `WorkSessionDeckView.chatActions.openPage` inline scope check (`included ? selection : .work(owner)`) | **deleted** | Collapsed into `window.openLink(.page(path: path, fragment: nil), files: .workspace(place: selection, machine: files.machine, workspace: files.workspace))`. |
-| `WorkTreeProjection.boundCheckout(_:)` | **survives** | Still gates `readPage`/`openPage` availability, `WorkFilesView`, and `WorkPalette`. |
+| `WorkTreeProjection.boundCheckout(_:)` | **narrowed** | Returns `WorkspaceAddress?` (dropped unused `owner` tuple); still gates `readPage`/`openPage` availability, `WorkFilesView`, and `WorkPalette`. |
+| `ChatPageCard.comments` | **widened** (optional) | Separates clickable page opening (bound Workspace) from inline controls & comment queuing (bound Session); skips background page read when `nil`. |
 | `ViewAddress.Place.machineId` | **added** | Computed property returning `machine` for Machine-pinned Places (`.workspace`, `.session`) and `nil` for Machine-spanning Places (`.work`, `.portfolio`), replacing double projection lookups in `WorkDetailView.changes`. |
+| `WorkTreeProjection.machine(for:)` | **deleted** | Zero callers; conflated a Place's pinned Machine with `states[id]?.first?.machine`. |
+| `WorkTreeProjection.Report<SessionStatus>.workspacePlace` | **added** | Shares the Session's reported Workspace Place across `SessionIndex`, `checkouts(for:)`, and `WorkDetailView.brief`. |
 | `ChangesScope` | **survives** | Gains optional `preferred: String? = nil` (distinct from strict `requested: String?`) so `.workspace` and `.session` default to their Machine when present in `choices` without stranding cross-Machine Sessions. |
-| `WorkDetailView.workspaceFacet(_:)` | **survives** | One Workspace presentation shared across `.work`, `.workspace`, and `.session` Brief; link guard widens from `if case .work = selection` to `if selection != .workspace(machineId: report.machine, id: workspace.id)`. |
+| `WorkDetailView.workspaceFacet(_:)` | **survives** | One Workspace presentation shared across `.work`, `.workspace`, and `.session` Brief; link guard widens to `selection != place` and Machine evidence renders on `.work` only so pinned Places show it once. |
 | `OffscreenSnapshotHarnessTests.Scene.unboundSessionBrief` | **survives** (test scene) | Renders `.session` Brief with a reported Workspace so screenshot inspection covers the new facet alongside existing `.unboundSession` (Files). |
 
 Migration-only pieces: none (no storage, schema, or wire DTO changes).
@@ -104,6 +107,7 @@ Migration-only pieces: none (no storage, schema, or wire DTO changes).
 
 ## Deferred findings
 
+- **`ChatPageCard` / `SessionChatView.pageCard` couples `openPage` to `readPage`:** When `model.review == nil` (unbound Session in a bound Workspace), `ChatPageCard` skips its `read` task, yet `SessionChatView.pageCard` still guards on `actions.readPage != nil`. Works today because Desktop and Mobile both supply `readPage` alongside `openPage`; only worth reshaping into an optional inline-controls capability if a future caller supplies `openPage` without a reader.
 - **`LinkFiles.workspace(place:...)` naming asymmetry:** `place` is used only by `.file` links while `.page` starts from `canvas` (Review is hierarchical; Files is per-Work/Workspace). Documented via comment in Pass 1; renaming the label across callers/tests can wait unless `LinkFiles` changes again.
 - **`WorkSessionPane.openLink` vs. `chatActions.openPage` `workspaceId == nil` boundary:** Intentional that `chatActions.openPage` passes `files` from `checkouts(for:)` while `WorkSessionPane.openLink` stays tied to `presentation.status.value.workspaceId` (`WorkDesktopNavigationTests.swift:472`). Do not collapse `chatActions.openPage` into `self.openLink`.
 

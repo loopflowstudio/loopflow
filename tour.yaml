@@ -1,0 +1,13 @@
+at: 6d75533f2e35f9fbe1afcb6413e556b74054d622
+first:
+  - path: rust/loopflow-harness/src/pi_decode/failure.rs
+    why: classifies Pi error text into failures
+  - path: rust/loopflow-harness/src/pi_decode.rs
+    why: RPC event decoding and settlement
+  - path: rust/loopflow-execution/src/harness/pi.rs
+    why: Pi launch, recording, failure routing
+  - path: rust/loopflow/tests/agent_tests.rs
+    why: end-to-end fallback and retry behavior
+hide:
+  - path: rust/loopflow-harness/src/testdata/
+    why: recorded RPC failure traces

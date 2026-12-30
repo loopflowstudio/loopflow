@@ -79,6 +79,14 @@ struct DesignDisciplineTests {
         #expect(violations.isEmpty, "\(violations.joined(separator: "\n"))")
     }
 
+    @Test("Plain UI strings omit Markdown backticks")
+    func noInlineCodeInUIStrings() throws {
+        let violations = try Self.violations([
+            (#""[^"`]*`[^`]+`[^"`]*""#, "literal backticks in plain text", false),
+        ]).filter { !($0.hasPrefix("Loopflow/Models/ReviewComments.swift:") && $0.contains("var reference: String")) }
+        #expect(violations.isEmpty, "\(violations.joined(separator: "\n"))")
+    }
+
     @Test("LoopflowMac draws every empty or failed pane as StateView")
     func noGreyIconOverACentredTitle() throws {
         let violations = try Self.violations(in: ["LoopflowMac"], [

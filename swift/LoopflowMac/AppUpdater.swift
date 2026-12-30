@@ -107,7 +107,7 @@ final class AppUpdater: NSObject, SPUUpdaterDelegate, @unchecked Sendable {
     /// A switch to dev while the app runs stops its checks until the next launch.
     func updater(_ updater: SPUUpdater, mayPerform updateCheck: SPUUpdateCheck) throws {
         guard feedURLString(for: updater) != nil else {
-            throw LocalLfError(errorDescription: "this Machine follows dev; `lf install --dev` updates this app")
+            throw LocalLfError(errorDescription: "this Machine follows dev; lf install --dev updates this app")
         }
     }
 }

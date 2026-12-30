@@ -5,6 +5,14 @@ import Testing
 
 @Suite("RegistryQuery")
 struct RegistryQueryTests {
+    @Test func machineOnlyCommandKeepsItsArgumentsInTheDiagnostic() async {
+        await #expect {
+            try await RegistryQuery().workDetail(selector: "repository", directory: "/")
+        } throws: { error in
+            FailureText(error) == .sentence("This command runs only on the Machine", machine: "lf work show repository --json")
+        }
+    }
+
     @Test func answersUseTheFullUnsignedCheckpointRange() throws {
         let frame = try SubscriptionFrame<String>(.reading(ReadOutput("""
             {"answers":\(UInt64.max),"unavailable":null,"body":"confirmed","read_at":null}

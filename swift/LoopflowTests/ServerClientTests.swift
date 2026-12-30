@@ -657,7 +657,7 @@ struct ServerClientTests {
             _ = try await ServerClient.read(.machineLs, location: peer.location)
             Issue.record("A stalled handshake produced a reading")
         } catch {
-            #expect(error.localizedDescription == "Loopflow server did not answer within 10s; check `lf server status`")
+            #expect(error.localizedDescription == "Loopflow server did not answer within 10s; check lf server status")
         }
         let elapsed = Date().timeIntervalSince(started)
         #expect(elapsed >= 9 && elapsed < 20, "waited \(elapsed)s")
@@ -854,7 +854,7 @@ struct ServerClientTests {
         await #expect {
             try await location.path()
         } throws: { error in
-            error.localizedDescription == "Loopflow's server isn't running. Open Loopflow, or run `lf install server`. Connection refused"
+            error.localizedDescription == "Loopflow's server isn't running. Open Loopflow, or run lf install server. Connection refused"
         }
         #expect(try await location.path() == "/fixture")
     }

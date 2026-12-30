@@ -697,7 +697,7 @@ struct OffscreenSnapshotHarnessTests {
         if scene == .themeFailures {
             await appearance.reload()
             await appearance.selectTheme("Nope", notices: NoticeCenter(), manager: nil)
-            let guidance = "Loopflow's server isn't running. Open Loopflow, or run `lf install server`."
+            let guidance = "Loopflow's server isn't running. Open Loopflow, or run lf install server."
             return try await renderMounted(settings, press: nil, visible: guidance, size: size,
                                            theme: theme, density: density, alsoVisible: "No theme named “Nope”.", capture: { host in
                 try await host.expectMachineError("Connection refused")

@@ -51,7 +51,7 @@ far. See [Keep going when a provider runs out](config.md#keep-going-when-a-provi
 | Transient failure handled by Loopflow (rate limit, overload, 5xx, disconnect, startup timeout) | Retries the same agent 4 times (2 s, 5 s, 15 s, 30 s), then follows fallbacks without entering the usage-limit wait |
 | Flow step refused on a usage limit or revoked login | Waits 1, then 5 minutes and retries the same agent in a fresh process with the Machine's current login (resuming the thread if started), once per provider; then follows fallbacks |
 | Flow step's order exhausted on a usage limit | Waits 5, 15, 30, then 60 minutes, retrying from the first entry after each; then stops with the error |
-| Revoked or missing login (once retries are spent, or when signed out before launch) | Skips that provider's remaining models and tries the next provider, or stops with sign-in instructions; a missing login never waits |
+| Revoked or missing login (once retries are spent, or when signed out before launch) | Skips that provider's remaining models (for Pi and OpenCode, the same upstream provider) and tries the next provider, or stops with sign-in instructions; a missing login never waits |
 | Configured harness missing or unsigned-in on this Machine | Falls back to the first usable configured fallback, then a usable installed native harness; explicit `-a` and established threads keep their harness |
 | No usable harness or login on this Machine | Reports which executables or logins are missing and stops recovery until inputs change (no backoff retry loop) |
 

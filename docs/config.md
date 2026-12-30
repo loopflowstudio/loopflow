@@ -111,7 +111,9 @@ Headless work follows the configured `agents` order. When a provider reports an
 unavailable model or a missing login, the run moves on immediately. For transient
 failures Loopflow handles, it retries the same agent after 2, 5, 15, and 30
 seconds before moving on. A revoked or missing login skips the remaining models
-on that provider. Each move prints the provider's error and the next agent. See
+on that provider (or upstream provider for `pi:provider/model` and
+`opencode:provider/model`). Each move prints the provider's error and the next
+agent. See
 [Rate limits and usage refusals](troubleshooting.md#rate-limits-and-usage-refusals).
 
 - A new Session or worker walks the Skill’s model order on its execution Machine.
@@ -523,6 +525,20 @@ only in the terminal running `lf resume` do not reach the work session.
 
 Headless runs use Pi RPC and interactive runs keep Pi's native terminal UI. Pi
 does not sandbox tools and does not support cross-harness history transfer.
+
+Headless Pi steps classify usage limits, revoked or missing credentials,
+unavailable models, and transient errors (rate limits, overload, 5xx,
+disconnects) from Pi's structured RPC error events and startup stderr, never
+from assistant text. A revoked or missing credential on one upstream provider
+skips remaining entries on that upstream provider while still trying other
+upstream providers or harnesses in `agents`:
+
+```bash
+lf set --global agents pi:anthropic/claude-sonnet-4-6,pi:openai/gpt-5,claude
+lf run LOO-12
+lf work show LOO-12
+#   implement went on under pi:openai/gpt-5 after: pi_signed_out: No API key found for anthropic.
+```
 
 ### Antigravity
 

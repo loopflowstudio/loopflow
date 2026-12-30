@@ -1,0 +1,7 @@
+- path: rust/loopflow-execution/src/transport/connection.rs
+  note: Unobserved terminal end now publishes ended with close null and a reattach message.
+- path: rust/loopflow-execution/src/transport/registry.rs
+  note: Local Ended answer returns None instead of retrying.
+- path: rust/loopflow/tests/transport_tests.rs
+- path: swift/Loopflow/Services/Ghostty/GhosttyTerminalView.swift
+- path: docs/sessions.md

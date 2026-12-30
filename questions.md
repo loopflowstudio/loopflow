@@ -14,3 +14,5 @@
 
 4. Pass 1 treats a Codex input with a lost rollout as a fresh input. Only a bootstrap that never recorded a thread can reuse its captured prompt. Admission selects the current input's thread by primary key. The CLI manifest test compares the physical path because macOS resolves /var to /private/var.
 5. Pass 3 uses session_launch_contract.rs for all CLI proofs because its Fixture already isolates all four providers and the Machine server.
+
+- CI repair treats a Claude transcript at the assigned launch ID as saved even when a hook never selected it. Startup Git counts stop at the provider readiness marker.

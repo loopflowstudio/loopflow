@@ -1,0 +1,16 @@
+<h1>QA: FailureText at remaining Desktop callouts</h1>
+<p>Fresh <code>loopflow-dev.py screenshots</code> at HEAD (exit 0); focused callout/session/settings suites passed earlier (callout-check2.log).</p>
+<h2>Inspected</h2>
+<ul>
+<li><b>Shell closure (Dark)</b>: authored "It may have happened; refresh before retrying." in Atkinson, raw <code>transport: connection lost</code> alone in mono.</li>
+<li><b>Pane failures (Terracotta)</b>: guidance in Atkinson under title, diagnostic in mono, actions intact.</li>
+<li><b>Session feed + viewer (Light)</b>: guidance/diagnostic split; viewer error is diagnostic-only.</li>
+<li><b>Routing/spend (Light)</b>: guidance present only where authored; no leaked IDs or paths.</li>
+</ul>
+<img src="screenshots/desktop-shell-close-failure-pane-loopflow-dark.png" width="640">
+<img src="screenshots/desktop-pane-failures-pane-terracotta.png" width="440">
+<img src="screenshots/desktop-session-failure-pane-loopflow-light.png" width="640">
+<img src="screenshots/desktop-routing-failure-pane-loopflow-light.png" width="440">
+<h2>Not reached</h2>
+<p>No live failing Machine, so uncertain-write paths (<code>outcome_unknown</code>) were seen through fixtures only. Chat turn-diff failure has no snapshot scene (assumed in questions.md). Not every theme/size of every PNG was opened.</p>
+<h2>Still broken</h2><p>Nothing found.</p>

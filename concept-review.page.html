@@ -1,81 +1,77 @@
 <h1>Concept review — failure text on Desktop callouts</h1>
-<p><strong>Area:</strong> how Loopflow Desktop (and the two views it shares with Loopflow Mobile) shows a caught error, for one laptop talking to its own Machine and one always-on remote Machine. Plan review at <code data-no-check>56770f7d16</code>; no code exists yet. <code>.lf/scratch/plan.md</code> had no <code>## Review targets</code>, so none are scored.</p>
+<p><strong>Area:</strong> how Loopflow Desktop (and the two views it shares with Loopflow Mobile) shows a caught error, for one laptop talking to its own Machine and one always-on remote Machine. Built review at <code data-no-check>6a5abe4665</code>, three commits over <code data-no-check>56770f7d16</code>. <code>.lf/scratch/plan.md</code> has no <code>## Review targets</code>, so none are scored; the plan's closing greps stand in and both hold.</p>
 
 <h2>Domain vs code</h2>
-<p>The domain has one idea: a failure is <em>what Loopflow says about it</em> (authored, Atkinson) plus <em>what the Machine or OS said</em> (verbatim, selectable mono). <code>FailureText</code> is that idea, and <code>FailureText(error)</code> is its only constructor from an <code>Error</code>.</p>
+<p>The domain has one idea: a failure is <em>what Loopflow says about it</em> (authored, Atkinson) plus <em>what the Machine or OS said</em> (verbatim, selectable mono). <code>FailureText</code> is that idea and <code>FailureText(error)</code> its only constructor from an <code>Error</code>.</p>
 <lf-file path="swift/Loopflow/Services/FailureText.swift" lines="4-21"></lf-file>
 <ul>
-  <li><strong>Matches:</strong> 30-odd sites already carry it (<code>Reading.failed</code>, <code>InlineCallout(_:failure:)</code>, <code>StateView(_:failure:)</code>). The plan's retype-in-place table adds no noun and deletes one (<code>RowError.message</code>).</li>
-  <li><strong>Mismatch:</strong> 26 callouts still take <code>machine:</code> + <code>tone: .failure</code>. They are three different things wearing one initializer: caught errors flattened through <code>localizedDescription</code> (the bug), wire strings that never were a Swift <code>Error</code> (fine), and Desktop-authored sentences passed as <code>machine:</code> (wrong font).</li>
+  <li><strong>Matches now:</strong> all nineteen planned surfaces carry <code>FailureText</code> from catch to view. No <code>String</code> mirror survives beside any of them, and no new noun was added. <code>RowError.message</code> is gone.</li>
+  <li><strong>Matches, tighter than planned:</strong> three sites that held a value and an error as two optionals (<code>WorkDetailView</code>, <code>LandedDetail</code>, <code>SessionChatView</code>) now hold one <code>Reading</code>. <code>FollowUpForm</code> holds the submission and its failure as one tuple, so "there is a failure" and "there is a request to reuse" cannot disagree.</li>
+  <li><strong>Remaining mismatch:</strong> <code>AppearanceStore</code> (deferred by the plan), and one new small one below.</li>
 </ul>
 
-<h2>Biggest mismatch: the plan's boundary was a line list</h2>
-<p>The plan migrated the thirteen sites the Task named and deferred nine "unnamed" ones to a follow-up. Read against the code, six of those nine are the same catch → <code>String</code> → mono path, and the follow-up would be this Task again. One of them is a write.</p>
-
-<lf-component name="before-after">
-  <div slot="before">
-    <p><strong>Plan as written.</strong> A failed checkout relocate stays on <code>String</code>. On a dropped reply the person sees one mono line: <code>transport: connection lost. It may have happened; refresh before retrying.</code></p>
-    <lf-file path="swift/LoopflowMac/Repositories/RepositoryCheckout.swift" lines="49-53"></lf-file>
-    <lf-file path="swift/LoopflowMac/Repositories/RepositoryCheckout.swift" lines="111-119"></lf-file>
-  </div>
-  <div slot="after">
-    <p><strong>Plan as revised (proposed, not built).</strong> Same three-line retype as every named site. The guidance reads in Atkinson above the mono diagnostic.</p>
-<pre>@State private var failure: FailureText?
-…
-if let failure {
-    InlineCallout("Couldn’t update checkout", failure: failure) {
-        Button("Dismiss") { self.failure = nil }
-    }
-}
-…
-} catch {
-    failure = FailureText(error)
-}</pre>
-  </div>
-</lf-component>
-
-<p><strong>The rule now in the plan:</strong> a caught <code>Error</code> reaches its view as <code>FailureText</code>; <code>InlineCallout(machine:tone:.failure)</code> takes only text that was never a Swift <code>Error</code>. That sorts all 26 sites without a list:</p>
+<h2>Closing checks</h2>
 <table>
-  <tr><th>Kind</th><th>Sites</th><th>Disposition</th></tr>
-  <tr><td>Caught error, named by the Task</td><td>13</td><td>migrate (unchanged from the plan)</td></tr>
-  <tr><td>Caught error, missed by the Task</td><td><code>LoopflowApp:347</code>, <code>RepositoryCheckout:50</code>, <code>SettingsTargetPicker:59</code>, <code>MachineConnections:53,73</code>, <code>MobileSettings:54</code></td><td><strong>folded into this work</strong></td></tr>
-  <tr><td>Caught error, costly</td><td><code>ThemeChooser:20,23</code> via <code>AppearanceStore</code></td><td>separate outcome</td></tr>
-  <tr><td>Wire string</td><td><code>WorkMemoryView:147</code>, <code>RepositorySetup:117</code>, <code>RepositoriesWindowView:240,243</code></td><td>stay on <code>machine:</code></td></tr>
-  <tr><td>Not an error</td><td><code>ThemeEditor:73</code> (plus <code>WorkFilesView:245</code> and the Design Catalog, which use other tones)</td><td>stay</td></tr>
+  <tr><th>Check</th><th>Result at HEAD</th></tr>
+  <tr><td><code>grep 'machine: .*tone: .failure'</code> over <code>swift/LoopflowMac swift/Loopflow</code></td><td>Met. Eight hits: wire strings (<code>RepositorySetup:117</code>, <code>WorkMemoryView:147</code>, <code>RepositoriesWindowView:240,243</code>), the validation list (<code>ThemeEditor:73</code>), the deferred pair (<code>ThemeChooser:20,23</code>) and the adapter itself (<code>FailureText+Views:12</code>).</td></tr>
+  <tr><td><code>grep localizedDescription</code> over the four folded files</td><td>Met. No hits.</td></tr>
+  <tr><td>Trust boundary: wire and OS text enters as <code>.machine</code></td><td>Met. <code>PrBody.unavailable</code>, transcript <code>.unreadable</code>, <code>.unreachable(reason)</code> and <code>MachineMobileStatus.error</code> are all <code>.machine</code>; the only <code>.sentence</code> producers added are the two Desktop-authored connection reasons.</td></tr>
+  <tr><td>Rendered split</td><td>Met by the QA pass (<code>.lf/scratch/qa.page.html</code>): guidance in Atkinson above mono diagnostic in the shell-close and session-failure scenes.</td></tr>
 </table>
 
-<p>Two of the folded sites show the mismatch more sharply than any named one.</p>
-<p><code>MobileSetup</code> unwraps the split by hand and throws it away:</p>
-<lf-file path="swift/LoopflowMac/Views/MobileSettings.swift" lines="146-154"></lf-file>
-<p>Both arms become <code>catch { self.error = FailureText(error) }</code>.</p>
-<p><code>MachineConnectionHealth.error</code> mixes two Desktop-authored sentences, one wire reason and (at <code>:131</code>) one caught error in a single <code>String</code>, all rendered mono:</p>
-<lf-file path="swift/LoopflowMac/Views/MachineConnections.swift" lines="19-36"></lf-file>
-<p>Retyped to <code>.error(FailureText)</code>: lines 32 and 34 become <code>.sentence</code> (visible change: "Not answering; last read …" moves to Atkinson), line 33 <code>.machine(reason)</code>.</p>
-<p>No test pins any of the six sites' strings; <code>SettingsWorkflowTests:425-445</code> and <code>MobilePairingTests</code> construct the types and keep compiling.</p>
+<h2>The sharpest before and after</h2>
+<p><code>MobileSetup</code> used to unwrap the split by hand and throw half away. One arm now does what the type already knew.</p>
+<lf-component name="before-after">
+  <div slot="before">
+    <lf-file path="swift/LoopflowMac/Views/MobileSettings.swift" lines="146-154" rev="base"></lf-file>
+  </div>
+  <div slot="after">
+    <lf-file path="swift/LoopflowMac/Views/MobileSettings.swift" lines="146-153"></lf-file>
+  </div>
+</lf-component>
+<p><code>MachineConnectionHealth.error</code> used to mix two Desktop sentences, a wire reason and a caught error in one mono <code>String</code>. Each now says which it is:</p>
+<lf-diff path="swift/LoopflowMac/Views/MachineConnections.swift" lines="19-36"></lf-diff>
+
+<h2>Biggest remaining mismatch: one refresh, three spellings</h2>
+<p>"Run a throwing read and fold the result into a <code>Reading</code>" is one idea. It has a helper, but the helper lives in a Desktop-only file named for repositories, so the two shared views spell it by hand.</p>
+<lf-component name="before-after">
+  <div slot="before">
+    <p><strong>Today.</strong> The helper, in <code>LoopflowMac</code>:</p>
+    <lf-file path="swift/LoopflowMac/Repositories/RepositoriesStore.swift" lines="5-10"></lf-file>
+    <p>and a hand-rolled copy in the shared module (another sits in <code>LandedDetail</code>):</p>
+    <lf-file path="swift/Loopflow/Views/Chat/SessionChatView.swift" lines="371-386"></lf-file>
+  </div>
+  <div slot="after">
+    <p><strong>Recommended, separate and small.</strong> Move <code>refreshed(by:)</code> beside <code>Reading</code> in <code>swift/Loopflow/Services/Reading.swift</code>. The two shared views keep their own cancellation arm (a cancelled read must not become a failure) and call the helper for the rest. Nobody sees a difference.</p>
+  </div>
+</lf-component>
+<p>Not a blocker: every spelling produces the same <code>Reading</code>, and the hand-rolled ones exist because of a real difference (cancellation), not by accident.</p>
 
 <h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="Scope follows the rule, not the Task's line list" recommendation="Fix here">
-  <p><em>This work.</em> Applied to <code>plan.md</code>: six rows added to the noun inventory and surfaces table, pass 2 extended, closing greps tightened to "never-an-Error callers plus <code>ThemeChooser:20,23</code>". Reversible — to shrink back, drop the six rows. Headless call recorded in <code>questions.md</code>.</p>
+<lf-component name="decision" id="f1" title="Reading.refreshed lives in RepositoriesStore.swift" recommendation="File Task">
+  <p><em>Separate outcome, under one pass.</em> Described above. Also: <code>Reading</code>'s doc comment calls it "the Machine's last answer to one subscription"; five one-shot reads use it now, so the comment is narrower than the type.</p>
 </lf-component>
 
 <lf-component name="decision" id="f2" title="AppearanceStore still flattens caught errors" recommendation="File Task">
-  <p><em>Separate outcome, about one pass.</em> <code>readFailure</code> is fed by <code>ServerClient</code> reads, so authored prose can land in mono at <code>ThemeChooser:20</code>. It is not a three-line retype: the same strings feed the title-bar notice (<code>LoopflowApp:373</code>), <code>Notice(failure, key: "theme")</code>, a path-prefixed migration failure and theme tests. Once done, no catch feeds <code>machine:</code> and a <code>DesignDisciplineTests</code> rule could hold the line.</p>
+  <p><em>Separate outcome, about one pass.</em> Unchanged from the plan review. <code>readFailure</code> is fed by <code>ServerClient</code> reads, so authored prose lands in mono at <code>ThemeChooser:20</code>. The same strings feed the title-bar notice, a <code>Notice</code>, a path-prefixed migration failure and theme tests. Once done, no catch feeds <code>machine:</code> and a <code>DesignDisciplineTests</code> rule could hold the line.</p>
   <lf-file path="swift/LoopflowMac/Design/AppearanceStore.swift" lines="163-168"></lf-file>
 </lf-component>
 
 <lf-component name="decision" id="f3" title="One uncertain write, two one-line renderings" recommendation="File Task">
-  <p><em>Separate outcome, small.</em> <code>ServerError.errorDescription</code> says "<em>message</em>. It may have happened; …"; <code>FailureText.line</code> says "It may have happened; … <em>message</em>". After this Task a failed setting save shows the row in <code>FailureText</code> order and its <code>Notice(error.localizedDescription)</code> in the other. About 70 <code>localizedDescription</code> uses remain, mostly Notices and logs. Candidate rule: one-line surfaces use <code>FailureText(error).line</code>. The plan deliberately leaves <code>ScopedSettingsModel.report</code> alone.</p>
+  <p><em>Separate outcome, small.</em> Now visible in built code: a failed setting save shows the row as "It may have happened; … <em>message</em>" and posts a Notice reading "<em>message</em>. It may have happened; …". Candidate rule: one-line surfaces use <code>FailureText(error).line</code>.</p>
   <lf-file path="swift/LoopflowMac/Services/ScopedSettingsModel.swift" lines="224-227"></lf-file>
 </lf-component>
 
 <lf-component name="decision" id="f4" title="Notes — no action proposed" recommendation="Drop">
   <ul>
-    <li><code>fileAccess: Result&lt;FileAccess?, Error&gt;</code> is the one state that stores the <code>Error</code> rather than <code>FailureText</code>. Harmless; <code>RowError</code> survives for the same reason (<code>isConflict</code> needs the <code>ServerError</code> code).</li>
-    <li><code>SessionChatView</code> and <code>ProofOfWorkStrip</code> hand-build title + <code>inlineText</code> + Retry. The Task directs <code>inlineText</code>; whether those become <code>InlineCallout(_:failure:)</code> is a visual choice.</li>
-    <li><code>PrBody.unavailable(reason)</code> and transcript <code>.unreadable(reason)</code> are tagged <code>.machine</code> by assumption. If the Machine ever authors those, the wire should carry the split.</li>
+    <li><code>fileAccess: Result&lt;FileAccess?, Error&gt;</code> and <code>RowError</code> keep the <code>Error</code> or its code because <code>isConflict</code> needs what <code>FailureText</code> drops. Harmless.</li>
+    <li><code>LandedDetail.failure</code> reads two channels: <code>Reading.failure</code> (the read threw) and <code>PrBody.unavailable</code> inside a successful value (the Machine answered "no"). Both are real and distinct; the computed property is the right single place to join them.</li>
+    <li><code>SessionChatView</code> and <code>ProofOfWorkStrip</code> hand-build title + <code>inlineText</code> + Retry. Whether those become <code>InlineCallout(_:failure:)</code> is a visual choice.</li>
+    <li><code>PrBody.unavailable(reason)</code> and transcript <code>.unreadable(reason)</code> are <code>.machine</code> by assumption. If the Machine ever authors those, the wire should carry the split.</li>
+    <li>Speculative: <code>WorkDetailView.detail</code> is view state keyed by nothing, so after a failed read for a newly selected Work the previous Work's detail can sit under the callout. Same before this change; not chased to a real case.</li>
   </ul>
 </lf-component>
 
 <h2>Open questions</h2>
-<p>None blocks implementation and nothing here is irreversible: Swift-only, no wire, schema or persistence change. Findings f2–f4 sit under <code>## Deferred findings</code> in <code>plan.md</code> for <code>ship-review</code>.</p>
+<p>None. Nothing here is irreversible: Swift only, no wire, schema or persistence change. The two PNG baselines for session-feed and shell-close failures change by design. Affected Swift suites at <code data-no-check>6a5abe4665</code> are left to gate; the compress pass and the screenshot build ran at HEAD.</p>

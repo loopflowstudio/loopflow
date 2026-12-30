@@ -1152,10 +1152,10 @@ button.lf-mark-number {
 <body>
 <main class="lf-page">
 <h1>Concept review — failure text on Desktop callouts</h1>
-<p><strong>Area:</strong> how Loopflow Desktop (and the two views it shares with Loopflow Mobile) shows a caught error, for one laptop talking to its own Machine and one always-on remote Machine. Plan review at <code data-no-check>56770f7d16</code>; no code exists yet. <code>.lf/scratch/plan.md</code> had no <code>## Review targets</code>, so none are scored.</p>
+<p><strong>Area:</strong> how Loopflow Desktop (and the two views it shares with Loopflow Mobile) shows a caught error, for one laptop talking to its own Machine and one always-on remote Machine. Built review at <code data-no-check>6a5abe4665</code>, three commits over <code data-no-check>56770f7d16</code>. <code>.lf/scratch/plan.md</code> has no <code>## Review targets</code>, so none are scored; the plan's closing greps stand in and both hold.</p>
 
 <h2>Domain vs code</h2>
-<p>The domain has one idea: a failure is <em>what Loopflow says about it</em> (authored, Atkinson) plus <em>what the Machine or OS said</em> (verbatim, selectable mono). <code>FailureText</code> is that idea, and <code>FailureText(error)</code> is its only constructor from an <code>Error</code>.</p>
+<p>The domain has one idea: a failure is <em>what Loopflow says about it</em> (authored, Atkinson) plus <em>what the Machine or OS said</em> (verbatim, selectable mono). <code>FailureText</code> is that idea and <code>FailureText(error)</code> its only constructor from an <code>Error</code>.</p>
 <div class="lf-codeblock" data-path="swift/Loopflow/Services/FailureText.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/FailureText.swift</span><span class="lf-codeblock-range">:4-21</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="4"><td class="lf-ln lf-ln-single">4</td><td>public enum FailureText: Hashable, Sendable {</td></tr>
 <tr class="lf-code-row" data-line="5"><td class="lf-ln lf-ln-single">5</td><td>    case sentence(String, machine: String? = nil)</td></tr>
@@ -1177,117 +1177,136 @@ button.lf-mark-number {
 <tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>    }</td></tr>
 </tbody></table></div></div>
 <ul>
-  <li><strong>Matches:</strong> 30-odd sites already carry it (<code>Reading.failed</code>, <code>InlineCallout(_:failure:)</code>, <code>StateView(_:failure:)</code>). The plan's retype-in-place table adds no noun and deletes one (<code>RowError.message</code>).</li>
-  <li><strong>Mismatch:</strong> 26 callouts still take <code>machine:</code> + <code>tone: .failure</code>. They are three different things wearing one initializer: caught errors flattened through <code>localizedDescription</code> (the bug), wire strings that never were a Swift <code>Error</code> (fine), and Desktop-authored sentences passed as <code>machine:</code> (wrong font).</li>
+  <li><strong>Matches now:</strong> all nineteen planned surfaces carry <code>FailureText</code> from catch to view. No <code>String</code> mirror survives beside any of them, and no new noun was added. <code>RowError.message</code> is gone.</li>
+  <li><strong>Matches, tighter than planned:</strong> three sites that held a value and an error as two optionals (<code>WorkDetailView</code>, <code>LandedDetail</code>, <code>SessionChatView</code>) now hold one <code>Reading</code>. <code>FollowUpForm</code> holds the submission and its failure as one tuple, so "there is a failure" and "there is a request to reuse" cannot disagree.</li>
+  <li><strong>Remaining mismatch:</strong> <code>AppearanceStore</code> (deferred by the plan), and one new small one below.</li>
 </ul>
 
-<h2>Biggest mismatch: the plan's boundary was a line list</h2>
-<p>The plan migrated the thirteen sites the Task named and deferred nine "unnamed" ones to a follow-up. Read against the code, six of those nine are the same catch → <code>String</code> → mono path, and the follow-up would be this Task again. One of them is a write.</p>
+<h2>Closing checks</h2>
+<table>
+  <tr><th>Check</th><th>Result at HEAD</th></tr>
+  <tr><td><code>grep 'machine: .*tone: .failure'</code> over <code>swift/LoopflowMac swift/Loopflow</code></td><td>Met. Eight hits: wire strings (<code>RepositorySetup:117</code>, <code>WorkMemoryView:147</code>, <code>RepositoriesWindowView:240,243</code>), the validation list (<code>ThemeEditor:73</code>), the deferred pair (<code>ThemeChooser:20,23</code>) and the adapter itself (<code>FailureText+Views:12</code>).</td></tr>
+  <tr><td><code>grep localizedDescription</code> over the four folded files</td><td>Met. No hits.</td></tr>
+  <tr><td>Trust boundary: wire and OS text enters as <code>.machine</code></td><td>Met. <code>PrBody.unavailable</code>, transcript <code>.unreadable</code>, <code>.unreachable(reason)</code> and <code>MachineMobileStatus.error</code> are all <code>.machine</code>; the only <code>.sentence</code> producers added are the two Desktop-authored connection reasons.</td></tr>
+  <tr><td>Rendered split</td><td>Met by the QA pass (<code>.lf/scratch/qa.page.html</code>): guidance in Atkinson above mono diagnostic in the shell-close and session-failure scenes.</td></tr>
+</table>
 
+<h2>The sharpest before and after</h2>
+<p><code>MobileSetup</code> used to unwrap the split by hand and throw half away. One arm now does what the type already knew.</p>
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p><strong>Plan as written.</strong> A failed checkout relocate stays on <code>String</code>. On a dropped reply the person sees one mono line: <code>transport: connection lost. It may have happened; refresh before retrying.</code></p>
-    <div class="lf-codeblock" data-path="swift/LoopflowMac/Repositories/RepositoryCheckout.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Repositories/RepositoryCheckout.swift</span><span class="lf-codeblock-range">:49-53</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>            if let failure {</td></tr>
-<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td>                InlineCallout(&quot;Couldn’t update checkout&quot;, machine: failure, tone: .failure) {</td></tr>
-<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td>                    Button(&quot;Dismiss&quot;) { self.failure = nil }</td></tr>
-<tr class="lf-code-row" data-line="52"><td class="lf-ln lf-ln-single">52</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="53"><td class="lf-ln lf-ln-single">53</td><td>            }</td></tr>
-</tbody></table></div></div>
-    <div class="lf-codeblock" data-path="swift/LoopflowMac/Repositories/RepositoryCheckout.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Repositories/RepositoryCheckout.swift</span><span class="lf-codeblock-range">:111-119</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="111"><td class="lf-ln lf-ln-single">111</td><td>    private func submit(_ change: RepositoryChange) {</td></tr>
-<tr class="lf-code-row" data-line="112"><td class="lf-ln lf-ln-single">112</td><td>        Task {</td></tr>
-<tr class="lf-code-row" data-line="113"><td class="lf-ln lf-ln-single">113</td><td>            do {</td></tr>
-<tr class="lf-code-row" data-line="114"><td class="lf-ln lf-ln-single">114</td><td>                try await store.change(change, on: report)</td></tr>
-<tr class="lf-code-row" data-line="115"><td class="lf-ln lf-ln-single">115</td><td>                reset()</td></tr>
-<tr class="lf-code-row" data-line="116"><td class="lf-ln lf-ln-single">116</td><td>            } catch {</td></tr>
-<tr class="lf-code-row" data-line="117"><td class="lf-ln lf-ln-single">117</td><td>                failure = error.localizedDescription</td></tr>
-<tr class="lf-code-row" data-line="118"><td class="lf-ln lf-ln-single">118</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="119"><td class="lf-ln lf-ln-single">119</td><td>        }</td></tr>
+    <div class="lf-codeblock" data-path="swift/LoopflowMac/Views/MobileSettings.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Views/MobileSettings.swift</span><span class="lf-codeblock-range">:146-154 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="146"><td class="lf-ln lf-ln-single">146</td><td>        guard !busy else { return }</td></tr>
+<tr class="lf-code-row" data-old-line="147"><td class="lf-ln lf-ln-single">147</td><td>        self.activity = activity</td></tr>
+<tr class="lf-code-row" data-old-line="148"><td class="lf-ln lf-ln-single">148</td><td>        error = nil</td></tr>
+<tr class="lf-code-row" data-old-line="149"><td class="lf-ln lf-ln-single">149</td><td>        defer { self.activity = nil }</td></tr>
+<tr class="lf-code-row" data-old-line="150"><td class="lf-ln lf-ln-single">150</td><td>        do { try await body() }</td></tr>
+<tr class="lf-code-row" data-old-line="151"><td class="lf-ln lf-ln-single">151</td><td>        catch is CancellationError { }</td></tr>
+<tr class="lf-code-row" data-old-line="152"><td class="lf-ln lf-ln-single">152</td><td>        catch let failure as RegistryQueryError { error = failure.message }</td></tr>
+<tr class="lf-code-row" data-old-line="153"><td class="lf-ln lf-ln-single">153</td><td>        catch { self.error = error.localizedDescription }</td></tr>
+<tr class="lf-code-row" data-old-line="154"><td class="lf-ln lf-ln-single">154</td><td>    }</td></tr>
 </tbody></table></div></div>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p><strong>Plan as revised (proposed, not built).</strong> Same three-line retype as every named site. The guidance reads in Atkinson above the mono diagnostic.</p>
-<pre>@State private var failure: FailureText?
-…
-if let failure {
-    InlineCallout("Couldn’t update checkout", failure: failure) {
-        Button("Dismiss") { self.failure = nil }
-    }
-}
-…
-} catch {
-    failure = FailureText(error)
-}</pre>
-  
-  </div>
-</div>
-
-
-<p><strong>The rule now in the plan:</strong> a caught <code>Error</code> reaches its view as <code>FailureText</code>; <code>InlineCallout(machine:tone:.failure)</code> takes only text that was never a Swift <code>Error</code>. That sorts all 26 sites without a list:</p>
-<table>
-  <tr><th>Kind</th><th>Sites</th><th>Disposition</th></tr>
-  <tr><td>Caught error, named by the Task</td><td>13</td><td>migrate (unchanged from the plan)</td></tr>
-  <tr><td>Caught error, missed by the Task</td><td><code>LoopflowApp:347</code>, <code>RepositoryCheckout:50</code>, <code>SettingsTargetPicker:59</code>, <code>MachineConnections:53,73</code>, <code>MobileSettings:54</code></td><td><strong>folded into this work</strong></td></tr>
-  <tr><td>Caught error, costly</td><td><code>ThemeChooser:20,23</code> via <code>AppearanceStore</code></td><td>separate outcome</td></tr>
-  <tr><td>Wire string</td><td><code>WorkMemoryView:147</code>, <code>RepositorySetup:117</code>, <code>RepositoriesWindowView:240,243</code></td><td>stay on <code>machine:</code></td></tr>
-  <tr><td>Not an error</td><td><code>ThemeEditor:73</code> (plus <code>WorkFilesView:245</code> and the Design Catalog, which use other tones)</td><td>stay</td></tr>
-</table>
-
-<p>Two of the folded sites show the mismatch more sharply than any named one.</p>
-<p><code>MobileSetup</code> unwraps the split by hand and throws it away:</p>
-<div class="lf-codeblock" data-path="swift/LoopflowMac/Views/MobileSettings.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Views/MobileSettings.swift</span><span class="lf-codeblock-range">:146-154</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+    <div class="lf-codeblock" data-path="swift/LoopflowMac/Views/MobileSettings.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Views/MobileSettings.swift</span><span class="lf-codeblock-range">:146-153</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td>        guard !busy else { return }</td></tr>
 <tr class="lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td>        self.activity = activity</td></tr>
 <tr class="lf-code-row" data-line="148"><td class="lf-ln lf-ln-single">148</td><td>        error = nil</td></tr>
 <tr class="lf-code-row" data-line="149"><td class="lf-ln lf-ln-single">149</td><td>        defer { self.activity = nil }</td></tr>
 <tr class="lf-code-row" data-line="150"><td class="lf-ln lf-ln-single">150</td><td>        do { try await body() }</td></tr>
 <tr class="lf-code-row" data-line="151"><td class="lf-ln lf-ln-single">151</td><td>        catch is CancellationError { }</td></tr>
-<tr class="lf-code-row" data-line="152"><td class="lf-ln lf-ln-single">152</td><td>        catch let failure as RegistryQueryError { error = failure.message }</td></tr>
-<tr class="lf-code-row" data-line="153"><td class="lf-ln lf-ln-single">153</td><td>        catch { self.error = error.localizedDescription }</td></tr>
-<tr class="lf-code-row" data-line="154"><td class="lf-ln lf-ln-single">154</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="152"><td class="lf-ln lf-ln-single">152</td><td>        catch { self.error = FailureText(error) }</td></tr>
+<tr class="lf-code-row" data-line="153"><td class="lf-ln lf-ln-single">153</td><td>    }</td></tr>
 </tbody></table></div></div>
-<p>Both arms become <code>catch { self.error = FailureText(error) }</code>.</p>
-<p><code>MachineConnectionHealth.error</code> mixes two Desktop-authored sentences, one wire reason and (at <code>:131</code>) one caught error in a single <code>String</code>, all rendered mono:</p>
+  
+  </div>
+</div>
+
+<p><code>MachineConnectionHealth.error</code> used to mix two Desktop sentences, a wire reason and a caught error in one mono <code>String</code>. Each now says which it is:</p>
 <div class="lf-codeblock" data-path="swift/LoopflowMac/Views/MachineConnections.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Views/MachineConnections.swift</span><span class="lf-codeblock-range">:19-36</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>enum MachineConnectionHealth: Sendable {</td></tr>
-<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>    case checking, reachable, error(String), endedRental(String)</td></tr>
-<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td></td></tr>
-<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>    /// An ended rental leaves the `machines.state` roster, so the listing says it first.</td></tr>
-<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>    init(id: String, listed: ListedMachine?, reading: MachineReadingValue&lt;MachineState&gt;?) {</td></tr>
-<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>        if let ended = listed?.rentalEnded {</td></tr>
-<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>            self = .endedRental(ended)</td></tr>
-<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>            return</td></tr>
-<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>        switch reading {</td></tr>
-<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>        case .live: self = .reachable</td></tr>
-<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>        case .cached(_, let value):</td></tr>
-<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>            let read = value.observedAt.date</td></tr>
-<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>            self = .error(&quot;Not answering; last read \(read.formatted(date: .abbreviated, time: .shortened))&quot;)</td></tr>
-<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>        case .unreachable(_, let reason): self = .error(reason)</td></tr>
-<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>        case nil: self = .error(&quot;Machine \(id) is no longer registered&quot;)</td></tr>
-<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>    }</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -17,7 +17,7 @@ struct ListedMachine: Decodable, Sendable {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="19" data-line="19"><td class="lf-ln lf-ln-old">19</td><td class="lf-ln lf-ln-new">19</td><td class="lf-sign"> </td><td>enum MachineConnectionHealth: Sendable {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="20"><td class="lf-ln lf-ln-old">20</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    case checking, reachable, error(String), endedRental(String)</td></tr>
+<tr class="lf-add lf-code-row" data-line="20"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">20</td><td class="lf-sign">+</td><td>    case checking, reachable, error(FailureText), endedRental(String)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="21" data-line="21"><td class="lf-ln lf-ln-old">21</td><td class="lf-ln lf-ln-new">21</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="22" data-line="22"><td class="lf-ln lf-ln-old">22</td><td class="lf-ln lf-ln-new">22</td><td class="lf-sign"> </td><td>    /// An ended rental leaves the `machines.state` roster, so the listing says it first.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="23" data-line="23"><td class="lf-ln lf-ln-old">23</td><td class="lf-ln lf-ln-new">23</td><td class="lf-sign"> </td><td>    init(id: String, listed: ListedMachine?, reading: MachineReadingValue&lt;MachineState&gt;?) {</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -29,9 +29,9 @@ enum MachineConnectionHealth: Sendable {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="29" data-line="29"><td class="lf-ln lf-ln-old">29</td><td class="lf-ln lf-ln-new">29</td><td class="lf-sign"> </td><td>        case .live: self = .reachable</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="30" data-line="30"><td class="lf-ln lf-ln-old">30</td><td class="lf-ln lf-ln-new">30</td><td class="lf-sign"> </td><td>        case .cached(_, let value):</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="31" data-line="31"><td class="lf-ln lf-ln-old">31</td><td class="lf-ln lf-ln-new">31</td><td class="lf-sign"> </td><td>            let read = value.observedAt.date</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="32"><td class="lf-ln lf-ln-old">32</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            self = .error(&quot;Not answering; last read \(read.formatted(date: .abbreviated, time: .shortened))&quot;)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="33"><td class="lf-ln lf-ln-old">33</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        case .unreachable(_, let reason): self = .error(reason)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="34"><td class="lf-ln lf-ln-old">34</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        case nil: self = .error(&quot;Machine \(id) is no longer registered&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="32"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">32</td><td class="lf-sign">+</td><td>            self = .error(.sentence(&quot;Not answering; last read \(read.formatted(date: .abbreviated, time: .shortened))&quot;))</td></tr>
+<tr class="lf-add lf-code-row" data-line="33"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">33</td><td class="lf-sign">+</td><td>        case .unreachable(_, let reason): self = .error(.machine(reason))</td></tr>
+<tr class="lf-add lf-code-row" data-line="34"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">34</td><td class="lf-sign">+</td><td>        case nil: self = .error(.sentence(&quot;Machine \(id) is no longer registered&quot;))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="35" data-line="35"><td class="lf-ln lf-ln-old">35</td><td class="lf-ln lf-ln-new">35</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="36" data-line="36"><td class="lf-ln lf-ln-old">36</td><td class="lf-ln lf-ln-new">36</td><td class="lf-sign"> </td><td>    }</td></tr>
 </tbody></table></div></div>
-<p>Retyped to <code>.error(FailureText)</code>: lines 32 and 34 become <code>.sentence</code> (visible change: "Not answering; last read …" moves to Atkinson), line 33 <code>.machine(reason)</code>.</p>
-<p>No test pins any of the six sites' strings; <code>SettingsWorkflowTests:425-445</code> and <code>MobilePairingTests</code> construct the types and keep compiling.</p>
+
+<h2>Biggest remaining mismatch: one refresh, three spellings</h2>
+<p>"Run a throwing read and fold the result into a <code>Reading</code>" is one idea. It has a helper, but the helper lives in a Desktop-only file named for repositories, so the two shared views spell it by hand.</p>
+<div class="lf-before-after">
+  <div class="lf-before-after-pane">
+    <div class="lf-before-after-label">Before</div>
+    
+    <p><strong>Today.</strong> The helper, in <code>LoopflowMac</code>:</p>
+    <div class="lf-codeblock" data-path="swift/LoopflowMac/Repositories/RepositoriesStore.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Repositories/RepositoriesStore.swift</span><span class="lf-codeblock-range">:5-10</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="5"><td class="lf-ln lf-ln-single">5</td><td>extension Reading where Value: Sendable {</td></tr>
+<tr class="lf-code-row" data-line="6"><td class="lf-ln lf-ln-single">6</td><td>    func refreshed(by read: @Sendable () async throws -&gt; Value) async -&gt; Self {</td></tr>
+<tr class="lf-code-row" data-line="7"><td class="lf-ln lf-ln-single">7</td><td>        do { return .available(try await read()) }</td></tr>
+<tr class="lf-code-row" data-line="8"><td class="lf-ln lf-ln-single">8</td><td>        catch { return failed(FailureText(error)) }</td></tr>
+<tr class="lf-code-row" data-line="9"><td class="lf-ln lf-ln-single">9</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="10"><td class="lf-ln lf-ln-single">10</td><td>}</td></tr>
+</tbody></table></div></div>
+    <p>and a hand-rolled copy in the shared module (another sits in <code>LandedDetail</code>):</p>
+    <div class="lf-codeblock" data-path="swift/Loopflow/Views/Chat/SessionChatView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/Chat/SessionChatView.swift</span><span class="lf-codeblock-range">:371-386</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="371"><td class="lf-ln lf-ln-single">371</td><td>    private func refreshTurnDiffs() async {</td></tr>
+<tr class="lf-code-row" data-line="372"><td class="lf-ln lf-ln-single">372</td><td>        guard let read = actions.readTurnDiffs, turnDiffRefresh.connected else { return }</td></tr>
+<tr class="lf-code-row" data-line="373"><td class="lf-ln lf-ln-single">373</td><td>        do {</td></tr>
+<tr class="lf-code-row" data-line="374"><td class="lf-ln lf-ln-single">374</td><td>            // The transcript can expose completion before the checkout ref is published.</td></tr>
+<tr class="lf-code-row" data-line="375"><td class="lf-ln lf-ln-single">375</td><td>            if !turnDiffs.isEmpty || turnDiffRefresh.turn != nil, session?.isEnded != true {</td></tr>
+<tr class="lf-code-row" data-line="376"><td class="lf-ln lf-ln-single">376</td><td>                try await Task.sleep(for: .seconds(1))</td></tr>
+<tr class="lf-code-row" data-line="377"><td class="lf-ln lf-ln-single">377</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="378"><td class="lf-ln lf-ln-single">378</td><td>            let intervals = try await read()</td></tr>
+<tr class="lf-code-row" data-line="379"><td class="lf-ln lf-ln-single">379</td><td>            try Task.checkCancellation()</td></tr>
+<tr class="lf-code-row" data-line="380"><td class="lf-ln lf-ln-single">380</td><td>            turnDiffReading = .available(intervals)</td></tr>
+<tr class="lf-code-row" data-line="381"><td class="lf-ln lf-ln-single">381</td><td>        } catch is CancellationError {</td></tr>
+<tr class="lf-code-row" data-line="382"><td class="lf-ln lf-ln-single">382</td><td>        } catch {</td></tr>
+<tr class="lf-code-row" data-line="383"><td class="lf-ln lf-ln-single">383</td><td>            guard !Task.isCancelled else { return }</td></tr>
+<tr class="lf-code-row" data-line="384"><td class="lf-ln lf-ln-single">384</td><td>            turnDiffReading = turnDiffReading.failed(FailureText(error))</td></tr>
+<tr class="lf-code-row" data-line="385"><td class="lf-ln lf-ln-single">385</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="386"><td class="lf-ln lf-ln-single">386</td><td>    }</td></tr>
+</tbody></table></div></div>
+  
+  </div>
+  <div class="lf-before-after-pane">
+    <div class="lf-before-after-label">After</div>
+    
+    <p><strong>Recommended, separate and small.</strong> Move <code>refreshed(by:)</code> beside <code>Reading</code> in <code>swift/Loopflow/Services/Reading.swift</code>. The two shared views keep their own cancellation arm (a cancelled read must not become a failure) and call the helper for the rest. Nobody sees a difference.</p>
+  
+  </div>
+</div>
+
+<p>Not a blocker: every spelling produces the same <code>Reading</code>, and the hand-rolled ones exist because of a real difference (cancellation), not by accident.</p>
 
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Scope follows the rule, not the Task&#39;s line list</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">Reading.refreshed lives in RepositoriesStore.swift</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>This work.</em> Applied to <code>plan.md</code>: six rows added to the noun inventory and surfaces table, pass 2 extended, closing greps tightened to "never-an-Error callers plus <code>ThemeChooser:20,23</code>". Reversible — to shrink back, drop the six rows. Headless call recorded in <code>questions.md</code>.</p>
+  <p><em>Separate outcome, under one pass.</em> Described above. Also: <code>Reading</code>'s doc comment calls it "the Machine's last answer to one subscription"; five one-shot reads use it now, so the comment is narrower than the type.</p>
 </div>
-  <div data-choice="f1" data-label="Scope follows the rule, not the Task&#39;s line list">
+  <div data-choice="f1" data-label="Reading.refreshed lives in RepositoriesStore.swift">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1301,7 +1320,7 @@ if let failure {
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Separate outcome, about one pass.</em> <code>readFailure</code> is fed by <code>ServerClient</code> reads, so authored prose can land in mono at <code>ThemeChooser:20</code>. It is not a three-line retype: the same strings feed the title-bar notice (<code>LoopflowApp:373</code>), <code>Notice(failure, key: "theme")</code>, a path-prefixed migration failure and theme tests. Once done, no catch feeds <code>machine:</code> and a <code>DesignDisciplineTests</code> rule could hold the line.</p>
+  <p><em>Separate outcome, about one pass.</em> Unchanged from the plan review. <code>readFailure</code> is fed by <code>ServerClient</code> reads, so authored prose lands in mono at <code>ThemeChooser:20</code>. The same strings feed the title-bar notice, a <code>Notice</code>, a path-prefixed migration failure and theme tests. Once done, no catch feeds <code>machine:</code> and a <code>DesignDisciplineTests</code> rule could hold the line.</p>
   <div class="lf-codeblock" data-path="swift/LoopflowMac/Design/AppearanceStore.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Design/AppearanceStore.swift</span><span class="lf-codeblock-range">:163-168</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="163"><td class="lf-ln lf-ln-single">163</td><td>        let answer: ThemeDeclaration</td></tr>
 <tr class="lf-code-row" data-line="164"><td class="lf-ln lf-ln-single">164</td><td>        do {</td></tr>
@@ -1325,7 +1344,7 @@ if let failure {
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Separate outcome, small.</em> <code>ServerError.errorDescription</code> says "<em>message</em>. It may have happened; …"; <code>FailureText.line</code> says "It may have happened; … <em>message</em>". After this Task a failed setting save shows the row in <code>FailureText</code> order and its <code>Notice(error.localizedDescription)</code> in the other. About 70 <code>localizedDescription</code> uses remain, mostly Notices and logs. Candidate rule: one-line surfaces use <code>FailureText(error).line</code>. The plan deliberately leaves <code>ScopedSettingsModel.report</code> alone.</p>
+  <p><em>Separate outcome, small.</em> Now visible in built code: a failed setting save shows the row as "It may have happened; … <em>message</em>" and posts a Notice reading "<em>message</em>. It may have happened; …". Candidate rule: one-line surfaces use <code>FailureText(error).line</code>.</p>
   <div class="lf-codeblock" data-path="swift/LoopflowMac/Services/ScopedSettingsModel.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Services/ScopedSettingsModel.swift</span><span class="lf-codeblock-range">:224-227</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="224"><td class="lf-ln lf-ln-single">224</td><td>    private func report(_ error: Error, id: UUID, declaration: SettingDeclaration, notices: NoticeCenter?) {</td></tr>
 <tr class="lf-code-row" data-line="225"><td class="lf-ln lf-ln-single">225</td><td>        if observation == id { errors[declaration.id] = RowError(error) }</td></tr>
@@ -1348,9 +1367,11 @@ if let failure {
   </div>
   <div class="lf-decision-body">
   <ul>
-    <li><code>fileAccess: Result&lt;FileAccess?, Error&gt;</code> is the one state that stores the <code>Error</code> rather than <code>FailureText</code>. Harmless; <code>RowError</code> survives for the same reason (<code>isConflict</code> needs the <code>ServerError</code> code).</li>
-    <li><code>SessionChatView</code> and <code>ProofOfWorkStrip</code> hand-build title + <code>inlineText</code> + Retry. The Task directs <code>inlineText</code>; whether those become <code>InlineCallout(_:failure:)</code> is a visual choice.</li>
-    <li><code>PrBody.unavailable(reason)</code> and transcript <code>.unreadable(reason)</code> are tagged <code>.machine</code> by assumption. If the Machine ever authors those, the wire should carry the split.</li>
+    <li><code>fileAccess: Result&lt;FileAccess?, Error&gt;</code> and <code>RowError</code> keep the <code>Error</code> or its code because <code>isConflict</code> needs what <code>FailureText</code> drops. Harmless.</li>
+    <li><code>LandedDetail.failure</code> reads two channels: <code>Reading.failure</code> (the read threw) and <code>PrBody.unavailable</code> inside a successful value (the Machine answered "no"). Both are real and distinct; the computed property is the right single place to join them.</li>
+    <li><code>SessionChatView</code> and <code>ProofOfWorkStrip</code> hand-build title + <code>inlineText</code> + Retry. Whether those become <code>InlineCallout(_:failure:)</code> is a visual choice.</li>
+    <li><code>PrBody.unavailable(reason)</code> and transcript <code>.unreadable(reason)</code> are <code>.machine</code> by assumption. If the Machine ever authors those, the wire should carry the split.</li>
+    <li>Speculative: <code>WorkDetailView.detail</code> is view state keyed by nothing, so after a failed read for a newly selected Work the previous Work's detail can sit under the callout. Same before this change; not chased to a real case.</li>
   </ul>
 </div>
   <div data-choice="f4" data-label="Notes — no action proposed">
@@ -1362,9 +1383,9 @@ if let failure {
 
 
 <h2>Open questions</h2>
-<p>None blocks implementation and nothing here is irreversible: Swift-only, no wire, schema or persistence change. Findings f2–f4 sit under <code>## Deferred findings</code> in <code>plan.md</code> for <code>ship-review</code>.</p>
+<p>None. Nothing here is irreversible: Swift only, no wire, schema or persistence change. The two PNG baselines for session-feed and shell-close failures change by design. Affected Swift suites at <code data-no-check>6a5abe4665</code> are left to gate; the compress pass and the screenshot build ran at HEAD.</p>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"7ea427"},"steer":{"kind":"work","work_id":"7ea42767-8ea2-89e0-ac71-4c366c667700"},"operations":[],"images":[],"base":"56770f7d16108d1956ab7d50d4b3c5d4b7ca6745","head":"56770f7d16","path":".lf/scratch/concept-review.html","build_id":"f49aa6f7ff7db839","controls":[{"kind":"choice","id":"f1","label":"Scope follows the rule, not the Task's line list","reference":"`.lf/scratch/concept-review.html` § Scope follows the rule, not the Task's line list: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"AppearanceStore still flattens caught errors","reference":"`.lf/scratch/concept-review.html` § AppearanceStore still flattens caught errors: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"One uncertain write, two one-line renderings","reference":"`.lf/scratch/concept-review.html` § One uncertain write, two one-line renderings: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Notes — no action proposed","reference":"`.lf/scratch/concept-review.html` § Notes — no action proposed: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":60,"min_revision":60}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"7ea427"},"steer":{"kind":"work","work_id":"7ea42767-8ea2-89e0-ac71-4c366c667700"},"operations":[],"images":[],"base":"56770f7d16","head":"6a5abe4665","path":".lf/scratch/concept-review.html","build_id":"87826bfdbba0ae68","controls":[{"kind":"choice","id":"f1","label":"Reading.refreshed lives in RepositoriesStore.swift","reference":"`.lf/scratch/concept-review.html` § Reading.refreshed lives in RepositoriesStore.swift: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"AppearanceStore still flattens caught errors","reference":"`.lf/scratch/concept-review.html` § AppearanceStore still flattens caught errors: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"One uncertain write, two one-line renderings","reference":"`.lf/scratch/concept-review.html` § One uncertain write, two one-line renderings: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Notes — no action proposed","reference":"`.lf/scratch/concept-review.html` § Notes — no action proposed: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":60,"min_revision":60}}</script>
 <script>
 (function () {
   "use strict";

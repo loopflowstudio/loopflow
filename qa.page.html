@@ -1,0 +1,11 @@
+<h1>LOO-1140 QA</h1>
+<p>Headless: ran the real watcher, store and served subscriptions through the plan's demo suites. No UI changed.</p>
+<h2>Fixed</h2>
+<ul><li><code>ops::task::workspace::tests::ignored_writes_from_reads_never_advance_revision</code> asserted <code>Installing</code> right after install and after a checkout swap. The fake watcher installs on its own thread, so it failed intermittently in the module run. It now asserts only the settled state after a flush; 5 module runs pass.</li></ul>
+<h2>Passing</h2>
+<ul><li><code>ops::task::workspace::</code> (2), <code>observe::fs::tests::</code> (11), <code>server::subscriptions::tests::</code> (15, including files refusal, stall and missing-at-open recovery), <code>served_reads</code> files_watch_recovers_directly_and_through_one_peer_connection.</li></ul>
+<h2>Still failing, outside this change</h2>
+<ul><li><code>subscriptions::tests::cold_fleet_keeps_the_saved_peer_reading_when_the_local_projection_fails</code> (Machines fleet ordering; no diff touches it).</li>
+<li><code>served_reads::a_dev_rental_keeps_its_stream_and_receives_the_callers_skill_routes</code> (config/skill routes).</li></ul>
+<h2>Not reached</h2>
+<ul><li>Linux inotify refusal via <code>chmod 000</code> (cfg linux, CI only); Swift consumers.</li></ul>

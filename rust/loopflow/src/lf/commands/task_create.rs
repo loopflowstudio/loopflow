@@ -269,10 +269,7 @@ pub fn create(
         let answer = WorkCreated::read(&receipt.task.id, Some(&created))?;
         writeln!(io.output, "{}", serde_json::to_string_pretty(&answer)?)?;
     } else {
-        print_filed(
-            &loopflow_model::id::WorkId::parse(receipt.task.id.as_str())?,
-            io,
-        )?;
+        print_filed(&receipt.task.id, io)?;
     }
     if *run && approve {
         // The first Graph attempt identifies this launch's carrier. Batch callers
@@ -361,7 +358,7 @@ fn open_conversation(repo: &Path, identifier: &str, io: &mut CommandIo<'_>) -> R
 fn print_filed(id: &loopflow_model::id::WorkId, io: &mut CommandIo<'_>) -> Result<()> {
     let store = loopflow_execution::store::read_existing_registry()?
         .context("no Loopflow store exists on this Machine")?;
-    let work = super::waves::saved_row(&store.sqlite, id.as_str())?;
+    let work = super::waves::saved_row(&store.sqlite, id)?;
     writeln!(io.output, "{} · {}", work.identifier, work.title)?;
     if let Some(parent) = work.parent_id {
         let label = store

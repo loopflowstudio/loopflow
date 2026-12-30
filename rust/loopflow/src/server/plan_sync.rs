@@ -1905,11 +1905,7 @@ mod tests {
                 && value.machine_id == rental_id
                 && value.completeness == SpendCompleteness::Partial
                 && value.usage.input_tokens == Some(20)));
-        assert_eq!(
-            hub.work_cost(&WorkId::parse(measured.as_str()).unwrap())
-                .unwrap(),
-            Some(3.0)
-        );
+        assert_eq!(hub.work_cost(&measured).unwrap(), Some(3.0));
         assert_eq!(
             spoke
                 .plan_unsent(super::PERSONAL_CHANNEL, hub_id.as_str(), 0)

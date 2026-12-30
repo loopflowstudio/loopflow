@@ -1724,7 +1724,7 @@ while IFS= read -r ignored; do :; done"#,
                 );
                 let registry = Arc::new(Subscriptions::default());
                 let read = Read::SessionInventory {
-                    work_id: Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
+                    work_id: Some(task.clone()),
                     machine: Some(peer.clone()),
                     headless: false,
                     finished: false,

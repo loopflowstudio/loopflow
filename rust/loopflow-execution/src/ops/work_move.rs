@@ -12,6 +12,7 @@ use anyhow::{anyhow, bail, Context, Result};
 pub mod packet;
 
 use crate::durable::TaskExecutionSource;
+use crate::machine::task::TaskLookup;
 use crate::session::LfSession;
 use crate::store::SharedStore;
 use loopflow_model::durable::{Machine, MachineId, RepositoryId, TaskOwnership};
@@ -40,7 +41,12 @@ pub fn move_session(id: &str, target: &str, run: ContinueRun) -> Result<()> {
         relay(&store, &session, &target).await.map(|()| None)
     })?;
     if let Some((task, session)) = task {
-        move_task(task.as_str(), target, Some(session.as_str()), run)?;
+        move_task(
+            TaskLookup::Exact(&task),
+            target,
+            Some(session.as_str()),
+            run,
+        )?;
     }
     Ok(())
 }
@@ -81,13 +87,14 @@ async fn relay(store: &SharedStore, session: &LfSession, target: &Machine) -> Re
 
 /// How a moved Task's Graph continues: `run.continue`, sent to the Machine
 /// that now runs it.
-pub type ContinueRun = fn(&str, Option<&str>) -> Result<crate::engine::task::TaskRun>;
+pub type ContinueRun =
+    fn(&loopflow_model::id::WorkId, Option<&str>) -> Result<crate::engine::task::TaskRun>;
 
 /// `lf task move X --machine M`. A Graph the move stopped continues where the
 /// Task arrives, through `run`. `conversation` is the Session it carries;
 /// `None` carries the Task's own conversation.
 pub fn move_task(
-    issue: &str,
+    lookup: TaskLookup<'_>,
     target: &str,
     conversation: Option<&str>,
     run: ContinueRun,
@@ -98,7 +105,7 @@ pub fn move_task(
                 .await?
                 .ok_or_else(|| anyhow!("no Loopflow registry on this machine; run `lf doctor`"))?,
         );
-        relay_task(&store, issue, target, conversation).await
+        relay_task(&store, lookup, target, conversation).await
     })?;
     if let Some(stopped) = stopped {
         stopped.resume(run);
@@ -121,8 +128,7 @@ impl StoppedRun {
     /// run that does not start is reported, never an error.
     fn resume(&self, run: ContinueRun) {
         let name = &self.identifier;
-        let started =
-            run(self.task.as_str(), self.from.as_deref()).map_err(|error| format!("{error:#}"));
+        let started = run(&self.task, self.from.as_deref()).map_err(|error| format!("{error:#}"));
         match started {
             Ok(crate::engine::task::TaskRun::Running { run_id, merges, .. }) => {
                 eprintln!("Running on {} as Run {run_id}", self.place);
@@ -158,14 +164,14 @@ impl StoppedRun {
 /// same command carries it on.
 async fn relay_task(
     store: &SharedStore,
-    issue: &str,
+    lookup: TaskLookup<'_>,
     target: &str,
     conversation: Option<&str>,
 ) -> Result<(TaskOwnership, Option<StoppedRun>)> {
-    let task = store
-        .get_task_by_issue(issue)
+    let task = lookup
+        .resolve(store)
         .await?
-        .ok_or_else(|| anyhow!("no Task {issue} on this Machine"))?;
+        .ok_or_else(|| anyhow!("no Task {} on this Machine", lookup.as_str()))?;
     let local = crate::store::machines::local_machine(&store.sqlite)?.id;
     let target = match crate::ops::task_ownership::resolve_machine(&store.sqlite, target) {
         Ok(target) => target,

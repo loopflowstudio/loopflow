@@ -2207,13 +2207,7 @@ fn install_review_primary(home: &Path, checkout: &Path, task: &support::Register
     loopflow_execution::store::sessions::bind_session(store, &session, captured, &task.task.id)
         .unwrap();
     store.choose_task_primary(&task.task.id, &session).unwrap();
-    store
-        .set_work_attended(
-            &loopflow_model::id::WorkId::parse(task.task.id.as_str()).unwrap(),
-            true,
-            None,
-        )
-        .unwrap();
+    store.set_work_attended(&task.task.id, true, None).unwrap();
     store
         .conn
         .lock()

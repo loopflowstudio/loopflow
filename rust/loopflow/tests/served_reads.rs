@@ -1507,7 +1507,7 @@ fn session_turn_diff_endpoints_open_in_task_diff() {
         .unwrap();
     let request = Read::SessionTurnDiffs {
         session_id: session.id,
-        work_id: Some(loopflow_model::id::WorkId::parse(registered.task.id.as_str()).unwrap()),
+        work_id: Some(registered.task.id.clone()),
         machine: None,
     };
     let diffs: Vec<SessionTurnDiff> =
@@ -4720,7 +4720,6 @@ echo "{\"number\":$n,\"html_url\":\"https://github.com/loopflowstudio/loopflow/p
         })
         .unwrap()
         .id;
-    let remote = WorkId::parse(remote.as_str()).unwrap();
     let sync = |number: u32, url: &str| {
         let pull = serde_json::json!({"number":number,"url":url,"phase":"merged","merged_at":null});
         db.execute(

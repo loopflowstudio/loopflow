@@ -9,7 +9,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::git::{is_ancestor, ref_exists, rev_parse};
 use crate::ops::{OpsError, OpsResult};
-use crate::store::Store;
 use loopflow_storage::work::task::Task;
 
 use super::{fetch_task_refs, task_error};
@@ -24,14 +23,7 @@ pub struct TaskSource {
 }
 
 impl TaskSource {
-    pub async fn resolve(store: &Store, selector: &str) -> OpsResult<Option<Self>> {
-        let Some(task) = store
-            .get_task_by_issue(selector)
-            .await
-            .map_err(task_error)?
-        else {
-            return Ok(None);
-        };
+    pub(crate) fn from_task(task: Task) -> OpsResult<Option<Self>> {
         let Some(worktree) = task.worktree.as_deref() else {
             return Ok(None);
         };

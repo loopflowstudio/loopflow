@@ -1164,9 +1164,8 @@ fn work_steer_preview_matches_wave_and_repository_delivery() {
         .unwrap()
     };
     let unrelated = crate::test_fixture::start_steer_session(&store, "unrelated");
-    let child_work = WorkId::parse(child.as_str()).unwrap();
     assert!(matches!(
-        store.steer_owner(&child_work).unwrap(),
+        store.steer_owner(&child).unwrap(),
         Some(crate::steer::SteerOwner::Task(task)) if task == child
     ));
 
@@ -2083,7 +2082,7 @@ mod moves {
         let other = crate::test_fixture::repository(&target, "/other");
         for id in [
             WorkId::new(),
-            WorkId::parse(tree.sibling.as_str()).unwrap(),
+            tree.sibling.clone(),
             WorkId::parse(other.as_str()).unwrap(),
         ] {
             let mut forged = pending[0].clone();

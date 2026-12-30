@@ -28,7 +28,7 @@ use crate::work::task::{
 };
 use crate::{PlanningState, StoreError, StoreResult};
 use loopflow_model::durable::{Author, RepositoryId};
-use loopflow_model::id::{WaveId, WorkSelector};
+use loopflow_model::id::{WaveId, WorkId, WorkSelector};
 
 use super::workspaces::{
     active_task_pr_on, archive_abandoned_prs, claim_workspace_pr, insert_task_pr,
@@ -486,8 +486,7 @@ impl SqliteStore {
             if let Some(link) = &receipt.filing.follows {
                 super::work_records::save_work(
                     &tx,
-                    &loopflow_model::id::WorkId::parse(task_id.as_str())
-                        .map_err(|e| StoreError::InvalidData(e.to_string()))?,
+                    task_id,
                     &[loopflow_model::plan::PlanField::Follows(link.clone())],
                     None,
                 )?;
@@ -812,6 +811,16 @@ impl SqliteStore {
     ) -> StoreResult<Vec<(TaskId, String, Option<String>)>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         task_candidates_in(&conn, &WorkSelector::parse(issue))
+    }
+
+    /// Repository roots have rows in tasks but do not follow Task ownership.
+    pub fn is_routable_task(&self, work: &WorkId) -> StoreResult<bool> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut statement = conn.prepare_cached(
+            "SELECT 1 FROM tasks t JOIN repository_plans w ON w.id=t.repository_id
+             WHERE t.id=?1 AND t.id<>t.repository_id",
+        )?;
+        Ok(statement.exists([work])?)
     }
 
     /// Whether this repository holds the exact Task named by a peer.
@@ -1852,10 +1861,7 @@ pub(super) fn resolve_task_id_in(
         });
     }
     if let Some(exact) = &selector.exact_id {
-        if let Some((id, _, _)) = tasks
-            .iter()
-            .find(|(id, _, _)| id.as_str() == exact.as_str())
-        {
+        if let Some((id, _, _)) = tasks.iter().find(|(id, _, _)| id == exact) {
             return Ok(Some(id.clone()));
         }
     }
@@ -2219,15 +2225,13 @@ fn rehome_children(conn: &Connection, parent: &TaskId) -> StoreResult<ParentComp
         return Ok(ParentCompletion::default());
     }
     let destination = rehome_destination_in(conn, parent)?;
-    let parent_id = destination
-        .as_ref()
-        .map(|task| task.id.as_str())
-        .unwrap_or_else(|| open[0].repository_id.as_str());
-    let parent_id = loopflow_model::id::WorkId::parse(parent_id)
-        .map_err(|error| StoreError::InvalidData(error.to_string()))?;
+    let parent_id = match destination.as_ref() {
+        Some(task) => task.id.clone(),
+        None => WorkId::parse(open[0].repository_id.as_str())?,
+    };
     let mut children = Vec::with_capacity(open.len());
     for child in open {
-        place_work_child(conn, child.id.clone(), &parent_id)?;
+        place_work_child(conn, &child.id, &parent_id)?;
         children.push(ChildCompletion {
             pr: None,
             step: None,
@@ -2242,20 +2246,14 @@ fn rehome_children(conn: &Connection, parent: &TaskId) -> StoreResult<ParentComp
     })
 }
 
-fn place_work_child(
-    conn: &Connection,
-    child: TaskId,
-    destination: &loopflow_model::id::WorkId,
-) -> StoreResult<()> {
-    let id = loopflow_model::id::WorkId::parse(child.as_str())
-        .map_err(|error| StoreError::InvalidData(error.to_string()))?;
+fn place_work_child(conn: &Connection, child: &WorkId, destination: &WorkId) -> StoreResult<()> {
     let tracker = super::tracker_actions::owner_tracker(
         conn,
-        &super::tracker_actions::ActionOwner::Task(child),
+        &super::tracker_actions::ActionOwner::Task(child.clone()),
     )?;
     super::work_records::save_work(
         conn,
-        &id,
+        child,
         &[loopflow_model::plan::PlanField::Parent(Some(
             destination.clone(),
         ))],

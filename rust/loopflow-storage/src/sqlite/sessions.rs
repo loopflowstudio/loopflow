@@ -791,11 +791,7 @@ fn read_summary(
             .as_ref()
             .map(|id| {
                 if primary_scope.as_deref() == Some("wave") {
-                    super::work_tree::label(
-                        conn,
-                        &loopflow_model::id::WorkId::parse(id.as_str()).map_err(invalid)?,
-                    )
-                    .map(Some)
+                    super::work_tree::label(conn, id).map(Some)
                 } else {
                     super::children::cached_short_task_id(conn, labels, id)
                 }

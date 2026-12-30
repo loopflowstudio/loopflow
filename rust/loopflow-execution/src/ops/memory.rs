@@ -13,7 +13,7 @@ pub async fn ambient_owner(
 ) -> Result<WorkId> {
     if let Some(selected) = super::run::select_execution_work(store, cwd).await? {
         if let Some(task) = selected.task {
-            return Ok(WorkId::parse(task.id.as_str())?);
+            return Ok(task.id);
         }
         if let Some(wave) = selected.wave {
             return Ok(WorkId::parse(wave.id().as_str())?);

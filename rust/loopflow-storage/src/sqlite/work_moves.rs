@@ -768,7 +768,7 @@ mod tests {
         };
         let steer = crate::steer::PendingSteer {
             sender_session_id: None,
-            work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+            work_id: task.clone(),
             source: "steer:move1".into(),
             revision: "1".into(),
             author: loopflow_model::durable::Author::User,

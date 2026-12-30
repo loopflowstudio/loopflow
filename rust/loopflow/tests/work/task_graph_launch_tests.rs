@@ -1343,7 +1343,7 @@ os.execv({binary}, [{binary}, *sys.argv[1:]])
         let status = self.run(&["server", "status"]);
         let status: serde_json::Value = serde_json::from_slice(&status.stdout).unwrap();
         let write = crate::lf::commands::write::Write::WorkAuto {
-            work_id: loopflow_model::id::WorkId::parse(self.registered.task.id.as_str()).unwrap(),
+            work_id: self.registered.task.id.clone(),
             auto: true,
             reason: None,
             machine: None,

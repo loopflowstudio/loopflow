@@ -5008,7 +5008,6 @@ fn seed_cold_codex_thread(fixture: &Fixture, session: &str, old_thread: &str) {
 #[test]
 fn idle_shutdown_wakes_cold_codex_in_one_opening_turn() {
     use loopflow_model::durable::TaskId;
-    use loopflow_model::id::WorkId;
 
     for trigger in [
         "checkpoint",
@@ -5050,7 +5049,7 @@ fn idle_shutdown_wakes_cold_codex_in_one_opening_turn() {
             let work = work.as_ref().unwrap();
             work.store
                 .sqlite
-                .set_work_attended(&WorkId::parse(work.task.id.as_str()).unwrap(), true, None)
+                .set_work_attended(&work.task.id, true, None)
                 .unwrap();
         }
         let thread = || {

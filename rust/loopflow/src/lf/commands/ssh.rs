@@ -11,7 +11,7 @@ use loopflow_execution::machine::ssh::{
     REPO_ID_ENV,
 };
 use loopflow_execution::machine::ssh::{run_ssh, ssh_argv};
-use loopflow_execution::machine::task::resolve_task_source;
+use loopflow_execution::machine::task::TaskLookup;
 use loopflow_execution::ops::session::SessionRecord;
 use loopflow_model::durable::{Machine, RepositoryId};
 use std::io::IsTerminal;
@@ -129,10 +129,6 @@ pub(super) fn run_with_io(
         None if cli.remote_repo.is_some() => None,
         None => super::work_route::resolve(cli)?,
     };
-    let mut source_task = work_route
-        .as_ref()
-        .map(|route| route.task_id.as_str())
-        .or(cli.task.as_deref());
     if let (
         Some(forwarded),
         Some(route),
@@ -143,14 +139,20 @@ pub(super) fn run_with_io(
     {
         let scratch = loopflow_execution::ops::task::remote::launch_scratch(route)?;
         if !scratch.is_empty() {
-            source_task = Some(route.task_id.as_str());
             forwarded.carry_task_scratch(scratch);
         }
     }
     let source = if preview || resident_operation || cli.remote_repo.is_some() {
         None
     } else {
-        loopflow_execution::runtime::block_on(resolve_task_source(source_task))?
+        let lookup = work_route
+            .as_ref()
+            .map(|route| TaskLookup::Exact(&route.task_id))
+            .or_else(|| cli.task.as_deref().map(TaskLookup::Selector));
+        lookup
+            .map(|task| loopflow_execution::runtime::block_on(task.source()))
+            .transpose()?
+            .flatten()
     };
     let owner = work_route.as_ref().filter(|route| {
         routed && route.machine_id.as_str() == target && route.source == TaskExecutionSource::Owner
@@ -175,15 +177,15 @@ pub(super) fn run_with_io(
         .filter(|route| route.machine_id != target.id)
     {
         // `resume --work X` continues the Task on M, so the Task moves there first.
-        let Some(task) = super::work_route::resumed_task(cli).filter(|_| !preview) else {
+        if preview || !super::work_route::resumes_task(cli) {
             return Err(anyhow!(
                 "Work is owned on Machine {}, not {}; use `lf work move <work> --machine <machine>` to move it",
                 route.machine_id,
                 target.id
             ));
-        };
+        }
         loopflow_execution::ops::work_move::move_task(
-            task,
+            TaskLookup::Exact(&route.task_id),
             target.id.as_str(),
             None,
             super::write::continue_work,

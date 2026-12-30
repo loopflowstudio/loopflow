@@ -47,7 +47,7 @@ fn import_identifier(store: &SqliteStore, task: &TaskId) -> crate::store::StoreR
             kind: PlanRecordKind::WorkLink,
             id: format!("link_{task}"),
             fields: vec![
-                PlanField::LinkOwner(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
+                PlanField::LinkOwner(task.clone()),
                 PlanField::Binding(LinkBinding {
                     domain: "tracker".into(),
                     provider: "linear".into(),
@@ -457,8 +457,7 @@ fn canonical_task_fields_survive_restart_and_reach_another_machine_through_the_h
         );
         let imported = peer.task(&task.id).unwrap().unwrap();
         assert_eq!(imported.id, saved.id);
-        let id = loopflow_model::id::WorkId::parse(task.id.as_str()).unwrap();
-        let saved_placement = peer.work_by_id(&id).unwrap().unwrap();
+        let saved_placement = peer.work_by_id(&task.id).unwrap().unwrap();
         assert_eq!(
             saved_placement
                 .parent_id

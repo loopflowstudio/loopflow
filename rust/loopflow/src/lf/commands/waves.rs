@@ -1009,10 +1009,10 @@ pub struct WorkPlan {
 
 impl WorkPlan {
     fn read(store: &loopflow_storage::sqlite::SqliteStore, task: &Task) -> Result<Self> {
-        let id = loopflow_model::id::WorkId::parse(task.id.as_str())?;
+        let id = &task.id;
         Ok(Self {
-            links: store.work_links(&id)?,
-            spend_usd: store.work_cost(&id)?,
+            links: store.work_links(id)?,
+            spend_usd: store.work_cost(id)?,
         })
     }
 }
@@ -1050,7 +1050,7 @@ pub(crate) async fn task_pane(
             let family = task_with_family(store, task).await?;
             let plan = WorkPlan {
                 links: family.roadmap.task.links.clone(),
-                spend_usd: store.sqlite.work_cost(&WorkId::parse(task.id.as_str())?)?,
+                spend_usd: store.sqlite.work_cost(&task.id)?,
             };
             (
                 Some(family.roadmap.task.work.clone()),
@@ -1109,10 +1109,10 @@ async fn task_rows(store: &SharedStore, tasks: Vec<&Task>) -> Result<Vec<Related
 
 pub(crate) fn saved_row(
     store: &loopflow_storage::sqlite::SqliteStore,
-    id: &str,
+    id: &WorkId,
 ) -> Result<TaskRow> {
     store
-        .work_by_id(&loopflow_model::id::WorkId::parse(id)?)?
+        .work_by_id(id)?
         .map(TaskRow::from)
         .ok_or_else(|| anyhow!("Work {id} is unavailable"))
 }
@@ -1126,13 +1126,13 @@ pub(crate) struct TaskFamily {
 
 /// Read the Work, its direct parent, and its children with their execution evidence.
 pub(crate) async fn task_with_family(store: &SharedStore, task: &Task) -> Result<TaskFamily> {
-    let saved = saved_row(&store.sqlite, task.id.as_str())?;
-    let parent_task = match &saved.parent_id {
-        Some(parent) => store
-            .sqlite
-            .task(&loopflow_model::id::WorkId::parse(parent)?)?,
-        None => None,
-    };
+    let saved = saved_row(&store.sqlite, &task.id)?;
+    let parent_id = saved.parent_id.as_deref().map(WorkId::parse).transpose()?;
+    let parent_task = parent_id
+        .as_ref()
+        .map(|id| store.sqlite.task(id))
+        .transpose()?
+        .flatten();
     let children = store.sqlite.task_children(&task.id)?;
     let tasks = std::iter::once(task)
         .chain(parent_task.iter())
@@ -1140,7 +1140,7 @@ pub(crate) async fn task_with_family(store: &SharedStore, task: &Task) -> Result
     let mut rows = roadmap_rows(store, tasks.collect()).await?.into_iter();
     let roadmap = rows.next().expect("one Work reads one row");
     let mut family = rows.map(|row| RelatedWork::from(&row));
-    let parent = match (parent_task, saved.parent_id) {
+    let parent = match (parent_task, parent_id) {
         (Some(_), _) => family.next(),
         (None, Some(id)) => Some(RelatedWork {
             work: saved_row(&store.sqlite, &id)?,
@@ -1787,9 +1787,9 @@ impl<'a> DetailReads<'a> {
         // its own row when its lifecycle puts it outside the backlog.
         tasks.retain(|task| {
             if !shared.represented_areas.contains(task.id.as_str())
-                || !WorkId::parse(task.id.as_str())
-                    .ok()
-                    .and_then(|id| facts.work.get(&id))
+                || !facts
+                    .work
+                    .get(&task.id)
                     .is_some_and(|work| work.short_name.is_some())
             {
                 return true;
@@ -2150,10 +2150,10 @@ async fn snapshot_task_detail(
         .get(&task.id)
         .cloned()
         .ok_or_else(|| anyhow!("Task {} has no graph", task.id))?;
-    let work_id = WorkId::parse(task.id.as_str())?;
+    let work_id = &task.id;
     let work = facts
         .work
-        .get(&work_id)
+        .get(work_id)
         .ok_or_else(|| anyhow!("Work {work_id} is unavailable"))?;
     let section = match TaskSection::of(lifecycle, runtime.owner.is_some(), runs_on.is_some(), held)
     {
@@ -2168,7 +2168,7 @@ async fn snapshot_task_detail(
         task: task_summary(
             task,
             work,
-            facts.work_links.get(&work_id).cloned().unwrap_or_default(),
+            facts.work_links.get(work_id).cloned().unwrap_or_default(),
             facts
                 .tracker_actions
                 .get(&task.id)

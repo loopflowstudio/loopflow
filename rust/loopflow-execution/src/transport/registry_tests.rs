@@ -215,13 +215,7 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
         })
         .unwrap();
     crate::store::ownership::claim_task(&store, &task).unwrap();
-    store
-        .set_work_attended(
-            &loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
-            true,
-            None,
-        )
-        .unwrap();
+    store.set_work_attended(&task, true, None).unwrap();
     {
         let conn = store.conn.lock().unwrap();
         conn.execute(

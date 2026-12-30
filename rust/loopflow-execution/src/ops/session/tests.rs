@@ -642,8 +642,7 @@ fn the_pass_starts_what_the_outlook_says_the_server_starts() {
         "INSERT OR REPLACE INTO task_primary_sessions(task_id,session_id) VALUES(?1,?2)",
         params![task.as_str(), session.as_str()],
     );
-    let work = loopflow_model::id::WorkId::parse(task.as_str()).unwrap();
-    store.set_work_attended(&work, true, None).unwrap();
+    store.set_work_attended(&task, true, None).unwrap();
     // What the Session's outlook says, and whether the pass lists it.
     let read = || {
         let summary = super::session_projection::session_summary(&store, session.as_str(), NOW)
@@ -682,9 +681,9 @@ fn the_pass_starts_what_the_outlook_says_the_server_starts() {
     );
     crate::store::ownership::claim_task(&store, &task).unwrap();
     assert_eq!(read(), (Some((ComingBack, true)), true), "killed");
-    store.set_work_attended(&work, false, None).unwrap();
+    store.set_work_attended(&task, false, None).unwrap();
     assert_eq!(read(), (Some((WaitingForYou, false)), false), "unwatched");
-    store.set_work_attended(&work, true, None).unwrap();
+    store.set_work_attended(&task, true, None).unwrap();
     execute(
         "INSERT INTO task_auto(task_id,state,set_at,set_by) VALUES(?1,'on',?2,'{\"kind\":\"person\"}')",
         params![task.as_str(), NOW],
@@ -816,10 +815,7 @@ fn session_metadata_keeps_unknown_position_visible() {
     let wave = summary.wave_id.clone().unwrap();
     let row = surfaced(&summary);
     assert_eq!(row.id, summary.id);
-    assert_eq!(
-        row.work,
-        Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap())
-    );
+    assert_eq!(row.work, Some(task.clone()));
     assert_eq!(row.wave_id, Some(wave));
     assert_eq!(row.work_path.as_deref(), Some("Infrastructure / INF-123"));
     assert_eq!(row.state, super::SessionState::Unknown);

@@ -2422,7 +2422,6 @@ mod tests {
     fn rebinding_syncs_only_the_selected_work_and_its_attachments() {
         use crate::test_fixture::{bind_repository, upload};
         use loopflow_model::comment::{TaskComment, TaskCommentAuthor};
-        use loopflow_model::id::WorkId;
         use loopflow_model::plan::LinkBinding;
 
         const RETAINED_COMMENT: &str = "1204429107704617";
@@ -2433,7 +2432,6 @@ mod tests {
         let create = |name: &str, comment: &str| {
             let (wave, task) = task(&store, name);
             rename_wave(&store, &wave, name);
-            let owner = WorkId::parse(task.as_str()).unwrap();
             store
                 .append_task_comment(
                     &task,
@@ -2445,9 +2443,9 @@ mod tests {
                     },
                 )
                 .unwrap();
-            let note = store.add_memory(&owner, name, "cli").unwrap();
+            let note = store.add_memory(&task, name, "cli").unwrap();
             store
-                .edit_work_settings(&owner, None, |settings| {
+                .edit_work_settings(&task, None, |settings| {
                     settings.insert("agent".into(), "codex".into());
                     Ok(())
                 })
@@ -2456,7 +2454,7 @@ mod tests {
                 kind: WorkLink,
                 id: format!("link_{task}"),
                 fields: vec![
-                    PlanField::LinkOwner(owner),
+                    PlanField::LinkOwner(task.clone()),
                     PlanField::Binding(LinkBinding {
                         domain: "tracker".into(),
                         provider: "linear".into(),
@@ -2622,7 +2620,6 @@ mod tests {
         let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
         let personal = WorkId::personal_root();
         let (_, task) = task(&laptop, "Write offline");
-        let work = WorkId::parse(task.as_str()).unwrap();
         let personal_exchange =
             || crate::test_fixture::exchange(&laptop, PERSONAL_CHANNEL, &hub, PERSONAL_CHANNEL);
         personal_exchange();
@@ -2647,11 +2644,11 @@ mod tests {
             "skills".into(),
             json!({"review":{"agent":"claude"}}),
         );
-        setting(&laptop, &work, "agent".into(), json!("codex"));
-        setting(&hub, &work, "context".into(), json!({"diff":true}));
-        setting(&hub, &work, "yolo".into(), json!(true));
+        setting(&laptop, &task, "agent".into(), json!("codex"));
+        setting(&hub, &task, "context".into(), json!({"diff":true}));
+        setting(&hub, &task, "yolo".into(), json!(true));
         laptop
-            .edit_work_settings(&work, Some("yolo"), |_| Ok(()))
+            .edit_work_settings(&task, Some("yolo"), |_| Ok(()))
             .unwrap();
         personal_exchange();
         exchange(&laptop, &hub);
@@ -2666,7 +2663,7 @@ mod tests {
                 .into()
             );
             assert_eq!(
-                work_records::settings_in(&conn, work.as_str()).unwrap(),
+                work_records::settings_in(&conn, task.as_str()).unwrap(),
                 [
                     ("agent".into(), json!(agent)),
                     ("context.diff".into(), json!(true)),
@@ -2676,20 +2673,20 @@ mod tests {
             );
             assert!(conn.prepare_cached(
                 "SELECT 1 FROM work_settings WHERE work_id=?1 AND key='yolo' AND cleared_at IS NOT NULL",
-            ).unwrap().exists([&work]).unwrap());
+            ).unwrap().exists([&task]).unwrap());
         };
         for store in [&laptop, &hub] {
             assert_leaves(store, "codex");
         }
 
-        setting(&laptop, &work, "agent".into(), json!("claude"));
+        setting(&laptop, &task, "agent".into(), json!("claude"));
         let sent = stage_upload(&laptop);
         let apply = |upload| {
             hub.receive_plan_upload(REPO, upload, &Default::default(), None)
                 .unwrap()
         };
         assert!(apply(&sent).is_empty());
-        setting(&laptop, &work, "agent".into(), json!("pi"));
+        setting(&laptop, &task, "agent".into(), json!("pi"));
         let retry = stage_upload(&laptop);
         assert_eq!(retry, sent);
         let receipt = apply(&retry);
@@ -3076,7 +3073,7 @@ mod tests {
                         run: false,
                     },
                     follows: Some(WorkFollows {
-                        work_id: WorkId::parse(newer.as_str()).unwrap(),
+                        work_id: newer.clone(),
                         kind,
                     }),
                 },
@@ -3150,7 +3147,6 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
             let (wave, task) = task(&hub, "linked");
-            let id = WorkId::parse(task.as_str()).unwrap();
             let publication = |number, merged_at| {
                 PlanField::PullRequest(PublishedPullRequest {
                     number,
@@ -3166,7 +3162,7 @@ mod tests {
                 })
             };
             let save = |store: &SqliteStore, fields: &[PlanField]| {
-                store.save_work(&id, fields, None).unwrap();
+                store.save_work(&task, fields, None).unwrap();
             };
             let check = |expected: &[PlanField]| {
                 for store in [&hub, &laptop] {
@@ -3235,11 +3231,7 @@ mod tests {
             pr(PublishedPrPhase::Abandoned),
         ] {
             assert!(matches!(
-                hub.save_work(
-                    &WorkId::parse(task.as_str()).unwrap(),
-                    std::slice::from_ref(&field),
-                    None
-                ),
+                hub.save_work(&task, std::slice::from_ref(&field), None),
                 Err(StoreError::InvalidData(_))
             ));
             let record = PlanRecord {
@@ -3315,8 +3307,7 @@ mod tests {
         let (wave, task) = task(&laptop, "hub smoke");
         exchange(&laptop, &hub);
         assert_eq!(unsent(&laptop), 0);
-        let id = loopflow_model::id::WorkId::parse(task.as_str()).unwrap();
-        let held = hub.work_by_id(&id).unwrap().unwrap();
+        let held = hub.work_by_id(&task).unwrap().unwrap();
         assert_eq!(held.title, "hub smoke");
         assert_eq!(
             held.parent_id
@@ -4002,7 +3993,6 @@ mod tests {
         use crate::sqlite::task_pause::TaskPause;
         use crate::sqlite::{Auto, AutoState};
         use loopflow_model::comment::{TaskComment, TaskCommentAuthor};
-        use loopflow_model::id::WorkId;
 
         const REPO_PATH: &str = "/local-repository-sentinel";
         const CHECKOUT: &str = "/local-checkout-sentinel";
@@ -4046,7 +4036,6 @@ mod tests {
             })
             .unwrap();
 
-        let work = WorkId::parse(id.as_str()).unwrap();
         let carrier = store
             .select_carrier(REPO_PATH, &SyncScope::repository(repository.clone()), "hub")
             .unwrap();
@@ -4067,7 +4056,7 @@ mod tests {
             &[WorkValue::TaskDescription(Some(WORK.into()))],
         )
         .unwrap();
-        store.add_memory(&work, MEMORY, "fixture").unwrap();
+        store.add_memory(id, MEMORY, "fixture").unwrap();
         store
             .append_task_comment(
                 id,
@@ -4092,14 +4081,14 @@ mod tests {
                 credential_type: CredentialType::ApiKey,
             })
             .unwrap();
-        store.set_work_attended(&work, true, None).unwrap();
+        store.set_work_attended(id, true, None).unwrap();
         let encrypted: String = {
             let conn = store.conn.lock().unwrap();
             // The pin API supplies its own clock. Give this row a distinct marker.
             assert_eq!(
                 conn.execute(
                     "UPDATE work_local SET open_at=?1 WHERE work_id=?2",
-                    rusqlite::params![PIN_TIME, work]
+                    rusqlite::params![PIN_TIME, id]
                 )
                 .unwrap(),
                 1
@@ -4891,10 +4880,9 @@ mod tests {
         exchange(&laptop, &hub);
         assert_eq!(laptop.plan_carrier(REPO).unwrap().unwrap().not_taken, None);
         assert_eq!(unsent(&laptop), 0);
-        let id = WorkId::parse(mine.as_str()).unwrap();
         for store in [&hub, &laptop] {
             assert_eq!(
-                store.work_by_id(&id).unwrap().unwrap().parent_id.as_ref(),
+                store.work_by_id(&mine).unwrap().unwrap().parent_id.as_ref(),
                 Some(&owner)
             );
             assert_eq!(title(store, &theirs), "in the hub's plan");

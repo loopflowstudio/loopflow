@@ -1196,8 +1196,7 @@ mod tests {
             let tasks = store.list_tasks(None).unwrap();
             assert_eq!(tasks.len(), 1);
             assert_eq!(tasks[0].id, task);
-            let id = loopflow_model::id::WorkId::parse(task.as_str()).unwrap();
-            let placement = store.work_by_id(&id).unwrap().unwrap();
+            let placement = store.work_by_id(&task).unwrap().unwrap();
             assert_eq!(
                 placement
                     .parent_id
@@ -1547,7 +1546,6 @@ mod tests {
         use crate::planning_sync::TrackerKind::{Asana, Linear};
         use crate::sqlite::tracker_actions::{ActionOwner, ActionPhase};
         use loopflow_model::{
-            durable::TaskId,
             id::WorkId,
             plan::{PlanField, WorkValue},
         };
@@ -1566,7 +1564,7 @@ mod tests {
                 super::accept_linear_issue_in(&store, repo, &issue, None, at, tracker).unwrap();
             };
             let file = |parent: &WorkId| {
-                let id = WorkId::parse(TaskId::new().as_str()).unwrap();
+                let id = WorkId::new();
                 observe(&id, None, 1);
                 store
                     .save_work(

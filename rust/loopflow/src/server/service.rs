@@ -2592,11 +2592,8 @@ async fn place_server_operation(
                 if !local {
                     return Ok(Placement::Here(operation));
                 }
-                let peer = work_route::terminal_machine(
-                    session_id,
-                    work_id.as_ref().map(|work| work.as_str()),
-                    machine.take(),
-                )?;
+                let peer =
+                    work_route::terminal_machine(session_id, work_id.as_ref(), machine.take())?;
                 if peer.is_some() {
                     *work_id = None;
                     // A Desktop pane belongs only to the originating Machine.
@@ -6147,7 +6144,7 @@ mod tests {
             let handoff = |text: &str, locator: &str, revision: Option<String>| {
                 ServerOperation::SessionReadingHandoff {
                     session_id: session.clone(),
-                    work_id: Some(loopflow_model::id::WorkId::parse(task.id.as_str()).unwrap()),
+                    work_id: Some(task.id.clone()),
                     seat: seat.clone(),
                     last_read_key: TranscriptItemKey {
                         source_gen: "source".into(),
@@ -6194,7 +6191,7 @@ mod tests {
                     handoff("replace", "line:9", Some(revision.clone())),
                     ServerOperation::SessionDraftSet {
                         session_id: session.clone(),
-                        work_id: Some(loopflow_model::id::WorkId::parse(task.id.as_str()).unwrap()),
+                        work_id: Some(task.id.clone()),
                         seat: seat.clone(),
                         draft_id: Some("draft".into()),
                         text: DraftText("late".into()),
@@ -6202,7 +6199,7 @@ mod tests {
                     },
                     ServerOperation::SessionDraftClaim {
                         session_id: session.clone(),
-                        work_id: Some(loopflow_model::id::WorkId::parse(task.id.as_str()).unwrap()),
+                        work_id: Some(task.id.clone()),
                         seat: seat.clone(),
                         machine: Some(here.clone()),
                     },
@@ -6536,7 +6533,6 @@ mod tests {
             use crate::lf::commands::write::{Write, WriteContext, WriteResult};
             use loopflow_execution::engine::steer::SteerDeliveryContext;
             use loopflow_execution::machine::wire::{Selection, Sender};
-            use loopflow_model::id::WorkId;
 
             let store = home_store();
             let repo = loopflow_test_support::TestRepo::new();
@@ -6550,7 +6546,7 @@ mod tests {
             drop(repo);
             assert!(!path.exists());
             let path = path.to_str().unwrap();
-            let work = WorkId::parse(task.id.as_str()).unwrap();
+            let work = task.id.clone();
             let add = |repository| Write::MemoryAdd {
                 repository,
                 work_id: work.clone(),
@@ -6603,7 +6599,7 @@ mod tests {
 
             let other = loopflow_test_support::TestRepo::new();
             let foreign = create_task(&store, &other, "Foreign");
-            let owner = WorkId::parse(foreign.id.as_str()).unwrap();
+            let owner = foreign.id.clone();
             let foreign_add = Write::MemoryAdd {
                 repository: task.repository_id.clone(),
                 work_id: owner.clone(),
@@ -6648,7 +6644,7 @@ mod tests {
             let store = home_store();
             let repo = loopflow_test_support::TestRepo::new();
             let task = create_task(&store, &repo, "Has memory");
-            let work_id = loopflow_model::id::WorkId::parse(task.id.as_str()).unwrap();
+            let work_id = task.id.clone();
             let query = Read::MemoryList {
                 repository: task.repository_id.clone(),
                 work_id: work_id.clone(),

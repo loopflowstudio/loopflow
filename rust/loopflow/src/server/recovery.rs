@@ -519,13 +519,7 @@ mod tests {
             })
             .unwrap();
         loopflow_execution::store::ownership::claim_task(&store, &task).unwrap();
-        store
-            .set_work_attended(
-                &loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
-                true,
-                None,
-            )
-            .unwrap();
+        store.set_work_attended(&task, true, None).unwrap();
         let session = store
             .test_session(
                 "session_recovered",

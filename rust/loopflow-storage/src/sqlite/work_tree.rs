@@ -192,11 +192,7 @@ pub(super) fn select_anywhere(
     if let Some(id) = select_personal_name(conn, &selector)? {
         return Ok(Some(id));
     }
-    super::children::resolve_task_id_in(conn, address, None, None)?
-        .map(|id| {
-            WorkId::parse(id.as_str()).map_err(|error| StoreError::InvalidData(error.to_string()))
-        })
-        .transpose()
+    super::children::resolve_task_id_in(conn, address, None, None)
 }
 
 pub(super) fn label(conn: &Connection, id: &WorkId) -> StoreResult<String> {
@@ -466,11 +462,7 @@ impl SqliteStore {
     pub fn work_label(&self, id: &TaskId) -> StoreResult<String> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
-        label(
-            &snapshot,
-            &WorkId::parse(id.as_str())
-                .map_err(|error| StoreError::InvalidData(error.to_string()))?,
-        )
+        label(&snapshot, id)
     }
 
     pub fn save_work(
@@ -720,7 +712,7 @@ mod tests {
             .work_identities()
             .unwrap()
             .iter()
-            .any(|identity| identity.work.as_str() == id.as_str() && identity.subject == short));
+            .any(|identity| identity.work == id && identity.subject == short));
         let detail = store.work_detail(Some(repo), None, short).unwrap().unwrap();
         assert_eq!(detail.work.title, short);
         let list = store.work_list(repo, &WorkListQuery::default()).unwrap();

@@ -1508,14 +1508,7 @@ mod tests {
             )
             .unwrap();
 
-        store
-            .sqlite
-            .set_work_attended(
-                &loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
-                true,
-                None,
-            )
-            .unwrap();
+        store.sqlite.set_work_attended(&task, true, None).unwrap();
         let cli = crate::lf::Cli::try_parse_from([
             "lf",
             "--agent",

@@ -216,7 +216,7 @@ pub(crate) fn build_snapshot(
             }
         }
         let work = match (task, wave, repo) {
-            (Some(id), _, _) => WorkId::parse(id.as_str())?,
+            (Some(id), _, _) => id.clone(),
             (None, Some(id), _) => WorkId::parse(id.as_str())?,
             (None, None, Some(repo)) if scope.is_some() => {
                 let Some(repository) = store.repository_id(repo)? else {

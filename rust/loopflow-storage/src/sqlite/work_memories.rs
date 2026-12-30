@@ -514,9 +514,8 @@ mod tests {
         use rusqlite::params;
 
         let (_dir, store, task) = crate::test_fixture::store_with_task();
-        let owner = WorkId::parse(task.as_str()).unwrap();
         let repo = "/repo";
-        store.add_memory(&owner, "Review this", "cli").unwrap();
+        store.add_memory(&task, "Review this", "cli").unwrap();
         store.conn.lock().unwrap().execute_batch(
             "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<10000)
              INSERT INTO tasks(id,repository_id,issue_identifier,created_at)
@@ -528,7 +527,7 @@ mod tests {
              ANALYZE main;",
         ).unwrap();
         let walk = store
-            .work_context_walk(Some(repo), &[owner.as_str()], None)
+            .work_context_walk(Some(repo), &[task.as_str()], None)
             .unwrap();
         let id = store.repository_id(repo).unwrap().unwrap();
         let repository = MemoryRepository {
@@ -536,7 +535,7 @@ mod tests {
             id: &id,
         };
         let (_, listed) = store
-            .list_repository_memory(repository, &owner, false, false)
+            .list_repository_memory(repository, &task, false, false)
             .unwrap();
         assert_eq!(listed, walk.memories);
         let notes = walk.memories;
@@ -549,7 +548,7 @@ mod tests {
             .query_map(
                 params![
                     repo,
-                    serde_json::json!([owner.as_str()]).to_string(),
+                    serde_json::json!([task.as_str()]).to_string(),
                     None::<&str>,
                     false,
                     None::<&str>
@@ -762,9 +761,7 @@ mod tests {
         let path = "/repo";
         let id = store.repository_id(path).unwrap().unwrap();
         let repository = MemoryRepository { path, id: &id };
-        let note = store
-            .add_memory(&WorkId::parse(task.as_str()).unwrap(), "Original", "cli")
-            .unwrap();
+        let note = store.add_memory(&task, "Original", "cli").unwrap();
         for owner in [WorkId::new(), WorkId::personal_root()] {
             store
                 .conn
@@ -862,7 +859,7 @@ mod tests {
                 description: String::new(),
             })
             .unwrap();
-        let task = WorkId::parse(id.as_str()).unwrap();
+        let task = id;
         let id = store
             .add_memory(&task, "Use the same wording.", "cli")
             .unwrap();
@@ -905,9 +902,8 @@ mod tests {
         };
         let parent = create("Parent", parent_project.id.clone(), None);
         let child = create("Child", child_project.id.clone(), Some(parent.clone()));
-        let child = WorkId::parse(child.as_str()).unwrap();
         for (owner, body) in [
-            (WorkId::parse(parent.as_str()).unwrap(), "Parent task"),
+            (parent, "Parent task"),
             (
                 WorkId::parse(parent_project.wave_id.as_str()).unwrap(),
                 "Parent wave",
@@ -972,11 +968,10 @@ mod tests {
                 description: String::new(),
             })
             .unwrap();
-        let owner = WorkId::parse(task.as_str()).unwrap();
         store.add_memory(&repository, "Inherited.", "cli").unwrap();
-        let own = store.add_memory(&owner, "Local.", "cli").unwrap();
-        let (selected, entries) = store.list_memory("/repo", &owner, false, false).unwrap();
-        assert_eq!(selected, owner);
+        let own = store.add_memory(&task, "Local.", "cli").unwrap();
+        let (selected, entries) = store.list_memory("/repo", &task, false, false).unwrap();
+        assert_eq!(selected, task);
         assert_eq!(entries[0].id, own);
         // A local Task reads by the short identifier commands accept.
         assert_eq!(entries[0].owner_name, task.as_str()[..6]);

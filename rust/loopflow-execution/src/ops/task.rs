@@ -392,10 +392,6 @@ struct TaskComparison<'a> {
 }
 
 impl<'a> TaskComparison<'a> {
-    fn work_id(&self) -> OpsResult<WorkId> {
-        WorkId::parse(self.checkout.task_id.as_str()).map_err(task_error)
-    }
-
     fn new(task: &'a Task) -> OpsResult<Self> {
         Ok(Self {
             checkout: TaskWorkspace {
@@ -821,7 +817,7 @@ pub fn admission_work(
             Some(task) => task,
             None => fetch_from_tracker(&repo, selector, super::linear::LinearRefresh::Auto).await?,
         };
-        Ok(loopflow_model::id::WorkId::parse(task.id.as_str())?)
+        Ok(task.id)
     })
 }
 

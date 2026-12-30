@@ -19,7 +19,6 @@ use crate::ops::task_actions::{
 use crate::store::SharedStore;
 use base64::Engine as _;
 use loopflow_model::durable::MachineId;
-use loopflow_model::id::WorkId;
 use loopflow_storage::work::task::{PrPhase, Task, TaskPr};
 use sha2::{Digest, Sha256};
 
@@ -51,14 +50,13 @@ pub(super) async fn snapshot_here(
     local: MachineId,
     merges: fn(&[String]) -> bool,
 ) -> OpsResult<TaskSnapshot> {
-    let id = WorkId::parse(task.id.as_str()).map_err(task_error)?;
-    let work = store.sqlite.work_by_id(&id).map_err(task_error)?;
+    let work = store.sqlite.work_by_id(&task.id).map_err(task_error)?;
     let wave = match work.and_then(|work| work.area_id) {
         Some(area) => store.sqlite.work_by_id(&area).map_err(task_error)?,
         None => None,
     };
     let repo = repository_for_task(store, &task)?;
-    let links = store.sqlite.work_links(&id).map_err(task_error)?;
+    let links = store.sqlite.work_links(&task.id).map_err(task_error)?;
     let project = links
         .iter()
         .find(|link| link.domain == "tracker" && link.kind == "project");
@@ -352,7 +350,7 @@ pub(super) fn changes_snapshot(workspace: TaskComparison<'_>) -> OpsResult<TaskC
     };
     Ok(TaskChangesSnapshot {
         identifier: workspace.checkout.issue_identifier.to_string(),
-        work_id: workspace.work_id()?,
+        work_id: workspace.checkout.task_id.clone(),
         base_commit: workspace.base_commit.to_string(),
         head_commit,
         commits,
@@ -1020,7 +1018,7 @@ fn patch_snapshot(
         .any(|line| line.starts_with("Binary files ") || line == "GIT binary patch");
     Ok(TaskDiffSnapshot {
         identifier: workspace.checkout.issue_identifier.to_string(),
-        work_id: workspace.work_id()?,
+        work_id: workspace.checkout.task_id.clone(),
         base_commit: workspace.base_commit.to_string(),
         head_commit: workspace.head_commit.map(str::to_owned),
         path,

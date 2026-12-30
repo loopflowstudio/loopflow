@@ -2031,9 +2031,9 @@ fn session_work_id(
     task: Option<&loopflow_model::durable::TaskId>,
     wave: Option<&loopflow_model::id::WaveId>,
 ) -> Option<WorkId> {
-    task.map(|task| task.as_str())
-        .or_else(|| wave.map(|wave| wave.as_str()))
-        .map(|id| WorkId::parse(id).expect("saved Session owners are valid Work IDs"))
+    task.cloned().or_else(|| {
+        wave.map(|id| WorkId::parse(id.as_str()).expect("saved Session owners are valid Work IDs"))
+    })
 }
 
 /// A Session as its row and its current input describe it.

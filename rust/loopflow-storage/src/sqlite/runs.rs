@@ -1096,7 +1096,6 @@ mod tests {
     fn finished_work_hides_its_run_and_checkpoint_until_reopened() {
         use crate::work::edit::WorkEdit;
         use loopflow_model::durable::WorkRef;
-        use loopflow_model::id::WorkId;
         use loopflow_model::plan::{Disposition, WorkValue};
 
         let home = tempfile::tempdir().unwrap();
@@ -1117,7 +1116,6 @@ mod tests {
         let machine = MachineId::from_raw("home_reopen");
         for how in ["complete", "abandon", "delete", "tracker"] {
             let task = TaskId::new();
-            let work = WorkId::parse(task.as_str()).unwrap();
             let run = RunId::new();
             {
                 let conn = store.conn.lock().unwrap();
@@ -1149,13 +1147,13 @@ mod tests {
                 )
                 .unwrap();
             }
-            store.set_work_attended(&work, true, None).unwrap();
+            store.set_work_attended(&task, true, None).unwrap();
             let waiting = || {
                 store
                     .waiting_checkpoints()
                     .unwrap()
                     .into_iter()
-                    .find(|checkpoint| checkpoint.work_id.as_ref() == Some(&work))
+                    .find(|checkpoint| checkpoint.work_id.as_ref() == Some(&task))
             };
             let checkpoint = waiting().unwrap();
             let reply_to = |checkpoint: Checkpoint| CheckpointReplyRequest {

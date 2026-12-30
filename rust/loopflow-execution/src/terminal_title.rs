@@ -1490,7 +1490,6 @@ esac
             fixture.park_after_explore();
             let store = &fixture.store;
             let task = &fixture.task_id;
-            let work = loopflow_model::id::WorkId::parse(task.as_str()).unwrap();
             let session = store.session(&fixture.session_id).unwrap().unwrap();
             let row = task_graph_row(store, task).unwrap().unwrap();
             let carrier = LfProcessId::new();
@@ -1517,7 +1516,7 @@ esac
                 )
                 .unwrap();
             let check = |expected, word: &str| {
-                let execution = crate::ops::machine_state::execution(store, &work).unwrap();
+                let execution = crate::ops::machine_state::execution(store, task).unwrap();
                 assert_eq!(execution.status, expected);
                 assert_eq!(
                     super::session_title(store, &session)

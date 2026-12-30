@@ -679,13 +679,7 @@ mod tests {
         let captured = store.session(session).unwrap().unwrap().captured;
         loopflow_execution::store::sessions::bind_session(&store, session, captured, &task)
             .unwrap();
-        store
-            .set_work_attended(
-                &loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
-                true,
-                None,
-            )
-            .unwrap();
+        store.set_work_attended(&task, true, None).unwrap();
         // The conversation's first boundary records what it already knows.
         loopflow_execution::harness::task_updates::write(&store, session).unwrap();
         let repo = home.path().join("repo");
@@ -2556,13 +2550,7 @@ mod tests {
         let store = &fixture.store;
         let session = &fixture.adapter.session;
         store.choose_task_primary(&fixture.task, session).unwrap();
-        store
-            .set_work_attended(
-                &loopflow_model::id::WorkId::parse(fixture.task.as_str()).unwrap(),
-                false,
-                None,
-            )
-            .unwrap();
+        store.set_work_attended(&fixture.task, false, None).unwrap();
         let review = park_breakpoint(store, &fixture.task, "review", "Inspect the result");
         assert!(!store.has_steers_to_wake(session, false).unwrap());
         store.conn.lock().unwrap().execute(

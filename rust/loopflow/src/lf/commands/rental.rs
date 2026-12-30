@@ -1057,15 +1057,15 @@ fn place_on_rental(
 /// Whether the owner's plan has no such Task, so nothing can have started there.
 fn lacks_task(peer: &TaskPeer, task: &Task) -> bool {
     let until = Some(TaskPeer::deadline());
-    let asked = loopflow_model::id::WorkId::parse(task.id.as_str())
-        .map_err(anyhow::Error::from)
-        .and_then(|work_id| {
-            Connection::open_peer(&peer.machine()?, until)?.query_in(
-                Some(task.repository_id.clone()),
-                crate::server::wire::Operation::Read(super::read::Read::WorkShow { work_id }),
-                until,
-            )
-        });
+    let asked = peer.machine().and_then(|machine| {
+        Connection::open_peer(&machine, until)?.query_in(
+            Some(task.repository_id.clone()),
+            crate::server::wire::Operation::Read(super::read::Read::WorkShow {
+                work_id: task.id.clone(),
+            }),
+            until,
+        )
+    });
     asked.is_err_and(|error| {
         Error::refused(&error, ErrorCode::Unavailable).code == ErrorCode::NotFound
     })
@@ -1191,7 +1191,7 @@ pub(crate) fn place_here(
             placed.machine.clone(),
             repository.clone(),
             super::write::Write::RunContinue {
-                work_id: loopflow_model::id::WorkId::parse(task.id.as_str())?,
+                work_id: task.id.clone(),
                 flow: launch.flow,
                 from: launch.from,
                 agent: launch.agent,

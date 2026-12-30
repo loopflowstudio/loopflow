@@ -563,7 +563,7 @@ impl Workspace {
             .unwrap()
             .works
             .iter()
-            .any(|work| work.work_id.as_str() == self.task.id.as_str())
+            .any(|work| work.work_id == self.task.id)
     }
 
     fn assert_retained(&self) {

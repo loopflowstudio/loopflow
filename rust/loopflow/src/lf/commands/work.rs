@@ -737,7 +737,7 @@ pub(super) fn select(
     let Some(id) = loopflow_execution::machine::task::resolve_task_id(store, address, None)? else {
         return Ok(None);
     };
-    Ok(store.work_by_id(&WorkId::parse(id.as_str())?)?)
+    Ok(store.work_by_id(&id)?)
 }
 
 pub fn label(task: &loopflow_storage::work::task::Task) -> Result<String> {

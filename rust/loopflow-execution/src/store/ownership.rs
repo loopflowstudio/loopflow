@@ -233,8 +233,6 @@ pub(crate) fn promote_task(
     }
 }
 
-pub(crate) type TaskRoute = fn(&SqliteStore, &TaskId) -> StoreResult<TaskExecutionRoute>;
-
 pub fn task_execution_route(store: &SqliteStore, task: &TaskId) -> StoreResult<TaskExecutionRoute> {
     let hub = crate::config::placement::global_settings_at(&store.home_dir()?)
         .map_err(invalid)?

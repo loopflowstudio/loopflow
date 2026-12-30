@@ -143,18 +143,12 @@ pub(super) fn project_with_repair(
         });
     let workspace = Workspace {
         id: workspace.id,
-        work_id: workspace
-            .work_id
-            .map(|work| WorkId::parse(work.as_str()))
-            .transpose()?,
+        work_id: workspace.work_id,
         repository: WorkId::parse(workspace.repo_id.as_str())?,
         path: workspace.path.to_string_lossy().into_owned(),
         branch: workspace.branch,
         base_commit: workspace.base_commit,
-        stack_parent_work_id: workspace
-            .stack_parent_work_id
-            .map(|work| WorkId::parse(work.as_str()))
-            .transpose()?,
+        stack_parent_work_id: workspace.stack_parent_work_id,
         stack_parent_branch: workspace.stack_parent_branch,
         pull_request,
         landing,

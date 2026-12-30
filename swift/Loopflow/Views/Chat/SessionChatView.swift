@@ -171,7 +171,7 @@ public struct SessionChatView: View {
     @State private var position = ScrollPosition(idType: ChatTimelineTarget.self)
     @State private var visible = ChatVisibleRows()
     @State private var turnDiffs: [SessionTurnDiff] = []
-    @State private var turnDiffFailure: String?
+    @State private var turnDiffFailure: FailureText?
     @State private var turnHover = ChatTurnHover()
     @State private var userScrolling = false
     @State private var collapseRevision: UUID?
@@ -381,7 +381,7 @@ public struct SessionChatView: View {
         } catch is CancellationError {
         } catch {
             guard !Task.isCancelled else { return }
-            turnDiffFailure = error.localizedDescription
+            turnDiffFailure = FailureText(error)
         }
     }
 
@@ -437,10 +437,12 @@ public struct SessionChatView: View {
                     }
                 }
                 if link == .connected, let turnDiffFailure {
-                    Text("Could not read checkout snapshots. \(turnDiffFailure)")
-                        .font(Typography.meta)
-                        .foregroundStyle(palette.textSecondary)
-                        .padding(.horizontal, density.textInset)
+                    VStack(alignment: .leading, spacing: Spacing.xxs) {
+                        Text("Could not read checkout snapshots.").font(Typography.meta)
+                        turnDiffFailure.inlineText
+                    }
+                    .foregroundStyle(palette.textSecondary)
+                    .padding(.horizontal, density.textInset)
                     Button("Retry checkout snapshots") { Task { await refreshTurnDiffs() } }
                         .buttonStyle(LoopflowButtonStyle())
                 }

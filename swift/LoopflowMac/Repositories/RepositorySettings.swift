@@ -27,7 +27,7 @@ final class RepositorySettings {
     private(set) var machine = Reading<ConfigExplain>.loading
     private(set) var tracker = Reading<Tracker>.loading
     private(set) var saving = false
-    private(set) var saveError: String?
+    private(set) var saveError: FailureText?
     private var revision = 0
 
     init(_ seat: RepositorySeat, transport: any WorkTransport) {
@@ -67,7 +67,7 @@ final class RepositorySettings {
             if setting.key == "agent" { agent = .available(next) }
             else { machine = .available(next) }
         } catch {
-            saveError = error.localizedDescription
+            saveError = FailureText(error)
         }
     }
 }

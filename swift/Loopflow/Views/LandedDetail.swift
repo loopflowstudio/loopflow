@@ -72,7 +72,7 @@ public struct LandedDetail: View {
     private let select: (ViewAddress.Target) -> Void
     private let readPr: () async throws -> LandedPr
     @State private var fetched: LandedPr?
-    @State private var readError: String?
+    @State private var readError: FailureText?
     @State private var attempt = 0
 
     private var item: ReviewLanding {
@@ -81,8 +81,8 @@ public struct LandedDetail: View {
         return item
     }
 
-    private var failure: String? {
-        if case .unavailable(let reason) = fetched?.body { return reason }
+    private var failure: FailureText? {
+        if case .unavailable(let reason) = fetched?.body { return .machine(reason) }
         return readError
     }
 
@@ -112,7 +112,7 @@ public struct LandedDetail: View {
             VStack(alignment: .leading, spacing: Spacing.md) {
                 header
                 if let failure {
-                    InlineCallout("PR summary unavailable", machine: failure, tone: .failure) {
+                    InlineCallout("PR summary unavailable", failure: failure) {
                         Button("Retry") { attempt += 1 }
                     }
                 }
@@ -162,7 +162,7 @@ public struct LandedDetail: View {
                 guard !Task.isCancelled else { return }
                 fetched = pr
             } catch {
-                if !Task.isCancelled { readError = error.localizedDescription }
+                if !Task.isCancelled { readError = FailureText(error) }
             }
         }
     }
@@ -196,7 +196,7 @@ struct FollowUpForm: View {
     @State private var note = ""
     @State private var retry: FollowUpSubmission?
     @State private var submitting = false
-    @State private var failure: String?
+    @State private var failure: FailureText?
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -211,7 +211,7 @@ struct FollowUpForm: View {
             InputField(reverting ? "Reason (optional)" : "What needs following up?", text: $note, focus: $focused)
                 .prose()
             if let failure {
-                InlineCallout("Could not confirm creation", machine: failure, tone: .failure)
+                InlineCallout("Could not confirm creation", failure: failure)
             }
             HStack(spacing: Spacing.sm) {
                 Button(reverting ? "Open revert PR" : "File Work") {
@@ -242,7 +242,7 @@ struct FollowUpForm: View {
                 close()
             } catch {
                 retry = submission
-                failure = error.localizedDescription
+                failure = FailureText(error)
             }
         }
     }

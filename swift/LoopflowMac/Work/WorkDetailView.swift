@@ -18,7 +18,7 @@ struct WorkDetailView: View {
     @FocusState private var detailFocused: Bool
     @Environment(\.palette) private var palette
     @State private var detail: WorkDetail?
-    @State private var detailError: String?
+    @State private var detailError: FailureText?
     @State private var showBind = false
 
     private var work: Work? {
@@ -196,7 +196,7 @@ struct WorkDetailView: View {
                 detailError = nil
             } catch {
                 guard !Task.isCancelled else { return }
-                detailError = error.localizedDescription
+                detailError = FailureText(error)
             }
         }
         .sheet(isPresented: $showBind) {
@@ -214,7 +214,7 @@ struct WorkDetailView: View {
             MetaLine([.init(reference)])
         }
         if let detailError {
-            InlineCallout("Work details unavailable", machine: detailError, tone: .failure)
+            InlineCallout("Work details unavailable", failure: detailError)
         }
         if let detail, !detail.brief.isEmpty {
             WorkFacet("Brief") { Text(detail.brief).textSelection(.enabled) }

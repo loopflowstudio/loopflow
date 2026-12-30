@@ -27,7 +27,7 @@ struct MachineFileAccess: View {
                     }
                 }
             case .failure(let error):
-                InlineCallout("File access unavailable", machine: error.localizedDescription, tone: .failure) {
+                InlineCallout("File access unavailable", failure: FailureText(error)) {
                     Button("Refresh") { refresh = UUID() }
                 }
             case nil:

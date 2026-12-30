@@ -50,8 +50,8 @@ struct MobileSettings: View {
                         .font(Typography.meta).foregroundStyle(palette.textSecondary)
                 }
                 if let activity = setup.activity { ProgressView(activity).controlSize(.small) }
-                if let error = setup.error ?? setup.status?.error {
-                    InlineCallout("Mobile access needs attention", machine: error, tone: .failure)
+                if let error = setup.error ?? setup.status?.error.map(FailureText.machine) {
+                    InlineCallout("Mobile access needs attention", failure: error)
                 }
                 Button("Refresh", systemImage: "arrow.clockwise") { Task { await setup.refresh() } }.disabled(setup.busy)
             }
@@ -81,7 +81,7 @@ final class MobileSetup {
     var ready: Bool { image != nil }
     private(set) var activity: String?
     var busy: Bool { activity != nil }
-    private(set) var error: String?
+    private(set) var error: FailureText?
     private let command: ([String]) async throws -> String
 
     init(command: @escaping ([String]) async throws -> String = { arguments in
@@ -149,8 +149,7 @@ final class MobileSetup {
         defer { self.activity = nil }
         do { try await body() }
         catch is CancellationError { }
-        catch let failure as RegistryQueryError { error = failure.message }
-        catch { self.error = error.localizedDescription }
+        catch { self.error = FailureText(error) }
     }
 
     static func qrCode(_ data: Data) throws -> NSImage {

@@ -70,7 +70,7 @@ struct RepositorySetup: View {
             InlineCallout("Couldn’t read the Machine for new Runs", failure: error)
         }
         if let error = settings.saveError {
-            InlineCallout("Couldn’t save setting", machine: error, tone: .failure)
+            InlineCallout("Couldn’t save setting", failure: error)
         }
     }
 

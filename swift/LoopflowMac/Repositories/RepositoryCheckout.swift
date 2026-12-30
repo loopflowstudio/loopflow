@@ -12,7 +12,7 @@ struct RepositoryCheckout: View {
     private enum Action { case locate, remove }
     @State private var action: Action?
     @State private var path = ""
-    @State private var failure: String?
+    @State private var failure: FailureText?
     @FocusState private var editing: Bool
 
     private var local: Bool { report.machine == store.work.localMachineId }
@@ -47,7 +47,7 @@ struct RepositoryCheckout: View {
                     .disabled(disabled)
             }
             if let failure {
-                InlineCallout("Couldn’t update checkout", machine: failure, tone: .failure) {
+                InlineCallout("Couldn’t update checkout", failure: failure) {
                     Button("Dismiss") { self.failure = nil }
                 }
             }
@@ -114,7 +114,7 @@ struct RepositoryCheckout: View {
                 try await store.change(change, on: report)
                 reset()
             } catch {
-                failure = error.localizedDescription
+                failure = FailureText(error)
             }
         }
     }

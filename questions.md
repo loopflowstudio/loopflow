@@ -32,9 +32,10 @@ committed in `.lf/scratch/plan.md`:
 5. **Snapshot scene coverage.** `.themeEditorErrors` also sets
    `terminal.cursorText = terminal.cursor` so the rendered screenshot proves
    terminal and app errors align in one callout.
-6. **Formatter shape (concept review).** `ratioText(on:)` is an instance method
-   returning `4.22:1` rather than a static taking a bare `Double`; all three
-   callers already hold ink and base.
+6. **Formatter shape (compress).** Use `ThemeRGB.ratioText(_:)` on the
+   measured ratio. Both validation and repair already need that number to
+   decide whether to report it. Formatting it directly saves a second contrast
+   calculation.
 7. **Button grounds (implementation).** Keep the three checks separate and
    name Button, Button hover and Button pressed as in ThemeEditor. This
    satisfies the shared subject shape without changing the grouping or
@@ -43,3 +44,6 @@ committed in `.lf/scratch/plan.md`:
    extra terminal error. Use Spacing.md throughout the editor to avoid
    shifting controls when validation changes. Retain the full mixed failure
    case, type size and 960×620 window.
+9. **Mixed error test (compress).** Match all seven messages in order. This
+   replaces the format regex and separate count with a check that also catches
+   swapped button states or wrong ratios.

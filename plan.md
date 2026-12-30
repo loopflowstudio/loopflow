@@ -37,9 +37,9 @@ Pass 1 complete in `c43112d914` (docs in `a4c00ea59c`). Both validators and repa
 
 ## Review targets
 
-- Every contrast line from `ThemeDefinition.readabilityErrors` matches `^(Terminal|App) .+ on .+ has \d+\.\d\d:1 contrast; requires [\d.]+:1 \(#[0-9A-F]{6} on #[0-9A-F]{6}\)\.$`; the only other lines are `Terminal palette requires 256 indexed colors.` and `App paint opacity must be between 0 and 1.`. Assert the regex over a deliberately broken theme in `WorkPaletteTests`.
+- `WorkPaletteTests.contrastMessages` checks every line from a broken theme, including the three button states, against the exact expected messages in order.
 - The three terminal subjects are exactly `Terminal foreground on background`, `Terminal selection text on selection`, `Terminal cursor text on cursor`, each naming two `ThemeEditor` Terminal field labels.
-- `rg 'String\(format: "[^"]*%\.2f' swift/LoopflowDesign/Tokens` matches only inside `ThemeRGB.ratioText(on:)`: one place decides how a ratio is displayed.
+- `rg 'String\(format: "[^"]*%\.2f' swift/LoopflowDesign/Tokens` matches only inside `ThemeRGB.ratioText(_:)`: one place decides how a ratio is displayed.
 - No failing or repaired line prints a ratio equal to its threshold (`#ACB2BA` on `#5E5E69` → `2.99:1`, `#76767F` on `#FFFFFF` → `4.49:1`).
 
 ## Deferred findings

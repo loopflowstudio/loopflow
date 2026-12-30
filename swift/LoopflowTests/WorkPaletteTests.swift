@@ -124,6 +124,9 @@ struct WorkPaletteTests {
         let selected = colors.selectionFill.over(colors.stage)
         let errors = colors.readabilityErrors
         #expect(errors.contains { $0.hasPrefix("App selected row secondary text") && $0.contains(selected.css) })
+        if dark {
+            #expect(errors.contains { $0.hasPrefix("App selected row focus ring") && $0.contains(selected.css) })
+        }
         #expect(Set(errors).count == errors.count)
     }
 

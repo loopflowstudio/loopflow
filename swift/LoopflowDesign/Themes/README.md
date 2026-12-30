@@ -80,8 +80,8 @@ to `loopflow-text` at 12% opacity in dark themes and 13% in light themes.
 
 Loopflow checks the blended color on the desk, both stages, `loopflow-surface`
 (bordered rows and pickers) and `loopflow-background` (sheets and the Choose
-Theme preview). Primary and secondary text need 4.5:1 contrast and status
-icons need 3:1.
+Theme preview). Primary and secondary text need 4.5:1 contrast. Status icons
+and the keyboard focus ring (`loopflow-accent-ink`) need 3:1.
 
 Loopflow uses the row tint and opacity to derive missing app backgrounds,
 text, status colors and focus ink. This import passes on Desktop and Mobile
@@ -91,6 +91,13 @@ with a 30% highlight.
 background = #1e1e2e
 foreground = #8c8fa1
 loopflow-selection-opacity = 0.30
+```
+
+Adding `loopflow-accent-ink = #acb2ba` makes the focus ring too faint on
+bordered rows. Choose a lighter ink or omit the key to let Loopflow derive it.
+
+```text
+App selected row focus ring requires 3.0:1 contrast (#ACB2BA on #5E5E69).
 ```
 
 With the default tint, derived colors can keep rows readable through 45%

@@ -73,6 +73,20 @@ surfaces and 3:1 on selected rows. Missing inks derive from the ANSI palette.
 | Error | `loopflow-failure-ink` | 1 | Failed |
 | Success | `loopflow-success-ink` | 2 | Landed |
 
+When a text, heading, action, link, or status ink falls below 4.5:1 on an app
+surface, Loopflow names the ink role and every surface sharing that color, and
+Desktop disables **Apply**. In Loopflow Light, setting
+`loopflow-warning-ink = #966300` keeps white panes and the desk readable but
+drops to 4.23:1 on raised controls.
+
+```text
+App warning ink on raised surface requires 4.5:1 contrast (#966300 on #E9E9E6).
+```
+
+Surfaces with the same color appear together once (such as
+`on stage, background, surface` in Loopflow Light). Link text is checked on
+`desk`, `stage`, and `unfocused stage`.
+
 ANSI 4 supplies action and focus colors. Working and Stopped rows stay neutral.
 For Review pages and the website, edit the Working ink and four status fills
 in `WEB_STATUS_ROLES` in `scripts/theme_catalogue.py`.

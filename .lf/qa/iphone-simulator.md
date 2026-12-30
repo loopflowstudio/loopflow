@@ -12,16 +12,30 @@ uv run python scripts/test_ios.py --screenshots \
   -only-testing:LoopflowiOSTests/SessionChatTests/testChatShowsCheckoutSnapshots
 ```
 
-Diff fresh Simulator runs (or base-vs-head iOS/Desktop screenshot trees) with
-`scripts/diff_screenshots.py` — byte verdict, 8-bit diagnostics, `--write DIR` 3-up magenta/resized sheets, exit `0`/`1`/`2`:
+Check determinism with two fresh output directories. The exporter leaves older
+PNGs in place. Expect `0 of 3 differ` for Light, Dark and Terracotta.
 
 ```sh
-uv run python scripts/test_ios.py --action build-for-testing
-for d in snap-a snap-b; do uv run python scripts/test_ios.py --action test-without-building \
-  --screenshots --output ".lf/scratch/$d" -only-testing:LoopflowiOSTests/SessionChatTests/testChatShowsCheckoutSnapshots; done
-uv run python scripts/diff_screenshots.py .lf/scratch/snap-a .lf/scratch/snap-b  # 0 of 3 differ (exit 0)
+(
+  set -e
+  runs=$(mktemp -d .lf/scratch/screens.XXXXXX)
+  uv run python scripts/test_ios.py --action build-for-testing
+  for d in a b; do
+    uv run python scripts/test_ios.py --action test-without-building --screenshots \
+      --output "$runs/$d" -only-testing:LoopflowiOSTests/SessionChatTests/testChatShowsCheckoutSnapshots
+  done
+  uv run python scripts/diff_screenshots.py "$runs/a" "$runs/b"
+)
+```
+
+For iOS or Desktop visual review, write sheets outside both screenshot trees.
+Changed pairs show base, head and a dimmed head with changed pixels in magenta.
+Resized pairs appear side by side. The tool exits `0` for byte equality, `1`
+for differences (including missing files) and `2` for errors. A 16-bit PNG can
+change even when its 8-bit preview looks identical.
+
+```sh
 uv run python scripts/diff_screenshots.py .lf/scratch/base .lf/scratch/head --write .lf/scratch/diff
-# changed  chat-checkout-snapshots-Loopflow-Dark.png  454 px, max 12 of 255, x48-1077 y1220-1316  (exit 1)
 ```
 
 Wait for fetches, sheets and scrolls in `interact` with `Self.until`. `HeldServer`

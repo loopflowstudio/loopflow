@@ -33,6 +33,7 @@ actor HeldServer: ServerCarrier {
     private(set) var checkpointWrites = 0
     private var listReaders: [String: String] = [:]
     private var transcripts: [String: SessionTranscriptPage] = [:]
+    private var turnDiffs: [[String: Any]] = []
     private var theme: RawJSON?
     private var supportsContinuity = false
     private var workLinks: [String: JSONValue] = [:]
@@ -335,6 +336,10 @@ actor HeldServer: ServerCarrier {
     func showWorkLink(_ link: JSONValue, url: String) { workLinks[url] = link }
     func enableContinuity() { supportsContinuity = true }
 
+    func showTurnDiffs() throws {
+        turnDiffs = try XCTUnwrap(fixtureResult("session_turn_diffs_answer") as? [[String: Any]])
+    }
+
     func updateTranscript(_ page: SessionTranscriptPage) throws {
         showTranscript(page)
         try readTranscript(XCTUnwrap(transcriptReaders[page.sessionId]))
@@ -481,10 +486,7 @@ actor HeldServer: ServerCarrier {
             answer(id, result: try emptyContinuity(for: operation))
         case "request" where kind == "steer.send":
             sessionSteers.append(try JSONDecoder().decode(JSONValue.self, from: message))
-            let url = try XCTUnwrap(Bundle(for: WorkFeedTests.self)
-                .url(forResource: "steer_sent", withExtension: "json", subdirectory: "server"))
-            let receipt = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-            answer(id, result: try XCTUnwrap(receipt["result"]))
+            answer(id, result: try fixtureResult("steer_sent"))
         case "request" where kind == "session.image.save":
             sessionImageSaves.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
             let bytes = try XCTUnwrap(Data(base64Encoded: XCTUnwrap(operation?["content_base64"] as? String)))
@@ -511,10 +513,7 @@ actor HeldServer: ServerCarrier {
         case "request" where kind == "run.ls":
             answer(id, result: ["entries": [Any](), "next": NSNull()])
         case "request" where kind == "run.show":
-            let url = try XCTUnwrap(Bundle(for: WorkFeedTests.self)
-                .url(forResource: "run_got", withExtension: "json", subdirectory: "server"))
-            let response = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-            var run = try XCTUnwrap(response["result"] as? [String: Any])
+            var run = try XCTUnwrap(fixtureResult("run_got") as? [String: Any])
             run["work_id"] = Self.task(1)
             run["status"] = executions[0]["primary_run"]
             var steps = try XCTUnwrap(run["steps"] as? [[String: Any]])
@@ -647,10 +646,7 @@ actor HeldServer: ServerCarrier {
             ])
         case "request" where kind == "session.turn_diffs":
             turnDiffReads.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
-            let url = try XCTUnwrap(Bundle(for: WorkFeedTests.self)
-                .url(forResource: "session_turn_diffs_answer", withExtension: "json", subdirectory: "server"))
-            let response = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-            answer(id, result: try XCTUnwrap(response["result"]))
+            answer(id, result: turnDiffs)
         case "request" where kind == "work.diff" && operation?["path"] as? String == Self.changedPath:
             let path = Self.changedPath
             let hunk = truncatedHunk ?? "@@ -3,0 +4,97 @@\n+" + Self.changedLines.joined(separator: "\n+")
@@ -698,6 +694,13 @@ actor HeldServer: ServerCarrier {
     private func emptyContinuity(for operation: [String: Any]?) throws -> [String: Any] {
         ["session_id": try XCTUnwrap(operation?["session_id"] as? String),
          "draft": NSNull(), "handoff": NSNull(), "machine_id": NSNull(), "claimed_draft_id": NSNull()]
+    }
+
+    private func fixtureResult(_ name: String) throws -> Any {
+        let url = try XCTUnwrap(Bundle(for: WorkFeedTests.self)
+            .url(forResource: name, withExtension: "json", subdirectory: "server"))
+        let response = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        return try XCTUnwrap(response["result"])
     }
 
     private func answer(_ id: String?, result: Any) {

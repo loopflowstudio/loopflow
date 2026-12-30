@@ -765,18 +765,23 @@ mod tests {
     use std::path::PathBuf;
     use time::OffsetDateTime;
 
+    const UNPLACED: &str = "task_00000000000000000000000000000004";
+    const RUNNING: &str = "task_00000000000000000000000000000003";
+    const DONE: &str = "task_00000000000000000000000000000002";
+    const ABANDONED: &str = "task_00000000000000000000000000000001";
+
     /// A released registry's Task checkouts, without the store's other tables.
     fn released_registry(path: &std::path::Path) {
         rusqlite::Connection::open(path)
             .unwrap()
-            .execute_batch(
+            .execute_batch(&format!(
                 "CREATE TABLE tasks (id TEXT PRIMARY KEY, abandoned_at INTEGER, planning_state TEXT);
                  CREATE TABLE task_checkouts (task_id TEXT PRIMARY KEY, worktree TEXT NOT NULL, branch TEXT NOT NULL);
-                 INSERT INTO tasks VALUES ('task_00000000000000000000000000000003', NULL, NULL), ('task_00000000000000000000000000000002', NULL, 'completed'),
-                     ('task_00000000000000000000000000000001', 1, NULL), ('task_00000000000000000000000000000004', NULL, NULL);
-                 INSERT INTO task_checkouts VALUES ('task_00000000000000000000000000000003', '/repo.running', 'running'),
-                     ('task_00000000000000000000000000000002', '/repo.done', 'done'), ('task_00000000000000000000000000000001', '/repo.abandoned', 'abandoned');",
-            )
+                 INSERT INTO tasks VALUES ('{RUNNING}', NULL, NULL), ('{DONE}', NULL, 'completed'),
+                     ('{ABANDONED}', 1, NULL), ('{UNPLACED}', NULL, NULL);
+                 INSERT INTO task_checkouts VALUES ('{RUNNING}', '/repo.running', 'running'),
+                     ('{DONE}', '/repo.done', 'done'), ('{ABANDONED}', '/repo.abandoned', 'abandoned');",
+            ))
             .unwrap();
     }
 
@@ -790,18 +795,18 @@ mod tests {
             read_nonterminal_task_worktrees(&path).unwrap(),
             vec![PathBuf::from("/repo.running")]
         );
-        let mut ownership: Vec<_> = super::sqlite::read_task_worktree_ownership(&path)
-            .unwrap()
-            .into_iter()
-            .map(|owner| (owner.task.to_string(), owner.completed, owner.unfinished))
+        let checkouts = super::sqlite::read_task_worktree_ownership(&path).unwrap();
+        let mut ownership: Vec<_> = checkouts
+            .iter()
+            .map(|owner| (owner.task.as_str(), owner.completed, owner.unfinished))
             .collect();
         ownership.sort();
         assert_eq!(
             ownership,
             vec![
-                ("task_00000000000000000000000000000001".into(), false, false),
-                ("task_00000000000000000000000000000002".into(), true, false),
-                ("task_00000000000000000000000000000003".into(), false, true),
+                (ABANDONED, false, false),
+                (DONE, true, false),
+                (RUNNING, false, true),
             ]
         );
         assert_eq!(std::fs::read(&path).unwrap(), before);
@@ -814,18 +819,18 @@ mod tests {
         released_registry(&path);
         rusqlite::Connection::open(&path)
             .unwrap()
-            .execute_batch(
+            .execute_batch(&format!(
                 "ALTER TABLE tasks ADD COLUMN short_name TEXT;
                  ALTER TABLE tasks ADD COLUMN external_issue_id TEXT;
                  ALTER TABLE tasks ADD COLUMN planning_completed_at TEXT;
-                 UPDATE tasks SET short_name='named-work' WHERE id='task_00000000000000000000000000000002';",
-            )
+                 UPDATE tasks SET short_name='named-work' WHERE id='{DONE}';",
+            ))
             .unwrap();
 
         let checkouts = super::sqlite::read_task_worktree_ownership(&path).unwrap();
         let named = checkouts
             .iter()
-            .find(|owner| owner.task.as_str() == "task_00000000000000000000000000000002")
+            .find(|owner| owner.task.as_str() == DONE)
             .unwrap();
         assert!(named.unfinished);
         assert!(!named.completed);

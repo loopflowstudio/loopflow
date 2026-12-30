@@ -21,25 +21,19 @@ use loopflow_model::durable::{
 };
 use loopflow_model::id::WorkId;
 
+use super::children::ids_json;
 use super::SqliteStore;
 
 const MARKER: &str = "<!-- loopflow-ownership:";
 
-fn read_kind(value: &str) -> StoreResult<OwnershipKind> {
-    serde_json::from_value(value.into()).map_err(Into::into)
-}
-
 pub(super) fn log_in(conn: &Connection, task: &WorkId) -> StoreResult<Vec<TaskOwnershipEntry>> {
-    Ok(logs_in(conn, std::slice::from_ref(task))?
+    Ok(logs_in(conn, &ids_json([task.as_str()]))?
         .remove(task)
         .unwrap_or_default())
 }
 
 /// Each Task's ownership log, in one statement.
-fn logs_in(
-    conn: &Connection,
-    tasks: &[WorkId],
-) -> StoreResult<HashMap<WorkId, Vec<TaskOwnershipEntry>>> {
+fn logs_in(conn: &Connection, ids: &str) -> StoreResult<HashMap<WorkId, Vec<TaskOwnershipEntry>>> {
     // Entries the tracker has not stamped yet share whole-second `at` values;
     // insertion order keeps a claim and the move after it in the order they happened.
     // Two Machines that gave their entries one order settle it by machine id.
@@ -52,57 +46,26 @@ fn logs_in(
          ORDER BY o.ordered_at IS NULL,o.ordered_at,
              CASE WHEN o.seen IS NOT NULL THEN o.writer_machine_id END,o.at,o.rowid",
     )?;
-    let rows = statement.query_map(
-        [super::children::ids_json(tasks.iter().map(WorkId::as_str))],
-        |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, Option<String>>(2)?,
-                row.get::<_, Option<String>>(3)?,
-                row.get::<_, Option<String>>(4)?,
-                row.get::<_, Option<String>>(5)?,
-                row.get::<_, i64>(6)?,
-                row.get::<_, Option<String>>(7)?,
-                row.get::<_, WorkId>(8)?,
-                row.get::<_, Option<String>>(9)?,
-                row.get::<_, Option<String>>(10)?,
-                row.get::<_, Option<i64>>(11)?,
-            ))
-        },
-    )?;
+    let mut rows = statement.query([ids])?;
     let mut logs = HashMap::<WorkId, Vec<TaskOwnershipEntry>>::new();
-    for row in rows {
-        let (
-            id,
-            kind,
-            person,
-            person_key,
-            machine,
-            machine_label,
-            at,
-            writer,
-            task,
-            person_id,
-            seen,
-            order,
-        ) = row?;
-        logs.entry(task.clone())
-            .or_default()
-            .push(TaskOwnershipEntry {
-                id: OwnershipEntryId::from_raw(id),
-                task_id: task,
-                kind: read_kind(&kind)?,
-                person,
-                person_key,
-                person_id,
-                machine_id: machine.as_deref().map(MachineId::from_raw),
-                machine_label,
-                writer_machine_id: writer.as_deref().map(MachineId::from_raw),
-                at,
-                order,
-                seen: seen.map(OwnershipEntryId::from_raw),
-            });
+    while let Some(row) = rows.next()? {
+        let entry = TaskOwnershipEntry {
+            id: OwnershipEntryId::from_raw(row.get::<_, String>(0)?),
+            kind: serde_json::from_value(row.get::<_, String>(1)?.into())?,
+            person: row.get(2)?,
+            person_key: row.get(3)?,
+            machine_id: row.get::<_, Option<String>>(4)?.map(MachineId::from_raw),
+            machine_label: row.get(5)?,
+            at: row.get(6)?,
+            writer_machine_id: row.get::<_, Option<String>>(7)?.map(MachineId::from_raw),
+            task_id: row.get(8)?,
+            person_id: row.get(9)?,
+            seen: row
+                .get::<_, Option<String>>(10)?
+                .map(OwnershipEntryId::from_raw),
+            order: row.get(11)?,
+        };
+        logs.entry(entry.task_id.clone()).or_default().push(entry);
     }
     Ok(logs)
 }
@@ -110,9 +73,9 @@ fn logs_in(
 /// The synchronized claim used by planning, independent of this Machine's local hold.
 pub(super) fn planning_owners(
     conn: &Connection,
-    tasks: &[WorkId],
+    ids: &str,
 ) -> StoreResult<HashMap<WorkId, TaskOwner>> {
-    Ok(logs_in(conn, tasks)?
+    Ok(logs_in(conn, ids)?
         .into_iter()
         .filter_map(|(id, log)| {
             standing(&log)
@@ -127,11 +90,11 @@ pub(super) fn planning_owners(
 /// labels as written; Tasks without an owner are absent.
 pub(super) fn ownerships_in(
     conn: &Connection,
-    tasks: &[WorkId],
+    ids: &str,
 ) -> StoreResult<(MachineId, HashMap<WorkId, TaskOwnership>)> {
     let local = local_machine_in(conn)?;
     let mut owned = HashMap::new();
-    for (task, log) in logs_in(conn, tasks)? {
+    for (task, log) in logs_in(conn, ids)? {
         let ownership = ownership_from_log(log, &local);
         if ownership.owner.is_some() {
             owned.insert(task, ownership);
@@ -301,7 +264,8 @@ pub(super) fn held_in(conn: &Connection, machine: &MachineId) -> StoreResult<Vec
         let rows = statement.query_map([machine.as_str()], |row| row.get::<_, WorkId>(0))?;
         rows.collect::<Result<Vec<_>, _>>()?
     };
-    let (_, mut ownerships) = ownerships_in(conn, &candidates)?;
+    let ids = ids_json(candidates.iter().map(WorkId::as_str));
+    let (_, mut ownerships) = ownerships_in(conn, &ids)?;
     let mut held = Vec::new();
     for task in candidates {
         let Some(ownership) = ownerships.remove(&task) else {
@@ -957,7 +921,8 @@ pub(super) fn reassert_in(
     }
     let local = local_machine_in(conn)?;
     let person = local_person_in(conn)?;
-    for (task, log) in logs_in(conn, tasks)? {
+    let ids = ids_json(tasks.iter().map(WorkId::as_str));
+    for (task, log) in logs_in(conn, &ids)? {
         let reading = read_log(&log, &local);
         if !reading.claimed_here(&local) {
             continue;
@@ -1004,9 +969,7 @@ pub(super) fn held_planning_scope_in(
     )?;
     let repositories = query
         .query_map(
-            [super::children::ids_json(
-                held.iter().map(|held| held.task.as_str()),
-            )],
+            [ids_json(held.iter().map(|held| held.task.as_str()))],
             |row| {
                 Ok((
                     row.get::<_, WorkId>(0)?,

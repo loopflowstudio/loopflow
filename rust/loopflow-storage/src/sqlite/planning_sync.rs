@@ -23,7 +23,7 @@ impl SqliteStore {
     pub fn task_tracker_actions(&self, task: &WorkId) -> StoreResult<TrackerActions> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.savepoint()?;
-        let actions = task_tracker_actions_in(&tx, std::slice::from_ref(task))?
+        let actions = task_tracker_actions_in(&tx, &ids_json([task.as_str()]))?
             .remove(task)
             .ok_or(crate::StoreError::NotFound)?;
         tx.commit()?;
@@ -90,9 +90,8 @@ impl SqliteStore {
 /// across all repositories.
 pub(super) fn task_tracker_actions_in(
     conn: &Connection,
-    tasks: &[WorkId],
+    ids: &str,
 ) -> StoreResult<HashMap<WorkId, TrackerActions>> {
-    let ids = ids_json(tasks.iter().map(WorkId::as_str));
     let link = crate::work::ancestry::inherited_project_link("t.id", "NULL");
     let mut statement = conn.prepare_cached(&format!(
         "SELECT t.id,w.repo,l.work_id

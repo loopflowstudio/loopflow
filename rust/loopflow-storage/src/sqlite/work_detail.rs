@@ -317,14 +317,13 @@ fn project_works(conn: &Connection, entities: Vec<WorkEntity>) -> StoreResult<Ve
     }
     let ids = super::children::ids_json(entities.iter().map(|entity| entity.id.as_str()));
     let mut links = direct_modalities(conn, &ids)?;
-    let task_ids: Vec<_> = entities.iter().map(|entity| entity.id.clone()).collect();
-    let mut owners = super::task_ownership::planning_owners(conn, &task_ids)?;
+    let mut owners = super::task_ownership::planning_owners(conn, &ids)?;
     Ok(entities
         .into_iter()
-        .zip(task_ids)
-        .map(|(entity, task_id)| {
+        .map(|entity| {
             let links = links.remove(&entity.id).unwrap_or_default();
-            project_work(entity, links, owners.remove(&task_id))
+            let owner = owners.remove(&entity.id);
+            project_work(entity, links, owner)
         })
         .collect())
 }

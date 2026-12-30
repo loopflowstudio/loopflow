@@ -1690,7 +1690,7 @@ pub enum SessionCommand {
         /// With --check, also take in this Task from planning when this
         /// Machine has not saved it yet
         #[arg(long, requires_all = ["check", "issue", "repository"])]
-        task: Option<String>,
+        task: Option<loopflow_model::id::WorkId>,
         /// The Task's identifier in planning, such as LOO-12
         #[arg(long, requires = "task")]
         issue: Option<String>,

@@ -69,7 +69,7 @@ impl SqliteStore {
                 row.get::<_, bool>(6)?,
             ));
         }
-        let ids: Vec<_> = tasks.iter().map(|(task, ..)| task.id.clone()).collect();
+        let ids = super::children::ids_json(tasks.iter().map(|(task, ..)| task.id.as_str()));
         let (local, owners) = super::task_ownership::ownerships_in(&snapshot, &ids)?;
         let working = |task: &WorkspaceTask, state, held| {
             let owner = owners.get(&task.id);

@@ -1457,12 +1457,7 @@ pub(super) fn tracker_states_in(
 
 /// IDs as the JSON array batch reads expand with `json_each(?1)`.
 pub(super) fn ids_json<'a>(ids: impl IntoIterator<Item = &'a str>) -> String {
-    serde_json::Value::Array(
-        ids.into_iter()
-            .map(|id| serde_json::Value::String(id.to_owned()))
-            .collect(),
-    )
-    .to_string()
+    serde_json::to_string(&ids.into_iter().collect::<Vec<_>>()).expect("string IDs serialize")
 }
 
 /// The receipt applies regardless of planning ownership.

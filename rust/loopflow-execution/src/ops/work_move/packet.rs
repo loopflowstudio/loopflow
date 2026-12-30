@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::machine::files::MovedFile;
+use crate::machine::task::TaskLookup;
 use crate::ops::session::{provider_conversation, session_by_id, session_not_found};
 use crate::process::Departure;
 use crate::provider_auth::Provider;
@@ -229,7 +230,13 @@ pub async fn send(store: &SharedStore, id: &str, to: &MachineId) -> Result<Move>
         .await?
         .ok_or_else(|| session_not_found(id))?;
     if let Some(task) = conversation_task(&store.sqlite, &session.id)? {
-        return send_task(store, task.as_str(), to, Some(session.id.as_str())).await;
+        return send_task(
+            store,
+            TaskLookup::Exact(&task),
+            to,
+            Some(session.id.as_str()),
+        )
+        .await;
     }
     let name = &session.title;
     let root = crate::git::worktree_root(&session.cwd).map_err(|_| {
@@ -287,14 +294,11 @@ pub fn other_machine(store: &SqliteStore, id: &str) -> Result<Option<MachineId>>
 /// reached the caller.
 pub async fn send_task(
     store: &SharedStore,
-    issue: &str,
+    lookup: TaskLookup<'_>,
     to: &MachineId,
     conversation: Option<&str>,
 ) -> Result<Move> {
-    let task = store
-        .get_task_by_issue(issue)
-        .await?
-        .ok_or_else(|| anyhow!("no Task {issue} on this Machine"))?;
+    let task = lookup.require(store).await?;
     let name = &task.identifier;
     let cleanup = crate::ops::task::pause::cleanup_lock(&task.id)?;
     let moving = store.sqlite.task_move_in_flight(&task.id)?;
@@ -1216,7 +1220,7 @@ mod tests {
         assert_ne!(minted.move_id, moved.task.as_ref().unwrap().move_id);
         assert!(minted.open_at.is_none() && minted.steers.is_empty());
         let task = moved.task.unwrap();
-        assert_eq!(task.steers[0].work_id.as_str(), task.task_id.as_str());
+        assert_eq!(task.steers[0].work_id, task.task_id);
         assert_eq!(
             task.steers[1].work_id.as_str(),
             "0199a213-81c0-7800-8aa1-bbab2a035a54"

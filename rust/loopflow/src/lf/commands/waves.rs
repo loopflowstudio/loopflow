@@ -1126,13 +1126,11 @@ pub(crate) struct TaskFamily {
 
 /// Read the Work, its direct parent, and its children with their execution evidence.
 pub(crate) async fn task_with_family(store: &SharedStore, task: &Task) -> Result<TaskFamily> {
-    let saved = saved_row(&store.sqlite, &task.id)?;
-    let parent_id = saved.parent_id;
-    let parent_task = parent_id
-        .as_ref()
-        .map(|id| store.sqlite.task(id))
-        .transpose()?
-        .flatten();
+    let parent_id = saved_row(&store.sqlite, &task.id)?.parent_id;
+    let parent_task = match &parent_id {
+        Some(id) => store.sqlite.task(id)?,
+        None => None,
+    };
     let children = store.sqlite.task_children(&task.id)?;
     let tasks = std::iter::once(task)
         .chain(parent_task.iter())

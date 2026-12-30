@@ -44,14 +44,17 @@ pub enum TaskLookup<'a> {
 }
 
 impl TaskLookup<'_> {
-    pub(crate) fn as_str(&self) -> &str {
-        match self {
-            Self::Selector(selector) => selector,
-            Self::Exact(id) => id.as_str(),
-        }
+    pub(crate) async fn require(self, store: &crate::store::Store) -> Result<Task> {
+        self.resolve(store).await?.with_context(|| {
+            let name = match self {
+                Self::Selector(selector) => selector,
+                Self::Exact(id) => id.as_str(),
+            };
+            format!("no Task {name} on this Machine")
+        })
     }
 
-    pub(crate) async fn resolve(self, store: &crate::store::Store) -> StoreResult<Option<Task>> {
+    async fn resolve(self, store: &crate::store::Store) -> StoreResult<Option<Task>> {
         match self {
             Self::Selector(selector) => store.get_task_by_issue(selector).await,
             Self::Exact(id) => Ok(store
@@ -165,32 +168,25 @@ pub fn remote_task(work: &WorkId) -> Result<Option<TaskExecutionRoute>> {
 }
 
 fn remote_task_in(store: &SqliteStore, work: &WorkId) -> Result<Option<TaskExecutionRoute>> {
-    if !store.is_routable_task(work)? {
+    let Some(route) = task_route_in(store, work)? else {
         return Ok(None);
-    }
-    let route = task_execution_route(store, work)?;
+    };
     Ok((route.machine_id != crate::store::machines::local_machine(store)?.id).then_some(route))
 }
 
-/// The Task's route to `machine`, wherever the Task runs now; `None` when
-/// `machine` is this one or the Task is unknown here. A shell stays on the
-/// Machine that started it.
-pub fn task_on(
-    work: &WorkId,
-    machine: &loopflow_model::durable::MachineId,
-) -> Result<Option<TaskExecutionRoute>> {
+/// The saved route, including a Task owned here.
+pub fn task_route(work: &WorkId) -> Result<Option<TaskExecutionRoute>> {
     let Some(store) = read_registry()? else {
         return Ok(None);
     };
-    if *machine == crate::store::machines::local_machine(&store)?.id {
-        return Ok(None);
-    }
+    task_route_in(&store, work)
+}
+
+fn task_route_in(store: &SqliteStore, work: &WorkId) -> Result<Option<TaskExecutionRoute>> {
     if !store.is_routable_task(work)? {
         return Ok(None);
     }
-    let mut route = task_execution_route(&store, work)?;
-    route.machine_id = machine.clone();
-    Ok(Some(route))
+    Ok(Some(task_execution_route(store, work)?))
 }
 
 /// The other Machine that writes the Task's ownership: where it runs, unless

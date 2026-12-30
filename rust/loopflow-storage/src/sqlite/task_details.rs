@@ -61,8 +61,7 @@ impl SqliteStore {
     ) -> StoreResult<(loopflow_model::durable::MachineId, TaskDetailFacts)> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
-        let ids: Vec<WorkId> = tasks.iter().map(|task| task.id.clone()).collect();
-        let json = ids_json(ids.iter().map(WorkId::as_str));
+        let json = ids_json(tasks.iter().map(|task| task.id.as_str()));
         let states = states_in(&snapshot, &json)?;
         let holds = keyed(
             &snapshot,
@@ -74,7 +73,7 @@ impl SqliteStore {
                 Ok((row.get::<_, WorkId>(0)?, row.get::<_, bool>(1)?.then_some(cleanup)))
             },
         )?;
-        let (local, ownership) = super::task_ownership::ownerships_in(&snapshot, &ids)?;
+        let (local, ownership) = super::task_ownership::ownerships_in(&snapshot, &json)?;
         let auto = auto_marks_in(&snapshot, &json)?;
         let mut working_groups = HashMap::new();
         let mut inspect = HashSet::new();
@@ -136,7 +135,7 @@ impl SqliteStore {
             }
         }
         let facts = TaskDetailFacts {
-            work: work_rows_in(&snapshot, tasks)?,
+            work: work_rows_in(&snapshot, tasks, &json)?,
             work_links: work_links_in(&snapshot, &json)?,
             working_groups,
             states,
@@ -215,7 +214,7 @@ impl SqliteStore {
             graph_names,
             steps,
             breakpoints,
-            tracker_actions: super::planning_sync::task_tracker_actions_in(&snapshot, &ids)?,
+            tracker_actions: super::planning_sync::task_tracker_actions_in(&snapshot, &json)?,
             repository_paths: repository_paths_in(&snapshot)?,
         };
         snapshot.commit()?;

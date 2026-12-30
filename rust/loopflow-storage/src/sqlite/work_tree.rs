@@ -114,9 +114,9 @@ const LIST_COLUMNS: &str = "w.issue_identifier,
     EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=w.id AND p.open_at IS NOT NULL),w.abandon_reason,
     CASE WHEN w.id=w.repository_id THEN w.repository_id END";
 
-fn work_row(row: &Row<'_>, identifier: String) -> rusqlite::Result<WorkRow> {
+fn work_row(row: &Row<'_>, id: WorkId, identifier: String) -> rusqlite::Result<WorkRow> {
     Ok(WorkRow {
-        id: row.get(0)?,
+        id,
         parent_id: row.get(1)?,
         short_name: row.get(2)?,
         title: row
@@ -229,11 +229,12 @@ fn at(conn: &Connection, id: &WorkId) -> StoreResult<Option<WorkRow>> {
 }
 
 fn read_work(conn: &Connection, row: &Row<'_>) -> StoreResult<WorkRow> {
+    let id = row.get(0)?;
     let identifier = match row.get::<_, Option<String>>(12)? {
         Some(address) => address,
-        None => super::children::shorten_task_label(conn, &row.get::<_, WorkId>(0)?, row.get(4)?)?,
+        None => super::children::shorten_task_label(conn, &id, row.get(4)?)?,
     };
-    Ok(work_row(row, identifier)?)
+    Ok(work_row(row, id, identifier)?)
 }
 
 pub(super) fn project_binding(
@@ -380,12 +381,11 @@ impl SqliteStore {
         if rows.is_empty() {
             return Ok(Vec::new());
         }
-        let ids: Vec<_> = rows.iter().map(|(row, ..)| row.id.clone()).collect();
+        let ids = super::children::ids_json(rows.iter().map(|(row, ..)| row.id.as_str()));
         let (local, mut owners) = super::task_ownership::ownerships_in(&conn, &ids)?;
         rows.into_iter()
-            .zip(ids)
-            .map(|((work, abandoned, context_parent, pr, held), id)| {
-                let ownership = owners.remove(&id);
+            .map(|(work, abandoned, context_parent, pr, held)| {
+                let ownership = owners.remove(&work.id);
                 Ok(ListedWork {
                     work,
                     closed: query.closed.then_some(if abandoned {
@@ -590,12 +590,12 @@ impl SqliteStore {
 pub(super) fn work_rows_in(
     conn: &Connection,
     tasks: &[&crate::work::task::Task],
+    ids: &str,
 ) -> StoreResult<HashMap<WorkId, WorkRow>> {
     let identifiers: HashMap<_, _> = tasks
         .iter()
-        .map(|task| (task.id.as_str(), task.identifier.as_str()))
+        .map(|task| (&task.id, task.identifier.as_str()))
         .collect();
-    let ids = super::children::ids_json(identifiers.keys().copied());
     let address = named_address();
     let area = crate::work::ancestry::nearest_area("w.id");
     let mut statement = conn.prepare_cached(&format!(
@@ -606,8 +606,8 @@ pub(super) fn work_rows_in(
         let id: WorkId = record.get(0)?;
         let identifier = record
             .get::<_, Option<String>>(12)?
-            .unwrap_or_else(|| identifiers[id.as_str()].to_owned());
-        Ok((id, work_row(record, identifier)?))
+            .unwrap_or_else(|| identifiers[&id].to_owned());
+        Ok((id.clone(), work_row(record, id, identifier)?))
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }

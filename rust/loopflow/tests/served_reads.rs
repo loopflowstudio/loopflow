@@ -4710,6 +4710,44 @@ echo "{\"number\":$n,\"html_url\":\"https://github.com/loopflowstudio/loopflow/p
     let args = ["work", "review", root.as_str(), "--page", path];
     assert_eq!(read(repo.path(), home.path(), &args, None), html);
 
+    // A Session can host new pages without replacing the pruned checkout's evidence.
+    let probe = repo.create_named_worktree("probe").canonicalize().unwrap();
+    let workspace = store
+        .reserve_workspace(
+            &fixture.task.repository_id,
+            &probe,
+            "probe",
+            &repo.head_sha(),
+            "probe",
+            None,
+        )
+        .unwrap();
+    let source = ".lf/scratch/probe.page.html";
+    fs::create_dir_all(probe.join(".lf/scratch")).unwrap();
+    fs::write(probe.join(source), "<h1>Session review</h1>").unwrap();
+    read(
+        &probe,
+        home.path(),
+        &["page", "build", source, "--base", "HEAD"],
+        None,
+    );
+    db.execute(
+        "INSERT INTO agent_sessions(id,title,title_source,created_at,cwd,task_id,interactive,input_published)
+         VALUES('probe','Probe','human',1,?1,?2,1,1)",
+        rusqlite::params![probe.to_str().unwrap(), &root],
+    )
+    .unwrap();
+    let hosted = compare(list(&root));
+    assert_eq!(hosted["landed"], landed["landed"]);
+    assert_eq!(hosted["pages"].as_array().unwrap().len(), 1, "{hosted}");
+    let page = &hosted["pages"][0];
+    assert_eq!(page["work_id"], root.as_str());
+    assert_eq!(page["work_title"], fixture.task.title);
+    assert_eq!(page["workspace_id"], workspace.id.as_str());
+    assert_eq!(page["workspace_branch"], "probe");
+    assert_eq!(page["path"], ".lf/scratch/probe.html");
+    assert_eq!(page["title"], "Session review");
+
     let remote = store
         .create_task(&loopflow_execution::work::task::NewTask {
             parent_task_id: None,

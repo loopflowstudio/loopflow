@@ -38,13 +38,14 @@ pub fn review(
     else {
         return Ok(None);
     };
-    let live: HashSet<_> = workspaces
+    let bound: HashSet<_> = workspaces
         .iter()
+        .filter(|workspace| workspace.bound)
         .map(|workspace| &workspace.work_id)
         .collect();
     let home = crate::store::lf_home_dir();
     for row in &mut review.landed {
-        if live.contains(&row.work_id) {
+        if bound.contains(&row.work_id) {
             continue;
         }
         let root = super::review_evidence::work_dir(&home, row.work_id.as_str())?;

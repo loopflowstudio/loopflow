@@ -442,14 +442,21 @@ struct WorkReviewTests {
         #expect(comments.savedPageState(path: "a") == .object(["nextMark": .integer(3)]))
     }
 
-    @Test(arguments: [true, false])
-    func reviewTracksThePageQueueWithoutReloading(fromWave: Bool) async throws {
+    @Test(arguments: [(false, false), (true, false), (true, true)])
+    func reviewTracksThePageQueueWithoutReloading(fromWave: Bool, unbound: Bool) async throws {
         try await WorkWindowSnapshotFixture.use { fixture in
             let workWindow = try #require(fixture.page)
             let store = workWindow.store
             let transport = try #require(store.transport as? WorkFixtureTransport)
             let peer = try #require(store.machines.keys.first { $0 != store.localMachineId })
-            let sample = try WorkFixtureTransport.reviewWindow()
+            let sample = try WorkFixtureTransport.reviewWindow { fields in
+                guard unbound else { return }
+                let host = try #require(store.projection.unboundWorkspaces.first { $0.machine == peer })
+                var row = try #require((fields["pages"] as? [Fields])?.first)
+                row["workspace_id"] = host.value.id.rawValue
+                row["workspace_branch"] = host.value.branch
+                fields["pages"] = [row]
+            }
             let page = try #require(sample.pages.first)
             let wave = try #require(sample.landed.first?.parentId)
             let title = try #require(store.projection.work(page.workId)?.displayName)

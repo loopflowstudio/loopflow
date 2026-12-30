@@ -11,6 +11,27 @@ struct ChatDraftFileTests {
         ChatDraftFile(url: url, machineID: nil, sessionID: "session", model: model)
     }
 
+    @Test func legacySteerRetriesOnTheSameWorkAfterUUIDNormalization() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let legacy = """
+            {"text":"next","pending":[{"id":"retry","sessionID":"session","body":"check",
+            "task":"task_ABCDEF0123456789ABCDEF0123456789"}]}
+            """
+        try Data(legacy.utf8).write(to: url)
+        let model = SessionChatModel()
+        let file = open(model)
+        let work = WorkId("task_abcdef0123456789abcdef0123456789")
+        let retry = try file.prepareSteer(body: "check", requestID: "retry", task: work, delivery: .immediate)
+        #expect(retry.task == work)
+        #expect(model.draft == "next")
+        model.draft = "edited"
+        file.flush()
+        let saved = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any]
+        let pending = try #require(saved?["pending"] as? [[String: Any]])
+        #expect(pending.first?["task"] as? String == work.rawValue)
+    }
+
     @Test func revisionFilesLoadUnconfirmedAndSaveOnlyTheBoolean() throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -64,7 +85,7 @@ struct ChatDraftFileTests {
         restored.apply(.available(ChatTranscript(source: .read)))
         await restored.submit { body, requestID, delivery in
             #expect(id == requestID && body == original.wire)
-            _ = try next.prepareSteer(body: body, requestID: requestID, task: "work", delivery: delivery)
+            _ = try next.prepareSteer(body: body, requestID: requestID, task: WorkId("work"), delivery: delivery)
             return ChatSteerReceipt(steerID: "saved", sentence: "Saved")
         }
         #expect(!FileManager.default.fileExists(atPath: url.path))

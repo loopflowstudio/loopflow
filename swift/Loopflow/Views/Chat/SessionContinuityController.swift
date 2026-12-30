@@ -21,7 +21,7 @@ public final class SessionContinuityController {
     private weak var model: SessionChatModel?
     private let query: RegistryQuery
     private let session: String
-    private let task: String?
+    private let task: WorkId?
     private let machine: String?
     @ObservationIgnored private var reader: Task<Void, Never>?
     @ObservationIgnored private var scheduled: Task<Void, Never>?
@@ -33,11 +33,11 @@ public final class SessionContinuityController {
     // Only an unanswered live claim authorizes pulling text from our own seat.
     @ObservationIgnored private var recoveringClaim: String?
 
-    public convenience init(model: SessionChatModel, query: RegistryQuery, session: String, task: String?, device: String, machine: String? = nil) {
+    public convenience init(model: SessionChatModel, query: RegistryQuery, session: String, task: WorkId?, device: String, machine: String? = nil) {
         self.init(model: model, query: query, session: session, task: task, seat: .installation(device: device), machine: machine)
     }
 
-    public init(model: SessionChatModel, query: RegistryQuery, session: String, task: String?, seat: ContinuitySeat, machine: String? = nil) {
+    public init(model: SessionChatModel, query: RegistryQuery, session: String, task: WorkId?, seat: ContinuitySeat, machine: String? = nil) {
         self.model = model
         self.query = query
         self.session = session

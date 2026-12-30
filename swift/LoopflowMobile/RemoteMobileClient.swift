@@ -187,7 +187,7 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         switch terminal {
         case .session(let id):
             address = .session(id)
-            operation = .sessionAttach(session: id, task: work.rawValue)
+            operation = .sessionAttach(session: id, task: work)
         case .shell:
             let shell = try await shell(work: work)
             address = .shell(machine: shell.machine, workspace: shell.workspace, shellID: shell.shellID)
@@ -211,7 +211,7 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         switch terminal {
         case .session(let id):
             operation = .sessionOpen(session: id, request: UUID().uuidString.lowercased(),
-                                     rows: size.rows, cols: size.columns, task: work.rawValue)
+                                     rows: size.rows, cols: size.columns, task: work)
         case .shell:
             let shell = try await shell(work: work)
             operation = .workspaceShellStart(shell.workspace, machine: shell.machine, shellID: shell.shellID,

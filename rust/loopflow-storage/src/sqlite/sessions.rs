@@ -153,6 +153,17 @@ pub struct SessionProjection {
 }
 
 impl SessionProjection {
+    #[cfg(test)]
+    pub(crate) fn empty(now: i64) -> Self {
+        Self {
+            now,
+            live_agents: "[]".into(),
+            evidence: Default::default(),
+            holders: Default::default(),
+            graph_results: Default::default(),
+        }
+    }
+
     fn evidence(
         &self,
         id: Option<&loopflow_model::id::AgentProcessId>,
@@ -823,16 +834,14 @@ fn read_summary(
                 })
                 .transpose()?,
             idle_stopped_at: row.get(52)?,
-            workspace: row
-                .get::<_, Option<String>>(53)?
-                .map(|id| -> rusqlite::Result<_> {
-                    Ok(crate::session::SessionSummaryWorkspace {
-                        id: WorkspaceId::from_raw(id),
-                        path: row.get::<_, String>(54)?.into(),
-                        work_id: row.get::<_, Option<String>>(55)?.map(TaskId::from_raw),
-                    })
-                })
-                .transpose()?,
+            workspace: match row.get::<_, Option<String>>(53)? {
+                Some(id) => Some(crate::session::SessionSummaryWorkspace {
+                    id: WorkspaceId::from_raw(id),
+                    path: row.get::<_, String>(54)?.into(),
+                    work_id: row.get::<_, Option<String>>(55)?.map(TaskId::from_raw),
+                }),
+                None => None,
+            },
             starts_since_turn: row.get(42)?,
             last_started_at: row.get(43)?,
             start_failure: row.get(44)?,
@@ -2900,13 +2909,7 @@ mod metadata_tests {
             assert_eq!(sessions.len(), 1);
             assert_eq!(sessions[0].workspace.as_ref(), expected, "{cwd}");
             let inputs = store.session_projection_inputs(10, None).unwrap();
-            let projection = super::SessionProjection {
-                now: 10,
-                live_agents: "[]".into(),
-                evidence: Default::default(),
-                holders: Default::default(),
-                graph_results: Default::default(),
-            };
+            let projection = super::SessionProjection::empty(10);
             let card = store
                 .projected_session_summary("here", &inputs, &projection)
                 .unwrap()

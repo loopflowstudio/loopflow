@@ -793,7 +793,7 @@ fn missing_checkout_warns_live_sessions_and_preserves_stopped_status() {
     let stopped = sessions[2].status_line.clone();
     for session in &mut sessions {
         session.cwd = missing.display().to_string();
-        super::workspace::associate(&home, session, None, &mut Default::default());
+        super::workspace::associate(&home, session, None, |_| panic!("missing checkout"));
     }
     for session in &sessions {
         let workspace = session.workspace.as_ref().unwrap();

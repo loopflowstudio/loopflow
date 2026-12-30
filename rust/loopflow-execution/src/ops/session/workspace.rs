@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -31,13 +30,14 @@ impl SessionRecord {
     }
 }
 
-fn observed_worktree_root(cwd: &Path) -> Option<PathBuf> {
+pub(super) fn observed_worktree_root(cwd: &Path) -> Option<PathBuf> {
     let dir = observe::try_canonicalize(cwd).ok()??;
     loopflow_storage::address::worktree_root_with(&dir, |marker| {
         match observe::try_file_type(marker) {
             Ok(Some(kind)) if kind.is_dir() => observe::is_file(&marker.join("HEAD")),
             Ok(Some(kind)) if kind.is_file() => {
-                observe::file_bytes(marker, 7).is_ok_and(|(_, bytes)| bytes == b"gitdir:")
+                const PREFIX: &[u8] = b"gitdir:";
+                observe::file_bytes(marker, PREFIX.len()).is_ok_and(|(_, bytes)| bytes == PREFIX)
             }
             _ => false,
         }
@@ -50,7 +50,7 @@ pub(super) fn associate(
     home: &MachineId,
     session: &mut SessionRecord,
     workspace: Option<&SessionSummaryWorkspace>,
-    roots: &mut HashMap<PathBuf, Option<PathBuf>>,
+    git_root: impl FnOnce(&Path) -> Option<PathBuf>,
 ) {
     let cwd = Path::new(&session.cwd);
     let persistent = matches!(
@@ -63,11 +63,8 @@ pub(super) fn associate(
     } else if let Some(ws) = workspace {
         ws.path.clone()
     } else {
-        match roots
-            .entry(cwd.to_path_buf())
-            .or_insert_with(|| observed_worktree_root(cwd))
-        {
-            Some(root) => root.clone(),
+        match git_root(cwd) {
+            Some(root) => root,
             None if persistent => cwd.to_path_buf(),
             None => return,
         }
@@ -170,43 +167,20 @@ mod tests {
                 assert_eq!(record.workspace, expected, "{id} {cwd:?}");
             }
         };
-        check("bare", &root, Some(&outer.id), Some(&root), Some(task)).await;
-        check(
-            "outside",
-            &nested.join("sub"),
-            Some(&inner.id),
-            Some(&nested),
-            None,
-        )
-        .await;
-        check("outside", &nested.join("gone"), Some(&inner.id), None, None).await;
+        let outer_id = Some(&outer.id);
+        let inner_id = Some(&inner.id);
+        let root_path = Some(root.as_path());
+        let sub = nested.join("sub");
+        let gone = root.join("gone");
+        check("bare", &root, outer_id, root_path, Some(task)).await;
+        check("outside", &sub, inner_id, Some(&nested), None).await;
+        check("outside", &nested.join("gone"), inner_id, None, None).await;
 
         store.sqlite.end_unowned_workspace(&inner.id).unwrap();
-        check(
-            "repository-in-task",
-            &nested,
-            Some(&outer.id),
-            Some(&root),
-            None,
-        )
-        .await;
-        check(
-            "outside",
-            &nested.join("sub"),
-            Some(&outer.id),
-            Some(&root),
-            Some(task),
-        )
-        .await;
-        check(
-            "outside",
-            &root.join("gone"),
-            Some(&outer.id),
-            None,
-            Some(task),
-        )
-        .await;
-        check("wave-primary", &root, Some(&outer.id), Some(&root), None).await;
+        check("repository-in-task", &nested, outer_id, root_path, None).await;
+        check("outside", &sub, outer_id, root_path, Some(task)).await;
+        check("outside", &gone, outer_id, None, Some(task)).await;
+        check("wave-primary", &root, outer_id, root_path, None).await;
         check("wave-primary", &plain, None, Some(&plain), None).await;
 
         db.execute(
@@ -214,9 +188,9 @@ mod tests {
             rusqlite::params![plain.join("moved").to_str().unwrap(), outer.id.as_str()],
         )
         .unwrap();
-        check("repository-primary", &root, None, Some(&root), None).await;
-        check("bare", &nested.join("sub"), None, Some(&nested), None).await;
-        check("bare", &root.join("gone"), None, None, None).await;
+        check("repository-primary", &root, None, root_path, None).await;
+        check("bare", &sub, None, Some(&nested), None).await;
+        check("bare", &gone, None, None, None).await;
         check("outside", &root.join(".git"), None, None, None).await;
         check("outside", &plain, None, None, None).await;
     }

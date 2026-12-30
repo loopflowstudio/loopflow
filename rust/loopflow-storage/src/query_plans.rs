@@ -554,13 +554,7 @@ mod tests {
     fn session_summaries_seek_the_closest_workspace_once() {
         let (_home, store, _, _) = fixture();
         let inputs = store.session_projection_inputs(1, None).unwrap();
-        let projection = crate::sqlite::sessions::SessionProjection {
-            now: 1,
-            live_agents: "[]".into(),
-            evidence: Default::default(),
-            holders: Default::default(),
-            graph_results: Default::default(),
-        };
+        let projection = crate::sqlite::sessions::SessionProjection::empty(1);
         let traced = statements(&store, || {
             store
                 .projected_session_summary("viewed", &inputs, &projection)

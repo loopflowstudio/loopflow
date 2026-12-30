@@ -909,14 +909,19 @@ pub async fn list(
     let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let mut sessions = Vec::new();
     let home = store.sqlite.saved_local_machine()?.id;
-    let mut roots = Default::default();
+    let mut roots = std::collections::HashMap::new();
     for mut summary in store.session_summaries(&selection, now).await? {
         switch::project_pending_agent(&store.sqlite, &mut summary)?;
         if on.as_ref().is_some_and(|agent| !runs_on(agent, &summary)) {
             continue;
         }
         let mut session = summary_surface(&summary, ending_here(&store.sqlite, &summary, now));
-        workspace::associate(&home, &mut session, summary.workspace.as_ref(), &mut roots);
+        workspace::associate(&home, &mut session, summary.workspace.as_ref(), |cwd| {
+            roots
+                .entry(cwd.to_owned())
+                .or_insert_with(|| workspace::observed_worktree_root(cwd))
+                .clone()
+        });
         sessions.push(session);
         if sessions.len() == filter.limit {
             break;
@@ -980,15 +985,23 @@ pub fn listed(store: &SharedStore, id: &str) -> Result<Option<SessionRecord>> {
             .find(|raw| raw.id.as_str() == id));
     };
     switch::project_pending_agent(&store.sqlite, &mut summary)?;
-    let mut session = summary_surface(&summary, ending_here(&store.sqlite, &summary, now));
+    let session = summary_surface(&summary, ending_here(&store.sqlite, &summary, now));
+    finish_card(&store.sqlite, session, &summary).map(Some)
+}
+
+fn finish_card(
+    store: &SqliteStore,
+    mut session: SessionRecord,
+    summary: &crate::session::SessionSummary,
+) -> Result<SessionRecord> {
     workspace::associate(
-        &store.sqlite.saved_local_machine()?.id,
+        &store.saved_local_machine()?.id,
         &mut session,
         summary.workspace.as_ref(),
-        &mut Default::default(),
+        workspace::observed_worktree_root,
     );
-    turns::read(&store.sqlite, std::slice::from_mut(&mut session))?;
-    Ok(Some(session))
+    turns::read(store, std::slice::from_mut(&mut session))?;
+    Ok(session)
 }
 
 /// Whether `session` uses the `--on` harness, and its model when one is named.
@@ -2058,7 +2071,7 @@ pub async fn surface(store: &SharedStore, session: &LfSession) -> Result<Session
             reason: format!("Graph {id} is unavailable"),
         },
     };
-    let mut reading = SessionRecord {
+    let reading = SessionRecord {
         transition: store.sqlite.provider_transition(&session.id)?,
         preview: metadata.preview.clone(),
         primary_scope: metadata.primary_scope.clone(),
@@ -2100,14 +2113,7 @@ pub async fn surface(store: &SharedStore, session: &LfSession) -> Result<Session
         outlook,
         status_line,
     };
-    workspace::associate(
-        &store.sqlite.saved_local_machine()?.id,
-        &mut reading,
-        metadata.workspace.as_ref(),
-        &mut Default::default(),
-    );
-    turns::read(&store.sqlite, std::slice::from_mut(&mut reading))?;
-    Ok(reading)
+    finish_card(&store.sqlite, reading, &metadata)
 }
 
 /// The `provider[:model]` a captured input launched with.

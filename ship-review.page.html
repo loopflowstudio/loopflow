@@ -1,0 +1,161 @@
+<h1>Ship review — Preserve Session Reattach on unobserved terminal ends</h1>
+
+<p><strong>PR:</strong> <a href="https://github.com/loopflowstudio/loopflow/pull/2447">#2447</a> ·
+<strong>Head:</strong> <code>b5998baff4</code> ·
+<strong>Scope:</strong> 7 files (+108 / −33), zero wire or storage changes.</p>
+
+<section data-region="what-changes">
+<h2>What changes for the person</h2>
+
+<p>A Desktop Session TUI pane now keeps <strong>Reattach</strong> whenever the viewer cannot prove you watched the Session finish:</p>
+
+<ul>
+  <li><strong>Terminal ended while disconnected (local or remote):</strong> after laptop sleep, network drop, or a Machine server restart where the terminal exited or was replaced while offline, the pane immediately shows <em>"Session terminal ended while disconnected; reattach to continue."</em> with <strong>Reattach</strong> instead of either stranding you on a buttonless <em>"Session ended."</em> (remote) or retrying 8 times (~13 s) into <em>"Session unavailable … Retry connection"</em> (local).</li>
+  <li><strong>Terminal gone before first attach:</strong> shows <em>"Session terminal ended; reattach to continue."</em> with <strong>Reattach</strong>.</li>
+  <li><strong>Pre-attach open error:</strong> keeps the open error text in the bar alongside <strong>Reattach</strong> so you can fix the cause and click once to retry.</li>
+</ul>
+
+<p><strong>Unchanged:</strong> an observed normal finish (<code>close: "finished"</code>) stays buttonless (<em>"Session ended."</em>); observed <code>replaced</code> and <code>retired</code> keep their existing copy and <strong>Reattach</strong>; Shell panes keep <strong>New shell</strong>; healthy panes show zero chrome; no provider is restarted automatically and unsent Chat drafts stay untouched.</p>
+
+<p>Example <code>LF_SERVER_STATUS</code> reading published when a local Session exits while the server is down and the server comes back:</p>
+<pre><code>{"generation":2,"state":"ended","native_ready":false,"message":"Session terminal ended while disconnected; reattach to continue.","close":null}</code></pre>
+
+<p>Try the headless end-to-end proof (real Machine server restart with provider exit while offline, pre-attach gone, and pre-attach open failure):</p>
+<pre><code>cargo test -p loopflow --test transport_tests -- held_session_survives_server_restart server_status_terminal_gone_before_first_attach server_status_open_failure_reports_its_error</code></pre>
+</section>
+
+<section data-region="screenshots">
+<h2>Rendered Desktop UI verification</h2>
+
+<p>Inspected all six rendered captures of the new <code>disconnected-end-tui</code> scene across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and <strong>Terracotta</strong> at both wide (1440×900) and narrow (900×720) viewports:</p>
+<ul>
+  <li><strong>Pane alignment:</strong> the 36 pt connection bar sits flush above the retained terminal screen with the full message leading and <strong>Reattach</strong> trailing at 8 pt spacing; neither clips or wraps at wide or narrow widths.</li>
+  <li><strong>Control styling (<code>Design/</code>):</strong> reuses the existing theme-matched connection bar surface and button styling from <code>replaced-tui</code> and <code>ended-tui</code> — zero new chrome, no stock controls, no decorative pills or accent bars.</li>
+  <li><strong>Hierarchy:</strong> the retained terminal transcript stays primary and selectable underneath; narrow viewports cleanly focus the Conversation/TUI pane.</li>
+  <li><strong>No leaked internals:</strong> only the status sentence and <strong>Reattach</strong> appear — no terminal IDs, session IDs, socket paths, or raw workspace paths.</li>
+</ul>
+
+<p>
+  <button data-show="theme:dark">Loopflow Dark</button>
+  <button data-show="theme:light">Loopflow Light</button>
+  <button data-show="theme:terracotta">Terracotta</button>
+</p>
+
+<section data-panel="theme:dark">
+  <h3>Loopflow Dark — wide (1440×900) and narrow (900×720)</h3>
+  <img src="screenshots/desktop-disconnected-end-tui-wide-loopflow-dark.png" alt="Desktop disconnected-end-tui wide in Loopflow Dark">
+  <img src="screenshots/desktop-disconnected-end-tui-narrow-loopflow-dark.png" alt="Desktop disconnected-end-tui narrow in Loopflow Dark">
+</section>
+
+<section data-panel="theme:light">
+  <h3>Loopflow Light — wide (1440×900) and narrow (900×720)</h3>
+  <img src="screenshots/desktop-disconnected-end-tui-wide-loopflow-light.png" alt="Desktop disconnected-end-tui wide in Loopflow Light">
+  <img src="screenshots/desktop-disconnected-end-tui-narrow-loopflow-light.png" alt="Desktop disconnected-end-tui narrow in Loopflow Light">
+</section>
+
+<section data-panel="theme:terracotta">
+  <h3>Terracotta — wide (1440×900) and narrow (900×720)</h3>
+  <img src="screenshots/desktop-disconnected-end-tui-wide-terracotta.png" alt="Desktop disconnected-end-tui wide in Terracotta">
+  <img src="screenshots/desktop-disconnected-end-tui-narrow-terracotta.png" alt="Desktop disconnected-end-tui narrow in Terracotta">
+</section>
+</section>
+
+<section data-region="how-it-works">
+<h2>How it works</h2>
+
+<p>The wire contract (<code>Reading</code> in <code>connection.rs</code> ↔ <code>ServerConnectionReading</code> in <code>ServerConnection.swift</code>) is unchanged: <code>close: Option&lt;CloseReason&gt;</code> carries only an observed holder close frame (<code>replaced</code>, <code>finished</code>, <code>retired</code>), and <code>null</code> means no close frame was observed. Three layers line up around that single rule:</p>
+
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map group="layer">
+      <lf-node key="registry" title="Local registry" kicker="registry.rs" delta="connect_if_hosted" diff="changed">Answered::Ended returns Ok(None) instead of a retryable error.</lf-node>
+      <lf-node key="connection" title="Status relay" kicker="connection.rs" delta="unobserved-end copy" diff="changed">Publishes ended(None, message) using connected_once.</lf-node>
+      <lf-node key="swift" title="Desktop bar" kicker="GhosttyTerminalView.swift" delta="one exclusion" diff="changed">Only (.ended, .finished) hides Reattach.</lf-node>
+      <lf-node key="docs" title="User docs" kicker="docs/sessions.md" delta="2 table rows" diff="changed">Documents disconnected-end and open-error bars.</lf-node>
+      <lf-tier label="Rust transport">registry</lf-tier>
+      <lf-tier label="Relay status">connection</lf-tier>
+      <lf-tier label="Desktop UI &amp; docs">swift docs</lf-tier>
+      <lf-edge from="registry" to="connection"/>
+      <lf-edge from="connection" to="swift"/>
+      <lf-edge from="connection" to="docs"/>
+    </lf-map>
+  </div>
+
+  <div>
+    <section data-panel="layer:registry">
+      <h3>1. Local registry classifies confirmed ends once</h3>
+      <p><code>registry::connect_if_hosted</code> returns <code>Ok(None)</code> solely for <code>Answered::Ended</code>; unreachable servers, <code>Answered::Waiting</code>, and <code>OtherRevision</code> stay errors so transient outages still retry. CLI callers keep <code>registry::connect</code> to recover the recorded exit code and provider name.</p>
+      <lf-diff path="rust/loopflow-execution/src/transport/registry.rs">
+        <lf-note line="135">CLI callers still get the recorded exit error through connect().</lf-note>
+        <lf-note line="168">Confirmed end returns Ok(None) immediately — drops the ~13 s dead retry loop.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="layer:connection">
+      <h3>2. Relay status names the unobserved end</h3>
+      <p><code>Connector::Local</code> calls <code>connect_if_hosted</code>, matching <code>Connector::Remote</code> and <code>Connector::Shell</code>. On <code>Ok(None)</code>, <code>Status</code> branches on existing <code>connected_once</code> to choose accurate copy and emits <code>ended</code> with <code>close: null</code>.</p>
+      <lf-diff path="rust/loopflow-execution/src/transport/connection.rs">
+        <lf-note line="32">Local now shares the same Option&lt;UnixStream&gt; contract as Remote and Shell.</lf-note>
+        <lf-note line="325">Reconnect copy when the pane had already attached once; first-attach dead ends use the shorter line below.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="layer:swift">
+      <h3>3. Desktop bar drops the CloseReason allowlist</h3>
+      <p><code>GhosttyMetalView.connectionAction</code> switches on <code>connectionReading.state</code> directly. For an ended Session pane, only an observed <code>.finished</code> hides the button; <code>.replaced</code>, <code>.retired</code>, and <code>nil</code> (unobserved end or open error) all offer <strong>Reattach</strong>.</p>
+      <lf-diff path="swift/LoopflowMac/Services/Ghostty/GhosttyTerminalView.swift">
+        <lf-note line="564">The sole ended Session state without Reattach — open question 1 below asks whether to keep it.</lf-note>
+        <lf-note line="565">Covers unavailable (after relay exit/status loss) plus ended with nil, replaced, or retired.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="layer:docs">
+      <h3>4. User docs match every bar state</h3>
+      <lf-diff path="docs/sessions.md"></lf-diff>
+    </section>
+  </div>
+</div>
+
+<h3>Contract kept intact for future work</h3>
+<table>
+  <thead><tr><th>Surface</th><th>Contract</th></tr></thead>
+  <tbody>
+    <tr><td><code>LF_SERVER_STATUS</code></td><td><code>{ generation, state, native_ready, message, close }</code> — unchanged; <code>close: null</code> means unobserved end, never proof of <code>finished</code>.</td></tr>
+    <tr><td><code>ServerConnection.swift</code></td><td>Untouched; <code>state == .ended</code> remains the sole final-reading sentinel that survives EOF / child-exit races.</td></tr>
+    <tr><td><code>transport.rs</code> open failure</td><td>Untouched; continues publishing <code>ended(None, Some(error))</code>, which now keeps <strong>Reattach</strong> automatically.</td></tr>
+  </tbody>
+</table>
+</section>
+
+<section data-region="tradeoffs">
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Intentional behavior trade-off:</strong> a Session that genuinely finished while the Mac was asleep now shows <strong>Reattach</strong>, and clicking it continues the saved provider thread (matching <code>lf resume</code>). Without a close frame, the viewer cannot distinguish a sleep-time finish from a sleep-time replacement.</li>
+  <li><strong>Why no replacement detector on reconnect:</strong> both existing queries (<code>current_terminal_id</code>, <code>store.session_terminal</code>) only find another <em>running</em> terminal, missing <code>lf session restart --prepare</code> and retired Sessions, and would re-add a Session ID and SQLite lookup removed in #2442 for the same button.</li>
+  <li><strong>Why pre-attach open failures stay <code>state: "ended"</code> instead of <code>"unavailable"</code>:</strong> <code>ServerConnection.swift</code> treats <code>unavailable</code> as a live retryable relay and overwrites its message on EOF/exit in both orderings while briefly flashing <em>Retry connection</em> on a dead socket. Keeping <code>ended(None, Some(error))</code> preserves the exact error with zero Swift transport changes.</li>
+  <li><strong>Security &amp; deeper review:</strong> neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed — no auth, credential forwarding, outbound data, network listeners, storage schema, or wire DTO shapes changed, and <code>ServerConnection</code>'s <code>getpeereid</code> UID check and <code>0700</code> status directory remain untouched.</li>
+</ul>
+</section>
+
+<section data-region="outside-findings">
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="Offer Reattach on observed Session finishes too?" recommendation="Drop">
+  <p>With this change, a Session that finishes while the laptop sleeps shows <strong>Reattach</strong>, while the same finish watched live shows none — the button tracks what the viewer saw rather than what the Session can do. Loopflow Mobile already offers <strong>Start it again</strong> on every ended Session (<code>swift/LoopflowiOS/TerminalView.swift:96</code>). Removing <code>case .ended where connectionReading.close == .finished: nil</code> would unify Desktop with Mobile and stop Desktop from reading <code>close</code> for button visibility. Keeping it preserves the #2442 rule; changing it later is one Swift line, one test argument, and one docs row.</p>
+  <div data-choice="q1" data-label="Observed Session finish">
+    <p>1. Should a Desktop Session pane that watched its Session finish also offer Reattach?</p>
+    <button data-value="a">1a. Drop — keep observed finishes buttonless (as built)</button>
+    <button data-value="b">1b. File Task — offer Reattach on every ended Session pane, matching Mobile</button>
+  </div>
+  <p><button data-lf='{"kind":"work.create","title":"Offer Reattach on observed Session finishes in Desktop TUI"}'>File follow-up Task</button></p>
+</lf-component>
+
+<h3>Dropped without a follow-up</h3>
+<ul>
+  <li><strong>Desktop drops the recorded exit code on local unobserved ends</strong> — CLI still prints the provider exit line via <code>registry::connect</code>; Desktop's retained screen usually shows the crash, and surfacing the code in the bar is a separate ~15-line change with no reported need.</li>
+  <li><strong>Reattach after an open error repeats the open</strong> — <code>docs/sessions.md</code> tells people to fix the cause first; adding a second label ("Try again") would introduce a second noun for the same action.</li>
+  <li><strong><code>State::Ended</code> is narrower than its use (also carries open failures)</strong> — renaming it would require a wire migration with no behavioral change.</li>
+  <li><strong>Two copies on <code>Ok(None)</code> via <code>connected_once</code></strong> — one branch on existing state keeps first-attach dead ends truthful and is covered by <code>server_status_terminal_gone_before_first_attach</code>.</li>
+</ul>
+</section>

@@ -1,8 +1,28 @@
-<h1>Concept Review: LOO-1003 Pi Failure Classification &amp; Graph Recovery</h1>
+<h1>Concept Review (Built): LOO-1003 Pi Failure Classification &amp; Graph Recovery</h1>
 
-<p><strong>Area &amp; setup:</strong> Pi headless failure classification, turn settlement, and Graph-step recovery (<code>loopflow-harness::pi_decode</code>, <code>loopflow-execution::harness::{pi, drive}</code>, and <code>loopflow-execution::agent</code>), serving headless Flow/Graph steps (<code>lf run</code>, <code>lf flow run</code>, <code>lf -b</code>) on a laptop or always-on Machine with a fallback order such as <code>agents: [pi:anthropic/claude-sonnet-4-6, pi:openai/gpt-5, claude:sonnet]</code> or <code>[pi:..., claude:...]</code>.</p>
+<p><strong>Area &amp; setup:</strong> Pi headless failure classification, turn settlement, session persistence, and Graph-step recovery (<code>loopflow-harness::pi_decode</code>, <code>loopflow-execution::harness::{pi, drive}</code>, and <code>loopflow-execution::agent</code>), serving headless Flow/Graph steps (<code>lf run</code>, <code>lf flow run</code>, <code>lf -b</code>) on a laptop or always-on Machine with a fallback order such as <code>agents: [pi:anthropic/claude-sonnet-4-6, pi:openai/gpt-5, claude:fable]</code>, followed by resuming or inspecting completed headless Pi sessions via <code>lf resume</code> or Loopflow Desktop.</p>
 
-<p><strong>Review stage:</strong> Pre-code plan review (working tree at <code>origin/main</code>, no <code>## Review targets</code> yet). Conceptual fixes below have been applied directly to <code>.lf/scratch/plan.md</code> so Pass 1 can start cleanly; no irreversible choices block implementation.</p>
+<p><strong>Review stage:</strong> Built review at <code>9a4bbceda</code> (no prior <code>## Review targets</code> in <code>plan.md</code>). Failure classification, turn settlement, startup stderr capture, crash ordering, and multi-provider credential skipping all match the domain model cleanly. One regression introduced in <code>9a4bbceda</code> breaks session persistence on real Pi and is recorded under <code>## Review targets</code> in <code>.lf/scratch/plan.md</code>.</p>
+
+<section data-region="review-targets">
+  <h2>Review targets</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Target</th>
+        <th>Status</th>
+        <th>Evidence</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Record <code>ProviderFact::SessionObserved</code> when a fresh Pi process creates its <code>sessionFile</code> lazily during a turn, and verify it through a lazy-file fixture test</td>
+        <td><strong>Unmet (new)</strong></td>
+        <td><code>pi.rs:329-334</code> checks <code>self.agent_session()</code> only inside <code>start_process()</code> (before <code>prompt</code> runs), and nothing in <code>spawn_reader()</code> or <code>State::record()</code> observes the file once Pi flushes it during the turn. <code>testdata/pi_rpc.py:34</code> eagerly writes the file before <code>get_state</code> on every completing run, masking the gap.</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
 
 <section data-region="alignment">
   <h2>Domain vs. code concepts</h2>
@@ -10,55 +30,49 @@
     <thead>
       <tr>
         <th>Domain concept</th>
-        <th>Current code (<code>main</code>)</th>
-        <th>Original plan</th>
+        <th>Built code at <code>HEAD</code></th>
         <th>Verdict</th>
       </tr>
     </thead>
     <tbody>
       <tr>
         <td><strong>Single Pi failure classifier</strong> — one authority maps any Pi failure text (<code>message_end</code>, <code>auto_retry_end</code>, <code>prompt</code> rejection, startup stderr) to a typed failure and canonical wire code</td>
-        <td>Split: <code>pi_decode.rs</code> hardcodes <code>pi_model_error</code>, <code>pi.rs</code> delegates to <code>routing_failure</code> (dropping all transient errors), and <code>start_process</code>/<code>send_input</code> return untyped <code>Err</code>.</td>
-        <td>Still split across <strong>three</strong> layers: <code>pi_decode::error_code</code> (7 <code>provider_*</code> codes, no <code>SignedOut</code>), <code>Pi::classify_failure</code> (re-checks <code>SignedOut</code>, <code>from_code</code>, <code>error_code</code>, <em>and</em> falls back to <code>routing_failure</code>), plus separate phrase matchers in <code>pi::Driver</code>.</td>
-        <td><strong>Mismatch #1 (fixed in plan):</strong> Collapse into one pure classifier <code>pi_decode::classify(message) -&gt; Option&lt;Failure&gt;</code> (8 variants + <code>Failure::code()</code>). <code>Turn</code>, <code>Driver</code>, and <code>Pi::classify_failure</code> all call it; drop the <code>routing_failure</code> fallback.</td>
+        <td><code>pi_decode::classify</code> (8-variant <code>Failure</code> enum in <code>pi_decode/failure.rs</code>) + <code>TurnError::model</code> owns every Pi failure string; <code>Pi::classify_failure</code> maps non-routable codes to <code>None</code> and delegates everything else to <code>failure_code</code> / <code>pi_decode::classify</code> with no <code>routing_failure</code> fallback.</td>
+        <td><strong>Aligned.</strong></td>
       </tr>
       <tr>
-        <td><strong>Resumable conversation vs. reported <code>sessionFile</code></strong> — only an on-disk session that accepted a turn can be resumed with a failover prompt</td>
-        <td><code>pi.rs::start_process</code> sets <code>self.session</code> from <code>get_state</code> before <code>prompt</code> runs or Pi flushes the JSONL file; <code>drive.rs</code> hands <code>harness.agent_session()</code> into <code>launch_failure</code>, so <code>_run_with_retries</code> replaces <code>task_prompt</code> with <code>*_FAILOVER_PROMPT</code> and clears <code>skill_invocation</code>.</td>
-        <td>Unaddressed. On a <code>prompt</code> rejection or first-turn error before Pi creates the file, Retry #2 either hard-crashes <code>validate_resume</code> (<code>Pi conversation file is missing</code>) or resumes an empty thread with the original task and skill erased.</td>
-        <td><strong>Mismatch #2 (fixed in plan):</strong> In <code>drive.rs</code>, pass <code>launch.start.thread()</code> on <code>start()</code>/<code>send_input()</code> failures; in <code>pi.rs</code>, filter <code>Driver::agent_session()</code> by <code>Path::new(p).is_file()</code>.</td>
+        <td><strong>Turn settlement &amp; redaction</strong> — one sanitized <code>ConversationEvent::Error</code> right before <code>TurnCompleted</code> on <code>Failed</code>; zero errors on internal retry recovery or interrupt</td>
+        <td><code>pi_decode::Turn</code> holds typed <code>Option&lt;TurnError&gt;</code>, sanitizes via <code>redact::sanitize_error_message</code> (including OpenAI <code>Incorrect API key provided:</code>), clears on recovery/interrupt, and emits one <code>Error</code> in <code>settle()</code> before <code>TurnCompleted</code>. Stream EOF/crash finishes the open turn via <code>Turn::finish</code> so <code>Error</code> reaches <code>drive::run</code> before <code>TurnCompleted</code>.</td>
+        <td><strong>Aligned.</strong></td>
       </tr>
       <tr>
-        <td><strong>Turn error settlement &amp; startup stderr drain</strong> — one sanitized error per failed turn before <code>TurnCompleted</code>; zero errors on recovery or interrupt; race-free startup stderr capture</td>
-        <td><code>pi_decode::Turn</code> emits <code>Error</code> on every <code>message_end</code> without redaction; <code>spawn_reader</code> emits crash <code>Error</code> <em>after</em> <code>TurnCompleted</code> (invisible to <code>drive::run</code>); <code>start_process</code> discards stderr.</td>
-        <td>Defers <code>Error</code> to <code>settle()</code> and buffers startup stderr, but keeps <code>Turn::error</code> as untyped <code>Option&lt;Value&gt;</code> and drains stderr only on <code>rx</code> EOF (missing fast-exit <code>stdin</code> <code>BrokenPipe</code>).</td>
-        <td><strong>Minor reshape (fixed in plan):</strong> Type <code>Turn::error</code> as <code>Option&lt;TurnError&gt;</code>; drain stderr on <em>any</em> non-timeout <code>get_state</code> failure before <code>stop()</code> aborts the stderr task; format launch errors as <code>"{code}: {sanitized}"</code>.</td>
+        <td><strong>Startup stderr &amp; <code>prompt</code> rejections</strong> — capture bounded startup stderr on fast exit, drain before teardown, classify both startup and <code>prompt</code> rejections into <code>AgentFailure</code></td>
+        <td><code>pi::Driver::startup_state</code> buffers the first 4 KiB of stderr, drains up to 1s on any non-timeout <code>get_state</code> failure (including <code>BrokenPipe</code>), and lets specific RPC errors take precedence over stderr warnings. <code>send_input</code> records rejected <code>prompt</code> errors in <code>Turn::finish</code> and wraps them via <code>launch_error</code>.</td>
+        <td><strong>Aligned.</strong></td>
       </tr>
       <tr>
         <td><strong>Multi-provider credential scope</strong> — <code>pi:anthropic/...</code> and <code>pi:openai/...</code> hold distinct upstream credentials</td>
-        <td><code>_run_with_retries</code> assumes 1 harness = 1 login: <code>CredentialInvalidated</code>/<code>SignedOut</code> skips every remaining rung with <code>next.harness == agent.harness</code>; <code>refusal_waits</code> keys by <code>HarnessKind</code>.</td>
-        <td>Leaves <code>next.harness != agent.harness</code> untouched, so a missing or revoked <code>ANTHROPIC_API_KEY</code> on <code>pi:anthropic/claude-sonnet-4-6</code> skips <code>pi:openai/gpt-5</code> completely.</td>
-        <td><strong>Mismatch #3 (split cleanly):</strong> Add a 6-line <code>shares_credential</code> check in <code>_run_with_retries</code> (<em>this work</em>); keep <code>refusal_waits</code> / <code>unanswered_refusal</code> scoping in LOO-760 (<em>separate outcome</em>).</td>
+        <td><code>shares_credential</code> in <code>agent/mod.rs</code> checks harness equality plus upstream prefix before <code>/</code> for <code>Pi</code> and <code>OpenCode</code>; revoked/missing Anthropic keys skip remaining <code>pi:anthropic/*</code> rungs while still trying <code>pi:openai/*</code>.</td>
+        <td><strong>Aligned.</strong></td>
       </tr>
       <tr>
-        <td><strong>Transient retry budget</strong> — fresh-process <code>lf</code> retries vs. mutating <code>~/.pi/agent/settings.json</code> or adding a <code>provider_retried</code> flag</td>
-        <td><code>Pi::classify_failure</code> returns <code>None</code> for all transient failures.</td>
-        <td>Drops <code>set_auto_retry</code> (mutates global settings) and collapses <code>provider_retried</code>; uses standard <code>TRANSIENT_RETRY_DELAYS</code> (2s/5s/15s/30s) in fresh processes, matching Codex.</td>
-        <td><strong>Aligned (kept):</strong> Reversible, matches Codex, zero new modes or flags (~2m worst-case bound).</td>
+        <td><strong>Resumable Pi thread lifecycle</strong> — a Pi thread exists in Loopflow once its JSONL file exists on disk (never before; always once created)</td>
+        <td><code>Driver::agent_session()</code> filters by <code>Path::is_file()</code>, and <code>drive.rs</code> passes <code>launch.start.thread()</code> on <code>start()</code>/<code>send_input()</code> failure. However, <code>pi.rs:329-334</code> checks <code>self.agent_session()</code> <em>only</em> in <code>start_process()</code> before <code>prompt</code> runs. On real Pi 1.3.0/1.12.0 (which creates <code>sessionFile</code> lazily during the turn), <code>ProviderFact::SessionObserved</code> is <strong>never</strong> emitted to <code>FactWriter</code>, leaving <code>loopflow.db::agent_sessions.provider_thread</code> <code>NULL</code> and <code>session_threads</code> empty after a completed turn.</td>
+        <td><strong>Mismatch #1 (blocking regression — fixed in next pass):</strong> Track the reserved session path on <code>State</code> and emit <code>ProviderFact::SessionObserved</code> once in <code>State::record</code> as soon as the file exists on disk.</td>
       </tr>
     </tbody>
   </table>
 </section>
 
 <section data-region="map">
-  <h2>Failure path architecture</h2>
+  <h2>Built failure &amp; session lifecycle</h2>
   <div class="lf-split">
     <div class="lf-sticky">
       <lf-map group="node">
-        <lf-node key="decode" title="pi_decode::classify" kicker="single owner · 8 variants" diff="added">Pure classifier for all Pi failure channels + Turn settlement.</lf-node>
-        <lf-node key="driver" title="pi::Driver" kicker="RPC · stderr · sessionFile" diff="changed">Drains startup stderr, classifies startup/prompt via pi_decode, filters uncreated sessionFile.</lf-node>
-        <lf-node key="drive" title="drive::run" kicker="launch_failure · loop" diff="changed">Preserves launch.start.thread() on start/send_input errors; classifies Error before TurnCompleted.</lf-node>
-        <lf-node key="retry" title="_run_with_retries" kicker="backoff · fallback · waits" diff="changed">Applies shares_credential on revoked/signed-out moves; retries transient failures in fresh processes.</lf-node>
+        <lf-node key="decode" title="pi_decode" kicker="classify · TurnError · settle" diff="changed">Single classifier &amp; sanitized settlement.</lf-node>
+        <lf-node key="driver" title="pi::Driver" kicker="gap: lazy SessionObserved" diff="changed">Only checks is_file() in start_process(), never during turn.</lf-node>
+        <lf-node key="drive" title="drive::run" kicker="launch_failure · observe_provider" diff="changed">Writes capture provider_session, not SQLite agent_sessions.</lf-node>
+        <lf-node key="retry" title="_run_with_retries" kicker="shares_credential · replay" diff="changed">Replays prompt when unsaved; skips same upstream on auth failure.</lf-node>
         <lf-tier label="Decode">decode</lf-tier>
         <lf-tier label="Transport">driver</lf-tier>
         <lf-tier label="Loop">drive retry</lf-tier>
@@ -70,48 +84,36 @@
     <div>
       <section data-panel="node:decode">
         <h3><code>pi_decode::classify</code> &amp; <code>Turn::settle</code></h3>
-        <p>Current <code>pi_decode.rs</code> hardcodes <code>pi_model_error</code> on every <code>message_end</code> without sanitizing credentials and emits duplicate errors during Pi's internal retries:</p>
-        <lf-file path="rust/loopflow-harness/src/pi_decode.rs" lines="120-150">
-          <lf-note line="141">Emits ConversationEvent::Error immediately on every retry attempt without sanitize_error_message or canonical classification.</lf-note>
-        </lf-file>
-        <p>Settlement currently holds untyped <code>Option&lt;Value&gt;</code> and emits <code>TurnCompleted</code> without emitting the deferred error:</p>
-        <lf-file path="rust/loopflow-harness/src/pi_decode.rs" lines="225-295">
-          <lf-note line="260">Turn::settle should emit one sanitized ConversationEvent::Error right before TurnCompleted when status == Lifecycle::Failed.</lf-note>
-        </lf-file>
+        <p>Classification lives in one pure module and drives both <code>Turn::settle</code> and <code>Pi::classify_failure</code>:</p>
+        <lf-file path="rust/loopflow-harness/src/pi_decode/failure.rs" lines="1-40"></lf-file>
       </section>
 
       <section data-panel="node:driver">
-        <h3><code>pi::Driver</code> startup, <code>prompt</code> rejection &amp; crash ordering</h3>
-        <p>Startup discards stderr and exposes <code>sessionFile</code> before <code>prompt</code> runs or Pi creates the file on disk:</p>
-        <lf-file path="rust/loopflow-execution/src/harness/pi.rs" lines="275-300">
-          <lf-note line="279">Stderr is discarded; fast exit on unknown --model can fail write() with BrokenPipe before rx closes.</lf-note>
-          <lf-note line="292">Sets self.session from get_state even when the JSONL file does not exist on disk yet.</lf-note>
+        <h3><code>pi::Driver</code> — lazy <code>sessionFile</code> never reaches <code>FactWriter</code></h3>
+        <p><code>start_process</code> gates <code>SessionObserved</code> on <code>self.agent_session()</code> (which checks <code>is_file()</code>) right after <code>get_state</code>, before <code>prompt</code> runs:</p>
+        <lf-diff path="rust/loopflow-execution/src/harness/pi.rs" lines="323-342">
+          <lf-note line="329">On real Pi, the JSONL file does not exist yet at get_state time, so SessionObserved is skipped here and never emitted again.</lf-note>
+        </lf-diff>
+        <p>During the turn, <code>spawn_reader</code> records decoded events through <code>state.record(decoded)</code>, which never checks whether Pi has now flushed the file to disk:</p>
+        <lf-file path="rust/loopflow-execution/src/harness/pi.rs" lines="422-462">
+          <lf-note line="425">Neither Turn::event nor State::record emits SessionObserved once Pi creates the file during the turn.</lf-note>
         </lf-file>
-        <p>Stream crash emits <code>TurnCompleted</code> via <code>turn.finish</code> <em>before</em> sending <code>ConversationEvent::Error</code>, so <code>drive::run</code> breaks out of its loop before seeing <code>pi_disconnected</code>:</p>
-        <lf-file path="rust/loopflow-execution/src/harness/pi.rs" lines="355-386">
-          <lf-note line="372">TurnCompleted reaches drive::run first, causing drive::run to exit before line 380's Error arrives.</lf-note>
-        </lf-file>
-        <p><code>send_input</code> drops the <code>prompt</code> rejection error from <code>turn.finish</code> and returns an untyped <code>Err</code>:</p>
-        <lf-file path="rust/loopflow-execution/src/harness/pi.rs" lines="445-470">
-          <lf-note line="458">turn.finish(Lifecycle::Failed, None) loses the rejection cause in history.db; returning untyped Err aborts drive::launch_failure.</lf-note>
-        </lf-file>
+        <p>The RPC fixture masked this by creating <code>file</code> before <code>get_state</code> on every completing run:</p>
+        <lf-diff path="rust/loopflow-execution/src/harness/testdata/pi_rpc.py" lines="25-37">
+          <lf-note line="34">Only "unpersisted" and trace-replay failure tests skip eager creation; no test exercises lazy file creation on a completing turn.</lf-note>
+        </lf-diff>
       </section>
 
       <section data-panel="node:drive">
-        <h3><code>drive::run</code> launch-failure boundary</h3>
-        <p>When <code>start()</code> or <code>send_input()</code> fails, <code>drive::run</code> passes <code>harness.agent_session()</code> into <code>launch_failure</code> — leaking an unstarted fresh session path into <code>_run_with_retries</code>:</p>
-        <lf-file path="rust/loopflow-execution/src/harness/drive.rs" lines="30-60">
-          <lf-note line="55">Passing harness.agent_session() on Start::New makes _run_with_retries overwrite task_prompt with *_FAILOVER_PROMPT and drop skill_invocation.</lf-note>
-        </lf-file>
+        <h3><code>drive::run</code> — capture dir vs. SQLite authority</h3>
+        <p><code>drive::run</code> calls <code>runtime.observe_provider(harness.agent_session())</code> on each event, which writes <code>provider_session</code> in the capture directory — it does <em>not</em> update <code>loopflow.db::agent_sessions.provider_thread</code> or <code>session_threads</code>. <code>FactWriter</code> (on <code>ProviderFact::SessionObserved</code>) is the sole SQLite writer read by <code>lf resume</code>, <code>lf session ls</code>, Desktop, and <code>turns.rs</code>.</p>
+        <lf-file path="rust/loopflow-execution/src/harness/drive.rs" lines="32-58"></lf-file>
       </section>
 
       <section data-panel="node:retry">
-        <h3><code>_run_with_retries</code> resume &amp; credential skip</h3>
-        <p>Lines 859–866 assume any returned <code>agent_session</code> is an on-disk thread that already received the original prompt, and lines 902–909 skip every remaining rung of the same harness on revoked/missing credentials:</p>
-        <lf-file path="rust/loopflow-execution/src/agent/mod.rs" lines="855-915">
-          <lf-note line="860">Any Some(agent_session) replaces task_prompt with a failover prompt and clears skill_invocation.</lf-note>
-          <lf-note line="909">next.harness != agent.harness skips pi:openai/gpt-5 when pi:anthropic/claude-sonnet-4-6 has a revoked or missing Anthropic key.</lf-note>
-        </lf-file>
+        <h3><code>_run_with_retries</code> &amp; <code>shares_credential</code></h3>
+        <p>Credential skip scoping and prompt replay when <code>agent_session</code> is <code>None</code> work as designed:</p>
+        <lf-file path="rust/loopflow-execution/src/agent/mod.rs" lines="980-998"></lf-file>
       </section>
     </div>
   </div>
@@ -119,60 +121,58 @@
 
 <section data-region="biggest-mismatch">
   <h2>Biggest mismatch &amp; recommendation</h2>
-  <p>The original plan left Pi failure classification split across three layers (<code>pi_decode::error_code</code>, <code>Pi::classify_failure</code> + <code>routing_failure</code>, and ad-hoc matchers in <code>pi::Driver</code>). Because <code>pi_decode::error_code</code> returned only the 7 <code>provider_*</code> strings (with no code for <code>SignedOut</code>), missing-API-key failures forced a tug-of-war between <code>AgentFailure::from_code</code> and message re-parsing, while falling back to <code>routing_failure</code> let <code>agent/mod.rs</code> silently override <code>pi_decode</code>'s own decision.</p>
+  <p><code>Driver::agent_session()</code> and <code>FactWriter::select_session</code> are meant to express one invariant: <strong>a Pi thread exists once its JSONL file exists on disk</strong>. Right now, <code>Driver::agent_session()</code> re-checks <code>Path::is_file()</code> dynamically on every call, while <code>ProviderFact::SessionObserved</code> is checked only once during <code>start_process()</code> before <code>prompt</code> runs. On real Pi 1.3.0 / 1.12.0, where the file is created lazily after <code>prompt</code>, every fresh headless Pi run finishes with <code>agent_sessions.provider_thread = NULL</code> and no <code>session_threads</code> row — breaking <code>lf resume</code>, Desktop session inspection, and owned-transcript lookup.</p>
 
   <lf-component name="before-after">
     <div slot="before">
-      <h4>Before (original plan — 3 classifiers + <code>routing_failure</code> fallback)</h4>
-      <pre><code>// 1. loopflow-harness/src/pi_decode.rs
-pub fn error_code(message: &amp;str) -&gt; &amp;'static str
-// Only 7 provider_* codes; cannot represent SignedOut.
-
-// 2. loopflow-execution/src/harness/pi.rs (Driver)
-// Separate startup stderr matcher (Model "..." not found,
-// Unknown provider, No models available) + separate prompt
-// rejection matcher (No API key, Authentication failed, ...).
-
-// 3. loopflow-execution/src/harness/pi.rs (Launcher)
-fn classify_failure(&amp;self, code: &amp;str, message: &amp;str) {
-    // non-routable -&gt; None
-    // pi_disconnected -&gt; Transport
-    // re-parse missing-key phrases -&gt; SignedOut (fights from_code!)
-    // AgentFailure::from_code(code)
-    // else pi_decode::error_code(message) + routing_failure(code, message)
-}</code></pre>
-      <p><strong>Current stub on <code>main</code>:</strong></p>
-      <lf-file path="rust/loopflow-execution/src/harness/pi.rs" lines="654-662"></lf-file>
+      <h4>Before (HEAD <code>9a4bbceda</code> — one-shot check before <code>prompt</code>)</h4>
+      <lf-file path="rust/loopflow-execution/src/harness/pi.rs" lines="29-55"></lf-file>
+      <lf-file path="rust/loopflow-execution/src/harness/pi.rs" lines="325-336"></lf-file>
     </div>
     <div slot="after">
-      <h4>After (revised plan — one owner: <code>pi_decode::classify</code>)</h4>
-      <pre><code>// 1. loopflow-harness/src/pi_decode.rs (SINGLE OWNER)
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Failure {
-    UsageLimit, CredentialInvalidated, SignedOut,
-    ModelUnavailable, Capacity, RateLimit, Unavailable, Transport,
+      <h4>After (observe once as soon as the file appears)</h4>
+      <pre><code>struct State {
+    turn: Option&lt;Turn&gt;,
+    writer: Option&lt;FactWriter&gt;,
+    /// Reserved sessionFile from get_state; cleared once SessionObserved is recorded.
+    pending_session: Option&lt;AgentSessionId&gt;,
+    responses: HashMap&lt;String, oneshot::Sender&lt;Value&gt;&gt;,
+    dead: Option&lt;TurnError&gt;,
 }
-impl Failure {
-    pub fn code(self) -&gt; &amp;'static str { /* provider_* or "pi_signed_out" */ }
-}
-pub fn classify(message: &amp;str) -&gt; Option&lt;Failure&gt;
 
-// 2. pi::Driver::start_process &amp; send_input
-// Calls pi_decode::classify(&amp;sanitized) directly; wraps as
-// anyhow::Error::new(AgentFailure::from(kind))
-//     .context(format!("{}: {sanitized}", kind.code()))
-
-// 3. Pi::classify_failure (no routing_failure fallback!)
-fn classify_failure(&amp;self, code: &amp;str, message: &amp;str) -&gt; Option&lt;AgentFailure&gt; {
-    match code {
-        "pi_extension_error" | "pi_protocol_error" | "pi_empty_turn"
-        | UNANSWERED_QUESTION =&gt; None,
-        "pi_disconnected" =&gt; Some(AgentFailure::Transport),
-        "pi_signed_out" =&gt; Some(AgentFailure::SignedOut),
-        _ =&gt; AgentFailure::from_code(code)
-            .or_else(|| pi_decode::classify(message).map(Into::into)),
+impl State {
+    fn observe_persisted_session(&amp;mut self) -&gt; Result&lt;()&gt; {
+        let Some(thread) = self
+            .pending_session
+            .as_ref()
+            .filter(|path| Path::new(path.as_str()).is_file())
+            .cloned()
+        else {
+            return Ok(());
+        };
+        self.writer
+            .as_mut()
+            .ok_or_else(|| anyhow!("Pi has not started"))?
+            .record(&amp;[ProviderFact::SessionObserved(thread).into()])?;
+        self.pending_session = None;
+        Ok(())
     }
-}</code></pre>
+
+    fn record(&amp;mut self, decoded: Vec&lt;Decoded&gt;) -&gt; Result&lt;Vec&lt;ConversationEvent&gt;&gt; {
+        self.observe_persisted_session()?;
+        self.writer
+            .as_mut()
+            .ok_or_else(|| anyhow!("Pi has not started"))?
+            .record(&amp;decoded)?;
+        // ... return Display events
+    }
+}
+
+// In start_process():
+self.session = Some(file.into());
+let mut state = self.state.lock().expect("Pi state lock poisoned");
+state.pending_session = self.session.clone();
+state.observe_persisted_session()?;</code></pre>
     </div>
   </lf-component>
 </section>
@@ -180,33 +180,25 @@ fn classify_failure(&amp;self, code: &amp;str, message: &amp;str) -&gt; Option&l
 <section data-region="findings">
   <h2>Findings &amp; decisions</h2>
 
-  <lf-component name="decision" id="f1" title="Single owner: pi_decode::classify(message) -&gt; Option&lt;Failure&gt;" recommendation="Fix here">
-    <p><strong>Scope:</strong> <em>This work</em> (reduces code; applied to <code>plan.md</code>). Replaces <code>pi_decode::error_code(&amp;str) -&gt; &amp;'static str</code> with an 8-variant <code>pi_decode::Failure</code> enum (including <code>SignedOut</code> → <code>"pi_signed_out"</code>) used identically by <code>Turn</code>, <code>Driver::start_process</code>, <code>Driver::send_input</code>, and <code>Pi::classify_failure</code>. Deletes the redundant <code>routing_failure</code> fallback and duplicate matchers in <code>pi.rs</code>.</p>
+  <lf-component name="decision" id="f1" title="Emit SessionObserved lazily when Pi creates its sessionFile during a turn" recommendation="Fix here">
+    <p><strong>Scope:</strong> <em>This work — blocking Review target</em> (~25 lines in <code>pi.rs</code> + lazy-file test in <code>pi_tests.rs</code> / <code>testdata/pi_rpc.py</code>). Without this, every real fresh headless Pi run ends with <code>agent_sessions.provider_thread = NULL</code> in <code>loopflow.db</code>, breaking <code>lf resume</code>, Desktop session display, and <code>session_threads</code> ownership. Keeping <code>pending_session</code> on <code>State</code> and calling <code>observe_persisted_session()</code> from both <code>start_process()</code> and <code>State::record()</code> ensures failed unsaved attempts still leave <code>provider_thread = NULL</code> (preserving fresh prompt replay and <code>retry_agent_process</code>) while any attempt that flushes the JSONL file populates SQLite once.</p>
   </lf-component>
 
-  <lf-component name="decision" id="f2" title="Do not leak uncreated or prompt-rejected sessionFile into resume_token" recommendation="Fix here">
-    <p><strong>Scope:</strong> <em>This work</em> (small, critical fix; applied to <code>plan.md</code>). On a fresh Pi launch, <code>get_state</code> reports <code>sessionFile</code> before <code>prompt</code> runs and before Pi creates the JSONL file on disk. Returning that path on <code>prompt</code> rejection or a first-turn API failure makes Retry #2 either crash <code>validate_resume</code> (<code>Pi conversation file is missing</code>) or overwrite <code>task_prompt</code> with <code>*_FAILOVER_PROMPT</code> and erase the skill. Pass <code>launch.start.thread()</code> to <code>launch_failure</code> in <code>drive.rs</code>, and filter <code>pi::Driver::agent_session()</code> by <code>Path::new(p).is_file()</code>.</p>
+  <lf-component name="decision" id="f2" title="Unclassified Pi startup stderr falls back to pi_model_error code" recommendation="Drop">
+    <p><strong>Scope:</strong> <em>Deferred polish (below review-target bar)</em>. When Pi exits during <code>get_state</code> with non-empty unclassified stderr (for example a bad CLI flag or Node crash), <code>startup_state</code> wraps it via <code>TurnError::model</code>, yielding <code>pi_model_error: &lt;stderr&gt;</code>. Routing behavior is already right (stops immediately without retry, message is sanitized and preserved); recorded under <code>## Deferred findings</code> for <code>ship-review</code>.</p>
   </lf-component>
 
-  <lf-component name="decision" id="f3" title="Multi-provider Pi credential skip (pi:anthropic/... -&gt; pi:openai/...)" recommendation="Fix here">
-    <p><strong>Scope:</strong> <em>This work</em> (~6 lines in <code>agent/mod.rs</code>; applied to <code>plan.md</code>). In <code>_run_with_retries</code>, <code>next.harness != agent.harness</code> skips <code>pi:openai/gpt-5</code> when <code>pi:anthropic/claude-sonnet-4-6</code> fails with a revoked or missing Anthropic key. Replace with <code>shares_credential(agent, next)</code>: same harness and (when both models carry <code>&lt;provider&gt;/</code>) same upstream provider prefix. Single-provider harnesses (Claude, Codex, Antigravity) keep identical behavior.</p>
+  <lf-component name="decision" id="f3" title="Post-startup Pi stderr drains to sink() instead of tracing::debug!" recommendation="Drop">
+    <p><strong>Scope:</strong> <em>Deferred polish (below review-target bar)</em>. After <code>get_state</code> succeeds, <code>startup_state</code>'s stderr task copies remaining stderr bytes to <code>tokio::io::sink()</code> rather than <code>tracing::debug!</code>. The pipe still drains cleanly without blocking Pi; recorded under <code>## Deferred findings</code> for <code>ship-review</code>.</p>
   </lf-component>
 
-  <lf-component name="decision" id="f4" title="Drain startup stderr on any non-timeout get_state failure (including BrokenPipe) &amp; type Turn::error" recommendation="Fix here">
-    <p><strong>Scope:</strong> <em>This work</em> (hygiene &amp; race fix; applied to <code>plan.md</code>). A fast Pi exit on invalid <code>--model</code> can fail <code>self.write(&amp;get_state)</code> with <code>BrokenPipe</code> before awaiting <code>rx</code>; drain the bounded 4 KiB stderr task (up to 1s) on any non-timeout <code>get_state</code> failure <em>before</em> <code>Driver::start()</code> calls <code>stop()</code>. Store <code>Turn::error</code> as a typed <code>Option&lt;TurnError&gt;</code> instead of raw JSON <code>Option&lt;Value&gt;</code>, and format <code>start_process</code>/<code>send_input</code> context as <code>"{code}: {sanitized}"</code> to match <code>drive::report</code>.</p>
-  </lf-component>
-
-  <lf-component name="decision" id="f5" title="Per-upstream-provider refusal_waits and unanswered_refusal scoping" recommendation="File Task">
-    <p><strong>Scope:</strong> <em>Separate outcome — already tracked by LOO-760</em> (medium cost: touches SQLite <code>agent_limit_recoveries</code>, <code>lf machine auth ls</code>, and Pi account identity). Keep <code>refusal_waits</code> and <code>unanswered_refusal</code> keyed by <code>HarnessKind</code> in LOO-1003.</p>
-  </lf-component>
-
-  <lf-component name="decision" id="f6" title="Stale cross-harness history note in docs/config.md:525" recommendation="Drop">
-    <p><strong>Scope:</strong> <em>Note / separate cleanup</em> (trivial, outside LOO-1003). <code>docs/config.md:525</code> says Pi "does not support cross-harness history transfer", even though <code>conversation_log.rs</code> already reads Pi transcripts via <code>transcript::read(HarnessKind::Pi, ...)</code>. Listed under <code>## Deferred findings</code> for <code>ship-review</code>.</p>
+  <lf-component name="decision" id="f4" title="Per-upstream-provider refusal_waits and unanswered_refusal scoping" recommendation="File Task">
+    <p><strong>Scope:</strong> <em>Separate outcome — already tracked by LOO-760</em> (medium cost: SQLite <code>agent_limit_recoveries</code>, <code>lf machine auth ls</code>, and Pi account identity). Unchanged from plan review.</p>
   </lf-component>
 
   <h3>Speculative notes (not fixes)</h3>
   <ul>
-    <li><strong>Custom OpenAI-compatible gateways behind Pi:</strong> Unprobed third-party gateways (Ollama, vLLM, local proxies) may phrase overload or quota errors differently. Only real probed payloads from Anthropic, OpenAI, Google, and Moonshot are classified; unrecognized gateway errors stop cleanly as <code>pi_model_error</code> rather than guessing.</li>
-    <li><strong>Future Pi non-persisting retry flag:</strong> If a future Pi release adds a per-session RPC or CLI flag to disable internal retries without mutating <code>~/.pi/agent/settings.json</code>, Loopflow can cut worst-case transient fallback latency from ~2m to ~52s without changing any classification code.</li>
+    <li><strong>Custom OpenAI-compatible gateways behind Pi:</strong> Unprobed third-party gateways may phrase quota or overload errors differently; unrecognized errors intentionally stop as <code>pi_model_error</code> until real payloads are recorded.</li>
+    <li><strong>Future Pi non-persisting retry flag:</strong> If a future Pi release adds a session-scoped option to disable internal retries without mutating <code>~/.pi/agent/settings.json</code>, worst-case persistent-outage fallback latency drops from ~2m to ~52s without changing classification.</li>
   </ul>
 </section>

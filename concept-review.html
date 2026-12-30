@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Concept Review: LOO-1003 Pi Failure Classification &amp; Graph Recovery</title>
+<title>Concept Review (Built): LOO-1003 Pi Failure Classification &amp; Graph Recovery</title>
 <style>
 /* Written by scripts/theme_catalogue.py from Loopflow Light and Loopflow Dark. Do not edit.
  * Override individual properties in .lf/theme.css. */
@@ -1151,11 +1151,31 @@ button.lf-mark-number {
 </head>
 <body>
 <main class="lf-page">
-<h1>Concept Review: LOO-1003 Pi Failure Classification &amp; Graph Recovery</h1>
+<h1>Concept Review (Built): LOO-1003 Pi Failure Classification &amp; Graph Recovery</h1>
 
-<p><strong>Area &amp; setup:</strong> Pi headless failure classification, turn settlement, and Graph-step recovery (<code>loopflow-harness::pi_decode</code>, <code>loopflow-execution::harness::{pi, drive}</code>, and <code>loopflow-execution::agent</code>), serving headless Flow/Graph steps (<code>lf run</code>, <code>lf flow run</code>, <code>lf -b</code>) on a laptop or always-on Machine with a fallback order such as <code>agents: [pi:anthropic/claude-sonnet-4-6, pi:openai/gpt-5, claude:sonnet]</code> or <code>[pi:..., claude:...]</code>.</p>
+<p><strong>Area &amp; setup:</strong> Pi headless failure classification, turn settlement, session persistence, and Graph-step recovery (<code>loopflow-harness::pi_decode</code>, <code>loopflow-execution::harness::{pi, drive}</code>, and <code>loopflow-execution::agent</code>), serving headless Flow/Graph steps (<code>lf run</code>, <code>lf flow run</code>, <code>lf -b</code>) on a laptop or always-on Machine with a fallback order such as <code>agents: [pi:anthropic/claude-sonnet-4-6, pi:openai/gpt-5, claude:fable]</code>, followed by resuming or inspecting completed headless Pi sessions via <code>lf resume</code> or Loopflow Desktop.</p>
 
-<p><strong>Review stage:</strong> Pre-code plan review (working tree at <code>origin/main</code>, no <code>## Review targets</code> yet). Conceptual fixes below have been applied directly to <code>.lf/scratch/plan.md</code> so Pass 1 can start cleanly; no irreversible choices block implementation.</p>
+<p><strong>Review stage:</strong> Built review at <code>9a4bbceda</code> (no prior <code>## Review targets</code> in <code>plan.md</code>). Failure classification, turn settlement, startup stderr capture, crash ordering, and multi-provider credential skipping all match the domain model cleanly. One regression introduced in <code>9a4bbceda</code> breaks session persistence on real Pi and is recorded under <code>## Review targets</code> in <code>.lf/scratch/plan.md</code>.</p>
+
+<section data-region="review-targets">
+  <h2>Review targets</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Target</th>
+        <th>Status</th>
+        <th>Evidence</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Record <code>ProviderFact::SessionObserved</code> when a fresh Pi process creates its <code>sessionFile</code> lazily during a turn, and verify it through a lazy-file fixture test</td>
+        <td><strong>Unmet (new)</strong></td>
+        <td><code>pi.rs:329-334</code> checks <code>self.agent_session()</code> only inside <code>start_process()</code> (before <code>prompt</code> runs), and nothing in <code>spawn_reader()</code> or <code>State::record()</code> observes the file once Pi flushes it during the turn. <code>testdata/pi_rpc.py:34</code> eagerly writes the file before <code>get_state</code> on every completing run, masking the gap.</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
 
 <section data-region="alignment">
   <h2>Domain vs. code concepts</h2>
@@ -1163,48 +1183,42 @@ button.lf-mark-number {
     <thead>
       <tr>
         <th>Domain concept</th>
-        <th>Current code (<code>main</code>)</th>
-        <th>Original plan</th>
+        <th>Built code at <code>HEAD</code></th>
         <th>Verdict</th>
       </tr>
     </thead>
     <tbody>
       <tr>
         <td><strong>Single Pi failure classifier</strong> — one authority maps any Pi failure text (<code>message_end</code>, <code>auto_retry_end</code>, <code>prompt</code> rejection, startup stderr) to a typed failure and canonical wire code</td>
-        <td>Split: <code>pi_decode.rs</code> hardcodes <code>pi_model_error</code>, <code>pi.rs</code> delegates to <code>routing_failure</code> (dropping all transient errors), and <code>start_process</code>/<code>send_input</code> return untyped <code>Err</code>.</td>
-        <td>Still split across <strong>three</strong> layers: <code>pi_decode::error_code</code> (7 <code>provider_*</code> codes, no <code>SignedOut</code>), <code>Pi::classify_failure</code> (re-checks <code>SignedOut</code>, <code>from_code</code>, <code>error_code</code>, <em>and</em> falls back to <code>routing_failure</code>), plus separate phrase matchers in <code>pi::Driver</code>.</td>
-        <td><strong>Mismatch #1 (fixed in plan):</strong> Collapse into one pure classifier <code>pi_decode::classify(message) -&gt; Option&lt;Failure&gt;</code> (8 variants + <code>Failure::code()</code>). <code>Turn</code>, <code>Driver</code>, and <code>Pi::classify_failure</code> all call it; drop the <code>routing_failure</code> fallback.</td>
+        <td><code>pi_decode::classify</code> (8-variant <code>Failure</code> enum in <code>pi_decode/failure.rs</code>) + <code>TurnError::model</code> owns every Pi failure string; <code>Pi::classify_failure</code> maps non-routable codes to <code>None</code> and delegates everything else to <code>failure_code</code> / <code>pi_decode::classify</code> with no <code>routing_failure</code> fallback.</td>
+        <td><strong>Aligned.</strong></td>
       </tr>
       <tr>
-        <td><strong>Resumable conversation vs. reported <code>sessionFile</code></strong> — only an on-disk session that accepted a turn can be resumed with a failover prompt</td>
-        <td><code>pi.rs::start_process</code> sets <code>self.session</code> from <code>get_state</code> before <code>prompt</code> runs or Pi flushes the JSONL file; <code>drive.rs</code> hands <code>harness.agent_session()</code> into <code>launch_failure</code>, so <code>_run_with_retries</code> replaces <code>task_prompt</code> with <code>*_FAILOVER_PROMPT</code> and clears <code>skill_invocation</code>.</td>
-        <td>Unaddressed. On a <code>prompt</code> rejection or first-turn error before Pi creates the file, Retry #2 either hard-crashes <code>validate_resume</code> (<code>Pi conversation file is missing</code>) or resumes an empty thread with the original task and skill erased.</td>
-        <td><strong>Mismatch #2 (fixed in plan):</strong> In <code>drive.rs</code>, pass <code>launch.start.thread()</code> on <code>start()</code>/<code>send_input()</code> failures; in <code>pi.rs</code>, filter <code>Driver::agent_session()</code> by <code>Path::new(p).is_file()</code>.</td>
+        <td><strong>Turn settlement &amp; redaction</strong> — one sanitized <code>ConversationEvent::Error</code> right before <code>TurnCompleted</code> on <code>Failed</code>; zero errors on internal retry recovery or interrupt</td>
+        <td><code>pi_decode::Turn</code> holds typed <code>Option&lt;TurnError&gt;</code>, sanitizes via <code>redact::sanitize_error_message</code> (including OpenAI <code>Incorrect API key provided:</code>), clears on recovery/interrupt, and emits one <code>Error</code> in <code>settle()</code> before <code>TurnCompleted</code>. Stream EOF/crash finishes the open turn via <code>Turn::finish</code> so <code>Error</code> reaches <code>drive::run</code> before <code>TurnCompleted</code>.</td>
+        <td><strong>Aligned.</strong></td>
       </tr>
       <tr>
-        <td><strong>Turn error settlement &amp; startup stderr drain</strong> — one sanitized error per failed turn before <code>TurnCompleted</code>; zero errors on recovery or interrupt; race-free startup stderr capture</td>
-        <td><code>pi_decode::Turn</code> emits <code>Error</code> on every <code>message_end</code> without redaction; <code>spawn_reader</code> emits crash <code>Error</code> <em>after</em> <code>TurnCompleted</code> (invisible to <code>drive::run</code>); <code>start_process</code> discards stderr.</td>
-        <td>Defers <code>Error</code> to <code>settle()</code> and buffers startup stderr, but keeps <code>Turn::error</code> as untyped <code>Option&lt;Value&gt;</code> and drains stderr only on <code>rx</code> EOF (missing fast-exit <code>stdin</code> <code>BrokenPipe</code>).</td>
-        <td><strong>Minor reshape (fixed in plan):</strong> Type <code>Turn::error</code> as <code>Option&lt;TurnError&gt;</code>; drain stderr on <em>any</em> non-timeout <code>get_state</code> failure before <code>stop()</code> aborts the stderr task; format launch errors as <code>"{code}: {sanitized}"</code>.</td>
+        <td><strong>Startup stderr &amp; <code>prompt</code> rejections</strong> — capture bounded startup stderr on fast exit, drain before teardown, classify both startup and <code>prompt</code> rejections into <code>AgentFailure</code></td>
+        <td><code>pi::Driver::startup_state</code> buffers the first 4 KiB of stderr, drains up to 1s on any non-timeout <code>get_state</code> failure (including <code>BrokenPipe</code>), and lets specific RPC errors take precedence over stderr warnings. <code>send_input</code> records rejected <code>prompt</code> errors in <code>Turn::finish</code> and wraps them via <code>launch_error</code>.</td>
+        <td><strong>Aligned.</strong></td>
       </tr>
       <tr>
         <td><strong>Multi-provider credential scope</strong> — <code>pi:anthropic/...</code> and <code>pi:openai/...</code> hold distinct upstream credentials</td>
-        <td><code>_run_with_retries</code> assumes 1 harness = 1 login: <code>CredentialInvalidated</code>/<code>SignedOut</code> skips every remaining rung with <code>next.harness == agent.harness</code>; <code>refusal_waits</code> keys by <code>HarnessKind</code>.</td>
-        <td>Leaves <code>next.harness != agent.harness</code> untouched, so a missing or revoked <code>ANTHROPIC_API_KEY</code> on <code>pi:anthropic/claude-sonnet-4-6</code> skips <code>pi:openai/gpt-5</code> completely.</td>
-        <td><strong>Mismatch #3 (split cleanly):</strong> Add a 6-line <code>shares_credential</code> check in <code>_run_with_retries</code> (<em>this work</em>); keep <code>refusal_waits</code> / <code>unanswered_refusal</code> scoping in LOO-760 (<em>separate outcome</em>).</td>
+        <td><code>shares_credential</code> in <code>agent/mod.rs</code> checks harness equality plus upstream prefix before <code>/</code> for <code>Pi</code> and <code>OpenCode</code>; revoked/missing Anthropic keys skip remaining <code>pi:anthropic/*</code> rungs while still trying <code>pi:openai/*</code>.</td>
+        <td><strong>Aligned.</strong></td>
       </tr>
       <tr>
-        <td><strong>Transient retry budget</strong> — fresh-process <code>lf</code> retries vs. mutating <code>~/.pi/agent/settings.json</code> or adding a <code>provider_retried</code> flag</td>
-        <td><code>Pi::classify_failure</code> returns <code>None</code> for all transient failures.</td>
-        <td>Drops <code>set_auto_retry</code> (mutates global settings) and collapses <code>provider_retried</code>; uses standard <code>TRANSIENT_RETRY_DELAYS</code> (2s/5s/15s/30s) in fresh processes, matching Codex.</td>
-        <td><strong>Aligned (kept):</strong> Reversible, matches Codex, zero new modes or flags (~2m worst-case bound).</td>
+        <td><strong>Resumable Pi thread lifecycle</strong> — a Pi thread exists in Loopflow once its JSONL file exists on disk (never before; always once created)</td>
+        <td><code>Driver::agent_session()</code> filters by <code>Path::is_file()</code>, and <code>drive.rs</code> passes <code>launch.start.thread()</code> on <code>start()</code>/<code>send_input()</code> failure. However, <code>pi.rs:329-334</code> checks <code>self.agent_session()</code> <em>only</em> in <code>start_process()</code> before <code>prompt</code> runs. On real Pi 1.3.0/1.12.0 (which creates <code>sessionFile</code> lazily during the turn), <code>ProviderFact::SessionObserved</code> is <strong>never</strong> emitted to <code>FactWriter</code>, leaving <code>loopflow.db::agent_sessions.provider_thread</code> <code>NULL</code> and <code>session_threads</code> empty after a completed turn.</td>
+        <td><strong>Mismatch #1 (blocking regression — fixed in next pass):</strong> Track the reserved session path on <code>State</code> and emit <code>ProviderFact::SessionObserved</code> once in <code>State::record</code> as soon as the file exists on disk.</td>
       </tr>
     </tbody>
   </table>
 </section>
 
 <section data-region="map">
-  <h2>Failure path architecture</h2>
+  <h2>Built failure &amp; session lifecycle</h2>
   <div class="lf-split">
     <div class="lf-sticky">
       <div class="lf-map" data-lf-edges='[{"start":{"node":"decode","side":"bottom","index":0,"count":1},"end":{"node":"driver","side":"top","index":0,"count":1},"kind":"adjacent","track":0,"tracks":1,"start_arrow":false,"end_arrow":true,"dashed":false,"diff":"changed"},{"start":{"node":"driver","side":"bottom","index":0,"count":1},"end":{"node":"drive","side":"top","index":0,"count":1},"kind":"adjacent","track":0,"tracks":1,"start_arrow":false,"end_arrow":true,"dashed":false,"diff":"changed"},{"start":{"node":"drive","side":"right","index":0,"count":1},"end":{"node":"retry","side":"left","index":0,"count":1},"kind":"same","start_arrow":false,"end_arrow":true,"dashed":false,"diff":"changed"}]'>
@@ -1213,10 +1227,10 @@ button.lf-mark-number {
 <div class="lf-map-row">
 <p class="lf-map-tier-label">Decode</p>
 <div class="lf-map-tier">
-<button type="button" class="lf-map-node" data-lf-node="decode" data-show="node:decode" data-lf-diff="added">
-<span class="lf-kicker">single owner · 8 variants</span>
-<strong class="lf-map-title">pi_decode::classify</strong>
-<span class="lf-map-detail">Pure classifier for all Pi failure channels + Turn settlement.</span>
+<button type="button" class="lf-map-node" data-lf-node="decode" data-show="node:decode" data-lf-diff="changed">
+<span class="lf-kicker">classify · TurnError · settle</span>
+<strong class="lf-map-title">pi_decode</strong>
+<span class="lf-map-detail">Single classifier &amp; sanitized settlement.</span>
 </button>
 </div>
 </div>
@@ -1224,9 +1238,9 @@ button.lf-mark-number {
 <p class="lf-map-tier-label">Transport</p>
 <div class="lf-map-tier">
 <button type="button" class="lf-map-node" data-lf-node="driver" data-show="node:driver" data-lf-diff="changed">
-<span class="lf-kicker">RPC · stderr · sessionFile</span>
+<span class="lf-kicker">gap: lazy SessionObserved</span>
 <strong class="lf-map-title">pi::Driver</strong>
-<span class="lf-map-detail">Drains startup stderr, classifies startup/prompt via pi_decode, filters uncreated sessionFile.</span>
+<span class="lf-map-detail">Only checks is_file() in start_process(), never during turn.</span>
 </button>
 </div>
 </div>
@@ -1234,14 +1248,14 @@ button.lf-mark-number {
 <p class="lf-map-tier-label">Loop</p>
 <div class="lf-map-tier">
 <button type="button" class="lf-map-node" data-lf-node="drive" data-show="node:drive" data-lf-diff="changed">
-<span class="lf-kicker">launch_failure · loop</span>
+<span class="lf-kicker">launch_failure · observe_provider</span>
 <strong class="lf-map-title">drive::run</strong>
-<span class="lf-map-detail">Preserves launch.start.thread() on start/send_input errors; classifies Error before TurnCompleted.</span>
+<span class="lf-map-detail">Writes capture provider_session, not SQLite agent_sessions.</span>
 </button>
 <button type="button" class="lf-map-node" data-lf-node="retry" data-show="node:retry" data-lf-diff="changed">
-<span class="lf-kicker">backoff · fallback · waits</span>
+<span class="lf-kicker">shares_credential · replay</span>
 <strong class="lf-map-title">_run_with_retries</strong>
-<span class="lf-map-detail">Applies shares_credential on revoked/signed-out moves; retries transient failures in fresh processes.</span>
+<span class="lf-map-detail">Replays prompt when unsaved; skips same upstream on auth failure.</span>
 </button>
 </div>
 </div>
@@ -1252,230 +1266,157 @@ button.lf-mark-number {
     <div>
       <section data-panel="node:decode">
         <h3><code>pi_decode::classify</code> &amp; <code>Turn::settle</code></h3>
-        <p>Current <code>pi_decode.rs</code> hardcodes <code>pi_model_error</code> on every <code>message_end</code> without sanitizing credentials and emits duplicate errors during Pi's internal retries:</p>
-        <div class="lf-codeblock" data-path="rust/loopflow-harness/src/pi_decode.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-harness/src/pi_decode.rs</span><span class="lf-codeblock-range">:120-150</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="120"><td class="lf-ln lf-ln-single">120</td><td>                        _ =&gt; {}</td></tr>
-<tr class="lf-code-row" data-line="121"><td class="lf-ln lf-ln-single">121</td><td>                    }</td></tr>
-<tr class="lf-code-row" data-line="122"><td class="lf-ln lf-ln-single">122</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="123"><td class="lf-ln lf-ln-single">123</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="124"><td class="lf-ln lf-ln-single">124</td><td>            Some(&quot;message_end&quot;) if event[&quot;message&quot;][&quot;role&quot;] == &quot;assistant&quot; =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="125"><td class="lf-ln lf-ln-single">125</td><td>                let message = &amp;event[&quot;message&quot;];</td></tr>
-<tr class="lf-code-row" data-line="126"><td class="lf-ln lf-ln-single">126</td><td>                self.final_text = text_content(&amp;message[&quot;content&quot;]);</td></tr>
-<tr class="lf-code-row" data-line="127"><td class="lf-ln lf-ln-single">127</td><td>                self.answered =</td></tr>
-<tr class="lf-code-row" data-line="128"><td class="lf-ln lf-ln-single">128</td><td>                    message[&quot;stopReason&quot;] == &quot;stop&quot; &amp;&amp; !self.final_text.trim().is_empty();</td></tr>
-<tr class="lf-code-row" data-line="129"><td class="lf-ln lf-ln-single">129</td><td>                if !self.streamed_text &amp;&amp; !self.final_text.is_empty() {</td></tr>
-<tr class="lf-code-row" data-line="130"><td class="lf-ln lf-ln-single">130</td><td>                    out.push(ConversationEvent::TextDelta {</td></tr>
-<tr class="lf-code-row" data-line="131"><td class="lf-ln lf-ln-single">131</td><td>                        turn_id: self.id.clone(),</td></tr>
-<tr class="lf-code-row" data-line="132"><td class="lf-ln lf-ln-single">132</td><td>                        content: self.final_text.clone(),</td></tr>
-<tr class="lf-code-row" data-line="133"><td class="lf-ln lf-ln-single">133</td><td>                    });</td></tr>
-<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="135"><td class="lf-ln lf-ln-single">135</td><td>                self.streamed_text = false;</td></tr>
-<tr class="lf-code-row" data-line="136"><td class="lf-ln lf-ln-single">136</td><td>                self.error = None;</td></tr>
-<tr class="lf-code-row" data-line="137"><td class="lf-ln lf-ln-single">137</td><td>                if message[&quot;stopReason&quot;] == &quot;error&quot; {</td></tr>
-<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td>                    let reason = message[&quot;errorMessage&quot;]</td></tr>
-<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>                        .as_str()</td></tr>
-<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>                        .unwrap_or(&quot;Pi model request failed&quot;);</td></tr>
-<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>                    out.push(self.fail(&quot;pi_model_error&quot;, reason));</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">Emits ConversationEvent::Error immediately on every retry attempt without sanitize_error_message or canonical classification.</td></tr>
-<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>                let usage = message_usage(message);</td></tr>
-<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>                if let Some(input_tokens) = usage.total_input_tokens {</td></tr>
-<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>                    facts.push(ProviderFact::Request { input_tokens }.into());</td></tr>
-<tr class="lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td>                if self.messages == 0 {</td></tr>
-<tr class="lf-code-row" data-line="148"><td class="lf-ln lf-ln-single">148</td><td>                    self.usage = usage;</td></tr>
-<tr class="lf-code-row" data-line="149"><td class="lf-ln lf-ln-single">149</td><td>                } else {</td></tr>
-<tr class="lf-code-row" data-line="150"><td class="lf-ln lf-ln-single">150</td><td>                    self.add_usage(usage);</td></tr>
-</tbody></table></div></div>
-        <p>Settlement currently holds untyped <code>Option&lt;Value&gt;</code> and emits <code>TurnCompleted</code> without emitting the deferred error:</p>
-        <div class="lf-codeblock" data-path="rust/loopflow-harness/src/pi_decode.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-harness/src/pi_decode.rs</span><span class="lf-codeblock-range">:225-295</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="225"><td class="lf-ln lf-ln-single">225</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="226"><td class="lf-ln lf-ln-single">226</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="227"><td class="lf-ln lf-ln-single">227</td><td>            Some(&quot;agent_settled&quot;) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="228"><td class="lf-ln lf-ln-single">228</td><td>                if !self.answered &amp;&amp; self.error.is_none() &amp;&amp; event[&quot;aborted&quot;] != true {</td></tr>
-<tr class="lf-code-row" data-line="229"><td class="lf-ln lf-ln-single">229</td><td>                    out.push(self.fail(</td></tr>
-<tr class="lf-code-row" data-line="230"><td class="lf-ln lf-ln-single">230</td><td>                        &quot;pi_empty_turn&quot;,</td></tr>
-<tr class="lf-code-row" data-line="231"><td class="lf-ln lf-ln-single">231</td><td>                        &quot;Pi settled without a nonempty final answer&quot;,</td></tr>
-<tr class="lf-code-row" data-line="232"><td class="lf-ln lf-ln-single">232</td><td>                    ));</td></tr>
-<tr class="lf-code-row" data-line="233"><td class="lf-ln lf-ln-single">233</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="234"><td class="lf-ln lf-ln-single">234</td><td>                let status = if event[&quot;aborted&quot;] == true {</td></tr>
-<tr class="lf-code-row" data-line="235"><td class="lf-ln lf-ln-single">235</td><td>                    Lifecycle::Interrupted</td></tr>
-<tr class="lf-code-row" data-line="236"><td class="lf-ln lf-ln-single">236</td><td>                } else if self.error.is_some() || !self.answered {</td></tr>
-<tr class="lf-code-row" data-line="237"><td class="lf-ln lf-ln-single">237</td><td>                    Lifecycle::Failed</td></tr>
-<tr class="lf-code-row" data-line="238"><td class="lf-ln lf-ln-single">238</td><td>                } else {</td></tr>
-<tr class="lf-code-row" data-line="239"><td class="lf-ln lf-ln-single">239</td><td>                    Lifecycle::Completed</td></tr>
-<tr class="lf-code-row" data-line="240"><td class="lf-ln lf-ln-single">240</td><td>                };</td></tr>
-<tr class="lf-code-row" data-line="241"><td class="lf-ln lf-ln-single">241</td><td>                out.extend(self.settle(status, facts));</td></tr>
-<tr class="lf-code-row" data-line="242"><td class="lf-ln lf-ln-single">242</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="243"><td class="lf-ln lf-ln-single">243</td><td>            _ =&gt; {}</td></tr>
-<tr class="lf-code-row" data-line="244"><td class="lf-ln lf-ln-single">244</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="245"><td class="lf-ln lf-ln-single">245</td><td>        out</td></tr>
-<tr class="lf-code-row" data-line="246"><td class="lf-ln lf-ln-single">246</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="247"><td class="lf-ln lf-ln-single">247</td><td></td></tr>
-<tr class="lf-code-row" data-line="248"><td class="lf-ln lf-ln-single">248</td><td>    fn add_usage(&amp;mut self, usage: TurnUsage) {</td></tr>
-<tr class="lf-code-row" data-line="249"><td class="lf-ln lf-ln-single">249</td><td>        // A missing receipt makes the aggregate unknown, never zero.</td></tr>
-<tr class="lf-code-row" data-line="250"><td class="lf-ln lf-ln-single">250</td><td>        let sum = |a: Option&lt;u64&gt;, b: Option&lt;u64&gt;| a.zip(b).and_then(|(a, b)| a.checked_add(b));</td></tr>
-<tr class="lf-code-row" data-line="251"><td class="lf-ln lf-ln-single">251</td><td>        self.usage.input_tokens = sum(self.usage.input_tokens, usage.input_tokens);</td></tr>
-<tr class="lf-code-row" data-line="252"><td class="lf-ln lf-ln-single">252</td><td>        self.usage.output_tokens = sum(self.usage.output_tokens, usage.output_tokens);</td></tr>
-<tr class="lf-code-row" data-line="253"><td class="lf-ln lf-ln-single">253</td><td>        self.usage.total_input_tokens =</td></tr>
-<tr class="lf-code-row" data-line="254"><td class="lf-ln lf-ln-single">254</td><td>            sum(self.usage.total_input_tokens, usage.total_input_tokens);</td></tr>
-<tr class="lf-code-row" data-line="255"><td class="lf-ln lf-ln-single">255</td><td>        self.usage.cache_read_tokens = sum(self.usage.cache_read_tokens, usage.cache_read_tokens);</td></tr>
-<tr class="lf-code-row" data-line="256"><td class="lf-ln lf-ln-single">256</td><td>        self.usage.cache_write_tokens =</td></tr>
-<tr class="lf-code-row" data-line="257"><td class="lf-ln lf-ln-single">257</td><td>            sum(self.usage.cache_write_tokens, usage.cache_write_tokens);</td></tr>
-<tr class="lf-code-row" data-line="258"><td class="lf-ln lf-ln-single">258</td><td>        self.usage.peak_input_tokens = self</td></tr>
-<tr class="lf-code-row" data-line="259"><td class="lf-ln lf-ln-single">259</td><td>            .usage</td></tr>
-<tr class="lf-code-row" data-line="260"><td class="lf-ln lf-ln-single">260</td><td>            .peak_input_tokens</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">Turn::settle should emit one sanitized ConversationEvent::Error right before TurnCompleted when status == Lifecycle::Failed.</td></tr>
-<tr class="lf-code-row" data-line="261"><td class="lf-ln lf-ln-single">261</td><td>            .zip(usage.peak_input_tokens)</td></tr>
-<tr class="lf-code-row" data-line="262"><td class="lf-ln lf-ln-single">262</td><td>            .map(|(a, b)| a.max(b));</td></tr>
-<tr class="lf-code-row" data-line="263"><td class="lf-ln lf-ln-single">263</td><td>        self.usage.cost_usd = self.usage.cost_usd.zip(usage.cost_usd).map(|(a, b)| a + b);</td></tr>
-<tr class="lf-code-row" data-line="264"><td class="lf-ln lf-ln-single">264</td><td>        self.usage.model = usage.model;</td></tr>
-<tr class="lf-code-row" data-line="265"><td class="lf-ln lf-ln-single">265</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="266"><td class="lf-ln lf-ln-single">266</td><td></td></tr>
-<tr class="lf-code-row" data-line="267"><td class="lf-ln lf-ln-single">267</td><td>    /// Record why the turn failed and say it.</td></tr>
-<tr class="lf-code-row" data-line="268"><td class="lf-ln lf-ln-single">268</td><td>    fn fail(&amp;mut self, code: &amp;str, message: &amp;str) -&gt; ConversationEvent {</td></tr>
-<tr class="lf-code-row" data-line="269"><td class="lf-ln lf-ln-single">269</td><td>        self.error = Some(loopflow_model::chat::types::turn_error(code, message));</td></tr>
-<tr class="lf-code-row" data-line="270"><td class="lf-ln lf-ln-single">270</td><td>        ConversationEvent::Error {</td></tr>
-<tr class="lf-code-row" data-line="271"><td class="lf-ln lf-ln-single">271</td><td>            code: code.into(),</td></tr>
-<tr class="lf-code-row" data-line="272"><td class="lf-ln lf-ln-single">272</td><td>            message: message.into(),</td></tr>
-<tr class="lf-code-row" data-line="273"><td class="lf-ln lf-ln-single">273</td><td>            evidence: None,</td></tr>
-<tr class="lf-code-row" data-line="274"><td class="lf-ln lf-ln-single">274</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="275"><td class="lf-ln lf-ln-single">275</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="276"><td class="lf-ln lf-ln-single">276</td><td></td></tr>
-<tr class="lf-code-row" data-line="277"><td class="lf-ln lf-ln-single">277</td><td>    fn settle(&amp;mut self, status: Lifecycle, facts: &amp;mut Vec&lt;Decoded&gt;) -&gt; Vec&lt;ConversationEvent&gt; {</td></tr>
-<tr class="lf-code-row" data-line="278"><td class="lf-ln lf-ln-single">278</td><td>        let mut out = Vec::new();</td></tr>
-<tr class="lf-code-row" data-line="279"><td class="lf-ln lf-ln-single">279</td><td>        facts.push(ProviderFact::Activity(Signal::Yielded(status == Lifecycle::Completed)).into());</td></tr>
-<tr class="lf-code-row" data-line="280"><td class="lf-ln lf-ln-single">280</td><td>        if !self.final_text.is_empty() {</td></tr>
-<tr class="lf-code-row" data-line="281"><td class="lf-ln lf-ln-single">281</td><td>            out.push(ConversationEvent::ItemCompleted {</td></tr>
-<tr class="lf-code-row" data-line="282"><td class="lf-ln lf-ln-single">282</td><td>                turn_id: self.id.clone(),</td></tr>
-<tr class="lf-code-row" data-line="283"><td class="lf-ln lf-ln-single">283</td><td>                item: ConversationItem::Message {</td></tr>
-<tr class="lf-code-row" data-line="284"><td class="lf-ln lf-ln-single">284</td><td>                    id: format!(&quot;{}:final&quot;, self.id),</td></tr>
-<tr class="lf-code-row" data-line="285"><td class="lf-ln lf-ln-single">285</td><td>                    text: self.final_text.clone(),</td></tr>
-<tr class="lf-code-row" data-line="286"><td class="lf-ln lf-ln-single">286</td><td>                    phase: Some(&quot;final&quot;.into()),</td></tr>
-<tr class="lf-code-row" data-line="287"><td class="lf-ln lf-ln-single">287</td><td>                },</td></tr>
-<tr class="lf-code-row" data-line="288"><td class="lf-ln lf-ln-single">288</td><td>            });</td></tr>
-<tr class="lf-code-row" data-line="289"><td class="lf-ln lf-ln-single">289</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="290"><td class="lf-ln lf-ln-single">290</td><td>        for (_, mut item) in std::mem::take(&amp;mut self.tools) {</td></tr>
-<tr class="lf-code-row" data-line="291"><td class="lf-ln lf-ln-single">291</td><td>            if let ConversationItem::Tool {</td></tr>
-<tr class="lf-code-row" data-line="292"><td class="lf-ln lf-ln-single">292</td><td>                status: item_status,</td></tr>
-<tr class="lf-code-row" data-line="293"><td class="lf-ln lf-ln-single">293</td><td>                ..</td></tr>
-<tr class="lf-code-row" data-line="294"><td class="lf-ln lf-ln-single">294</td><td>            } = &amp;mut item</td></tr>
-<tr class="lf-code-row" data-line="295"><td class="lf-ln lf-ln-single">295</td><td>            {</td></tr>
+        <p>Classification lives in one pure module and drives both <code>Turn::settle</code> and <code>Pi::classify_failure</code>:</p>
+        <div class="lf-codeblock" data-path="rust/loopflow-harness/src/pi_decode/failure.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-harness/src/pi_decode/failure.rs</span><span class="lf-codeblock-range">:1-40</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="1"><td class="lf-ln lf-ln-single">1</td><td>use std::sync::LazyLock;</td></tr>
+<tr class="lf-code-row" data-line="2"><td class="lf-ln lf-ln-single">2</td><td></td></tr>
+<tr class="lf-code-row" data-line="3"><td class="lf-ln lf-ln-single">3</td><td>use regex::Regex;</td></tr>
+<tr class="lf-code-row" data-line="4"><td class="lf-ln lf-ln-single">4</td><td></td></tr>
+<tr class="lf-code-row" data-line="5"><td class="lf-ln lf-ln-single">5</td><td>#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]</td></tr>
+<tr class="lf-code-row" data-line="6"><td class="lf-ln lf-ln-single">6</td><td>#[non_exhaustive]</td></tr>
+<tr class="lf-code-row" data-line="7"><td class="lf-ln lf-ln-single">7</td><td>pub enum Failure {</td></tr>
+<tr class="lf-code-row" data-line="8"><td class="lf-ln lf-ln-single">8</td><td>    CredentialInvalidated,</td></tr>
+<tr class="lf-code-row" data-line="9"><td class="lf-ln lf-ln-single">9</td><td>    SignedOut,</td></tr>
+<tr class="lf-code-row" data-line="10"><td class="lf-ln lf-ln-single">10</td><td>    UsageLimit,</td></tr>
+<tr class="lf-code-row" data-line="11"><td class="lf-ln lf-ln-single">11</td><td>    ModelUnavailable,</td></tr>
+<tr class="lf-code-row" data-line="12"><td class="lf-ln lf-ln-single">12</td><td>    Capacity,</td></tr>
+<tr class="lf-code-row" data-line="13"><td class="lf-ln lf-ln-single">13</td><td>    RateLimit,</td></tr>
+<tr class="lf-code-row" data-line="14"><td class="lf-ln lf-ln-single">14</td><td>    Unavailable,</td></tr>
+<tr class="lf-code-row" data-line="15"><td class="lf-ln lf-ln-single">15</td><td>    Transport,</td></tr>
+<tr class="lf-code-row" data-line="16"><td class="lf-ln lf-ln-single">16</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="17"><td class="lf-ln lf-ln-single">17</td><td></td></tr>
+<tr class="lf-code-row" data-line="18"><td class="lf-ln lf-ln-single">18</td><td>impl Failure {</td></tr>
+<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>    pub fn code(self) -&gt; &amp;&#39;static str {</td></tr>
+<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>        match self {</td></tr>
+<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>            Self::CredentialInvalidated =&gt; &quot;provider_credential_invalidated&quot;,</td></tr>
+<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>            Self::SignedOut =&gt; &quot;pi_signed_out&quot;,</td></tr>
+<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>            Self::UsageLimit =&gt; &quot;provider_usage_limit&quot;,</td></tr>
+<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>            Self::ModelUnavailable =&gt; &quot;provider_model_unavailable&quot;,</td></tr>
+<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>            Self::Capacity =&gt; &quot;provider_capacity&quot;,</td></tr>
+<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>            Self::RateLimit =&gt; &quot;provider_rate_limit&quot;,</td></tr>
+<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>            Self::Unavailable =&gt; &quot;provider_unavailable&quot;,</td></tr>
+<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>            Self::Transport =&gt; &quot;provider_transport&quot;,</td></tr>
+<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td></td></tr>
+<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>/// Only Pi&#39;s failure fields and startup diagnostics belong here. Keep clues on</td></tr>
+<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>/// one line together and prefer a refusal over a secondary transport error.</td></tr>
+<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>pub fn classify(message: &amp;str) -&gt; Option&lt;Failure&gt; {</td></tr>
+<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>    message</td></tr>
+<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>        .lines()</td></tr>
+<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>        .filter_map(|line| classify_line(&amp;line.trim().to_ascii_lowercase()))</td></tr>
+<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>        .min()</td></tr>
+<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>}</td></tr>
 </tbody></table></div></div>
       </section>
 
       <section data-panel="node:driver">
-        <h3><code>pi::Driver</code> startup, <code>prompt</code> rejection &amp; crash ordering</h3>
-        <p>Startup discards stderr and exposes <code>sessionFile</code> before <code>prompt</code> runs or Pi creates the file on disk:</p>
-        <div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/pi.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/pi.rs</span><span class="lf-codeblock-range">:275-300</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="275"><td class="lf-ln lf-ln-single">275</td><td>        );</td></tr>
-<tr class="lf-code-row" data-line="276"><td class="lf-ln lf-ln-single">276</td><td>        self.stdin = child.stdin.take();</td></tr>
-<tr class="lf-code-row" data-line="277"><td class="lf-ln lf-ln-single">277</td><td>        let stdout = child.stdout.take().expect(&quot;Pi stdout was piped&quot;);</td></tr>
-<tr class="lf-code-row" data-line="278"><td class="lf-ln lf-ln-single">278</td><td>        self.stderr = child</td></tr>
-<tr class="lf-code-row" data-line="279"><td class="lf-ln lf-ln-single">279</td><td>            .stderr</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">Stderr is discarded; fast exit on unknown --model can fail write() with BrokenPipe before rx closes.</td></tr>
-<tr class="lf-code-row" data-line="280"><td class="lf-ln lf-ln-single">280</td><td>            .take()</td></tr>
-<tr class="lf-code-row" data-line="281"><td class="lf-ln lf-ln-single">281</td><td>            .map(|stderr| super::common::spawn_stderr_logger(stderr, &quot;pi&quot;, None));</td></tr>
-<tr class="lf-code-row" data-line="282"><td class="lf-ln lf-ln-single">282</td><td>        self.child = Some(child);</td></tr>
-<tr class="lf-code-row" data-line="283"><td class="lf-ln lf-ln-single">283</td><td>        self.reader = Some(self.spawn_reader(stdout));</td></tr>
-<tr class="lf-code-row" data-line="284"><td class="lf-ln lf-ln-single">284</td><td>        let info = self.request(json!({&quot;type&quot;:&quot;get_state&quot;})).await?;</td></tr>
-<tr class="lf-code-row" data-line="285"><td class="lf-ln lf-ln-single">285</td><td>        let file = info[&quot;sessionFile&quot;]</td></tr>
-<tr class="lf-code-row" data-line="286"><td class="lf-ln lf-ln-single">286</td><td>            .as_str()</td></tr>
-<tr class="lf-code-row" data-line="287"><td class="lf-ln lf-ln-single">287</td><td>            .filter(|f| Path::new(f).is_absolute())</td></tr>
-<tr class="lf-code-row" data-line="288"><td class="lf-ln lf-ln-single">288</td><td>            .ok_or_else(|| anyhow!(&quot;Pi did not report a persistent conversation file&quot;))?;</td></tr>
-<tr class="lf-code-row" data-line="289"><td class="lf-ln lf-ln-single">289</td><td>        if let Some(expected) = &amp;resumed {</td></tr>
-<tr class="lf-code-row" data-line="290"><td class="lf-ln lf-ln-single">290</td><td>            anyhow::ensure!(</td></tr>
-<tr class="lf-code-row" data-line="291"><td class="lf-ln lf-ln-single">291</td><td>                Path::new(file) == expected,</td></tr>
-<tr class="lf-code-row" data-line="292"><td class="lf-ln lf-ln-single">292</td><td>                &quot;Pi opened a different conversation than requested&quot;</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">Sets self.session from get_state even when the JSONL file does not exist on disk yet.</td></tr>
-<tr class="lf-code-row" data-line="293"><td class="lf-ln lf-ln-single">293</td><td>            );</td></tr>
-<tr class="lf-code-row" data-line="294"><td class="lf-ln lf-ln-single">294</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="295"><td class="lf-ln lf-ln-single">295</td><td>        self.session = Some(file.into());</td></tr>
-<tr class="lf-code-row" data-line="296"><td class="lf-ln lf-ln-single">296</td><td>        self.state</td></tr>
-<tr class="lf-code-row" data-line="297"><td class="lf-ln lf-ln-single">297</td><td>            .lock()</td></tr>
-<tr class="lf-code-row" data-line="298"><td class="lf-ln lf-ln-single">298</td><td>            .expect(&quot;Pi state lock poisoned&quot;)</td></tr>
-<tr class="lf-code-row" data-line="299"><td class="lf-ln lf-ln-single">299</td><td>            .record(vec![ProviderFact::SessionObserved(file.into()).into()])?;</td></tr>
-<tr class="lf-code-row" data-line="300"><td class="lf-ln lf-ln-single">300</td><td>        Ok(())</td></tr>
+        <h3><code>pi::Driver</code> — lazy <code>sessionFile</code> never reaches <code>FactWriter</code></h3>
+        <p><code>start_process</code> gates <code>SessionObserved</code> on <code>self.agent_session()</code> (which checks <code>is_file()</code>) right after <code>get_state</code>, before <code>prompt</code> runs:</p>
+        <div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/pi.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/pi.rs</span><span class="lf-codeblock-range">:323-342</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -293,13 +323,63 @@ impl Driver {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="293" data-line="323"><td class="lf-ln lf-ln-old">293</td><td class="lf-ln lf-ln-new">323</td><td class="lf-sign"> </td><td>            );</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="294" data-line="324"><td class="lf-ln lf-ln-old">294</td><td class="lf-ln lf-ln-new">324</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="295" data-line="325"><td class="lf-ln lf-ln-old">295</td><td class="lf-ln lf-ln-new">325</td><td class="lf-sign"> </td><td>        self.session = Some(file.into());</td></tr>
+<tr class="lf-add lf-code-row" data-line="326"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">326</td><td class="lf-sign">+</td><td>        // get_state reserves a path before Pi saves anything. Publishing it</td></tr>
+<tr class="lf-add lf-code-row" data-line="327"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">327</td><td class="lf-sign">+</td><td>        // as a thread would force fresh retries to resume a nonexistent file.</td></tr>
+<tr class="lf-add lf-code-row" data-line="328"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">328</td><td class="lf-sign">+</td><td>        if let Some(thread) = self.agent_session() {</td></tr>
+<tr class="lf-add lf-code-row" data-line="329"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">329</td><td class="lf-sign">+</td><td>            self.state</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">On real Pi, the JSONL file does not exist yet at get_state time, so SessionObserved is skipped here and never emitted again.</td></tr>
+<tr class="lf-add lf-code-row" data-line="330"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">330</td><td class="lf-sign">+</td><td>                .lock()</td></tr>
+<tr class="lf-add lf-code-row" data-line="331"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">331</td><td class="lf-sign">+</td><td>                .expect(&quot;Pi state lock poisoned&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="332"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">332</td><td class="lf-sign">+</td><td>                .record(vec![ProviderFact::SessionObserved(thread).into()])?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="333"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">333</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="300" data-line="334"><td class="lf-ln lf-ln-old">300</td><td class="lf-ln lf-ln-new">334</td><td class="lf-sign"> </td><td>        Ok(())</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="301" data-line="335"><td class="lf-ln lf-ln-old">301</td><td class="lf-ln lf-ln-new">335</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="302" data-line="336"><td class="lf-ln lf-ln-old">302</td><td class="lf-ln lf-ln-new">336</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="337"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">337</td><td class="lf-sign">+</td><td>    async fn startup_state(&amp;mut self, mut stderr: tokio::process::ChildStderr) -&gt; Result&lt;Value&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="338"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">338</td><td class="lf-sign">+</td><td>        // Pi prints the model rejection first, followed by unrelated warnings.</td></tr>
+<tr class="lf-add lf-code-row" data-line="339"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">339</td><td class="lf-sign">+</td><td>        let diagnostic = Arc::new(Mutex::new(Vec::new()));</td></tr>
+<tr class="lf-add lf-code-row" data-line="340"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">340</td><td class="lf-sign">+</td><td>        let captured = diagnostic.clone();</td></tr>
+<tr class="lf-add lf-code-row" data-line="341"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">341</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="342"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">342</td><td class="lf-sign">+</td><td>        self.stderr = Some(tokio::spawn(async move {</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -321,6 +402,7 @@ impl Driver {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="323" data-line="404"><td class="lf-ln lf-ln-old">323</td><td class="lf-ln lf-ln-new">404</td><td class="lf-sign"> </td><td>                    if value[&quot;type&quot;] == &quot;extension_error&quot; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="324" data-line="406"><td class="lf-ln lf-ln-old">324</td><td class="lf-ln lf-ln-new">406</td><td class="lf-sign"> </td><td>                        bail!(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="325" data-line="407"><td class="lf-ln lf-ln-old">325</td><td class="lf-ln lf-ln-new">407</td><td class="lf-sign"> </td><td>                            &quot;Pi extension failed: {}&quot;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="326" data-line="408"><td class="lf-ln lf-ln-old">326</td><td class="lf-ln lf-ln-new">408</td><td class="lf-sign"> </td><td>                            value[&quot;error&quot;].as_str().unwrap_or(&quot;unknown extension error&quot;)</td></tr>
 </tbody></table></div></div>
-        <p>Stream crash emits <code>TurnCompleted</code> via <code>turn.finish</code> <em>before</em> sending <code>ConversationEvent::Error</code>, so <code>drive::run</code> breaks out of its loop before seeing <code>pi_disconnected</code>:</p>
-        <div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/pi.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/pi.rs</span><span class="lf-codeblock-range">:355-386</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="355"><td class="lf-ln lf-ln-single">355</td><td>                        }</td></tr>
-<tr class="lf-code-row" data-line="356"><td class="lf-ln lf-ln-single">356</td><td>                    }</td></tr>
-<tr class="lf-code-row" data-line="357"><td class="lf-ln lf-ln-single">357</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="358"><td class="lf-ln lf-ln-single">358</td><td>                bail!(&quot;Pi RPC stream closed&quot;)</td></tr>
-<tr class="lf-code-row" data-line="359"><td class="lf-ln lf-ln-single">359</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="360"><td class="lf-ln lf-ln-single">360</td><td>            .await;</td></tr>
-<tr class="lf-code-row" data-line="361"><td class="lf-ln lf-ln-single">361</td><td>            let mut state = state.lock().expect(&quot;Pi state lock poisoned&quot;);</td></tr>
-<tr class="lf-code-row" data-line="362"><td class="lf-ln lf-ln-single">362</td><td>            state.dead = true;</td></tr>
-<tr class="lf-code-row" data-line="363"><td class="lf-ln lf-ln-single">363</td><td>            state.responses.clear();</td></tr>
-<tr class="lf-code-row" data-line="364"><td class="lf-ln lf-ln-single">364</td><td>            // A signal ending lf takes Pi with it: that turn was interrupted.</td></tr>
-<tr class="lf-code-row" data-line="365"><td class="lf-ln lf-ln-single">365</td><td>            let interrupted = crate::agent::interrupted();</td></tr>
-<tr class="lf-code-row" data-line="366"><td class="lf-ln lf-ln-single">366</td><td>            let message = outcome</td></tr>
-<tr class="lf-code-row" data-line="367"><td class="lf-ln lf-ln-single">367</td><td>                .expect_err(&quot;Pi reader returns only after an error or EOF&quot;)</td></tr>
-<tr class="lf-code-row" data-line="368"><td class="lf-ln lf-ln-single">368</td><td>                .to_string();</td></tr>
-<tr class="lf-code-row" data-line="369"><td class="lf-ln lf-ln-single">369</td><td>            if let Some(mut turn) = state.turn.take() {</td></tr>
-<tr class="lf-code-row" data-line="370"><td class="lf-ln lf-ln-single">370</td><td>                let decoded = if interrupted {</td></tr>
-<tr class="lf-code-row" data-line="371"><td class="lf-ln lf-ln-single">371</td><td>                    turn.finish(Lifecycle::Interrupted, None)</td></tr>
-<tr class="lf-code-row" data-line="372"><td class="lf-ln lf-ln-single">372</td><td>                } else {</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">TurnCompleted reaches drive::run first, causing drive::run to exit before line 380's Error arrives.</td></tr>
-<tr class="lf-code-row" data-line="373"><td class="lf-ln lf-ln-single">373</td><td>                    let error = loopflow_model::chat::types::turn_error(code, &amp;message);</td></tr>
-<tr class="lf-code-row" data-line="374"><td class="lf-ln lf-ln-single">374</td><td>                    turn.finish(Lifecycle::Failed, Some(error))</td></tr>
-<tr class="lf-code-row" data-line="375"><td class="lf-ln lf-ln-single">375</td><td>                };</td></tr>
-<tr class="lf-code-row" data-line="376"><td class="lf-ln lf-ln-single">376</td><td>                let mapped = display(&amp;decoded);</td></tr>
-<tr class="lf-code-row" data-line="377"><td class="lf-ln lf-ln-single">377</td><td>                if let Err(error) = state.record(decoded) {</td></tr>
-<tr class="lf-code-row" data-line="378"><td class="lf-ln lf-ln-single">378</td><td>                    tracing::warn!(%error, &quot;could not retain Pi failure&quot;);</td></tr>
-<tr class="lf-code-row" data-line="379"><td class="lf-ln lf-ln-single">379</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="380"><td class="lf-ln lf-ln-single">380</td><td>                for event in mapped {</td></tr>
-<tr class="lf-code-row" data-line="381"><td class="lf-ln lf-ln-single">381</td><td>                    let _ = events.send(event);</td></tr>
-<tr class="lf-code-row" data-line="382"><td class="lf-ln lf-ln-single">382</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="383"><td class="lf-ln lf-ln-single">383</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="384"><td class="lf-ln lf-ln-single">384</td><td>            if interrupted {</td></tr>
-<tr class="lf-code-row" data-line="385"><td class="lf-ln lf-ln-single">385</td><td>                return;</td></tr>
-<tr class="lf-code-row" data-line="386"><td class="lf-ln lf-ln-single">386</td><td>            }</td></tr>
+        <p>During the turn, <code>spawn_reader</code> records decoded events through <code>state.record(decoded)</code>, which never checks whether Pi has now flushed the file to disk:</p>
+        <div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/pi.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/pi.rs</span><span class="lf-codeblock-range">:422-462</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="422"><td class="lf-ln lf-ln-single">422</td><td>                            code = loopflow_model::chat::types::UNANSWERED_QUESTION;</td></tr>
+<tr class="lf-code-row" data-line="423"><td class="lf-ln lf-ln-single">423</td><td>                            bail!(loopflow_harness::fact::unanswered_question(&quot;Pi&quot;, &amp;question));</td></tr>
+<tr class="lf-code-row" data-line="424"><td class="lf-ln lf-ln-single">424</td><td>                        }</td></tr>
+<tr class="lf-code-row" data-line="425"><td class="lf-ln lf-ln-single">425</td><td>                    }</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">Neither Turn::event nor State::record emits SessionObserved once Pi creates the file during the turn.</td></tr>
+<tr class="lf-code-row" data-line="426"><td class="lf-ln lf-ln-single">426</td><td>                    if let Some(turn) = state.turn.as_mut() {</td></tr>
+<tr class="lf-code-row" data-line="427"><td class="lf-ln lf-ln-single">427</td><td>                        let decoded = turn.event(&amp;value);</td></tr>
+<tr class="lf-code-row" data-line="428"><td class="lf-ln lf-ln-single">428</td><td>                        let mapped = state.record(decoded)?;</td></tr>
+<tr class="lf-code-row" data-line="429"><td class="lf-ln lf-ln-single">429</td><td>                        let complete = mapped</td></tr>
+<tr class="lf-code-row" data-line="430"><td class="lf-ln lf-ln-single">430</td><td>                            .iter()</td></tr>
+<tr class="lf-code-row" data-line="431"><td class="lf-ln lf-ln-single">431</td><td>                            .any(|e| matches!(e, ConversationEvent::TurnCompleted { .. }));</td></tr>
+<tr class="lf-code-row" data-line="432"><td class="lf-ln lf-ln-single">432</td><td>                        for event in mapped {</td></tr>
+<tr class="lf-code-row" data-line="433"><td class="lf-ln lf-ln-single">433</td><td>                            let _ = events.send(event);</td></tr>
+<tr class="lf-code-row" data-line="434"><td class="lf-ln lf-ln-single">434</td><td>                        }</td></tr>
+<tr class="lf-code-row" data-line="435"><td class="lf-ln lf-ln-single">435</td><td>                        if complete {</td></tr>
+<tr class="lf-code-row" data-line="436"><td class="lf-ln lf-ln-single">436</td><td>                            state.turn = None;</td></tr>
+<tr class="lf-code-row" data-line="437"><td class="lf-ln lf-ln-single">437</td><td>                        }</td></tr>
+<tr class="lf-code-row" data-line="438"><td class="lf-ln lf-ln-single">438</td><td>                    }</td></tr>
+<tr class="lf-code-row" data-line="439"><td class="lf-ln lf-ln-single">439</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="440"><td class="lf-ln lf-ln-single">440</td><td>                bail!(&quot;Pi RPC stream closed&quot;)</td></tr>
+<tr class="lf-code-row" data-line="441"><td class="lf-ln lf-ln-single">441</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="442"><td class="lf-ln lf-ln-single">442</td><td>            .await;</td></tr>
+<tr class="lf-code-row" data-line="443"><td class="lf-ln lf-ln-single">443</td><td>            let mut state = state.lock().expect(&quot;Pi state lock poisoned&quot;);</td></tr>
+<tr class="lf-code-row" data-line="444"><td class="lf-ln lf-ln-single">444</td><td></td></tr>
+<tr class="lf-code-row" data-line="445"><td class="lf-ln lf-ln-single">445</td><td>            // A signal ending lf takes Pi with it: that turn was interrupted.</td></tr>
+<tr class="lf-code-row" data-line="446"><td class="lf-ln lf-ln-single">446</td><td>            let interrupted = crate::agent::interrupted();</td></tr>
+<tr class="lf-code-row" data-line="447"><td class="lf-ln lf-ln-single">447</td><td>            let message = outcome</td></tr>
+<tr class="lf-code-row" data-line="448"><td class="lf-ln lf-ln-single">448</td><td>                .expect_err(&quot;Pi reader returns only after an error or EOF&quot;)</td></tr>
+<tr class="lf-code-row" data-line="449"><td class="lf-ln lf-ln-single">449</td><td>                .to_string();</td></tr>
+<tr class="lf-code-row" data-line="450"><td class="lf-ln lf-ln-single">450</td><td>            let error = TurnError::new(code, &amp;message);</td></tr>
+<tr class="lf-code-row" data-line="451"><td class="lf-ln lf-ln-single">451</td><td>            state.dead = Some(error.clone());</td></tr>
+<tr class="lf-code-row" data-line="452"><td class="lf-ln lf-ln-single">452</td><td>            state.responses.clear();</td></tr>
+<tr class="lf-code-row" data-line="453"><td class="lf-ln lf-ln-single">453</td><td>            if let Some(mut turn) = state.turn.take() {</td></tr>
+<tr class="lf-code-row" data-line="454"><td class="lf-ln lf-ln-single">454</td><td>                let decoded = if interrupted {</td></tr>
+<tr class="lf-code-row" data-line="455"><td class="lf-ln lf-ln-single">455</td><td>                    turn.finish(Lifecycle::Interrupted, None)</td></tr>
+<tr class="lf-code-row" data-line="456"><td class="lf-ln lf-ln-single">456</td><td>                } else {</td></tr>
+<tr class="lf-code-row" data-line="457"><td class="lf-ln lf-ln-single">457</td><td>                    turn.finish(Lifecycle::Failed, Some(error))</td></tr>
+<tr class="lf-code-row" data-line="458"><td class="lf-ln lf-ln-single">458</td><td>                };</td></tr>
+<tr class="lf-code-row" data-line="459"><td class="lf-ln lf-ln-single">459</td><td>                let mapped = display(&amp;decoded);</td></tr>
+<tr class="lf-code-row" data-line="460"><td class="lf-ln lf-ln-single">460</td><td>                if let Err(error) = state.record(decoded) {</td></tr>
+<tr class="lf-code-row" data-line="461"><td class="lf-ln lf-ln-single">461</td><td>                    tracing::warn!(%error, &quot;could not retain Pi failure&quot;);</td></tr>
+<tr class="lf-code-row" data-line="462"><td class="lf-ln lf-ln-single">462</td><td>                }</td></tr>
 </tbody></table></div></div>
-        <p><code>send_input</code> drops the <code>prompt</code> rejection error from <code>turn.finish</code> and returns an untyped <code>Err</code>:</p>
-        <div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/pi.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/pi.rs</span><span class="lf-codeblock-range">:445-470</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="445"><td class="lf-ln lf-ln-single">445</td><td>            .into()])?;</td></tr>
-<tr class="lf-code-row" data-line="446"><td class="lf-ln lf-ln-single">446</td><td>            state.turn = Some(Turn::new(turn));</td></tr>
-<tr class="lf-code-row" data-line="447"><td class="lf-ln lf-ln-single">447</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="448"><td class="lf-ln lf-ln-single">448</td><td>        let message = match self.seed.take().filter(|s| !s.is_empty()) {</td></tr>
-<tr class="lf-code-row" data-line="449"><td class="lf-ln lf-ln-single">449</td><td>            Some(seed) if content.is_empty() =&gt; seed,</td></tr>
-<tr class="lf-code-row" data-line="450"><td class="lf-ln lf-ln-single">450</td><td>            Some(seed) =&gt; format!(&quot;{seed}\n\n{content}&quot;),</td></tr>
-<tr class="lf-code-row" data-line="451"><td class="lf-ln lf-ln-single">451</td><td>            None =&gt; content.into(),</td></tr>
-<tr class="lf-code-row" data-line="452"><td class="lf-ln lf-ln-single">452</td><td>        };</td></tr>
-<tr class="lf-code-row" data-line="453"><td class="lf-ln lf-ln-single">453</td><td>        let _ = self</td></tr>
-<tr class="lf-code-row" data-line="454"><td class="lf-ln lf-ln-single">454</td><td>            .events</td></tr>
-<tr class="lf-code-row" data-line="455"><td class="lf-ln lf-ln-single">455</td><td>            .send(ConversationEvent::TurnStarted { turn_id: id });</td></tr>
-<tr class="lf-code-row" data-line="456"><td class="lf-ln lf-ln-single">456</td><td>        let result = self</td></tr>
-<tr class="lf-code-row" data-line="457"><td class="lf-ln lf-ln-single">457</td><td>            .request(json!({&quot;type&quot;:&quot;prompt&quot;, &quot;message&quot;:message}))</td></tr>
-<tr class="lf-code-row" data-line="458"><td class="lf-ln lf-ln-single">458</td><td>            .await</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">turn.finish(Lifecycle::Failed, None) loses the rejection cause in history.db; returning untyped Err aborts drive::launch_failure.</td></tr>
-<tr class="lf-code-row" data-line="459"><td class="lf-ln lf-ln-single">459</td><td>            .and_then(|data| {</td></tr>
-<tr class="lf-code-row" data-line="460"><td class="lf-ln lf-ln-single">460</td><td>                anyhow::ensure!(</td></tr>
-<tr class="lf-code-row" data-line="461"><td class="lf-ln lf-ln-single">461</td><td>                    matches!(data[&quot;disposition&quot;].as_str(), Some(&quot;started&quot; | &quot;queued&quot;)),</td></tr>
-<tr class="lf-code-row" data-line="462"><td class="lf-ln lf-ln-single">462</td><td>                    &quot;Pi did not start a model run (disposition: {}); RPC requires Pi 1.3 or later&quot;,</td></tr>
-<tr class="lf-code-row" data-line="463"><td class="lf-ln lf-ln-single">463</td><td>                    data[&quot;disposition&quot;]</td></tr>
-<tr class="lf-code-row" data-line="464"><td class="lf-ln lf-ln-single">464</td><td>                );</td></tr>
-<tr class="lf-code-row" data-line="465"><td class="lf-ln lf-ln-single">465</td><td>                Ok(())</td></tr>
-<tr class="lf-code-row" data-line="466"><td class="lf-ln lf-ln-single">466</td><td>            });</td></tr>
-<tr class="lf-code-row" data-line="467"><td class="lf-ln lf-ln-single">467</td><td>        if let Err(error) = result {</td></tr>
-<tr class="lf-code-row" data-line="468"><td class="lf-ln lf-ln-single">468</td><td>            let mapped = {</td></tr>
-<tr class="lf-code-row" data-line="469"><td class="lf-ln lf-ln-single">469</td><td>                let mut state = self.state.lock().expect(&quot;Pi state lock poisoned&quot;);</td></tr>
-<tr class="lf-code-row" data-line="470"><td class="lf-ln lf-ln-single">470</td><td>                match state.turn.take() {</td></tr>
+        <p>The RPC fixture masked this by creating <code>file</code> before <code>get_state</code> on every completing run:</p>
+        <div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/testdata/pi_rpc.py"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/testdata/pi_rpc.py</span><span class="lf-codeblock-range">:25-37</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -21,7 +25,13 @@ file = (</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="21" data-line="25"><td class="lf-ln lf-ln-old">21</td><td class="lf-ln lf-ln-new">25</td><td class="lf-sign"> </td><td>ASK = Path(os.environ.get(&quot;LF_HOME&quot;, &quot;.&quot;)) / &quot;ask-question&quot;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="22" data-line="26"><td class="lf-ln lf-ln-old">22</td><td class="lf-ln lf-ln-new">26</td><td class="lf-sign"> </td><td># And this one to make any prompt start a turn that never ends on its own.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="23" data-line="27"><td class="lf-ln lf-ln-old">23</td><td class="lf-ln lf-ln-new">27</td><td class="lf-sign"> </td><td>HOLD = Path(os.environ.get(&quot;LF_HOME&quot;, &quot;.&quot;)) / &quot;hold-turn&quot;</td></tr>
+<tr class="lf-add lf-code-row" data-line="28"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">28</td><td class="lf-sign">+</td><td># Replay one recorded turn per process before Pi has persisted a session.</td></tr>
+<tr class="lf-add lf-code-row" data-line="29"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">29</td><td class="lf-sign">+</td><td>launches = HOLD.with_name(&quot;pi-launches&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="30"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">30</td><td class="lf-sign">+</td><td>trace = None</td></tr>
+<tr class="lf-add lf-code-row" data-line="31"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">31</td><td class="lf-sign">+</td><td>if launches.exists():</td></tr>
+<tr class="lf-add lf-code-row" data-line="32"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">32</td><td class="lf-sign">+</td><td>    index = len(launches.read_text().splitlines())</td></tr>
+<tr class="lf-add lf-code-row" data-line="33"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">33</td><td class="lf-sign">+</td><td>    trace = launches.with_name(f&quot;pi-turn-{index}.jsonl&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="34"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">34</td><td class="lf-sign">+</td><td>if not file.exists() and &quot;unpersisted&quot; not in args and not (trace and trace.exists()):</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Only "unpersisted" and trace-replay failure tests skip eager creation; no test exercises lazy file creation on a completing turn.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="25" data-line="35"><td class="lf-ln lf-ln-old">25</td><td class="lf-ln lf-ln-new">35</td><td class="lf-sign"> </td><td>    file.write_text(&#39;{&quot;type&quot;:&quot;session&quot;,&quot;id&quot;:&quot;fixture&quot;,&quot;version&quot;:3}\n&#39;)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="26" data-line="36"><td class="lf-ln lf-ln-old">26</td><td class="lf-ln lf-ln-new">36</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="27" data-line="37"><td class="lf-ln lf-ln-old">27</td><td class="lf-ln lf-ln-new">37</td><td class="lf-sign"> </td><td></td></tr>
 </tbody></table></div></div>
       </section>
 
       <section data-panel="node:drive">
-        <h3><code>drive::run</code> launch-failure boundary</h3>
-        <p>When <code>start()</code> or <code>send_input()</code> fails, <code>drive::run</code> passes <code>harness.agent_session()</code> into <code>launch_failure</code> — leaking an unstarted fresh session path into <code>_run_with_retries</code>:</p>
-        <div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/drive.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/drive.rs</span><span class="lf-codeblock-range">:30-60</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>        let mut harness = launch.harness.driver(&amp;launch, event_tx);</td></tr>
-<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>        harness.set_runtime(process.runtime.clone());</td></tr>
+        <h3><code>drive::run</code> — capture dir vs. SQLite authority</h3>
+        <p><code>drive::run</code> calls <code>runtime.observe_provider(harness.agent_session())</code> on each event, which writes <code>provider_session</code> in the capture directory — it does <em>not</em> update <code>loopflow.db::agent_sessions.provider_thread</code> or <code>session_threads</code>. <code>FactWriter</code> (on <code>ProviderFact::SessionObserved</code>) is the sole SQLite writer read by <code>lf resume</code>, <code>lf session ls</code>, Desktop, and <code>turns.rs</code>.</p>
+        <div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/drive.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/drive.rs</span><span class="lf-codeblock-range">:32-58</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>        if let Err(error) = harness.start().await {</td></tr>
 <tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>            harness.stop().await.map_err(|cleanup| {</td></tr>
 <tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>                CoreError::ExecutionFailed(format!(&quot;{error}; cleanup failed: {cleanup}&quot;))</td></tr>
 <tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>            })?;</td></tr>
-<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>            return launch_failure(error, harness.agent_session());</td></tr>
+<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>            return launch_failure(error, launch.start.thread());</td></tr>
 <tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>        }</td></tr>
 <tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>        let agent_session = harness.agent_session();</td></tr>
 <tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>        if let Some(runtime) = runtime {</td></tr>
@@ -1494,83 +1435,36 @@ button.lf-mark-number {
 <tr class="lf-code-row" data-line="52"><td class="lf-ln lf-ln-single">52</td><td>        let mut completed_turn = None;</td></tr>
 <tr class="lf-code-row" data-line="53"><td class="lf-ln lf-ln-single">53</td><td>        let drive = async {</td></tr>
 <tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>            if let Err(error) = harness.send_input(&amp;prompt).await {</td></tr>
-<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>                return launch_failure(error, harness.agent_session());</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">Passing harness.agent_session() on Start::New makes _run_with_retries overwrite task_prompt with *_FAILOVER_PROMPT and drop skill_invocation.</td></tr>
+<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>                return launch_failure(error, launch.start.thread());</td></tr>
 <tr class="lf-code-row" data-line="56"><td class="lf-ln lf-ln-single">56</td><td>            }</td></tr>
 <tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td>            let mut stdout = String::new();</td></tr>
 <tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>            let mut stderr = String::new();</td></tr>
-<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>            let mut failure = None;</td></tr>
-<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>            let mut input_tick = tokio::time::interval(Duration::from_millis(250));</td></tr>
 </tbody></table></div></div>
       </section>
 
       <section data-panel="node:retry">
-        <h3><code>_run_with_retries</code> resume &amp; credential skip</h3>
-        <p>Lines 859–866 assume any returned <code>agent_session</code> is an on-disk thread that already received the original prompt, and lines 902–909 skip every remaining rung of the same harness on revoked/missing credentials:</p>
-        <div class="lf-codeblock" data-path="rust/loopflow-execution/src/agent/mod.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/agent/mod.rs</span><span class="lf-codeblock-range">:855-915</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="855"><td class="lf-ln lf-ln-single">855</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="856"><td class="lf-ln lf-ln-single">856</td><td>            AgentFailure::ModelUnavailable =&gt; (MODEL_FAILOVER_PROMPT, true),</td></tr>
-<tr class="lf-code-row" data-line="857"><td class="lf-ln lf-ln-single">857</td><td>            _ =&gt; (RETRY_PROMPT, false),</td></tr>
-<tr class="lf-code-row" data-line="858"><td class="lf-ln lf-ln-single">858</td><td>        };</td></tr>
-<tr class="lf-code-row" data-line="859"><td class="lf-ln lf-ln-single">859</td><td>        // Without a native thread, retry the same input.</td></tr>
-<tr class="lf-code-row" data-line="860"><td class="lf-ln lf-ln-single">860</td><td>        if result.agent_session.is_some() {</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">Any Some(agent_session) replaces task_prompt with a failover prompt and clears skill_invocation.</td></tr>
-<tr class="lf-code-row" data-line="861"><td class="lf-ln lf-ln-single">861</td><td>            attempt.resume_token.clone_from(&amp;result.agent_session);</td></tr>
-<tr class="lf-code-row" data-line="862"><td class="lf-ln lf-ln-single">862</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="863"><td class="lf-ln lf-ln-single">863</td><td>        if attempt.resume_token.is_some() {</td></tr>
-<tr class="lf-code-row" data-line="864"><td class="lf-ln lf-ln-single">864</td><td>            attempt.task_prompt = prompt.to_owned();</td></tr>
-<tr class="lf-code-row" data-line="865"><td class="lf-ln lf-ln-single">865</td><td>            attempt.skill_invocation = None;</td></tr>
-<tr class="lf-code-row" data-line="866"><td class="lf-ln lf-ln-single">866</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="867"><td class="lf-ln lf-ln-single">867</td><td>        if !refusal {</td></tr>
-<tr class="lf-code-row" data-line="868"><td class="lf-ln lf-ln-single">868</td><td>            if let Some(&amp;delay) = TRANSIENT_RETRY_DELAYS.get(transient_failures) {</td></tr>
-<tr class="lf-code-row" data-line="869"><td class="lf-ln lf-ln-single">869</td><td>                transient_failures += 1;</td></tr>
-<tr class="lf-code-row" data-line="870"><td class="lf-ln lf-ln-single">870</td><td>                tracing::warn!(%agent, %failure, %error, attempt = transient_failures, delay_ms = delay.as_millis(), resumed = attempt.resume_token.is_some(), &quot;retrying the same agent&quot;);</td></tr>
-<tr class="lf-code-row" data-line="871"><td class="lf-ln lf-ln-single">871</td><td>                wait(delay);</td></tr>
-<tr class="lf-code-row" data-line="872"><td class="lf-ln lf-ln-single">872</td><td>                continue;</td></tr>
-<tr class="lf-code-row" data-line="873"><td class="lf-ln lf-ln-single">873</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="874"><td class="lf-ln lf-ln-single">874</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="875"><td class="lf-ln lf-ln-single">875</td><td></td></tr>
-<tr class="lf-code-row" data-line="876"><td class="lf-ln lf-ln-single">876</td><td>        let label = failure.to_string();</td></tr>
-<tr class="lf-code-row" data-line="877"><td class="lf-ln lf-ln-single">877</td><td>        let reason = if error.is_empty() { &amp;label } else { &amp;error };</td></tr>
-<tr class="lf-code-row" data-line="878"><td class="lf-ln lf-ln-single">878</td><td>        // The wait is for a login, and a login is per provider: each provider</td></tr>
-<tr class="lf-code-row" data-line="879"><td class="lf-ln lf-ln-single">879</td><td>        // gets the waits once per step. A provider never signed in does not</td></tr>
-<tr class="lf-code-row" data-line="880"><td class="lf-ln lf-ln-single">880</td><td>        // start them, but a retry that lands mid sign-in goes on with them.</td></tr>
-<tr class="lf-code-row" data-line="881"><td class="lf-ln lf-ln-single">881</td><td>        let waited = refusal_waits.get(&amp;agent.harness).copied().unwrap_or(0);</td></tr>
-<tr class="lf-code-row" data-line="882"><td class="lf-ln lf-ln-single">882</td><td>        let waits = match failure {</td></tr>
-<tr class="lf-code-row" data-line="883"><td class="lf-ln lf-ln-single">883</td><td>            AgentFailure::UsageLimit | AgentFailure::CredentialInvalidated =&gt; true,</td></tr>
-<tr class="lf-code-row" data-line="884"><td class="lf-ln lf-ln-single">884</td><td>            AgentFailure::SignedOut =&gt; waited &gt; 0,</td></tr>
-<tr class="lf-code-row" data-line="885"><td class="lf-ln lf-ln-single">885</td><td>            _ =&gt; false,</td></tr>
-<tr class="lf-code-row" data-line="886"><td class="lf-ln lf-ln-single">886</td><td>        };</td></tr>
-<tr class="lf-code-row" data-line="887"><td class="lf-ln lf-ln-single">887</td><td>        if let (true, true, Some(&amp;delay)) = (</td></tr>
-<tr class="lf-code-row" data-line="888"><td class="lf-ln lf-ln-single">888</td><td>            waits,</td></tr>
-<tr class="lf-code-row" data-line="889"><td class="lf-ln lf-ln-single">889</td><td>            process.waits_out_refusals,</td></tr>
-<tr class="lf-code-row" data-line="890"><td class="lf-ln lf-ln-single">890</td><td>            REFUSAL_RETRY_WAITS.get(waited),</td></tr>
-<tr class="lf-code-row" data-line="891"><td class="lf-ln lf-ln-single">891</td><td>        ) {</td></tr>
-<tr class="lf-code-row" data-line="892"><td class="lf-ln lf-ln-single">892</td><td>            refusal_waits.insert(agent.harness, waited + 1);</td></tr>
-<tr class="lf-code-row" data-line="893"><td class="lf-ln lf-ln-single">893</td><td>            tracing::warn!(%agent, %failure, %error, attempt = waited + 1, delay_ms = delay.as_millis(), resumed = attempt.resume_token.is_some(), &quot;waiting before retrying the refused agent&quot;);</td></tr>
-<tr class="lf-code-row" data-line="894"><td class="lf-ln lf-ln-single">894</td><td>            _record_limit_wait(provider, reason, delay);</td></tr>
-<tr class="lf-code-row" data-line="895"><td class="lf-ln lf-ln-single">895</td><td>            wait(delay);</td></tr>
-<tr class="lf-code-row" data-line="896"><td class="lf-ln lf-ln-single">896</td><td>            continue;</td></tr>
-<tr class="lf-code-row" data-line="897"><td class="lf-ln lf-ln-single">897</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="898"><td class="lf-ln lf-ln-single">898</td><td>        // A revoked login is every model of its provider. Other failures</td></tr>
-<tr class="lf-code-row" data-line="899"><td class="lf-ln lf-ln-single">899</td><td>        // move to the next entry in order, even within the same provider.</td></tr>
-<tr class="lf-code-row" data-line="900"><td class="lf-ln lf-ln-single">900</td><td>        let revoked = matches!(</td></tr>
-<tr class="lf-code-row" data-line="901"><td class="lf-ln lf-ln-single">901</td><td>            failure,</td></tr>
-<tr class="lf-code-row" data-line="902"><td class="lf-ln lf-ln-single">902</td><td>            AgentFailure::CredentialInvalidated | AgentFailure::SignedOut</td></tr>
-<tr class="lf-code-row" data-line="903"><td class="lf-ln lf-ln-single">903</td><td>        );</td></tr>
-<tr class="lf-code-row" data-line="904"><td class="lf-ln lf-ln-single">904</td><td>        let next = rungs</td></tr>
-<tr class="lf-code-row" data-line="905"><td class="lf-ln lf-ln-single">905</td><td>            .iter()</td></tr>
-<tr class="lf-code-row" data-line="906"><td class="lf-ln lf-ln-single">906</td><td>            .enumerate()</td></tr>
-<tr class="lf-code-row" data-line="907"><td class="lf-ln lf-ln-single">907</td><td>            .skip(rung + 1)</td></tr>
-<tr class="lf-code-row" data-line="908"><td class="lf-ln lf-ln-single">908</td><td>            .find(|(_, next)| !revoked || next.harness != agent.harness);</td></tr>
-<tr class="lf-code-row" data-line="909"><td class="lf-ln lf-ln-single">909</td><td>        if let Some((index, next)) = next {</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">next.harness != agent.harness skips pi:openai/gpt-5 when pi:anthropic/claude-sonnet-4-6 has a revoked or missing Anthropic key.</td></tr>
-<tr class="lf-code-row" data-line="910"><td class="lf-ln lf-ln-single">910</td><td>            let retries = if refusal { waited } else { transient_failures };</td></tr>
-<tr class="lf-code-row" data-line="911"><td class="lf-ln lf-ln-single">911</td><td>            tracing::warn!(%agent, %failure, %error, %next, retries, &quot;moving to the next agent&quot;);</td></tr>
-<tr class="lf-code-row" data-line="912"><td class="lf-ln lf-ln-single">912</td><td>            eprintln!(&quot;{}&quot;, _agent_move(agent, &amp;label, &amp;error, retries, next));</td></tr>
-<tr class="lf-code-row" data-line="913"><td class="lf-ln lf-ln-single">913</td><td>            if refusal {</td></tr>
-<tr class="lf-code-row" data-line="914"><td class="lf-ln lf-ln-single">914</td><td>                _record_limit_move(provider, reason, next);</td></tr>
-<tr class="lf-code-row" data-line="915"><td class="lf-ln lf-ln-single">915</td><td>            }</td></tr>
+        <h3><code>_run_with_retries</code> &amp; <code>shares_credential</code></h3>
+        <p>Credential skip scoping and prompt replay when <code>agent_session</code> is <code>None</code> work as designed:</p>
+        <div class="lf-codeblock" data-path="rust/loopflow-execution/src/agent/mod.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/agent/mod.rs</span><span class="lf-codeblock-range">:980-998</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="980"><td class="lf-ln lf-ln-single">980</td><td>    format!(&quot;{prompt}\n\nOriginal task:\n\n{}&quot;, launch.task_prompt)</td></tr>
+<tr class="lf-code-row" data-line="981"><td class="lf-ln lf-ln-single">981</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="982"><td class="lf-ln lf-ln-single">982</td><td></td></tr>
+<tr class="lf-code-row" data-line="983"><td class="lf-ln lf-ln-single">983</td><td>fn shares_credential(agent: &amp;Agent, other: &amp;Agent) -&gt; bool {</td></tr>
+<tr class="lf-code-row" data-line="984"><td class="lf-ln lf-ln-single">984</td><td>    use loopflow_harness::HarnessKind::{OpenCode, Pi};</td></tr>
+<tr class="lf-code-row" data-line="985"><td class="lf-ln lf-ln-single">985</td><td>    fn upstream(agent: &amp;Agent) -&gt; Option&lt;&amp;str&gt; {</td></tr>
+<tr class="lf-code-row" data-line="986"><td class="lf-ln lf-ln-single">986</td><td>        agent</td></tr>
+<tr class="lf-code-row" data-line="987"><td class="lf-ln lf-ln-single">987</td><td>            .model</td></tr>
+<tr class="lf-code-row" data-line="988"><td class="lf-ln lf-ln-single">988</td><td>            .as_deref()?</td></tr>
+<tr class="lf-code-row" data-line="989"><td class="lf-ln lf-ln-single">989</td><td>            .split_once(&#39;/&#39;)</td></tr>
+<tr class="lf-code-row" data-line="990"><td class="lf-ln lf-ln-single">990</td><td>            .map(|(provider, _)| provider)</td></tr>
+<tr class="lf-code-row" data-line="991"><td class="lf-ln lf-ln-single">991</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="992"><td class="lf-ln lf-ln-single">992</td><td>    agent.harness == other.harness</td></tr>
+<tr class="lf-code-row" data-line="993"><td class="lf-ln lf-ln-single">993</td><td>        &amp;&amp; (!matches!(agent.harness, Pi | OpenCode) || upstream(agent) == upstream(other))</td></tr>
+<tr class="lf-code-row" data-line="994"><td class="lf-ln lf-ln-single">994</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="995"><td class="lf-ln lf-ln-single">995</td><td></td></tr>
+<tr class="lf-code-row" data-line="996"><td class="lf-ln lf-ln-single">996</td><td>/// The order to move through when a provider cannot continue: the launch&#39;s agent,</td></tr>
+<tr class="lf-code-row" data-line="997"><td class="lf-ln lf-ln-single">997</td><td>/// then its fallbacks.</td></tr>
+<tr class="lf-code-row" data-line="998"><td class="lf-ln lf-ln-single">998</td><td>fn _agent_order(launch: &amp;AgentConfig) -&gt; Vec&lt;Agent&gt; {</td></tr>
 </tbody></table></div></div>
       </section>
     </div>
@@ -1579,75 +1473,104 @@ button.lf-mark-number {
 
 <section data-region="biggest-mismatch">
   <h2>Biggest mismatch &amp; recommendation</h2>
-  <p>The original plan left Pi failure classification split across three layers (<code>pi_decode::error_code</code>, <code>Pi::classify_failure</code> + <code>routing_failure</code>, and ad-hoc matchers in <code>pi::Driver</code>). Because <code>pi_decode::error_code</code> returned only the 7 <code>provider_*</code> strings (with no code for <code>SignedOut</code>), missing-API-key failures forced a tug-of-war between <code>AgentFailure::from_code</code> and message re-parsing, while falling back to <code>routing_failure</code> let <code>agent/mod.rs</code> silently override <code>pi_decode</code>'s own decision.</p>
+  <p><code>Driver::agent_session()</code> and <code>FactWriter::select_session</code> are meant to express one invariant: <strong>a Pi thread exists once its JSONL file exists on disk</strong>. Right now, <code>Driver::agent_session()</code> re-checks <code>Path::is_file()</code> dynamically on every call, while <code>ProviderFact::SessionObserved</code> is checked only once during <code>start_process()</code> before <code>prompt</code> runs. On real Pi 1.3.0 / 1.12.0, where the file is created lazily after <code>prompt</code>, every fresh headless Pi run finishes with <code>agent_sessions.provider_thread = NULL</code> and no <code>session_threads</code> row — breaking <code>lf resume</code>, Desktop session inspection, and owned-transcript lookup.</p>
 
   <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-      <h4>Before (original plan — 3 classifiers + <code>routing_failure</code> fallback)</h4>
-      <pre><code>// 1. loopflow-harness/src/pi_decode.rs
-pub fn error_code(message: &amp;str) -&gt; &amp;'static str
-// Only 7 provider_* codes; cannot represent SignedOut.
-
-// 2. loopflow-execution/src/harness/pi.rs (Driver)
-// Separate startup stderr matcher (Model "..." not found,
-// Unknown provider, No models available) + separate prompt
-// rejection matcher (No API key, Authentication failed, ...).
-
-// 3. loopflow-execution/src/harness/pi.rs (Launcher)
-fn classify_failure(&amp;self, code: &amp;str, message: &amp;str) {
-    // non-routable -&gt; None
-    // pi_disconnected -&gt; Transport
-    // re-parse missing-key phrases -&gt; SignedOut (fights from_code!)
-    // AgentFailure::from_code(code)
-    // else pi_decode::error_code(message) + routing_failure(code, message)
-}</code></pre>
-      <p><strong>Current stub on <code>main</code>:</strong></p>
-      <div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/pi.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/pi.rs</span><span class="lf-codeblock-range">:654-662</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="654"><td class="lf-ln lf-ln-single">654</td><td>        )</td></tr>
-<tr class="lf-code-row" data-line="655"><td class="lf-ln lf-ln-single">655</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="656"><td class="lf-ln lf-ln-single">656</td><td>    fn classify_failure(&amp;self, code: &amp;str, message: &amp;str) -&gt; Option&lt;crate::agent::AgentFailure&gt; {</td></tr>
-<tr class="lf-code-row" data-line="657"><td class="lf-ln lf-ln-single">657</td><td>        // Pi retries a transient failure itself.</td></tr>
-<tr class="lf-code-row" data-line="658"><td class="lf-ln lf-ln-single">658</td><td>        crate::agent::routing_failure(code, message)</td></tr>
-<tr class="lf-code-row" data-line="659"><td class="lf-ln lf-ln-single">659</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="660"><td class="lf-ln lf-ln-single">660</td><td>    fn reach(&amp;self, endpoints: &amp;Endpoints) -&gt; Option&lt;Reach&gt; {</td></tr>
-<tr class="lf-code-row" data-line="661"><td class="lf-ln lf-ln-single">661</td><td>        endpoints</td></tr>
-<tr class="lf-code-row" data-line="662"><td class="lf-ln lf-ln-single">662</td><td>            .socket</td></tr>
+      <h4>Before (HEAD <code>9a4bbceda</code> — one-shot check before <code>prompt</code>)</h4>
+      <div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/pi.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/pi.rs</span><span class="lf-codeblock-range">:29-55</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td></td></tr>
+<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>#[derive(Debug, Default)]</td></tr>
+<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>struct State {</td></tr>
+<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>    turn: Option&lt;Turn&gt;,</td></tr>
+<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>    /// Writes what this process&#39;s turns establish; present once started.</td></tr>
+<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>    writer: Option&lt;FactWriter&gt;,</td></tr>
+<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>    responses: HashMap&lt;String, oneshot::Sender&lt;Value&gt;&gt;,</td></tr>
+<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>    dead: Option&lt;TurnError&gt;,</td></tr>
+<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td></td></tr>
+<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>impl State {</td></tr>
+<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>    /// Record a turn&#39;s facts and hand back its display events.</td></tr>
+<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>    fn record(&amp;mut self, decoded: Vec&lt;Decoded&gt;) -&gt; Result&lt;Vec&lt;ConversationEvent&gt;&gt; {</td></tr>
+<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>        self.writer</td></tr>
+<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>            .as_mut()</td></tr>
+<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>            .ok_or_else(|| anyhow!(&quot;Pi has not started&quot;))?</td></tr>
+<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>            .record(&amp;decoded)?;</td></tr>
+<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>        Ok(decoded</td></tr>
+<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>            .into_iter()</td></tr>
+<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>            .filter_map(|decoded| match decoded {</td></tr>
+<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>                Decoded::Display(event) =&gt; Some(event),</td></tr>
+<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td>                Decoded::Fact(_) =&gt; None,</td></tr>
+<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td>            })</td></tr>
+<tr class="lf-code-row" data-line="52"><td class="lf-ln lf-ln-single">52</td><td>            .collect())</td></tr>
+<tr class="lf-code-row" data-line="53"><td class="lf-ln lf-ln-single">53</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td></td></tr>
+</tbody></table></div></div>
+      <div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/pi.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/pi.rs</span><span class="lf-codeblock-range">:325-336</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="325"><td class="lf-ln lf-ln-single">325</td><td>        self.session = Some(file.into());</td></tr>
+<tr class="lf-code-row" data-line="326"><td class="lf-ln lf-ln-single">326</td><td>        // get_state reserves a path before Pi saves anything. Publishing it</td></tr>
+<tr class="lf-code-row" data-line="327"><td class="lf-ln lf-ln-single">327</td><td>        // as a thread would force fresh retries to resume a nonexistent file.</td></tr>
+<tr class="lf-code-row" data-line="328"><td class="lf-ln lf-ln-single">328</td><td>        if let Some(thread) = self.agent_session() {</td></tr>
+<tr class="lf-code-row" data-line="329"><td class="lf-ln lf-ln-single">329</td><td>            self.state</td></tr>
+<tr class="lf-code-row" data-line="330"><td class="lf-ln lf-ln-single">330</td><td>                .lock()</td></tr>
+<tr class="lf-code-row" data-line="331"><td class="lf-ln lf-ln-single">331</td><td>                .expect(&quot;Pi state lock poisoned&quot;)</td></tr>
+<tr class="lf-code-row" data-line="332"><td class="lf-ln lf-ln-single">332</td><td>                .record(vec![ProviderFact::SessionObserved(thread).into()])?;</td></tr>
+<tr class="lf-code-row" data-line="333"><td class="lf-ln lf-ln-single">333</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="334"><td class="lf-ln lf-ln-single">334</td><td>        Ok(())</td></tr>
+<tr class="lf-code-row" data-line="335"><td class="lf-ln lf-ln-single">335</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="336"><td class="lf-ln lf-ln-single">336</td><td></td></tr>
 </tbody></table></div></div>
     
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-      <h4>After (revised plan — one owner: <code>pi_decode::classify</code>)</h4>
-      <pre><code>// 1. loopflow-harness/src/pi_decode.rs (SINGLE OWNER)
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Failure {
-    UsageLimit, CredentialInvalidated, SignedOut,
-    ModelUnavailable, Capacity, RateLimit, Unavailable, Transport,
+      <h4>After (observe once as soon as the file appears)</h4>
+      <pre><code>struct State {
+    turn: Option&lt;Turn&gt;,
+    writer: Option&lt;FactWriter&gt;,
+    /// Reserved sessionFile from get_state; cleared once SessionObserved is recorded.
+    pending_session: Option&lt;AgentSessionId&gt;,
+    responses: HashMap&lt;String, oneshot::Sender&lt;Value&gt;&gt;,
+    dead: Option&lt;TurnError&gt;,
 }
-impl Failure {
-    pub fn code(self) -&gt; &amp;'static str { /* provider_* or "pi_signed_out" */ }
-}
-pub fn classify(message: &amp;str) -&gt; Option&lt;Failure&gt;
 
-// 2. pi::Driver::start_process &amp; send_input
-// Calls pi_decode::classify(&amp;sanitized) directly; wraps as
-// anyhow::Error::new(AgentFailure::from(kind))
-//     .context(format!("{}: {sanitized}", kind.code()))
-
-// 3. Pi::classify_failure (no routing_failure fallback!)
-fn classify_failure(&amp;self, code: &amp;str, message: &amp;str) -&gt; Option&lt;AgentFailure&gt; {
-    match code {
-        "pi_extension_error" | "pi_protocol_error" | "pi_empty_turn"
-        | UNANSWERED_QUESTION =&gt; None,
-        "pi_disconnected" =&gt; Some(AgentFailure::Transport),
-        "pi_signed_out" =&gt; Some(AgentFailure::SignedOut),
-        _ =&gt; AgentFailure::from_code(code)
-            .or_else(|| pi_decode::classify(message).map(Into::into)),
+impl State {
+    fn observe_persisted_session(&amp;mut self) -&gt; Result&lt;()&gt; {
+        let Some(thread) = self
+            .pending_session
+            .as_ref()
+            .filter(|path| Path::new(path.as_str()).is_file())
+            .cloned()
+        else {
+            return Ok(());
+        };
+        self.writer
+            .as_mut()
+            .ok_or_else(|| anyhow!("Pi has not started"))?
+            .record(&amp;[ProviderFact::SessionObserved(thread).into()])?;
+        self.pending_session = None;
+        Ok(())
     }
-}</code></pre>
+
+    fn record(&amp;mut self, decoded: Vec&lt;Decoded&gt;) -&gt; Result&lt;Vec&lt;ConversationEvent&gt;&gt; {
+        self.observe_persisted_session()?;
+        self.writer
+            .as_mut()
+            .ok_or_else(|| anyhow!("Pi has not started"))?
+            .record(&amp;decoded)?;
+        // ... return Display events
+    }
+}
+
+// In start_process():
+self.session = Some(file.into());
+let mut state = self.state.lock().expect("Pi state lock poisoned");
+state.pending_session = self.session.clone();
+state.observe_persisted_session()?;</code></pre>
     
   </div>
 </div>
@@ -1659,13 +1582,13 @@ fn classify_failure(&amp;self, code: &amp;str, message: &amp;str) -&gt; Option&l
 
   <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Single owner: pi_decode::classify(message) -&gt; Option&lt;Failure&gt;</span>
+    <span class="lf-decision-title">Emit SessionObserved lazily when Pi creates its sessionFile during a turn</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-    <p><strong>Scope:</strong> <em>This work</em> (reduces code; applied to <code>plan.md</code>). Replaces <code>pi_decode::error_code(&amp;str) -&gt; &amp;'static str</code> with an 8-variant <code>pi_decode::Failure</code> enum (including <code>SignedOut</code> → <code>"pi_signed_out"</code>) used identically by <code>Turn</code>, <code>Driver::start_process</code>, <code>Driver::send_input</code>, and <code>Pi::classify_failure</code>. Deletes the redundant <code>routing_failure</code> fallback and duplicate matchers in <code>pi.rs</code>.</p>
+    <p><strong>Scope:</strong> <em>This work — blocking Review target</em> (~25 lines in <code>pi.rs</code> + lazy-file test in <code>pi_tests.rs</code> / <code>testdata/pi_rpc.py</code>). Without this, every real fresh headless Pi run ends with <code>agent_sessions.provider_thread = NULL</code> in <code>loopflow.db</code>, breaking <code>lf resume</code>, Desktop session display, and <code>session_threads</code> ownership. Keeping <code>pending_session</code> on <code>State</code> and calling <code>observe_persisted_session()</code> from both <code>start_process()</code> and <code>State::record()</code> ensures failed unsaved attempts still leave <code>provider_thread = NULL</code> (preserving fresh prompt replay and <code>retry_agent_process</code>) while any attempt that flushes the JSONL file populates SQLite once.</p>
   </div>
-  <div data-choice="f1" data-label="Single owner: pi_decode::classify(message) -&gt; Option&lt;Failure&gt;">
+  <div data-choice="f1" data-label="Emit SessionObserved lazily when Pi creates its sessionFile during a turn">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1675,13 +1598,13 @@ fn classify_failure(&amp;self, code: &amp;str, message: &amp;str) -&gt; Option&l
 
   <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Do not leak uncreated or prompt-rejected sessionFile into resume_token</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">Unclassified Pi startup stderr falls back to pi_model_error code</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-    <p><strong>Scope:</strong> <em>This work</em> (small, critical fix; applied to <code>plan.md</code>). On a fresh Pi launch, <code>get_state</code> reports <code>sessionFile</code> before <code>prompt</code> runs and before Pi creates the JSONL file on disk. Returning that path on <code>prompt</code> rejection or a first-turn API failure makes Retry #2 either crash <code>validate_resume</code> (<code>Pi conversation file is missing</code>) or overwrite <code>task_prompt</code> with <code>*_FAILOVER_PROMPT</code> and erase the skill. Pass <code>launch.start.thread()</code> to <code>launch_failure</code> in <code>drive.rs</code>, and filter <code>pi::Driver::agent_session()</code> by <code>Path::new(p).is_file()</code>.</p>
+    <p><strong>Scope:</strong> <em>Deferred polish (below review-target bar)</em>. When Pi exits during <code>get_state</code> with non-empty unclassified stderr (for example a bad CLI flag or Node crash), <code>startup_state</code> wraps it via <code>TurnError::model</code>, yielding <code>pi_model_error: &lt;stderr&gt;</code>. Routing behavior is already right (stops immediately without retry, message is sanitized and preserved); recorded under <code>## Deferred findings</code> for <code>ship-review</code>.</p>
   </div>
-  <div data-choice="f2" data-label="Do not leak uncreated or prompt-rejected sessionFile into resume_token">
+  <div data-choice="f2" data-label="Unclassified Pi startup stderr falls back to pi_model_error code">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1691,13 +1614,13 @@ fn classify_failure(&amp;self, code: &amp;str, message: &amp;str) -&gt; Option&l
 
   <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Multi-provider Pi credential skip (pi:anthropic/... -&gt; pi:openai/...)</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">Post-startup Pi stderr drains to sink() instead of tracing::debug!</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-    <p><strong>Scope:</strong> <em>This work</em> (~6 lines in <code>agent/mod.rs</code>; applied to <code>plan.md</code>). In <code>_run_with_retries</code>, <code>next.harness != agent.harness</code> skips <code>pi:openai/gpt-5</code> when <code>pi:anthropic/claude-sonnet-4-6</code> fails with a revoked or missing Anthropic key. Replace with <code>shares_credential(agent, next)</code>: same harness and (when both models carry <code>&lt;provider&gt;/</code>) same upstream provider prefix. Single-provider harnesses (Claude, Codex, Antigravity) keep identical behavior.</p>
+    <p><strong>Scope:</strong> <em>Deferred polish (below review-target bar)</em>. After <code>get_state</code> succeeds, <code>startup_state</code>'s stderr task copies remaining stderr bytes to <code>tokio::io::sink()</code> rather than <code>tracing::debug!</code>. The pipe still drains cleanly without blocking Pi; recorded under <code>## Deferred findings</code> for <code>ship-review</code>.</p>
   </div>
-  <div data-choice="f3" data-label="Multi-provider Pi credential skip (pi:anthropic/... -&gt; pi:openai/...)">
+  <div data-choice="f3" data-label="Post-startup Pi stderr drains to sink() instead of tracing::debug!">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1707,45 +1630,13 @@ fn classify_failure(&amp;self, code: &amp;str, message: &amp;str) -&gt; Option&l
 
   <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Drain startup stderr on any non-timeout get_state failure (including BrokenPipe) &amp; type Turn::error</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-    <p><strong>Scope:</strong> <em>This work</em> (hygiene &amp; race fix; applied to <code>plan.md</code>). A fast Pi exit on invalid <code>--model</code> can fail <code>self.write(&amp;get_state)</code> with <code>BrokenPipe</code> before awaiting <code>rx</code>; drain the bounded 4 KiB stderr task (up to 1s) on any non-timeout <code>get_state</code> failure <em>before</em> <code>Driver::start()</code> calls <code>stop()</code>. Store <code>Turn::error</code> as a typed <code>Option&lt;TurnError&gt;</code> instead of raw JSON <code>Option&lt;Value&gt;</code>, and format <code>start_process</code>/<code>send_input</code> context as <code>"{code}: {sanitized}"</code> to match <code>drive::report</code>.</p>
-  </div>
-  <div data-choice="f4" data-label="Drain startup stderr on any non-timeout get_state failure (including BrokenPipe) &amp; type Turn::error">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-  <div class="lf-decision" data-decision-id="f5">
-  <div class="lf-decision-head">
     <span class="lf-decision-title">Per-upstream-provider refusal_waits and unanswered_refusal scoping</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-    <p><strong>Scope:</strong> <em>Separate outcome — already tracked by LOO-760</em> (medium cost: touches SQLite <code>agent_limit_recoveries</code>, <code>lf machine auth ls</code>, and Pi account identity). Keep <code>refusal_waits</code> and <code>unanswered_refusal</code> keyed by <code>HarnessKind</code> in LOO-1003.</p>
+    <p><strong>Scope:</strong> <em>Separate outcome — already tracked by LOO-760</em> (medium cost: SQLite <code>agent_limit_recoveries</code>, <code>lf machine auth ls</code>, and Pi account identity). Unchanged from plan review.</p>
   </div>
-  <div data-choice="f5" data-label="Per-upstream-provider refusal_waits and unanswered_refusal scoping">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-  <div class="lf-decision" data-decision-id="f6">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Stale cross-harness history note in docs/config.md:525</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
-  </div>
-  <div class="lf-decision-body">
-    <p><strong>Scope:</strong> <em>Note / separate cleanup</em> (trivial, outside LOO-1003). <code>docs/config.md:525</code> says Pi "does not support cross-harness history transfer", even though <code>conversation_log.rs</code> already reads Pi transcripts via <code>transcript::read(HarnessKind::Pi, ...)</code>. Listed under <code>## Deferred findings</code> for <code>ship-review</code>.</p>
-  </div>
-  <div data-choice="f6" data-label="Stale cross-harness history note in docs/config.md:525">
+  <div data-choice="f4" data-label="Per-upstream-provider refusal_waits and unanswered_refusal scoping">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1755,12 +1646,12 @@ fn classify_failure(&amp;self, code: &amp;str, message: &amp;str) -&gt; Option&l
 
   <h3>Speculative notes (not fixes)</h3>
   <ul>
-    <li><strong>Custom OpenAI-compatible gateways behind Pi:</strong> Unprobed third-party gateways (Ollama, vLLM, local proxies) may phrase overload or quota errors differently. Only real probed payloads from Anthropic, OpenAI, Google, and Moonshot are classified; unrecognized gateway errors stop cleanly as <code>pi_model_error</code> rather than guessing.</li>
-    <li><strong>Future Pi non-persisting retry flag:</strong> If a future Pi release adds a per-session RPC or CLI flag to disable internal retries without mutating <code>~/.pi/agent/settings.json</code>, Loopflow can cut worst-case transient fallback latency from ~2m to ~52s without changing any classification code.</li>
+    <li><strong>Custom OpenAI-compatible gateways behind Pi:</strong> Unprobed third-party gateways may phrase quota or overload errors differently; unrecognized errors intentionally stop as <code>pi_model_error</code> until real payloads are recorded.</li>
+    <li><strong>Future Pi non-persisting retry flag:</strong> If a future Pi release adds a session-scoped option to disable internal retries without mutating <code>~/.pi/agent/settings.json</code>, worst-case persistent-outage fallback latency drops from ~2m to ~52s without changing classification.</li>
   </ul>
 </section>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1003"},"steer":{"kind":"work","work_id":"task_98edc6e0d5be4e1a8402277ee674adcf"},"operations":[],"images":[],"base":"63bb190bfa1061aa4cf615366a894cc066eb1639","head":"63bb190bf","path":".lf/scratch/concept-review.html","build_id":"a1208032a820b749","controls":[{"kind":"choice","id":"f1","label":"Single owner: pi_decode::classify(message) -> Option\u003cFailure>","reference":"`.lf/scratch/concept-review.html` § Single owner: pi_decode::classify(message) -> Option\u003cFailure>: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Do not leak uncreated or prompt-rejected sessionFile into resume_token","reference":"`.lf/scratch/concept-review.html` § Do not leak uncreated or prompt-rejected sessionFile into resume_token: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Multi-provider Pi credential skip (pi:anthropic/... -> pi:openai/...)","reference":"`.lf/scratch/concept-review.html` § Multi-provider Pi credential skip (pi:anthropic/... -> pi:openai/...): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Drain startup stderr on any non-timeout get_state failure (including BrokenPipe) & type Turn::error","reference":"`.lf/scratch/concept-review.html` § Drain startup stderr on any non-timeout get_state failure (including BrokenPipe) & type Turn::error: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"Per-upstream-provider refusal_waits and unanswered_refusal scoping","reference":"`.lf/scratch/concept-review.html` § Per-upstream-provider refusal_waits and unanswered_refusal scoping: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"Stale cross-harness history note in docs/config.md:525","reference":"`.lf/scratch/concept-review.html` § Stale cross-harness history note in docs/config.md:525: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":60,"min_revision":60}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1003"},"steer":{"kind":"work","work_id":"task_98edc6e0d5be4e1a8402277ee674adcf"},"operations":[],"images":[],"base":"63bb190bfa1061aa4cf615366a894cc066eb1639","head":"9a4bbceda","path":".lf/scratch/concept-review.html","build_id":"65970328150496ee","controls":[{"kind":"choice","id":"f1","label":"Emit SessionObserved lazily when Pi creates its sessionFile during a turn","reference":"`.lf/scratch/concept-review.html` § Emit SessionObserved lazily when Pi creates its sessionFile during a turn: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Unclassified Pi startup stderr falls back to pi_model_error code","reference":"`.lf/scratch/concept-review.html` § Unclassified Pi startup stderr falls back to pi_model_error code: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Post-startup Pi stderr drains to sink() instead of tracing::debug!","reference":"`.lf/scratch/concept-review.html` § Post-startup Pi stderr drains to sink() instead of tracing::debug!: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Per-upstream-provider refusal_waits and unanswered_refusal scoping","reference":"`.lf/scratch/concept-review.html` § Per-upstream-provider refusal_waits and unanswered_refusal scoping: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":60,"min_revision":60}}</script>
 <script>
 (function () {
   "use strict";

@@ -58,13 +58,12 @@ pub(crate) fn exit_line(provider: &str, code: u8) -> String {
 
 /// A bare launch can leave a transcript without ever firing a turn hook.
 /// Only the exiting attachment can supply missing history for its input.
-pub(super) fn record_saved_thread(
-    store: &SqliteStore,
-    session: &str,
-    attachment: &SessionAttachment,
-    provider: &str,
-    kind: super::LaunchKind,
-) {
+pub(super) fn record_saved_thread(owner: &Recording, provider: &str, kind: super::LaunchKind) {
+    let Recording {
+        store,
+        session,
+        attachment,
+    } = owner;
     let record = || -> Result<()> {
         let Some(session) = store.session(session)? else {
             return Ok(());
@@ -86,9 +85,11 @@ pub(super) fn record_saved_thread(
             }
             None => return Ok(()),
         };
-        let saved = match provider {
-            "claude" | "codex" => !crate::transcript::thread_lost(store, provider, &thread, None)?,
-            _ => matches!(
+        let saved = match launcher.provider() {
+            Some(provider) => {
+                crate::transcript::native_thread_exists(store, provider, &thread, None)?
+            }
+            None => matches!(
                 launcher.locate_transcript(store, &thread, &session.cwd)?,
                 crate::transcript::Located::Found { .. }
             ),
@@ -128,14 +129,8 @@ pub fn settle_exit(exit: &ExitSettlement, status: ExitStatus) -> Settled {
             None
         }
     };
-    if let (Some(owner), false) = (&owner, exit.client) {
-        record_saved_thread(
-            &owner.store,
-            &exit.session,
-            &exit.attachment,
-            &exit.provider,
-            super::LaunchKind::WorkSession,
-        );
+    if let Some(owner) = owner.as_ref().filter(|_| !exit.client) {
+        record_saved_thread(owner, &exit.provider, super::LaunchKind::WorkSession);
     }
     let command = observe_exit(owner.as_ref(), exit.client, status, false);
     let outcome = command.capture_outcome();
@@ -198,13 +193,12 @@ pub(crate) fn settle_idle_exit(
         return Ok(store.end_terminal(terminal, Some(0))?);
     };
     if !exit.client {
-        record_saved_thread(
-            store,
-            &exit.session,
-            &current,
-            &exit.provider,
-            super::LaunchKind::WorkSession,
-        );
+        let owner = Recording {
+            store: store.clone(),
+            session: exit.session.clone(),
+            attachment: current.clone(),
+        };
+        record_saved_thread(&owner, &exit.provider, super::LaunchKind::WorkSession);
     }
     let transfer = store.begin_session_transfer(&exit.session, Some(&current))?;
     if exit.client {

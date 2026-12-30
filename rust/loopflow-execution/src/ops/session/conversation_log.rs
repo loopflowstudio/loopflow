@@ -23,18 +23,30 @@ const EXCERPT_TAIL_CHARS: usize = 14_000;
 
 /// Read the history before preparing a provider change or releasing its terminal.
 pub fn read(store: &SqliteStore, session: &LfSession) -> Result<String> {
-    Ok(render(&turns(store, session)?))
+    Ok(render(&required_turns(store, session)?))
 }
 
-fn turns(store: &SqliteStore, session: &LfSession) -> Result<Vec<Turn>> {
+fn required_turns(store: &SqliteStore, session: &LfSession) -> Result<Vec<Turn>> {
+    let reference = store
+        .input_provider_session(session.input_key()?)?
+        .ok_or_else(|| {
+            anyhow!(
+                "Session {} has no native conversation to continue",
+                session.id
+            )
+        })?;
+    turns(store, session, &reference.agent_session)
+}
+
+fn turns(
+    store: &SqliteStore,
+    session: &LfSession,
+    thread: &loopflow_model::id::AgentSessionId,
+) -> Result<Vec<Turn>> {
     let id = &session.id;
     let from = session.provider.as_deref().unwrap_or_default();
     let harness = HarnessKind::parse(from)
         .ok_or_else(|| anyhow!("Session {id} has no {from} history another provider can read"))?;
-    let reference = store
-        .input_provider_session(session.input_key()?)?
-        .ok_or_else(|| anyhow!("Session {id} has no native conversation to continue"))?;
-    let thread = &reference.agent_session;
     let located = crate::transcript::locate(store, harness, thread, &session.cwd)?;
     let crate::transcript::Located::Found { source, .. } = located else {
         if harness == HarnessKind::OpenCode {
@@ -50,10 +62,12 @@ fn turns(store: &SqliteStore, session: &LfSession) -> Result<Vec<Turn>> {
 
 /// Save the current conversation and return the first turn for another provider.
 pub fn continuation(store: &SqliteStore, session: &LfSession) -> Result<Option<String>> {
-    if crate::transcript::saved_thread(store, session, None, &super::resume_diagnostic)?.is_none() {
+    let Some(thread) =
+        crate::transcript::saved_thread(store, session, None, &super::resume_diagnostic)?
+    else {
         return Ok(None);
-    }
-    let turns = turns(store, session)?;
+    };
+    let turns = turns(store, session, &thread)?;
     if turns.is_empty() {
         return Ok(None);
     }
@@ -65,7 +79,7 @@ pub fn continuation(store: &SqliteStore, session: &LfSession) -> Result<Option<S
 /// agent has said and done nothing: there is no work to pick up, and the
 /// run's own prompt says more than an excerpt of it.
 pub fn continuation_of_work(store: &SqliteStore, session: &LfSession) -> Result<Option<String>> {
-    let turns = turns(store, session)?;
+    let turns = required_turns(store, session)?;
     let worked = turns.iter().flat_map(|turn| &turn.items).any(|item| {
         matches!(
             item,

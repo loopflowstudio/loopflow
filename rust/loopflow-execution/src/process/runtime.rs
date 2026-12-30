@@ -563,6 +563,28 @@ mod tests {
         (home, store, detached)
     }
 
+    fn record_saved_connection(
+        store: &SqliteStore,
+        home: &std::path::Path,
+        attached: &crate::process::SessionAttachment,
+    ) {
+        store
+            .record_session_connection(
+                "resume",
+                attached,
+                home.join("absent.sock").to_str().unwrap(),
+                &"saved-thread".into(),
+            )
+            .unwrap();
+        rusqlite::Connection::open(home.join("store.db"))
+            .unwrap()
+            .execute(
+                "UPDATE session_inputs SET provider_thread='saved-thread' WHERE session_id='resume'",
+                [],
+            )
+            .unwrap();
+    }
+
     #[test]
     fn resume_waits_for_a_dead_owners_helpers_without_lifeline_authority() {
         resume_after_leader_exit(true);
@@ -629,16 +651,7 @@ mod tests {
         store
             .record_agent_process_identity("resume", &attached, pid, birth)
             .unwrap();
-        store
-            .record_session_connection(
-                "resume",
-                &attached,
-                home.path().join("absent.sock").to_str().unwrap(),
-                &"saved-thread".into(),
-            )
-            .unwrap();
-        rusqlite::Connection::open(home.path().join("store.db")).unwrap()
-            .execute("UPDATE session_inputs SET provider_thread='saved-thread' WHERE session_id='resume'", []).unwrap();
+        record_saved_connection(&store, home.path(), &attached);
         let mut helper = Child(
             Command::new("/bin/sh")
                 .env_clear()
@@ -871,16 +884,7 @@ mod tests {
         store
             .record_agent_process_identity("resume", &attached, pid, birth)
             .unwrap();
-        store
-            .record_session_connection(
-                "resume",
-                &attached,
-                home.path().join("absent.sock").to_str().unwrap(),
-                &"saved-thread".into(),
-            )
-            .unwrap();
-        rusqlite::Connection::open(home.path().join("store.db")).unwrap()
-            .execute("UPDATE session_inputs SET provider_thread='saved-thread' WHERE session_id='resume'", []).unwrap();
+        record_saved_connection(&store, home.path(), &attached);
         store
             .release_session_attachment("resume", &attached)
             .unwrap();

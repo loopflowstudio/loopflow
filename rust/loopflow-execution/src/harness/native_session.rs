@@ -940,13 +940,7 @@ fn run_provider(
     // observes the old child's death under the attachment fence.
     let handoff = matches!(replacement, Some(ChatWakeTarget::Resume(_)));
     if !handoff && owned.is_some() && capture_dir.is_some() {
-        super::exit::record_saved_thread(
-            &attachment.store,
-            &attachment.session,
-            &attachment.attachment,
-            program,
-            launch.kind,
-        );
+        super::exit::record_saved_thread(attachment, program, launch.kind);
     }
     let outcome = observe_exit(
         (!handoff).then_some(attachment),

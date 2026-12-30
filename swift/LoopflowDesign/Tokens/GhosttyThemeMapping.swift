@@ -105,13 +105,10 @@ enum GhosttyThemeMapping {
         let accent = seed.readable(on: [accentText], dark: false)
         let accentHover = accent.mixed(with: ThemeRGB(0), amount: 0.12)
         let accentPressed = accent.mixed(with: ThemeRGB(0), amount: 0.24)
-        func tone(_ seed: ThemeRGB, retaining chroma: Double = 0.6) -> ThemeTone {
-            let seed = quiet(seed, retaining: chroma)
-            // The 7% element tint already reserves contrast against the strongest possible seed.
-            let fill = background.mixed(with: seed, amount: elementTint.opacity)
-            let ink = seed.readable(on: grounds, dark: lightInk)
+        func statusInk(_ seed: ThemeRGB) -> ThemeRGB {
+            quiet(seed, retaining: 0.6)
+                .readable(on: grounds, dark: lightInk)
                 .readable(on: selectedRows, dark: lightInk, ratio: 3)
-            return ThemeTone(inkRGB: ink, fillRGB: fill)
         }
         var palette = PaletteDefinition(
             isDark: dark, desk: desk, background: background, surface: surface, surfaceMuted: muted, surfaceElement: element,
@@ -122,8 +119,7 @@ enum GhosttyThemeMapping {
             accentText: accentText, emphasisInk: text,
             textSelectionFill: stage, textSelectionInk: text,
             shadow: indexed[0], selectionFill: selectionFill,
-            workingTone: tone(indexed[4], retaining: 0.25), warningTone: tone(indexed[3]),
-            failureTone: tone(indexed[1]), successTone: tone(indexed[2]),
+            warningInk: statusInk(indexed[3]), failureInk: statusInk(indexed[1]), successInk: statusInk(indexed[2]),
             diffAdded: diffAdded, diffRemoved: diffRemoved
         )
 

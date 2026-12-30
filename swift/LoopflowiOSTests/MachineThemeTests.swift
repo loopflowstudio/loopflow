@@ -429,7 +429,7 @@ final class MachineThemeTests: XCTestCase {
     func testPersonalAndGhosttyColorsSurviveOfflineLaunch() throws {
         let raw = try answer("light:Catppuccin Latte,dark:Night", files: [
             ["name": "Catppuccin Latte", "source": "personal",
-             "text": "background=eff1f5\nforeground=4c4f69\npalette=4=1e66f5\nloopflow-working-ink=123456"],
+             "text": "background=eff1f5\nforeground=4c4f69\npalette=4=1e66f5\nloopflow-warning-ink=123456"],
             ["name": "Night", "source": "ghostty", "text": "background=171924\nforeground=cad2ef"]
         ])
         let connection = MachineConnection()
@@ -438,7 +438,7 @@ final class MachineThemeTests: XCTestCase {
         connection.rememberTheme(raw, from: client)
         let light = connection.theme(dark: false)
         XCTAssertEqual(light.palette.definition.background.hex, 0xEFF1F5)
-        XCTAssertEqual(light.palette.definition.workingTone.inkRGB.hex, 0x123456)
+        XCTAssertEqual(light.palette.definition.warningInk.hex, 0x123456)
         XCTAssertEqual(light.terminal.indexed[4].hex, 0x1E66F5)
         XCTAssertEqual(connection.theme(dark: true).terminal.background.hex, 0x171924)
 

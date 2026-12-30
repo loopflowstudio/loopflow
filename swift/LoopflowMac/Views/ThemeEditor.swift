@@ -45,9 +45,9 @@ struct ThemeEditor: View {
                     }
                 }
                 colors("Status", fields: [
-                    ("Warning", \.warningTone.inkRGB),
-                    ("Error", \.failureTone.inkRGB),
-                    ("Success", \.successTone.inkRGB),
+                    ("Warning", \.warningInk),
+                    ("Error", \.failureInk),
+                    ("Success", \.successInk),
                 ])
                 colors("Diffs", fields: [
                     ("Added", \.diffAdded), ("Removed", \.diffRemoved),

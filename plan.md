@@ -105,9 +105,7 @@ Pass 3 complete (9a4bbceda) — gated SessionObserved on the saved file and veri
 
 Pass 4 complete (37cc452f2) — reproduced the missing thread after lazy file creation and recorded it once at startup or during turn recording. All 16 Pi driver and 4 Pi integration tests passed.
 
-## Review targets
-
-- Restore `harness.agent_session()` on `start()` and `send_input()` errors in `rust/loopflow-execution/src/harness/drive.rs` (reverting the branch's 2-line change to `launch.start.thread()`), and add a regression test verifying that resuming a bare Pi session ID (`Start::Resume { thread: "<uuid>" }`) whose `prompt` fails with a classified failure (`SignedOut` moving `pi:anthropic/...` → `pi:openai/...`, or `Transport` retrying Pi) retains the canonicalized file path in `retry_agent_process` instead of aborting with `"AgentProcess retry must retain its thread"`.
+Pass 5 complete (de8f668e6) — reproduced the bare UUID retry mismatch and restored the harness-resolved file on launch failures. All five Pi integration tests passed, including Anthropic to OpenAI fallback on the original file.
 
 ## Deferred findings
 

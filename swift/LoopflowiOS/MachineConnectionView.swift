@@ -7,7 +7,7 @@ import LoopflowMobile
 @MainActor
 @Observable
 final class MachineConnection {
-    private(set) var feed: TaskFeed?
+    private(set) var feed: WorkFeed?
     private var machineTheme = MachineTheme.defaults
 
     var themeNotice: ThemeNotice? { machineTheme.notice }
@@ -17,7 +17,7 @@ final class MachineConnection {
         feed?.invalidate()
         let cached = UserDefaults.standard.data(forKey: client.themeKey)
         machineTheme = cached.flatMap { try? RawJSON($0).decode(MachineThemeAnswer.self).read() } ?? .defaults
-        feed = TaskFeed(client: client)
+        feed = WorkFeed(client: client)
     }
 
     func refreshTheme() async -> FailureText? {
@@ -49,7 +49,7 @@ final class MachineConnection {
         }
     }
 
-    func forget(_ current: TaskFeed) throws {
+    func forget(_ current: WorkFeed) throws {
         guard current === feed else { return }
         try current.forget()
         try MachineKeychain.forget()
@@ -63,7 +63,7 @@ private extension RemoteMobileClient {
     var themeKey: String { "theme-\(machineID)" }
 }
 
-/// The app's root: the paired Machine's Tasks in that Machine's theme, or pairing in Loopflow's.
+/// Show Work in the paired Machine's theme and pairing in Loopflow's theme.
 struct MachineConnectionView: View {
     @State private(set) var connection = MachineConnection()
     @State private var showingTheme = false
@@ -119,7 +119,7 @@ struct MachineConnectionView: View {
         .environment(\.colorScheme, theme.colorScheme)
     }
 
-    private func machineMenu(for feed: TaskFeed) -> MachineMenu {
+    private func machineMenu(for feed: WorkFeed) -> MachineMenu {
         MachineMenu(
             themeProblem: connection.themeNotice.map { notice in
                 Notice.Action(notice.title) { showingTheme = connection.themeNotice != nil }

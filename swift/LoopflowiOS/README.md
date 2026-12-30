@@ -15,6 +15,6 @@ uv run python scripts/loopflow-dev.py screenshots
 
 ## Architecture & traps
 
-- `LoopflowMobile` holds macOS-testable shared logic (`MobileRemoteTaskWorkspaceTests`); `LoopflowiOS` holds UIKit, Keychain, and Ghostty integration.
+- `LoopflowMobile` holds macOS-testable shared logic (`MobileRemoteWorkTests`); `LoopflowiOS` holds UIKit, Keychain, and Ghostty integration.
 - Ghostty runs with external IO (no local shell on iPhone — bytes bridge over Tailscale to the host Machine's server).
 - Same-device Simulator pairing requires `touch ~/.lf/mobile-same-device`; Simulator slice is arm64-only.

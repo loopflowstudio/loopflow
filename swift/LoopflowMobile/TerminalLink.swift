@@ -11,21 +11,21 @@ struct SessionNotRunning: LocalizedError {
     var errorDescription: String? { "The Session is saved, but its terminal is not running." }
 }
 
-/// What a phone terminal shows in a Task: one of its Sessions, or the phone's
-/// own shell in the Task's checkout. Either runs wherever the Task runs.
+/// What a phone terminal shows in a Work: one of its Sessions, or the phone's
+/// own shell in the Work's checkout. Either runs wherever the Work runs.
 public enum TerminalTarget: Hashable {
     case session(String)
     case shell
 }
 
-/// The phone's hold on one terminal of a Task, a Session or its shell.
+/// The phone's hold on one terminal of a Work, a Session or its shell.
 ///
 /// Every device viewing the terminal may type; the one touched last sizes
 /// it. Opening fits it to the phone. When another device takes the size,
 /// this one stops drawing and waits for **Continue here**. Nothing typed is
 /// ever sent twice.
 ///
-/// The shell starts on first open. Once it has ended, or the Task moved to a
+/// The shell starts on first open. Once it has ended, or the Work moved to a
 /// Machine that never started it, it waits for **New shell**.
 @MainActor
 @Observable
@@ -48,7 +48,7 @@ public final class TerminalLink {
         }
     }
 
-    let task: MobileTask
+    let work: MobileWork
     public let target: TerminalTarget
     public let replies: TerminalReplies
     public var address: TerminalAddress? { attachment?.address }
@@ -80,11 +80,11 @@ public final class TerminalLink {
     @ObservationIgnored private var hasSnapshot = false
     @ObservationIgnored private var openingObserved = false
 
-    public init(client: RemoteMobileClient, task: MobileTask, target: TerminalTarget, timing: TimingObserver? = nil) {
+    public init(client: RemoteMobileClient, work: MobileWork, target: TerminalTarget, timing: TimingObserver? = nil) {
         self.client = client
-        self.task = task
+        self.work = work
         self.target = target
-        replies = client.terminalReplies(for: task.id)
+        replies = client.terminalReplies(for: work.id)
         self.timing = timing
     }
 
@@ -115,11 +115,11 @@ public final class TerminalLink {
         hasSnapshot = false
         openingObserved = false
         if case .session = target {
-            self.opening = timing?.begin(.opening(task: task.id))
+            self.opening = timing?.begin(.opening(task: work.id))
         }
         let opening = generation
         do {
-            let link = try await client.terminalAttachment(target, task: task.id) { opening == generation }
+            let link = try await client.terminalAttachment(target, task: work.id) { opening == generation }
             guard opening == generation else { link.close(); return }
             attachment = link
             try await link.attach(size: size)
@@ -167,7 +167,7 @@ public final class TerminalLink {
         state = .opening
         let opening = generation
         do {
-            try await client.start(target, task: task.id, size: size) { [weak self] step in
+            try await client.start(target, task: work.id, size: size) { [weak self] step in
                 Task { @MainActor [weak self] in
                     guard let self, self.generation == opening, self.state == .opening else { return }
                     self.startupStep = step

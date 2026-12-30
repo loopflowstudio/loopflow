@@ -3,10 +3,10 @@ import Loopflow
 import LoopflowMobile
 import SwiftUI
 
-/// One directory of the Task's checkout: folders open the next level, files
+/// One directory of the Work's checkout: folders open the next level, files
 /// open as they stand, changed or not.
-struct TaskFilesTreeView: View {
-    let tree: TaskFilesTree
+struct WorkFilesTreeView: View {
+    let tree: WorkFilesTree
     let path: String
     let open: (MobileSheetStack.Page) -> Void
     @Environment(\.theme) private var theme
@@ -37,7 +37,7 @@ struct TaskFilesTreeView: View {
         .task { if tree.listings[path] == nil { await tree.load(path) } }
     }
 
-    private func list(_ listing: TaskFilesTree.Listing) -> some View {
+    private func list(_ listing: WorkFilesTree.Listing) -> some View {
         List {
             if let unavailable = tree.unavailable {
                 Text("\(unavailable.line) · as of \(listing.receivedAt.formatted())")

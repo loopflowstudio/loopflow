@@ -50,8 +50,8 @@ final class SessionTerminalTests: XCTestCase {
     }
 
     func testClosingBeforeTheFirstGridAttachCancelsTheQueuedOpen() async throws {
-        let (server, client, task) = try await remoteTask()
-        let link = TerminalLink(client: client, task: task, target: .session(try XCTUnwrap(task.primarySession)))
+        let (server, client, work) = try await remoteWork()
+        let link = TerminalLink(client: client, work: work, target: .session(try XCTUnwrap(work.primarySession)))
         link.fit(columns: 46, rows: 40)
         link.close()
         // Ghostty can still report layout on the way out and a queued retry can run.
@@ -64,8 +64,8 @@ final class SessionTerminalTests: XCTestCase {
 
     func testClosingWhileTheHolderIsStillAttachingClosesTheByteStream() async throws {
         let carrier = HeldTerminal()
-        let (_, client, task) = try await remoteTask(terminal: carrier)
-        let link = TerminalLink(client: client, task: task, target: .session(try XCTUnwrap(task.primarySession)))
+        let (_, client, work) = try await remoteWork(terminal: carrier)
+        let link = TerminalLink(client: client, work: work, target: .session(try XCTUnwrap(work.primarySession)))
         defer { link.close() }
         link.fit(columns: 46, rows: 40)
         try await until { carrier.waiting }
@@ -88,8 +88,8 @@ final class SessionTerminalTests: XCTestCase {
     }
 
     func testSameNameThemeEditRepaintsOpenTerminal() async throws {
-        let (_, client, task) = try await remoteTask()
-        let controller = SessionTerminalController(link: TerminalLink(client: client, task: task, target: .shell))
+        let (_, client, work) = try await remoteWork()
+        let controller = SessionTerminalController(link: TerminalLink(client: client, work: work, target: .shell))
         defer { controller.terminal.close(); controller.link.close() }
         controller.loadViewIfNeeded()
         for hex in ["eff1f5", "f9eeea"] {
@@ -101,8 +101,8 @@ final class SessionTerminalTests: XCTestCase {
     }
 
     func testTerminalTapResolvesVisibleLinksBeforeFocusing() async throws {
-        let (_, client, task) = try await remoteTask()
-        let controller = SessionTerminalController(link: TerminalLink(client: client, task: task, target: .shell))
+        let (_, client, work) = try await remoteWork()
+        let controller = SessionTerminalController(link: TerminalLink(client: client, work: work, target: .shell))
         let window = UIWindow(frame: UIScreen.main.bounds)
         window.rootViewController = controller
         window.makeKeyAndVisible()
@@ -132,14 +132,14 @@ final class SessionTerminalTests: XCTestCase {
     }
 
     private func terminalDeck(_ carrier: HeldTerminal, panel: MobilePanelDeck.Panel = .chat) async throws
-        -> (HeldServer, MobileDeckView, TaskWorkspaceView) {
-        let (server, feed, task) = try await startTask(terminal: carrier)
+        -> (HeldServer, MobileDeckView, WorkPanelsView) {
+        let (server, feed, work) = try await startWork(terminal: carrier)
         let root = MobileDeckView(feed: feed, machineMenu: .fixture)
-        root.deck.select(task)
+        root.deck.select(work)
         root.deck.rest(on: panel)
-        let workspace = try root.inspect().find(TaskWorkspaceView.self).actualView()
-        let target: TerminalTarget = panel == .companion ? .shell : .session(try XCTUnwrap(task.primarySession))
-        workspace.terminal.open(target, client: feed.client, task: task)
+        let workspace = try root.inspect().find(WorkPanelsView.self).actualView()
+        let target: TerminalTarget = panel == .companion ? .shell : .session(try XCTUnwrap(work.primarySession))
+        workspace.terminal.open(target, client: feed.client, work: work)
         return (server, root, workspace)
     }
 
@@ -160,8 +160,8 @@ final class SessionTerminalTests: XCTestCase {
     }
 
     func testRemoteTerminalDirectoryResetsWithTheSurface() async throws {
-        let (_, client, task) = try await remoteTask()
-        let controller = SessionTerminalController(link: TerminalLink(client: client, task: task, target: .shell))
+        let (_, client, work) = try await remoteWork()
+        let controller = SessionTerminalController(link: TerminalLink(client: client, work: work, target: .shell))
         defer { controller.link.close(); controller.terminal.close() }
         controller.loadViewIfNeeded()
         controller.view.layoutIfNeeded()
@@ -296,7 +296,7 @@ final class SessionTerminalTests: XCTestCase {
         let carrier = HeldTerminal()
         let (server, root, workspace) = try await terminalDeck(carrier)
         defer { workspace.terminal.close() }
-        let session = try XCTUnwrap(workspace.task.primarySession)
+        let session = try XCTUnwrap(workspace.work.primarySession)
         let link = try XCTUnwrap(workspace.terminal.link)
         try await ViewHosting.host(root.environment(\.scenePhase, .active)) {
             try await self.until { carrier.waiting }
@@ -322,9 +322,9 @@ final class SessionTerminalTests: XCTestCase {
 
     func testReplyFieldDisablesAutocorrectionAndAutocapitalization() async throws {
         let carrier = HeldTerminal()
-        let (_, client, task) = try await remoteTask(terminal: carrier)
-        let session = try XCTUnwrap(task.primarySession)
-        let link = TerminalLink(client: client, task: task, target: .session(session))
+        let (_, client, work) = try await remoteWork(terminal: carrier)
+        let session = try XCTUnwrap(work.primarySession)
+        let link = TerminalLink(client: client, work: work, target: .session(session))
         defer { link.close() }
         let view = TerminalView(link: link, replyTitle: { _ in MetaText("Session") },
                                 openLink: { _ in }, showChanges: {})
@@ -347,9 +347,9 @@ final class SessionTerminalTests: XCTestCase {
 
     func testReplyFieldKeepsRejectedTextAndShowsDisconnectedCopy() async throws {
         let carrier = HeldTerminal()
-        let (server, client, task) = try await remoteTask(terminal: carrier)
-        let session = try XCTUnwrap(task.primarySession)
-        let link = TerminalLink(client: client, task: task, target: .session(session))
+        let (server, client, work) = try await remoteWork(terminal: carrier)
+        let session = try XCTUnwrap(work.primarySession)
+        let link = TerminalLink(client: client, work: work, target: .session(session))
         defer { link.close() }
         link.fit(columns: 46, rows: 40)
         try await until { carrier.waiting }
@@ -389,9 +389,9 @@ final class SessionTerminalTests: XCTestCase {
         for stall in [0, 1] {
             let carrier = HeldTerminal()
             carrier.stall = stall
-            let (server, client, task) = try await remoteTask(terminal: carrier)
-            let session = try XCTUnwrap(task.primarySession)
-            let link = TerminalLink(client: client, task: task, target: .session(session))
+            let (server, client, work) = try await remoteWork(terminal: carrier)
+            let session = try XCTUnwrap(work.primarySession)
+            let link = TerminalLink(client: client, work: work, target: .session(session))
             let controller = SessionTerminalController(link: link)
             defer { link.close(); controller.terminal.close() }
             link.fit(columns: 46, rows: 40)
@@ -411,7 +411,7 @@ final class SessionTerminalTests: XCTestCase {
             link.close()
             XCTAssertFalse(controller.reply("next"))
             XCTAssertEqual(link.replies.uncertain.map(\.text), [original])
-            let restored = server.client().terminalReplies(for: task.id)
+            let restored = server.client().terminalReplies(for: work.id)
             XCTAssertEqual(restored.uncertain.map(\.address), [.session(session)])
             XCTAssertEqual(restored.uncertain.map(\.text), [original])
             XCTAssertEqual(restored.draft(for: .session(session)), "next")
@@ -424,20 +424,20 @@ final class SessionTerminalTests: XCTestCase {
         }
     }
 
-    private func remoteTask(terminal: HeldTerminal? = nil) async throws -> (HeldServer, RemoteMobileClient, MobileTask) {
-        let (server, feed, task) = try await startTask(terminal: terminal)
+    private func remoteWork(terminal: HeldTerminal? = nil) async throws -> (HeldServer, RemoteMobileClient, MobileWork) {
+        let (server, feed, work) = try await startWork(terminal: terminal)
         feed.stop()
-        return (server, feed.client, task)
+        return (server, feed.client, work)
     }
 
-    private func startTask(terminal: HeldTerminal?) async throws -> (HeldServer, TaskFeed, MobileTask) {
+    private func startWork(terminal: HeldTerminal?) async throws -> (HeldServer, WorkFeed, MobileWork) {
         let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())", terminalTicket: terminal != nil)
         let client = terminal.map { terminal in server.client(openTerminal: { _, _ in terminal }) } ?? server.client()
-        let feed = TaskFeed(client: client)
+        let feed = WorkFeed(client: client)
         addTeardownBlock { @MainActor in try feed.forget() }
         await feed.start()
         try await until { feed.loaded }
-        return (server, feed, MobileTask(try XCTUnwrap(feed.shown(in: WorkId(HeldServer.repository)).rows.first)))
+        return (server, feed, MobileWork(try XCTUnwrap(feed.shown(in: WorkId(HeldServer.repository)).rows.first)))
     }
 
     private func until(_ condition: () -> Bool) async throws {

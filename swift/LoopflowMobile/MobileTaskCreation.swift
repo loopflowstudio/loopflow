@@ -17,40 +17,6 @@ public struct MobileDestinations {
     public fileprivate(set) var canCreate = false
 }
 
-/// The Task as its phone workspace shows it: from `work.create`'s answer on
-/// Start, `work.show` on a deep link, or a row in the Task list.
-public struct MobileTask: Hashable, Sendable {
-    public let id: String
-    public let identifier: String?
-    public let title: String
-    public internal(set) var primarySession: String?
-    public let workspace: WorkspaceIdentity?
-
-    public init(_ row: MobileTaskRow) {
-        id = row.id.rawValue
-        identifier = row.identifier
-        title = row.title
-        primarySession = row.primarySession
-        workspace = row.location
-    }
-
-    init(_ detail: WorkDetail, primarySession: String?) {
-        id = detail.work.id.rawValue
-        identifier = detail.work.tracker?.identifier
-        title = detail.work.title
-        self.primarySession = primarySession
-        workspace = nil
-    }
-
-    init(_ created: TaskCreated) {
-        id = created.receipt.task.id
-        identifier = created.receipt.task.identifier
-        title = created.receipt.task.title
-        primarySession = created.session?.id ?? created.receipt.sessionId
-        workspace = nil
-    }
-}
-
 public struct MobileTaskDraft: Codable, Equatable {
     public internal(set) var text = ""
     public internal(set) var repository: WorkId?
@@ -194,7 +160,7 @@ public final class MobileTaskCreation: Identifiable {
         catch { if !Task.isCancelled { self.error = error.localizedDescription } }
     }
 
-    public func submit(defaultAgent: String? = nil, finish: (MobileTask?) -> Void) async {
+    public func submit(defaultAgent: String? = nil, finish: (MobileWork?) -> Void) async {
         guard !Task.isCancelled, let destinations, destinations.canCreate, let repository = destinations.selected else { return }
         selectRepository(repository.id)
         guard saveDraft() else { return }
@@ -226,7 +192,7 @@ public final class MobileTaskCreation: Identifiable {
             let answer = await send.value
             guard !Task.isCancelled else { return }
             switch answer {
-            case .created(let task): finish(task)
+            case .created(let work): finish(work)
             case .waiting: finish(nil)
             case .refused(let refusal):
                 if retryID == nil {

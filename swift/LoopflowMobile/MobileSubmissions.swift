@@ -150,7 +150,7 @@ struct MobileSubmissionStore {
 @Observable
 public final class MobileSubmissions {
     enum Answer: Sendable {
-        case created(MobileTask), refused(ServerError), waiting
+        case created(MobileWork), refused(ServerError), waiting
     }
 
     let client: any MobileTaskCreationClient
@@ -159,7 +159,7 @@ public final class MobileSubmissions {
     private let refreshTasks: @MainActor () -> Void
     public private(set) var pending: [PendingCreation] = []
     public private(set) var storageUnavailable = false
-    private var live: [WorkId: MobileTaskRow] = [:]
+    private var live: [WorkId: MobileWorkRow] = [:]
     private var active = true
     private var sends: [UUID: Task<Answer, Never>] = [:]
     private var checking: Task<Void, Never>?
@@ -240,9 +240,9 @@ public final class MobileSubmissions {
             try Task.checkCancellation()
             let created = try await client.create(submission)
             guard active else { return .waiting }
-            let task = MobileTask(created)
-            resolve(id, task: WorkId(task.id))
-            return .created(task)
+            let work = MobileWork(created)
+            resolve(id, task: WorkId(work.id))
+            return .created(work)
         } catch let error as ServerError where error.code != nil && !error.mayHaveHappened {
             guard let index = activeIndex(of: id) else { return .waiting }
             if let task = pending[index].task {
@@ -321,7 +321,7 @@ public final class MobileSubmissions {
     }
 
     /// Only live, unfiltered readings from the Work watch reach this point.
-    public func observed(_ rows: [WorkId: MobileTaskRow]) {
+    public func observed(_ rows: [WorkId: MobileWorkRow]) {
         guard active else { return }
         live = rows
         for item in pending where item.state != .sending { settle(item, newReading: true) }
@@ -329,16 +329,16 @@ public final class MobileSubmissions {
 
     private func settle(_ item: PendingCreation, newReading: Bool) {
         guard let id = item.task else { return }
-        let task = live[id]
+        let work = live[id]
         if case .unconfirmed(let message) = item.state {
-            if let task, !task.ended {
-                if task.primaryRun != nil { discard(item.id); return }
+            if let work, !work.ended {
+                if work.primaryRun != nil { discard(item.id); return }
             } else if newReading {
                 // A reading from before the receipt can confirm presence, never absence.
                 removed(item.id, explanation: message)
                 return
             }
-        } else if task != nil {
+        } else if work != nil {
             discard(item.id)
             return
         }

@@ -3,19 +3,19 @@ import Loopflow
 import LoopflowMobile
 import SwiftUI
 
-/// The Task's two panels share one reading, one files tree and one detail sheet.
-struct TaskWorkspaceView: View {
-    let feed: TaskFeed
+/// The Work's two panels share one reading, one files tree and one detail sheet.
+struct WorkPanelsView: View {
+    let feed: WorkFeed
     private var client: RemoteMobileClient { feed.client }
     private var ready: MobileReadyFeed { feed.ready }
-    let task: MobileTask
+    let work: MobileWork
     let deck: MobilePanelDeck
     let width: CGFloat
     let sheet: MobileSheetStack
     let terminal: MobileTerminal
     let showPanel: (MobilePanelDeck.Panel) -> Void
     let showAgents: () -> Void
-    let openWork: (MobileTask) -> Void
+    let openWork: (MobileWork) -> Void
     let connectionRetry: Int
     @Binding var selectedSession: String?
     let openDeepLink: (URL) -> Void
@@ -31,14 +31,14 @@ struct TaskWorkspaceView: View {
     @State private var details = Details()
     /// The Work's unfinished Sessions on the Machine that runs it.
     @State private var taskSessions: [TaskSession] = []
-    @State private var files: TaskFilesTree
+    @State private var files: WorkFilesTree
 
-    init(feed: TaskFeed, task: MobileTask, deck: MobilePanelDeck, width: CGFloat,
+    init(feed: WorkFeed, work: MobileWork, deck: MobilePanelDeck, width: CGFloat,
          sheet: MobileSheetStack, terminal: MobileTerminal, showPanel: @escaping (MobilePanelDeck.Panel) -> Void,
-         showAgents: @escaping () -> Void, openWork: @escaping (MobileTask) -> Void, connectionRetry: Int,
+         showAgents: @escaping () -> Void, openWork: @escaping (MobileWork) -> Void, connectionRetry: Int,
          selectedSession: Binding<String?>, openDeepLink: @escaping (URL) -> Void) {
         self.feed = feed
-        self.task = task
+        self.work = work
         self.deck = deck
         self.width = width
         self.sheet = sheet
@@ -49,23 +49,23 @@ struct TaskWorkspaceView: View {
         self.connectionRetry = connectionRetry
         _selectedSession = selectedSession
         self.openDeepLink = openDeepLink
-        _files = State(initialValue: TaskFilesTree(client: feed.client, issue: task.id))
+        _files = State(initialValue: WorkFilesTree(client: feed.client, issue: work.id))
     }
 
-    private var work: WorkId { WorkId(task.id) }
-    /// The Task as the Machines last read it, with this phone's pending changes.
-    private var row: MobileTaskRow? { feed.row(work) }
-    private var primarySession: String? { row?.primarySession ?? task.primarySession }
+    private var workID: WorkId { WorkId(work.id) }
+    /// The Work as the Machines last read it, with this phone's pending changes.
+    private var row: MobileWorkRow? { feed.row(workID) }
+    private var primarySession: String? { row?.primarySession ?? work.primarySession }
     private var session: String? { selectedSession ?? primarySession }
     private var sessionSeed: TranscriptSession? {
         taskSessions.first { $0.id == session }?.transcriptSession
     }
     private var sessionStream: SessionTranscriptStream? {
-        session.map { feed.sessionChats.stream(for: $0, task: task.id) }
+        session.map { feed.sessionChats.stream(for: $0, task: work.id) }
     }
 
     private var sheetStream: SessionTranscriptStream? {
-        sheet.shownSession.map { feed.sessionChats.stream(for: $0.id, task: task.id) }
+        sheet.shownSession.map { feed.sessionChats.stream(for: $0.id, task: work.id) }
     }
 
     private var terminalTarget: String? {
@@ -154,16 +154,16 @@ struct TaskWorkspaceView: View {
                             presenting: terminal.confirming) { target in
             Button("Open terminal") {
                 guard deck.resting == .chat, terminalTarget == target else { return }
-                terminal.open(.session(target), client: client, task: task)
+                terminal.open(.session(target), client: client, work: work)
             }
             Button("Cancel", role: .cancel, action: terminal.close)
         } message: { _ in
             Text("Opening the terminal takes over the held terminal’s grid size while active.")
         }
-        .confirmationDialog("Abandon \(current?.identifier ?? task.title)?", isPresented: $confirmingAbandon,
+        .confirmationDialog("Abandon \(current?.identifier ?? work.title)?", isPresented: $confirmingAbandon,
                             presenting: current) { row in
             Button("Abandon Work", role: .destructive) {
-                feed.change(.workAbandon(work: work), issue: row.issue, verb: "abandoned")
+                feed.change(.workAbandon(work: workID), issue: row.issue, verb: "abandoned")
             }
         } message: { _ in
             Text("Cancels the Work, closes its PRs and deletes its branches.")
@@ -187,10 +187,10 @@ struct TaskWorkspaceView: View {
         .task(id: detailKey) { await readDetails() }
     }
 
-    private func panelHeader(_ panel: MobilePanelDeck.Panel, row: MobileTaskRow?) -> some View {
+    private func panelHeader(_ panel: MobilePanelDeck.Panel, row: MobileWorkRow?) -> some View {
         let raw = panel == .chat ? rawChatTerminal : nil
         let chat = panel == .chat ? sessionStream : nil
-        let name = panel == .chat ? (chat?.model.session ?? sessionSeed)?.headlessTitle ?? task.title : task.title
+        let name = panel == .chat ? (chat?.model.session ?? sessionSeed)?.headlessTitle ?? work.title : work.title
         return VStack(spacing: 0) {
             HStack(spacing: Spacing.xs) {
                 Button(action: showAgents) {
@@ -226,7 +226,7 @@ struct TaskWorkspaceView: View {
                     .padding(.bottom, Spacing.xs)
                     .accessibilityIdentifier("task-machine")
             }
-            if panel == deck.resting, raw == nil, let callout = feed.checkoutCallout(for: work) {
+            if panel == deck.resting, raw == nil, let callout = feed.checkoutCallout(for: workID) {
                 callout.padding(.horizontal, Spacing.sm)
             }
         }
@@ -249,7 +249,7 @@ struct TaskWorkspaceView: View {
     /// A lost link keeps the last list; the deck says the Machine is away.
     private func watchSessions() async {
         guard scenePhase == .active else { return }
-        let watch = client.observeSessions(work: work, machine: row?.workspace?.machine ?? row?.owner)
+        let watch = client.observeSessions(work: workID, machine: row?.workspace?.machine ?? row?.owner)
         defer { watch.cancel() }
         do {
             for try await update in watch.updates {
@@ -265,7 +265,7 @@ struct TaskWorkspaceView: View {
     private func sessionsFailed(_ error: any Error) {
         guard !ServerLink.lostLink(error) else { return }
         feed.notices.post(Notice("Sessions couldn’t be read: \(machineConnectionMessage(error).line)",
-                                 key: "task-sessions-\(task.id)"))
+                                 key: "task-sessions-\(work.id)"))
     }
 
     private func readDetails() async {
@@ -274,7 +274,7 @@ struct TaskWorkspaceView: View {
         let primary = row?.primaryRun
         workflow = .loading
         do {
-            let detail = try await query.workDetail(task.id)
+            let detail = try await query.workDetail(work.id)
             try Task.checkCancellation()
             brief = .value(detail)
             next.link = detail.work.tracker?.url.flatMap(URL.init(string:))
@@ -288,7 +288,7 @@ struct TaskWorkspaceView: View {
         if let primary {
             let run: Run
             do {
-                run = try await query.runShow(primary.status.id, work: work, machine: primary.machine)
+                run = try await query.runShow(primary.status.id, work: workID, machine: primary.machine)
                 try Task.checkCancellation()
                 workflow = .value(run)
             } catch {
@@ -315,17 +315,17 @@ struct TaskWorkspaceView: View {
         return [TaskGraph.start] + names.filter { seen.insert($0).inserted }
     }
 
-    private func run(_ row: MobileTaskRow, from step: String?) {
-        feed.change(.runContinue(work: work, from: step), issue: row.issue, verb: "started")
+    private func run(_ row: MobileWorkRow, from step: String?) {
+        feed.change(.runContinue(work: workID, from: step), issue: row.issue, verb: "started")
     }
 
-    private func pause(_ row: MobileTaskRow, stop: Bool) {
+    private func pause(_ row: MobileWorkRow, stop: Bool) {
         guard let running = row.runningRun else { return }
-        feed.change(.runPause(work: work, run: running.status.id, stop: stop, machine: running.machine),
+        feed.change(.runPause(work: workID, run: running.status.id, stop: stop, machine: running.machine),
                     issue: row.issue, verb: stop ? "interrupted" : "paused")
     }
 
-    private func metadata(_ row: MobileTaskRow?, chat: SessionTranscriptStream?) -> some View {
+    private func metadata(_ row: MobileWorkRow?, chat: SessionTranscriptStream?) -> some View {
         Menu {
             if let chat {
                 ChatHeaderControls(model: chat.model)
@@ -337,7 +337,7 @@ struct TaskWorkspaceView: View {
                 }
                 if row != nil { Divider() }
             }
-            if let row { taskMetadata(row) }
+            if let row { workMetadata(row) }
         } label: {
             Image(systemName: "ellipsis")
         }
@@ -347,13 +347,13 @@ struct TaskWorkspaceView: View {
     }
 
     @ViewBuilder
-    private func taskMetadata(_ row: MobileTaskRow) -> some View {
+    private func workMetadata(_ row: MobileWorkRow) -> some View {
         let issue = row.issue
-        let pending = feed.pendingChanges.hasPendingRunControl(for: work)
+        let pending = feed.pendingChanges.hasPendingRunControl(for: workID)
         if feed.pendingChanges.acceptsChanges {
             if row.ended {
                 Button("Reopen Work") {
-                    feed.change(.workReopen(work: work), issue: issue, verb: "reopened")
+                    feed.change(.workReopen(work: workID), issue: issue, verb: "reopened")
                 }
             } else {
                 runItems(row, pending: pending)
@@ -366,11 +366,11 @@ struct TaskWorkspaceView: View {
                 }
                 if row.owned {
                     Button("Unassign Work") {
-                        feed.change(.workUnassign(work: work), issue: issue, verb: "unassigned")
+                        feed.change(.workUnassign(work: workID), issue: issue, verb: "unassigned")
                     }
                 } else {
                     Button("Claim Work") {
-                        feed.change(.workClaim(work: work), issue: issue, verb: "claimed")
+                        feed.change(.workClaim(work: workID), issue: issue, verb: "claimed")
                     }
                 }
                 if !row.isRepository {
@@ -390,17 +390,17 @@ struct TaskWorkspaceView: View {
            let url = TerminalHyperlink(target: pr.url).webURL {
             Link("Open PR #\(number)", destination: url)
         }
-        TaskSessionPicker(sessions: taskSessions, sheet: sheet, open: openSession)
+        WorkSessionPicker(sessions: taskSessions, sheet: sheet, open: openSession)
     }
 
     /// Run / Continue / Pause, Auto, Attend and Complete.
     @ViewBuilder
-    private func runItems(_ row: MobileTaskRow, pending: Bool) -> some View {
+    private func runItems(_ row: MobileWorkRow, pending: Bool) -> some View {
         let issue = row.issue
         if let unread = row.unread {
             // The owner's execution is unknown, so nothing here starts or stops it.
             Text(unread).accessibilityIdentifier("task-actions-refusal")
-        } else if ready.readyTarget(for: work) != nil {
+        } else if ready.readyTarget(for: workID) != nil {
             Button("Review checkpoint") { showPanel(.chat) }
                 .accessibilityIdentifier("task-workflow-primary")
         } else if row.runningRun != nil {
@@ -411,13 +411,13 @@ struct TaskWorkspaceView: View {
                 .accessibilityIdentifier("task-workflow-primary")
         }
         Button(row.auto ? "Turn Auto off" : "Turn Auto on") {
-            feed.change(.workAuto(work: work, auto: !row.auto, reason: nil, machine: nil),
+            feed.change(.workAuto(work: workID, auto: !row.auto, reason: nil, machine: nil),
                         issue: issue, verb: row.auto ? "taken off auto" : "put on auto")
         }
         .disabled(!row.auto && pending)
         .accessibilityIdentifier("task-auto")
         Button(row.attended ? "Unattend" : "Attend") {
-            feed.change(.workAttend(work: work, attended: !row.attended, machine: nil),
+            feed.change(.workAttend(work: workID, attended: !row.attended, machine: nil),
                         issue: issue, verb: row.attended ? "left unattended" : "attended")
         }
         .accessibilityIdentifier("task-attend")
@@ -434,7 +434,7 @@ struct TaskWorkspaceView: View {
         showPanel(.chat)
     }
 
-    private var workspace: WorkspaceIdentity? { row?.location ?? task.workspace }
+    private var workspace: WorkspaceIdentity? { row?.location ?? work.workspace }
 
     private func replyTitle(_ address: TerminalAddress) -> MetaText {
         switch address {
@@ -452,14 +452,14 @@ struct TaskWorkspaceView: View {
         let visible = raw == nil && !inSheet && deck.allowsHitTesting(.chat)
         return ZStack {
             VStack(spacing: 0) {
-                TerminalRecoveryView(replies: client.terminalReplies(for: task.id), title: replyTitle)
+                TerminalRecoveryView(replies: client.terminalReplies(for: work.id), title: replyTitle)
                 if let stream = sessionStream {
                     chat(stream, seed: sessionSeed, visible: visible).id(stream.sessionID)
-                } else if ready.readyTarget(for: work) != nil || ready.hasRecovery(for: work) {
+                } else if ready.readyTarget(for: workID) != nil || ready.hasRecovery(for: workID) {
                     ScrollView {
                         VStack(alignment: .leading, spacing: Spacing.md) {
-                            CheckpointReceipts(feed: feed, visible: visible, work: work)
-                            if let target = ready.readyTarget(for: work) {
+                            CheckpointReceipts(feed: feed, visible: visible, work: workID)
+                            if let target = ready.readyTarget(for: workID) {
                                 ReadyCheckpointView(target: target, ready: ready)
                             }
                         }
@@ -508,10 +508,10 @@ struct TaskWorkspaceView: View {
                                     return .handled
                                 })
                         }
-                        if row?.primaryRun != nil, CompanionMode.modes(for: work).contains(.workflow) {
+                        if row?.primaryRun != nil, CompanionMode.modes(for: workID).contains(.workflow) {
                             Button("View Workflow") { deck.mode = .workflow }.buttonStyle(LoopflowButtonStyle())
                         }
-                        ProofOfWorkStrip(revision: detailKey) { try await client.query.workProof(work: task.id) }
+                        ProofOfWorkStrip(revision: detailKey) { try await client.query.workProof(work: work.id) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(Spacing.lg)
@@ -519,12 +519,12 @@ struct TaskWorkspaceView: View {
                 .refreshable { retryDetails += 1 }
             }
         case .mode(.changes):
-            TaskChangesView(client: client, task: task, machine: workspace?.machineId, sheet: sheet,
+            WorkChangesView(client: client, work: work, machine: workspace?.machineId, sheet: sheet,
                             reportsAsOf: link != .connected && deck.resting == .companion,
                             connectionRetry: connectionRetry)
                 .id(workspace)
         case .mode(.files):
-            TaskFilesTreeView(tree: files, path: "", open: sheet.present)
+            WorkFilesTreeView(tree: files, path: "", open: sheet.present)
                 .preference(key: MobilePanelAsOf.self, value: link != .connected && deck.resting == .companion
                             ? MobileConnectionLine.asOf(filesAsOf) : nil)
                 .task(id: scenePhase == .active ? connectionRetry : nil) {
@@ -533,15 +533,15 @@ struct TaskWorkspaceView: View {
                     await files.follow()
                 }
         case .mode(.workflow):
-            MobileWorkflowView(query: client.query, work: work, machine: detailKey.machine,
+            MobileWorkflowView(query: client.query, work: workID, machine: detailKey.machine,
                                primary: detailKey.run?.id, current: workflow, retry: { retryDetails += 1 },
-                               waiting: ready.readyTarget(for: work), open: { id in
+                               waiting: ready.readyTarget(for: workID), open: { id in
                 if let id { selectedSession = id }
                 showPanel(.chat)
             })
             .id(detailKey)
         case .mode(.review):
-            MobileReviewView(feed: feed, work: work, title: task.title, target: $reviewTarget,
+            MobileReviewView(feed: feed, work: workID, title: work.title, target: $reviewTarget,
                              connectionRetry: connectionRetry, openWork: openWork, showChat: { showPanel(.chat) },
                              links: links)
         case .shell:
@@ -566,7 +566,7 @@ struct TaskWorkspaceView: View {
             pullRequest: row?.workspace?.workspace.pullRequest?.url,
             links: links,
             readPage: { path, maxBytes in
-                try await client.file(task: task.id, path: path, maxBytes: maxBytes)
+                try await client.file(task: work.id, path: path, maxBytes: maxBytes)
             },
             openPage: { path in
                 if inSheet { sheet.push(.reviewPage(path: path)) }
@@ -580,26 +580,26 @@ struct TaskWorkspaceView: View {
                     showPanel(.companion)
                 }
             }, readPatch: { before, after in
-                try await client.query.workDiff(work: work, base: before, head: after, machine: workspace?.machineId)
+                try await client.query.workDiff(work: workID, base: before, head: after, machine: workspace?.machineId)
             }, visible: visible)
     }
 
     @ViewBuilder private func sheetPage(_ page: MobileSheetStack.Page) -> some View {
         switch page {
         case .fileReference(let reference):
-            SessionFileReferenceView(client: client, task: task, sheet: sheet, reference: reference,
+            SessionFileReferenceView(client: client, work: work, sheet: sheet, reference: reference,
                                      machine: workspace?.machineId)
         case .file(let path, let line):
-            TaskFileView(client: client, task: task, path: path, line: line)
+            WorkFileView(client: client, work: work, path: path, line: line)
         case .reviewPage(let path, let fragment):
             let openLink = links.reviewHandler { sheet.push(.reviewPage(path: $0, fragment: $1)) }
-            TaskFileView(client: client, task: task, path: path, review: (feed.reviewQueues[work], fragment, openLink, {
+            WorkFileView(client: client, work: work, path: path, review: (feed.reviewQueues[workID], fragment, openLink, {
                 sheet.replace(page, with: .reviewPage(path: path, fragment: $0))
             }))
         case .diff(let path, let line):
-            TaskDiffView(client: client, task: task, path: path, line: line, sheet: sheet, machine: workspace?.machineId)
+            WorkDiffView(client: client, work: work, path: path, line: line, sheet: sheet, machine: workspace?.machineId)
         case .directory(let path):
-            TaskFilesTreeView(tree: files, path: path, open: sheet.push)
+            WorkFilesTreeView(tree: files, path: path, open: sheet.push)
         case .headlessSessions:
             HeadlessSessionList(sessions: taskSessions, sheet: sheet)
         case .headlessSession(let session):
@@ -618,8 +618,8 @@ private extension View {
     }
 }
 
-/// Keep the Task menu short while giving every recorded headless Session a route to Chat.
-struct TaskSessionPicker: View {
+/// Keep the Work menu short while giving every recorded headless Session a route to Chat.
+struct WorkSessionPicker: View {
     let sessions: [TaskSession]
     let sheet: MobileSheetStack
     let open: (TaskSession) -> Void
@@ -656,11 +656,11 @@ private extension TaskSession {
     var headlessLabel: String { "\(title) · \(completedAt == nil ? "Headless" : "Ended")" }
 }
 
-/// Files the Task changed from its base, each opening its diff. It reads
-/// again when the Task's checkout moves to another Machine.
-struct TaskChangesView: View {
+/// Files the Work changed from its base, each opening its diff. It reads
+/// again when the Work's checkout moves to another Machine.
+struct WorkChangesView: View {
     let client: RemoteMobileClient
-    let task: MobileTask
+    let work: MobileWork
     let machine: String?
     let sheet: MobileSheetStack
     let reportsAsOf: Bool
@@ -684,9 +684,9 @@ struct TaskChangesView: View {
             case .value(let changes?):
                 List {
                     ProofOfWorkStrip(revision: receivedAt.map { String($0.timeIntervalSinceReferenceDate) } ?? "") {
-                        try await client.query.workProof(work: task.id)
+                        try await client.query.workProof(work: work.id)
                     }
-                    .id(task.id)
+                    .id(work.id)
                     .listRowGround()
                     if changes.files.isEmpty {
                         Text("No changes yet").foregroundStyle(theme.palette.textSecondary)
@@ -722,7 +722,7 @@ struct TaskChangesView: View {
 
     private func load() async {
         do {
-            let snapshot = try await client.query.workChanges(work: WorkId(task.id), machine: machine)
+            let snapshot = try await client.query.workChanges(work: WorkId(work.id), machine: machine)
             try Task.checkCancellation()
             changes = .value(snapshot)
             receivedAt = .now
@@ -744,10 +744,10 @@ struct TaskChangesView: View {
     }
 }
 
-/// One file as it stands in the Task's checkout.
-struct TaskFileView: View {
+/// One file as it stands in the Work's checkout.
+struct WorkFileView: View {
     let client: RemoteMobileClient
-    let task: MobileTask
+    let work: MobileWork
     let path: String
     var line: Int? = nil
     var review: (comments: ReviewComments, fragment: String?, openLink: @MainActor (TerminalHyperlink) -> Void,
@@ -770,7 +770,7 @@ struct TaskFileView: View {
                     if let review {
                         MobileReviewPage(html: content, path: path, fragment: review.fragment, client: client,
                                          interaction: (review.comments, {
-                            try await client.file(task: task.id, path: $0)
+                            try await client.file(task: work.id, path: $0)
                         }), openLink: review.openLink, fragmentChanged: review.fragmentChanged)
                     } else {
                         CodeSurface(source: content, path: path, line: line, inset: Spacing.md)
@@ -786,7 +786,7 @@ struct TaskFileView: View {
             file = .loading
             let result: Loaded<TaskFileSnapshot>
             do {
-                result = .value(try await client.file(task: task.id, path: path))
+                result = .value(try await client.file(task: work.id, path: path))
             } catch {
                 result = .failed(machineConnectionMessage(error))
             }
@@ -795,9 +795,9 @@ struct TaskFileView: View {
     }
 }
 
-struct TaskDiffView: View {
+struct WorkDiffView: View {
     let client: RemoteMobileClient
-    let task: MobileTask
+    let work: MobileWork
     let path: String
     let line: Int?
     let sheet: MobileSheetStack
@@ -853,7 +853,7 @@ struct TaskDiffView: View {
 
     private func load() async {
         do {
-            let snapshot = try await client.query.workDiff(work: WorkId(task.id), path: path, machine: machine)
+            let snapshot = try await client.query.workDiff(work: WorkId(work.id), path: path, machine: machine)
             guard !Task.isCancelled else { return }
             let patch = await Patch(snapshot, line: line)
             guard !Task.isCancelled else { return }

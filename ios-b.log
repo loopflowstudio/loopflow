@@ -1,0 +1,416 @@
+Monitoring boot status for Loopflow iOS tests (3D4B880C-F301-4FCF-B34A-F5624791A7FC).
+Booting device...
+[2026-12-30 23:43:12 +0000] Status=0, isTerminal=NO, Elapsed=00:00.
+	Booting
+
+[2026-12-30 23:43:15 +0000] Status=1, isTerminal=NO, Elapsed=00:03.
+	Waiting on BackBoard
+
+[2026-12-30 23:43:16 +0000] Status=2, isTerminal=NO, Elapsed=00:04.
+	Waiting on Data Migration
+		Reason:(null)
+		Migration Elapsed:00:00 seconds
+
+[2026-12-30 23:43:16 +0000] Status=2, isTerminal=NO, Elapsed=00:04.
+	Waiting on Data Migration
+		Reason:Gathering plugins
+		Migration Elapsed:00:00 seconds
+
+[2026-12-30 23:43:16 +0000] Status=2, isTerminal=NO, Elapsed=00:04.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.MobileContainerManager.ContainerMigrator (ContainerMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:00 seconds
+
+[2026-12-30 23:43:17 +0000] Status=2, isTerminal=NO, Elapsed=00:05.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:01 seconds
+
+[2026-12-30 23:43:19 +0000] Status=2, isTerminal=NO, Elapsed=00:06.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:02 seconds
+
+[2026-12-30 23:43:19 +0000] Status=2, isTerminal=NO, Elapsed=00:07.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:03 seconds
+
+[2026-12-30 23:43:20 +0000] Status=2, isTerminal=NO, Elapsed=00:08.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:04 seconds
+
+[2026-12-30 23:43:21 +0000] Status=2, isTerminal=NO, Elapsed=00:09.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:05 seconds
+
+[2026-12-30 23:43:22 +0000] Status=2, isTerminal=NO, Elapsed=00:10.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:06 seconds
+
+[2026-12-30 23:43:23 +0000] Status=2, isTerminal=NO, Elapsed=00:11.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:07 seconds
+
+[2026-12-30 23:43:24 +0000] Status=2, isTerminal=NO, Elapsed=00:12.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:08 seconds
+
+[2026-12-30 23:43:25 +0000] Status=2, isTerminal=NO, Elapsed=00:13.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:09 seconds
+
+[2026-12-30 23:43:26 +0000] Status=2, isTerminal=NO, Elapsed=00:14.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:10 seconds
+
+[2026-12-30 23:43:27 +0000] Status=2, isTerminal=NO, Elapsed=00:15.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:11 seconds
+
+[2026-12-30 23:43:28 +0000] Status=2, isTerminal=NO, Elapsed=00:16.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:12 seconds
+
+[2026-12-30 23:43:29 +0000] Status=2, isTerminal=NO, Elapsed=00:17.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:13 seconds
+
+[2026-12-30 23:43:30 +0000] Status=2, isTerminal=NO, Elapsed=00:18.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:14 seconds
+
+[2026-12-30 23:43:31 +0000] Status=2, isTerminal=NO, Elapsed=00:19.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:15 seconds
+
+[2026-12-30 23:43:33 +0000] Status=2, isTerminal=NO, Elapsed=00:21.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.securityd.KeychainMigrator (KeychainMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:16 seconds
+
+[2026-12-30 23:43:34 +0000] Status=2, isTerminal=NO, Elapsed=00:21.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.managedconfiguration.migrator (MCProfile.migrator, user-agnostic)
+		Migration Elapsed:00:17 seconds
+
+[2026-12-30 23:43:35 +0000] Status=2, isTerminal=NO, Elapsed=00:22.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.MobileSafari.migrator (MobileSafari.migrator)
+		Migration Elapsed:00:18 seconds
+
+[2026-12-30 23:43:36 +0000] Status=2, isTerminal=NO, Elapsed=00:23.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.StocksMigrator (StocksMigrator.migrator)
+		Migration Elapsed:00:19 seconds
+
+[2026-12-30 23:43:37 +0000] Status=4, isTerminal=NO, Elapsed=00:24.
+	Waiting on System App
+
+[2026-12-30 23:43:37 +0000] Status=4, isTerminal=NO, Elapsed=00:25.
+	Waiting on System App
+
+[2026-12-30 23:43:38 +0000] Status=4, isTerminal=NO, Elapsed=00:26.
+	Waiting on System App
+
+[2026-12-30 23:43:39 +0000] Status=4294967295, isTerminal=YES, Elapsed=00:27.
+	Finished
+
+Test Simulator: 3D4B880C-F301-4FCF-B34A-F5624791A7FC
+Command line invocation:
+    /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild test-without-building -project swift/LoopflowMobile.xcodeproj -scheme LoopflowiOS -destination "platform=iOS Simulator,id=3D4B880C-F301-4FCF-B34A-F5624791A7FC" -derivedDataPath swift/.build/ios -skipPackagePluginValidation -parallel-testing-enabled NO -jobs 4 ARCHS=arm64 CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- "-only-testing:LoopflowiOSTests/SessionChatTests/testChatShowsCheckoutSnapshots" -resultBundlePath /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/loopflow-ios-screens-qivkip80/screens.xcresult
+
+Build settings from command line:
+    ARCHS = arm64
+    CODE_SIGN_IDENTITY = -
+    CODE_SIGNING_ALLOWED = YES
+
+Resolve Package Graph
+
+
+Resolved source packages:
+  Sparkle: https://github.com/sparkle-project/Sparkle @ 2.11.2
+  ViewInspector: https://github.com/nalexn/ViewInspector.git @ 0.10.5
+
+Writing result bundle at path:
+	/var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/loopflow-ios-screens-qivkip80/screens.xcresult
+
+objc[93458]: Class AKAlertImageURLProvider is implemented in both /Library/Developer/CoreSimulator/Volumes/iOS_23F73/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 26.5.simruntime/Contents/Resources/RuntimeRoot/System/Library/PrivateFrameworks/AuthKit.framework/AuthKit (0x127421dd0) and /Library/Developer/CoreSimulator/Volumes/iOS_23F73/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 26.5.simruntime/Contents/Resources/RuntimeRoot/System/Library/PrivateFrameworks/AuthKitUI.framework/AuthKitUI (0x17cb51a08). This may cause spurious casting failures and mysterious crashes. One of the duplicates must be removed or renamed.
+objc[93458]: Class AKBiometricRatchetUtility is implemented in both /Library/Developer/CoreSimulator/Volumes/iOS_23F73/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 26.5.simruntime/Contents/Resources/RuntimeRoot/System/Library/PrivateFrameworks/AuthKit.framework/AuthKit (0x127423dd8) and /Library/Developer/CoreSimulator/Volumes/iOS_23F73/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 26.5.simruntime/Contents/Resources/RuntimeRoot/System/Library/PrivateFrameworks/AuthKitUI.framework/AuthKitUI (0x17cb51a80). This may cause spurious casting failures and mysterious crashes. One of the duplicates must be removed or renamed.
+2026-12-30 15:43:59.011250-0800 LoopflowiOS[93458:47645058] [General] Failed to send CA Event for app launch measurements for ca_event_type: 0 event_name: com.apple.app_launch_measurement.FirstFramePresentationMetric
+2026-12-30 15:43:59.075858-0800 LoopflowiOS[93458:47645053] [General] Failed to send CA Event for app launch measurements for ca_event_type: 1 event_name: com.apple.app_launch_measurement.ExtendedLaunchMetrics
+Test Suite 'Selected tests' started at 2026-12-30 15:43:59.840.
+Test Suite 'LoopflowiOSTests.xctest' started at 2026-12-30 15:43:59.840.
+Test Suite 'SessionChatTests' started at 2026-12-30 15:43:59.840.
+Test Case '-[LoopflowiOSTests.SessionChatTests testChatShowsCheckoutSnapshots]' started.
+2026-12-30 15:43:59.916875-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:43:59.917301-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:43:59.917394-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<Optional<SceneActivity>>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:43:59.917756-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:43:59.917832-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:43:59.919491-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:43:59.991234-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:00.007745-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:00.007945-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:00.008053-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<Optional<SceneActivity>>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:00.008143-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:00.008211-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:00.011097-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:00.011840-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:00.065996-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:00.066386-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:00.087721-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:00.108728-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:00.147432-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:00.149543-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:00.197175-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing State's value outside of being installed on a View. This will result in a constant Binding of the initial value and will not update.
+2026-12-30 15:44:00.206789-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing State's value outside of being installed on a View. This will result in a constant Binding of the initial value and will not update.
+2026-12-30 15:44:00.223545-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:00.223838-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:00.244621-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<DynamicTypeSize>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:00.246059-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing State's value outside of being installed on a View. This will result in a constant Binding of the initial value and will not update.
+2026-12-30 15:44:00.246506-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:00.265673-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:00.279098-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeRGB>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:00.302372-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<DynamicTypeSize>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:00.302508-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing State's value outside of being installed on a View. This will result in a constant Binding of the initial value and will not update.
+2026-12-30 15:44:00.302604-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:00.302910-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:00.303301-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeRGB>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:00.320160-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:00.374410-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:00.374598-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:00.386127-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:00.402661-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeRGB>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:00.403016-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeRGB>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:00.403333-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:00.403558-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:00.408940-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeRGB>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:00.441991-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:00.442230-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:02.893989-0800 LoopflowiOS[93458:47644864] [perf] launch tasks_current ms=6399.0
+2026-12-30 15:44:02.938897-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:02.939100-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:02.939199-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<Optional<SceneActivity>>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:02.939273-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:02.939334-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:02.952587-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:03.031375-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:03.048964-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:03.049143-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:03.049212-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<Optional<SceneActivity>>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:03.049308-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:03.049371-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:03.050717-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:03.051417-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:03.067697-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing State's value outside of being installed on a View. This will result in a constant Binding of the initial value and will not update.
+2026-12-30 15:44:03.104719-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:03.105115-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:03.125128-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:03.145355-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:03.165926-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:03.168082-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:03.237014-0800 LoopflowiOS[93458:47644864] [chat-tail-cache] Couldn't read a cached Session transcript
+2026-12-30 15:44:03.239231-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:03.239434-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:03.239845-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<OpenURLAction>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:03.240316-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:03.240384-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:03.251539-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing State's value outside of being installed on a View. This will result in a constant Binding of the initial value and will not update.
+2026-12-30 15:44:03.251671-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:03.693009-0800 LoopflowiOS[93458:47644864] [perf] launch tasks_saved ms=7198.0
+2026-12-30 15:44:04.816559-0800 LoopflowiOS[93458:47644864] [Invalid Configuration] <OnScrollGeometryChange Modifier> tried to update multiple times per frame.
+2026-12-30 15:44:06.505189-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.505377-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.505470-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<Optional<SceneActivity>>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.505583-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.505661-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.506695-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.507444-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.507835-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.507915-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.508009-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<Optional<SceneActivity>>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.508083-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.508179-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.510011-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.510702-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.517330-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.517576-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.518245-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.518577-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.535743-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.537897-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.574615-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing State's value outside of being installed on a View. This will result in a constant Binding of the initial value and will not update.
+2026-12-30 15:44:06.583419-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing State's value outside of being installed on a View. This will result in a constant Binding of the initial value and will not update.
+2026-12-30 15:44:06.598985-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.599300-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.609870-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<DynamicTypeSize>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.610035-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing State's value outside of being installed on a View. This will result in a constant Binding of the initial value and will not update.
+2026-12-30 15:44:06.610195-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.623979-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.633712-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeRGB>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.653690-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<DynamicTypeSize>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.653834-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing State's value outside of being installed on a View. This will result in a constant Binding of the initial value and will not update.
+2026-12-30 15:44:06.653975-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.654303-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.654593-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeRGB>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.672932-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.726102-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.726266-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.737845-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.754776-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeRGB>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.755094-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeRGB>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.755435-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.755734-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.761048-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeRGB>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.796945-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.797228-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.838136-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.838273-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.838328-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<Optional<SceneActivity>>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.838385-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.838432-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.839885-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.840529-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.840849-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.840935-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.840986-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<Optional<SceneActivity>>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.844463-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.844513-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.844559-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.845173-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.846357-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing State's value outside of being installed on a View. This will result in a constant Binding of the initial value and will not update.
+2026-12-30 15:44:06.854815-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.855027-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.855672-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.856003-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.856561-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.859963-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.860917-0800 LoopflowiOS[93458:47644864] [chat-tail-cache] Couldn't read a cached Session transcript
+2026-12-30 15:44:06.861172-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.861245-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.861431-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<OpenURLAction>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.861583-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.865047-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:06.865194-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing State's value outside of being installed on a View. This will result in a constant Binding of the initial value and will not update.
+2026-12-30 15:44:06.865321-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:07.981893-0800 LoopflowiOS[93458:47644864] [Invalid Configuration] <OnScrollGeometryChange Modifier> tried to update multiple times per frame.
+2026-12-30 15:44:09.690578-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.690754-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.690847-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<Optional<SceneActivity>>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.690925-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.691028-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.693957-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.694669-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.695046-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.695111-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.695179-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<Optional<SceneActivity>>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.700145-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.700237-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.700326-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.701045-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.707718-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.708636-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.709299-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.709640-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.710961-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.711407-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.716119-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing State's value outside of being installed on a View. This will result in a constant Binding of the initial value and will not update.
+2026-12-30 15:44:09.716435-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing State's value outside of being installed on a View. This will result in a constant Binding of the initial value and will not update.
+2026-12-30 15:44:09.717080-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.717255-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.717766-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<DynamicTypeSize>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.726923-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing State's value outside of being installed on a View. This will result in a constant Binding of the initial value and will not update.
+2026-12-30 15:44:09.727055-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.727388-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.727667-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeRGB>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.733437-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<DynamicTypeSize>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.733507-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing State's value outside of being installed on a View. This will result in a constant Binding of the initial value and will not update.
+2026-12-30 15:44:09.733585-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.733868-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.734131-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeRGB>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.739612-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.741775-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.741854-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.742202-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.744248-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeRGB>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.744451-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeRGB>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.744782-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.744985-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.745203-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeRGB>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.747136-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.747330-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.775972-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.776130-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.776237-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<Optional<SceneActivity>>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.776338-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.776405-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.777230-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.777889-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.778217-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.778280-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.778351-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<Optional<SceneActivity>>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.783543-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.783627-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.783687-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.784370-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.785590-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing State's value outside of being installed on a View. This will result in a constant Binding of the initial value and will not update.
+2026-12-30 15:44:09.793723-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.793966-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.794623-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.794979-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.795708-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.796062-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.796996-0800 LoopflowiOS[93458:47644864] [chat-tail-cache] Couldn't read a cached Session transcript
+2026-12-30 15:44:09.797250-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.797322-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.797534-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<OpenURLAction>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.797703-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.797767-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:09.799376-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing State's value outside of being installed on a View. This will result in a constant Binding of the initial value and will not update.
+2026-12-30 15:44:09.799513-0800 LoopflowiOS[93458:47644864] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:44:10.902041-0800 LoopflowiOS[93458:47644864] [Invalid Configuration] <OnScrollGeometryChange Modifier> tried to update multiple times per frame.
+Test Case '-[LoopflowiOSTests.SessionChatTests testChatShowsCheckoutSnapshots]' passed (12.758 seconds).
+Test Suite 'SessionChatTests' passed at 2026-12-30 15:44:12.599.
+	 Executed 1 test, with 0 failures (0 unexpected) in 12.758 (12.759) seconds
+Test Suite 'LoopflowiOSTests.xctest' passed at 2026-12-30 15:44:12.599.
+	 Executed 1 test, with 0 failures (0 unexpected) in 12.758 (12.759) seconds
+Test Suite 'Selected tests' passed at 2026-12-30 15:44:12.600.
+	 Executed 1 test, with 0 failures (0 unexpected) in 12.758 (12.760) seconds
+2026-12-30 15:44:40.424 xcodebuild[92929:47642448] [MT] IDETestOperationsObserverDebug: 48.598 elapsed -- Testing started completed.
+2026-12-30 15:44:40.424 xcodebuild[92929:47642448] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
+2026-12-30 15:44:40.424 xcodebuild[92929:47642448] [MT] IDETestOperationsObserverDebug: 48.598 sec, +48.598 sec -- end
+
+Test session results, code coverage, and logs:
+	/var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/loopflow-ios-screens-qivkip80/screens.xcresult
+
+** TEST EXECUTE SUCCEEDED **
+
+Testing started
+Exported 6 attachments for: SessionChatTests/testChatShowsCheckoutSnapshots():
+File: 79F39584-8BE2-48AA-800F-45EB63E5B7ED.png, suggested name: "chat-checkout-patch-Terracotta_0_AEDF571D-A310-45E9-9C3C-8637DA6D38B0.png"
+File: 27C819D7-6CC1-491E-82AD-E9858F204D02.png, suggested name: "chat-checkout-snapshots-Terracotta_0_38B07A11-B2A1-4BA6-8188-A21A8A41AF5B.png"
+File: 5A7E41C7-F5FE-42A9-844B-F1189C5AE0DF.png, suggested name: "chat-checkout-patch-Loopflow Dark_0_7A221243-3A8D-463F-9984-00E3902A57CA.png"
+File: AA6842AA-5EF0-4677-BAF7-F2AA17B837BE.png, suggested name: "chat-checkout-snapshots-Loopflow Dark_0_5C5F2217-4118-4E3D-80FC-63A9843A90D3.png"
+File: D67AC2E6-DA3A-4BE0-AD37-D7EEA2A1CD2B.png, suggested name: "chat-checkout-patch-Loopflow Light_0_75D1D6A8-E75D-4AF3-B402-505729B9A150.png"
+File: 959ABD0F-3341-46F9-9A95-230D8161BEAA.png, suggested name: "chat-checkout-snapshots-Loopflow Light_0_4891F657-0514-48E5-BE48-D376C6B55637.png"
+
+Generated manifest file with attachment details: /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/loopflow-ios-screens-qivkip80/export/manifest.json
+/Users/jack/.lf/workspaces/loopflow-306e2db2/8a225d-move-turn-diff/.lf/scratch/screens/b/chat-checkout-patch-Loopflow-Dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/8a225d-move-turn-diff/.lf/scratch/screens/b/chat-checkout-patch-Loopflow-Light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/8a225d-move-turn-diff/.lf/scratch/screens/b/chat-checkout-patch-Terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/8a225d-move-turn-diff/.lf/scratch/screens/b/chat-checkout-snapshots-Loopflow-Dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/8a225d-move-turn-diff/.lf/scratch/screens/b/chat-checkout-snapshots-Loopflow-Light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/8a225d-move-turn-diff/.lf/scratch/screens/b/chat-checkout-snapshots-Terracotta.png

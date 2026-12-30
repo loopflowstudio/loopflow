@@ -90,29 +90,11 @@ Migration-only pieces: none (pure client UI state + test harness; zero wire/SQLi
 
 ## Passes
 
-### Pass 1 — One interval identity, model disclosure, card wiring, macOS risk check (can prove the plan wrong)
-1. In `swift/Loopflow/Views/Chat/ChatTimelineProjection.swift`: add `extension SessionTurnDiff: Identifiable` with `struct ID: Hashable, Sendable { beforeOID, afterOID, recordedAt }`; change `ChatTimelineTarget.diff` to carry `SessionTurnDiff.ID`; `scrollTargets` appends `.diff(diff.id)`; `placing` dedups with `Set<SessionTurnDiff.ID>`.
-2. Add `expandedDiffs: Set<SessionTurnDiff.ID>`, `isExpanded(_ id: SessionTurnDiff.ID) -> Bool`, and `toggleExpanded(_ id: SessionTurnDiff.ID)` (via `disclose { }`) in `swift/Loopflow/Views/Chat/SessionChatModel.swift`.
-3. In `SessionChatView.timeline`, build the ID → interval lookup from `turnDiffs` and resolve `case .diff(let id)`. Update `ChatTurnDiffCard` to take `let model: SessionChatModel`, drop `@State expanded`, read `model.isExpanded(interval.id)`, and call `willToggleDisclosure(expanded); model.toggleExpanded(interval.id)`. Pass `SessionChatModel()` in `ChatTurnDiffTests.expandedTurnFlagsOnlyTruncatedPatches`.
-4. Unit tests in `SessionChatModelTests`: toggling an unjoined diff's ID marks it expanded, clears `isFollowingLatest`, and bumps `disclosureRevision`; the same interval with `turn` populated has an equal ID and stays expanded; a different `recordedAt` is not expanded; toggling again collapses it. One projection test: `scrollTargets` for an interval before and after its join yields the same `.diff` target.
-5. View test for the join (`SessionChatViewTests`): open the card with `readTurnDiffs` answering the unjoined interval, let a refresh answer the joined one, and assert `main.swift` stays on screen with exactly one `readPatch` call.
-6. Run `SessionChatViewTests.findAndFocusReturnFromInsideAnExpandedDiff` right away. Its tail keeps the `passage` assertion (reworded: the patch no longer collapses) and then waits for `main.swift` to reappear in `restored` with no press. That tail is the remount check; no separate remount test.
+### Pass 1 — 90f6ee3f44 keeps disclosure and row identity on the same interval. Six focused Mac tests passed, including one patch read across a late join and automatic reopening at the saved passage after Terminal.
 
-### Pass 2 — iPhone `HeldServer` patch response + Simulator capture + pixel assertions
-1. Move `checkColor(_:fill:theme:)` from `MachineThemeTests.swift` into `SimulatorCapture.swift` and add `width: CGFloat = 390` to `capturePixels(_:name:width:interact:)`.
-2. Update `HeldServer` (`swift/LoopflowiOSTests/WorkFeedTests.swift`):
-   - Make `showTurnDiffs(joining:)` `@discardableResult` returning `[SessionTurnDiff]`.
-   - Add `private(set) var patchReads: [JSONValue] = []` and handle `kind == "work.diff"` with `operation?["path"] is NSNull`, returning a 3-file `+18 −2` short-line patch (with `-2` in file 3) and echoing `base_commit`/`head_commit`.
-3. Update `SessionChatTests.testChatShowsCheckoutSnapshots` (`swift/LoopflowiOSTests/SessionChatTests.swift`):
-   - Use the `[SessionTurnDiff]` returned by `showTurnDiffs(joining: turn)` (removing the second `loadTurnDiffs()` call).
-   - Capture `chat-checkout-snapshots-<theme>` collapsed via `capture(window, name:)`.
-   - Call `stream.model.toggleExpanded(diffs[0].id)`, wait via `Self.until` for `patchReads` matching `diffs[0].beforeOID` and `diffs[0].afterOID`, then call `stream.model.jumpToLatest()`.
-   - Capture `chat-checkout-patch-<theme>` via `capturePixels(..., width: 375)` and assert both composited `diffAdded` and `diffRemoved` line fills over `codeWell.over(stage)` in all three themes.
+### Pass 2 — 6c59ee7f01 serves the three-file patch from HeldServer and captures both states in one window. The Simulator test passed all three theme and request checks.
 
-### Pass 3 — Playbook, design discipline, and visual verification
-1. Verify `.lf/qa/iphone-simulator.md` (already updated in `write-docs` for `0 of 6 differ` and null-path `work.diff` / `patchReads`) stays accurate to the implemented test and passes `uv run python scripts/check_repo_rules.py`.
-2. Run macOS `DesignDisciplineTests|DesignRatchetTests` and `uv run python scripts/loopflow-dev.py screenshots`; verify turn-diff Desktop scene is unchanged against `main`.
-3. Run the iPhone Simulator two-directory determinism check (`0 of 6 differ`) and inspect all six rendered PNGs (`chat-checkout-snapshots-*` and `chat-checkout-patch-*` across Loopflow Light, Loopflow Dark, Terracotta) directly.
+### Pass 3 — Verified 6c59ee7f01 against 25430941b5. Inspected six iPhone images (.lf/scratch/screens/a) and three desktop-pinned-diff scenes. Repeat iPhone 0 of 6 differ, collapsed iPhone and Desktop each 0 of 3 differ from main. Design checks (15) and repo rules passed. Three unrelated Desktop scenes timed out during concurrent builds. The full capture passed in isolation with unchanged deadlines (.lf/scratch/desktop-isolated.log).
 
 ## Edited docs
 

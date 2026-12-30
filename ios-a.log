@@ -1,0 +1,1211 @@
+Monitoring boot status for Loopflow iOS tests (869C6902-3627-4241-8769-5EBC490B109B).
+Booting device...
+[2026-12-30 23:37:20 +0000] Status=0, isTerminal=NO, Elapsed=00:00.
+	Booting
+
+[2026-12-30 23:37:23 +0000] Status=1, isTerminal=NO, Elapsed=00:03.
+	Waiting on BackBoard
+
+[2026-12-30 23:37:25 +0000] Status=2, isTerminal=NO, Elapsed=00:04.
+	Waiting on Data Migration
+		Reason:Preparing to migrate
+		Migration Elapsed:00:00 seconds
+
+[2026-12-30 23:37:25 +0000] Status=2, isTerminal=NO, Elapsed=00:04.
+	Waiting on Data Migration
+		Reason:Gathering plugins
+		Migration Elapsed:00:00 seconds
+
+[2026-12-30 23:37:25 +0000] Status=2, isTerminal=NO, Elapsed=00:04.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.MobileContainerManager.ContainerMigrator (ContainerMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:00 seconds
+
+[2026-12-30 23:37:26 +0000] Status=2, isTerminal=NO, Elapsed=00:05.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:01 seconds
+
+[2026-12-30 23:37:27 +0000] Status=2, isTerminal=NO, Elapsed=00:06.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:02 seconds
+
+[2026-12-30 23:37:28 +0000] Status=2, isTerminal=NO, Elapsed=00:07.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:03 seconds
+
+[2026-12-30 23:37:29 +0000] Status=2, isTerminal=NO, Elapsed=00:08.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:04 seconds
+
+[2026-12-30 23:37:30 +0000] Status=2, isTerminal=NO, Elapsed=00:09.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:05 seconds
+
+[2026-12-30 23:37:31 +0000] Status=2, isTerminal=NO, Elapsed=00:10.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:06 seconds
+
+[2026-12-30 23:37:32 +0000] Status=2, isTerminal=NO, Elapsed=00:11.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:07 seconds
+
+[2026-12-30 23:37:33 +0000] Status=2, isTerminal=NO, Elapsed=00:12.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:08 seconds
+
+[2026-12-30 23:37:34 +0000] Status=2, isTerminal=NO, Elapsed=00:13.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:09 seconds
+
+[2026-12-30 23:37:35 +0000] Status=2, isTerminal=NO, Elapsed=00:14.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:10 seconds
+
+[2026-12-30 23:37:36 +0000] Status=2, isTerminal=NO, Elapsed=00:15.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:11 seconds
+
+[2026-12-30 23:37:37 +0000] Status=2, isTerminal=NO, Elapsed=00:16.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:12 seconds
+
+[2026-12-30 23:37:38 +0000] Status=2, isTerminal=NO, Elapsed=00:17.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:13 seconds
+
+[2026-12-30 23:37:39 +0000] Status=2, isTerminal=NO, Elapsed=00:18.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.securityd.KeychainMigrator (KeychainMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:14 seconds
+
+[2026-12-30 23:37:40 +0000] Status=2, isTerminal=NO, Elapsed=00:19.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.managedconfiguration.migrator (MCProfile.migrator, user-agnostic)
+		Migration Elapsed:00:15 seconds
+
+[2026-12-30 23:37:41 +0000] Status=2, isTerminal=NO, Elapsed=00:20.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.managedconfiguration.migrator (MCProfile.migrator, user-agnostic)
+		Migration Elapsed:00:16 seconds
+
+[2026-12-30 23:37:42 +0000] Status=2, isTerminal=NO, Elapsed=00:21.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.MobileSafari.migrator (MobileSafari.migrator)
+		Migration Elapsed:00:17 seconds
+
+[2026-12-30 23:37:43 +0000] Status=2, isTerminal=NO, Elapsed=00:22.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:18 seconds
+
+[2026-12-30 23:37:44 +0000] Status=2, isTerminal=NO, Elapsed=00:23.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:19 seconds
+
+[2026-12-30 23:37:45 +0000] Status=2, isTerminal=NO, Elapsed=00:24.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:20 seconds
+
+[2026-12-30 23:37:46 +0000] Status=2, isTerminal=NO, Elapsed=00:25.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:21 seconds
+
+[2026-12-30 23:37:47 +0000] Status=2, isTerminal=NO, Elapsed=00:26.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:22 seconds
+
+[2026-12-30 23:37:48 +0000] Status=2, isTerminal=NO, Elapsed=00:27.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:23 seconds
+
+[2026-12-30 23:37:49 +0000] Status=2, isTerminal=NO, Elapsed=00:28.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:24 seconds
+
+[2026-12-30 23:37:50 +0000] Status=2, isTerminal=NO, Elapsed=00:29.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:25 seconds
+
+[2026-12-30 23:37:51 +0000] Status=2, isTerminal=NO, Elapsed=00:30.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:26 seconds
+
+[2026-12-30 23:37:52 +0000] Status=2, isTerminal=NO, Elapsed=00:31.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:27 seconds
+
+[2026-12-30 23:37:53 +0000] Status=2, isTerminal=NO, Elapsed=00:32.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:28 seconds
+
+[2026-12-30 23:37:54 +0000] Status=2, isTerminal=NO, Elapsed=00:33.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:29 seconds
+
+[2026-12-30 23:37:55 +0000] Status=2, isTerminal=NO, Elapsed=00:34.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:30 seconds
+
+[2026-12-30 23:37:56 +0000] Status=2, isTerminal=NO, Elapsed=00:35.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:31 seconds
+
+[2026-12-30 23:37:57 +0000] Status=2, isTerminal=NO, Elapsed=00:36.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:32 seconds
+
+[2026-12-30 23:37:58 +0000] Status=2, isTerminal=NO, Elapsed=00:37.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:33 seconds
+
+[2026-12-30 23:37:59 +0000] Status=2, isTerminal=NO, Elapsed=00:38.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:34 seconds
+
+[2026-12-30 23:38:00 +0000] Status=2, isTerminal=NO, Elapsed=00:39.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:35 seconds
+
+[2026-12-30 23:38:01 +0000] Status=2, isTerminal=NO, Elapsed=00:40.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:36 seconds
+
+[2026-12-30 23:38:02 +0000] Status=2, isTerminal=NO, Elapsed=00:41.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:37 seconds
+
+[2026-12-30 23:38:03 +0000] Status=2, isTerminal=NO, Elapsed=00:42.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:38 seconds
+
+[2026-12-30 23:38:04 +0000] Status=2, isTerminal=NO, Elapsed=00:43.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:39 seconds
+
+[2026-12-30 23:38:05 +0000] Status=2, isTerminal=NO, Elapsed=00:44.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:40 seconds
+
+[2026-12-30 23:38:06 +0000] Status=2, isTerminal=NO, Elapsed=00:45.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:41 seconds
+
+[2026-12-30 23:38:07 +0000] Status=2, isTerminal=NO, Elapsed=00:46.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:42 seconds
+
+[2026-12-30 23:38:08 +0000] Status=2, isTerminal=NO, Elapsed=00:47.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:43 seconds
+
+[2026-12-30 23:38:09 +0000] Status=2, isTerminal=NO, Elapsed=00:48.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:44 seconds
+
+[2026-12-30 23:38:10 +0000] Status=2, isTerminal=NO, Elapsed=00:49.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:45 seconds
+
+[2026-12-30 23:38:11 +0000] Status=2, isTerminal=NO, Elapsed=00:50.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:46 seconds
+
+[2026-12-30 23:38:12 +0000] Status=2, isTerminal=NO, Elapsed=00:51.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:47 seconds
+
+[2026-12-30 23:38:13 +0000] Status=2, isTerminal=NO, Elapsed=00:52.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:48 seconds
+
+[2026-12-30 23:38:14 +0000] Status=2, isTerminal=NO, Elapsed=00:53.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:49 seconds
+
+[2026-12-30 23:38:15 +0000] Status=2, isTerminal=NO, Elapsed=00:54.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:50 seconds
+
+[2026-12-30 23:38:16 +0000] Status=2, isTerminal=NO, Elapsed=00:55.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:51 seconds
+
+[2026-12-30 23:38:17 +0000] Status=2, isTerminal=NO, Elapsed=00:56.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:52 seconds
+
+[2026-12-30 23:38:18 +0000] Status=2, isTerminal=NO, Elapsed=00:57.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:53 seconds
+
+[2026-12-30 23:38:19 +0000] Status=2, isTerminal=NO, Elapsed=00:58.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:54 seconds
+
+[2026-12-30 23:38:20 +0000] Status=2, isTerminal=NO, Elapsed=00:59.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:55 seconds
+
+[2026-12-30 23:38:21 +0000] Status=2, isTerminal=NO, Elapsed=01:00.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:56 seconds
+
+[2026-12-30 23:38:22 +0000] Status=2, isTerminal=NO, Elapsed=01:01.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:57 seconds
+
+[2026-12-30 23:38:23 +0000] Status=2, isTerminal=NO, Elapsed=01:02.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:58 seconds
+
+[2026-12-30 23:38:24 +0000] Status=2, isTerminal=NO, Elapsed=01:03.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:00:59 seconds
+
+[2026-12-30 23:38:25 +0000] Status=2, isTerminal=NO, Elapsed=01:04.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:00 seconds
+
+[2026-12-30 23:38:26 +0000] Status=2, isTerminal=NO, Elapsed=01:05.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:01 seconds
+
+[2026-12-30 23:38:27 +0000] Status=2, isTerminal=NO, Elapsed=01:06.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:02 seconds
+
+[2026-12-30 23:38:28 +0000] Status=2, isTerminal=NO, Elapsed=01:07.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:03 seconds
+
+[2026-12-30 23:38:29 +0000] Status=2, isTerminal=NO, Elapsed=01:08.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:04 seconds
+
+[2026-12-30 23:38:30 +0000] Status=2, isTerminal=NO, Elapsed=01:09.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:05 seconds
+
+[2026-12-30 23:38:31 +0000] Status=2, isTerminal=NO, Elapsed=01:10.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:06 seconds
+
+[2026-12-30 23:38:32 +0000] Status=2, isTerminal=NO, Elapsed=01:11.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:07 seconds
+
+[2026-12-30 23:38:33 +0000] Status=2, isTerminal=NO, Elapsed=01:12.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:08 seconds
+
+[2026-12-30 23:38:34 +0000] Status=2, isTerminal=NO, Elapsed=01:13.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:09 seconds
+
+[2026-12-30 23:38:35 +0000] Status=2, isTerminal=NO, Elapsed=01:14.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:10 seconds
+
+[2026-12-30 23:38:36 +0000] Status=2, isTerminal=NO, Elapsed=01:15.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:11 seconds
+
+[2026-12-30 23:38:37 +0000] Status=2, isTerminal=NO, Elapsed=01:16.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:12 seconds
+
+[2026-12-30 23:38:38 +0000] Status=2, isTerminal=NO, Elapsed=01:17.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:13 seconds
+
+[2026-12-30 23:38:39 +0000] Status=2, isTerminal=NO, Elapsed=01:18.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:14 seconds
+
+[2026-12-30 23:38:40 +0000] Status=2, isTerminal=NO, Elapsed=01:19.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:15 seconds
+
+[2026-12-30 23:38:41 +0000] Status=2, isTerminal=NO, Elapsed=01:20.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:16 seconds
+
+[2026-12-30 23:38:42 +0000] Status=2, isTerminal=NO, Elapsed=01:21.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:17 seconds
+
+[2026-12-30 23:38:43 +0000] Status=2, isTerminal=NO, Elapsed=01:22.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:18 seconds
+
+[2026-12-30 23:38:44 +0000] Status=2, isTerminal=NO, Elapsed=01:23.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:19 seconds
+
+[2026-12-30 23:38:45 +0000] Status=2, isTerminal=NO, Elapsed=01:24.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:20 seconds
+
+[2026-12-30 23:38:46 +0000] Status=2, isTerminal=NO, Elapsed=01:25.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:21 seconds
+
+[2026-12-30 23:38:47 +0000] Status=2, isTerminal=NO, Elapsed=01:26.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:22 seconds
+
+[2026-12-30 23:38:48 +0000] Status=2, isTerminal=NO, Elapsed=01:27.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:23 seconds
+
+[2026-12-30 23:38:49 +0000] Status=2, isTerminal=NO, Elapsed=01:28.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:24 seconds
+
+[2026-12-30 23:38:50 +0000] Status=2, isTerminal=NO, Elapsed=01:29.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:25 seconds
+
+[2026-12-30 23:38:51 +0000] Status=2, isTerminal=NO, Elapsed=01:30.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:26 seconds
+
+[2026-12-30 23:38:52 +0000] Status=2, isTerminal=NO, Elapsed=01:31.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:27 seconds
+
+[2026-12-30 23:38:53 +0000] Status=2, isTerminal=NO, Elapsed=01:32.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:28 seconds
+
+[2026-12-30 23:38:54 +0000] Status=2, isTerminal=NO, Elapsed=01:33.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:29 seconds
+
+[2026-12-30 23:38:55 +0000] Status=2, isTerminal=NO, Elapsed=01:34.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:30 seconds
+
+[2026-12-30 23:38:56 +0000] Status=2, isTerminal=NO, Elapsed=01:35.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:31 seconds
+
+[2026-12-30 23:38:57 +0000] Status=2, isTerminal=NO, Elapsed=01:36.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:32 seconds
+
+[2026-12-30 23:38:58 +0000] Status=2, isTerminal=NO, Elapsed=01:37.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:33 seconds
+
+[2026-12-30 23:38:59 +0000] Status=2, isTerminal=NO, Elapsed=01:38.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:34 seconds
+
+[2026-12-30 23:39:00 +0000] Status=2, isTerminal=NO, Elapsed=01:39.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:35 seconds
+
+[2026-12-30 23:39:01 +0000] Status=2, isTerminal=NO, Elapsed=01:40.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:36 seconds
+
+[2026-12-30 23:39:02 +0000] Status=2, isTerminal=NO, Elapsed=01:41.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:37 seconds
+
+[2026-12-30 23:39:03 +0000] Status=2, isTerminal=NO, Elapsed=01:42.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:38 seconds
+
+[2026-12-30 23:39:04 +0000] Status=2, isTerminal=NO, Elapsed=01:43.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:39 seconds
+
+[2026-12-30 23:39:05 +0000] Status=2, isTerminal=NO, Elapsed=01:44.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:40 seconds
+
+[2026-12-30 23:39:06 +0000] Status=2, isTerminal=NO, Elapsed=01:45.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:41 seconds
+
+[2026-12-30 23:39:07 +0000] Status=2, isTerminal=NO, Elapsed=01:46.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:42 seconds
+
+[2026-12-30 23:39:08 +0000] Status=2, isTerminal=NO, Elapsed=01:47.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:43 seconds
+
+[2026-12-30 23:39:09 +0000] Status=2, isTerminal=NO, Elapsed=01:48.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:44 seconds
+
+[2026-12-30 23:39:10 +0000] Status=2, isTerminal=NO, Elapsed=01:49.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:45 seconds
+
+[2026-12-30 23:39:11 +0000] Status=2, isTerminal=NO, Elapsed=01:50.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:46 seconds
+
+[2026-12-30 23:39:12 +0000] Status=2, isTerminal=NO, Elapsed=01:51.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:47 seconds
+
+[2026-12-30 23:39:13 +0000] Status=2, isTerminal=NO, Elapsed=01:52.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:48 seconds
+
+[2026-12-30 23:39:14 +0000] Status=2, isTerminal=NO, Elapsed=01:53.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:49 seconds
+
+[2026-12-30 23:39:15 +0000] Status=2, isTerminal=NO, Elapsed=01:54.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:50 seconds
+
+[2026-12-30 23:39:16 +0000] Status=2, isTerminal=NO, Elapsed=01:55.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:51 seconds
+
+[2026-12-30 23:39:17 +0000] Status=2, isTerminal=NO, Elapsed=01:56.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:52 seconds
+
+[2026-12-30 23:39:18 +0000] Status=2, isTerminal=NO, Elapsed=01:57.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:53 seconds
+
+[2026-12-30 23:39:19 +0000] Status=2, isTerminal=NO, Elapsed=01:58.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:54 seconds
+
+[2026-12-30 23:39:20 +0000] Status=2, isTerminal=NO, Elapsed=01:59.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:55 seconds
+
+[2026-12-30 23:39:21 +0000] Status=2, isTerminal=NO, Elapsed=02:00.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:56 seconds
+
+[2026-12-30 23:39:22 +0000] Status=2, isTerminal=NO, Elapsed=02:01.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:57 seconds
+
+[2026-12-30 23:39:23 +0000] Status=2, isTerminal=NO, Elapsed=02:02.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:58 seconds
+
+[2026-12-30 23:39:24 +0000] Status=2, isTerminal=NO, Elapsed=02:03.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:01:59 seconds
+
+[2026-12-30 23:39:25 +0000] Status=2, isTerminal=NO, Elapsed=02:04.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:00 seconds
+
+[2026-12-30 23:39:26 +0000] Status=2, isTerminal=NO, Elapsed=02:05.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:01 seconds
+
+[2026-12-30 23:39:27 +0000] Status=2, isTerminal=NO, Elapsed=02:06.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:02 seconds
+
+[2026-12-30 23:39:28 +0000] Status=2, isTerminal=NO, Elapsed=02:07.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:03 seconds
+
+[2026-12-30 23:39:29 +0000] Status=2, isTerminal=NO, Elapsed=02:08.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:04 seconds
+
+[2026-12-30 23:39:30 +0000] Status=2, isTerminal=NO, Elapsed=02:09.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:05 seconds
+
+[2026-12-30 23:39:31 +0000] Status=2, isTerminal=NO, Elapsed=02:10.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:06 seconds
+
+[2026-12-30 23:39:32 +0000] Status=2, isTerminal=NO, Elapsed=02:11.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:07 seconds
+
+[2026-12-30 23:39:33 +0000] Status=2, isTerminal=NO, Elapsed=02:12.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:08 seconds
+
+[2026-12-30 23:39:34 +0000] Status=2, isTerminal=NO, Elapsed=02:13.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:09 seconds
+
+[2026-12-30 23:39:35 +0000] Status=2, isTerminal=NO, Elapsed=02:14.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:10 seconds
+
+[2026-12-30 23:39:36 +0000] Status=2, isTerminal=NO, Elapsed=02:15.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:11 seconds
+
+[2026-12-30 23:39:37 +0000] Status=2, isTerminal=NO, Elapsed=02:16.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:12 seconds
+
+[2026-12-30 23:39:38 +0000] Status=2, isTerminal=NO, Elapsed=02:17.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:13 seconds
+
+[2026-12-30 23:39:39 +0000] Status=2, isTerminal=NO, Elapsed=02:18.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:14 seconds
+
+[2026-12-30 23:39:40 +0000] Status=2, isTerminal=NO, Elapsed=02:19.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:15 seconds
+
+[2026-12-30 23:39:41 +0000] Status=2, isTerminal=NO, Elapsed=02:20.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:16 seconds
+
+[2026-12-30 23:39:42 +0000] Status=2, isTerminal=NO, Elapsed=02:21.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:17 seconds
+
+[2026-12-30 23:39:43 +0000] Status=2, isTerminal=NO, Elapsed=02:22.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:18 seconds
+
+[2026-12-30 23:39:44 +0000] Status=2, isTerminal=NO, Elapsed=02:23.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:19 seconds
+
+[2026-12-30 23:39:45 +0000] Status=2, isTerminal=NO, Elapsed=02:24.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:20 seconds
+
+[2026-12-30 23:39:46 +0000] Status=2, isTerminal=NO, Elapsed=02:25.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:21 seconds
+
+[2026-12-30 23:39:47 +0000] Status=2, isTerminal=NO, Elapsed=02:26.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:22 seconds
+
+[2026-12-30 23:39:48 +0000] Status=2, isTerminal=NO, Elapsed=02:27.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:23 seconds
+
+[2026-12-30 23:39:49 +0000] Status=2, isTerminal=NO, Elapsed=02:28.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:24 seconds
+
+[2026-12-30 23:39:50 +0000] Status=2, isTerminal=NO, Elapsed=02:29.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:25 seconds
+
+[2026-12-30 23:39:51 +0000] Status=2, isTerminal=NO, Elapsed=02:30.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:26 seconds
+
+[2026-12-30 23:39:52 +0000] Status=2, isTerminal=NO, Elapsed=02:31.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:27 seconds
+
+[2026-12-30 23:39:53 +0000] Status=2, isTerminal=NO, Elapsed=02:32.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:28 seconds
+
+[2026-12-30 23:39:54 +0000] Status=2, isTerminal=NO, Elapsed=02:33.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:29 seconds
+
+[2026-12-30 23:39:55 +0000] Status=2, isTerminal=NO, Elapsed=02:34.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:30 seconds
+
+[2026-12-30 23:39:56 +0000] Status=2, isTerminal=NO, Elapsed=02:35.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:31 seconds
+
+[2026-12-30 23:39:57 +0000] Status=2, isTerminal=NO, Elapsed=02:36.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:32 seconds
+
+[2026-12-30 23:39:58 +0000] Status=2, isTerminal=NO, Elapsed=02:37.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:33 seconds
+
+[2026-12-30 23:39:59 +0000] Status=2, isTerminal=NO, Elapsed=02:38.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:34 seconds
+
+[2026-12-30 23:40:00 +0000] Status=2, isTerminal=NO, Elapsed=02:39.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:35 seconds
+
+[2026-12-30 23:40:01 +0000] Status=2, isTerminal=NO, Elapsed=02:40.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:36 seconds
+
+[2026-12-30 23:40:02 +0000] Status=2, isTerminal=NO, Elapsed=02:41.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:37 seconds
+
+[2026-12-30 23:40:03 +0000] Status=2, isTerminal=NO, Elapsed=02:42.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:38 seconds
+
+[2026-12-30 23:40:04 +0000] Status=2, isTerminal=NO, Elapsed=02:43.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:39 seconds
+
+[2026-12-30 23:40:05 +0000] Status=2, isTerminal=NO, Elapsed=02:44.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:40 seconds
+
+[2026-12-30 23:40:06 +0000] Status=2, isTerminal=NO, Elapsed=02:45.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:41 seconds
+
+[2026-12-30 23:40:07 +0000] Status=2, isTerminal=NO, Elapsed=02:46.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:42 seconds
+
+[2026-12-30 23:40:08 +0000] Status=2, isTerminal=NO, Elapsed=02:47.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:43 seconds
+
+[2026-12-30 23:40:09 +0000] Status=2, isTerminal=NO, Elapsed=02:48.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:44 seconds
+
+[2026-12-30 23:40:10 +0000] Status=2, isTerminal=NO, Elapsed=02:49.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:45 seconds
+
+[2026-12-30 23:40:11 +0000] Status=2, isTerminal=NO, Elapsed=02:50.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:46 seconds
+
+[2026-12-30 23:40:12 +0000] Status=2, isTerminal=NO, Elapsed=02:51.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:47 seconds
+
+[2026-12-30 23:40:13 +0000] Status=2, isTerminal=NO, Elapsed=02:52.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:48 seconds
+
+[2026-12-30 23:40:14 +0000] Status=2, isTerminal=NO, Elapsed=02:53.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:49 seconds
+
+[2026-12-30 23:40:15 +0000] Status=2, isTerminal=NO, Elapsed=02:54.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:50 seconds
+
+[2026-12-30 23:40:16 +0000] Status=2, isTerminal=NO, Elapsed=02:55.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:51 seconds
+
+[2026-12-30 23:40:17 +0000] Status=2, isTerminal=NO, Elapsed=02:56.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:52 seconds
+
+[2026-12-30 23:40:18 +0000] Status=2, isTerminal=NO, Elapsed=02:57.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:53 seconds
+
+[2026-12-30 23:40:19 +0000] Status=2, isTerminal=NO, Elapsed=02:58.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:54 seconds
+
+[2026-12-30 23:40:20 +0000] Status=2, isTerminal=NO, Elapsed=02:59.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:55 seconds
+
+[2026-12-30 23:40:21 +0000] Status=2, isTerminal=NO, Elapsed=03:00.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.locationd.migrator (CoreLocationMigrator.migrator)
+		Migration Elapsed:02:56 seconds
+
+[2026-12-30 23:40:22 +0000] Status=2, isTerminal=NO, Elapsed=03:01.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.managedconfiguration.mdm.migrator (MCMDM.migrator)
+		Migration Elapsed:02:57 seconds
+
+[2026-12-30 23:40:23 +0000] Status=2, isTerminal=NO, Elapsed=03:02.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.CloudTabsMigrator.migrator (CloudTabsMigrator.migrator)
+		Migration Elapsed:02:58 seconds
+
+[2026-12-30 23:40:24 +0000] Status=4, isTerminal=NO, Elapsed=03:03.
+	Waiting on System App
+
+[2026-12-30 23:40:25 +0000] Status=4, isTerminal=NO, Elapsed=03:04.
+	Waiting on System App
+
+[2026-12-30 23:40:26 +0000] Status=4, isTerminal=NO, Elapsed=03:05.
+	Waiting on System App
+
+[2026-12-30 23:40:27 +0000] Status=4294967295, isTerminal=YES, Elapsed=03:06.
+	Finished
+
+Test Simulator: 869C6902-3627-4241-8769-5EBC490B109B
+Command line invocation:
+    /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild test-without-building -project swift/LoopflowMobile.xcodeproj -scheme LoopflowiOS -destination "platform=iOS Simulator,id=869C6902-3627-4241-8769-5EBC490B109B" -derivedDataPath swift/.build/ios -skipPackagePluginValidation -parallel-testing-enabled NO -jobs 4 ARCHS=arm64 CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- "-only-testing:LoopflowiOSTests/SessionChatTests/testChatShowsCheckoutSnapshots" -resultBundlePath /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/loopflow-ios-screens-r2e85sab/screens.xcresult
+
+Build settings from command line:
+    ARCHS = arm64
+    CODE_SIGN_IDENTITY = -
+    CODE_SIGNING_ALLOWED = YES
+
+Resolve Package Graph
+
+
+Resolved source packages:
+  ViewInspector: https://github.com/nalexn/ViewInspector.git @ 0.10.5
+  Sparkle: https://github.com/sparkle-project/Sparkle @ 2.11.2
+
+Writing result bundle at path:
+	/var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/loopflow-ios-screens-r2e85sab/screens.xcresult
+
+objc[90316]: Class AKAlertImageURLProvider is implemented in both /Library/Developer/CoreSimulator/Volumes/iOS_23F73/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 26.5.simruntime/Contents/Resources/RuntimeRoot/System/Library/PrivateFrameworks/AuthKit.framework/AuthKit (0x1272bddd0) and /Library/Developer/CoreSimulator/Volumes/iOS_23F73/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 26.5.simruntime/Contents/Resources/RuntimeRoot/System/Library/PrivateFrameworks/AuthKitUI.framework/AuthKitUI (0x17b32da08). This may cause spurious casting failures and mysterious crashes. One of the duplicates must be removed or renamed.
+objc[90316]: Class AKBiometricRatchetUtility is implemented in both /Library/Developer/CoreSimulator/Volumes/iOS_23F73/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 26.5.simruntime/Contents/Resources/RuntimeRoot/System/Library/PrivateFrameworks/AuthKit.framework/AuthKit (0x1272bfdd8) and /Library/Developer/CoreSimulator/Volumes/iOS_23F73/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 26.5.simruntime/Contents/Resources/RuntimeRoot/System/Library/PrivateFrameworks/AuthKitUI.framework/AuthKitUI (0x17b32da80). This may cause spurious casting failures and mysterious crashes. One of the duplicates must be removed or renamed.
+2026-12-30 15:41:20.899451-0800 LoopflowiOS[90316:47616090] [General] Failed to send CA Event for app launch measurements for ca_event_type: 0 event_name: com.apple.app_launch_measurement.FirstFramePresentationMetric
+2026-12-30 15:41:20.972612-0800 LoopflowiOS[90316:47616091] [General] Failed to send CA Event for app launch measurements for ca_event_type: 1 event_name: com.apple.app_launch_measurement.ExtendedLaunchMetrics
+Test Suite 'Selected tests' started at 2026-12-30 15:41:21.778.
+Test Suite 'LoopflowiOSTests.xctest' started at 2026-12-30 15:41:21.778.
+Test Suite 'SessionChatTests' started at 2026-12-30 15:41:21.778.
+Test Case '-[LoopflowiOSTests.SessionChatTests testChatShowsCheckoutSnapshots]' started.
+2026-12-30 15:41:21.853315-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:21.853746-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:21.853832-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<Optional<SceneActivity>>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:21.854132-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:21.854238-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:21.854300-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:21.928202-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:21.945605-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:21.945801-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:21.945893-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<Optional<SceneActivity>>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:21.946005-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:21.946088-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:21.949268-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:21.949962-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:22.005715-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:22.006095-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:22.028563-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:22.048969-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:22.088861-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:22.091009-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:22.141007-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing State's value outside of being installed on a View. This will result in a constant Binding of the initial value and will not update.
+2026-12-30 15:41:22.150337-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing State's value outside of being installed on a View. This will result in a constant Binding of the initial value and will not update.
+2026-12-30 15:41:22.167169-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:22.167461-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:22.190099-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<DynamicTypeSize>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:22.191474-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing State's value outside of being installed on a View. This will result in a constant Binding of the initial value and will not update.
+2026-12-30 15:41:22.192371-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:22.207916-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:22.220383-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeRGB>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:22.245582-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<DynamicTypeSize>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:22.245762-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing State's value outside of being installed on a View. This will result in a constant Binding of the initial value and will not update.
+2026-12-30 15:41:22.245907-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:22.246303-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:22.246667-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeRGB>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:22.265036-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:22.318886-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:22.319077-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:22.330747-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:22.347142-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeRGB>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:22.347521-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeRGB>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:22.347856-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:22.348065-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:22.353340-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeRGB>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:22.386231-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:22.386555-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:25.227744-0800 LoopflowiOS[90316:47615672] [perf] launch tasks_current ms=7641.8
+2026-12-30 15:41:25.270285-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:25.270468-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:25.270571-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<Optional<SceneActivity>>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:25.270661-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:25.270717-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:25.272563-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:25.343151-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:25.360947-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:25.361134-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:25.361211-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<Optional<SceneActivity>>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:25.361323-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:25.361391-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:25.365394-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:25.366171-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:25.383586-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing State's value outside of being installed on a View. This will result in a constant Binding of the initial value and will not update.
+2026-12-30 15:41:25.427434-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:25.427801-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:25.449391-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:25.469858-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:25.491372-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:25.493807-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:25.581838-0800 LoopflowiOS[90316:47615672] [chat-tail-cache] Couldn't read a cached Session transcript
+2026-12-30 15:41:25.585130-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:25.585332-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:25.585972-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<OpenURLAction>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:25.586476-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:25.586546-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:25.587306-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing State's value outside of being installed on a View. This will result in a constant Binding of the initial value and will not update.
+2026-12-30 15:41:25.587447-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:26.024317-0800 LoopflowiOS[90316:47615672] [perf] launch tasks_saved ms=8438.4
+2026-12-30 15:41:27.160894-0800 LoopflowiOS[90316:47615672] [Invalid Configuration] <OnScrollGeometryChange Modifier> tried to update multiple times per frame.
+2026-12-30 15:41:28.921082-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:28.921258-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:28.921354-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<Optional<SceneActivity>>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:28.921440-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:28.921511-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:28.927283-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:28.928034-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:28.928491-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:28.928577-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:28.928645-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<Optional<SceneActivity>>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:28.947484-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:28.947595-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:28.947679-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:28.948368-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:28.955025-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:28.963877-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:28.964589-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:28.964980-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:28.982598-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:28.984750-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.028573-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing State's value outside of being installed on a View. This will result in a constant Binding of the initial value and will not update.
+2026-12-30 15:41:29.040234-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing State's value outside of being installed on a View. This will result in a constant Binding of the initial value and will not update.
+2026-12-30 15:41:29.057950-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.058249-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.069141-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<DynamicTypeSize>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.069299-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing State's value outside of being installed on a View. This will result in a constant Binding of the initial value and will not update.
+2026-12-30 15:41:29.069431-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.082852-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.092649-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeRGB>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.112746-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<DynamicTypeSize>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.112896-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing State's value outside of being installed on a View. This will result in a constant Binding of the initial value and will not update.
+2026-12-30 15:41:29.113028-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.113355-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.113645-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeRGB>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.131950-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.183521-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.183717-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.195633-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.212980-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeRGB>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.213293-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeRGB>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.213642-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.213858-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.219145-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeRGB>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.254039-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.254296-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.296827-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.296991-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.297068-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<Optional<SceneActivity>>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.297152-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.297204-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.299884-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.300564-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.300983-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.301070-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.301127-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<Optional<SceneActivity>>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.314506-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.314585-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.314682-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.315372-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.316601-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing State's value outside of being installed on a View. This will result in a constant Binding of the initial value and will not update.
+2026-12-30 15:41:29.332914-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.333258-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.334050-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.334489-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.335239-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.335690-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.336770-0800 LoopflowiOS[90316:47615672] [chat-tail-cache] Couldn't read a cached Session transcript
+2026-12-30 15:41:29.337073-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.337198-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.337419-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<OpenURLAction>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.337633-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.337703-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:29.337829-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing State's value outside of being installed on a View. This will result in a constant Binding of the initial value and will not update.
+2026-12-30 15:41:29.337982-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:30.462565-0800 LoopflowiOS[90316:47615672] [Invalid Configuration] <OnScrollGeometryChange Modifier> tried to update multiple times per frame.
+2026-12-30 15:41:32.160117-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.160319-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.160388-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<Optional<SceneActivity>>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.160486-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.160566-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.161892-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.162588-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.162994-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.163054-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.163099-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<Optional<SceneActivity>>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.171220-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.171291-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.171374-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.172068-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.178542-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.181133-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.181798-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.182167-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.183524-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.183867-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.188419-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing State's value outside of being installed on a View. This will result in a constant Binding of the initial value and will not update.
+2026-12-30 15:41:32.188701-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing State's value outside of being installed on a View. This will result in a constant Binding of the initial value and will not update.
+2026-12-30 15:41:32.189310-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.189483-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.189989-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<DynamicTypeSize>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.194349-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing State's value outside of being installed on a View. This will result in a constant Binding of the initial value and will not update.
+2026-12-30 15:41:32.194476-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.194843-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.195143-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeRGB>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.200463-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<DynamicTypeSize>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.200524-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing State's value outside of being installed on a View. This will result in a constant Binding of the initial value and will not update.
+2026-12-30 15:41:32.200615-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.200888-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.201147-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeRGB>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.209110-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.211165-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.211233-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.211626-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.213580-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeRGB>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.216192-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeRGB>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.216541-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.216740-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.216941-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeRGB>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.218866-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.222846-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.248111-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.248264-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.248337-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<Optional<SceneActivity>>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.248428-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.248522-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.252987-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.253670-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.254022-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.254084-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.254129-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<Optional<SceneActivity>>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.262219-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.262309-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.262382-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.263038-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.264240-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing State's value outside of being installed on a View. This will result in a constant Binding of the initial value and will not update.
+2026-12-30 15:41:32.273877-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.274125-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.274826-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.275166-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.275744-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.276197-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.277112-0800 LoopflowiOS[90316:47615672] [chat-tail-cache] Couldn't read a cached Session transcript
+2026-12-30 15:41:32.277370-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.277444-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.277601-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<OpenURLAction>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.285630-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.285723-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:32.285854-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing State's value outside of being installed on a View. This will result in a constant Binding of the initial value and will not update.
+2026-12-30 15:41:32.285973-0800 LoopflowiOS[90316:47615672] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-30 15:41:33.406233-0800 LoopflowiOS[90316:47615672] [Invalid Configuration] <OnScrollGeometryChange Modifier> tried to update multiple times per frame.
+Test Case '-[LoopflowiOSTests.SessionChatTests testChatShowsCheckoutSnapshots]' passed (13.329 seconds).
+Test Suite 'SessionChatTests' passed at 2026-12-30 15:41:35.108.
+	 Executed 1 test, with 0 failures (0 unexpected) in 13.329 (13.330) seconds
+Test Suite 'LoopflowiOSTests.xctest' passed at 2026-12-30 15:41:35.108.
+	 Executed 1 test, with 0 failures (0 unexpected) in 13.329 (13.330) seconds
+Test Suite 'Selected tests' passed at 2026-12-30 15:41:35.109.
+	 Executed 1 test, with 0 failures (0 unexpected) in 13.329 (13.331) seconds
+2026-12-30 15:42:40.983 xcodebuild[89542:47610788] [MT] IDETestOperationsObserverDebug: 92.180 elapsed -- Testing started completed.
+2026-12-30 15:42:40.983 xcodebuild[89542:47610788] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
+2026-12-30 15:42:40.983 xcodebuild[89542:47610788] [MT] IDETestOperationsObserverDebug: 92.180 sec, +92.180 sec -- end
+
+Test session results, code coverage, and logs:
+	/var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/loopflow-ios-screens-r2e85sab/screens.xcresult
+
+** TEST EXECUTE SUCCEEDED **
+
+Testing started
+Exported 6 attachments for: SessionChatTests/testChatShowsCheckoutSnapshots():
+File: 7F10C654-5616-4EFC-908C-C3CE6CBEB601.png, suggested name: "chat-checkout-patch-Terracotta_0_ACC6ED78-4EE8-4894-A5AD-C9A93247AC0A.png"
+File: 8EB2D6C2-615D-42AC-8622-3065C62EC39E.png, suggested name: "chat-checkout-snapshots-Terracotta_0_BA63343A-A89B-43AE-B08F-DDCFDBD3F054.png"
+File: E3129F15-E3DF-4F2A-8D4A-E69C846FEBE9.png, suggested name: "chat-checkout-patch-Loopflow Dark_0_D02FFCC1-ADA2-4571-950C-755D2A09D585.png"
+File: 2A4776C3-32CF-448D-9F4F-7C3A91CB09A2.png, suggested name: "chat-checkout-snapshots-Loopflow Dark_0_1810C288-6CC7-40A4-B723-B0F856E42154.png"
+File: 2E38DE73-DA79-4B0D-B9DF-E0ADE25F4494.png, suggested name: "chat-checkout-patch-Loopflow Light_0_1BDF028E-38BD-4A24-9D5D-6315520FDCAA.png"
+File: 63826A00-B62E-47BE-93F0-8D036841C5A0.png, suggested name: "chat-checkout-snapshots-Loopflow Light_0_FA590C61-FC26-4419-912B-FABB9B9D0BE1.png"
+
+Generated manifest file with attachment details: /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/loopflow-ios-screens-r2e85sab/export/manifest.json
+/Users/jack/.lf/workspaces/loopflow-306e2db2/8a225d-move-turn-diff/.lf/scratch/screens/a/chat-checkout-patch-Loopflow-Dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/8a225d-move-turn-diff/.lf/scratch/screens/a/chat-checkout-patch-Loopflow-Light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/8a225d-move-turn-diff/.lf/scratch/screens/a/chat-checkout-patch-Terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/8a225d-move-turn-diff/.lf/scratch/screens/a/chat-checkout-snapshots-Loopflow-Dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/8a225d-move-turn-diff/.lf/scratch/screens/a/chat-checkout-snapshots-Loopflow-Light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/8a225d-move-turn-diff/.lf/scratch/screens/a/chat-checkout-snapshots-Terracotta.png

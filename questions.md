@@ -9,3 +9,5 @@
 4. **Capture framing on 375×844 iPhone.** A `3 files · +18 −2` patch with zero context lines is ~640 pt tall plus the skipped-snapshot row, slightly taller than the ~590 pt iPhone Chat viewport. Placing the `-2` lines in file 3 ensures both added and removed fills appear after `jumpToLatest()`. If inspecting the Simulator PNGs shows the card heading scrolled off and we want it in frame, verify in Pass 3 whether the framing looks right or adjust the patch height.
 
 5. **Loaded patch stays card-local `@State`.** A recycled open card re-reads `work.diff` and briefly shows "Loading patch…". Kept out of scope unless Simulator/usage shows visible scroll jitter.
+
+6. **Verified framing.** At 375 pt the expanded image starts partway through Route.swift. Kept the bottom framing to show both types of line, Fork and the skipped snapshot. The collapsed image includes the full heading. The Mac remount test also confirmed the fallback to the saved passage in question 2.

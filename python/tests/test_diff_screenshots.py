@@ -1,16 +1,10 @@
-import sys
 from pathlib import Path
 
 import pytest
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
 
-from scripts import diff_screenshots
-
-
-def _run(monkeypatch, *args):
-    monkeypatch.setattr(sys, "argv", ["diff_screenshots.py", *map(str, args)])
-    return diff_screenshots.main()
+from scripts.diff_screenshots import main
 
 
 @pytest.fixture
@@ -21,19 +15,19 @@ def trees(tmp_path: Path):
     return a, b
 
 
-def test_matches_nested_paths_and_ignores_other_files(trees, monkeypatch, capsys):
+def test_matches_nested_paths_and_ignores_other_files(trees, capsys):
     a, b = trees
     for root in trees:
         (root / "dark").mkdir()
         Image.new("RGB", (2, 2), "white").save(root / "chat.png")
         Image.new("RGB", (2, 2), "black").save(root / "dark/chat.png")
     (a / "manifest.json").write_text("{}")
-    assert _run(monkeypatch, a, b) == 0
+    assert main([str(a), str(b)]) == 0
     assert capsys.readouterr().out == "0 of 2 differ\n"
 
 
 @pytest.mark.parametrize("pixel", [(80, 60, 60, 255), (60, 60, 60, 235)])
-def test_one_changed_pixel_in_any_channel(trees, tmp_path, monkeypatch, capsys, pixel):
+def test_one_changed_pixel_in_any_channel(trees, tmp_path, capsys, pixel):
     a, b = trees
     output = tmp_path / "diff"
     name = "dark/chat.png"
@@ -43,7 +37,7 @@ def test_one_changed_pixel_in_any_channel(trees, tmp_path, monkeypatch, capsys, 
     image.save(a / name)
     image.putpixel((2, 1), pixel)
     image.save(b / name)
-    assert _run(monkeypatch, a, b, "--write", output) == 1
+    assert main([str(a), str(b), "--write", str(output)]) == 1
     assert capsys.readouterr().out.splitlines() == [
         "changed    dark/chat.png  1 px, max 20 of 255, x2-2 y1-1",
         "1 of 1 differ",
@@ -56,35 +50,28 @@ def test_one_changed_pixel_in_any_channel(trees, tmp_path, monkeypatch, capsys, 
         assert sheet.getpixel((11, 1)) == (20, 20, 20)
 
 
-def test_low_bits_of_16_bit_png_count_even_when_the_preview_matches(trees, monkeypatch, capsys):
+def test_low_bits_and_metadata_count_even_when_previews_match(trees, capsys):
     a, b = trees
-    Image.new("I;16", (1, 1), 0x8000).save(a / "chat.png")
-    Image.new("I;16", (1, 1), 0x8001).save(b / "chat.png")
-    assert _run(monkeypatch, a, b) == 1
-    assert "no 8-bit pixel change (low bits or encoding)" in capsys.readouterr().out
-
-
-def test_reencoding_still_counts_as_a_difference(trees, monkeypatch, capsys):
-    a, b = trees
+    Image.new("I;16", (1, 1), 0x8000).save(a / "low.png")
+    Image.new("I;16", (1, 1), 0x8001).save(b / "low.png")
     image = Image.new("RGBA", (1, 1))
-    image.save(a / "chat.png")
+    image.save(a / "metadata.png")
     metadata = PngInfo()
     metadata.add_text("Description", "same pixels")
-    image.save(b / "chat.png", pnginfo=metadata)
-    assert _run(monkeypatch, a, b) == 1
-    assert "no 8-bit pixel change (low bits or encoding)" in capsys.readouterr().out
+    image.save(b / "metadata.png", pnginfo=metadata)
+    assert main([str(a), str(b)]) == 1
+    assert capsys.readouterr().out.count("no 8-bit pixel change (low bits or encoding)") == 2
 
 
-def test_extras_and_resizes_share_a_sorted_report(trees, tmp_path, monkeypatch, capsys):
+def test_extras_and_resizes_share_a_sorted_report(trees, tmp_path, capsys):
     a, b = (root / "screens" for root in trees)
-    a.mkdir()
-    b.mkdir()
     output = tmp_path / "diff"
     for root, size, color, extra in [(a, (3, 1), "red", "old"), (b, (2, 4), "blue", "new")]:
+        root.mkdir()
         image = Image.new("RGB", size, color)
         image.save(root / "sheet.png")
         image.save(root / f"{extra}.png")
-    assert _run(monkeypatch, a, b, "--write", output) == 1
+    assert main([str(a), str(b), "--write", str(output)]) == 1
     assert capsys.readouterr().out.splitlines() == [
         f"only in {b}  new.png",
         f"only in {a}  old.png",
@@ -99,25 +86,26 @@ def test_extras_and_resizes_share_a_sorted_report(trees, tmp_path, monkeypatch, 
 
 
 @pytest.mark.parametrize("problem", ["empty", "missing", "file", "corrupt"])
-def test_reports_errors_without_a_verdict(trees, monkeypatch, capsys, problem):
+def test_reports_errors_without_a_verdict(trees, capsys, problem):
     a, b = trees
     if problem in ("missing", "file"):
         b.rmdir()
         if problem == "file":
             b.touch()
-    if problem == "corrupt":
+    elif problem == "corrupt":
+        (a / "added.png").touch()
         Image.new("RGB", (1, 1)).save(a / "chat.png")
         (b / "chat.png").write_bytes(b"broken")
-    assert _run(monkeypatch, a, b) == 2
+    assert main([str(a), str(b)]) == 2
     captured = capsys.readouterr()
     assert captured.err
     assert not captured.out
 
 
-def test_write_cannot_replace_the_original(trees, monkeypatch):
+def test_write_cannot_replace_the_original(trees):
     a, b = trees
     Image.new("RGB", (1, 1)).save(a / "chat.png")
     Image.new("RGB", (2, 1)).save(b / "chat.png")
     original = (a / "chat.png").read_bytes()
-    assert _run(monkeypatch, a, b, "--write", a) == 2
+    assert main([str(a), str(b), "--write", str(a)]) == 2
     assert (a / "chat.png").read_bytes() == original

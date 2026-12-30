@@ -2,8 +2,9 @@ Read when the change reaches the iOS app's screens and a Simulator on the Machin
 
 # Fixture screens on a disposable iPhone
 
-For synthetic captures without pairing, run `test_ios.py --screenshots` on a
-disposable Simulator (writes `.lf/scratch/screenshots/`, or `--output DIR`):
+For synthetic captures without pairing a Machine, run the native snapshot test
+with `--screenshots`. It runs headlessly on a disposable Simulator and writes
+the PNGs into `.lf/scratch/screenshots/` (override with `--output`).
 
 ```sh
 uv run python scripts/test_ios.py --screenshots \
@@ -38,14 +39,23 @@ change even when its 8-bit preview looks identical.
 uv run python scripts/diff_screenshots.py .lf/scratch/base .lf/scratch/head --write .lf/scratch/diff
 ```
 
-Wait for fetches, sheets and scrolls in `interact` with `Self.until`. `HeldServer`
-returns no turn diffs by default; pass `showTurnDiffs(joining: turnKey)` because the
-pinned interval joins `gen_1 / line:18` (absent from fixture transcripts, so bare
-`showTurnDiffs()` shows only the skipped row). The harness hides keyboards/cursors,
-waits 600 ms for identical pixels, and fails after 4 s (still exporting the last frame).
+In `interact`, use `Self.until` to wait for fetches, sheet transitions and
+scrolls. A still frame can precede a delayed update. `HeldServer` returns no
+checkout snapshots by default. Use `showTurnDiffs(joining: turnKey)` to attach
+the fixture interval to a transcript turn. Bare `showTurnDiffs()` leaves the
+interval on `gen_1 / line:18`, so only the skipped row appears.
 
-Recovery selectors: `rg 'func test.*(Offline|Recovered|Hold|Winner)' swift/LoopflowiOSTests/SessionChatTests.swift`.
-Touch checks: match `SimulatorCapture.swift` (390 × 844 pt), verify `axe describe-ui` frames first; adjacent panels stay mounted.
+The harness suppresses the software keyboard and blinking cursors, then waits
+for 600 ms of identical pixels. After 4 s without settling, the test fails by
+capture name. `--screenshots` exports the last frame with the other PNGs and
+returns the failing exit code.
+
+To capture recovery, add another SessionChatTests selector. Find the current
+methods with `rg 'func test.*(Offline|Recovered|Hold|Winner)' swift/LoopflowiOSTests/SessionChatTests.swift`.
+
+For touch checks, match `SimulatorCapture.swift` to the screen (390 × 844 pt by
+default). Check `axe describe-ui` frames against a screenshot before tapping.
+Adjacent panels stay mounted.
 
 # Pair a Simulator
 

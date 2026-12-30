@@ -32,6 +32,8 @@ public struct PaletteDefinition: Equatable, Sendable {
     public var diffRemoved: ThemeRGB
 }
 
+typealias NamedGround = (name: String, rgb: ThemeRGB)
+
 public struct ThemePaint: Equatable, Sendable {
     public var rgb: ThemeRGB
     public var opacity: Double
@@ -39,6 +41,10 @@ public struct ThemePaint: Equatable, Sendable {
 
     func over(_ ground: ThemeRGB) -> ThemeRGB {
         ground.mixed(with: rgb, amount: opacity)
+    }
+
+    fileprivate func over(_ grounds: [NamedGround]) -> [NamedGround] {
+        grounds.map { name, base in (name, over(base)) }
     }
 }
 
@@ -131,11 +137,11 @@ extension PaletteDefinition {
         ground.mixed(with: textSelectionFill, amount: 1 / mobileSelectionOpacity)
     }
 
-    private func namedGrounds(_ grounds: [Ground]) -> [(name: String, rgb: ThemeRGB)] {
+    private func namedGrounds(_ grounds: [Ground]) -> [NamedGround] {
         grounds.map { ($0.name, self[$0]) }
     }
 
-    private var mobileTextSelectionGrounds: [(name: String, rgb: ThemeRGB)] {
+    private var mobileTextSelectionGrounds: [NamedGround] {
         namedGrounds([.background, .surface]) + [
             ("stage code well", codeWell.over(stage)),
             ("background code well", codeWell.over(background)),
@@ -146,18 +152,18 @@ extension PaletteDefinition {
         ground.mixed(with: textSelectionTint(on: ground), amount: mobileSelectionOpacity)
     }
 
-    static func insetGrounds(stage: ThemeRGB, text: ThemeRGB) -> [(name: String, rgb: ThemeRGB)] {
+    static func insetGrounds(stage: ThemeRGB, text: ThemeRGB) -> [NamedGround] {
         [
             ("code well", codeWell(text: text).over(stage)),
             ("request tint", stage.mixed(with: text, amount: requestOpacity)),
         ]
     }
 
-    private var textSelectionGrounds: [(name: String, rgb: ThemeRGB)] {
+    private var textSelectionGrounds: [NamedGround] {
         namedGrounds([.desk, .stage, .stageUnfocused, .surface]) + Self.insetGrounds(stage: stage, text: text)
     }
 
-    private var textSelectionTints: [(name: String, rgb: ThemeRGB)] {
+    private var textSelectionTints: [NamedGround] {
         var tints = [("added word", diffAdded), ("removed word", diffRemoved)]
         for (name, base) in namedGrounds([.stage, .stageUnfocused]) {
             tints.append(("added line on \(name)", base.mixed(with: diffAdded, amount: DiffHighlight.lineOpacity)))
@@ -202,13 +208,13 @@ extension PaletteDefinition {
 
     static func selectedDiffLines(
         stage: ThemeRGB, desk: ThemeRGB, text: ThemeRGB, accentInk: ThemeRGB
-    ) -> [(name: String, rgb: ThemeRGB)] {
-        let unfocused = stage.mixed(with: desk, amount: 0.5)
-        let well = codeWell(text: text).over(stage)
-        let grounds = [(Ground.stage.name, stage), (Ground.stageUnfocused.name, unfocused), ("code well", well)]
-        return grounds.map { name, base in
-            (name, base.mixed(with: accentInk, amount: selectedLineOpacity))
-        }
+    ) -> [NamedGround] {
+        let tint = ThemePaint(rgb: accentInk, opacity: selectedLineOpacity)
+        return tint.over([
+            (Ground.stage.name, stage),
+            (Ground.stageUnfocused.name, stage.mixed(with: desk, amount: 0.5)),
+            ("code well", codeWell(text: text).over(stage)),
+        ])
     }
 
     public var readabilityErrors: [String] {
@@ -218,8 +224,8 @@ extension PaletteDefinition {
                 errors.append("App \(label) requires \(ratio):1 contrast (\(ink.css) on \(base.css)).")
             }
         }
-        func check(_ inks: [(role: String, ink: ThemeRGB, ratio: Double)], on grounds: [(name: String, rgb: ThemeRGB)]) {
-            var groups: [(name: String, rgb: ThemeRGB)] = []
+        func check(_ inks: [(String, ThemeRGB)], indicators: [(String, ThemeRGB)] = [], on grounds: [NamedGround]) {
+            var groups: [NamedGround] = []
             for ground in grounds {
                 if let index = groups.firstIndex(where: { $0.rgb == ground.rgb }) {
                     groups[index].name += ", \(ground.name)"
@@ -228,32 +234,32 @@ extension PaletteDefinition {
                 }
             }
             for (surfaces, base) in groups {
-                for (role, ink, ratio) in inks {
-                    check("\(role) on \(surfaces)", ink, on: base, ratio: ratio)
+                for (role, ink) in inks {
+                    check("\(role) on \(surfaces)", ink, on: base)
+                }
+                for (role, ink) in indicators {
+                    check("\(role) on \(surfaces)", ink, on: base, ratio: 3)
                 }
             }
         }
         let statusInks = [("warning ink", warningInk), ("error ink", failureInk), ("success ink", successInk)]
-        let plainInks = [
+        check([
             ("text", text),
             ("secondary text", textSecondary),
             ("tertiary text", textTertiary),
             ("heading text", emphasisInk),
             ("action text", accentInk),
-        ] + statusInks
-        check(plainInks.map { role, ink in (role, ink, 4.5) }, on: namedGrounds(Ground.allCases))
-        check([("link text", linkInk, 4.5)], on: namedGrounds(Ground.link))
+        ] + statusInks, on: namedGrounds(Ground.allCases))
+        check([("link text", linkInk)], on: namedGrounds(Ground.link))
 
-        let opacity = min(1, max(0, selectionFill.opacity))
-        let selectedRows = namedGrounds(Ground.selectedRow).map { name, base in
-            (name, base.mixed(with: selectionFill.rgb, amount: opacity))
-        }
-        check([
-            ("selected row text", text, 4.5),
-            ("selected row secondary text", textSecondary, 4.5),
-            ("selected row focus ring", accentInk, 3),
-        ] + statusInks.map { role, ink in ("selected row \(role)", ink, 3) }, on: selectedRows)
-        check([("tertiary text", textTertiary, 4.5)], on: Self.insetGrounds(stage: stage, text: text))
+        let rowFill = ThemePaint(rgb: selectionFill.rgb, opacity: min(1, max(0, selectionFill.opacity)))
+        let indicators = [("focus ring", accentInk)] + statusInks
+        check(
+            [("selected row text", text), ("selected row secondary text", textSecondary)],
+            indicators: indicators.map { role, ink in ("selected row \(role)", ink) },
+            on: rowFill.over(namedGrounds(Ground.selectedRow))
+        )
+        check([("tertiary text", textTertiary)], on: Self.insetGrounds(stage: stage, text: text))
         for (label, ink, base, ratio) in textSelectionContrasts {
             check(label, ink, on: base, ratio: ratio)
         }
@@ -261,7 +267,7 @@ extension PaletteDefinition {
         check("hover button text", accentText, on: accentHover)
         check("pressed button text", accentText, on: accentPressed)
         let lines = Self.selectedDiffLines(stage: stage, desk: desk, text: text, accentInk: accentInk)
-        check([("selected diff line text", text, 4.5)], on: lines)
+        check([("selected diff line text", text)], on: lines)
         for (name, fill) in [("Added", diffAdded), ("Removed", diffRemoved)] {
             if text.contrast(fill) < 4.5 || textSecondary.contrast(fill) < 4.5 {
                 errors.append("App diff text requires 4.5:1 contrast on \(name) (\(fill.css)).")

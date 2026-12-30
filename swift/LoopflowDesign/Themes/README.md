@@ -67,11 +67,11 @@ but drops to 4.23:1 on raised controls.
 App warning ink on raised surface requires 4.5:1 contrast (#966300 on #E9E9E6).
 ```
 
-Errors for plain surfaces, links, selected rows, inset grounds (`code well`
-and `request tint`), and selected diff lines name the ink and group surfaces
-that share a color in surface order, as in `on stage, background, surface` in
-Loopflow Light. Link text needs 4.5:1 contrast on the desk and both stages,
-and tertiary text needs 4.5:1 on `code well` and `request tint`.
+For plain surfaces, links, selected rows, insets, and selected diff lines,
+each error names the ink and lists surfaces with the same final color.
+In Loopflow Light, for example, a single error can say
+`on stage, background, surface`. Link text needs 4.5:1 contrast on the desk
+and both stages. Tertiary text needs 4.5:1 on `code well` and `request tint`.
 
 ## Derived app roles
 
@@ -102,8 +102,8 @@ to `loopflow-text` at 12% opacity in dark themes and 13% in light themes.
 Loopflow checks the blended color on the desk, both stages,
 `loopflow-background` (sheets and the Choose Theme preview), and
 `loopflow-surface` (bordered rows and pickers). Primary and secondary text
-need 4.5:1 contrast. Each status ink (`warning ink`, `error ink`, `success
-ink`) and the keyboard focus ring (`loopflow-accent-ink`) need 3:1.
+need 4.5:1 contrast. Warning, error, and success inks and the keyboard
+focus ring (`loopflow-accent-ink`) need 3:1.
 
 Loopflow uses the row tint and opacity to derive missing app backgrounds,
 text, status colors and focus ink. This import passes on Desktop and Mobile
@@ -129,8 +129,7 @@ contrast falls short.
 
 Explicit `loopflow-` colors stay fixed. In Loopflow Dark, raising opacity to
 18% keeps the desk and stage readable but drops secondary text on bordered rows
-to 4.32:1. Desktop disables **Apply** and reports each failing blend once,
-listing every surface that shares it.
+to 4.32:1. Desktop disables **Apply** and reports the failing blend.
 
 ```text
 App selected row secondary text on surface requires 4.5:1 contrast (#C9C6C1 on #555657).
@@ -222,9 +221,9 @@ tint with 24% `loopflow-accent-ink` and switches line numbers and markers
 from `loopflow-text-secondary` to `loopflow-text`.
 
 Both inks need 4.5:1 contrast on each diff fill. Body text also needs 4.5:1
-on the note tint (reported as `selected diff line text`) over `stage`,
-`unfocused stage`, and `code well`, merging matching blends into one error
-(such as `on stage, unfocused stage` when stage and desk share a color).
+on the note tint over both stages and the code well. When stage and desk
+share a color, one error covers both stages
+(`App selected diff line text on stage, unfocused stage`).
 Import adjusts midtone backgrounds to keep derived colors readable. If
 explicit colors fail, the editor names the failing pair and disables **Apply**.
 

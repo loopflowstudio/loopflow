@@ -188,9 +188,8 @@ struct WorkCompanionTests {
             try await host.waitForAX(Fixture.signature)
             #expect(await transport.fileWatches == [workspace.id])
             let chat = try await sessionActions(window, on: address.place, for: address)
-            if !workspaceBound {
-                #expect(chat.openPage == nil && chat.readPage == nil)
-            }
+            #expect((chat.openPage != nil) == (sessionBound || workspaceBound))
+            #expect((chat.readPage != nil) == (sessionBound || workspaceBound))
             if !sessionBound { #expect(chat.forkTurn == nil) }
         }
     }
@@ -908,6 +907,8 @@ private actor CheckoutReadLog {
 }
 
 enum CompanionFixture {
+    static let designPage = ".lf/scratch/design.html"
+
     static func pageTranscript(path: String) -> ChatTranscript {
         let request = ChatItem(key: .init(sourceGen: "agent", recordLocator: "0", partOrdinal: 0),
                                content: .request(from: .person, body: ChatText("Show me the design.")))
@@ -999,9 +1000,18 @@ enum CompanionFixture {
                     {"path":"Sources/Welcome.swift","kind":"file"}]}
                     """)
             case .workspaceFileRead(_, _, let path, _, _) where path.hasSuffix(".html"):
+                let stamp = path == designPage ? """
+                    {"path":"\(path)","build_id":"design","controls":[{
+                        "kind":"choice","id":"test","label":"Which case should we test first?",
+                        "reference":"Reconnect review: ","options":[
+                            {"value":"handshake","label":"Interrupted handshake","reply":"Interrupted handshake"},
+                            {"value":"viewers","label":"Two viewers","reply":"Two viewers"}
+                        ]
+                    }]}
+                    """ : "{}"
                 let html = """
                     <!doctype html><title>Reconnect review</title>
-                    \(ReviewPageBridge.stamp){}</script>
+                    \(ReviewPageBridge.stamp)\(stamp)</script>
                     <script>addEventListener("hashchange", () => { document.title = location.hash; });</script>
                     <style>html {color-scheme:light dark} body {margin:24px;font:16px/1.5 system-ui}
                     h1 {font-size:24px} h2 {font-size:18px;margin-top:32px}</style>

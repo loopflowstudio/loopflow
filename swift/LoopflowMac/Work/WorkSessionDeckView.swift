@@ -706,7 +706,7 @@ private struct WorkSessionPane: View {
         let projection = window.store.projection
         let choices = projection.checkouts(for: address.place).filter { $0.machine == address.machine }
         let files = choices.count == 1 ? choices.first : nil
-        let pageFiles = files.flatMap { projection.workID(for: $0.place) != nil ? $0 : nil }
+        let pageFiles = projection.pageOwner(files, asking: key.task) == nil ? nil : files
         let forkTurn = key.task.map { task -> SessionChatActions.ForkTurn in
             { afterOID in
                 try await query.forkTurn(session: key.sessionId, task: task, machine: key.machineId, afterOID: afterOID)
@@ -741,7 +741,8 @@ private struct WorkSessionPane: View {
             openPage: pageFiles.map { files in
                 { path in
                     window.openLink(.page(path: path, fragment: nil),
-                                    files: .workspace(place: selection, machine: files.machine, workspace: files.workspace))
+                                    files: .workspace(place: selection, machine: files.machine,
+                                                      workspace: files.workspace, asking: key.task))
                 }
             },
             openChanges: work.map { _ in
@@ -807,7 +808,7 @@ private struct WorkSessionPane: View {
 
     private func openLink(_ link: TerminalHyperlink) {
         window.openLink(link, files: .workspace(place: selection, machine: address.machine,
-                                                workspace: presentation.status.value.workspaceId))
+                                                workspace: presentation.status.value.workspaceId, asking: presentation.key.task))
     }
 
     private func openTask(_ id: String) {

@@ -350,7 +350,7 @@ final class WorkWindow {
 
     // Files open in the supplied place. Pages keep the canvas when its Review includes the owner.
     enum LinkFiles {
-        case workspace(place: ViewAddress.Place, machine: String, workspace: WorkspaceId?)
+        case workspace(place: ViewAddress.Place, machine: String, workspace: WorkspaceId?, asking: WorkId?)
         case landed
     }
 
@@ -364,14 +364,15 @@ final class WorkWindow {
             openDeepLink(url, using: deck.query)
         case (.page, .landed), (.file, .landed):
             notices.post(Notice(ReviewLanding.filesUnavailable))
-        case let (.page(path, fragment), .workspace(_, machine, workspace)):
-            guard let place = pagePlace(machine: machine, workspace: workspace) else {
-                notices.post(Notice("Review pages require a bound Workspace."))
+        case let (.page(path, fragment), .workspace(_, machine, workspace, asking)):
+            let address = workspace.map { WorkspaceAddress(workspace: $0, machine: machine) }
+            guard let place = pagePlace(address, asking: asking) else {
+                notices.post(Notice("Review pages need a Work."))
                 return
             }
             navigate(to: .init(place: place, target: .page(machineId: machine, workspace: workspace,
                                                             path: path, fragment: fragment)))
-        case let (.file(file), .workspace(place, machine, workspace)):
+        case let (.file(file), .workspace(place, machine, workspace, _)):
             do {
                 let checkout = store.activeCheckout(machine: machine, workspace: workspace)
                 try openFileLink(file, in: place, machine: machine, checkout: checkout) {
@@ -383,11 +384,9 @@ final class WorkWindow {
         }
     }
 
-    private func pagePlace(machine: String, workspace: WorkspaceId?) -> ViewAddress.Place? {
+    private func pagePlace(_ files: WorkspaceAddress?, asking: WorkId?) -> ViewAddress.Place? {
         let projection = store.projection
-        guard let workspace, let owner = projection.workID(for: .workspace(machineId: machine, id: workspace)) else {
-            return companionWork == nil ? nil : canvas
-        }
+        guard let owner = projection.pageOwner(files, asking: asking) else { return nil }
         if let companionWork, projection.includes(owner, under: companionWork) { return canvas }
         return .work(owner)
     }

@@ -1,0 +1,12 @@
+<h1>QA: planning writes at scale (LOO-541)</h1>
+<p>Surface: storage and CLI only; no Swift UI changed, so no screenshots apply.</p>
+<h2>Ran</h2>
+<ul>
+<li>Six storage tests: index plan for <code>next_rank</code>, zero growing-table scans on <code>create_task</code>, flat cost at 20 vs 2,000 Tasks (repo root and linked Project), append order across named issues and restores, board order isolation. All passed.</li>
+<li><code>scripts/check_migrations.py</code>: reports <code>task_sync_channel_rank.sql</code> as unmerged, which is expected for this Task's own migration.</li>
+</ul>
+<h2>Not reached</h2>
+<ul><li>No Desktop run: <code>lf-world</code> was removed, so there is no 2,048-Task population to open.</li></ul>
+<h2>Still broken (not this Task)</h2>
+<ul><li>Desktop link assertion in <code>global_commands.rs:1186</code> fails on base too.</li>
+<li>Wire <code>rank</code> reads a key; <code>--rank</code> writes a position (see plan, Deferred findings).</li></ul>

@@ -1,6 +1,6 @@
 # Loopflow for macOS
 
-User-visible Desktop behavior lives in `docs/surfaces.md`; visual rules and view architecture live in `DESIGN.md` and `docs/view-ontology.md`. Pure visual tokens, fonts, themes, frame primitives, and controls live in `swift/LoopflowDesign/`; domain adapters (`TaskRow`, `TaskWorkflowControls`) stay in `swift/Loopflow/Design/`.
+User-visible Desktop behavior lives in `docs/surfaces.md`; visual rules and view architecture live in `DESIGN.md` and `docs/view-ontology.md`. Pure visual tokens, fonts, themes, frame primitives, and controls live in `swift/LoopflowDesign/`; domain adapters (`WorkListRow`, `TaskWorkflowControls`) stay in `swift/Loopflow/Design/`.
 
 ## Build & test
 

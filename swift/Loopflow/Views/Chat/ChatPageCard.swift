@@ -3,9 +3,7 @@ import SwiftUI
 
 struct ChatPageCard: View {
     let path: String
-    let comments: ReviewComments?
-    let read: (String, UInt64) async throws -> TaskFileSnapshot
-    let open: (String) -> Void
+    let pages: ChatPages
 
     @State private var reading: ReviewPage?
     @Environment(\.palette) private var palette
@@ -13,14 +11,15 @@ struct ChatPageCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
-            if let page = reading, let comments {
+            if let page = reading {
+                let comments = pages.comments
                 HStack {
                     Text(verbatim: URL(fileURLWithPath: path).lastPathComponent).font(Typography.textStrong)
                     Spacer()
                     button("Open full page")
                 }
+                let state = comments.savedPageState(path: path, buildID: page.buildId) ?? .null
                 ForEach(Array(page.controls.enumerated()), id: \.offset) { _, control in
-                    let state = comments.savedPageState(path: path, buildID: page.buildId) ?? .null
                     let selected = control.selected(in: state)
                     if control.kind == .question {
                         InputField(control.label, text: Binding(
@@ -50,6 +49,10 @@ struct ChatPageCard: View {
                         }
                     }
                 }
+                if let destination = pages.destination {
+                    QueuedNotesLine.page(comments, path: path, destination: destination.title,
+                                         button: "Open", action: destination.open)
+                }
             } else {
                 button(path)
             }
@@ -58,17 +61,16 @@ struct ChatPageCard: View {
         .padding(.horizontal, density.textInset)
         .padding(.vertical, Spacing.xs)
         .task(id: path) {
-            guard let comments else { return }
-            let page = try? await read(path, ReviewPage.maxBytes)
+            let page = try? await pages.read(path, ReviewPage.maxBytes)
             guard !Task.isCancelled else { return }
             let stamp = page.flatMap(ReviewPage.read)
-            if let stamp { _ = comments.pageReady(path: path, buildID: stamp.buildId) }
+            if let stamp { _ = pages.comments.pageReady(path: path, buildID: stamp.buildId) }
             reading = stamp
         }
     }
 
     private func button(_ title: String) -> some View {
-        Button { open(path) } label: {
+        Button { pages.open(path) } label: {
             Text(verbatim: title).underline().foregroundStyle(palette.linkInk).font(Typography.meta)
         }
         .buttonStyle(.plain)

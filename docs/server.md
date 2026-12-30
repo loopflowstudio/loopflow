@@ -16,8 +16,8 @@ the server answers at a protocol revision this `lf` speaks, whichever build is
 asking; `executable_sha256` names the server's own executable.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 58 requires an exact match
-(`x-revision: 58`, `x-min-revision: 58`). Older clients receive `incompatible`.
+servers together. Protocol revision 59 requires an exact match
+(`x-revision: 59`, `x-min-revision: 59`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -633,6 +633,24 @@ An unknown ticket and a ticket issued to another admission both return
 `WorkExecution.primary_session_id` names the Work's saved primary Session until
 it is completed. `sessions` omits a conversation whose terminal stopped, so a
 client opens this one even when no row lists it.
+
+`SessionStatus.workspace_id` is required-nullable (`WorkspaceId | null`) on
+every Session status in `machine.state`, `machines.state`, `work.show`,
+`work.attend`, `work.auto`, and `session.show` (under `status`; `Session` has
+no top-level `workspace_id`). It names the live Workspace whose path equals or
+is the closest ancestor of the Session's normalized working directory, or `null`
+when the Session is outside every live Workspace (such as a primary checkout or
+a retired Workspace). A working directory inside an unregistered nested Git
+repository beneath a live Workspace maps to the enclosing Workspace.
+
+```bash
+lf machine state --json | jq '.machines[].reading.value? // empty | (.works[].sessions[], .unbound_sessions[]) | {id, workspace_id}'
+```
+
+```json
+{"id": "session_00000000000000000000000000000001", "workspace_id": "ws_00000000000000000000000000000001"}
+{"id": "session_00000000000000000000000000000002", "workspace_id": null}
+```
 
 The server supplies `kind` on every Work in `work.ls` and `work.show`, including
 lineage entries. Clients reject missing or unknown kinds.

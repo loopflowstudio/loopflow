@@ -5,12 +5,12 @@ import SwiftUI
 
 /// Keep tile pairs as separate List rows so only visible tiles read the transcript cache.
 struct AgentsGrid: View {
-    let agents: [MobileTaskRow]
+    let agents: [MobileWorkRow]
     let columns: Int
-    let feed: TaskFeed
+    let feed: WorkFeed
     @Binding var expanded: Bool
     let active: String?
-    let open: (MobileTask) -> Void
+    let open: (MobileWork) -> Void
 
     var body: some View {
         Section {
@@ -33,7 +33,7 @@ struct AgentsGrid: View {
                 ForEach(pair) { row in
                     let machine = feed.remoteMachineName(row.agentMachine)
                     AgentTile(row: row, machine: machine, active: row.id.rawValue == active, chats: feed.sessionChats) {
-                        open(MobileTask(row))
+                        open(MobileWork(row))
                     }
                 }
                 if pair.count < columns { Color.clear.frame(maxWidth: .infinity) }
@@ -50,7 +50,7 @@ private extension Int {
 }
 
 private struct AgentTile: View {
-    let row: MobileTaskRow
+    let row: MobileWorkRow
     let machine: String?
     let active: Bool
     let chats: SessionChats

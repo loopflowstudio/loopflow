@@ -20,17 +20,17 @@ public final class MobilePanelDeck {
     public private(set) var resting: Panel = .list
     public private(set) var position: CGFloat = -1
     public private(set) var isDragging = false
-    public private(set) var task: MobileTask?
+    public private(set) var work: MobileWork?
 
     private var modes: [String: CompanionMode] = [:]
 
     public var mode: CompanionMode {
         get {
-            guard let task, let saved = modes[task.id],
-                  CompanionMode.modes(for: WorkId(task.id)).contains(saved) else { return .brief }
+            guard let work, let saved = modes[work.id],
+                  CompanionMode.modes(for: WorkId(work.id)).contains(saved) else { return .brief }
             return saved
         }
-        set { if let task { modes[task.id] = newValue } }
+        set { if let work { modes[work.id] = newValue } }
     }
 
     public init() {}
@@ -53,15 +53,15 @@ public final class MobilePanelDeck {
         if replacingWorkNavigation { workNavigationRevision = agentsJump }
     }
 
-    public func select(_ task: MobileTask) {
+    public func select(_ work: MobileWork) {
         agentsLevel = nil
         homePage = .work
-        self.task = task
-        rest(on: task.primarySession == nil ? .companion : .chat)
+        self.work = work
+        rest(on: work.primarySession == nil ? .companion : .chat)
     }
 
     public func rest(on panel: Panel) {
-        resting = task == nil ? .list : panel
+        resting = work == nil ? .list : panel
         position = CGFloat(resting.rawValue)
         isDragging = false
     }
@@ -86,7 +86,7 @@ public final class MobilePanelDeck {
     /// Positive finger travel reveals panels to the left. Integrate each delta
     /// at its current width so a viewport change never re-scales prior travel.
     public func drag(deltaX: CGFloat, width: CGFloat) {
-        guard task != nil, width > 0 else { return }
+        guard work != nil, width > 0 else { return }
         isDragging = true
         position = min(1, max(-1, position - deltaX / width))
     }

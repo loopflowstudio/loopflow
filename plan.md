@@ -1,147 +1,149 @@
-# Server errors say which words are ours
+# Separate prose guidance from diagnostic bytes in ServerError
 
-Task f2adba. Follow-up to d16c01 (PR #2423) and fb58a7 (PR #2455).
+Task `f2adba`. Follow-up to `d16c01` (PR #2423) and `fb58a7` (PR #2455).
 
-## Observed
+## Outcome & demo
 
-- The wire `error` carries one `message: String`. `Error::new(code, "Session x not found")`, `Error::new(code, error.to_string())` and `outcome_unknown`'s `"{error:#}; inspect the affected work before retrying"` all land in it.
-- Swift cannot tell them apart, so `ServerError.failure` renders every server message as `.machine` (selectable mono). The one exception is `outcome_unknown`, where Swift adds its own sentence (`ServerError.uncertainOutcome`) that duplicates the tail Rust already appended.
-- Result on Desktop and iPhone: an upgrade instruction, "Session not found" and a SQLite error all look like raw output.
-- Non-test construction sites of `engine::Error`: about 96 authored (literal or `format!` of ids), 13 that pass a raw error through `Error::new`, 20 that pass a variable. The fallbacks in `Error::refused`, `Error::written` and `launch_refusal` are always raw.
-- Three sites rewrite `message` after the fact, wrapping a raw line in guidance: `launch_refusal`, `incompatible_on`, `unavailable_on` (`machine/client.rs`).
-- About 13 authored lines contain Markdown backticks. PR #2455 removed those from Swift-authored strings and set the precedent: a command stays out of the sentence and travels as machine detail.
-- `"cursor_expired"` is a token sent as `message`; Swift matches the string in two places.
-- `command_answers.error` stores serialized `Error` JSON for a day and reads it with `deny_unknown_fields`.
-- `REVISION == MIN_REVISION == 63`: there is no compatibility window to serve.
+Every server `error` message declares which words Loopflow wrote for a person (`sentence`) and which are bytes Loopflow did not write for this reader (`machine`): verbatim text from SQLite, Git, the OS or a peer, or the echoed command that failed. A command the person should run is authored guidance and stays bare in `sentence`. Swift decodes that split straight into `FailureText` without inspecting text or branching on error codes, so Desktop and Mobile render server-authored guidance in Atkinson (`Typography.meta`) and diagnostics beneath it in selectable mono (`Typography.mono`). CLI stderr still prints one line.
 
-## What to build
-
-An **indivisible change**, one PR: the Rust error type, the wire variant, the schema, fixtures and the Swift decoder change shape together under one revision bump.
-
-Every server failure says which of its words were written for a person and which are bytes from SQLite, git, the OS or a peer. Swift shows what it is told: the sentence in Atkinson, the diagnostic beneath it in selectable mono. No client decides by code or by inspecting text.
-
-### Data structure
-
-One concept, same vocabulary as Swift's `FailureText`, in `loopflow-execution/src/engine/mod.rs`:
-
-```rust
-pub struct Error {
-    pub code: ErrorCode,
-    /// Written by Loopflow for a person. Plain text: no Markdown.
-    pub sentence: Option<String>,
-    /// Bytes Loopflow did not write, or a command to copy. Shown verbatim.
-    pub machine: Option<String>,
-    pub data: Option<serde_json::Value>,
-}
-```
-
-At least one of `sentence` and `machine` is present; deserializing both null fails. `Display` joins them the way Swift's `FailureText.line` does (`sentence: machine`, or a space after terminal punctuation), so CLI stderr stays one line.
-
-Wire `error` (revision 64), both keys required-nullable, `message` gone:
-
-```json
-{"type":"error","id":"run-1","code":"not_found",
- "sentence":"Checkout missing at /Users/you/src/payments. Choose Locate… in Repositories, or run this from the checkout.",
- "machine":"lf repo --relocate repo_30115cfb3a8ecb51494082029703a1fa",
- "data":{"reason":"checkout_missing","repository_id":"repo_…","machine_id":null},"revisions":null}
-```
-
-### Key functions
-
-- `Error::new(code, sentence)` keeps its signature and now means authored. Most sites do not change.
-- `Error::machine(code, diagnostic)` for raw bytes: the 13 raw sites, and the fallbacks in `refused`, `written` and `launch_refusal`.
-- `Error::because(self, diagnostic) -> Self` attaches a diagnostic to a sentence. Mixed sites split: `"Cannot confirm creation on its origin Machine {id}: {error:#}"` becomes the sentence plus `because(format!("{error:#}"))`.
-- `Error::outcome_unknown(error)`: sentence `"The request may have gone through. Inspect the affected work before retrying."`, machine `{error:#}`.
-- The three rewriting sites stop editing strings. Each sets `sentence` to its guidance and leaves the earlier line in `machine` (if the earlier error had a sentence, its `Display` line becomes the machine text). `incompatible_on` puts repair commands in `machine`.
-- The 20 variable sites are read one by one; authored explanations (`receipt.explanation`, refusal text) stay `new`.
-- `ServerMessage::written_error` and the four places that rebuild `Error` from a wire message (`client.rs` ×2, `peers.rs`, `service.rs`) move both fields. A relayed peer error keeps the peer's split.
-- `session_transcript.rs`: `cursor_expired` becomes `data: {"reason":"cursor_expired"}` with a real sentence.
-- Sentences touched here lose their backticks; a command either reads bare inside the sentence or moves to `machine` when nothing rawer needs the slot.
-
-Swift:
-
-```swift
-case error(id: String?, code: String, failure: FailureText, data: JSONValue, revisions: Revisions?)
-
-public struct ServerError: StructuredError {
-    public let code: ServerErrorCode?
-    public let failure: FailureText   // stored, from the wire
-    public let data: JSONValue
-    public let revisions: Revisions?
-}
-```
-
-- `ServerMessage(line:)` requires both keys, accepts null for either, and throws the existing "Update the client." refusal when both are null.
-- `ServerProtocol.incompatible` is `.sentence(…)`.
-- One-string readers of `.message` use `failure.line`: `CheckpointReply`, `LaunchRefusals`, `PendingChanges`, `MobileSubmissions` (the persisted refusal string), `MobileWorkCreation`, `TerminalLink`, `chatSteerRejection`.
-- `CheckoutRefusal.message` becomes `failure`; `MissingCheckoutCallout` passes sentence and machine to `InlineCallout` separately.
-- `cursorExpired` joins the other `data["reason"]` predicates and replaces both string comparisons.
-
-### Storage
-
-One migration (`uv run python scripts/new_migration.py drop_cached_error_answers`): `DELETE FROM command_answers WHERE error IS NOT NULL`. A cached refusal means nothing ran, so replaying the request is safe; `outcome_unknown` was never cached.
-
-## Delete — do not maintain
-
-- Swift `ServerError.message`, `ServerError.uncertainOutcome`, and the `mayHaveHappened` branch inside `failure`. `mayHaveHappened` itself survives; callers branch on it.
-- Rust `Error.message` and every `refusal.message = format!(…)` rewrite.
-- The `"; inspect the affected work before retrying"` suffix.
-- String matching on `"cursor_expired"` in Swift and its test doubles.
-- `FailureTextTests.uncertainWriteKeepsItsDiagnosticVerbatim`'s Swift-authored guidance assertion; the fixture test below replaces it.
-- No dual-shape decoding and no `message` kept beside the new keys.
-
-## Constraints
-
-- Zero defaults on both sides: absent `sentence` or `machine` fails parsing; null is explicit.
-- Raise `REVISION` and `MIN_REVISION` to 64 in `machine/wire.rs` and `ServerProtocol.swift` (or one above the base if main moved), then regenerate `tests/fixtures/dto/server_schema.json`.
-- Rewrite the five fixtures in `rust/loopflow-execution/tests/fixtures/dto/server/` (`error`, `error_written`, `error_agent_selection`, `error_checkout_missing`, `not_found`) and `docs/server.md`'s prose about the refusal. Add one fixture with both fields set (`error_outcome_unknown.json`).
-- `rust/loopflow/src/server/README.md` describes the two fields; add `release/unreleased/` only if a mixed fleet needs a step (see questions).
-- Out of scope: other string-typed failure fields (`launch_error`, readiness `error`, `MachineStatus.error`). Same disease, separate Tasks.
-
-## Demo
-
-Desktop against a live server:
-
-1. Run a Task whose repository checkout was moved. The callout reads the sentence in Atkinson with `lf repo --relocate …` beneath it in selectable mono.
-2. Point Desktop at a server one revision apart. The upgrade instruction is prose, not mono.
-3. Make the store unwritable and rename a Task. "The request may have gone through. Inspect the affected work before retrying." in prose; the SQLite text in mono.
-4. `lf` CLI stderr for the same three still prints one line.
-
-## How to verify
+**Headless acceptance check (first end-to-end proof):**
 
 ```bash
-env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-execution --lib engine:: < /dev/null
-env … cargo test -p loopflow-execution --lib machine::wire:: < /dev/null
-env … cargo test -p loopflow --lib server::schema:: < /dev/null
-env … cargo test -p loopflow --test integration dto_fixtures:: < /dev/null
-swift test --disable-sandbox --package-path swift --filter 'ServerProtocolTests|FailureTextTests|DTOFixtureTests'
-uv run python scripts/check_repo_rules.py && uv run python scripts/check_migrations.py
+env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-execution --lib engine:: < /dev/null \
+  && env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-execution --lib machine::wire:: < /dev/null \
+  && env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --lib server::schema:: < /dev/null \
+  && env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test integration dto_fixtures:: < /dev/null \
+  && swift test --disable-sandbox --package-path swift --filter 'ServerProtocolTests|FailureTextTests|DTOFixtureTests|ServerClientTests|LaunchRefusalsTests' \
+  && uv run python scripts/check_repo_rules.py && uv run python scripts/check_migrations.py
 ```
 
-Expected, and what each breaks on:
+**Live demo (Desktop + CLI):**
 
-- Rust: `Error::refused(&anyhow!("disk I/O error"), Unavailable)` has no sentence; `Error::new` has no machine; `outcome_unknown` has both; a JSON error with both null, or with either key absent, fails to deserialize.
-- Rust wire test: each error fixture round-trips byte-for-byte.
-- Swift: each error fixture decodes to the expected `FailureText` (`.sentence`, `.machine`, `.sentence(_, machine:)`); removing either key throws; both null throws.
-- Schema fixture matches `lf server describe --json` and reports revision 64.
+1. Run a Task whose repository checkout was moved. The `MissingCheckoutCallout` shows the whole refusal, bare `lf repo --relocate <repo_id>` included, in selectable Atkinson and nothing in mono. Make the path unreadable instead: the OS error appears beneath in mono.
+2. Point Desktop at a server one protocol revision apart. The upgrade instruction renders as prose, not mono.
+3. Make the store unwritable and rename a Task. Desktop shows `"The request may have gone through. Inspect the affected work before retrying."` in prose and the SQLite diagnostic in mono.
+4. Run the equivalent `lf` CLI commands: stderr still prints one joined line (`sentence: machine`, or `sentence machine` after `.!?`). Every `sentence` reads complete on its own, since no sentence points at a command "below".
+5. From a revision-64 `lf`, reach a peer Machine still on revision 63. stderr names the peer's build and the repair commands (`ssh … lf install`), not a serde error about a missing `sentence`.
 
-## Slices (riskiest first)
+## Noun inventory
 
-1. Rust `Error` shape, constructors, `Display`, serde invariant, unit tests. Compile errors enumerate every site that read or wrote `message`.
-2. Classify the raw, mixed, variable and rewriting sites; update Rust assertions that read `.message` (about 40, mostly `contains` checks that move to `to_string()`).
-3. Wire variant, revision 64, fixtures, schema, migration, README.
-4. Swift decoder, `ServerError`, readers, test constructors (about 90 mechanical edits), fixture tests.
-5. Screenshots, then the live demo.
+| Noun | Disposition | Notes |
+|---|---|---|
+| `engine::Error` | survives | Canonical Rust operation error (`code`, `sentence`, `machine`, `data`). `Deserialize` stays derived (required-nullable keys); its only reader is the answer cache this binary wrote. `Error::from_wire` is the one place a peer's both-null frame is rejected. `Display` joins with `" "` after `.!?` else `": "`, matching Swift `FailureText.line`. |
+| `Error::new` / `Error::machine` / `Error::because` | survives | Distinct constructors so callers commit at creation time: `new` = authored plain-text sentence, `machine` = verbatim raw bytes, `because` = attach a diagnostic to a sentence. Restating another `Error` has one rule and no new method: the new words are `sentence`, the old error's `Display` line is `machine`, `code` and `data` carry over (`Error::new(code, words).because(inner.to_string())`). |
+| `machine` as a command slot | deleted | Concept review: a slot that held either foreign bytes or an authored command needed a contention rule ("command goes to `machine` unless something rawer needs it"), rendered the same command two ways, had no home for the two- and three-command lines (`checkout_refusal_in`, `repair_commands`, stopped server), and made the one-line CLI join read "…run it from the checkout. lf repo --relocate …". Commands stay in `sentence`. The echoed command that failed (`engine/launch.rs:224`, Swift `RegistryQuery`) is evidence and stays in `machine`. |
+| `machine` as a field name | survives, challenged | Collides with the Machine noun (`CheckoutRefusal.machine` is a Machine ID beside `CheckoutRefusal.failure.machine`; the frame carries `machine` beside `data.machine_id`). Kept because `FailureText`, `InlineCallout` and `StateView` already say `machine`; see `## Deferred findings`. |
+| `Error.message` | deleted | Replaced by required-nullable `sentence: Option<String>` and `machine: Option<String>`. |
+| `ServerMessage::Error` wire `sentence` & `machine` | survives | Strict zero-default wire fields (`#[serde(deserialize_with = "Option::deserialize")]`) on revision 64 (`REVISION = MIN_REVISION = 64`). Wire `message` is deleted. |
+| `Swift FailureText` | survives | Existing canonical UI error type (`.sentence(String, machine: String?)` / `.machine(String)`). Wire `sentence`/`machine` decode directly into it. |
+| `Swift ServerError` | survives | Stores `failure: FailureText` directly from the wire; keeps `code`, `data`, `revisions`, `mayHaveHappened`, `isDefiniteRefusal`. |
+| `ServerError.message` & `ServerError.uncertainOutcome` | deleted | Removed along with the `mayHaveHappened` heuristic inside `ServerError.failure`. |
+| `CheckoutRefusal.failure` | collapsed | Replaces `CheckoutRefusal.message: String` with `FailureText` so `MissingCheckoutCallout` renders sentence and machine separately. |
+| `LaunchRefusals.Entry.failure` | collapsed | Replaces `String?` with `FailureText?` so reconnect errors in `MissingCheckoutCallout` render via `failure.inlineText` instead of mono-only `Text`. |
+| `data.reason == "cursor_expired"` (`ServerError.cursorExpired`) | collapsed | Replaces the `"cursor_expired"` magic message token with the existing `data["reason"]` predicate pattern used by `draft_sent`, `idempotency_conflict`, `not_started`, `checkout_missing`, `agent_selection`, and `ticket_expired`. |
+| `ServerLink.answered` decode-mismatch rewrite | survives | Matches `refused_operation`'s `invalid` + `data.kind` + `.machine("<kind>: …")` and wraps it in `.sentence("The server (…) can't read what this Loopflow (…) asked. Update the older one.", machine: detail)` so both the build-mismatch guidance and serde diagnostic survive. |
 
-Rough size: 500–700 changed lines, over half of them test call sites.
+**Migration-only pieces:**
+- `rust/loopflow-storage/src/migrations/drop_cached_error_answers.sql`: one-time `DELETE FROM command_answers WHERE error IS NOT NULL;` so pre-64 cached `Error` JSON (`{"code":…,"message":…}`) is cleared rather than kept under dual-shape deserialization. No schema change; passes `check_migrations.py` as additive.
+
+## Source of truth & affected surfaces
+
+**Canonical wire & schema:**
+- `rust/loopflow-execution/src/engine/mod.rs`: `Error` (`code`, `sentence`, `machine`, `data`), `Error::new`, `Error::machine`, `Error::because`, `Error::outcome_unknown`, `Error::refused`, `Error::written`, `Error::from_wire` (rejects `(None, None)`), `Display`, derived `Deserialize` (`deny_unknown_fields`, required-nullable `sentence`/`machine`).
+- `rust/loopflow-execution/src/machine/wire.rs`: `REVISION = 64`, `MIN_REVISION = 64`, `ServerMessage::Error { id, code, sentence, machine, data, revisions }` (all nullable fields use `#[serde(deserialize_with = "Option::deserialize")]`), `ServerMessage::written_error`.
+- `tests/fixtures/dto/server_schema.json`: regenerated via `cargo run -p loopflow --bin lf -- server describe --json > tests/fixtures/dto/server_schema.json`.
+- Fixtures in `rust/loopflow-execution/tests/fixtures/dto/server/`:
+  - Revision bump (`63` → `64`): `hello.json`, `welcome.json`, `status.json`, `readiness.json`.
+  - Error shape update: `error.json`, `error_written.json`, `error_agent_selection.json`, `error_checkout_missing.json`, `not_found.json`.
+  - New fixture with both `sentence` and `machine` set: `error_outcome_unknown.json`.
+
+**Rust producers & relays:**
+- Raw/fallback sites → `Error::machine`: `Error::refused` fallback, `Error::written` typed-error fallback, `launch_refusal` fallback, `service.rs` JSON parse errors (lines 839, 1112, 2102) and `refused_operation` serde decode error (line 2185), `engine/creation.rs:286`, `engine/checkout.rs:160,186`, `lf/commands/write.rs:1631`, `bin/lf.rs:3053`, `server/loopback.rs:87`.
+- Mixed sites → `Error::new(…).because(…)`:
+  - `Error::outcome_unknown`: sentence `"The request may have gone through. Inspect the affected work before retrying."`, machine `format!("{error:#}")`.
+  - `engine/launch.rs:224`: `outcome_unknown` sentence + machine `format!("lf {} {reason}", args.join(" "))`.
+  - `work_route.rs:88` (`creation_outcome_unknown`): sentence `"Cannot confirm creation on its origin Machine {id}."`, machine `format!("{error:#}")`.
+  - `machine/client.rs:156` (`readiness_error`): sentence `"Loopflow server is reachable, but Work is {cause}."`, machine `work.error` when present (`Status::from_readiness` uses `error.to_string()`).
+  - `server/loopback.rs:203`: sentence `"Cannot read {path}."`, machine `error.to_string()`.
+  - `repository/location.rs:281` (`checkout_refusal_in`): unreadable path puts OS `error` in `machine` and the plain-text fix in `sentence`; missing/removed path is `sentence` only, with `lf repo --relocate <id>` / `lf repo --bind <id>` and `git clone …` bare in it. One text shape for every branch.
+- Rewriting sites in `machine/client.rs` (stop editing `.message` in place):
+  - `launch_refusal`: restates. Stopped-server guidance with bare commands in `sentence`, the prior error's `Display` line in `machine`.
+  - `incompatible_on`: all authored, so `sentence` only: version prefix, the refusal's sentence, then `repair_commands(…)` on their own lines as today. Its labels ("Update studio:") are prose and must not land in mono.
+  - `unavailable_on`: restates. `"{name} is unavailable. Check {check}."` in `sentence`, the prior line in `machine`. Delete both `message.contains(…)` tests: one matches a backtick this change strips (`` "`ssh " ``), and both are text inspection. The sites that already name the Machine and its check (`unanswered`, the SSH failures in `machine/ssh.rs`) attach `machine_error_data(machine)` themselves, so the existing `refusal.data.is_some()` return skips them.
+- Authored lines with Markdown backticks: strip backticks across touched `Error::new`/`Error::conflict` sites (including `LoadError::AgentSelection`, `screens.rs:282`, `work_route.rs:78`, `rental.rs:542`, `ops/task.rs:1439`, `ops/task/pause.rs:179`, `machine/ssh.rs:242`, `machine/client.rs:1178,1201`, `service.rs:2170,2188`); commands stay bare in `sentence`.
+- Variable-argument `Error::new` sites (~20): audit each individually (`receipt.explanation`, refusal text, `StoreError::InvalidData` vs raw `error`).
+- `lf/commands/session_transcript.rs:83`: `cursor_expired` → `Error::new(ErrorCode::Invalid, "Transcript cursor expired. Reload the transcript.").with(json!({"reason": "cursor_expired"}))`.
+- Wire-to-`Error` relays (use `Error::from_wire` so peer splits survive unchanged and both-null is rejected): `machine/client.rs` (`request_reporting`, `subscribe`, `reading`, `accepted`), `server/peers.rs` (`PeerSubscription::receive`), `server/service.rs` (peer terminal bridge at line 1938). `server/plan_sync.rs` and `server/outbox.rs` only inspect `id`/`code`.
+- `server/answers.rs`: caches serialized `Error` JSON in `command_answers.error`; migration clears pre-64 cached error rows.
+- `server/service.rs:913` (`refuse_revision_one`): legacy rev-1 framing shim; untouched.
+
+**Swift consumers:**
+- `swift/Loopflow/Services/ServerProtocol.swift`: `revision = 64`, `minRevision = 64`, `ServerMessage.error(id:code:failure:data:revisions:)`, strict decoder requiring both `"sentence"` and `"machine"` keys (null allowed, non-string throws `"Update the client. This server field must be a string"`, both null throws `"Update the client. The server omitted this field"` with machine `"sentence"`), `ServerError.failure: FailureText` stored property, `ServerProtocol.incompatible` using `.sentence(…)`, `CheckoutRefusal.failure: FailureText`, `ServerError.cursorExpired`, `ServerError.chatSteerRejection` using `failure.line`.
+- `swift/Loopflow/Services/ServerLink.swift` & `swift/LoopflowMobile/MachineConnection.swift`: propagate `failure: FailureText`; `ServerLink.answered` wraps `refused_operation` decode failures in `.sentence(…, machine: detail)`.
+- `swift/Loopflow/Services/LaunchRefusals.swift` & `swift/Loopflow/Views/MissingCheckoutCallout.swift`: `Entry.failure: FailureText?`; callout passes `refusal.failure.sentence` as `detail` and `refusal.failure.machine` as `machine` to `InlineCallout` (both only when no moved checkout was found, as today) and renders reconnect failures via `failure.inlineText`.
+- One-string readers switching to `failure.line`: `CheckpointReply.swift`, `PendingChanges.swift`, `MobileSubmissions.swift`, `MobileWorkCreation.swift`. Local `ServerError` constructors in `CheckpointReply.swift:224`, `PendingChanges.swift:172`, `LiveWorkTransport.swift:324` pass `.sentence(…)`. (`TerminalLink.swift:147` reads `SessionUnavailable.message`, not `ServerError`.)
+- `SessionTranscriptStream.swift:287` & `SessionTranscriptStore.swift:346`: switch to `error.cursorExpired`.
+- `swift/LoopflowTests/DesignCatalog/DesignCatalogView.swift`: add a sentence-plus-machine `InlineCallout` specimen.
+
+**Docs & Python:**
+- Edited in `write-docs`:
+  - `docs/server.md`: revision 63 → 64, added `### Error frames` section, updated inline `"type": "error"` examples (`invalid`, `draft_sent`, `agent_selection`), and updated checkout-missing / teammate-held refusal prose.
+  - `rust/loopflow/src/server/README.md`: revision 63 → 64 and `error` frame (`sentence`/`machine`) + `cursor_expired` wire contract invariant.
+  - `docs/telemetry.md`: clarified stale transcript cursors return `invalid` with `data.reason` set to `"cursor_expired"`.
+  - `docs/troubleshooting.md`: removed Markdown backticks from the CLI `lf run LOO-12` missing-checkout output example.
+- Python scripts (`scripts/benchmarks/desktop_latency.py`, `scripts/benchmarks/server_idle.py`) only check `message.get("type") == "error"` and do not read `.message`; no changes needed.
+
+**Absent & error states:**
+- Missing `sentence` or `machine` key on wire JSON → decode error on both Rust (`serde`) and Swift (`ServerMessage(line:)`).
+- Both `sentence` and `machine` `null` → rejected where foreign input enters: Rust `Error::from_wire` and Swift `ServerMessage(line:)`.
+- Pre-64 client meeting a rev-64 server → cannot read the refusal; Swift 63 says "Update the client." (see `.lf/scratch/questions.md` #2; no dual-shape shim).
+- Rev-64 `lf` meeting a rev-63 peer over SSH (laptop upgraded before the always-on Machine) → the peer's hello refusal is the only carrier of `incompatible` on this path (`Connection::start`, `machine/client.rs:408`; no `status` probe, no `welcome`), and it arrives in the old shape. `start` treats a hello answer that fails to parse (`serde_json::Error` in the chain) as `Error::new(Incompatible, …)` and hands it to `incompatible_on`, which probes the peer's version and writes the repair commands. This is the durable rule (an unreadable hello answer means the builds disagree), not a rev-63 shape reader, and it covers the next `error` shape change too. The local socket path already detects the mismatch from `status` in `open_for_work`.
+- `command_answers` row with old error shape → deleted by migration; retrying the same idempotency key re-executes the previously refused request safely (`outcome_unknown` was never cached).
+
+## Boundaries & security
+
+- **Latency / size:** No additional round trips or allocations beyond one extra `Option<String>` on error frames; error frames remain well within `MAX_MESSAGE` (1 MiB).
+- **Recovery:** Deleting `command_answers` rows where `error IS NOT NULL` is safe because only definite refusals were cached (`answers.rs:285` skips `OutcomeUnknown`); replaying a refused write either refuses again or succeeds if the precondition is now met.
+- **Security / privacy:** No auth, credential forwarding, Tailscale/mobile access control, telemetry, or release-publishing paths change. Untrusted raw diagnostics (OS errors, SQLite strings, Git stderr, peer replies) stay isolated in `machine` and are rendered verbatim (`Text(verbatim:)`, never parsed as Markdown). `lf security-review` is not required.
+
+## What goes
+
+**Deleted in this change:**
+- `engine::Error.message` field and every `error.message = format!(…)` / `refusal.message = format!(…)` mutation.
+- The `"; inspect the affected work before retrying"` suffix in `Error::outcome_unknown` and `engine/launch.rs`.
+- `ServerMessage::Error.message` wire field.
+- Swift `ServerError.message`, `ServerError.uncertainOutcome`, and the `mayHaveHappened` heuristic inside `ServerError.failure`.
+- String matching on `"cursor_expired"` in `SessionTranscriptStream.swift`, `SessionTranscriptStore.swift`, `served_reads.rs`, and their Swift test doubles.
+- `FailureTextTests.uncertainWriteKeepsItsDiagnosticVerbatim`'s Swift-generated guidance assertion (replaced by fixture-backed `ServerProtocolTests` and `FailureTextTests` verifying stored `FailureText`).
+- No dual-shape decoder and no `message` field kept alongside `sentence`/`machine`.
+
+**Exclusions (out of scope):**
+- Other string-typed failure fields on the wire: `launch_error`, `WorkReadiness.error`, `MachineMobileStatus.error`, `SubscriptionFrame.unavailable`, `RunStep.error`. Same pattern, separate Tasks.
+- Legacy rev-1 shim `refuse_revision_one` in `service.rs`.
+- Static lint rejecting backticks inside Rust `Error::new` literals.
+
+## Passes
+
+Land as one indivisible PR (Rust type, wire revision 64, schema, fixtures, migration, and Swift decoder move together).
+
+1. **Rust `Error` type, constructors, serde invariant & `Display` (riskiest first).** Change `engine::Error` in `rust/loopflow-execution/src/engine/mod.rs`, add `Error::machine`, `Error::because`, `Error::from_wire` and `Display`; keep `Deserialize` derived with required-nullable keys. In `Connection::start`, turn an unparseable hello answer into `incompatible` (test: a rev-63-shaped `{"type":"error",…,"message":…}` answer over the SSH carrier yields `ErrorCode::Incompatible`). Let compiler errors enumerate every Rust site reading or writing `.message`, then classify all raw, mixed, variable, rewriting, backticked, and `cursor_expired` sites and update Rust `.message` assertions (~40 tests). Verify with `cargo test -p loopflow-execution --lib engine::`.
+2. **Wire revision 64, fixtures, schema, migration & docs.** Update `ServerMessage::Error`, `REVISION`/`MIN_REVISION` = 64, all 6 Rust wire-to-`Error` relays, `hello`/`welcome`/`status`/`readiness` fixtures, the 5 error fixtures + new `error_outcome_unknown.json`, regenerate `tests/fixtures/dto/server_schema.json`, add `drop_cached_error_answers.sql` via `scripts/new_migration.py`, and update `docs/server.md` and `rust/loopflow/src/server/README.md`. Verify with `machine::wire::`, `server::schema::`, `dto_fixtures::`, `check_repo_rules.py`, and `check_migrations.py`.
+3. **Swift protocol decoder, `ServerError`, UI callouts & tests.** Update `ServerProtocol.swift` (rev 64, strict `sentence`/`machine` decoding, stored `FailureText`, `cursorExpired`, `CheckoutRefusal.failure`), `ServerLink.swift`, `MachineConnection.swift`, `LaunchRefusals.swift`, `MissingCheckoutCallout.swift`, `SessionTranscriptStream.swift`, `SessionTranscriptStore.swift`, one-string readers, `DesignCatalogView.swift`, and Swift tests (~90 constructor call sites + new fixture/null-rejection assertions). Verify with `swift test --disable-sandbox --package-path swift --filter 'ServerProtocolTests|FailureTextTests|DTOFixtureTests|ServerClientTests|LaunchRefusalsTests'`.
+4. **Visual verification & live demo.** Run `uv run python scripts/loopflow-dev.py screenshots --catalog` and `screenshots`, inspect failure callouts in Loopflow Dark, Loopflow Light, and Terracotta, capture the iPhone connection failure in Simulator, and verify the live Desktop + CLI demo cases.
 
 ## Visual Intent
 
-- **Chrome budget.** No chrome added or removed. Failures keep their existing `StateView` and `InlineCallout` slots.
-- **Hierarchy.** In a failed pane the title leads, the sentence follows in `Typography.meta`, the diagnostic recedes beneath in `Typography.mono`. Server refusals that were all-mono now lead with prose; a failure with no sentence stays mono only.
-- **Surfaces and themes.** Reuses `StateView`, `InlineCallout` and `FailureText.inlineText` unchanged. No new colour, tone or control.
-- **Visual verification.** `uv run python scripts/loopflow-dev.py screenshots --catalog` and `screenshots`; inspect the failure callouts (missing checkout, routing unavailable, session transcript refusal) in Loopflow Dark, Loopflow Light and Terracotta. Add a catalog case for sentence-plus-machine from a server error if none exists. Simulator capture of the iPhone connection failure.
+- **Chrome budget.** Zero chrome added or removed. Failures stay inside their existing `StateView`, `InlineCallout`, and `MissingCheckoutCallout` slots.
+- **Hierarchy.** In a failed pane or callout, the title leads, Loopflow's plain-text `sentence` follows in `Typography.meta`, and verbatim `machine` bytes or copyable commands recede beneath in `Typography.mono` with `.textSelection(.enabled)`. Server refusals that were all-mono now lead with prose; machine-only failures stay mono.
+- **Surfaces and themes.** Reuses `StateView`, `InlineCallout`, and `FailureText.inlineText` unchanged. No new colors, tones, or controls.
+- **Visual verification.** Add a sentence-plus-machine `InlineCallout` specimen to `DesignCatalogView.swift`, run `uv run python scripts/loopflow-dev.py screenshots --catalog` and `screenshots`, and inspect failure callouts (catalog specimen, missing checkout, routing unavailable, session transcript refusal) in Loopflow Dark, Loopflow Light, and Terracotta, plus Simulator capture of the iPhone connection failure.
 
-## Placement
+## Deferred findings
 
-Child of LOO-1270 in the flow Wave, as filed. No follow-up is filed by this design.
+For `ship-review`. None blocks the outcome.
+
+- **`machine` names two things in one frame.** The field and the Machine noun share a word (`CheckoutRefusal.machine` vs `.failure.machine`; `"machine"` beside `data.machine_id`; `Error::machine(…)` inside `machine/client.rs`). Writing `docs/server.md` surfaced this directly: on every request and `FleetState` example `"machine"` is a Machine ID, while on `error` frames `"machine"` holds diagnostic bytes right beside `data.machine_id`. Open question before rev 64 ships: keep `"machine"` (matching Swift `FailureText`) or rename to `"verbatim"` across wire, Rust, and Swift before the revision bump? Cost: a Swift rename across ~26 `.machine(` constructions plus design-system parameters and tests; renaming after revision 64 ships costs another revision bump.
+- **Most refusals still arrive as `machine`.** Of ~170 `Error::new` sites about 33 pass a literal; 31 `Error::refused` and 18 `Error::written` fallbacks carry `anyhow` text that Loopflow mostly wrote itself (`bail!`). They classify as `machine`, so `machine` in practice means "not vouched for as prose", and those refusals stay mono as they are today. The change is monotone. Moving a `bail!` to a typed `Error::new` is per-site follow-up, not this Task.
+- **Commands have no structure.** With backticks stripped, CLI stderr loses the delimiters a terminal reader uses to see where a command ends, and Desktop offers no one-click copy. A `commands` list on the frame would serve both. Separate outcome: new wire field, third `FailureText` part, new `InlineCallout` slot.
+- **The one-line join lives twice.** Rust `Display` and Swift `FailureText.line` both implement the `.!?` rule. Pin them to the same expected line from `error_outcome_unknown.json` in each language's fixture test rather than adding a `line` field to the wire.
+- **Swift 64 meeting a rev-63 server** says "Update the client." when the server is the stale side. Same class as question 2; Desktop ships with its server, Mobile can lag only the other way.

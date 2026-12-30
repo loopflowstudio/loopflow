@@ -1,15 +1,31 @@
 at: 65fb608e5170886eb54a24376d8fb91a1246e5e0
 first:
   - path: docs/server.md
-    why: wire contract for sentence and machine
+    why: protocol 64 error frame contract and examples
+  - path: release/unreleased/protocol-64-error-text.md
+    why: upgrade and migration note for protocol 64
   - path: rust/loopflow-execution/src/engine/mod.rs
-    why: Error type with sentence/machine
+    why: Error split into sentence and machine, Display join
   - path: rust/loopflow-execution/src/machine/wire.rs
-    why: peer frame decoding
+    why: protocol 64 ServerMessage::Error schema and validation
+  - path: rust/loopflow-storage/src/migrations/drop_cached_error_answers.sql
+    why: drops pre-64 cached error answers
+  - path: rust/loopflow-execution/src/machine/client.rs
+    why: SSH rev-63 hello skew and restating refusals
   - path: rust/loopflow/src/server/service.rs
-    why: server emits split frames
+    why: server emits split frames and cursor_expired reason
   - path: swift/Loopflow/Services/ServerProtocol.swift
-    why: Swift decodes into FailureText
+    why: strict decoding straight into FailureText
+  - path: swift/Loopflow/Services/ServerLink.swift
+    why: typed decode-mismatch rewrite without string matching
+  - path: swift/Loopflow/Views/MissingCheckoutCallout.swift
+    why: renders sentence and machine separately in callouts
+  - path: swift/LoopflowiOS/MachineConnectionView.swift
+    why: Mobile pairing uses FailureText.inlineText
+  - path: rust/loopflow-definitions/src/builtins/page/runtime.js
+    why: review page joins sentence and machine
+  - path: rust/loopflow-execution/src/harness/server_connection.js
+    why: harness hook joins sentence and machine
 hide:
-  - path: tests/fixtures/dto/
-    why: fixture updates
+  - path: tests/fixtures/dto/server_schema.json
+    why: generated schema from lf server describe

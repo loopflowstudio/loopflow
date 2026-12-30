@@ -1,0 +1,85 @@
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/f2adba-separate-prose-guidance/rust/loopflow-storage)
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/f2adba-separate-prose-guidance/rust/loopflow-model)
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/f2adba-separate-prose-guidance/rust/loopflow-definitions)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/f2adba-separate-prose-guidance/rust/loopflow-execution)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/f2adba-separate-prose-guidance/rust/loopflow)
+   Compiling loopflow-terminal v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/f2adba-separate-prose-guidance/rust/loopflow-terminal)
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/f2adba-separate-prose-guidance/rust/loopflow-harness)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 33s
+[0/1] Planning build
+Building for debugging...
+[0/6] Write sources
+[1/6] Write swift-version--58304C5D6DBC2206.txt
+[3/6] Compiling LoopflowTests ThemeWorkflowTests.swift
+[4/6] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f2adba-separate-prose-guidance/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1510:24: warning: no calls to throwing functions occur within 'try' expression
+1508 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1509 |             }
+1510 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1511 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1512 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f2adba-separate-prose-guidance/swift/LoopflowTests/TerminalFeedbackTests.swift:146:13: warning: no calls to throwing functions occur within 'try' expression
+144 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+145 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+146 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+147 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+148 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f2adba-separate-prose-guidance/swift/LoopflowTests/TerminalFeedbackTests.swift:151:13: warning: no calls to throwing functions occur within 'try' expression
+149 |         }
+150 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+151 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+152 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+153 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f2adba-separate-prose-guidance/swift/LoopflowTests/TerminalFeedbackTests.swift:239:13: warning: no calls to throwing functions occur within 'try' expression
+237 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+238 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+239 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+240 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+241 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f2adba-separate-prose-guidance/swift/LoopflowTests/TerminalFeedbackTests.swift:244:13: warning: no calls to throwing functions occur within 'try' expression
+242 |         }
+243 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+244 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+245 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+246 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[4/6] Write Objects.LinkFileList
+[5/6] Linking LoopflowSwiftPackageTests
+Build complete! (20.22s)
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-30 13:42:03.845.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-30 13:42:03.846.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-30 13:42:03.846.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-30 13:42:03.846.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Work on another Machine through the phone" started.
+◇ Test everyViewOpensOnTheOwningMachine() started.
+✘ Test everyViewOpensOnTheOwningMachine() recorded an issue at MobileRemoteWorkTests.swift:108:13: Expectation failed: (failure.machine?.contains("mini") → nil) == true
+↳ .sentence("machine \"mini\": unreachable: run ssh -o ControlPath=none -- \'mini\' to check the address, network and SSH service", machine: nil)
+✘ Test everyViewOpensOnTheOwningMachine() failed after 20.105 seconds with 1 issue.
+✘ Suite "Work on another Machine through the phone" failed after 20.105 seconds with 1 issue.
+↳ /// A phone paired with the laptop follows Work to mini through the laptop's server.
+◇ Suite "Appearance settings" started.
+◇ Test anExplicitNullAddedAfterReadingAnAbsentThemeSurvivesAStalePick() started.
+✔ Test anExplicitNullAddedAfterReadingAnAbsentThemeSurvivesAStalePick() passed after 0.550 seconds.
+◇ Test aFailedSelectionSaveKeepsTheImportedFileAndEditorAvailable() started.
+✔ Test aFailedSelectionSaveKeepsTheImportedFileAndEditorAvailable() passed after 0.364 seconds.
+✔ Suite "Appearance settings" passed after 0.916 seconds.
+✘ Test run with 3 tests in 2 suites failed after 21.021 seconds with 1 issue.

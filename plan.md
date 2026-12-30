@@ -130,6 +130,8 @@ Land as one indivisible PR (Rust type, wire revision 64, schema, fixtures, migra
 3. **Built in `45ce8820d0`.** Swift speaks 64 and preserves sentence/diagnostic provenance through pairing, terminal startup, checkout and reconnect, using only typed fields for request decode failures and cursor recovery. 132 focused Swift tests passed in 11 suites (including callout fonts), repo rules passed, iOS sources syntax-checked. Simulator verification follows.
 4. **Verified in `6bbd7c332e` and `c6fc8bc4fb`.** Restored Controls spacing and corrected the pairing capture’s dark palette. Inspected all three Desktop themes, live server frames, CLI revision skew, and iPhone Waiting and pairing captures. See Demo observations for coverage limits.
 
+5. **CI repair in `01f8314884`.** Both theme conflicts and the two-Machine SSH refusal now check `sentence`. All three and the graph validation diagnostic passed locally. Desktop QA should run the requested full local Swift suite with `scripts/test_desktop.sh` before review-and-publish republishes PR #2463. Keep `machine` and defer the `outcome_unknown` / `PendingChanges` follow-up until CI is green.
+
 ## Visual Intent
 
 - **Chrome budget.** Zero chrome added or removed. Failures stay inside their existing `StateView`, `InlineCallout`, and `MissingCheckoutCallout` slots.

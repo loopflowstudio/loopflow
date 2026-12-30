@@ -1,0 +1,190 @@
+<h1>Ship review: separate prose guidance from diagnostic bytes (protocol 64)</h1>
+
+<p>PR <a href="https://github.com/loopflowstudio/loopflow/pull/2463">#2463</a> · Task <code>f2adba</code> · Branch <code>jack-heart/f2adba-separate-prose-guidance</code> · Base <code>57a48b24a5</code> · HEAD <code>65fb608e51</code>.</p>
+
+<p>Every server <code>error</code> frame on protocol 64 replaces its single <code>message</code> string with two required-nullable keys: <code>sentence</code> (Loopflow-authored plain-text guidance, bare commands included) and <code>machine</code> (verbatim diagnostics from SQLite, Git, the OS, a peer, or the echoed command that failed). Swift decodes that split straight into <code>FailureText</code> with zero text parsing or code-based prose heuristics. CLI stderr still prints one joined line.</p>
+
+<p><strong>Recommendation: advance.</strong> Concept review passed, rendered Desktop (Dark, Light, Terracotta) and iPhone Simulator captures confirm typography and layout, and no code fixes were needed here. Two outside calls wait below: bundling the nine <code>outcome_unknown</code> bypasses + <code>PendingChanges</code> diagnostic into one follow-up Task (recommended), and confirming whether to keep the wire field name <code>machine</code> (recommended) before protocol 64 lands.</p>
+
+<h2>What changes for the person</h2>
+
+<ul>
+  <li><strong>Desktop and Mobile</strong> render Loopflow-authored guidance in Atkinson (<code>Typography.meta</code>) and raw diagnostics beneath it in selectable monospace (<code>Typography.mono</code>), with no Markdown backticks leaking into callouts. Machine-only diagnostics stay monospace.</li>
+  <li><strong>CLI</strong> prints one joined stderr line (space after <code>.</code>, <code>!</code>, or <code>?</code>; <code>: </code> otherwise), with every sentence reading complete on its own.</li>
+  <li><strong>Upgrading across revision 64</strong>: a rev-64 <code>lf</code> reaching a rev-63 peer over SSH detects the unreadable hello answer as <code>incompatible</code> and prints the peer’s build and repair commands instead of a serde field error.</li>
+  <li><strong>Stale transcript cursors</strong> are detected via <code>data.reason == "cursor_expired"</code> instead of matching on error text.</li>
+</ul>
+
+<h3>Real wire frames and CLI output</h3>
+
+<p>Try it locally on any registered repository checkout by moving it or removing read permission (<code>chmod 000 &lt;checkout&gt;</code>) and running <code>lf run &lt;TASK&gt;</code>. Captured from a live isolated protocol-64 server (<code>.lf/scratch/live.log</code>) and a rev-64 CLI against a rev-63 SSH peer (<code>.lf/scratch/peer2.log</code>):</p>
+
+<pre><code data-no-check># 1. Moved checkout (sentence only — bare command in prose, machine: null)
+$ lf run 3f8c98
+Error: Checkout missing at /private/tmp/tmp70di0sw4/src/payments. Found at /private/tmp/tmp70di0sw4/src/moved. Choose Reconnect in Repositories or run lf repo --relocate repo_0b2af4c976b24a00b391181f807c9eb5 from /private/tmp/tmp70di0sw4/src/moved.
+
+# 2. Unreadable checkout (sentence + OS error in machine)
+$ lf run 3f8c98
+Error: Checkout unreadable at /private/tmp/tmp70di0sw4/src/payments. Fix the path or run lf repo --relocate repo_0b2af4c976b24a00b391181f807c9eb5 from another checkout. Permission denied (os error 13)
+
+# 3. Locked store during server work.update (outcome_unknown sentence + SQLite diagnostic)
+{"type":"error","id":"352ab4c7-...","code":"outcome_unknown",
+ "sentence":"The request may have gone through. Inspect the affected work before retrying.",
+ "machine":"sqlite error: database is locked","data":null,"revisions":null}
+
+# 4. Rev-64 CLI reaching a rev-63 peer over SSH
+$ lf work update ba37f995-...
+Error: studio runs lf 0.16.1+8f36c8f97: Cannot read the server's handshake. Update the older installation.
+  Update studio: lf machine update studio
+  Or install studio's build here: lf install --revision 8f36c8f97</code></pre>
+
+<h3>Rendered Swift UI captures (Dark, Light, Terracotta &amp; iOS)</h3>
+
+<p>Verified across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and <strong>Terracotta</strong> (non-default bundled theme), plus iPhone Simulator captures:</p>
+<ul>
+  <li><strong>Hierarchy:</strong> error title leads, Loopflow <code>sentence</code> follows in <code>Typography.meta</code> (Atkinson), and verbatim <code>machine</code> bytes sit beneath in selectable <code>Typography.mono</code>; machine-only failures (e.g. Spend unavailable) stay monospace.</li>
+  <li><strong>Controls &amp; alignment:</strong> all callouts and panes use existing <code>LoopflowDesign</code> controls (<code>InlineCallout</code>, <code>StateView</code>, <code>LoopflowButtonStyle</code>, <code>FailureText.inlineText</code>) with clean border containers, zero accent bars, zero clipping in the updated Controls catalog, and consistent spacing across all three themes.</li>
+  <li><strong>No leaked internals:</strong> no raw internal IDs or raw paths in chrome; paths appear only where the refusal itself names a checkout path.</li>
+  <li><strong>Coverage note:</strong> the offscreen <code>MissingCheckoutCallout</code> fixture includes a discovered <code>found_at</code> path, so it renders the short sentence + Reconnect; the bare <code>lf repo --relocate</code> refusal without a matching registration is verified in the four-frame live capture below.</li>
+</ul>
+
+<h4>Design catalog split-error specimen (Dark · Light · Terracotta)</h4>
+<p><code>Rename unconfirmed</code> near the bottom shows <code>sentence</code> in Atkinson above <code>database is locked</code> in mono alongside the mono-only <code>Connection unavailable</code> specimen.</p>
+<img src="screenshots/catalog/controls-loopflow-dark-comfortable.png" alt="Controls catalog in Loopflow Dark showing Rename unconfirmed split callout">
+<img src="screenshots/catalog/controls-loopflow-light-comfortable.png" alt="Controls catalog in Loopflow Light showing Rename unconfirmed split callout">
+<img src="screenshots/catalog/controls-terracotta-comfortable.png" alt="Controls catalog in Terracotta showing Rename unconfirmed split callout">
+
+<h4>Desktop failure panes &amp; missing-checkout callout (Dark · Light · Terracotta)</h4>
+<img src="screenshots/Loopflow-Dark/desktop-routing-failure-pane-loopflow-dark.png" alt="Routing and Spend failure pane in Loopflow Dark">
+<img src="screenshots/Terracotta/desktop-routing-failure-pane-terracotta.png" alt="Routing and Spend failure pane in Terracotta">
+<img src="screenshots/Loopflow-Light/desktop-session-failure-pane-loopflow-light.png" alt="Session feed failure pane in Loopflow Light">
+<img src="screenshots/Loopflow-Dark/desktop-refused-continue-narrow-loopflow-dark.png" alt="Missing checkout callout in Loopflow Dark">
+
+<h4>Live protocol-64 replies rendered in Desktop callouts (moved, unreadable, upgrade, locked write)</h4>
+<img src="live/demo-loopflow-dark.png" alt="Four live protocol-64 server errors rendered in Loopflow Dark callouts">
+
+<h4>iPhone Simulator (Waiting failure in Dark &amp; Terracotta; pairing upgrade refusal in Dark &amp; Light)</h4>
+<img src="screenshots/waiting-unavailable-Loopflow-Dark.png" alt="iPhone Waiting failure in Loopflow Dark">
+<img src="screenshots/waiting-unavailable-Terracotta.png" alt="iPhone Waiting failure in Terracotta">
+<img src="screenshots/failed-pairing/change-machine-address-dark.png" alt="iPhone pairing protocol mismatch in Loopflow Dark">
+<img src="screenshots/failed-pairing/change-machine-address-light.png" alt="iPhone pairing protocol mismatch in Loopflow Light">
+
+<h2>How it works</h2>
+
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map group="arch">
+      <lf-node key="engine" title="engine::Error" kicker="Rust core" delta="sentence + machine" diff="changed">Canonical Rust error with <code>new</code>, <code>machine</code>, <code>because</code>, and one-line <code>Display</code>.</lf-node>
+      <lf-node key="wire" title="Protocol 64 Wire" kicker="DTO · schema · migration" delta="rev 63 → 64" diff="changed">Strict required-nullable <code>sentence</code>/<code>machine</code>, <code>anyOf</code> schema, and cached-refusal cleanup.</lf-node>
+      <lf-node key="ssh" title="SSH Peers" kicker="machine/client &amp; peers" delta="rev-63 hello skew" diff="changed">Unparseable hello becomes <code>incompatible</code>; restating attaches prior line in <code>machine</code>.</lf-node>
+      <lf-node key="swift" title="Swift Clients" kicker="Desktop &amp; Mobile" delta="FailureText" diff="changed"><code>ServerProtocol</code> decodes straight into <code>FailureText</code>; views render prose above mono.</lf-node>
+      <lf-node key="js" title="JS Readers" kicker="Page &amp; harness" delta="serverErrorLine" diff="changed">Review page runtime and harness hook join <code>sentence</code> and <code>machine</code> and reject both-null frames.</lf-node>
+      <lf-tier label="Rust Core">engine</lf-tier>
+      <lf-tier label="Wire Contract">wire</lf-tier>
+      <lf-tier label="Peers &amp; Clients">ssh swift js</lf-tier>
+      <lf-edge from="engine" to="wire" diff="changed"></lf-edge>
+      <lf-edge from="wire" to="ssh" diff="changed"></lf-edge>
+      <lf-edge from="wire" to="swift" diff="changed"></lf-edge>
+      <lf-edge from="wire" to="js" diff="changed"></lf-edge>
+    </lf-map>
+  </div>
+
+  <div>
+    <section data-panel="arch:engine">
+      <h3>Canonical Rust <code>engine::Error</code></h3>
+      <p>Callers commit to provenance at construction time: <code>Error::new</code> for authored plain text (commands included, no backticks), <code>Error::machine</code> for verbatim diagnostics, and <code>.because(...)</code> to attach a diagnostic beneath a sentence. <code>Display</code> joins with a space after <code>.!?</code> and <code>: </code> otherwise, matching Swift <code>FailureText.line</code>. <code>Error::from_wire</code> rejects both-null frames where foreign wire data enters.</p>
+      <lf-diff path="rust/loopflow-execution/src/engine/mod.rs" lines="80-156">
+        <lf-note line="98">Both fields are required-nullable on the wire and in cached JSON (no serde defaults).</lf-note>
+        <lf-note line="139">Foreign wire frames with both fields null become Unavailable at the one decoding boundary.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="arch:wire">
+      <h3>Protocol 64 wire shape, fixture &amp; migration</h3>
+      <p><code>REVISION = MIN_REVISION = 64</code>. <code>ServerMessage::Error</code> replaces <code>message</code> with required-nullable <code>sentence</code> and <code>machine</code> plus a JSON Schema <code>anyOf</code> requiring at least one string. Stale transcript cursors carry <code>data.reason == "cursor_expired"</code>.</p>
+      <lf-diff path="rust/loopflow-execution/src/machine/wire.rs" lines="812-834">
+        <lf-note line="812">Schema enforces at least one non-null string key on every error frame.</lf-note>
+      </lf-diff>
+      <p>New dual-field fixture pinned by both Rust and Swift tests:</p>
+      <lf-file path="rust/loopflow-execution/tests/fixtures/dto/server/error_outcome_unknown.json"></lf-file>
+      <p>One-time data migration clearing pre-64 cached error JSON (only definite refusals were cached; successful answers are untouched):</p>
+      <lf-file path="rust/loopflow-storage/src/migrations/drop_cached_error_answers.sql"></lf-file>
+    </section>
+
+    <section data-panel="arch:ssh">
+      <h3>SSH rev-63 hello skew &amp; restating</h3>
+      <p>Over SSH there is no separate <code>status</code> probe before <code>hello</code>, so a rev-63 peer answers with the old <code>message</code> shape. Both <code>Connection::start</code> and <code>PeerSubscription::open</code> treat a <code>serde_json::Error</code> on the hello answer as <code>incompatible</code> and hand it to <code>incompatible_on</code>, which probes the peer’s build and writes the repair commands in <code>sentence</code>. Restating helpers (<code>launch_refusal</code>, <code>unavailable_on</code>) move the prior <code>Display</code> line into <code>machine</code> with zero string-contains heuristics.</p>
+      <lf-diff path="rust/loopflow-execution/src/machine/client.rs" lines="428-456">
+        <lf-note line="433">Durable rule: an unparseable hello answer means the builds disagree, covering future error-frame changes too.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="arch:swift">
+      <h3>Swift strict decoding &amp; UI rendering</h3>
+      <p><code>ServerMessage(line:)</code> requires both <code>sentence</code> and <code>machine</code> keys, rejects both-null frames, and constructs <code>FailureText</code> directly inside <code>ServerError</code>. The client-side <code>mayHaveHappened</code> prose generator and <code>"cursor_expired"</code> string checks are deleted. <code>ServerLink.answered</code> identifies request decode failures by typed shape (<code>invalid</code> + <code>data.kind</code> + machine-only), preserving the serde diagnostic beneath the build-mismatch guidance.</p>
+      <lf-diff path="swift/Loopflow/Services/ServerProtocol.swift" lines="488-502">
+        <lf-note line="491">Wire fields map straight into FailureText with zero text inspection.</lf-note>
+      </lf-diff>
+      <lf-diff path="swift/Loopflow/Services/ServerLink.swift" lines="133-143">
+        <lf-note line="137">No prefix matching: only decode failures from refused_operation carry a kind with a bare machine diagnostic.</lf-note>
+      </lf-diff>
+      <lf-diff path="swift/Loopflow/Views/MissingCheckoutCallout.swift" lines="60-72"></lf-diff>
+      <lf-diff path="swift/LoopflowiOS/MachineConnectionView.swift" lines="218-230"></lf-diff>
+    </section>
+
+    <section data-panel="arch:js">
+      <h3>JavaScript consumers</h3>
+      <p>Both embedded JS clients (review page runtime and harness recording hook) moved from <code>msg.message</code> to joining <code>sentence</code> and <code>machine</code> with the same punctuation rule and returning an update notice on malformed or both-null frames.</p>
+      <lf-diff path="rust/loopflow-definitions/src/builtins/page/runtime.js" lines="750-764"></lf-diff>
+      <lf-diff path="rust/loopflow-execution/src/harness/server_connection.js"></lf-diff>
+    </section>
+  </div>
+</div>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Commands stay bare in <code>sentence</code>, not <code>machine</code>.</strong> Concept review rejected using <code>machine</code> as a command slot: it needed a contention rule whenever a refusal carried both an OS error and a command, broke multi-command guidance, and made one-line CLI output read awkwardly. The trade-off is that Desktop’s missing-checkout callout shows bare <code>lf repo --relocate …</code> in selectable Atkinson rather than isolated mono (the callout keeps Reconnect / Open Repositories buttons).</li>
+  <li><strong>No dual-shape decoder or rev-63 wire shim.</strong> A rev-63 client talking to a rev-64 server fails to parse the upgrade error (Swift 63 says “Update the client.”), avoiding a permanent framing shim. The reverse direction (upgraded laptop reaching an older always-on Machine over SSH) is handled cleanly by treating any unparseable hello reply as <code>incompatible</code>.</li>
+  <li><strong>Deleting cached error answers vs dual-shape storage decode.</strong> <code>drop_cached_error_answers.sql</code> removes <code>command_answers</code> rows where <code>error IS NOT NULL</code>. Safe because <code>outcome_unknown</code> was never cached—only definite refusals were—so retrying an idempotency key from a previously refused write simply re-evaluates it.</li>
+  <li><strong>No wire <code>line</code> field.</strong> Keeping one source of truth on the wire means the <code>.!?</code> join rule lives in Rust, Swift, and two small JS readers; Rust and Swift pin the exact joined string against <code>error_outcome_unknown.json</code>.</li>
+  <li><strong>Security.</strong> No auth, credential forwarding, Tailscale/mobile access control, telemetry, or release-publishing code changed. Untrusted raw diagnostics stay isolated in <code>machine</code> and render verbatim (<code>Text(verbatim:)</code>, never parsed as Markdown). <code>lf security-review</code> is not needed.</li>
+  <li><strong>Follow-on contract map.</strong> Because this bumps the wire protocol (63 → 64) and defines the canonical split-error DTO, run <code>lf tech-review</code> if you want a ranked map of the remaining untagged failure strings on the wire (<code>launch_error</code>, <code>WorkReadiness.error</code>, <code>MachineMobileStatus.error</code>, <code>SubscriptionFrame.unavailable</code>, <code>RunStep.error</code>) before the next protocol revision.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Unify uncertain-write (outcome_unknown) guidance and show diagnostics in PendingChanges" recommendation="File Task">
+  <p>Deleting Swift’s client-side <code>outcome_unknown</code> sentence made <code>Error::outcome_unknown</code> the author of “The request may have gone through. Inspect the affected work before retrying.” However, nine Rust producers still build <code>ErrorCode::OutcomeUnknown</code> via <code>Error::new</code> without that warning (<code>answers.rs</code> <code>unconfirmed</code>, <code>ops/task.rs:3266</code>, <code>ops/run/admission.rs:81,312,340</code>, <code>engine/creation.rs:361</code>, <code>desktop/shells.rs:108</code>, <code>machine/ssh.rs:276</code>, and <code>server/service.rs:2317</code>, which also puts a raw delivery failure in <code>sentence</code>). On Desktop, <code>PendingChanges</code> writes its own notice by code and hides the server diagnostic beneath it.</p>
+  <p><strong>Proposed bundled Task (no wire change):</strong> disallow <code>Error::new(ErrorCode::OutcomeUnknown, …)</code> outside <code>engine/mod.rs</code>, add a constructor form taking specific authored words plus the inspect-before-retry sentence, route the nine sites through it, and surface the server’s <code>machine</code> diagnostic under <code>PendingChanges</code>’s notice (~10 Rust sites, 2 Swift readers).</p>
+  <button data-lf='{"kind":"work.create","title":"Unify outcome_unknown guidance in Rust and surface diagnostics in PendingChanges"}'>File Task</button>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Keep the wire field name machine (vs renaming to verbatim before protocol 64 ships)" recommendation="Drop">
+  <p>Irreversible without another protocol bump. Inside <code>docs/server.md</code> and <code>machine/ssh.rs</code>, the diagnostic field <code>machine</code> sits right beside the Machine noun (<code>data.machine_id</code>, <code>CheckoutRefusal.machine</code>, <code>&amp;self.machine</code>). Renaming to <code>verbatim</code> across wire, Rust, and Swift (~26 Swift <code>.machine(</code> call sites plus <code>LoopflowDesign</code> parameters) eliminates the collision; keeping <code>machine</code> preserves one vocabulary with existing <code>FailureText.machine</code>, <code>InlineCallout(machine:)</code>, and <code>StateView(machine:)</code>. Recommendation: keep <code>machine</code> and drop the rename.</p>
+</lf-component>
+
+<h3>Dropped without Tasks</h3>
+
+<ul>
+  <li><strong>Remaining untagged wire error strings</strong> (<code>launch_error</code>, <code>WorkReadiness.error</code>, <code>MachineMobileStatus.error</code>, <code>SubscriptionFrame.unavailable</code>, <code>RunStep.error</code>) — out of scope for <code>f2adba</code>; split on demand when a surface needs prose/diagnostic separation.</li>
+  <li><strong><code>anyhow</code> / <code>bail!</code> fallbacks still landing in <code>machine</code></strong> (~31 <code>Error::refused</code> and 18 <code>Error::written</code> fallbacks) — monotone against main (those lines were all mono before); migrate individual sites to typed <code>Error::new</code> as they are touched.</li>
+  <li><strong>Structured <code>commands</code> slot on error frames</strong> — would add CLI delimiters and Desktop one-click copy, but introduces a third <code>FailureText</code> part and wire field; revisit only if bare commands in prose prove hard to scan.</li>
+  <li><strong>One-line join duplicated in two JS readers</strong> (<code>page/runtime.js</code>, <code>harness/server_connection.js</code>) — tiny 4-line helper; pin to <code>error_outcome_unknown.json</code> if either consumer grows.</li>
+  <li><strong>Swift 64 meeting a rev-63 server / both-null refusal naming <code>"sentence"</code></strong> — Desktop ships with its server, Mobile lags only the other way, and only a broken server sends both-null.</li>
+  <li><strong>Local <code>check_migrations.py</code> failure under SQLite 3.50.4</strong> — pre-existing <code>nullable_issue_identifier.sql</code> from main; passes with Python 3.14 / SQLite 3.54.1 locally and passed CI <code>migration-check</code>.</li>
+</ul>
+
+<h2>Open questions</h2>
+
+<div data-choice="q1" data-label="1. Uncertain-write guidance &amp; PendingChanges diagnostics (f1)">
+  <p><strong>1.</strong> How should we handle the nine <code>outcome_unknown</code> bypasses and <code>PendingChanges</code> hiding server diagnostics?</p>
+  <button data-value="1a">1a — File one follow-up Task (Recommended)</button>
+  <button data-value="1b">1b — Drop and leave as is</button>
+</div>
+
+<div data-choice="q2" data-label="2. Wire field name machine vs verbatim (f2)">
+  <p><strong>2.</strong> Before protocol 64 ships, keep <code>machine</code> on the wire or iterate to rename it to <code>verbatim</code>?</p>
+  <button data-value="2a">2a — Keep machine to match Swift FailureText (Recommended)</button>
+  <button data-value="2b">2b — Iterate to rename machine → verbatim across wire, Rust, and Swift</button>
+</div>

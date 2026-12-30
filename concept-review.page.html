@@ -1,0 +1,207 @@
+<h1>Concept review: strict <code>RepositoryId</code>, <code>ProjectId</code>, <code>WaveId</code></h1>
+
+<p>
+  Area: Work identity in <code>loopflow-model</code> and every place it is decoded
+  (SQLite rows, stored JSON, <code>lf --json</code>, plan pages between Machines), for
+  one laptop and one always-on Machine sharing a plan. This is a plan review: the
+  branch has no code yet, so every "after" below is proposed, and every "before" is
+  <code>HEAD</code>.
+</p>
+
+<p>
+  <strong>Verdict:</strong> the direction holds. An ID type that can hold any string
+  is not an ID type, and the live store says the strings were already valid. Four
+  fixes went straight into <code>.lf/scratch/plan.md</code>; nothing needs a decision
+  that cannot be undone.
+</p>
+
+<h2>Domain vs code concepts</h2>
+
+<table>
+  <thead>
+    <tr><th>Domain concept</th><th>Code at HEAD</th><th>Match?</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>A repository plan, a Wave's Project and a Wave are each a Work node, so their IDs are Work IDs.</td>
+      <td><code>WorkId::parse</code> accepts bare UUIDs and <code>repo_</code>/<code>proj_</code>/<code>task_</code> UUIDs, but getting there from a typed ID is <code>WorkId::parse(x.as_str()).expect(…)</code>, 77 times.</td>
+      <td>Mismatch. The subset relation is true and the code re-proves it at run time on each use. Plan fixes with <code>From</code>.</td>
+    </tr>
+    <tr>
+      <td>A <code>RepositoryId</code> is <code>repo_&lt;uuid&gt;</code>, never derived from a remote.</td>
+      <td><code>from_raw</code> and <code>Deserialize</code> wrap any string; tests build <code>RepositoryId::from_raw("github.com/acme/app")</code>.</td>
+      <td>Mismatch. The comment above the type states the rule and the type does not hold it. Plan fixes.</td>
+    </tr>
+    <tr>
+      <td>A Wave ID is a UUID.</td>
+      <td><code>uuid_id!(WaveId)</code> is strict; <code>ProjectId::for_wave</code> and <code>made_as</code> still carry branches for a Wave or Project ID that is no UUID.</td>
+      <td>Type matches; two dead branches disagree with it. Plan deletes both (<code>made_as</code> added by this review).</td>
+    </tr>
+    <tr>
+      <td>A Work address is typed by a person: an ID, a tracker identifier, a prefix or a name.</td>
+      <td><code>WorkSelector::id()</code> returns the canonical ID if one parsed, else the raw input, and that string is both bound to <code>WHERE id=?1</code> and quoted in errors.</td>
+      <td>Mismatch: one accessor, two meanings. Plan splits them: <code>exact_id</code> for SQL, the typed text for messages.</td>
+    </tr>
+    <tr>
+      <td>A sync channel is the personal root or one repository.</td>
+      <td><code>SyncScope</code> models it correctly, but stores it in columns named <code>plan_outgoing.repository_id</code> and <code>plan_received.repository_id</code>.</td>
+      <td>Name mismatch only. It becomes a trap the moment <code>RepositoryId</code> gains <code>FromSql</code>. Recorded as a boundary in the plan.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>Does real data survive strict decoding?</h2>
+
+<p>
+  Checked read-only against <code>~/.lf/loopflow.db</code> (231 MB, 140 tables) and
+  the backup store beside it, since a fresh test store proves nothing about old rows.
+</p>
+
+<table>
+  <thead><tr><th>Where</th><th>Rows</th><th>Rejected by strict parse</th></tr></thead>
+  <tbody>
+    <tr><td><code>tasks.repository_id</code>, <code>tasks.project_id</code></td><td>2852</td><td>0 (one <code>NULL</code>: the personal root)</td></tr>
+    <tr><td><code>repository_plans.id</code></td><td>16</td><td>0</td></tr>
+    <tr><td><code>projects.id</code></td><td>31</td><td>0</td></tr>
+    <tr><td><code>workspaces.repo_id</code>, <code>work_links.repo_id</code></td><td>358, 2129</td><td>0</td></tr>
+    <tr><td><code>task_creation_intents</code>, <code>steers</code>, <code>tracker_actions</code></td><td>850, 5663, 12416</td><td>0</td></tr>
+    <tr><td>Stored JSON (<code>creation_receipts.result</code>: <code>repo_id</code>, <code>project_id</code>)</td><td>294, 248</td><td>0</td></tr>
+    <tr><td><code>plan_received.repository_id</code></td><td>9</td><td><strong>1</strong>: the personal root's bare UUID</td></tr>
+    <tr><td><code>tracker_items.project_id</code>, <code>pm_items.project_id</code></td><td>1371</td><td><strong>1288</strong>: Linear project UUIDs</td></tr>
+  </tbody>
+</table>
+
+<p>
+  The last two rows are not bad data. They are columns whose name is not their type:
+  a channel <code>WorkId</code> and a tracker's project id. No code at
+  <code>HEAD</code> decodes either as a typed ID, and the plan now says to keep it
+  that way. Every column the plan does type is clean.
+</p>
+
+<h2>Biggest mismatch and recommendation</h2>
+
+<p>
+  The plan's one new noun was a second macro, <code>strict_prefixed_uuid_id!</code>,
+  sitting beside <code>prefixed_uuid_id!</code> with the same body minus
+  <code>from_raw</code>. That keeps "prefixed UUID ID" split into two concepts and
+  leaves nothing in the source saying which is the destination. Recommended, and
+  applied to the plan: one macro, strict unless the caller says otherwise.
+</p>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <p>HEAD: every prefixed ID admits any string through <code>from_raw</code> and serde.</p>
+    <lf-file path="rust/loopflow-model/src/id.rs" lines="209-214"></lf-file>
+    <lf-file path="rust/loopflow-model/src/id.rs" lines="235-241"></lf-file>
+    <lf-file path="rust/loopflow-model/src/durable.rs" lines="17-23"></lf-file>
+  </div>
+  <div slot="after">
+    <p>Proposed: the two in-scope types change by doing nothing; the 12 others mark themselves.</p>
+    <pre><code>// durable.rs: unchanged call, now strict
+prefixed_uuid_id!(
+    RepositoryId,
+    "repo_",
+    DurableDataError,
+    DurableDataError::InvalidId
+);
+
+// the 12 out-of-scope types keep from_raw
+prefixed_uuid_id!(
+    MachineId,
+    "home_",
+    DurableDataError,
+    DurableDataError::InvalidId,
+    lenient
+);
+
+// id.rs: no re-parse, no expect
+impl From&lt;&amp;RepositoryId&gt; for WorkId {
+    fn from(id: &amp;RepositoryId) -&gt; Self {
+        Self(id.as_str().to_owned())
+    }
+}</code></pre>
+    <p><code>grep lenient</code> is then the list of IDs still loose, and tightening one later deletes one word.</p>
+  </div>
+</lf-component>
+
+<p>The conversion this removes, at one of its 77 sites:</p>
+<lf-file path="rust/loopflow-model/src/plan.rs" lines="21-25"></lf-file>
+
+<p>And the selector accessor that serves two meanings:</p>
+<lf-file path="rust/loopflow-model/src/id.rs" lines="91-94"></lf-file>
+<lf-file path="rust/loopflow-storage/src/work/ancestry.rs" lines="178-187"></lf-file>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="1. One macro with a lenient token, not a second strict macro" recommendation="Fix here">
+  <p><em>This work. Applied to the plan.</em> Noun inventory now reads
+  <code>strict_prefixed_uuid_id!</code>: collapsed into <code>prefixed_uuid_id!</code>.
+  Cost: one word at 12 call sites (11 in <code>loopflow-model</code>, one in
+  <code>loopflow-storage/src/rental.rs</code>). Reversible.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. A legacy repository setting must be recovered, not abort the export" recommendation="Fix here">
+  <p><em>This work. Applied to the plan.</em> The plan had
+  <code>RepositoryId::parse(id)?</code> in <code>config/migrate.rs</code>. That function
+  sends every unplaceable <code>scope_settings</code> row to
+  <code>settings-recovery.yaml</code>; with <code>?</code>, one old-shaped repository id
+  fails the whole settings migration and strands the rest. The plan now takes
+  <code>recover()</code> on a failed parse. No store on this Machine still has a
+  <code>scope_settings</code> table, so this follows the function's contract, not a seen case.</p>
+  <lf-file path="rust/loopflow-execution/src/config/migrate.rs" lines="104-116"></lf-file>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. Name the columns that must stay strings" recommendation="Fix here">
+  <p><em>This work. Applied to the plan under Boundaries.</em> Once
+  <code>row.get::&lt;_, RepositoryId&gt;</code> compiles, <code>plan_received.repository_id</code>
+  is one helpful refactor away from failing on the personal channel. The plan also notes that the
+  personal root's own <code>tasks.repository_id</code> is <code>NULL</code>, so reads that can reach it
+  decode <code>Option&lt;RepositoryId&gt;</code>.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. No WorkSelector::input(), no new WorkId constructor" recommendation="Fix here">
+  <p><em>This work. Applied to the plan.</em> <code>input</code> becomes a <code>pub</code> field like its
+  four siblings instead of gaining an accessor, and the <code>From</code> impls live in
+  <code>id.rs</code> where <code>WorkId</code>'s field is reachable, so the plan's
+  <code>pub(crate)</code> validated constructor is not added. Error text changes slightly: an
+  ambiguous address is quoted as typed, where today a full ID is echoed lowercased.</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="5. Rename the channel columns" recommendation="File Task">
+  <p><em>Separate outcome.</em> <code>plan_outgoing.repository_id</code> and
+  <code>plan_received.repository_id</code> → <code>channel_id</code>. Staged migration
+  (expand, wait, contract) across both Machines; about a day. Not needed for this Task once
+  finding 3 is written down.</p>
+</lf-component>
+
+<lf-component name="decision" id="f6" title="6. Tighten the 12 lenient IDs" recommendation="File Task">
+  <p><em>Separate outcome.</em> Each needs the same live-store scan before losing its token.
+  <code>MachineId::from_raw("peer")</code> in tests suggests at least one has non-UUID spellings in use.</p>
+</lf-component>
+
+<h3>Notes</h3>
+<ul>
+  <li>
+    <strong>Two spellings of one UUID are two IDs.</strong> <code>parse</code> lowercases but keeps
+    punctuation, so a hyphenated <code>repo_</code> ID validates and compares unequal to its simple
+    form. The live store holds only the simple form. The rule is identical in
+    <code>WorkId::parse</code>, which is what makes the new <code>From</code> exact. Not acted on.
+  </li>
+  <li>
+    <strong><code>WaveId::parse(id)?</code> in the same <code>migrate.rs</code> match</strong> already
+    aborts on a non-UUID legacy Wave scope. Same one-line fix if the diff is open there.
+  </li>
+  <li>
+    <strong>Strict serde reaches peers.</strong> A plan page from an older <code>lf</code> carrying a
+    non-conforming <code>repo_</code>/<code>proj_</code> ID would now fail to decode instead of being
+    stored. No such value exists in either store here, and an older peer mints the same shapes.
+  </li>
+</ul>
+
+<h2>Open questions</h2>
+<p>
+  None that block. No schema, wire shape or protocol revision changes, and every choice
+  above is a source edit that can be reversed. Assumptions are in
+  <code>.lf/scratch/questions.md</code>; items for later sit under
+  <code>## Deferred findings</code> in the plan.
+</p>

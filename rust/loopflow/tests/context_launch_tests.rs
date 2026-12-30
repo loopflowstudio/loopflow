@@ -112,6 +112,169 @@ fn settled_live_agents(database: &rusqlite::Connection) -> i64 {
 }
 
 #[test]
+fn bare_codex_with_context_hooks_runs_start_hook_and_resumes_same_thread() {
+    check_bare_codex(BareChat::FirstTurn);
+}
+
+#[test]
+fn bare_codex_with_context_hooks_follows_new_thread_without_server() {
+    check_bare_codex(BareChat::New);
+}
+
+#[test]
+fn bare_codex_with_context_hooks_follows_fork_without_server() {
+    check_bare_codex(BareChat::Fork);
+}
+
+#[test]
+fn bare_codex_without_context_hooks_records_thread_and_resumes_same_thread() {
+    check_bare_codex(BareChat::Empty);
+}
+
+enum BareChat {
+    Empty,
+    FirstTurn,
+    New,
+    Fork,
+}
+
+// A threadless saved request lets lf resume open a chat without adding context hooks.
+fn save_empty_codex_request(repo: &Path, home: &Path) {
+    use loopflow_execution::session_record::{
+        SessionCaptureSpec, SessionGraphMembership, SessionRecorder,
+    };
+    let _environment = support::EnvGuard::with_lf_home(&[], home);
+    let config = loopflow_execution::agent::AgentConfig::new(
+        loopflow_execution::config::Agent::parse("codex").unwrap(),
+    );
+    let mut capture = SessionRecorder::begin_at_with_request(
+        home,
+        SessionCaptureSpec {
+            harness: "codex".into(),
+            model: None,
+            surface: "tui".into(),
+            cwd: repo.into(),
+            repo: None,
+            worktree: Some(repo.into()),
+            skill: None,
+            subjects: vec![],
+            graph: SessionGraphMembership::Independent,
+            work: None,
+        },
+        loopflow_execution::session_record::AgentProcessRequest::from_prepared(&config).unwrap(),
+    )
+    .unwrap();
+    capture.finish("completed").unwrap();
+}
+
+fn check_bare_codex(chat: BareChat) {
+    use serde_json::Value;
+
+    let repo = TestRepo::new();
+    repo.create_file(".lf/scratch/plan.md", "BARE_CODEX_PLAN");
+    let directory = tempfile::tempdir().unwrap();
+    let home = directory.path();
+    support::install_native_codex(&home.join("bin"));
+    let run = |args: &[&str]| succeed(&mut native_codex_command(repo.path(), home, args));
+    let hooks = !matches!(chat, BareChat::Empty);
+    let switch = match chat {
+        BareChat::New => Some("thread/start"),
+        BareChat::Fork => Some("thread/fork"),
+        _ => None,
+    };
+    if let Some(method) = switch {
+        fs::write(home.join("new-thread"), method).unwrap();
+    }
+    if hooks {
+        fs::write(home.join("run-hooks"), "").unwrap();
+        run(&["-i", "-a", "codex", ":", "First turn"]);
+    } else {
+        save_empty_codex_request(repo.path(), home);
+        fs::write(home.join("empty-chat"), "").unwrap();
+    }
+    let database = rusqlite::Connection::open(home.join("loopflow.db")).unwrap();
+    let session: String = database
+        .query_row(
+            "SELECT id FROM agent_sessions WHERE interactive=1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let resume = || run(&["resume", &session]);
+    if !hooks {
+        resume();
+    }
+    let read = |name: &str| fs::read_to_string(home.join(name)).unwrap();
+    let lines = |name: &str| {
+        read(name)
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .collect::<Vec<_>>()
+    };
+    let thread = read("native-thread");
+    let check = || {
+        assert_eq!(settled_live_agents(&database), 0);
+        let (current, input): (String, String) = database
+            .query_row(
+                "SELECT s.provider_thread,i.provider_thread FROM agent_sessions s
+             JOIN session_inputs i ON i.seq=s.current_capture WHERE s.id=?1",
+                [&session],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(current, thread);
+        assert_eq!(input, thread);
+        let config: Value = serde_json::from_str(&read("native-server-config.json")).unwrap();
+        assert_eq!(config.get("hooks").is_some(), hooks);
+    };
+    check();
+    assert!(home
+        .join(format!(".codex/sessions/2026/01/01/rollout-{thread}.jsonl"))
+        .exists());
+    resume();
+    check();
+    let params: Value = serde_json::from_str(&read("native-config.json")).unwrap();
+    assert_eq!(params["threadId"], thread);
+    let argv = lines("native-argv.jsonl");
+    let clients: Vec<_> = argv
+        .iter()
+        .filter_map(Value::as_array)
+        .filter(|args| args.iter().any(|arg| arg == "--remote"))
+        .map(|args| args.last().unwrap().as_str().unwrap())
+        .collect();
+    assert_eq!(clients.len(), 2);
+    assert_eq!(clients[1], thread);
+    if !hooks {
+        assert_eq!(clients[0], thread);
+        assert!(!home.join("native-turns.json").exists());
+        return;
+    }
+
+    let events = lines("hook-outputs.jsonl");
+    let mut expected = vec![("startup", clients[0])];
+    if switch.is_some() {
+        assert_ne!(clients[0], thread);
+        expected.push(("startup", thread.as_str()));
+    }
+    expected.push(("resume", thread.as_str()));
+    assert_eq!(events.len(), expected.len(), "{events:?}");
+    for (event, (source, id)) in events.iter().zip(expected) {
+        assert_eq!(event["input"]["source"], source);
+        assert_eq!(event["input"]["session_id"], id);
+        assert_eq!(event["status"], 0, "{event}");
+        let context = event["output"]["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap();
+        assert!(context.contains("BARE_CODEX_PLAN"), "{event}");
+        assert!(context.contains(&session), "{event}");
+        assert!(event["delivery"].is_string());
+        if source == "startup" {
+            assert_eq!(event["delivery"], events[0]["delivery"]);
+        }
+    }
+}
+
+#[test]
 fn codex_service_tier_native_inherits_provider_default() {
     assert_codex_service_tier("-i", None, None);
 }
@@ -870,6 +1033,7 @@ echo '{"jsonrpc":"2.0","id":1,"result":{}}'
 read -r initialized
 read -r thread_start
 printf '%s' "$thread_start" > "$HOME/thread-request"
+printf '%s' "${LF_CONTEXT_DELIVERY:?missing app-server delivery}" > "$HOME/context-delivery"
 echo '{"jsonrpc":"2.0","id":2,"result":{"thread":{"id":"thread-fixture"}}}'
 read -r turn_start
 printf '%s' "$turn_start" > "$HOME/turn-request"
@@ -924,8 +1088,9 @@ while read -r line; do :; done
     let instructions = thread["params"]["developerInstructions"].as_str().unwrap();
     assert!(!instructions.contains(&session));
     assert!(!instructions.contains("This Session:"));
-    // The actual emitted hook runs with no launch-delivery environment. Codex's
-    // app-server supplies native thread identity on stdin, including compaction.
+    // Hooks inherit launch delivery from the app-server and get the current
+    // native thread identity on stdin, including during compaction.
+    let delivery = fs::read_to_string(home.path().join("context-delivery")).unwrap();
     for (group, expected) in [(0, "start"), (1, "compact")] {
         let callback = thread["params"]["config"]["hooks"]["SessionStart"][group]["hooks"][0]
             ["command"]
@@ -936,6 +1101,7 @@ while read -r line; do :; done
             .env_clear()
             .env("HOME", home.path())
             .env("PATH", "/usr/bin:/bin")
+            .env("LF_CONTEXT_DELIVERY", &delivery)
             .current_dir(repo.path())
             .args(["-c", callback])
             .stdin(std::process::Stdio::piped())

@@ -4,6 +4,7 @@
 //! person's bytes, so a store failure is a recording gap and never reaches the
 //! conversation.
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::time::Duration;
 
@@ -51,7 +52,7 @@ pub(super) async fn connect_upstream(socket: UnixStream) -> Result<Upstream, Err
 /// this check neither signals the provider nor changes its saved history.
 pub(crate) fn validate_agent_process_close(
     endpoint: &str,
-    thread: Option<&AgentSessionId>,
+    owned: &HashSet<AgentSessionId>,
 ) -> Result<()> {
     // Use a separate runtime: exit is also reached from synchronous capture
     // settlement and signal cleanup, sometimes inside an existing runtime.
@@ -61,7 +62,7 @@ pub(crate) fn validate_agent_process_close(
                 crate::runtime::block_on(async {
                     tokio::time::timeout(
                         Duration::from_secs(3),
-                        inspect_agent_threads(endpoint, thread),
+                        inspect_agent_threads(endpoint, owned),
                     )
                     .await
                     .map_err(|_| anyhow!("AgentProcess inspection timed out"))?
@@ -72,7 +73,7 @@ pub(crate) fn validate_agent_process_close(
     })
 }
 
-async fn inspect_agent_threads(endpoint: &str, thread: Option<&AgentSessionId>) -> Result<()> {
+async fn inspect_agent_threads(endpoint: &str, owned: &HashSet<AgentSessionId>) -> Result<()> {
     let socket = match UnixStream::connect(endpoint).await {
         Ok(socket) => socket,
         Err(error)
@@ -104,29 +105,10 @@ async fn inspect_agent_threads(endpoint: &str, thread: Option<&AgentSessionId>) 
             .as_array()
             .ok_or_else(|| anyhow!("loaded threads response has no data"))?;
         for id in threads {
-            let mut current = id
+            let id = id
                 .as_str()
-                .ok_or_else(|| anyhow!("loaded thread has no ID"))?
-                .to_owned();
-            let mut ancestors = std::collections::HashSet::new();
-            while Some(current.as_str()) != thread.map(AgentSessionId::as_str) {
-                if !ancestors.insert(current.clone()) {
-                    return Err(anyhow!("provider thread parent cycle"));
-                }
-                let detail =
-                    rpc_request(&mut upstream, "thread/read", json!({"threadId":current})).await?;
-                // Codex's own subagents are part of this AgentProcess's work. A
-                // separately started conversation must survive this exit.
-                current = detail
-                    .pointer("/thread/parentThreadId")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| {
-                        anyhow!(
-                            "AgentProcess still serves another conversation; leaving it running"
-                        )
-                    })?
-                    .to_owned();
-            }
+                .ok_or_else(|| anyhow!("loaded thread has no ID"))?;
+            verify_thread_owner(&mut upstream, id.into(), owned).await?;
         }
         let next = loaded.get("nextCursor").cloned().unwrap_or(Value::Null);
         if next.is_null() {
@@ -139,6 +121,33 @@ async fn inspect_agent_threads(endpoint: &str, thread: Option<&AgentSessionId>) 
     }
     upstream.close(None).await?;
     Ok(())
+}
+
+// A subagent or fork may never have run a SessionStart hook of its own.
+async fn verify_thread_owner(
+    upstream: &mut Upstream,
+    thread: AgentSessionId,
+    owned: &HashSet<AgentSessionId>,
+) -> Result<()> {
+    let mut pending = vec![thread];
+    let mut seen = HashSet::new();
+    while let Some(id) = pending.pop() {
+        if owned.contains(&id) {
+            return Ok(());
+        }
+        if !seen.insert(id.clone()) {
+            continue;
+        }
+        let detail = rpc_request(upstream, "thread/read", json!({"threadId":id})).await?;
+        for field in ["forkedFromId", "parentThreadId"] {
+            if let Some(parent) = detail["thread"][field].as_str() {
+                pending.push(parent.into());
+            }
+        }
+    }
+    Err(anyhow!(
+        "AgentProcess still serves another conversation; leaving it running"
+    ))
 }
 
 async fn initialized(endpoint: &Path, name: &str) -> Result<Upstream> {
@@ -384,6 +393,59 @@ mod tests {
             .send(Message::Text(value.to_string().into()))
             .await
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn close_accepts_previous_threads_forks_and_subagents_but_preserves_foreign_chats() {
+        for (id, relation, allowed) in [
+            ("fork", json!({"forkedFromId":"first"}), true),
+            ("child", json!({"parentThreadId":"second"}), true),
+            (
+                "foreign",
+                json!({"parentThreadId":null,"forkedFromId":null}),
+                false,
+            ),
+        ] {
+            let home = tempfile::tempdir_in("/tmp").unwrap();
+            let endpoint = home.path().join("provider.sock");
+            let listener = UnixListener::bind(&endpoint).unwrap();
+            let provider = tokio::spawn(async move {
+                let (stream, _) = listener.accept().await.unwrap();
+                let mut socket = accept_async(stream).await.unwrap();
+                let init = receive(&mut socket).await;
+                send(&mut socket, json!({"id":init["id"],"result":{}})).await;
+                let list = receive(&mut socket).await;
+                assert_eq!(list["method"], "thread/loaded/list");
+                send(
+                    &mut socket,
+                    json!({"id":list["id"],"result":{"data":["first","second",id]}}),
+                )
+                .await;
+                let read = receive(&mut socket).await;
+                assert_eq!(read["method"], "thread/read");
+                assert_eq!(read["params"]["threadId"], id);
+                send(
+                    &mut socket,
+                    json!({"id":read["id"],"result":{"thread":relation}}),
+                )
+                .await;
+                let _ = socket.next().await;
+            });
+            let result = super::inspect_agent_threads(
+                endpoint.to_str().unwrap(),
+                &std::collections::HashSet::from(["first".into(), "second".into()]),
+            )
+            .await;
+            provider.await.unwrap();
+            if allowed {
+                result.unwrap();
+            } else {
+                assert!(result
+                    .unwrap_err()
+                    .to_string()
+                    .contains("another conversation"));
+            }
+        }
     }
 
     /// An idle conversation wakes on a turn whose input is the update, kept as

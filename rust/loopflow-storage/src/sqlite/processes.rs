@@ -1001,6 +1001,15 @@ impl SqliteStore {
             .optional()?)
     }
 
+    /// Earlier conversations can remain loaded alongside the current one.
+    pub fn session_threads(&self, session: &str) -> StoreResult<HashSet<AgentSessionId>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut statement =
+            conn.prepare("SELECT provider_thread FROM session_threads WHERE session_id=?1")?;
+        let rows = statement.query_map([session], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn session_thread(&self, session: &str) -> StoreResult<Option<AgentSessionId>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         Ok(conn

@@ -559,13 +559,14 @@ fn every_harness_runs_all_four_launch_kinds() {
                         .map(serde_json::from_str)
                         .collect::<Result<_, _>>()?;
                     anyhow::ensure!(!commands.is_empty(), "{row}: provider did not run");
-                    let flag = |name: &str| {
-                        commands.iter().any(|command| {
+                    let command_with = |name: &str| {
+                        commands.iter().find(|command| {
                             command["args"]
                                 .as_array()
                                 .is_some_and(|args| args.iter().any(|arg| arg == name))
                         })
                     };
+                    let flag = |name: &str| command_with(name).is_some();
                     anyhow::ensure!(
                         flag("--chrome") == (harness == HarnessKind::Claude),
                         "{row}: Chrome flag ownership"
@@ -586,6 +587,10 @@ fn every_harness_runs_all_four_launch_kinds() {
                             anyhow::ensure!(
                                 flag("--remote") == (mode == Mode::Interactive),
                                 "{row}: Codex's terminal joins its app-server directly"
+                            );
+                            anyhow::ensure!(
+                                command_with("--listen").is_some_and(|command| command["delivery"] == true),
+                                "{row}: Codex hooks need the app-server's launch delivery"
                             );
                             let config_path = home.join("native-config.json");
                             let params: serde_json::Value =
@@ -673,6 +678,60 @@ fn every_harness_runs_all_four_launch_kinds() {
             }
         }
     }
+}
+
+#[test]
+fn bare_codex_records_and_resumes_an_empty_chat_without_hooks() -> anyhow::Result<()> {
+    use super::native_session::{launch_session, resume_session};
+
+    let ledger = crate::journal::TestLedgerGuard::new();
+    let _ambient = crate::test_ambient::EnvGuard::new();
+    let home = ledger.home();
+    providers(home);
+    let binary = loopflow_test_support::lf_binary();
+    let _environment = crate::test_ambient::EnvGuard::clear(&["LF_BIN", "PATH", "CODEX_HOME"]);
+    std::env::set_var("LF_BIN", binary);
+    std::env::set_var("CODEX_HOME", home.join(".codex"));
+    std::env::set_var(
+        "PATH",
+        format!("{}:/usr/bin:/bin", home.join("bin").display()),
+    );
+    std::fs::write(home.join("empty-chat"), "")?;
+    let cwd = tempfile::tempdir_in(home)?;
+    crate::git::git_stdout(cwd.path(), &["init", "-q"])?;
+    let config = AgentConfig {
+        agent: crate::config::Agent::parse("codex")?,
+        cwd: Some(cwd.path().into()),
+        ..AgentConfig::default()
+    };
+    let outcome = launch_session(config, LaunchKind::Chat, Start::New, None, None, None)?;
+    anyhow::ensure!(!outcome.failed(), "{:?}", outcome.status);
+    let input = std::fs::read_to_string(home.join("launched"))?;
+    let input = input.trim();
+    let store = crate::store::open_sqlite(&home.join("loopflow.db"))?;
+    let session = store.session_for_artifact(input)?.unwrap();
+    let thread = store.session_thread(&session.id)?.unwrap();
+    assert_eq!(
+        store.input_provider_session(input)?.unwrap().agent_session,
+        thread
+    );
+    resume_session(input, Some(&thread), None, LaunchKind::Chat)?;
+    assert!(!home.join("native-turns.json").exists());
+    let config: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(home.join("native-config.json"))?)?;
+    assert_eq!(config["threadId"], thread.as_str());
+    for line in std::fs::read_to_string(home.join("matrix-argv.jsonl"))?.lines() {
+        let command: serde_json::Value = serde_json::from_str(line)?;
+        assert_eq!(command["delivery"], false);
+        let args = command["args"].as_array().unwrap();
+        assert!(!args
+            .iter()
+            .any(|arg| arg.as_str().unwrap().starts_with("hooks=")));
+        if args.iter().any(|arg| arg == "--remote") {
+            assert_eq!(args.last().unwrap(), thread.as_str());
+        }
+    }
+    Ok(())
 }
 
 #[test]

@@ -13,67 +13,54 @@ uv run python scripts/test_ios.py --screenshots \
   -only-testing:LoopflowiOSTests/SessionChatTests/testChatShowsCheckoutSnapshots
 ```
 
-Check determinism with two fresh output directories. The exporter leaves older
-PNGs in place. Expect `0 of 3 differ` for Light, Dark and Terracotta.
+Check determinism with two fresh output directories (the exporter leaves older
+PNGs in place). Expect `0 of 3 differ` for Light, Dark and Terracotta:
 
 ```sh
-(
-  set -e
-  runs=$(mktemp -d .lf/scratch/screens.XXXXXX)
+( set -e; runs=$(mktemp -d .lf/scratch/screens.XXXXXX)
   uv run python scripts/test_ios.py --action build-for-testing
   for d in a b; do
     uv run python scripts/test_ios.py --action test-without-building --screenshots \
       --output "$runs/$d" -only-testing:LoopflowiOSTests/SessionChatTests/testChatShowsCheckoutSnapshots
   done
-  uv run python scripts/diff_screenshots.py "$runs/a" "$runs/b"
-)
+  uv run python scripts/diff_screenshots.py "$runs/a" "$runs/b" )
 ```
 
-For iOS or Desktop visual review, write sheets outside both screenshot trees.
-Changed pairs show base, head and a dimmed head with changed pixels in magenta.
-Resized pairs appear side by side. The tool exits `0` for byte equality, `1`
-for differences (including missing files) and `2` for errors. A 16-bit PNG can
-change even when its 8-bit preview looks identical.
+For visual review (iOS or Desktop), `--write` saves sheets outside both input
+trees (base, head, dimmed head with magenta diffs; side by side if resized).
+Exits `0` match, `1` diff/missing, `2` error; 16-bit changes count even when
+8-bit previews match:
 
 ```sh
 uv run python scripts/diff_screenshots.py .lf/scratch/base .lf/scratch/head --write .lf/scratch/diff
 ```
 
-In `interact`, use `Self.until` to wait for fetches, sheet transitions and
-scrolls. A still frame can precede a delayed update. `HeldServer` returns no
-checkout snapshots by default. Use `showTurnDiffs(joining: turnKey)` to attach
-the fixture interval to a transcript turn. Bare `showTurnDiffs()` leaves the
-interval on `gen_1 / line:18`, so only the skipped row appears.
+In `interact`, use `Self.until` to wait for fetches, sheet transitions, and
+scrolls. `HeldServer` returns no checkout snapshots by default; use
+`showTurnDiffs(joining: turnKey)` to attach the fixture interval to a turn
+(bare `showTurnDiffs()` leaves it on `gen_1 / line:18`, showing only the skipped
+row). The harness suppresses keyboards and blinking cursors, then waits for
+600 ms of identical pixels (failing after 4 s while still exporting the last
+frame).
 
-The harness suppresses the software keyboard and blinking cursors, then waits
-for 600 ms of identical pixels. After 4 s without settling, the test fails by
-capture name. `--screenshots` exports the last frame with the other PNGs and
-returns the failing exit code.
-
-To capture recovery, add another SessionChatTests selector. Find the current
-methods with `rg 'func test.*(Offline|Recovered|Hold|Winner)' swift/LoopflowiOSTests/SessionChatTests.swift`.
-
-For touch checks, match `SimulatorCapture.swift` to the screen (390 × 844 pt by
-default). Check `axe describe-ui` frames against a screenshot before tapping.
-Adjacent panels stay mounted.
+For recovery selectors: `rg 'func test.*(Offline|Recovered|Hold|Winner)' swift/LoopflowiOSTests/SessionChatTests.swift`.
+For touch checks, match `SimulatorCapture.swift` (390 × 844 pt) and verify `axe describe-ui`
+frames against a screenshot before tapping; adjacent panels stay mounted.
 
 # Pair a Simulator
 
 **Live Machine.** Use the real store only if `lf server mobile --status` reports
-`"ready":true` and `~/.lf/mobile-same-device` exists. Leave both settings alone.
+`"ready":true` and `~/.lf/mobile-same-device` exists; leave both alone.
 
-**Private Machine.** For recovery tests, use fresh `HOME` and `LF_HOME`.
-Choose one [server binary](mobile.md#phone-access-against-the-macs-real-tailscale)
+**Private Machine.** Use fresh `HOME` and `LF_HOME`, and one [server binary](mobile.md#phone-access-against-the-macs-real-tailscale)
 for all commands. Clone under `$HOME/src/<name>` with `insteadOf` pointing at
-the local origin. For repos elsewhere, use
-`lf config set repositories '{mode: manual, paths: [<repo>]}' --global`.
+the local origin (else `lf config set repositories '{mode: manual, paths: [<repo>]}' --global`).
 
-1. In the private clone, seed the Machine with `lf work create 'Check the harvest'`.
-   With several harnesses, set `lf config set default_agent <harness> --global`
-   in the private home so Create & start can file. Put `theme:` in `$LF_HOME/config.yaml`.
+1. Seed the clone with `lf work create 'Check the harvest'`. With several
+   harnesses, set `lf config set default_agent <harness> --global`. Put `theme:` in `$LF_HOME/config.yaml`.
 2. Start `lf server run` with `tailscale` on `PATH` and save its PID.
-3. When `lf server status` reports ready, run `touch "$LF_HOME/mobile-same-device"`
-   and `lf server mobile` for a separate tailnet port.
+3. Once `lf server status` is ready, `touch "$LF_HOME/mobile-same-device"` and
+   run `lf server mobile` for a separate tailnet port.
 
 “Forget Machine” unpairs. Pairing survives `simctl uninstall`.
 
@@ -91,20 +78,15 @@ xcrun simctl install $U swift/.build/ios/Build/Products/Debug-iphonesimulator/Lo
 xcrun simctl launch $U com.loopflow.ios.dev
 ```
 
-Wire-shape changes also need `xcodebuild test` with the same flags.
-`swift test` skips `LoopflowiOSTests`, whose fake server reads operation keys by name.
+Wire-shape changes also need `xcodebuild test` (`swift test` skips `LoopflowiOSTests`).
+Use `axe … --udid $U` for `describe-ui`/`tap`/`type`/`swipe`, `xcrun simctl io "$U" screenshot screen.png`
+for captures, and `xcrun simctl ui "$U"` for `appearance dark` or `content_size accessibility-large`.
 
-Use `axe … --udid $U` for `describe-ui`, `tap`, `type` and `swipe`. Capture with
-`xcrun simctl io "$U" screenshot screen.png`. Try `xcrun simctl ui "$U" appearance
-dark` and `xcrun simctl ui "$U" content_size accessibility-large`.
-
-- Pair: tap "Enter address", type the endpoint from `lf server mobile
-  --status` (`configuration.endpoint`; read it into a file, don't print it),
-  tap `machine-address-continue`, then "Connect Machine".
-- Open menus expose Buttons. Tap New Work sheet and picker controls by
-  screenshot coordinates. Expand “N without a conversation” to see seeded Tasks.
-  For Backlog, tap the filter by coordinates, then use `--label Backlog`.
-- A swipe from x=330 to x=120 on a row shows "Complete".
+- Pair: tap "Enter address", type `configuration.endpoint` from `lf server mobile --status`
+  (read into a file, don't print), tap `machine-address-continue`, then "Connect Machine".
+- Open menus expose Buttons; tap New Work sheet/picker and Backlog filter by
+  screenshot coordinates (then `--label Backlog`). Expand “N without a conversation” for seeded Tasks.
+- Swipe from x=330 to x=120 on a row to show "Complete".
 
 ## Disposable Tasks on the live Machine
 
@@ -129,28 +111,22 @@ Never open a personal Task's conversation from the phone: the view touched
 last sizes the terminal. Changes and the workflow sentence of a Task with no
 conversation are safe to read.
 
-To see "This Session is open on another device.", run `lf session resume
-<id>` in a PTY on the Mac (Python `pty.fork`, then `TIOCSWINSZ`) while the
-phone shows the Session; the phone resumes drawing when that view leaves.
+To see "This Session is open on another device.", run `lf session resume <id>`
+in a Mac PTY (Python `pty.fork` + `TIOCSWINSZ`) while open on phone; the phone
+resumes drawing when that view leaves.
 
-To see a refused action, `mv` a started Task's checkout out of the folder
-while its screen shows: Run and Auto-Ship grey and the reason appears under
-the sentence within seconds. Move it back to clear the refusal.
-If a provider asks whether to trust the clone, decline to exit.
+To see a refused action, `mv` a started Task's checkout out of the folder while
+visible (Run/Auto-Ship grey with reason), then move it back. Decline any
+provider trust prompt.
 
-iPad: the same build installs on any iPad Simulator (`simctl list devices`),
-which pairs the same way and shows the full workflow line. `simctl uninstall`
-and `shutdown` it afterwards; it is not yours to delete. Nothing headless
-rotates a Simulator, so landscape stays unseen.
+iPad: install on any iPad Simulator (`simctl list devices`), then `simctl uninstall`
+and `shutdown` (don't delete). Nothing headless rotates a Simulator.
 
-Do not list processes with `pgrep -fl`: it prints every agent's whole prompt.
-Use `ps -axo pid,command | grep <clone name> | cut -c1-110`.
+Don't run `pgrep -fl` (prints agent prompts); use `ps -axo pid,command | grep <clone name> | cut -c1-110`.
 
-Clean up: type `/exit` and Return into each conversation through a PTY
-`lf session resume <id>`, `lf work abandon <id>` each Task that is not done,
-delete the clone, its `.<task>` checkouts and `.ready`, then `xcrun simctl
-shutdown` and `delete` the Simulator by UDID. Done Tasks cannot be abandoned
-and stay in the store as Done.
+Clean up: `/exit` each conversation via PTY `lf session resume <id>`, `lf work abandon <id>`
+unfinished Tasks (Done Tasks stay Done), delete the clone/checkouts/`.ready`,
+then `xcrun simctl shutdown` and `delete` the Simulator by UDID.
 
 ## Creation recovery on a private Machine
 

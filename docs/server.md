@@ -16,8 +16,8 @@ running build (`executable_sha256`) and [Work readiness](#server-readiness-and-s
 Older servers that answer only the legacy probe report `unknown`.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 59 requires an exact match
-(`x-revision: 59`, `x-min-revision: 59`). Older clients receive `incompatible`.
+servers together. Protocol revision 60 requires an exact match
+(`x-revision: 60`, `x-min-revision: 60`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -640,6 +640,22 @@ An unknown ticket and a ticket issued to another admission both return
 `WorkExecution.primary_session_id` names the Work's saved primary Session until
 it is completed. `sessions` omits a conversation whose terminal stopped, so a
 client opens this one even when no row lists it.
+
+Every `SessionStatus` includes `workspace_id` (`WorkspaceId | null`) in
+`machine.state`, `machines.state`, `work.show`, `work.attend`, and `work.auto`.
+In `session.show`, read `status.workspace_id`.
+
+The closest live Workspace containing the Session’s normalized working
+directory wins, including an exact match. An unregistered nested Git
+repository still belongs to its enclosing Workspace. Outside all live
+Workspaces, the value is `null`.
+
+```bash
+lf machine state --json | jq '
+  .machines[].reading.value? // empty
+  | (.works[].sessions[], .unbound_sessions[])
+  | {id, workspace_id}'
+```
 
 The server supplies `kind` on every Work in `work.ls` and `work.show`, including
 lineage entries. Clients reject missing or unknown kinds.

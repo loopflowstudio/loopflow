@@ -4,9 +4,10 @@ import Foundation
 /// and requests multiplexed by id. Mirrors `rust/loopflow-execution/src/machine/wire.rs`;
 /// carriers add no Work authority.
 public enum ServerProtocol {
-    /// Revision 59 adds Work readiness and post-filing launch errors.
-    public static let revision = 59
-    public static let minRevision = 59
+    /// Revision 60 adds Work readiness and post-filing launch errors. Revision 59
+    /// moved Workspace membership onto SessionStatus.
+    public static let revision = 60
+    public static let minRevision = 60
     static func compatibleRevision(_ revision: Int, minimum: Int) throws -> Int {
         let selected = min(Self.revision, revision)
         guard selected >= minRevision, selected >= minimum else {

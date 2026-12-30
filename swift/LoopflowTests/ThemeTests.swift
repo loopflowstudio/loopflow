@@ -278,13 +278,44 @@ struct ThemeTests {
         #expect(second.readabilityErrors.isEmpty)
     }
 
-    @Test func retiredTitleBarImportsWithADiagnosticAndDropsTheRoleOnExport() throws {
+    @Test(arguments: ["loopflow-titlebar", "loopflow-available-ink", "loopflow-available-fill",
+                      "loopflow-stopped-ink", "loopflow-stopped-fill"])
+    func retiredRolesReportTheirLineAndDropOnExport(key: String) throws {
         let source = "background=171924\nforeground=CAD2EF\nloopflow-accent=#224466"
         let current = try imported(source)
-        let legacy = try imported("\(source)\nloopflow-titlebar=#102030")
-        #expect(legacy.diagnostics.contains("Line 4: loopflow-titlebar was retired; not applied."))
+        let legacy = try imported("\(source)\n\(key)=#102030")
+        #expect(legacy.diagnostics.contains("Line 4: \(key) was retired; not applied."))
         #expect(legacy.theme.palette.definition == current.theme.palette.definition)
-        #expect(!ThemeFile.text(legacy.theme).contains("loopflow-titlebar"))
+        #expect(!ThemeFile.text(legacy.theme).contains(key))
+    }
+
+    @Test func webColorsSurviveApplyAndMobileResolution() async throws {
+        try await withThemeServer { location, paths in
+            let store = try await AppearanceStore.loaded(paths: paths, systemDark: false, location: location)
+            let webColors = """
+            loopflow-working-ink = #FFFFFF
+            loopflow-working-fill = #EEEEEE
+            loopflow-warning-fill = #332211
+            loopflow-failure-fill = #224422
+            loopflow-success-fill = #331122
+            """
+            try store.importTheme("background=ffffff\nforeground=000000\n\(webColors)")
+            store.editTheme { palette, _ in palette.warningTone.inkRGB = palette.background }
+            #expect(!store.canApply)
+            #expect(store.draftErrors.contains { $0.contains("selected status glyph") })
+            store.editTheme { palette, _ in palette.warningTone.inkRGB = palette.warningTone.fillRGB }
+            #expect(store.canApply)
+            let preview = store.selectedTheme
+            await store.apply()
+            let saved = try String(contentsOf: paths.themes.appendingPathComponent("Personal"), encoding: .utf8)
+            for line in webColors.split(separator: "\n") {
+                #expect(saved.contains(line))
+            }
+            let mobile = try await ServerClient.configuration(.configTheme(value: nil), location: location)
+                .decode(MachineThemeAnswer.self).read()
+            #expect(mobile.notice == nil)
+            #expect(mobile.resolved.light == preview)
+        }
     }
 
     @Test func loopflowKeysOverrideDerivedAppRoles() throws {
@@ -293,11 +324,13 @@ struct ThemeTests {
         \(source)
         loopflow-accent = #224466
         loopflow-working-ink = #99CCFF
+        loopflow-warning-ink = #FFCC99
         loopflow-selection-opacity = 0.30
         """).theme
         let palette = theme.palette.definition
         #expect(palette.accent.hex == 0x224466)
         #expect(palette.workingTone.inkRGB.hex == 0x99CCFF)
+        #expect(palette.warningTone.inkRGB.hex == 0xFFCC99)
         #expect(palette.selectionFill.opacity == 0.30)
         #expect(theme.readabilityErrors.isEmpty)
         #expect(try palette.surface == imported(source).theme.palette.definition.surface)
@@ -531,7 +564,6 @@ struct ThemeTests {
         #expect(palette.textSelectionInk == ThemeRGB(0xFFF0D0))
         #expect(palette.warningTone.inkRGB == ThemeRGB(0x7A4A00))
         #expect(palette.warningTone.fillRGB == ThemeRGB(0xFFEABB))
-        #expect(palette.availableTone.inkRGB != ThemeRGB(0x7A4A00))
 
         let personal = paths.themes.appendingPathComponent("Paper")
         let retired = "Line 5: loopflow-work-selected-secondary-text was retired; not applied."

@@ -19,9 +19,10 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 59 adds Work readiness and post-filing launch errors.
-pub const REVISION: u32 = 59;
-pub const MIN_REVISION: u32 = 59;
+/// Revision 60 adds Work readiness and post-filing launch errors. Revision 59
+/// moved Workspace membership onto SessionStatus.
+pub const REVISION: u32 = 60;
+pub const MIN_REVISION: u32 = 60;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);

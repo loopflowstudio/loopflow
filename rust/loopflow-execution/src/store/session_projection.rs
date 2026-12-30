@@ -431,6 +431,10 @@ mod tests {
         let exact = statements(&store, || {
             let reading = super::Reading::acquire(&store, 500, Some("old-10000")).unwrap();
             assert!(reading.values.evidence.is_empty());
+            let summary = store
+                .projected_session_summary("old-10000", &reading.inputs, &reading.values)
+                .unwrap();
+            assert!(summary.flatten().is_some());
         });
         let scans = growing_scans(&store, &exact);
         assert!(scans.is_empty(), "{scans:?}");

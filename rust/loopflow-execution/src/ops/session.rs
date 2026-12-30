@@ -1987,8 +1987,6 @@ pub fn session_get(
     let Some(summary) = session_projection::session_summary(store, id, now)? else {
         return Ok(None);
     };
-    let root = crate::git::worktree_root(&summary.cwd).unwrap_or_else(|_| summary.cwd.clone());
-    let workspace_id = store.workspace_at(&root)?.map(|workspace| workspace.id);
     let (run_id, run_step_id) = store
         .session_run_step(&summary.id)?
         .map(|(run, step)| (Some(run), Some(step)))
@@ -2003,9 +2001,9 @@ pub fn session_get(
             title: summary.title.clone(),
             state: session_state(&summary),
             availability: session_availability(&summary),
+            workspace_id: summary.workspace_id.clone(),
         },
         work_id: session_work_id(summary.task_id.as_ref(), summary.wave_id.as_ref()),
-        workspace_id,
         run_id,
         run_step_id,
         ended_at: recorded_end(&summary).map(loopflow_model::contract::UnixSeconds),

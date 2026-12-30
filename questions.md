@@ -11,3 +11,5 @@
 5. **Loaded patch stays card-local `@State`.** A recycled open card re-reads `work.diff` and briefly shows "Loading patch…". Kept out of scope unless Simulator/usage shows visible scroll jitter.
 
 6. **Verified framing.** At 375 pt the expanded image starts partway through Route.swift. Kept the bottom framing to show both types of line, Fork and the skipped snapshot. The collapsed image includes the full heading. The Mac remount test also confirmed the fallback to the saved passage in question 2.
+
+7. **Lookup in the lazy stack.** The server retains at most 64 captures per Session (`turn_snapshots.rs`, `RETAIN`). Resolve each rendered diff against that small list, keeping first-match semantics and avoiding a second index on every timeline update. Revisit if the server starts paging long snapshot histories.

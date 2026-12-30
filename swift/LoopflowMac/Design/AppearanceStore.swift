@@ -370,6 +370,7 @@ final class AppearanceStore {
     }
 
     private func update() {
+        actionFailure = nil
         let saved = resolved.theme(dark: systemDark)
         var theme = saved
         if let draft {
@@ -380,7 +381,6 @@ final class AppearanceStore {
         do {
             if effectiveTheme != theme { try publish(theme, saved.id) }
             effectiveTheme = theme
-            actionFailure = nil
         } catch { actionFailure = error.localizedDescription }
     }
 }

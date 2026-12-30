@@ -791,7 +791,6 @@ writes! {
         content,
         ..
     } => {
-        anyhow::ensure!(content.len() <= loopflow_execution::ops::task::MAX_FILE_BYTES, "Draft exceeds 1 MB");
         let workspace = loopflow_execution::ops::workspace::live(workspace_id)?;
         loopflow_execution::ops::task::task_save(&workspace.path, path, revision, content)?
     },

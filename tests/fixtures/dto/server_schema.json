@@ -1193,6 +1193,19 @@
         },
         {
           "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "readiness",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "A bridge's first and only message: the ticket `session.attach` issued.\nThe server answers `bridged`, and the connection then speaks the owner\nprotocol. A ticket opens one bridge, within [`TICKET_LIFETIME`], for the\nuser who requested it; otherwise the answer is `error` and the connection closes.",
           "properties": {
             "ticket": {
@@ -11226,6 +11239,51 @@
         },
         {
           "additionalProperties": false,
+          "properties": {
+            "clients": {
+              "description": "Every welcomed connection still open.",
+              "items": {
+                "$ref": "#/$defs/ConnectedClient"
+              },
+              "type": "array"
+            },
+            "executable_sha256": {
+              "type": "string"
+            },
+            "instance": {
+              "type": "string"
+            },
+            "min_revision": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "revision": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "readiness",
+              "type": "string"
+            },
+            "work": {
+              "$ref": "#/$defs/WorkReadiness"
+            }
+          },
+          "required": [
+            "type",
+            "revision",
+            "min_revision",
+            "instance",
+            "executable_sha256",
+            "clients",
+            "work"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "What the request returned: the value its operation's `x-result` names,\nnull once a subscription is confirmed. `trace_id` correlates the server's\ndiagnostics for it.",
           "properties": {
             "id": {
@@ -14960,7 +15018,7 @@
       "type": "object"
     },
     "Status2": {
-      "description": "`lf server status`: readiness observed without opening Work.",
+      "description": "`lf server status`: protocol compatibility and Work readiness.",
       "properties": {
         "clients": {
           "description": "Every welcomed connection still open; empty when no server answered.",
@@ -15006,12 +15064,16 @@
         },
         "socket": {
           "type": "string"
+        },
+        "work": {
+          "$ref": "#/$defs/WorkReadiness"
         }
       },
       "required": [
         "socket",
         "ready",
         "listening",
+        "work",
         "instance",
         "revision",
         "executable_sha256",
@@ -19380,6 +19442,34 @@
       ],
       "type": "object"
     },
+    "WorkReadiness": {
+      "additionalProperties": false,
+      "properties": {
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/WorkReadinessState"
+        }
+      },
+      "required": [
+        "state",
+        "error"
+      ],
+      "type": "object"
+    },
+    "WorkReadinessState": {
+      "enum": [
+        "ready",
+        "stalled",
+        "unavailable",
+        "unknown"
+      ],
+      "type": "string"
+    },
     "WorkReview": {
       "additionalProperties": false,
       "properties": {
@@ -22199,8 +22289,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 58,
-  "x-revision": 58,
+  "x-min-revision": 59,
+  "x-revision": 59,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

@@ -4,9 +4,9 @@ import Foundation
 /// and requests multiplexed by id. Mirrors `rust/loopflow-execution/src/machine/wire.rs`;
 /// carriers add no Work authority.
 public enum ServerProtocol {
-    /// Revision 58 uses repository and Work IDs for memory and nullable Machine labels.
-    public static let revision = 58
-    public static let minRevision = 58
+    /// Revision 59 adds Work readiness and post-filing launch errors.
+    public static let revision = 59
+    public static let minRevision = 59
     static func compatibleRevision(_ revision: Int, minimum: Int) throws -> Int {
         let selected = min(Self.revision, revision)
         guard selected >= minRevision, selected >= minimum else {
@@ -177,6 +177,7 @@ public enum ServerClientMessage: Encodable, Sendable {
     case hello(ServerHello)
     /// A pre-hello readiness probe; the server answers `status` and closes.
     case status
+    case readiness
     /// `idempotencyKey` names a remembered write across connections: a repeat gets its
     /// first answer. The server refuses one on a read or a self-identifying write.
     case request(id: String, operation: ServerOperation, idempotencyKey: String?)
@@ -203,6 +204,7 @@ public enum ServerClientMessage: Encodable, Sendable {
             try box.encode(hello.revision, forKey: .revision)
             try box.encode(hello.minRevision, forKey: .minRevision)
             try box.encode(hello.client, forKey: .client)
+        case .readiness: try box.encode("readiness", forKey: .type)
         case .status: try box.encode("status", forKey: .type)
         case .request(let id, let operation, let idempotencyKey):
             try box.encode("request", forKey: .type)
@@ -436,6 +438,7 @@ public struct ConfigurationFileValue: Decodable, Sendable {
 public enum ServerMessage: Sendable {
     case welcome(ServerWelcome)
     case status(ServerStatus)
+    case readiness(ServerStatus, WorkReadiness)
     /// What the request returned: a read's or write's value, or the ticket for
     /// `session.attach`; null once a subscription is confirmed. `revisions` is
     /// the owner's planning revision for writes and nil for reads and server operations.
@@ -479,10 +482,14 @@ public enum ServerMessage: Sendable {
                 throw ServerProtocol.incompatible(welcome.serverRevision, minimum: welcome.minRevision)
             }
             self = .welcome(welcome)
-        case "status":
+        case "status", "readiness":
             let status = try JSONDecoder().decode(ServerStatus.self, from: line)
             _ = try ServerProtocol.compatibleRevision(status.revision, minimum: status.minRevision)
-            self = .status(status)
+            if try text("type") == "readiness" {
+                self = .readiness(status, try field("work").decode(WorkReadiness.self))
+            } else {
+                self = .status(status)
+            }
         case "response":
             self = .response(id: try text("id"), traceID: try text("trace_id"), result: try field("result"),
                              revisions: try field("revisions").decode(Revisions?.self))
@@ -531,6 +538,23 @@ public struct ServerLimits: Decodable, Sendable {
     public let maxRetainedBytes: Int
 
     private enum CodingKeys: String, CodingKey { case maxMessage = "max_message", maxConnections = "max_connections", maxOpen = "max_open", maxRetainedBytes = "max_retained_bytes" }
+}
+
+public struct WorkReadiness: Decodable, Sendable {
+    public enum State: String, Decodable, Sendable {
+        case ready, stalled, unavailable, unknown
+    }
+
+    public let state: State
+    public let error: String?
+
+    private enum CodingKeys: CodingKey { case state, error }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        state = try fields.decode(State.self, forKey: .state)
+        error = try fields.decode(String?.self, forKey: .error)
+    }
 }
 
 public struct ServerStatus: Decodable, Sendable {

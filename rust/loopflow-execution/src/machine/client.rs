@@ -14,8 +14,9 @@ use anyhow::{Context, Result};
 
 use super::connection::{probe_machine, repair_commands, status_command};
 use super::wire::{
-    ClientIdentity, ConnectedClient, Hello, Sender, ServerMessage, ServerOperation,
-    SessionAttached, SessionBoundary, Welcome, MAX_BULK, MAX_MESSAGE, MIN_REVISION, REVISION,
+    ClientIdentity, ConnectedClient, Hello, Readiness, Sender, ServerMessage, ServerOperation,
+    SessionAttached, SessionBoundary, Welcome, WorkReadiness, WorkReadinessState, MAX_BULK,
+    MAX_MESSAGE, MIN_REVISION, REVISION,
 };
 use crate::engine::{Error, ErrorCode};
 use loopflow_model::durable::{Machine, RepositoryId};
@@ -30,13 +31,14 @@ pub const HANDSHAKE: Duration = Duration::from_secs(10);
 /// The default limit for an answer from another Machine.
 pub const ANSWER: Duration = Duration::from_secs(120);
 
-/// `lf server status`: readiness observed without opening Work.
+/// `lf server status`: protocol compatibility and Work readiness.
 #[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 pub struct Status {
     pub socket: PathBuf,
     pub ready: bool,
     /// A server accepted the connection, whatever it answered.
     pub listening: bool,
+    pub work: WorkReadiness,
     pub instance: Option<String>,
     /// The newest protocol revision the server speaks.
     pub revision: Option<u32>,
@@ -57,45 +59,99 @@ pub fn status_at(path: &Path) -> Result<Status> {
         socket: path.to_path_buf(),
         ready: false,
         listening: false,
+        work: WorkReadiness {
+            state: WorkReadinessState::Unknown,
+            error: None,
+        },
         instance: None,
         revision: None,
         executable_sha256: None,
         clients: Vec::new(),
         error: None,
     };
-    let stream = match connect(&status.socket) {
-        Ok(stream) => stream,
-        Err(error) => {
-            status.error = Some(error.to_string());
-            return Ok(status);
-        }
-    };
-    status.listening = true;
-    stream.set_read_timeout(Some(HANDSHAKE))?;
-    let mut socket = Socket::new(Stream::Local(stream), 64 * 1024);
-    status.error = match socket
-        .send(&ClientMessage::Status)
-        .and_then(|()| socket.receive())
-    {
-        Ok(None) => Some(OLDER_PROTOCOL.into()),
-        // Linux resets a Unix socket closed with the probe's bytes unread,
-        // where macOS reports a clean close; both mean the same older server.
-        Err(error) if resets(&error) => Some(OLDER_PROTOCOL.into()),
-        Ok(Some(ServerMessage::Status(answer))) => {
-            status.instance = Some(answer.instance);
-            status.revision = Some(answer.revision);
-            status.clients = answer.clients;
-            status.executable_sha256 = Some(answer.executable_sha256);
-            super::wire::compatible_revision(answer.revision, answer.min_revision)
-                .is_none()
-                .then(|| incompatible_server(answer.revision, answer.min_revision).message)
-        }
-        Ok(Some(ServerMessage::Error { code, message, .. })) => Some(format!("{code}: {message}")),
-        Ok(Some(_)) => Some("Server did not answer the readiness request".into()),
-        Err(error) => Some(stalled(error, "answer the readiness request", HANDSHAKE).to_string()),
-    };
-    status.ready = status.error.is_none();
+    for request in [ClientMessage::Readiness, ClientMessage::Status] {
+        let stream = match connect(path) {
+            Ok(stream) => stream,
+            Err(error) => {
+                status.listening = false;
+                status.error = Some(error.to_string());
+                break;
+            }
+        };
+        status.listening = true;
+        stream.set_read_timeout(Some(HANDSHAKE))?;
+        let mut socket = Socket::new(Stream::Local(stream), 64 * 1024);
+        let legacy = matches!(request, ClientMessage::Status);
+        status.error = match socket.send(&request).and_then(|()| socket.receive()) {
+            Ok(Some(ServerMessage::Readiness(answer))) if !legacy => {
+                return Ok(Status::from_readiness(path.to_owned(), answer))
+            }
+            Ok(Some(ServerMessage::Status(answer))) => {
+                return Ok(Status::from_readiness(
+                    path.to_owned(),
+                    Readiness {
+                        status: answer,
+                        work: status.work,
+                    },
+                ))
+            }
+            Ok(Some(ServerMessage::Error {
+                code: ErrorCode::Invalid,
+                ..
+            })) if !legacy => continue,
+            Ok(None) if !legacy => continue,
+            Err(error) if !legacy && resets(&error) => continue,
+            Ok(None) => Some(OLDER_PROTOCOL.into()),
+            Err(error) if resets(&error) => Some(OLDER_PROTOCOL.into()),
+            Ok(Some(ServerMessage::Error { code, message, .. })) => {
+                Some(format!("{code}: {message}"))
+            }
+            Ok(Some(_)) => Some("Server did not answer the readiness request".into()),
+            Err(error) => {
+                Some(stalled(error, "answer the readiness request", HANDSHAKE).to_string())
+            }
+        };
+        break;
+    }
     Ok(status)
+}
+
+impl Status {
+    pub fn from_readiness(socket: PathBuf, Readiness { status, work }: Readiness) -> Self {
+        let error = if super::wire::compatible_revision(status.revision, status.min_revision)
+            .is_none()
+        {
+            Some(incompatible_server(status.revision, status.min_revision).message)
+        } else {
+            match work.state {
+                WorkReadinessState::Ready | WorkReadinessState::Unknown => None,
+                state => {
+                    let cause = if state == WorkReadinessState::Stalled {
+                        "stalled"
+                    } else {
+                        "unavailable"
+                    };
+                    let mut message = format!("Loopflow server is reachable, but Work is {cause}");
+                    if let Some(detail) = &work.error {
+                        message.push_str(": ");
+                        message.push_str(detail);
+                    }
+                    Some(message)
+                }
+            }
+        };
+        Self {
+            socket,
+            ready: error.is_none(),
+            listening: true,
+            work,
+            instance: Some(status.instance),
+            revision: Some(status.revision),
+            executable_sha256: Some(status.executable_sha256),
+            clients: status.clients,
+            error,
+        }
+    }
 }
 
 fn incompatible_server(revision: u32, min_revision: u32) -> Error {
@@ -1439,6 +1495,39 @@ mod tests {
         assert!(super::timed_out(&silent.into()));
         drop(writer);
         assert_eq!(super::read_pipe(&mut reader, None, &mut buffer).unwrap(), 0);
+    }
+
+    #[test]
+    fn work_readiness_legacy_status_is_unknown_and_keeps_the_responders_identity() {
+        let home = tempfile::tempdir_in("/tmp").unwrap();
+        let path = home.path().join("machine.sock");
+        let listener = UnixListener::bind(&path).unwrap();
+        let server = std::thread::spawn(move || {
+            for kind in ["readiness", "status"] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut line = String::new();
+                BufReader::new(&stream).read_line(&mut line).unwrap();
+                assert_eq!(
+                    serde_json::from_str::<serde_json::Value>(&line).unwrap()["type"],
+                    kind
+                );
+                if kind == "status" {
+                    let mut status: serde_json::Value = serde_json::from_str(include_str!(
+                        "../../tests/fixtures/dto/server/status.json"
+                    ))
+                    .unwrap();
+                    status["revision"] = (REVISION - 1).into();
+                    status["min_revision"] = (MIN_REVISION - 1).into();
+                    writeln!(stream, "{status}").unwrap();
+                }
+            }
+        });
+        let answer = super::status_at(&path).unwrap();
+        server.join().unwrap();
+        assert!(answer.listening && !answer.ready);
+        assert_eq!(answer.work.state, super::WorkReadinessState::Unknown);
+        assert_eq!(answer.instance.as_deref(), Some("server-1"));
+        assert_eq!(answer.revision, Some(REVISION - 1));
     }
 
     #[test]

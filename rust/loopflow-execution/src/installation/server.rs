@@ -493,6 +493,10 @@ mod tests {
             socket: "machine.sock".into(),
             ready: true,
             listening: true,
+            work: crate::machine::wire::WorkReadiness {
+                state: crate::machine::wire::WorkReadinessState::Ready,
+                error: None,
+            },
             instance: Some("old".into()),
             revision: None,
             executable_sha256: Some("selected".into()),

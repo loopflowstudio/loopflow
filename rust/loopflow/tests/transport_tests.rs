@@ -2846,6 +2846,10 @@ impl<'a> ServerProof<'a> {
                 ),
             ))
             .unwrap();
+        Self::uninitialized(fixture, supervised)
+    }
+
+    fn uninitialized(fixture: &'a Fixture, supervised: bool) -> Self {
         Self {
             fixture,
             child: None,
@@ -3293,8 +3297,27 @@ fn server_status_does_not_install_or_create_work() {
     let status: Value = serde_json::from_slice(&result.stdout).unwrap();
     assert_eq!(status["ready"], false);
     assert!(status["instance"].is_null());
+    assert_eq!(status["work"], json!({"state":"unknown","error":null}));
     assert!(!fixture.endpoint("machine").exists());
     assert!(!fixture.home.path().join("server.plist").exists());
+    assert!(!fixture.home.path().join("loopflow.db").exists());
+}
+
+#[test]
+fn work_readiness_on_an_uninitialized_machine_does_not_create_work() {
+    let fixture = Fixture::uninitialized();
+    let mut server = ServerProof::uninitialized(&fixture, false);
+    server.child = Some(server.launch());
+    let instance = server.ready();
+    let output = server.command(&["server", "status"]).output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let cli: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let served = server.request(json!({"kind":"server.status"}));
+    for status in [cli, served] {
+        assert_eq!(status["instance"], instance);
+        assert_eq!(status["ready"], true, "{status}");
+        assert_eq!(status["work"], json!({"state":"ready","error":null}));
+    }
     assert!(!fixture.home.path().join("loopflow.db").exists());
 }
 

@@ -1,11 +1,7 @@
-# Open questions (0bd99c)
+# Resolved questions (0bd99c)
 
-- Retired → Reattach: hosted.rs sets Retired when cleanup closes the terminal
-  ("Deliberate resume remains available"). Does Desktop's Reattach (fresh
-  viewer via the Session attachment call) resume a retired Session, or does it
-  fail with an unavailable reading? The assumption is that Reattach is the
-  deliberate resume, so offering it is right. If attaching fails, the fresh
-  viewer lands on `.unavailable`, which already offers Reattach. Verify during
-  implement against the WorkDesktopTests fixture's `attachmentCalls`.
-- Key name `close` vs `close_reason`: `close` mirrors the wire `Close { reason }`
-  frame and stays short. Taken as `close`.
+- **Retired → Reattach on Sessions:** Verified in `swift/LoopflowMac/Work/LiveWorkTransport.swift:261-265`. Local Reattach runs `lf session resume <session>` and remote Reattach runs `lf open --machine <machine> --session <session> --here` (`ServerOperation::SessionOpen`). Both deliberately resume a retired Session or attach to a replacement terminal; when `canOpenTerminal` is false, `recovery` is `nil` so no button appears.
+- **Retired on Shells:** Probed `rust/loopflow-execution/src/desktop/shells.rs:141-145`. `Shell::close` (plus Task retirement at `retirement.rs:237` and Task unassign at `unassign.rs:157`) marks the shell closed and sends `close_notice` (`CloseReason::Retired`), after which `Shell::running` refuses attach with `"Shell ended; start a new shell"`. `relay.rs` `Tag::Close` therefore routes `TicketView::Shell` to `message: Some("Shell ended")` without emitting Session retirement prose, and `GhosttyMetalView.connectionAction` checks `(.ended, _) where isShellPane` first so retired/ended Shells offer **New shell** (after `childExited`), never **Reattach**.
+- **Key name:** `close` (mirrors `Close { reason }` and stays concise; required-nullable alongside `message`).
+- **DTO fixture map:** `tests/fixtures/dto/` is already registered as a directory in `docs/dev/reference.md:144`, so adding `tests/fixtures/dto/server_connection_reading_ended_replaced.json` satisfies `scripts/check_architecture.py` without extra map entries, and `LF_SERVER_STATUS` is not part of `server_schema.json` (no server protocol `REVISION` bump).
+- **Dropping dead `connection::Reading.transition` (reversible assumption, concept-review):** Desktop stopped reading `transition` on `LF_SERVER_STATUS` in commit `7487986a30` (404 commits ago) and launches its matched bundled `lf` (`MacLocalWaveAgentLauncher.swift:71`), and adding required `"close"` already pairs Desktop with a matched `lf`. Dropping `Reading.transition` and `current_transition()` removes an unnecessary SQLite open on every local terminal connect and avoids pinning a dead `"transition": null` field in the new cross-language DTO fixture.

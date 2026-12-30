@@ -216,7 +216,7 @@ fn summary_fixture() -> crate::session::SessionSummary {
     let task = TaskId::new();
     let wave = loopflow_model::id::WaveId::new();
     crate::session::SessionSummary {
-        workspace_id: None,
+        workspace: None,
         transition: None,
         preview: None,
         has_provider_history: true,
@@ -773,12 +773,11 @@ fn summary_in(state: super::SessionState, interactive: bool) -> crate::session::
     summary
 }
 
-#[tokio::test]
-async fn missing_checkout_warns_live_sessions_and_preserves_stopped_status() {
+#[test]
+fn missing_checkout_warns_live_sessions_and_preserves_stopped_status() {
     use super::SessionState::{Active, Closed, Detached};
-    let home = SessionHome::new();
-    let store = home.store().await;
-    let missing = home.home.path().join("gone");
+    let home = loopflow_model::durable::MachineId::new();
+    let missing = tempfile::tempdir().unwrap().path().join("gone");
     let mut restarted = summary_in(Active, true);
     restarted.primary_scope = Some("task".into());
     restarted.starts_since_turn = 3;
@@ -794,10 +793,8 @@ async fn missing_checkout_warns_live_sessions_and_preserves_stopped_status() {
     let stopped = sessions[2].status_line.clone();
     for session in &mut sessions {
         session.cwd = missing.display().to_string();
+        super::workspace::associate(&home, session, None, &mut Default::default());
     }
-    super::workspace::associate(&store, &mut sessions)
-        .await
-        .unwrap();
     for session in &sessions {
         let workspace = session.workspace.as_ref().unwrap();
         assert_eq!(workspace.worktree, missing);
@@ -2097,18 +2094,19 @@ async fn a_held_task_conversation_without_a_view_offers_attach() {
     assert!(action.help.ends_with(&format!("lf resume {}", session.id)));
 }
 
-struct ListFilters {
-    home: SessionHome,
-    store: SharedStore,
+pub(super) struct ListFilters {
+    pub(super) home: SessionHome,
+    pub(super) store: SharedStore,
     wave: loopflow_model::id::WaveId,
-    repo: loopflow_test_support::TestRepo,
+    pub(super) repo: loopflow_test_support::TestRepo,
 }
 
 impl ListFilters {
-    async fn new() -> Self {
+    pub(super) async fn new() -> Self {
         let home = SessionHome::new();
         let store = home.store().await;
         let repo = loopflow_test_support::TestRepo::new();
+        let checkout = repo.path().canonicalize().unwrap();
         let path = crate::repository::discover(repo.path())
             .unwrap()
             .to_string();
@@ -2136,10 +2134,10 @@ impl ListFilters {
             rusqlite::params![project.as_str(), wave],
         )
         .unwrap();
-        db.execute("INSERT INTO tasks(id,repository_id,project_id,issue_identifier,created_at) VALUES(?1,?2,?3,'TEST-1',1)", rusqlite::params![task.as_str(), repository.as_str(), project.as_str()]).unwrap();
+        db.execute("INSERT INTO tasks(id,repository_id,project_id,issue_identifier,created_at,updated_at) VALUES(?1,?2,?3,'TEST-1',1,1)", rusqlite::params![task.as_str(), repository.as_str(), project.as_str()]).unwrap();
         db.execute(
             "INSERT INTO workspaces(work_id,path,repo_id) VALUES(?1,?2,(SELECT repository_id FROM tasks WHERE id=?1))",
-            rusqlite::params![task.as_str(), repo.path().to_str().unwrap()],
+            rusqlite::params![task.as_str(), checkout.to_str().unwrap()],
         )
         .unwrap();
         for id in [
@@ -2177,7 +2175,7 @@ impl ListFilters {
         .unwrap();
         db.execute(
             "UPDATE agent_sessions SET cwd=?1 WHERE id IN ('bare','repository-in-task')",
-            [repo.path().to_str().unwrap()],
+            [checkout.to_str().unwrap()],
         )
         .unwrap();
         db.execute(

@@ -551,6 +551,58 @@ mod tests {
     }
 
     #[test]
+    fn session_summaries_seek_the_closest_workspace_once() {
+        let (_home, store, _, _) = fixture();
+        let inputs = store.session_projection_inputs(1, None).unwrap();
+        let projection = crate::sqlite::sessions::SessionProjection {
+            now: 1,
+            live_agents: "[]".into(),
+            evidence: Default::default(),
+            holders: Default::default(),
+            graph_results: Default::default(),
+        };
+        let traced = statements(&store, || {
+            store
+                .projected_session_summary("viewed", &inputs, &projection)
+                .unwrap()
+                .unwrap();
+            store
+                .projected_session_summaries(
+                    &crate::session::SessionFilter {
+                        after: Some(String::new()),
+                        limit: 20,
+                        ..Default::default()
+                    },
+                    &inputs,
+                    &projection,
+                )
+                .unwrap()
+                .unwrap();
+        });
+        let queries: Vec<_> = traced
+            .into_iter()
+            .filter(|sql| sql.contains("WITH page AS MATERIALIZED"))
+            .collect();
+        assert_eq!(queries.len(), 2);
+        let scans = growing_scans(&store, &queries);
+        assert!(scans.is_empty(), "{}", scans.join("\n"));
+        let conn = store.conn.lock().unwrap();
+        for query in queries {
+            let plan = super::query_plan(&conn, &query);
+            for seek in [
+                "workspaces_live_path (path=?)",
+                "sqlite_autoindex_workspaces_1 (id=?)",
+            ] {
+                assert_eq!(
+                    plan.iter().filter(|line| line.contains(seek)).count(),
+                    1,
+                    "{plan:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn machine_sessions_plan_over_candidates_and_seek_by_work() {
         let (_home, store, task, _viewer) = fixture();
         let work = loopflow_model::id::WorkId::parse(task.as_str()).unwrap();

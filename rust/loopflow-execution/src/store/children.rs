@@ -59,9 +59,6 @@ impl Store {
         run_sqlite(&self.sqlite, move |store| store.task_checkout(&task)).await
     }
 
-    pub async fn task_checkout_paths(&self) -> StoreResult<Vec<(TaskId, std::path::PathBuf)>> {
-        run_sqlite(&self.sqlite, |store| store.task_checkout_paths()).await
-    }
     pub(crate) async fn lock_checkout_roots(
         &self,
         roots: Vec<std::path::PathBuf>,

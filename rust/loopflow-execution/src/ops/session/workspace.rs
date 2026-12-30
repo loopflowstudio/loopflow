@@ -1,10 +1,9 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
-use crate::store::SharedStore;
+use crate::{observe, session::SessionSummaryWorkspace};
 use loopflow_model::durable::MachineId;
 use loopflow_storage::work::task::TaskId;
 
@@ -20,81 +19,6 @@ pub struct SessionWorkspace {
     pub unavailable: Option<String>,
 }
 
-/// Where each listed Session's directory sits: the Git worktree holding it and
-/// the Task whose checkout that worktree is, by `task_checkout_owner`'s rule
-/// (root equality, lower id on a shared root). A Session records its own Task separately.
-#[derive(Debug)]
-struct WorkspaceResolver {
-    home: MachineId,
-    checkouts: Vec<(TaskId, PathBuf)>,
-    roots: HashMap<PathBuf, Option<PathBuf>>,
-    owners: HashMap<PathBuf, TaskId>,
-}
-
-impl WorkspaceResolver {
-    fn new(home: MachineId, mut checkouts: Vec<(TaskId, PathBuf)>) -> Self {
-        checkouts.sort_by(|(a, _), (b, _)| a.as_str().cmp(b.as_str()));
-        let mut owners = HashMap::new();
-        for (task, path) in &checkouts {
-            // A retained checkout can lose its .git file. Its enclosing worktree
-            // still belongs to the Task recorded at that root.
-            if let Ok(root) = path.canonicalize() {
-                owners.entry(root).or_insert_with(|| task.clone());
-            }
-        }
-        Self {
-            home,
-            checkouts,
-            roots: HashMap::new(),
-            owners,
-        }
-    }
-
-    fn root(&mut self, path: &Path) -> Option<PathBuf> {
-        // The filesystem reader resolves aliases. Cache missing checkouts too:
-        // retained Sessions can share the same retired path within this page.
-        self.roots
-            .entry(path.to_path_buf())
-            .or_insert_with(|| crate::git::worktree_root(path).ok())
-            .clone()
-    }
-
-    fn resolve(&mut self, cwd: &Path, task: Option<&TaskId>) -> Option<SessionWorkspace> {
-        if let Some(root) = self.root(cwd) {
-            return Some(SessionWorkspace {
-                machine_id: self.home.clone(),
-                task_id: self.owners.get(&root).cloned(),
-                worktree: root,
-                unavailable: None,
-            });
-        }
-        let (task, path) = self
-            .checkouts
-            .iter()
-            .find(|(id, path)| path == cwd || task == Some(id))?;
-        Some(SessionWorkspace {
-            machine_id: self.home.clone(),
-            worktree: path.clone(),
-            task_id: Some(task.clone()),
-            unavailable: Some("Task checkout is unavailable".into()),
-        })
-    }
-
-    fn missing(&self, cwd: &Path, task: Option<&TaskId>) -> SessionWorkspace {
-        // A Task may have moved. Never label its replacement checkout missing.
-        let owner = self
-            .checkouts
-            .iter()
-            .find(|(id, path)| path == cwd || (task == Some(id) && cwd.starts_with(path)));
-        SessionWorkspace {
-            machine_id: self.home.clone(),
-            worktree: cwd.to_path_buf(),
-            task_id: owner.map(|(id, _)| id.clone()),
-            unavailable: Some(MISSING.into()),
-        }
-    }
-}
-
 impl SessionRecord {
     pub fn list_status(&self) -> Option<&str> {
         let unavailable = self
@@ -107,47 +31,66 @@ impl SessionRecord {
     }
 }
 
-/// Places each local registry Session in its workspace. A failed snapshot
-/// propagates: callers must retain their last good inventory.
-pub(super) async fn associate(store: &SharedStore, sessions: &mut [SessionRecord]) -> Result<()> {
-    let checkouts = store.task_checkout_paths().await?;
-    let home = store.local_machine().await?.id;
-    let mut resolver = WorkspaceResolver::new(home.clone(), checkouts);
-    for session in sessions {
-        let cwd = Path::new(&session.cwd);
-        let persistent = matches!(
-            session.primary_scope.as_deref(),
-            Some("repository" | "wave")
-        );
-        let missing = !crate::observe::is_dir(cwd);
-        session.workspace = if persistent {
-            Some(SessionWorkspace {
-                machine_id: home.clone(),
-                worktree: resolver.root(cwd).unwrap_or_else(|| cwd.to_path_buf()),
-                task_id: None,
-                unavailable: missing.then(|| MISSING.into()),
-            })
-        } else if missing {
-            Some(resolver.missing(cwd, session.task_ids.first()))
-        } else {
-            resolver.resolve(cwd, session.task_ids.first())
-        };
-        if missing && super::is_running(session.state) {
-            // Non-interactive Sessions have no status line until the checkout disappears.
-            session
-                .status_line
-                .get_or_insert_with(|| "running".into())
-                .push_str(" · checkout missing");
+fn observed_worktree_root(cwd: &Path) -> Option<PathBuf> {
+    let dir = observe::try_canonicalize(cwd).ok()??;
+    loopflow_storage::address::worktree_root_with(&dir, |marker| {
+        match observe::try_file_type(marker) {
+            Ok(Some(kind)) if kind.is_dir() => observe::is_file(&marker.join("HEAD")),
+            Ok(Some(kind)) if kind.is_file() => {
+                observe::file_bytes(marker, 7).is_ok_and(|(_, bytes)| bytes == b"gitdir:")
+            }
+            _ => false,
         }
+    })
+}
+
+/// Membership comes from the summary snapshot. Git only supplies a display
+/// root for checkouts without a live Workspace.
+pub(super) fn associate(
+    home: &MachineId,
+    session: &mut SessionRecord,
+    workspace: Option<&SessionSummaryWorkspace>,
+    roots: &mut HashMap<PathBuf, Option<PathBuf>>,
+) {
+    let cwd = Path::new(&session.cwd);
+    let persistent = matches!(
+        session.primary_scope.as_deref(),
+        Some("repository" | "wave")
+    );
+    let missing = !observe::is_dir(cwd);
+    let worktree = if missing {
+        cwd.to_path_buf()
+    } else if let Some(ws) = workspace {
+        ws.path.clone()
+    } else {
+        match roots
+            .entry(cwd.to_path_buf())
+            .or_insert_with(|| observed_worktree_root(cwd))
+        {
+            Some(root) => root.clone(),
+            None if persistent => cwd.to_path_buf(),
+            None => return,
+        }
+    };
+    session.workspace = Some(SessionWorkspace {
+        machine_id: home.clone(),
+        worktree,
+        task_id: workspace
+            .filter(|_| !persistent)
+            .and_then(|ws| ws.work_id.clone()),
+        unavailable: missing.then(|| MISSING.into()),
+    });
+    if missing && super::is_running(session.state) {
+        session
+            .status_line
+            .get_or_insert_with(|| "running".into())
+            .push_str(" · checkout missing");
     }
-    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::WorkspaceResolver;
-    use loopflow_model::durable::MachineId;
-    use loopflow_storage::work::task::TaskId;
+    use crate::ops::session::{list, listed};
 
     #[tokio::test]
     async fn unavailable_checkout_snapshot_is_not_an_empty_inventory() {
@@ -162,73 +105,119 @@ mod tests {
             .unwrap()
             .execute_batch("ALTER TABLE workspaces RENAME COLUMN path TO unavailable;")
             .unwrap();
-        assert!(super::associate(&store, &mut []).await.is_err());
+        assert!(list(&store, &Default::default()).await.is_err());
+        assert!(listed(&store, "absent").is_err());
     }
 
-    #[test]
-    fn workspace_resolves_checkout_identity_without_changing_attribution() {
-        let repo = loopflow_test_support::TestRepo::new();
-        let sibling = loopflow_test_support::TestRepo::new();
-        let home = MachineId::new();
-        let id = TaskId::new();
-        let checkout = (id.clone(), repo.path().to_path_buf());
-        let mut resolver = WorkspaceResolver::new(home.clone(), vec![checkout.clone()]);
-        std::fs::create_dir(repo.path().join("sub")).unwrap();
-        let aliases = tempfile::tempdir().unwrap();
-        std::os::unix::fs::symlink(repo.path(), aliases.path().join("alias")).unwrap();
-        let other_work = TaskId::new();
-        let retired = (TaskId::new(), repo.path().join("sub"));
-        let mut retired_only = WorkspaceResolver::new(home.clone(), vec![retired]);
-        assert!(retired_only
-            .resolve(repo.path(), None)
-            .unwrap()
-            .task_id
-            .is_none());
+    #[tokio::test]
+    async fn cards_and_machine_follow_the_same_live_workspace() {
+        use crate::ops::session::{surface, tests::ListFilters};
+        use crate::session::SessionFilter;
+        use std::fs;
 
-        for path in [repo.path().join("sub"), aliases.path().join("alias/sub")] {
-            let workspace = resolver.resolve(&path, Some(&other_work)).unwrap();
-            assert_eq!(workspace.task_id, Some(id.clone()));
-            assert_eq!(workspace.machine_id, home);
-            assert_eq!(workspace.worktree, repo.path().canonicalize().unwrap());
-        }
-        assert!(resolver
-            .resolve(sibling.path(), Some(&id))
-            .unwrap()
-            .task_id
-            .is_none());
-        assert!(std::process::Command::new("git")
-            .current_dir(repo.path().join("sub"))
-            .args(["init", "-q"])
-            .status()
-            .unwrap()
-            .success());
-        let mut resolver = WorkspaceResolver::new(home.clone(), vec![checkout.clone()]);
-        assert!(resolver
-            .resolve(&repo.path().join("sub"), None)
-            .unwrap()
-            .task_id
-            .is_none());
-        let gone = sibling.path().join("missing");
-        let workspace = resolver.missing(&gone, Some(&id));
-        assert_eq!(workspace.worktree, gone);
-        assert_eq!(workspace.task_id, None);
-        let missing = repo.path().join("gone");
-        let resolver = WorkspaceResolver::new(home.clone(), vec![(id.clone(), missing.clone())]);
-        assert_eq!(resolver.missing(&missing, None).task_id, Some(id.clone()));
-        assert!(resolver
-            .missing(&missing.join("unbound"), None)
-            .task_id
-            .is_none());
-        assert_eq!(
-            resolver.missing(&missing.join("bound"), Some(&id)).task_id,
-            Some(id.clone())
-        );
-        let duplicate = TaskId::new();
-        let lower = id.as_str().min(duplicate.as_str()).to_owned();
-        let mut resolver =
-            WorkspaceResolver::new(home, vec![checkout, (duplicate, repo.path().into())]);
-        let shared = resolver.resolve(repo.path(), None).unwrap();
-        assert_eq!(shared.task_id.unwrap().as_str(), lower);
-        assert!(shared.unavailable.is_none());
+        let fixture = ListFilters::new().await;
+        let store = &fixture.store;
+        let home = store.sqlite.saved_local_machine().unwrap().id;
+        let root = fixture.repo.path().canonicalize().unwrap();
+        let outer = store.sqlite.workspace_at(&root).unwrap().unwrap();
+        let task = outer.work_id.as_ref().unwrap();
+        let nested = root.join("nested");
+        fs::create_dir_all(nested.join("sub")).unwrap();
+        fs::write(nested.join(".git"), "gitdir: ../elsewhere").unwrap();
+        let inner = store
+            .sqlite
+            .reserve_workspace(&outer.repo_id, &nested, "inner", "base", "inner", None)
+            .unwrap();
+        let plain = fixture.home.path().canonicalize().unwrap();
+        let db = rusqlite::Connection::open(plain.join("loopflow.db")).unwrap();
+        let filter = SessionFilter {
+            raw: false,
+            ..Default::default()
+        };
+        let check = async |id: &str,
+                           cwd: &std::path::Path,
+                           membership: Option<&loopflow_model::id::WorkspaceId>,
+                           display: Option<&std::path::Path>,
+                           owner: Option<&super::TaskId>| {
+            db.execute(
+                "UPDATE agent_sessions SET cwd=?1 WHERE id=?2",
+                [cwd.to_str().unwrap(), id],
+            )
+            .unwrap();
+            let machine = crate::ops::machine_state::machine_state(&store.sqlite).unwrap();
+            let status = machine
+                .unbound_sessions
+                .iter()
+                .chain(machine.works.iter().flat_map(|w| &w.sessions))
+                .find(|s| s.id.as_str() == id)
+                .unwrap();
+            assert_eq!(status.workspace_id.as_ref(), membership, "{id} {cwd:?}");
+            let missing = !cwd.is_dir();
+            let expected = display
+                .or(missing.then_some(cwd))
+                .map(|path| super::SessionWorkspace {
+                    machine_id: home.clone(),
+                    worktree: path.to_owned(),
+                    task_id: owner.cloned(),
+                    unavailable: missing.then(|| super::MISSING.into()),
+                });
+            let page = list(store, &filter).await.unwrap();
+            let row = page.iter().find(|s| s.id.as_str() == id).unwrap();
+            let card = listed(store, id).unwrap().unwrap();
+            let session = store.sqlite.session(id).unwrap().unwrap();
+            let prepared = surface(store, &session).await.unwrap();
+            for record in [row, &card, &prepared] {
+                assert_eq!(record.workspace, expected, "{id} {cwd:?}");
+            }
+        };
+        check("bare", &root, Some(&outer.id), Some(&root), Some(task)).await;
+        check(
+            "outside",
+            &nested.join("sub"),
+            Some(&inner.id),
+            Some(&nested),
+            None,
+        )
+        .await;
+        check("outside", &nested.join("gone"), Some(&inner.id), None, None).await;
+
+        store.sqlite.end_unowned_workspace(&inner.id).unwrap();
+        check(
+            "repository-in-task",
+            &nested,
+            Some(&outer.id),
+            Some(&root),
+            None,
+        )
+        .await;
+        check(
+            "outside",
+            &nested.join("sub"),
+            Some(&outer.id),
+            Some(&root),
+            Some(task),
+        )
+        .await;
+        check(
+            "outside",
+            &root.join("gone"),
+            Some(&outer.id),
+            None,
+            Some(task),
+        )
+        .await;
+        check("wave-primary", &root, Some(&outer.id), Some(&root), None).await;
+        check("wave-primary", &plain, None, Some(&plain), None).await;
+
+        db.execute(
+            "UPDATE workspaces SET path=?1 WHERE id=?2",
+            rusqlite::params![plain.join("moved").to_str().unwrap(), outer.id.as_str()],
+        )
+        .unwrap();
+        check("repository-primary", &root, None, Some(&root), None).await;
+        check("bare", &nested.join("sub"), None, Some(&nested), None).await;
+        check("bare", &root.join("gone"), None, None, None).await;
+        check("outside", &root.join(".git"), None, None, None).await;
+        check("outside", &plain, None, None, None).await;
     }
 }

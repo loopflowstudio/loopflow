@@ -908,20 +908,20 @@ pub async fn list(
     }
     let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let mut sessions = Vec::new();
+    let home = store.sqlite.saved_local_machine()?.id;
+    let mut roots = Default::default();
     for mut summary in store.session_summaries(&selection, now).await? {
         switch::project_pending_agent(&store.sqlite, &mut summary)?;
         if on.as_ref().is_some_and(|agent| !runs_on(agent, &summary)) {
             continue;
         }
-        sessions.push(summary_surface(
-            &summary,
-            ending_here(&store.sqlite, &summary, now),
-        ));
+        let mut session = summary_surface(&summary, ending_here(&store.sqlite, &summary, now));
+        workspace::associate(&home, &mut session, summary.workspace.as_ref(), &mut roots);
+        sessions.push(session);
         if sessions.len() == filter.limit {
             break;
         }
     }
-    workspace::associate(store, &mut sessions).await?;
     turns::read(&store.sqlite, &mut sessions)?;
     if lists_raw(filter) {
         let subtree = match (&filter.work, &filter.wave) {
@@ -981,17 +981,14 @@ pub fn listed(store: &SharedStore, id: &str) -> Result<Option<SessionRecord>> {
     };
     switch::project_pending_agent(&store.sqlite, &mut summary)?;
     let mut session = summary_surface(&summary, ending_here(&store.sqlite, &summary, now));
+    workspace::associate(
+        &store.sqlite.saved_local_machine()?.id,
+        &mut session,
+        summary.workspace.as_ref(),
+        &mut Default::default(),
+    );
     turns::read(&store.sqlite, std::slice::from_mut(&mut session))?;
     Ok(Some(session))
-}
-
-/// Resolve checkout ownership once for a single card, as list does for a page.
-pub async fn card(store: &SharedStore, id: &str) -> Result<Option<SessionRecord>> {
-    let mut session = listed(store, id)?;
-    if let Some(record) = session.as_mut().filter(|record| !record.raw) {
-        workspace::associate(store, std::slice::from_mut(record)).await?;
-    }
-    Ok(session)
 }
 
 /// Whether `session` uses the `--on` harness, and its model when one is named.
@@ -2001,7 +1998,7 @@ pub fn session_get(
             title: summary.title.clone(),
             state: session_state(&summary),
             availability: session_availability(&summary),
-            workspace_id: summary.workspace_id.clone(),
+            workspace_id: summary.workspace.as_ref().map(|ws| ws.id.clone()),
         },
         work_id: session_work_id(summary.task_id.as_ref(), summary.wave_id.as_ref()),
         run_id,
@@ -2103,7 +2100,12 @@ pub async fn surface(store: &SharedStore, session: &LfSession) -> Result<Session
         outlook,
         status_line,
     };
-    workspace::associate(store, std::slice::from_mut(&mut reading)).await?;
+    workspace::associate(
+        &store.sqlite.saved_local_machine()?.id,
+        &mut reading,
+        metadata.workspace.as_ref(),
+        &mut Default::default(),
+    );
     turns::read(&store.sqlite, std::slice::from_mut(&mut reading))?;
     Ok(reading)
 }

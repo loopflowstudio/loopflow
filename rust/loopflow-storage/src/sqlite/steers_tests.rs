@@ -784,7 +784,7 @@ fn a_cleared_conversation_replaces_saved_history_on_its_first_turn() {
         "native"
     );
     store
-        .with_provider_context(&adapter, "cleared", NativeBoundary::Turn, || Ok(()))
+        .with_provider_context(&adapter, "cleared", NativeBoundary::SavedTurn, || Ok(()))
         .unwrap();
     let resumed = store.input_provider_session(&input).unwrap().unwrap();
     assert_eq!(resumed.agent_session.as_str(), "cleared");
@@ -807,7 +807,7 @@ fn startup_selects_a_live_thread_but_only_a_turn_saves_it() {
         .unwrap();
     assert!(store.input_provider_session(&input).unwrap().is_none());
     store
-        .with_provider_context(&adapter, "reported", NativeBoundary::Turn, || Ok(()))
+        .with_provider_context(&adapter, "reported", NativeBoundary::SavedTurn, || Ok(()))
         .unwrap();
     let resumed = store.input_provider_session(&input).unwrap().unwrap();
     assert_eq!(resumed.agent_session.as_str(), "reported");

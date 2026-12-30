@@ -49,9 +49,6 @@ fn turns(
         .ok_or_else(|| anyhow!("Session {id} has no {from} history another provider can read"))?;
     let located = crate::transcript::locate(store, harness, thread, &session.cwd)?;
     let crate::transcript::Located::Found { source, .. } = located else {
-        if harness == HarnessKind::OpenCode {
-            return Ok(Vec::new());
-        }
         if super::agent_running(store, session)? {
             bail!("The {from} transcript of Session {id} ({thread}) was not found. Keep this conversation open and retry after {from} saves its first turn.");
         }

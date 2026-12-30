@@ -2047,7 +2047,7 @@ fn provider_switch_without_transcript_seeds_from_the_original_request() {
     assert!(!prepared.status.success());
     let error = String::from_utf8_lossy(&prepared.stderr);
     assert!(
-        error.contains("transcript") && error.contains("retry"),
+        error.contains("transcript") && error.contains("was not found"),
         "{error}"
     );
     let retained = store.session(&id).unwrap().unwrap();

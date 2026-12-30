@@ -55,11 +55,13 @@ impl SqliteStore {
         // A turn in the selected, activated, already observed conversation
         // changes nothing; it takes no write lock. Any other answer goes
         // through the transaction, which checks again.
-        if matches!(boundary, NativeBoundary::Turn) && !thread.is_empty() {
+        if matches!(boundary, NativeBoundary::Turn | NativeBoundary::SavedTurn)
+            && !thread.is_empty()
+        {
             let conn = self.conn.lock().expect("store mutex poisoned");
             let current: Option<bool> = conn
                 .query_row(
-                    "SELECT s.provider_thread IS ?4 AND c.provider_thread IS ?4
+                    "SELECT s.provider_thread IS ?4 AND (NOT ?5 OR c.provider_thread IS ?4)
                  AND a.activated_at IS NOT NULL FROM steer_adapters a
                  JOIN agent_sessions s ON s.agent_process_id=a.agent_process_id
                  JOIN session_inputs c ON c.seq=s.current_capture
@@ -69,7 +71,8 @@ impl SqliteStore {
                         adapter.session,
                         adapter.agent_process_id,
                         adapter.capability,
-                        thread
+                        thread,
+                        matches!(boundary, NativeBoundary::SavedTurn)
                     ],
                     |row| row.get(0),
                 )
@@ -83,7 +86,7 @@ impl SqliteStore {
         }
         // Startup and /clear select a live conversation before it has history.
         let resume = match boundary {
-            NativeBoundary::Turn
+            NativeBoundary::SavedTurn
             | NativeBoundary::Select {
                 source: "resume" | "fork",
             } => self.resume_input(&adapter.session)?,
@@ -127,7 +130,7 @@ impl SqliteStore {
                         "Context callback names native conversation {thread}; this Session selects {current}"
                     )));
                 }
-                (NativeBoundary::Turn, None) => {
+                (NativeBoundary::Turn | NativeBoundary::SavedTurn, None) => {
                     return Err(StoreError::InvalidAuthority(format!(
                         "Context callback names native conversation {thread}; this Session selects none yet"
                     )));
@@ -180,7 +183,7 @@ impl SqliteStore {
         yielded: bool,
         open_tools: Option<usize>,
     ) -> StoreResult<()> {
-        self.with_provider_context(adapter, thread, NativeBoundary::Turn, || {
+        self.with_provider_context(adapter, thread, NativeBoundary::SavedTurn, || {
             let (native, previous_work, reset_recovery): (bool, i64, bool) =
                 self.conn.lock().expect("store mutex poisoned").query_row(
                     "SELECT s.interactive, COALESCE(act.open_tools,0),

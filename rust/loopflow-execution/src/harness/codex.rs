@@ -1603,6 +1603,11 @@ mod tests {
         store
             .record_session_connection("saved", &old, "/missing.sock", &"saved-thread".into())
             .unwrap();
+        sql.execute(
+            "UPDATE session_inputs SET provider_thread='saved-thread' WHERE session_id='saved'",
+            [],
+        )
+        .unwrap();
         let attachment =
             attachment::claim_session_attachment(&store, "saved", Some(&old), &process).unwrap();
         let (tx, _rx) = mpsc::unbounded_channel();

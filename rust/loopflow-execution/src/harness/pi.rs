@@ -629,7 +629,7 @@ pub fn observe_native(
         if startup {
             store.with_provider_context(adapter, file, activate, || Ok(()))?;
         }
-        NativeBoundary::Turn
+        NativeBoundary::SavedTurn
     } else {
         activate
     };

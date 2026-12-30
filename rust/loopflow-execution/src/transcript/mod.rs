@@ -90,7 +90,8 @@ pub(crate) fn adopt_native_at(
     Ok(())
 }
 
-/// Only a saved input can resume. A live selection can predate the first turn.
+/// Resume a recorded input or a native conversation with a transcript.
+/// A live selection alone can predate the first turn.
 pub(crate) fn saved_thread(
     store: &SqliteStore,
     session: &crate::session::LfSession,
@@ -100,18 +101,24 @@ pub(crate) fn saved_thread(
     let Some(key) = session.artifact_key.as_deref() else {
         return Ok(None);
     };
-    let Some(reference) = store.input_provider_session(key)? else {
-        return Ok(None);
-    };
-    let thread = reference.agent_session;
-    // Only Claude and Codex recover missing transcripts by starting over.
-    // Pi must still refuse a missing saved file.
-    if let Some(provider) = session
+    let provider = session
         .provider
         .as_deref()
         .and_then(HarnessKind::parse)
-        .and_then(|kind| crate::harness::launcher(kind).provider())
-    {
+        .and_then(|kind| crate::harness::launcher(kind).provider());
+    let thread = match store.input_provider_session(key)? {
+        Some(reference) => reference.agent_session,
+        None if provider.is_some() => match store.session_thread(&session.id)? {
+            Some(selected) => selected,
+            // Claude can save the launch's assigned ID without a hook.
+            None if provider == Some(Provider::Claude) => crate::harness::assigned_thread(key)?,
+            None => return Ok(None),
+        },
+        None => return Ok(None),
+    };
+    // Only Claude and Codex recover missing transcripts by starting over.
+    // Pi must still refuse a missing saved file.
+    if let Some(provider) = provider {
         if !native_thread_exists(store, provider, &thread, launch)? {
             progress(format!(
                 "This conversation has no saved {provider} transcript; starting it again from its first request."

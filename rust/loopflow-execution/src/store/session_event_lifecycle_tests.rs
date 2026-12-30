@@ -399,6 +399,15 @@ fn recovered_completion_keeps_missing_start_and_usage_and_its_first_answer() {
     store
         .record_agent_process_identity("conversation", &original, 12345, 12)
         .unwrap();
+    store
+        .conn
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE session_inputs SET provider_thread='thread' WHERE session_id='conversation'",
+            [],
+        )
+        .unwrap();
     store.record_session_turn_origin(
         &"thread".into(),
         "later",

@@ -330,7 +330,7 @@ impl Recording {
     }
 }
 
-fn assigned_thread(key: &str) -> Result<AgentSessionId> {
+pub(crate) fn assigned_thread(key: &str) -> Result<AgentSessionId> {
     let raw = key.strip_prefix("run_").unwrap_or(key);
     Ok(uuid::Uuid::parse_str(raw)?.to_string().into())
 }

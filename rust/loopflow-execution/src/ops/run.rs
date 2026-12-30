@@ -1036,7 +1036,7 @@ mod tests {
             std::env::set_var(crate::ops::WORK_DECLARATION_ENV, format!("task:{selector}"));
             crate::session_record::write_provider_session(
                 &capture.artifact_dir(),
-                &"saved-session".into(),
+                &format!("saved-{selector}").into(),
                 None,
             )
             .unwrap();

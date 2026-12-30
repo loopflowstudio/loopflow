@@ -55,13 +55,16 @@ fn launch(home: &Path, repo: &Path, bin: &Path, measurements: &Path, args: &[&st
     });
     // The budget detects hangs and whole-second regressions, not runner jitter.
     let ready = receive.recv_timeout(Duration::from_secs(30));
-    if ready.is_ok() {
+    let startup_git_trace = if ready.is_ok() {
+        let trace = fs::read_to_string(measurements.join("git.jsonl")).unwrap();
         fs::write(home.join("release"), "exit").unwrap();
+        trace
     } else {
         // SAFETY: this is the new process group created for this fixture;
         // no copied or ambient process identity can be signaled here.
         unsafe { libc::kill(-(child.id() as i32), libc::SIGKILL) };
-    }
+        String::new()
+    };
     let finish = Instant::now();
     let status = loop {
         if let Some(status) = child.try_wait().unwrap() {
@@ -94,8 +97,7 @@ fn launch(home: &Path, repo: &Path, bin: &Path, measurements: &Path, args: &[&st
         "startup executed the provider more than once before readiness"
     );
 
-    let git_count = fs::read_to_string(measurements.join("git.jsonl"))
-        .unwrap()
+    let git_count = startup_git_trace
         .lines()
         .map(|line| serde_json::from_str::<Value>(line).unwrap())
         .filter(|event| event["event"] == "start")
@@ -103,8 +105,7 @@ fn launch(home: &Path, repo: &Path, bin: &Path, measurements: &Path, args: &[&st
     assert!(
         git_count <= 25,
         "launch spawned {git_count} Git processes: {}",
-        fs::read_to_string(measurements.join("git.jsonl"))
-            .unwrap()
+        startup_git_trace
             .lines()
             .filter_map(|line| {
                 let event: Value = serde_json::from_str(line).unwrap();

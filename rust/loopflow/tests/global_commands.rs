@@ -1419,7 +1419,10 @@ fn resume_rollover_explains_the_decision_and_opens_a_waiting_thread() {
         if harness == HarnessKind::OpenCode {
             let transcript = rusqlite::Connection::open(&source).unwrap();
             transcript
-                .execute_batch("CREATE TABLE session_message(id,session_id,type,seq,data)")
+                .execute_batch("CREATE TABLE session_message(id,session_id,type,seq,data); CREATE TABLE session_v2(id TEXT PRIMARY KEY)")
+                .unwrap();
+            transcript
+                .execute("INSERT INTO session_v2 VALUES(?1)", [&thread])
                 .unwrap();
             transcript
                 .execute(
@@ -1517,7 +1520,26 @@ fn resume_rollover_explains_the_decision_and_opens_a_waiting_thread() {
         let program = bin.join("opencode");
         fs::write(
             &program,
-            "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 1.0.0; exit; fi\nprintf '%s\\n' \"$@\" > \"$HOME/opening-argv\"\n",
+            r#"#!/usr/bin/env python3
+import os
+from pathlib import Path
+import sqlite3
+import sys
+
+args = sys.argv[1:]
+if args == ["--version"]:
+    print("1.0.0")
+    sys.exit()
+home = Path(os.environ["HOME"])
+(home / "opening-argv").write_text("\n".join(args) + "\n")
+database = home / ".local/share/opencode/opencode.db"
+if database.is_file():
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            "INSERT OR IGNORE INTO session_v2 VALUES(?)",
+            (args[args.index("--session") + 1],),
+        )
+"#,
         )
         .unwrap();
         use std::os::unix::fs::PermissionsExt;

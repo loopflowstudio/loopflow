@@ -412,6 +412,7 @@ public struct SessionChatView: View {
         let target = model.chatViewport != nil && visible.targets.isEmpty ? nil : model.continuityScrollTarget
         let timeline = model.timeline
         let pages = actions.pages
+        let diffsByID = Dictionary(turnDiffs.lazy.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let targets = timeline.scrollTargets(turnDiffs, hasOlder: hasOlder, includePages: pages != nil)
         return ScrollView {
             let commands = actions.commands()
@@ -439,11 +440,13 @@ public struct SessionChatView: View {
                             }
                         case .page(let path):
                             if let pages { ChatPageCard(path: path, pages: pages) }
-                        case .diff(let interval):
-                            ChatTurnDiffCard(interval: interval, openChanges: actions.openChanges, read: actions.readPatch,
-                                             fork: actions.forkTurn, comments: model.review,
-                                             canNote: showsComposer && session?.isEndedHeadless != true,
-                                             willToggleDisclosure: willToggleDisclosure)
+                        case .diff(let id):
+                            if let interval = diffsByID[id] {
+                                ChatTurnDiffCard(interval: interval, model: model, openChanges: actions.openChanges,
+                                                 read: actions.readPatch, fork: actions.forkTurn,
+                                                 canNote: showsComposer && session?.isEndedHeadless != true,
+                                                 willToggleDisclosure: willToggleDisclosure)
+                            }
                         }
                     }
                 }

@@ -265,10 +265,10 @@ struct ChatPageCardTests {
         let b = try turnDiffInterval(at: 30, turn: first.key)
         let diffs = [b, prelude, a, b]
         #expect(timeline.scrollTargets(diffs, hasOlder: false, includePages: true) == [
-            .diff(prelude), .row(.item(second.key)), .page(path), .page(".lf/scratch/z.html"), .diff(a), .diff(b),
+            .diff(prelude.id), .row(.item(second.key)), .page(path), .page(".lf/scratch/z.html"), .diff(a.id), .diff(b.id),
         ])
         #expect(timeline.scrollTargets(diffs, hasOlder: true, includePages: false) == [
-            .row(.item(second.key)), .diff(a), .diff(b),
+            .row(.item(second.key)), .diff(a.id), .diff(b.id),
         ])
         #expect(timeline.indexByID == [.item(second.key): 0])
     }

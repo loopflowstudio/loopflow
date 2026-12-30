@@ -26,9 +26,11 @@ struct ChatTurnDiffTests {
         let diffs = try [later, joined, beforeWindow, betweenTurns, joined,
                          turnDiffInterval(at: 2, turn: older.key), turnDiffInterval(at: 50, files: 0)]
         #expect(timeline.scrollTargets(diffs, hasOlder: true, includePages: false) == [
-            .row(.item(first.key)), .row(.item(answer.key)), .diff(betweenTurns), .diff(joined),
-            .row(.item(second.key)), .diff(later),
+            .row(.item(first.key)), .row(.item(answer.key)), .diff(betweenTurns.id), .diff(joined.id),
+            .row(.item(second.key)), .diff(later.id),
         ])
+        let unjoined = try turnDiffInterval(at: 35)
+        #expect(timeline.scrollTargets([unjoined], hasOlder: true, includePages: false).last == .diff(joined.id))
         #expect(ChatTurnDiffCard.summary(betweenTurns) == "Snapshot skipped: Missing checkout")
         #expect(ChatTurnDiffCard.summary(joined) == "Checkout changes observed between snapshots · 1 file · +1 −1")
     }
@@ -53,9 +55,9 @@ struct ChatTurnDiffTests {
     func expandedTurnFlagsOnlyTruncatedPatches(_ truncated: Bool) async throws {
         let interval = try turnDiffInterval(at: 10)
         let query = CompanionFixture.query(truncated: truncated)
-        let card = ChatTurnDiffCard(interval: interval, read: { before, after in
+        let card = ChatTurnDiffCard(interval: interval, model: SessionChatModel(), read: { before, after in
             try await query.workDiff(work: CompanionFixture.work, base: before, head: after)
-        }, fork: nil, comments: nil, canNote: false, willToggleDisclosure: { _ in })
+        }, fork: nil, canNote: false, willToggleDisclosure: { _ in })
         let (window, host) = CompanionFixture.mount(card)
         defer { window.contentView = nil }
         try await host.pressAX(ChatTurnDiffCard.summary(interval))

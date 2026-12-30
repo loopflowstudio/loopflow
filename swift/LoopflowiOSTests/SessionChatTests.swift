@@ -763,7 +763,8 @@ final class SessionChatTests: XCTestCase {
                 let diffs = try await stream.loadTurnDiffs()
                 let targets = stream.model.timeline.scrollTargets(diffs, hasOlder: transcript.hasOlder, includePages: true)
                 let summaries = targets.compactMap { target -> String? in
-                    guard case .diff(let interval) = target else { return nil }
+                    guard case .diff(let id) = target,
+                          let interval = diffs.first(where: { $0.id == id }) else { return nil }
                     return ChatTurnDiffCard.summary(interval)
                 }
                 XCTAssertEqual(summaries, [

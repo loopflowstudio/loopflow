@@ -1,0 +1,178 @@
+<h1>Ship review: resolve move, send, and SSH source selectors at CLI entry</h1>
+
+<p>
+  PR #2459 (<code>68e7e2f0f</code>) finishes the follow-up from PR #2453:
+  <code>lf work move</code> and <code>lf session send --task</code> resolve selectors once at the
+  CLI boundary via <code>work_route::addressed_work</code>, SSH forwarding resolves optional local
+  sources via <code>work_route::local_work</code>, and <code>machine::task::TaskLookup</code> is
+  deleted. Reading order: <code>.lf/scratch/tour.yaml</code>.
+</p>
+
+<h2>What changes for the person</h2>
+
+<p>
+  Known Tasks, tracker labels, prefixes, bare UUIDs, and cross-repository duplicate labels behave
+  identically across <code>lf work move</code>, <code>lf session send --task</code>, and forwarded
+  <code>--task</code> commands — both the old <code>get_task_by_issue</code> path and the new
+  <code>work_route</code> helpers call <code>SqliteStore::resolve_task_id_in</code>.
+</p>
+
+<p>
+  One visible error sentence changes when an unknown non-ID label is passed to
+  <code>lf work move</code>:
+</p>
+
+<pre><code>$ LF_HOME=$(mktemp -d) lf work move NOPE-1 --to mini
+# before: no Task NOPE-1 on this Machine
+# after:  Work NOPE-1 was not found   (structured ErrorCode::NotFound at CLI entry)</code></pre>
+
+<p>
+  An unknown full <code>WorkId</code> still passes <code>addressed_work</code> (in case a peer owns
+  it) and keeps <code>no Task &lt;id&gt; on this Machine</code> from <code>require_task</code>.
+</p>
+
+<h2>How it works</h2>
+
+<p>
+  <code>TaskLookup</code> (<code>Selector</code> / <code>Exact</code>) is gone. Execution now takes
+  typed <code>&amp;WorkId</code> everywhere and filters out repository root rows in
+  <code>find_task</code>.
+</p>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <h4>Before: execution accepted raw selectors</h4>
+    <lf-file path="rust/loopflow-execution/src/machine/task.rs" lines="39-76" rev="base"></lf-file>
+  </div>
+  <div slot="after">
+    <h4>After: execution loads one WorkId</h4>
+    <lf-file path="rust/loopflow-execution/src/machine/task.rs" lines="39-60"></lf-file>
+  </div>
+</lf-component>
+
+<p>
+  <code>work_route.rs</code> factors out the read-only local lookup so both
+  <code>addressed_work</code> and SSH source forwarding share one resolver:
+</p>
+
+<lf-diff path="rust/loopflow/src/lf/commands/work_route.rs" lines="107-130">
+  <lf-note line="110">Shared read-only local lookup: opens an existing registry without creating one and calls <code>resolve_task_id(&amp;store, selector, None)</code>.</lf-note>
+</lf-diff>
+
+<p>The two addressed-Work CLI entries:</p>
+<lf-diff path="rust/loopflow/src/lf/commands/mutation.rs"></lf-diff>
+<lf-diff path="rust/loopflow/src/lf/commands/session.rs"></lf-diff>
+
+<p>The SSH <code>--task</code> source lookup, extracted into one testable function:</p>
+<lf-diff path="rust/loopflow/src/lf/commands/ssh.rs" lines="366-386">
+  <lf-note line="380">Route wins when present. Without a route, an absent registry or remote-only selector returns <code>Ok(None)</code> and SSH proceeds without a source; cross-repository ambiguity still errors.</lf-note>
+</lf-diff>
+
+<table>
+  <thead>
+    <tr><th>Contract</th><th>Signature / behavior</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>work_route::addressed_work</code></td>
+      <td><code>&amp;str -&gt; Result&lt;WorkId&gt;</code> — local lookup via <code>local_work</code>, else <code>WorkId::parse</code>, else <code>ErrorCode::NotFound</code>.</td>
+    </tr>
+    <tr>
+      <td><code>work_route::local_work</code></td>
+      <td><code>&amp;str -&gt; Result&lt;Option&lt;WorkId&gt;&gt;</code> — local registry only; never creates DB or falls back to <code>WorkId::parse</code>.</td>
+    </tr>
+    <tr>
+      <td><code>machine::task::task_source</code></td>
+      <td><code>&amp;WorkId -&gt; Result&lt;Option&lt;TaskSource&gt;&gt;</code> — opens existing store, excludes repository root rows.</td>
+    </tr>
+    <tr>
+      <td><code>machine::task::require_task</code></td>
+      <td><code>pub(crate) (&amp;Store, &amp;WorkId) -&gt; Result&lt;Task&gt;</code> — used by <code>work_move::relay_task</code> and <code>packet::send_task</code>.</td>
+    </tr>
+    <tr>
+      <td>Schema &amp; wire</td>
+      <td>Unchanged (protocol 62, no migrations or DTO edits).</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li>
+    <strong>SSH <code>--task</code> source uses <code>local_work</code> instead of <code>addressed_work</code></strong>
+    (recorded in <code>.lf/scratch/questions.md</code>). The Task brief named
+    <code>addressed_work</code> for all three call sites, but routing <code>ssh.rs</code> through
+    <code>addressed_work</code> would require raising <code>ErrorCode::NotFound</code> only to catch
+    it one line later and letting unknown valid <code>WorkId</code>s hit <code>task_source</code>
+    only to return <code>None</code>. <code>local_work</code> preserves identical behavior without
+    that guard and is a three-line swap if strict brief adherence is preferred.
+  </li>
+  <li>
+    <strong>Unknown non-ID label error on <code>lf work move</code>.</strong> Failing at CLI entry
+    returns structured <code>ErrorCode::NotFound</code> (<code>Work NOPE-1 was not found</code>)
+    matching <code>WorkChanges</code> and <code>WorkDiff</code>, before opening the move relay.
+  </li>
+  <li>
+    <strong>Security &amp; architecture reviews.</strong> No auth, credential forwarding, outbound
+    data, wire format, or schema surface changed; neither <code>lf security-review</code> nor
+    <code>lf tech-review</code> is needed.
+  </li>
+</ul>
+
+<h2>Fixed here</h2>
+
+<ul>
+  <li>
+    Rewrote PR #2459 title and body: removed inaccurate claims inherited from the
+    <code>compress</code> commit message (that SSH previously errored on unknown local labels,
+    that ambiguous moves acted on a different Task, and references to a nonexistent
+    <code>lf ssh &lt;label&gt;</code> command), removed <code>"the user"</code> wording, and
+    documented the <code>lf work move NOPE-1</code> error-sentence change.
+  </li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="d1" title="1. Check if the SSH --task fallback still reaches anything needing LF_TASK_SOURCE" recommendation="File Task">
+  <p>
+    <code>work_route::resolve(cli)</code> already resolves <code>cli.task</code> for every command
+    <code>launch_task</code> admits, so the <code>(None, Some(selector))</code> arm in
+    <code>forwarded_source</code> fires only for <code>Open</code>, <code>Page</code>,
+    <code>Session Transcript</code>, <code>Task Admit</code>, <code>Steer</code> whose target equals
+    <code>cli.task</code>, or a selector outside a <code>--repository</code> scope. If none of those
+    needs <code>LF_TASK_SOURCE</code> on the destination, the fallback arm and selector parameter
+    can be deleted after verifying one real forwarded command per case.
+  </p>
+  <button data-lf='{"kind":"work.create","title":"Check if SSH --task source fallback is still needed and delete if dead"}'>File Task</button>
+</lf-component>
+
+<lf-component name="decision" id="d2" title="2. Centralize repository-root exclusion into one storage read" recommendation="File Task">
+  <p>
+    Excluding repository root rows from Task lookups is currently spelled three ways:
+    <code>task.id != task.repository_id</code> in <code>machine::task::find_task</code>,
+    <code>SqliteStore::is_routable_task</code>, and <code>WHERE t.id&lt;&gt;t.repository_id</code>
+    in <code>task_candidates_in</code>. One storage read that returns only non-root Tasks would
+    remove the filter from <code>machine::task</code>.
+  </p>
+  <button data-lf='{"kind":"work.create","title":"Centralize repository-root exclusion in SQLite Task lookup"}'>File Task</button>
+</lf-component>
+
+<div data-choice="q3" data-label="3. SSH --task source resolver">
+  <p><strong>3. Keep <code>work_route::local_work</code> for the SSH <code>--task</code> source instead of calling <code>addressed_work</code> literally as named in the brief?</strong></p>
+  <button data-value="3a">3a. Keep local_work (Recommended) — same behavior, no NotFound catch</button>
+  <button data-value="3b">3b. Switch ssh.rs to addressed_work and catch ErrorCode::NotFound</button>
+</div>
+
+<h3>Dropped</h3>
+<ul>
+  <li>
+    <strong><code>Store::get_task_by_issue</code> still takes selectors at ~40 sites inside <code>loopflow-execution</code></strong>
+    (tracker, linear, pause, auto, run) — separate, much larger outcome outside the move path.
+  </li>
+  <li>
+    <strong><code>session.rs</code> opens the registry twice</strong>
+    (<code>open_shared_store</code> then <code>addressed_work</code>) — resolving on the open store
+    would save one read-only open by forking the CLI entry rule.
+  </li>
+</ul>

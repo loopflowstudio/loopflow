@@ -15,15 +15,15 @@ struct MobileRemoteWorkTests {
             let disconnect = ShellStartDisconnect()
             let client = try await world.phone(disconnect: disconnect)
             let id = try await world.createTask("Remote work")
-            let work = try await client.work(id: id)
-            _ = try await world.laptop.run(["task", "move", work.id, "--machine", "mini", "--json"], cwd: world.repo)
+            let work = try await client.work(id: WorkId(id))
+            _ = try await world.laptop.run(["task", "move", id, "--machine", "mini", "--json"], cwd: world.repo)
 
             // Not started: mini owns the Work but has no checkout for it yet.
-            let files = WorkFilesTree(client: client, issue: work.id)
+            let files = WorkFilesTree(client: client, work: work.id)
             await files.load("")
             #expect(files.notStarted)
             do {
-                _ = try await client.query.workChanges(work: WorkId(work.id))
+                _ = try await client.query.workChanges(work: work.id)
                 Issue.record("Changes of unstarted Work must say Not started")
             } catch let refusal as ServerError { #expect(refusal.notStarted, "\(refusal)") }
             let shell = TerminalLink(client: client, work: work, target: .shell)
@@ -37,7 +37,7 @@ struct MobileRemoteWorkTests {
             #expect(files.notStarted)
             #expect(files.checkout == nil)
 
-            let checkout = try await world.miniCheckout(work.id)
+            let checkout = try await world.miniCheckout(id)
             try "changed on mini\n".write(to: checkout.appendingPathComponent("notes.txt"), atomically: true, encoding: .utf8)
 
             // Files: the tree and an unchanged file read from mini; the laptop never had a checkout.
@@ -47,18 +47,18 @@ struct MobileRemoteWorkTests {
             #expect(files.checkout == checkout.path)
             let entries = try #require(files.listing("")).entries.map(\.path)
             #expect(entries.contains("document.txt"), "\(entries)")
-            let document = try await client.file(task: work.id, path: "document.txt")
+            let document = try await client.file(work: work.id, path: "document.txt")
             #expect(document.content == "unchanged on mini\n")
 
             // Changes: mini's uncommitted hunk.
-            let changes = try await client.query.workChanges(work: WorkId(work.id))
+            let changes = try await client.query.workChanges(work: work.id)
             #expect(changes.files.map(\.path).contains("notes.txt"), "\(changes.files)")
-            let diff = try await client.query.workDiff(work: WorkId(work.id), path: "notes.txt")
+            let diff = try await client.query.workDiff(work: work.id, path: "notes.txt")
             #expect(diff.patch.contains("+changed on mini"), "\(diff.patch)")
 
             // Try again gets as far as the first start, but the connection drops.
             await disconnect.arm()
-            let held = try await client.shell(task: work.id)
+            let held = try await client.shell(work: work.id)
             world.trackShell(held)
             let shellScreen = TerminalScreen(shell)
             await shell.open()
@@ -73,13 +73,13 @@ struct MobileRemoteWorkTests {
             // A clean quit leaves a saved Session for the phone to continue.
             // Mini's recovery pass starts a prepared Session on its own.
             let conversation = try world.mini.startTerminal(
-                [world.mini.binary, "session", "resume", "--work", work.id, "-a", "claude"], cwd: checkout)
+                [world.mini.binary, "session", "resume", "--work", id, "-a", "claude"], cwd: checkout)
             try await conversation.waitFor("provider on mini")
             conversation.send("quit\r")
             try await conversation.waitFor("mini received quit")
             let stopped = try await conversation.finish()
             try #require(stopped.status == 0, "\(stopped.output)")
-            let session = try #require(try await client.primarySession(task: work.id))
+            let session = try #require(try await client.work(id: work.id).primarySession)
             let viewer = TerminalLink(client: client, work: work, target: .session(session))
             defer { viewer.close() }
             let sessionScreen = TerminalScreen(viewer)
@@ -145,7 +145,7 @@ struct MobileRemoteWorkTests {
             #expect(lookup.creationId == submission.id.uuidString.lowercased())
             #expect(lookup.disposition == .complete)
             #expect(lookup.taskId == answer.receipt.task.id)
-            let work = try await client.work(id: try #require(lookup.taskId))
+            let work = try await client.work(id: WorkId(try #require(lookup.taskId)))
             #expect(work.title == "Fix the retry test")
             let works = try await client.query.works()
             #expect(works.filter { $0.title == "Fix the retry test" }.map(\.parentId) == [repository.id])
@@ -160,7 +160,7 @@ struct MobileRemoteWorkTests {
             let work = WorkId(id)
             func change(_ write: ServedWrite) async throws -> Work {
                 _ = try await client.change(write, requestID: UUID().uuidString)
-                return try await client.query.workDetail(id).work
+                return try await client.query.workDetail(work).work
             }
 
             _ = try await change(.workAuto(work: work, auto: false, reason: nil, machine: nil))
@@ -181,27 +181,27 @@ struct MobileRemoteWorkTests {
         try await withTwoMachines { world in
             let client = try await world.phone()
             let id = try await world.createTask("Moving work")
-            let work = try await client.work(id: id)
-            let laptopCheckout = try await world.laptop.json(["task", "checkout", work.id, "--json"], cwd: world.repo,
+            let work = try await client.work(id: WorkId(id))
+            let laptopCheckout = try await world.laptop.json(["task", "checkout", id, "--json"], cwd: world.repo,
                                                              as: Checkout.self).worktree
             let size = TerminalGeometry(columns: 80, rows: 24)
-            let laptopShell = try await client.shell(task: work.id)
+            let laptopShell = try await client.shell(work: work.id)
             world.trackShell(laptopShell)
             // Open an already-running shell so attaching is what turns off auto-start.
-            try await client.start(.shell, task: work.id, size: size)
+            try await client.start(.shell, work: work.id, size: size)
             let shell = TerminalLink(client: client, work: work, target: .shell)
             defer { shell.close() }
             let screen = TerminalScreen(shell)
             try await screen.checkDirectory(laptopCheckout)
 
-            let files = WorkFilesTree(client: client, issue: work.id)
+            let files = WorkFilesTree(client: client, work: work.id)
             await files.load("")
             let watching = Task { await files.follow() }
             defer { watching.cancel() }
             try await eventually("the watch reads the laptop's checkout") { files.checkout == laptopCheckout }
 
-            _ = try await world.laptop.run(["task", "move", work.id, "--machine", "mini", "--json"], cwd: world.repo)
-            let moved = try await world.miniCheckout(work.id)
+            _ = try await world.laptop.run(["task", "move", id, "--machine", "mini", "--json"], cwd: world.repo)
+            let moved = try await world.miniCheckout(id)
             try "only on mini\n".write(to: moved.appendingPathComponent("mini.txt"), atomically: true, encoding: .utf8)
 
             // Files follows the Work to mini and reads its tree again.
@@ -210,12 +210,12 @@ struct MobileRemoteWorkTests {
                     && files.listing("")?.entries.map(\.path).contains("mini.txt") == true
             }
             #expect(files.checkout == moved.path)
-            let changes = try await client.query.workChanges(work: WorkId(work.id))
+            let changes = try await client.query.workChanges(work: work.id)
             #expect(changes.files.map(\.path).contains("mini.txt"), "\(changes.files)")
 
             // The phone's shell was started on the laptop. Reattaching reaches mini,
             // which never started it: the shell has ended there, and New shell starts one in mini's checkout.
-            let miniShell = try await client.shell(task: work.id)
+            let miniShell = try await client.shell(work: work.id)
             world.trackShell(miniShell)
             await shell.open()
             try #require(shell.state == .ended, "Reopening after a move must offer New shell")

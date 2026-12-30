@@ -7,10 +7,10 @@ import Testing
 struct MobileAgentsTests {
     @Test func jumpTargetsTheRowContainingTheActiveTileOrTheHeading() throws {
         let agents = try (1...4).map { try row($0, session: nil, machine: "local") }
-        #expect(agents.agentJumpTarget(active: "task_3", columns: 2) == .tiles(2))
-        #expect(agents.agentJumpTarget(active: "task_4", columns: 2) == .tiles(2))
-        #expect(agents.agentJumpTarget(active: "task_4", columns: 1) == .tiles(3))
-        #expect(agents.agentJumpTarget(active: "idle", columns: 2) == .heading)
+        #expect(agents.agentJumpTarget(active: WorkId("task_3"), columns: 2) == .tiles(2))
+        #expect(agents.agentJumpTarget(active: WorkId("task_4"), columns: 2) == .tiles(2))
+        #expect(agents.agentJumpTarget(active: WorkId("task_4"), columns: 1) == .tiles(3))
+        #expect(agents.agentJumpTarget(active: WorkId("idle"), columns: 2) == .heading)
         #expect(agents.agentJumpTarget(active: nil, columns: 2) == .heading)
     }
 

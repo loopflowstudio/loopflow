@@ -328,13 +328,7 @@ mod tests {
         let summary = |id: &str| {
             let now = 1_800_000_000;
             let inputs = store.session_projection_inputs(now, Some(id)).unwrap();
-            let projection = super::super::sessions::SessionProjection {
-                now,
-                live_agents: "[]".into(),
-                evidence: Default::default(),
-                holders: Default::default(),
-                graph_results: Default::default(),
-            };
+            let projection = super::super::sessions::SessionProjection::empty(now);
             store
                 .projected_session_summary(id, &inputs, &projection)
                 .unwrap()

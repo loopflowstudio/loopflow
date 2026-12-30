@@ -358,11 +358,19 @@ pub fn normalized_cwd(path: &std::path::Path) -> std::path::PathBuf {
     path.components().as_path().to_owned()
 }
 
+/// The closest live Workspace enclosing the recorded Session directory.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionSummaryWorkspace {
+    pub id: WorkspaceId,
+    pub path: std::path::PathBuf,
+    pub work_id: Option<TaskId>,
+}
+
 /// Passive inventory values. Request, transcript, capture and native identity
 /// validation belong to exact detail/actions, never to this row projection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionSummary {
-    pub workspace_id: Option<WorkspaceId>,
+    pub workspace: Option<SessionSummaryWorkspace>,
     pub transition: Option<crate::sqlite::provider_transitions::ProviderTransition>,
     pub preview: Option<SessionPreview>,
     pub terminal_id: Option<String>,

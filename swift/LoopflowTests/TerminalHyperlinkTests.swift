@@ -222,7 +222,7 @@ struct TerminalHyperlinkTests {
         }
     }
 
-    @Test func filesStayInTheTaskCheckout() {
+    @Test func filesStayInTheWorkspace() {
         #expect(checkoutRelativePath("/work/task/doc set/guide", in: "/work/task/") == "doc set/guide")
         #expect(checkoutRelativePath("/work/task/./src/file", in: "/work/task") == "src/file")
         #expect(checkoutRelativePath("src/./file", in: "/work/task") == "src/file")

@@ -34,7 +34,7 @@ final class WorkFilesTreeStore {
         let request = generation
         defer { if request == generation { loading.remove(path) } }
         do {
-            let page = try await query.workspaceFiles(files.workspace, machine: files.machine, directory: path, cursor: cursor)
+            let page = try await query.workspaceFiles(files, directory: path, cursor: cursor)
             guard !Task.isCancelled, request == generation else { return }
             var entries = cursor == nil ? [] : listings[path]?.value?.entries ?? []
             var seen = Set(entries.map(\.path))
@@ -186,7 +186,7 @@ struct WorkFilesView: View {
         guard !text.isEmpty else { return }
         do {
             try await Task.sleep(for: .milliseconds(150))
-            let found = try await query.workspaceFind(files.workspace, machine: files.machine, query: text, limit: 100)
+            let found = try await query.workspaceFind(files, query: text, limit: 100)
             if !Task.isCancelled && term == text { results = .available(found) }
         } catch {
             if !Task.isCancelled && term == text { results = results.failed(FailureText(error)) }
@@ -252,7 +252,7 @@ struct WorkSourceView: View {
         }
         .task(id: [attempt, generation]) {
             do {
-                let value = try await query.workspaceFile(files.workspace, machine: files.machine, path: path,
+                let value = try await query.workspaceFile(files, path: path,
                                                           at: revision, maxBytes: 1_048_576)
                 if !Task.isCancelled { reading = .available(value) }
             } catch {

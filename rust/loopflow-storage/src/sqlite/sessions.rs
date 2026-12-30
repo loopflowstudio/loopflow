@@ -153,6 +153,17 @@ pub struct SessionProjection {
 }
 
 impl SessionProjection {
+    #[cfg(test)]
+    pub(crate) fn empty(now: i64) -> Self {
+        Self {
+            now,
+            live_agents: "[]".into(),
+            evidence: Default::default(),
+            holders: Default::default(),
+            graph_results: Default::default(),
+        }
+    }
+
     fn evidence(
         &self,
         id: Option<&loopflow_model::id::AgentProcessId>,
@@ -711,8 +722,9 @@ fn summary_query(page: &str, by_id: bool, now_param: &str) -> String {
         a.agent_pid IS NULL AND a.agent_ended_at IS NULL
          AND EXISTS(SELECT 1 FROM held_terminals t WHERE t.id=a.held_terminal_id AND t.ended_at IS NULL),
         ({WAITING_AT_BREAKPOINT}),g.continued_by,a.routed_agent,a.fallback_reason,
-        {attended},a.idle_stopped_at,{workspace}
+        {attended},a.idle_stopped_at,ws.id,ws.path,ws.work_id
         FROM page a
+        LEFT JOIN workspaces ws ON ws.id={workspace}
         LEFT JOIN session_inputs captured ON captured.seq=a.current_capture
         LEFT JOIN run_steps gs ON gs.lf_process_id=captured.lf_process_id
         LEFT JOIN run_attempts g ON g.lf_process_id=gs.graph_lf_process_id
@@ -822,7 +834,14 @@ fn read_summary(
                 })
                 .transpose()?,
             idle_stopped_at: row.get(52)?,
-            workspace_id: row.get::<_, Option<String>>(53)?.map(WorkspaceId::from_raw),
+            workspace: match row.get::<_, Option<String>>(53)? {
+                Some(id) => Some(crate::session::SessionSummaryWorkspace {
+                    id: WorkspaceId::from_raw(id),
+                    path: row.get::<_, String>(54)?.into(),
+                    work_id: row.get::<_, Option<String>>(55)?.map(TaskId::from_raw),
+                }),
+                None => None,
+            },
             starts_since_turn: row.get(42)?,
             last_started_at: row.get(43)?,
             start_failure: row.get(44)?,
@@ -2889,6 +2908,19 @@ mod metadata_tests {
             let sessions = store.machine_sessions(None).unwrap();
             assert_eq!(sessions.len(), 1);
             assert_eq!(sessions[0].workspace.as_ref(), expected, "{cwd}");
+            let inputs = store.session_projection_inputs(10, None).unwrap();
+            let projection = super::SessionProjection::empty(10);
+            let card = store
+                .projected_session_summary("here", &inputs, &projection)
+                .unwrap()
+                .unwrap()
+                .unwrap();
+            let list = store
+                .projected_session_summaries(&Default::default(), &inputs, &projection)
+                .unwrap()
+                .unwrap();
+            assert_eq!(card.workspace.as_ref().map(|ws| &ws.id), expected, "{cwd}");
+            assert_eq!(list[0].workspace, card.workspace, "{cwd}");
         };
         check("/a/ws", Some(&outer));
         check("/a/ws/src/", Some(&outer));

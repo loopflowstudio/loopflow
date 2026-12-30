@@ -741,7 +741,7 @@ private struct WorkSessionPane: View {
             openLink: openLink,
             readPage: pageFiles.map { files, _ in
                 { path, maxBytes in
-                    try await query.workspaceFile(files.workspace, machine: files.machine, path: path, maxBytes: maxBytes)
+                    try await query.workspaceFile(files, path: path, maxBytes: maxBytes)
                 }
             },
             openPage: pageFiles.map { files, owner in
@@ -770,7 +770,7 @@ private struct WorkSessionPane: View {
                 case .file:
                     return await completions.files(matching: trigger.query, key: files) { text in
                         guard let files else { throw CancellationError() }
-                        return try await query.workspaceFind(files.workspace, machine: files.machine, query: text)
+                        return try await query.workspaceFind(files, query: text)
                     }
                 case .work:
                     return SessionChatCompletions.work(matching: trigger.query,

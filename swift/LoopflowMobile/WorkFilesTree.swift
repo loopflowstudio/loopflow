@@ -2,10 +2,9 @@ import Foundation
 import Loopflow
 import Observation
 
-/// A Work's checkout as the phone browses it, read from wherever the Work
-/// runs: each directory opened so far, one page at a time. Machine readings say
-/// which Workspace that is; its `workspace.files.watch` readings re-read every
-/// open directory when the tree changes or the Work moves to another Machine.
+/// Each directory opened on the phone, one page at a time. Machine readings
+/// locate the Workspace. Changes to the tree or a move to another Machine
+/// refresh every open directory.
 @MainActor
 @Observable
 public final class WorkFilesTree {
@@ -15,10 +14,10 @@ public final class WorkFilesTree {
         public internal(set) var receivedAt: Date
     }
 
-    private let issue: String
+    private let work: WorkId
     /// Each opened directory by path; the empty path is the root.
     public private(set) var listings: [String: Loaded<Listing>] = [:]
-    /// The Work has no checkout yet, wherever it runs.
+    /// The Work has no Workspace yet, wherever it runs.
     public private(set) var notStarted = false
     /// Why the live reading stopped, naming the Machine when it is away; nil while it follows the Work.
     public private(set) var unavailable: FailureText?
@@ -27,31 +26,29 @@ public final class WorkFilesTree {
     private(set) var checkout: String?
     @ObservationIgnored private let client: RemoteMobileClient
     @ObservationIgnored private var revision: String?
-    /// Where the Work was last found; nil until it is looked up.
-    @ObservationIgnored private var found: TaskCheckout?
+    @ObservationIgnored private var address: WorkspaceAddress?
 
-    public init(client: RemoteMobileClient, issue: String) {
+    public init(client: RemoteMobileClient, work: WorkId) {
         self.client = client
-        self.issue = issue
+        self.work = work
     }
 
     /// The Workspace to list, looking again until the Work has one.
-    private func workspace() async throws -> (WorkspaceId, machine: String)? {
-        if found?.workspace == nil { found = try await client.checkout(task: issue) }
-        guard let found, let workspace = found.workspace else { return nil }
-        return (workspace.id, found.machine)
+    private func workspaceAddress() async throws -> WorkspaceAddress? {
+        if address == nil { address = try await client.placement(for: work).address }
+        return address
     }
 
     /// Read `path`'s first page again.
     public func load(_ path: String) async {
         do {
-            guard let (workspace, machine) = try await workspace() else {
+            guard let address = try await workspaceAddress() else {
                 notStarted = true
                 listings[path] = nil
                 return
             }
-            let page = try await client.query.workspaceFiles(workspace, machine: machine, directory: path)
-            guard !Task.isCancelled, workspace == found?.workspace?.id, machine == found?.machine else { return }
+            let page = try await client.query.workspaceFiles(address, directory: path)
+            guard !Task.isCancelled, address == self.address else { return }
             notStarted = false
             listings[path] = .value(Listing(entries: page.entries, nextCursor: page.nextCursor, receivedAt: .now))
         } catch {
@@ -63,9 +60,9 @@ public final class WorkFilesTree {
     public func more(_ path: String) async {
         guard case .value(var listing) = listings[path], let cursor = listing.nextCursor else { return }
         do {
-            guard let (workspace, machine) = try await workspace() else { return }
-            let page = try await client.query.workspaceFiles(workspace, machine: machine, directory: path, cursor: cursor)
-            guard !Task.isCancelled, workspace == found?.workspace?.id, machine == found?.machine,
+            guard let address = try await workspaceAddress() else { return }
+            let page = try await client.query.workspaceFiles(address, directory: path, cursor: cursor)
+            guard !Task.isCancelled, address == self.address,
                   case .value(let current) = listings[path], current == listing else { return }
             listing.entries += page.entries
             listing.nextCursor = page.nextCursor
@@ -91,11 +88,9 @@ public final class WorkFilesTree {
         for path in paths { await load(path) }
     }
 
-    /// What in a Machine reading can change where the Work's checkout is: its
-    /// Workspaces, and planning, which names its owner.
-    private func placement(_ readings: [MachineReading<MachineState>]) -> [String] {
-        let work = WorkId(issue)
-        return readings.flatMap { reading -> [String] in
+    /// Recheck placement when the open Workspaces or planning revision change.
+    private func placementInputs(_ readings: [MachineReading<MachineState>]) -> [String] {
+        readings.flatMap { reading -> [String] in
             let state: MachineState
             switch reading.reading {
             case .live(let value), .cached(_, let value): state = value
@@ -107,14 +102,12 @@ public final class WorkFilesTree {
         }
     }
 
-    /// Follow the Work's checkout until cancelled. The first reading is the
-    /// tree already read; a later revision, Machine or checkout re-reads it.
-    /// A Work without a checkout shows **No Workspace yet**, and Files fills in once it
-    /// has one. An outage keeps what was listed and says which Machine is away.
+    /// Follow the Workspace until cancelled. Files fills in when a Workspace
+    /// opens. An outage keeps the last listing and names the Machine that is away.
     public func follow() async {
         let machines = client.observeMachines(status: nil)
         var files: Task<Void, Never>?
-        var watched: TaskCheckout?
+        var watched: WorkPlacement?
         var seen: [String]?
         defer {
             machines.cancel()
@@ -126,19 +119,19 @@ public final class WorkFilesTree {
                     unavailable = frame.unavailable ?? .sentence("Live file observation unavailable")
                     continue
                 }
-                let next = placement(fleet.machines)
+                let next = placementInputs(fleet.machines)
                 if next == seen { continue }
                 do {
-                    let current = try await client.checkout(task: issue)
+                    let current = try await client.placement(for: work)
                     try Task.checkCancellation()
                     seen = next
-                    found = current
+                    address = current.address
                     if current == watched { continue }
                     files?.cancel()
                     files = nil
                     watched = current
-                    if let workspace = current.workspace {
-                        files = Task { [weak self] in await self?.watchFiles(workspace.id, machine: current.machine) }
+                    if let address {
+                        files = Task { [weak self] in await self?.watchFiles(address) }
                     } else {
                         machineID = current.machine
                         checkout = nil
@@ -154,7 +147,7 @@ public final class WorkFilesTree {
                     files?.cancel()
                     files = nil
                     watched = nil
-                    found = nil
+                    address = nil
                     unavailable = machineConnectionMessage(error)
                 }
             }
@@ -165,10 +158,10 @@ public final class WorkFilesTree {
         }
     }
 
-    private func watchFiles(_ workspace: WorkspaceId, machine: String) async {
-        let watch = client.observe(.workspaceFilesWatch(workspace, machine: machine)).frames(TaskFilesRevision.self)
-        defer { watch.cancel() }
+    private func watchFiles(_ address: WorkspaceAddress) async {
         do {
+            let watch = try client.query.watchFiles(address)
+            defer { watch.cancel() }
             for try await reading in watch.updates {
                 if Task.isCancelled { return }
                 guard let body = reading.body else {

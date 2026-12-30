@@ -32,13 +32,22 @@ struct State {
     turn: Option<Turn>,
     /// Writes what this process's turns establish; present once started.
     writer: Option<FactWriter>,
+    pending_session: Option<AgentSessionId>,
     responses: HashMap<String, oneshot::Sender<Value>>,
     dead: Option<TurnError>,
 }
 
 impl State {
     /// Record a turn's facts and hand back its display events.
-    fn record(&mut self, decoded: Vec<Decoded>) -> Result<Vec<ConversationEvent>> {
+    fn record(&mut self, mut decoded: Vec<Decoded>) -> Result<Vec<ConversationEvent>> {
+        // get_state can reserve a path before the first prompt. Only a saved
+        // conversation can be resumed instead of replaying that prompt.
+        if let Some(thread) = self
+            .pending_session
+            .take_if(|path| Path::new(path.as_str()).is_file())
+        {
+            decoded.insert(0, ProviderFact::SessionObserved(thread).into());
+        }
         self.writer
             .as_mut()
             .ok_or_else(|| anyhow!("Pi has not started"))?
@@ -323,14 +332,9 @@ impl Driver {
             );
         }
         self.session = Some(file.into());
-        // get_state reserves a path before Pi saves anything. Publishing it
-        // as a thread would force fresh retries to resume a nonexistent file.
-        if let Some(thread) = self.agent_session() {
-            self.state
-                .lock()
-                .expect("Pi state lock poisoned")
-                .record(vec![ProviderFact::SessionObserved(thread).into()])?;
-        }
+        let mut state = self.state.lock().expect("Pi state lock poisoned");
+        state.pending_session = self.session.clone();
+        state.record(Vec::new())?;
         Ok(())
     }
 

@@ -31,8 +31,15 @@ trace = None
 if launches.exists():
     index = len(launches.read_text().splitlines())
     trace = launches.with_name(f"pi-turn-{index}.jsonl")
-if not file.exists() and "unpersisted" not in args and not (trace and trace.exists()):
-    file.write_text('{"type":"session","id":"fixture","version":3}\n')
+
+
+def _ensure_session():
+    if not file.exists():
+        file.write_text('{"type":"session","id":"fixture","version":3}\n')
+
+
+if "lazy-session" not in args and "unpersisted" not in args and not (trace and trace.exists()):
+    _ensure_session()
 
 
 def _emit(value):
@@ -290,6 +297,7 @@ for line in sys.stdin:
             }
         )
     _tool_turn()
+    _ensure_session()
     entries = [json.loads(line) for line in file.read_text().splitlines()]
     count = sum(entry.get("message", {}).get("role") == "user" for entry in entries) + 1
     answer = '{"path":"alpha"}' if "PI_ROUTE_SENTINEL" in text else f"answer {count}: {text}"

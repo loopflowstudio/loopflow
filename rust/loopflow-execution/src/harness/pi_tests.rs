@@ -299,6 +299,33 @@ async fn pi_startup_preserves_model_rejection_before_warnings() {
 }
 
 #[tokio::test]
+async fn pi_records_the_reserved_session_only_after_the_first_turn_saves_it() {
+    let mut config = AgentConfig::default();
+    let (ledger, _env, recording) = fixture(&mut config);
+    config.agent.model = Some("lazy-session".into());
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let mut pi = PiDriver::new(
+        &crate::harness::launch_for_test(loopflow_harness::HarnessKind::Pi, &config, &recording),
+        tx,
+    );
+    let saved = || recording.store.session_thread(&recording.session).unwrap();
+    pi.start().await.unwrap();
+    assert_eq!(pi.agent_session(), None);
+    assert_eq!(saved(), None);
+
+    pi.send_input("hello").await.unwrap();
+    completed(&mut rx).await;
+    let path = ledger
+        .home()
+        .canonicalize()
+        .unwrap()
+        .join("pi-conversation.jsonl");
+    assert_eq!(pi.agent_session(), Some(path.display().to_string().into()));
+    assert_eq!(saved(), pi.agent_session());
+    pi.stop().await.unwrap();
+}
+
+#[tokio::test]
 async fn pi_extension_failure_before_prompt_ack_does_not_retry_or_resume() {
     let mut config = AgentConfig::default();
     let (_ledger, _env, recording) = fixture(&mut config);

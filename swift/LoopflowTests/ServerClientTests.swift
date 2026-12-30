@@ -49,8 +49,8 @@ struct ServerClientTests {
         }
         let transport = LiveWorkTransport(location: location)
         var fleet = transport.observeFleet().makeAsyncIterator()
-        #expect(try await fleet.next()?.failure?.contains("Offline at launch") == true)
-        #expect(try await fleet.next()?.failure == ServerLink.disconnected)
+        #expect(try await fleet.next()?.failure?.machine?.contains("Offline at launch") == true)
+        #expect(try await fleet.next()?.failure == .sentence(ServerLink.disconnected))
         let baseline = try loadFixtureData("contract_fleet_known.json")
         first.serve { message, respond in
             if message["type"] as? String == "mark" {
@@ -98,10 +98,10 @@ struct ServerClientTests {
         }
         defer { watch.cancel() }
         var frames = watch.updates.makeAsyncIterator()
-        #expect(try await frames.next()?.unavailable == ServerLink.disconnected)
-        #expect(try await frames.next()?.unavailable == POSIXError(.ECONNREFUSED).localizedDescription)
+        #expect(try await frames.next()?.unavailable == .sentence(ServerLink.disconnected))
+        #expect(try await frames.next()?.unavailable == .machine(POSIXError(.ECONNREFUSED).localizedDescription))
         #expect(try await frames.next()?.body == "current")
-        #expect(try await frames.next()?.unavailable == ServerLink.disconnected)
+        #expect(try await frames.next()?.unavailable == .sentence(ServerLink.disconnected))
         #expect(try await frames.next()?.body == "current")
         #expect(opens.get() == 4)
     }
@@ -133,7 +133,7 @@ struct ServerClientTests {
         }
         defer { watch.cancel() }
         var frames = watch.updates.makeAsyncIterator()
-        #expect(try await frames.next()?.unavailable == ServerLink.unanswered)
+        #expect(try await frames.next()?.unavailable == .sentence(ServerLink.unanswered))
         #expect(receivedSubscribe.get())
         do {
             _ = try await frames.next()
@@ -591,7 +591,7 @@ struct ServerClientTests {
         // Only the newest confirmation needs replay; it answers every earlier request.
         for id in UInt64(1)...100 { subscription.checkpoint(id) }
         let outage = try #require(try await frames.next())
-        #expect(outage.unavailable == ServerLink.disconnected)
+        #expect(outage.unavailable == .sentence(ServerLink.disconnected))
         let confirmed = try #require(try await frames.next())
         #expect(confirmed.body == "confirmed")
         #expect(confirmed.answers == 100)
@@ -610,7 +610,7 @@ struct ServerClientTests {
         let attempts = Mutex(0)
         let subscription = ServerLink.subscribe(.workLs()) {
             switch attempts.increment() {
-            case 2, 3: throw ServerWatchUnavailable(ServerLink.disconnected)
+            case 2, 3: throw ServerWatchUnavailable(.sentence(ServerLink.disconnected))
             default: return try await ServerLink.open(.unix(path: peer.path))
             }
         }.frames(String.self)
@@ -640,7 +640,7 @@ struct ServerClientTests {
         #expect(baseline.body == "baseline")
         #expect(baseline.answers == nil)
         let outage = try #require(try await frames.next())
-        #expect(outage.unavailable == ServerLink.disconnected)
+        #expect(outage.unavailable == .sentence(ServerLink.disconnected))
         let confirmed = try #require(try await frames.next())
         #expect(confirmed.body == "baseline")
         #expect(confirmed.answers == 0)
@@ -817,7 +817,7 @@ struct ServerClientTests {
         #expect(first.answers == 1)
         subscription.checkpoint(4)
         let last = try #require(try await frames.next())
-        #expect(last.unavailable == "gone")
+        #expect(last.unavailable == .machine("gone"))
         do {
             _ = try await frames.next()
             Issue.record("An ended subscription kept its stream open")
@@ -828,6 +828,19 @@ struct ServerClientTests {
         // The connection outlives the subscription.
         #expect(try await ServerClient.read(.repoPath(id: "repo_1"), location: peer.location).decode(String.self) == "still here")
         subscription.cancel()
+    }
+
+    @Test func repeatedDiscoveryKeepsSetupGuidanceOutOfServerDiagnostics() async {
+        let location = ServerLocation(startsServer: true) { args in
+            if args == ["install", "server"] { throw RegistryQueryError("Enable background items.") }
+            return #"{"socket":"/fixture","ready":false,"error":"connect: ECONNREFUSED"}"#
+        }
+        await #expect { try await location.path() } throws: { error in
+            FailureText(error) == .sentence("Enable background items.")
+        }
+        await #expect { try await location.path() } throws: { error in
+            FailureText(error) == .both(sentence: "Initial setup failed. Enable background items.", machine: "connect: ECONNREFUSED")
+        }
     }
 
     @Test func visitorReportsStoppedServerAndRecoversOnNextRead() async throws {
@@ -889,7 +902,7 @@ struct ServerClientTests {
             }
             for subscription in subscriptions {
                 let frame = try #require(try await subscription.updates.first { _ in true })
-                #expect(frame.unavailable?.contains(diagnosis) == true)
+                #expect(frame.unavailable?.line.contains(diagnosis) == true)
                 #expect(frame.body == nil)
             }
             #expect(installs.get() == 1)

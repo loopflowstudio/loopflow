@@ -215,7 +215,7 @@ struct HarnessModelPicker: View {
                     .onChange(of: filter) { selection.highlighted = rows.first?.id }
             }
             if let confirming = selection.confirming { confirmation(confirming) }
-            if let reason = catalog.failure { discoveryFailure(reason) }
+            if let reason = catalog.failure { discoveryFailure(reason.line) }
             if loading && catalog.value == nil {
                 ProgressView().accessibilityLabel("Discovering models")
                     .frame(maxWidth: .infinity, minHeight: HitTarget.control)

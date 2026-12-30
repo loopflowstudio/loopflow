@@ -49,7 +49,7 @@ struct WorkWorkflowView: View {
         return Group {
             if let run = reading?.value { steps(run, machine: machine) }
             else if let failure = reading?.failure {
-                StateView("Workflow unavailable", sentence: failure) {
+                StateView("Workflow unavailable", sentence: failure.sentence, machine: failure.machine) {
                     Button("Retry") { Task { await window.store.readRun(at: position) } }
                 }
             } else { StateView(reading == nil ? "Workflow unavailable" : "Reading workflow…") }

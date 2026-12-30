@@ -148,7 +148,7 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         }
         let row = MobileTaskRow(id: work.id, title: work.title, owner: owner, placements: placements)
         if let session = row.primarySession { return session }
-        if let unread { throw RegistryQueryError(unread) }
+        if let unread { throw RegistryQueryError(machine: unread) }
         return nil
     }
 

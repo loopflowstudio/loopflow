@@ -739,7 +739,10 @@ struct WorkDesktopTests {
         let cases: [(PaneNotice, String, String?, String?, CalloutTone)] = [
             (.openViewerFailed(error), "Could not open viewer", nil, error, .failure),
             (.insertNotesFailed(error), "Could not insert notes", nil, error, .failure),
-            (.startTerminalFailed(error), "Terminal failed to start", nil, error, .failure),
+            (.startTerminalFailed(.machine(error)), "Terminal failed to start", nil, error, .failure),
+            (.startTerminalFailed(.sentence("Terminal unavailable.")), "Terminal failed to start", "Terminal unavailable.", nil, .failure),
+            (.startTerminalFailed(.both(sentence: "Status unavailable.", machine: error)),
+             "Terminal failed to start", "Status unavailable.", error, .failure),
             (.attachTerminalFailed(error), "Could not attach terminal", nil, error, .failure),
             (.attachmentUnavailable, "Terminal attachment unavailable", "Use Open in… to try another viewer.", nil, .failure),
             (.waitForTerminal, "Wait for the terminal to open before inserting notes.", nil, nil, .neutral),

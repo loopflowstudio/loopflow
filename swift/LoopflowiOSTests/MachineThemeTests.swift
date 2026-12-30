@@ -508,7 +508,7 @@ final class MachineThemeTests: XCTestCase {
         let old = RawJSON(Data(#"{"path":"/m/.lf/config.yaml","key":"theme","value":"Fig","lifecycle":"next_read"}"#.utf8))
         await server.showTheme(old)
         let legacy = await relaunched.refreshTheme()
-        XCTAssertEqual(legacy, "Update lf on your Machine to check theme files.")
+        XCTAssertEqual(legacy, .sentence("Update lf on your Machine to check theme files."))
         XCTAssertEqual(relaunched.themeNotice, notice)
         XCTAssertEqual(relaunched.theme(dark: false).name, "Fig Leaf")
         XCTAssertEqual(UserDefaults.standard.data(forKey: "theme-\(machineID)"), broken.bytes)

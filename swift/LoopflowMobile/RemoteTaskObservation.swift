@@ -13,7 +13,7 @@ public final class RemoteTaskObservation {
     private enum Content: Sendable {
         case works(WorkList)
         case fleet(FleetState)
-        case unavailable(String)
+        case unavailable(FailureText)
     }
 
     private let saved: SavedReadings

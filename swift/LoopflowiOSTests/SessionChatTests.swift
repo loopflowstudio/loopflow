@@ -388,9 +388,9 @@ final class SessionChatTests: XCTestCase {
 
         // A failed read can precede the link event. On return, the offline
         // attempt has no server diagnostic to show while the live retry runs.
-        XCTAssertEqual(try labels(reader(.link).display("Study", failure: .read("socket closed"))), ["Study"])
+        XCTAssertEqual(try labels(reader(.link).display("Study", failure: .read(.machine("socket closed")))), ["Study"])
         XCTAssertEqual(try labels(reader(nil).display("Study", failure: .interrupted)), ["Study"])
-        XCTAssertEqual(try labels(reader(nil).display("Study", failure: .read("File missing"))),
+        XCTAssertEqual(try labels(reader(nil).display("Study", failure: .read(.sentence("File missing")))),
                        ["Page unavailable", "File missing", "Retry", "Study"])
     }
 
@@ -749,7 +749,7 @@ final class SessionChatTests: XCTestCase {
         let stream = fixture.feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id)
         stream.model.draft = "Keep this draft"
         stream.resume()
-        try await Self.until { stream.model.reading.failure == "Machine offline" }
+        try await Self.until { stream.model.reading.failure == .machine("Machine offline") }
 
         let workspace = try fixture.openWorkspace()
         let clock = receivedAt.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits))

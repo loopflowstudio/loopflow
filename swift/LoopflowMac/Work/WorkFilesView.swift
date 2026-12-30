@@ -11,7 +11,7 @@ final class WorkFilesTreeStore {
     private(set) var listings: [String: Reading<TaskDirectory>] = [:]
     private(set) var loading: Set<String> = []
     private(set) var generation = 0
-    private(set) var failure: String?
+    private(set) var failure: FailureText?
     private var revision: TaskFilesRevision?
     private var failedCursors: [String: String] = [:]
 
@@ -44,7 +44,7 @@ final class WorkFilesTreeStore {
         } catch {
             guard !Task.isCancelled, request == generation else { return }
             failedCursors[path] = cursor
-            listings[path] = (listings[path] ?? .loading).failed(error.localizedDescription)
+            listings[path] = (listings[path] ?? .loading).failed(FailureText(error))
         }
     }
 
@@ -80,7 +80,7 @@ final class WorkFilesTreeStore {
                 await receive(frame)
             }
         } catch {
-            if !Task.isCancelled { failure = error.localizedDescription }
+            if !Task.isCancelled { failure = FailureText(error) }
         }
     }
 }
@@ -108,11 +108,12 @@ struct WorkFilesView: View {
     }
 
     var body: some View {
+        let watch = bound ? Watch(attempt: watchAttempt, failure: window.store.machineUnavailability(files.machine)) : nil
         VStack(alignment: .leading, spacing: Spacing.sm) {
             if !bound {
                 MetaLine([.init("Opening files and following edits require a bound Work.")])
             } else if let failure = tree.failure {
-                InlineCallout("Live updates unavailable", machine: failure, tone: .failure) {
+                InlineCallout("Live updates unavailable", detail: failure.sentence, machine: failure.machine, tone: .failure) {
                     Button("Retry") {
                         if window.store.isLive(files.machine) { watchAttempt += 1 }
                         else { window.store.retryFleet() }
@@ -158,11 +159,19 @@ struct WorkFilesView: View {
             }
         }
         .padding(Spacing.sm)
-        .task(id: bound && window.store.isLive(files.machine) ? watchAttempt : nil) {
-            guard bound else { return }
-            if window.store.isLive(files.machine) { await tree.follow(window.store.transport) }
-            else { await tree.receive(.unavailable(lastGood: nil, reason: window.store.machineFreshness(files.machine))) }
+        .task(id: watch) {
+            guard let watch else { return }
+            if let failure = watch.failure {
+                await tree.receive(.unavailable(lastGood: nil, reason: failure))
+            } else {
+                await tree.follow(window.store.transport)
+            }
         }
+    }
+
+    private struct Watch: Equatable {
+        let attempt: Int
+        let failure: FailureText?
     }
 
     private struct Search: Equatable {
@@ -179,7 +188,7 @@ struct WorkFilesView: View {
             let found = try await query.workspaceFind(files.workspace, machine: files.machine, query: text, limit: 100)
             if !Task.isCancelled && term == text { results = .available(found) }
         } catch {
-            if !Task.isCancelled && term == text { results = results.failed(error.localizedDescription) }
+            if !Task.isCancelled && term == text { results = results.failed(FailureText(error)) }
         }
     }
 
@@ -246,7 +255,7 @@ struct WorkSourceView: View {
                                                           at: revision, maxBytes: 1_048_576)
                 if !Task.isCancelled { reading = .available(value) }
             } catch {
-                if !Task.isCancelled { reading = reading.failed(error.localizedDescription) }
+                if !Task.isCancelled { reading = reading.failed(FailureText(error)) }
             }
         }
     }

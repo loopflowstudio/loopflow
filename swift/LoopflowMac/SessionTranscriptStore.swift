@@ -109,7 +109,7 @@ final class SessionTranscriptStore {
         let page: SessionTranscriptPage
         let readAt: Revisions?
         let receivedAt = Date()
-        var failure: String?
+        var failure: FailureText?
     }
 
     @ObservationIgnored private var tailRevision = 0
@@ -134,7 +134,7 @@ final class SessionTranscriptStore {
         self.liveTail = SessionLiveTailController(model: model, query: query, session: key.sessionId, task: key.task, machine: key.machineId)
         if let saved {
             window.replaceTail(saved.page)
-            model.apply(.unavailable(lastGood: window.transcript, reason: "Waiting for a fresh transcript"),
+            model.apply(.unavailable(lastGood: window.transcript, reason: .sentence("Waiting for a fresh transcript")),
                         receivedAt: saved.receivedAt)
             model.markTranscriptGap(since: saved.receivedAt)
         }
@@ -183,7 +183,7 @@ final class SessionTranscriptStore {
         sleeping = false
         delivery = nil
         if let last = model.reading.current {
-            model.apply(.unavailable(lastGood: last, reason: "Waiting for a fresh transcript", readAt: model.reading.readAt))
+            model.apply(.unavailable(lastGood: last, reason: .sentence("Waiting for a fresh transcript"), readAt: model.reading.readAt))
         } else if model.reading.failure != nil {
             model.apply(model.reading)
         }
@@ -193,7 +193,7 @@ final class SessionTranscriptStore {
         guard mounted, !sleeping else { return }
         stopReading()
         if remote { model.beginWaking() }
-        failed("Waiting for a fresh transcript", explicit: false)
+        failed(.sentence("Waiting for a fresh transcript"), explicit: false)
         continuity.start()
         follow()
         liveTail.setVisible(showsChat)
@@ -204,7 +204,7 @@ final class SessionTranscriptStore {
         guard mounted, !sleeping else { return }
         sleeping = true
         stopReading()
-        failed("Waiting for a fresh transcript", explicit: false)
+        failed(.sentence("Waiting for a fresh transcript"), explicit: false)
     }
 
     func wake() {
@@ -233,7 +233,7 @@ final class SessionTranscriptStore {
                     let page = try await query.sessionTranscript(id: key.sessionId, task: key.task, machine: key.machineId)
                     if !Task.isCancelled { self?.acceptTail(page, readAt: nil) }
                 } catch {
-                    if !Task.isCancelled { self?.failed(error.localizedDescription) }
+                    if !Task.isCancelled { self?.failed(FailureText(error)) }
                 }
                 return
             }
@@ -242,11 +242,11 @@ final class SessionTranscriptStore {
                     guard let self, !Task.isCancelled else { break }
                     if let reason = frame.unavailable { failed(reason) }
                     else if let page = frame.body { acceptTail(page, readAt: frame.readAt) }
-                    else { failed("The Machine did not return a transcript") }
+                    else { failed(.sentence("The Machine did not return a transcript")) }
                 }
-                if !Task.isCancelled { self?.failed("Transcript stream closed") }
+                if !Task.isCancelled { self?.failed(.sentence("Transcript stream closed")) }
             } catch {
-                if !Task.isCancelled { self?.failed(error.localizedDescription) }
+                if !Task.isCancelled { self?.failed(FailureText(error)) }
             }
             stream.cancel()
         }
@@ -254,7 +254,7 @@ final class SessionTranscriptStore {
 
     private func acceptTail(_ page: SessionTranscriptPage, readAt: Revisions?) {
         guard page.sessionId == key.sessionId else {
-            failed("The Machine did not return this Session's transcript")
+            failed(.sentence("The Machine did not return this Session's transcript"))
             return
         }
         tailRevision += 1
@@ -283,13 +283,13 @@ final class SessionTranscriptStore {
         }
     }
 
-    private func publish(readAt: Revisions?, receivedAt: Date? = nil, failure: String? = nil) {
+    private func publish(readAt: Revisions?, receivedAt: Date? = nil, failure: FailureText? = nil) {
         guard let transcript = window.transcript else { return }
         let reading = Reading.available(transcript, readAt: readAt)
         model.apply(failure.map(reading.failed) ?? reading, receivedAt: receivedAt)
     }
 
-    private func failed(_ reason: String, explicit: Bool = true) {
+    private func failed(_ reason: FailureText, explicit: Bool = true) {
         tailRevision += 1
         if explicit { model.stopWaitingForMachine() }
         // A good page received before a broken link is still useful on reveal,
@@ -352,7 +352,7 @@ final class SessionTranscriptStore {
             acceptTail(page, readAt: nil)
         } catch {
             guard self.generation == generation, tailRevision == revision, !Task.isCancelled else { return }
-            failed(error.localizedDescription)
+            failed(FailureText(error))
         }
     }
 

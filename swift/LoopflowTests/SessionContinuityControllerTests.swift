@@ -302,7 +302,7 @@ struct SessionContinuityControllerTests {
         let mac = machine.chat("Mac")
         defer { mac.controller.stop() }
         try await until { mac.controller.isAvailable }
-        mac.model.apply(mac.model.reading.failed("No live transcript"))
+        mac.model.apply(mac.model.reading.failed(.machine("No live transcript")))
         mac.model.draft = "local until live"
         await #expect(throws: RegistryQueryError.self) { try await mac.controller.flushDraft() }
         #expect(machine.saves.isEmpty)
@@ -456,7 +456,7 @@ final class ContinuityMachine {
     }
 
     func disconnect() {
-        for stream in streams { stream.yield(.unavailable("offline")) }
+        for stream in streams { stream.yield(.unavailable(.machine("offline"))) }
     }
 
     func send(_ id: String) throws {

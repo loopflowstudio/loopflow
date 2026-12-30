@@ -264,7 +264,7 @@ struct TaskWorkspaceView: View {
 
     private func sessionsFailed(_ error: any Error) {
         guard !ServerLink.lostLink(error) else { return }
-        feed.notices.post(Notice("Sessions couldn’t be read: \(machineConnectionMessage(error))",
+        feed.notices.post(Notice("Sessions couldn’t be read: \(machineConnectionMessage(error).line)",
                                  key: "task-sessions-\(task.id)"))
     }
 
@@ -489,8 +489,8 @@ struct TaskWorkspaceView: View {
         case .mode(.brief):
             switch brief {
             case .loading: StateView("Reading brief…")
-            case .failed(let message):
-                StateView("Brief unavailable", sentence: message) {
+            case .failed(let failure):
+                StateView("Brief unavailable", sentence: failure.sentence, machine: failure.machine) {
                     Button("Retry") { retryDetails += 1 }.buttonStyle(LoopflowButtonStyle())
                 }
             case .value(let detail):
@@ -677,8 +677,8 @@ struct TaskChangesView: View {
                     Button("Retry") { Task { await load() } }.buttonStyle(LoopflowButtonStyle())
                 }
             case .loading: ProgressView()
-            case .failed(let message):
-                StateView("Changes unavailable", sentence: message) {
+            case .failed(let failure):
+                StateView("Changes unavailable", sentence: failure.sentence, machine: failure.machine) {
                     Button("Retry") { Task { await load() } }.buttonStyle(LoopflowButtonStyle())
                 }
             case .value(let changes?):
@@ -759,8 +759,8 @@ struct TaskFileView: View {
         Group {
             switch file {
             case .loading: ProgressView()
-            case .failed(let message):
-                StateView("Couldn’t load", sentence: message) {
+            case .failed(let failure):
+                StateView("Couldn’t load", sentence: failure.sentence, machine: failure.machine) {
                     Button("Try again") { attempt += 1 }.buttonStyle(LoopflowButtonStyle(.accent))
                 }
             case .value(let file):
@@ -826,8 +826,8 @@ struct TaskDiffView: View {
         Group {
             switch diff {
             case .loading: ProgressView()
-            case .failed(let message):
-                StateView("Couldn’t load", sentence: message) {
+            case .failed(let failure):
+                StateView("Couldn’t load", sentence: failure.sentence, machine: failure.machine) {
                     Button("Try again") { Task { await load() } }.buttonStyle(LoopflowButtonStyle(.accent))
                 }
             case .value(let diff) where diff.binary:

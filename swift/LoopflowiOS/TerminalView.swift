@@ -102,13 +102,13 @@ struct TerminalView: View {
         case (.notStarted, _):
             state("No Workspace yet", action: "Retry") { Task { await link.open() } }
         case (.disconnected(let reason), _):
-            state("Disconnected", sentence: reason, action: "Reconnect") { Task { await link.open() } }
+            state("Disconnected", failure: reason, action: "Reconnect") { Task { await link.open() } }
         }
     }
 
-    private func state(_ title: String, sentence: String? = nil, action: String,
+    private func state(_ title: String, failure: FailureText? = nil, action: String,
                        perform: @escaping () -> Void) -> some View {
-        StateView(title, sentence: sentence) {
+        StateView(title, sentence: failure?.sentence, machine: failure?.machine) {
             Button(action, action: perform).buttonStyle(LoopflowButtonStyle(.accent))
         }
         .ground(.background)

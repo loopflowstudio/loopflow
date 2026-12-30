@@ -1502,7 +1502,7 @@ final class WorkWindowSnapshotFixture {
         readers.append(Task { await workWindow.store.observe() })
         try await awaitWorkChange {
             workWindow.store.localMachineId != nil && workWindow.store.machines.count == (self.stage == nil ? 2 : 1)
-                && workWindow.store.machines.keys.allSatisfy(workWindow.store.isLive) && workWindow.store.workListError == failure
+                && workWindow.store.machines.keys.allSatisfy(workWindow.store.isLive) && workWindow.store.workListError?.line == failure
         }
         for position in workWindow.store.projection.reportedRunPositions {
             await workWindow.store.readRun(at: position)

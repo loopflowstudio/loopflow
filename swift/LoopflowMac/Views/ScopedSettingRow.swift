@@ -56,7 +56,13 @@ struct ScopedSettingRow: View {
                     effective: effective, definition: definition, files: model.reading.value?.files ?? [])
             }
             if let draft, draft.text == nil {
-                Text(preview.current ?? preview.failure ?? "Preparing preview…").font(Typography.mono).textSelection(.enabled)
+                if let patch = preview.current {
+                    Text(patch).font(Typography.mono).textSelection(.enabled)
+                } else if let failure = preview.failure {
+                    InlineCallout("Preview unavailable", detail: failure.sentence, machine: failure.machine, tone: .failure)
+                } else {
+                    Text("Preparing preview…")
+                }
                 HStack {
                     Button("Cancel") { self.draft = nil }
                     Button("Reset in this file") { save(.reset, to: draft.declaration) }.disabled(preview.current == nil)
@@ -88,7 +94,7 @@ struct ScopedSettingRow: View {
                 let result = try await model.preview(change, for: draft.declaration)
                 if !Task.isCancelled { preview = .available(result) }
             } catch {
-                if !Task.isCancelled { preview = .unavailable(lastGood: nil, reason: error.localizedDescription) }
+                if !Task.isCancelled { preview = .unavailable(lastGood: nil, reason: FailureText(error)) }
             }
         }
     }
@@ -186,7 +192,7 @@ struct ScopedSettingRow: View {
                     Button("Apply") { commitText() }.disabled(preview.current == nil)
                 }.disabled(draft?.text == nil)
                 if let failure = preview.failure {
-                    InlineCallout("Preview unavailable", machine: failure, tone: .failure) {
+                    InlineCallout("Preview unavailable", detail: failure.sentence, machine: failure.machine, tone: .failure) {
                         Button("Refresh") { refreshRow() }
                     }
                 } else if let patch = preview.current { Text(patch).font(Typography.mono).textSelection(.enabled) }

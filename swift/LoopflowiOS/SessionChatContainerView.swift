@@ -103,12 +103,12 @@ struct SessionFileReferenceView: View {
     let sheet: MobileSheetStack
     let reference: CheckoutFileReference
     let machine: String?
-    @State private var failure: String?
+    @State private var failure: FailureText?
 
     var body: some View {
         Group {
             if let failure {
-                StateView("Couldn’t open the file reference", sentence: failure) {
+                StateView("Couldn’t open the file reference", sentence: failure.sentence, machine: failure.machine) {
                     Button("Try again") { Task { await load() } }.buttonStyle(LoopflowButtonStyle(.accent))
                 }
             } else {

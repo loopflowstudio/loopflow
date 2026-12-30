@@ -11,9 +11,9 @@ final class MachinePairingTests: XCTestCase {
     func testSetupKeepsTheServersRecoveryInstructions() {
         let message = "Update Loopflow on the Machine: this app needs a newer server protocol."
         let error = ServerError(code: "incompatible", message: message, data: .null)
-        XCTAssertEqual(machineConnectionMessage(error), message)
+        XCTAssertEqual(machineConnectionMessage(error), .machine(message))
         XCTAssertEqual(machineConnectionMessage(RegistryQueryError("This address belongs to another Machine")),
-                       "This address belongs to another Machine")
+                       .sentence("This address belongs to another Machine"))
     }
 
     func testOlderServerNamesTheInstallationToUpdate() throws {
@@ -24,7 +24,7 @@ final class MachinePairingTests: XCTestCase {
         XCTAssertEqual(data["update"], .string("server"))
         let error = ServerError(code: code, message: message, data: data)
         XCTAssertEqual(error.code, .incompatible)
-        XCTAssertTrue(machineConnectionMessage(error).contains("update the selected installation"))
+        XCTAssertTrue(machineConnectionMessage(error).machine?.contains("update the selected installation") == true)
     }
 
     func testSetupDistinguishesOfflineDiscoveryReachabilityAndCertificateFailures() {
@@ -32,10 +32,10 @@ final class MachinePairingTests: XCTestCase {
         let discovery = machineConnectionMessage(URLError(.cannotFindHost))
         let unreachable = machineConnectionMessage(URLError(.cannotConnectToHost))
         let certificate = machineConnectionMessage(URLError(.serverCertificateUntrusted))
-        XCTAssertTrue(offline.contains("Wi-Fi or cellular"))
-        XCTAssertTrue(discovery.contains("check the address"))
-        XCTAssertTrue(unreachable.contains("awake"))
-        XCTAssertTrue(certificate.contains("HTTPS certificate"))
+        XCTAssertTrue(offline.sentence?.contains("Wi-Fi or cellular") == true)
+        XCTAssertTrue(discovery.sentence?.contains("check the address") == true)
+        XCTAssertTrue(unreachable.sentence?.contains("awake") == true)
+        XCTAssertTrue(certificate.sentence?.contains("HTTPS certificate") == true)
         XCTAssertEqual(Set([offline, discovery, unreachable, certificate]).count, 4)
     }
 

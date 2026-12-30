@@ -79,7 +79,7 @@ public final class TaskFilesTree {
         guard !Task.isCancelled else { return }
         notStarted = false
         if ServerLink.lostLink(error), case .value = listings[path] {
-            unavailable = machineConnectionMessage(error)
+            unavailable = machineConnectionMessage(error).line
             return
         }
         listings[path] = .failed(machineConnectionMessage(error))
@@ -123,7 +123,7 @@ public final class TaskFilesTree {
         do {
             for try await frame in machines.updates {
                 guard let fleet = frame.body else {
-                    unavailable = frame.unavailable ?? "Live file observation unavailable"
+                    unavailable = frame.unavailable?.line ?? "Live file observation unavailable"
                     continue
                 }
                 let next = placement(fleet.machines)
@@ -155,13 +155,13 @@ public final class TaskFilesTree {
                     files = nil
                     watched = nil
                     found = nil
-                    unavailable = machineConnectionMessage(error)
+                    unavailable = machineConnectionMessage(error).line
                 }
             }
         } catch is CancellationError {
             return
         } catch {
-            unavailable = machineConnectionMessage(error)
+            unavailable = machineConnectionMessage(error).line
         }
     }
 
@@ -172,7 +172,7 @@ public final class TaskFilesTree {
             for try await reading in watch.updates {
                 if Task.isCancelled { return }
                 guard let body = reading.body else {
-                    unavailable = reading.unavailable ?? "Live file observation unavailable"
+                    unavailable = reading.unavailable?.line ?? "Live file observation unavailable"
                     continue
                 }
                 let recovered = unavailable != nil
@@ -189,7 +189,7 @@ public final class TaskFilesTree {
         } catch is CancellationError {
             return
         } catch {
-            unavailable = machineConnectionMessage(error)
+            unavailable = machineConnectionMessage(error).line
         }
     }
 }

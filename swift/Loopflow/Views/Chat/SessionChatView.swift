@@ -206,7 +206,7 @@ public struct SessionChatView: View {
             if link == .connected, let started = model.awaitingFirstLive, model.reading.value != nil {
                 wakeNotice(started: started, inTranscript: true)
             } else if link == .connected, let reason = model.reading.failure, model.reading.value != nil {
-                banner(Self.staleTitle(for: model, session: session), sentence: reason) { retry }
+                banner(Self.staleTitle(for: model, session: session), sentence: reason.sentence, machine: reason.machine) { retry }
             }
             if let waitingInTerminal, let openTerminal = actions.openTerminal,
                model.lastReadSucceeded, session?.isHeadless != true {
@@ -337,7 +337,7 @@ public struct SessionChatView: View {
         } else if link == .connected, let started = model.awaitingFirstLive {
             wakeNotice(started: started, inTranscript: false)
         } else if link == .connected, let reason = model.reading.failure {
-            StateView("Transcript unreadable", sentence: reason) { retry }
+            StateView("Transcript unreadable", sentence: reason.sentence, machine: reason.machine) { retry }
         } else {
             StateView("Reading transcript")
         }
@@ -617,16 +617,16 @@ public struct SessionChatView: View {
     }
 
     private func banner<Actions: View>(
-        _ title: String, sentence: String? = nil, @ViewBuilder actions: () -> Actions
+        _ title: String, sentence: String? = nil, machine: String? = nil, @ViewBuilder actions: () -> Actions
     ) -> some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: Spacing.sm) {
-                bannerText(title, sentence: sentence).fixedSize()
+                bannerText(title, sentence: sentence, machine: machine).fixedSize()
                 Spacer(minLength: 0)
                 actions()
             }
             VStack(alignment: .leading, spacing: Spacing.xs) {
-                bannerText(title, sentence: sentence)
+                bannerText(title, sentence: sentence, machine: machine)
                 actions()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -637,12 +637,14 @@ public struct SessionChatView: View {
         .overlay(alignment: .bottom) { Rectangle().fill(palette.stageEdge).frame(height: Mark.hairline) }
     }
 
-    private func bannerText(_ title: String, sentence: String?) -> some View {
+    private func bannerText(_ title: String, sentence: String?, machine: String?) -> some View {
         VStack(alignment: .leading, spacing: Spacing.xxs) {
             Text(verbatim: title).contentStrongFont()
-            if let sentence {
-                Text(verbatim: sentence).font(Typography.meta).foregroundStyle(palette.textSecondary)
+            Group {
+                if let sentence { Text(verbatim: sentence).font(Typography.meta) }
+                if let machine { Text(verbatim: machine).font(Typography.mono).textSelection(.enabled) }
             }
+            .foregroundStyle(palette.textSecondary)
         }
     }
 

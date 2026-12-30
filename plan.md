@@ -119,11 +119,7 @@ Land as one coherent PR in three build/verify passes:
 
 1. Pass 1 built in eec5865e1. Shared saved-thread resolution, headless request seeding, and admission carry-forward passed 11 focused unit tests and 5 CLI checks. Admission now selects the current input by primary key. A SessionStart can leave a live selection after exit, so assert NULL on the saved input and verify the next admission clears any stale selection.
 
-2. **Pass 2 — Stop recording unsaved threads (writers & exit recording across all 5 harnesses).**
-   - Update `steers.rs::with_provider_context` (only write `session_inputs.provider_thread` on `Turn` and `Select { source: "resume" | "fork" }`) and `lf/commands/context.rs::read_news` (`UserPromptSubmit` -> `Turn`).
-   - Remove pre-spawn `write_provider_session` for non-remote launches in `native_session.rs` and eager `session_start` write in `pi.rs::observe_native`.
-   - Add shared `record_saved_thread` on exit in `native_session.rs::run_provider` and `harness/exit.rs::settle_exit` / `settle_idle_exit` (writes `session_inputs.provider_thread` iff a transcript exists on disk and the column is unset; never writes the selection).
-   - Run `steers_tests`, `launch_matrix`, `pi_tests`, `session_lifecycle_tests`, `session_launch_contract`, and `transport_tests`.
+2. Pass 2 built in 08945ed2c. Startup selects only, turns save history, and exit checks transcripts using the existing assigned ID calculation. Passed 38 storage, 27 execution and 7 CLI checks. For Pass 3 use ulimit -n 4096 and --test-threads=2 on this Machine. A Pi file can already exist at session_start, so activate before recording it.
 
 3. **Pass 3 — End-to-end acceptance proofs & verification.**
    - Add integration tests covering:

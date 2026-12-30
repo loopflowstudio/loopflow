@@ -572,7 +572,7 @@ struct WorkStoreTests {
             #expect(!(await closing.value))
             #expect(!store.attendedWork.contains(work))
             #expect(window.canvas == .work(work))
-            #expect(window.notices.current?.text == "Unattend · Owner did not confirm Close. It may have happened; refresh before retrying.")
+            #expect(window.notices.current?.text == "Unattend · The request may have gone through; refresh before retrying. Owner did not confirm Close")
 
             await fixture.publishState(.cached(at: fresh.observedAt, value: fresh), to: owner)
             try await awaitWorkChange { store.machines[owner]?.state == fresh }

@@ -509,7 +509,7 @@ struct ServerProtocolTests {
         let unknown = ServerError(code: "outcome_unknown", message: "launch ended without a result", data: .null)
         #expect(unknown.code == .outcomeUnknown)
         #expect(unknown.mayHaveHappened)
-        #expect(unknown.localizedDescription == "launch ended without a result. It may have happened; refresh before retrying.")
+        #expect(unknown.localizedDescription == "The request may have gone through; refresh before retrying. launch ended without a result")
         let busy = ServerError(code: "busy", message: "too many connections", data: .null)
         #expect(busy.code == .busy && !busy.mayHaveHappened)
         // A newer server's code is still an error this client can show.

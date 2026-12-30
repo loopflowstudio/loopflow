@@ -117,15 +117,17 @@ public struct ServerError: LocalizedError, Sendable, Equatable {
         self.revisions = revisions
     }
 
-    static let uncertainOutcome = "It may have happened; refresh before retrying."
+    static let uncertainOutcome = "The request may have gone through; refresh before retrying."
 
     /// Only `outcome_unknown` means the effect may have happened: read state
     /// before retrying. Every other code means nothing changed.
     public var mayHaveHappened: Bool { code == .outcomeUnknown }
 
-    public var errorDescription: String? {
-        mayHaveHappened ? "\(message). \(Self.uncertainOutcome)" : message
+    public var failure: FailureText {
+        mayHaveHappened ? .sentence(Self.uncertainOutcome, machine: message) : .machine(message)
     }
+
+    public var errorDescription: String? { failure.line }
 }
 
 /// The Machine that refused the action may be a peer of the connected server.

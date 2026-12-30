@@ -12,9 +12,7 @@ public enum FailureText: Hashable, Sendable {
         case let error as ServerWatchUnavailable:
             self = error.failure
         case let error as ServerError:
-            self = error.mayHaveHappened
-                ? .sentence(ServerError.uncertainOutcome, machine: error.message)
-                : .machine(error.message)
+            self = error.failure
         default:
             self = .machine(error.localizedDescription)
         }

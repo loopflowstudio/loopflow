@@ -648,12 +648,21 @@ struct ThemeTests {
         }
     }
 
-    @Test func explicitAppInksStillBlockApply() throws {
+    @Test func unreadableDraftDropsTheLastActionFailure() throws {
         let store = AppearanceStore(paths: .temporary(), systemDark: false)
+        try store.importTheme("background=red\nforeground=000000")
+        #expect(store.failure != nil)
+        #expect(!store.editing)
+
         try store.importTheme("background=ffffff\nforeground=000000\nloopflow-text=ffffff")
+        #expect(store.editing)
+        #expect(store.failure == nil)
         #expect(store.selectedTheme.palette.definition.text.hex == 0xFFFFFF)
         #expect(!store.canApply)
         #expect(store.draftErrors.contains { $0.contains("App text") })
+        let chooser = ThemeChooser(appearance: store, notices: NoticeCenter())
+        let callouts = try chooser.inspect().findAll(InlineCallout<EmptyView>.self)
+        #expect(try callouts.map { try $0.actualView().sentence } == ["Theme cannot be applied"])
         store.cancel()
         #expect(store.diagnostics.isEmpty)
     }
@@ -736,12 +745,17 @@ struct ThemeTests {
         #expect(store.draftErrors.contains { $0.contains("App selected text") })
     }
 
-    @Test func unreadableEditsKeepTheLastAppearanceAndDisableApply() throws {
-        let store = AppearanceStore(paths: .temporary(), systemDark: false)
+    @Test func unreadableEditsKeepTheLastAppearanceAndDisableApply() {
+        let store = AppearanceStore(paths: .temporary(), systemDark: false) { theme, _ in
+            if theme != .light { throw CocoaError(.fileWriteUnknown) }
+        }
+        store.editTheme { _, terminal in terminal.indexed[1] = ThemeRGB(0x123456) }
+        #expect(store.failure != nil)
+
         store.editTheme { _, terminal in terminal.foreground = terminal.background }
         #expect(!store.canApply)
         #expect(store.draftErrors.first?.hasPrefix("Terminal foreground on background has 1.00:1 contrast") == true)
-        #expect(store.effectiveTheme.terminal.foreground != store.effectiveTheme.terminal.background)
+        #expect(store.effectiveTheme == .light)
         #expect(store.failure == nil)
     }
 

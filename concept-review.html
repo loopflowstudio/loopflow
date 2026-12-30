@@ -1153,9 +1153,9 @@ button.lf-mark-number {
 <main class="lf-page">
 <h1>Concept review: server error text (f2adba), built</h1>
 
-<p>Area: the words a refused or failed operation carries from Rust (<code>engine::Error</code>) over protocol 64 to CLI stderr, Desktop and Mobile. Setup judged against: one laptop running Desktop and <code>lf</code>, one always-on Machine reached over SSH, one phone. This is the built review at <code data-no-check>ee3eef6c3a</code>; the earlier plan review's three fixes (commands stay in <code>sentence</code>, one restating rule, unreadable hello means incompatible) are all in the code.</p>
+<p>Area: the words a refused or failed operation carries from Rust (<code>engine::Error</code>) over protocol 64 to CLI stderr, Desktop and Mobile. Setup judged against: one laptop running Desktop and <code>lf</code>, one always-on Machine reached over SSH, one phone. This is the built review, refreshed at <code data-no-check>a598804ff3</code>. Since the last pass at <code data-no-check>ee3eef6c3a</code> two things changed: both SSH paths now read the hello answer through one decoder (<code>client::decode_welcome</code>), and tests that checked server guidance on the joined line now check <code>sentence</code>. The plan review's three fixes (commands stay in <code>sentence</code>, one restating rule, unreadable hello means incompatible) are all in the code.</p>
 
-<p><strong>Verdict: advance.</strong> The code matches the domain model the plan settled on. One concept still has more than one owner (who tells a person a write may have happened), but its exposure is narrow and fixing it needs no wire change, so it waits for <code>ship-review</code>. Nothing found blocks the outcome or contradicts recorded direction.</p>
+<p><strong>Verdict: advance.</strong> The code matches the domain model the plan settled on. One concept still has more than one owner (who tells a person a write may have happened), but its exposure is narrow and fixing it needs no wire change, so it waits for <code>ship-review</code>. Nothing found blocks the outcome or contradicts recorded direction. On PR #2463 at this commit, Rust, lint, migration and e2e-smoke checks pass; <code>task-installation</code> failed on an HTTP 502 while <code>repository_upgrade.py --fetch-prior</code> downloaded the prior release, before any Loopflow code ran; the Swift suites were still queued. Both are left to CI.</p>
 
 <h2>Domain vs code concepts</h2>
 
@@ -1166,7 +1166,7 @@ button.lf-mark-number {
 <tr><td>Bytes Loopflow did not write for this reader</td><td><code>Error.machine</code>, wire <code>machine</code>, <code>FailureText.machine</code></td><td>Yes in shape. In practice it also holds Loopflow's own <code>bail!</code> text (already deferred).</td></tr>
 <tr><td>An error with no text at all</td><td>Rejected once per language where foreign input enters: <code>Error::from_wire</code>, Swift <code>ServerMessage(line:)</code>, schema <code>anyOf</code></td><td>Yes</td></tr>
 <tr><td>One error restating another</td><td><code>Error::new(code, words).because(inner.to_string())</code> in <code>launch_refusal</code> and <code>unavailable_on</code>; no substring tests remain</td><td>Yes</td></tr>
-<tr><td>"These two builds disagree"</td><td>A hello answer that fails to parse becomes <code>incompatible</code> on both SSH paths (<code>Connection::start</code>, <code>PeerSubscription::open</code>)</td><td>Yes. Tested against a rev-63 frame.</td></tr>
+<tr><td>"These two builds disagree"</td><td>One function, <code>client::decode_welcome</code>, takes the raw first line on both SSH paths (<code>Connection::start</code>, <code>PeerSubscription::open</code>); a line it cannot parse becomes <code>incompatible</code></td><td>Yes, one owner now. Tested against a rev-63 frame. It drops the line it could not read: finding 6.</td></tr>
 <tr><td>Why a transcript read failed</td><td><code>data.reason == "cursor_expired"</code>, <code>ServerError.cursorExpired</code></td><td>Yes</td></tr>
 <tr><td>"This write may have happened"</td><td><code>code == outcome_unknown</code> for behavior; the words come from <code>Error::outcome_unknown</code>, or from nine other Rust sites, or from Swift</td><td>No. Finding 1.</td></tr>
 <tr><td>Machine (a computer running Loopflow)</td><td><code>Machine</code>, <code>data.machine_id</code>, and now <code>Error.machine</code> for text</td><td>Overloaded name, kept by recorded direction. Finding 2.</td></tr>
@@ -1267,9 +1267,7 @@ button.lf-mark-number {
 
 <p>Why this does not block: the path most writes take does not depend on the server's sentence. <code>PendingChanges</code> writes its own notice by code, and <code>TerminalLink</code> prepends its own guidance.</p>
 
-<div class="lf-codeblock" data-path="swift/Loopflow/Services/PendingChanges.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/PendingChanges.swift</span><span class="lf-codeblock-range">:116-126</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="116"><td class="lf-ln lf-ln-single">116</td><td>                release(false)</td></tr>
-<tr class="lf-code-row" data-line="117"><td class="lf-ln lf-ln-single">117</td><td>                guard !invalidated else { return }</td></tr>
+<div class="lf-codeblock" data-path="swift/Loopflow/Services/PendingChanges.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/PendingChanges.swift</span><span class="lf-codeblock-range">:118-126</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="118"><td class="lf-ln lf-ln-single">118</td><td>                let failure = error as? ServerError</td></tr>
 <tr class="lf-code-row" data-line="119"><td class="lf-ln lf-ln-single">119</td><td>                let uncertain = work != nil &amp;&amp; (failure?.mayHaveHappened == true || error is CancellationError)</td></tr>
 <tr class="lf-code-row" data-line="120"><td class="lf-ln lf-ln-single">120</td><td>                let shownInline = write.launchWork.flatMap { refusals?.take(error, for: $0) }</td></tr>
@@ -1385,6 +1383,42 @@ button.lf-mark-number {
 </div>
 
 
+<div class="lf-decision" data-decision-id="f6">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">6. The unreadable hello answer is discarded</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+<p><em>Note, new this pass.</em> <code>decode_welcome</code> replaces any first line it cannot parse with "Cannot read the server's handshake. Update the older installation." and keeps nothing of the line or the parse error. Those bytes are exactly what <code>machine</code> is for. With a revision-63 peer the conclusion is right and <code>incompatible_on</code> adds the peer's version and repair commands. If the first line is something else (a login script on the always-on Machine printing to stdout before <code>lf</code> starts), a person is told to update and has no evidence on screen that says otherwise; the probed version in the prefix is the only hint. I have no observed case of this. Fix if one appears: <code>.because(…)</code> with the parse error, one line, and the skew test's <code>machine.is_none()</code> assertion changes with it.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/machine/client.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/machine/client.rs</span><span class="lf-codeblock-range">:1012-1029</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="1012"><td class="lf-ln lf-ln-single">1012</td><td>/// A peer on another revision may refuse hello in a shape we cannot decode.</td></tr>
+<tr class="lf-code-row" data-line="1013"><td class="lf-ln lf-ln-single">1013</td><td>pub fn decode_welcome(line: &amp;[u8]) -&gt; Result&lt;Welcome, Error&gt; {</td></tr>
+<tr class="lf-code-row" data-line="1014"><td class="lf-ln lf-ln-single">1014</td><td>    let message: ServerMessage = serde_json::from_slice(line).map_err(|_| {</td></tr>
+<tr class="lf-code-row" data-line="1015"><td class="lf-ln lf-ln-single">1015</td><td>        Error::new(</td></tr>
+<tr class="lf-code-row" data-line="1016"><td class="lf-ln lf-ln-single">1016</td><td>            ErrorCode::Incompatible,</td></tr>
+<tr class="lf-code-row" data-line="1017"><td class="lf-ln lf-ln-single">1017</td><td>            &quot;Cannot read the server&#39;s handshake. Update the older installation.&quot;,</td></tr>
+<tr class="lf-code-row" data-line="1018"><td class="lf-ln lf-ln-single">1018</td><td>        )</td></tr>
+<tr class="lf-code-row" data-line="1019"><td class="lf-ln lf-ln-single">1019</td><td>    })?;</td></tr>
+<tr class="lf-code-row" data-line="1020"><td class="lf-ln lf-ln-single">1020</td><td>    match message.accepted()? {</td></tr>
+<tr class="lf-code-row" data-line="1021"><td class="lf-ln lf-ln-single">1021</td><td>        ServerMessage::Welcome(welcome) =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="1022"><td class="lf-ln lf-ln-single">1022</td><td>            require_compatible(&amp;welcome)?;</td></tr>
+<tr class="lf-code-row" data-line="1023"><td class="lf-ln lf-ln-single">1023</td><td>            Ok(welcome)</td></tr>
+<tr class="lf-code-row" data-line="1024"><td class="lf-ln lf-ln-single">1024</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="1025"><td class="lf-ln lf-ln-single">1025</td><td>        other =&gt; Err(Error::new(</td></tr>
+<tr class="lf-code-row" data-line="1026"><td class="lf-ln lf-ln-single">1026</td><td>            ErrorCode::Unavailable,</td></tr>
+<tr class="lf-code-row" data-line="1027"><td class="lf-ln lf-ln-single">1027</td><td>            &quot;Server did not welcome the connection.&quot;,</td></tr>
+<tr class="lf-code-row" data-line="1028"><td class="lf-ln lf-ln-single">1028</td><td>        )</td></tr>
+<tr class="lf-code-row" data-line="1029"><td class="lf-ln lf-ln-single">1029</td><td>        .because(format!(&quot;{other:?}&quot;))),</td></tr>
+</tbody></table></div></div>
+</div>
+  <div data-choice="f6" data-label="6. The unreadable hello answer is discarded">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
 <h3>Checked and found aligned</h3>
 
 <ul>
@@ -1394,7 +1428,7 @@ button.lf-mark-number {
 <li><strong>Mobile pairing and Session start.</strong> Both keep the two parts in existing slots; the accessibility label keeps the one-line form.</li>
 </ul>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"f2adba"},"steer":{"kind":"work","work_id":"f2adba61-615a-82dd-b46e-9e446c667700"},"operations":[],"images":[],"base":"e8bcd80b2f4e1a4abf54b5d4de234642a53a90f1","head":"ee3eef6c3a","path":".lf/scratch/concept-review.html","build_id":"f3f96f6fb2be7666","controls":[{"kind":"choice","id":"f1","label":"1. Uncertain-write guidance has no single owner","reference":"`.lf/scratch/concept-review.html` § 1. Uncertain-write guidance has no single owner: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. The field name machine, before revision 64 ships","reference":"`.lf/scratch/concept-review.html` § 2. The field name machine, before revision 64 ships: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. The one-line join rule lives in four places","reference":"`.lf/scratch/concept-review.html` § 3. The one-line join rule lives in four places: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. Authored words still land in machine","reference":"`.lf/scratch/concept-review.html` § 4. Authored words still land in machine: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. Swift's both-null refusal names one key","reference":"`.lf/scratch/concept-review.html` § 5. Swift's both-null refusal names one key: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":63,"min_revision":63}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"f2adba"},"steer":{"kind":"work","work_id":"f2adba61-615a-82dd-b46e-9e446c667700"},"operations":[],"images":[],"base":"57a48b24a529258c67cd7f2e6ae9f64082239ad7","head":"a598804ff3","path":".lf/scratch/concept-review.html","build_id":"bb6281e2a92d38cd","controls":[{"kind":"choice","id":"f1","label":"1. Uncertain-write guidance has no single owner","reference":"`.lf/scratch/concept-review.html` § 1. Uncertain-write guidance has no single owner: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. The field name machine, before revision 64 ships","reference":"`.lf/scratch/concept-review.html` § 2. The field name machine, before revision 64 ships: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. The one-line join rule lives in four places","reference":"`.lf/scratch/concept-review.html` § 3. The one-line join rule lives in four places: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. Authored words still land in machine","reference":"`.lf/scratch/concept-review.html` § 4. Authored words still land in machine: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. Swift's both-null refusal names one key","reference":"`.lf/scratch/concept-review.html` § 5. Swift's both-null refusal names one key: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"6. The unreadable hello answer is discarded","reference":"`.lf/scratch/concept-review.html` § 6. The unreadable hello answer is discarded: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":63,"min_revision":63}}</script>
 <script>
 (function () {
   "use strict";

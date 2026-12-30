@@ -1,8 +1,8 @@
 <h1>Concept review: server error text (f2adba), built</h1>
 
-<p>Area: the words a refused or failed operation carries from Rust (<code>engine::Error</code>) over protocol 64 to CLI stderr, Desktop and Mobile. Setup judged against: one laptop running Desktop and <code>lf</code>, one always-on Machine reached over SSH, one phone. This is the built review at <code data-no-check>ee3eef6c3a</code>; the earlier plan review's three fixes (commands stay in <code>sentence</code>, one restating rule, unreadable hello means incompatible) are all in the code.</p>
+<p>Area: the words a refused or failed operation carries from Rust (<code>engine::Error</code>) over protocol 64 to CLI stderr, Desktop and Mobile. Setup judged against: one laptop running Desktop and <code>lf</code>, one always-on Machine reached over SSH, one phone. This is the built review, refreshed at <code data-no-check>a598804ff3</code>. Since the last pass at <code data-no-check>ee3eef6c3a</code> two things changed: both SSH paths now read the hello answer through one decoder (<code>client::decode_welcome</code>), and tests that checked server guidance on the joined line now check <code>sentence</code>. The plan review's three fixes (commands stay in <code>sentence</code>, one restating rule, unreadable hello means incompatible) are all in the code.</p>
 
-<p><strong>Verdict: advance.</strong> The code matches the domain model the plan settled on. One concept still has more than one owner (who tells a person a write may have happened), but its exposure is narrow and fixing it needs no wire change, so it waits for <code>ship-review</code>. Nothing found blocks the outcome or contradicts recorded direction.</p>
+<p><strong>Verdict: advance.</strong> The code matches the domain model the plan settled on. One concept still has more than one owner (who tells a person a write may have happened), but its exposure is narrow and fixing it needs no wire change, so it waits for <code>ship-review</code>. Nothing found blocks the outcome or contradicts recorded direction. On PR #2463 at this commit, Rust, lint, migration and e2e-smoke checks pass; <code>task-installation</code> failed on an HTTP 502 while <code>repository_upgrade.py --fetch-prior</code> downloaded the prior release, before any Loopflow code ran; the Swift suites were still queued. Both are left to CI.</p>
 
 <h2>Domain vs code concepts</h2>
 
@@ -13,7 +13,7 @@
 <tr><td>Bytes Loopflow did not write for this reader</td><td><code>Error.machine</code>, wire <code>machine</code>, <code>FailureText.machine</code></td><td>Yes in shape. In practice it also holds Loopflow's own <code>bail!</code> text (already deferred).</td></tr>
 <tr><td>An error with no text at all</td><td>Rejected once per language where foreign input enters: <code>Error::from_wire</code>, Swift <code>ServerMessage(line:)</code>, schema <code>anyOf</code></td><td>Yes</td></tr>
 <tr><td>One error restating another</td><td><code>Error::new(code, words).because(inner.to_string())</code> in <code>launch_refusal</code> and <code>unavailable_on</code>; no substring tests remain</td><td>Yes</td></tr>
-<tr><td>"These two builds disagree"</td><td>A hello answer that fails to parse becomes <code>incompatible</code> on both SSH paths (<code>Connection::start</code>, <code>PeerSubscription::open</code>)</td><td>Yes. Tested against a rev-63 frame.</td></tr>
+<tr><td>"These two builds disagree"</td><td>One function, <code>client::decode_welcome</code>, takes the raw first line on both SSH paths (<code>Connection::start</code>, <code>PeerSubscription::open</code>); a line it cannot parse becomes <code>incompatible</code></td><td>Yes, one owner now. Tested against a rev-63 frame. It drops the line it could not read: finding 6.</td></tr>
 <tr><td>Why a transcript read failed</td><td><code>data.reason == "cursor_expired"</code>, <code>ServerError.cursorExpired</code></td><td>Yes</td></tr>
 <tr><td>"This write may have happened"</td><td><code>code == outcome_unknown</code> for behavior; the words come from <code>Error::outcome_unknown</code>, or from nine other Rust sites, or from Swift</td><td>No. Finding 1.</td></tr>
 <tr><td>Machine (a computer running Loopflow)</td><td><code>Machine</code>, <code>data.machine_id</code>, and now <code>Error.machine</code> for text</td><td>Overloaded name, kept by recorded direction. Finding 2.</td></tr>
@@ -57,7 +57,7 @@
 
 <p>Why this does not block: the path most writes take does not depend on the server's sentence. <code>PendingChanges</code> writes its own notice by code, and <code>TerminalLink</code> prepends its own guidance.</p>
 
-<lf-file path="swift/Loopflow/Services/PendingChanges.swift" lines="116-126"></lf-file>
+<lf-file path="swift/Loopflow/Services/PendingChanges.swift" lines="118-126"></lf-file>
 
 <p>So the regression is limited to surfaces that render <code>FailureText(error)</code> directly for one of the nine sites. It also means demo step 3 (server sentence in prose over the SQLite diagnostic) is true of the frame and of panes that render it, and not of the notice a person gets after an ordinary Desktop edit.</p>
 
@@ -85,6 +85,11 @@
 
 <lf-component name="decision" id="f5" title="5. Swift's both-null refusal names one key" recommendation="Drop">
 <p><em>Note.</em> A frame with both text keys null throws "Update the client. The server omitted this field" with machine <code>sentence</code>, though either key would have satisfied it. Only a broken server produces this frame.</p>
+</lf-component>
+
+<lf-component name="decision" id="f6" title="6. The unreadable hello answer is discarded" recommendation="Drop">
+<p><em>Note, new this pass.</em> <code>decode_welcome</code> replaces any first line it cannot parse with "Cannot read the server's handshake. Update the older installation." and keeps nothing of the line or the parse error. Those bytes are exactly what <code>machine</code> is for. With a revision-63 peer the conclusion is right and <code>incompatible_on</code> adds the peer's version and repair commands. If the first line is something else (a login script on the always-on Machine printing to stdout before <code>lf</code> starts), a person is told to update and has no evidence on screen that says otherwise; the probed version in the prefix is the only hint. I have no observed case of this. Fix if one appears: <code>.because(…)</code> with the parse error, one line, and the skew test's <code>machine.is_none()</code> assertion changes with it.</p>
+<lf-file path="rust/loopflow-execution/src/machine/client.rs" lines="1012-1029"></lf-file>
 </lf-component>
 
 <h3>Checked and found aligned</h3>

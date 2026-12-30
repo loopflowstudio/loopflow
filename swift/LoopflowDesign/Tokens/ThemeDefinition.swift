@@ -31,13 +31,14 @@ public struct ThemeRGB: Equatable, Hashable, Sendable {
         return (max(first, second) + 0.05) / (min(first, second) + 0.05)
     }
     /// Round down so a failing ratio never displays as its threshold.
-    func ratioText(on base: Self) -> String {
-        String(format: "%.2f:1", (contrast(base) * 100).rounded(.down) / 100)
+    static func ratioText(_ ratio: Double) -> String {
+        String(format: "%.2f:1", (ratio * 100).rounded(.down) / 100)
     }
     func contrastError(_ subject: String, on base: Self, requires minimum: Double = 4.5) -> String? {
-        guard contrast(base) < minimum else { return nil }
+        let measured = contrast(base)
+        guard measured < minimum else { return nil }
         let threshold = String(format: "%g:1", minimum)
-        return "\(subject) has \(ratioText(on: base)) contrast; requires \(threshold) (\(css) on \(base.css))."
+        return "\(subject) has \(Self.ratioText(measured)) contrast; requires \(threshold) (\(css) on \(base.css))."
     }
     var prefersLightText: Bool { contrast(Self(0xFFFFFF)) > contrast(Self(0)) }
     /// White or black, whichever reads better on this color.
@@ -83,14 +84,12 @@ public struct TerminalPalette: Equatable, Sendable {
     }
 
     public var readabilityErrors: [String] {
-        (indexed.count == 256 ? [] : ["Terminal palette requires 256 indexed colors."]) +
         [
-            ("foreground on background", foreground, background),
-            ("selection text on selection", selectionForeground, selectionBackground),
-            ("cursor text on cursor", cursorText, cursor),
-        ].compactMap { role, ink, base in
-            ink.contrastError("Terminal \(role)", on: base)
-        }
+            indexed.count == 256 ? nil : "Terminal palette requires 256 indexed colors.",
+            foreground.contrastError("Terminal foreground on background", on: background),
+            selectionForeground.contrastError("Terminal selection text on selection", on: selectionBackground),
+            cursorText.contrastError("Terminal cursor text on cursor", on: cursor),
+        ].compactMap { $0 }
     }
 }
 

@@ -104,22 +104,20 @@ struct WorkPaletteTests {
         colors.warningInk = ThemeRGB(0x966300)
         colors.accentText = colors.accent
         let theme = ThemeDefinition(name: "Broken", palette: LoopflowPalette(colors), terminal: terminal)
-        let errors = theme.readabilityErrors
-        #expect(errors.prefix(4) == [
+        #expect(theme.readabilityErrors == [
             "Terminal foreground on background has 4.49:1 contrast; requires 4.5:1 (#76767F on #FFFFFF).",
             "Terminal selection text on selection has 1.00:1 contrast; requires 4.5:1 (#171615 on #171615).",
             "Terminal cursor text on cursor has 1.00:1 contrast; requires 4.5:1 (#DC8A78 on #DC8A78).",
             "App warning ink on raised surface has 4.22:1 contrast; requires 4.5:1 (#966300 on #E9E9E6).",
+            "App button text on button has 1.00:1 contrast; requires 4.5:1 (#8B1E2D on #8B1E2D).",
+            "App button text on button hover has 1.17:1 contrast; requires 4.5:1 (#8B1E2D on #781A27).",
+            "App button text on button pressed has 1.38:1 contrast; requires 4.5:1 (#8B1E2D on #641620).",
         ])
-        #expect(errors.count == 7)
-        let pattern = #"^(Terminal|App) .+ on .+ has \d+\.\d\d:1 contrast; requires [\d.]+:1 \(#[0-9A-F]{6} on #[0-9A-F]{6}\)\.$"#
-        for error in errors {
-            #expect(error.range(of: pattern, options: .regularExpression) != nil, "\(error)")
-        }
     }
 
     private func appError(_ subject: String, _ ink: ThemeRGB, on base: ThemeRGB, requires minimum: String = "4.5") -> String {
-        "App \(subject) has \(ink.ratioText(on: base)) contrast; requires \(minimum):1 (\(ink.css) on \(base.css))."
+        let measured = ThemeRGB.ratioText(ink.contrast(base))
+        return "App \(subject) has \(measured) contrast; requires \(minimum):1 (\(ink.css) on \(base.css))."
     }
 
     @Test("A raised surface that matches body text names every failing ink")

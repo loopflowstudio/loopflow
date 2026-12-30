@@ -153,17 +153,17 @@ public struct ThemeFile: Sendable {
             guard missing.isEmpty else { throw ThemeError("\(name) is incomplete: \(missing.joined(separator: ", ")).") }
         }
         func ink(_ key: String, on fill: ThemeRGB, using foreground: ThemeRGB) -> ThemeRGB {
-            let stated = colors[key]
-            if let stated, complete || stated.contrast(fill) >= 4.5 { return stated }
-
-            // On the terminal background this always starts from the authored foreground.
-            let seed = background.contrast(fill) > foreground.contrast(fill) ? background : foreground
-            let result = seed.contrast(fill) >= 4.5 ? seed : seed.readable(on: [fill], dark: fill.prefersLightText)
-            if let stated {
-                diagnostics.append(
-                    "Repaired: \(key) \(stated.css) was \(stated.ratioText(on: fill)) on \(fill.css); now \(result.css)."
-                )
+            func fallback() -> ThemeRGB {
+                // On the terminal background this always starts from the authored foreground.
+                let seed = background.contrast(fill) > foreground.contrast(fill) ? background : foreground
+                return seed.contrast(fill) >= 4.5 ? seed : seed.readable(on: [fill], dark: fill.prefersLightText)
             }
+            guard let stated = colors[key] else { return fallback() }
+            if complete { return stated }
+            let measured = stated.contrast(fill)
+            guard measured < 4.5 else { return stated }
+            let result = fallback()
+            diagnostics.append("Repaired: \(key) \(stated.css) was \(ThemeRGB.ratioText(measured)) on \(fill.css); now \(result.css).")
             return result
         }
         let dark = appearance ?? background.prefersLightText

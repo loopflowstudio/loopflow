@@ -67,12 +67,9 @@ but falls short on raised controls.
 App warning ink on raised surface has 4.22:1 contrast; requires 4.5:1 (#966300 on #E9E9E6).
 ```
 
-Terminal and app contrast errors use one format: the owner (`Terminal` or
-`App`), the failing ink or selection and ground, the measured ratio rounded
-down to two decimals, the required threshold, and the hex pair. Repair
-diagnostics round measured ratios down the same way. Terminal checks name the
-editor fields (`foreground on background`, `selection text on selection`,
-`cursor text on cursor`) and require 4.5:1.
+Terminal and app errors show measured contrast before the minimum. Errors and
+repairs round down to two decimals so a near miss still reads below the limit.
+Terminal checks require 4.5:1 and name both editor fields.
 
 ```text
 Terminal cursor text on cursor has 1.00:1 contrast; requires 4.5:1 (#DC8A78 on #DC8A78).

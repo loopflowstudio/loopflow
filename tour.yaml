@@ -1,0 +1,8 @@
+at: 68e7e2f0ff37838672d0a5fc32eb7751c4189d2f
+first:
+  - path: rust/loopflow-execution/src/machine/task.rs
+    why: TaskLookup deleted; typed ids
+  - path: rust/loopflow/src/lf/commands/work_route.rs
+    why: entry-point resolution
+  - path: rust/loopflow/src/lf/commands/ssh.rs
+    why: SSH source resolved once

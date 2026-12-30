@@ -125,14 +125,7 @@ Land as one coherent PR in three build/verify passes:
 
 ## Review targets
 
-Set by the plan-stage concept review; each is one checkable behavior.
-
-1. `grep -rn "session_thread(" rust/loopflow-execution/src rust/loopflow/src` shows no caller that turns the result into a resume reference (`resume_token`, `Start::from_thread`). Authority comparisons (`codex.rs:639`, `runtime.rs:341`) and live readers stay.
-2. `transcript::saved_thread` contains no read of `agent_sessions.provider_thread`.
-3. No exit path executes `UPDATE agent_sessions SET provider_thread`.
-4. After a headless turn that fails before `system/init` on a conversation with a saved thread, `session_inputs.provider_thread` of the failed input equals that thread and `has_provider_history` is true.
-5. The managed-Pi second-launch test in Pass 3 passes with the first `lf` killed by `SIGKILL`.
-6. `continue_with_context` has no boolean thread flag.
+Built review at c6e229c31: all six plan-stage targets hold (no resuming caller of `session_thread`; `saved_thread` reads `session_inputs` only; no exit path writes the selection; a failed headless turn keeps its thread via `claim_session_input_in`; the managed-Pi relaunch after a killed holder passes; `continue_with_context` takes `resume_thread`). None open.
 
 ## Docs
 
@@ -151,3 +144,5 @@ For `ship-review`; none blocks the outcome.
 - **`thread_lost` takes `provider: &str`.** Two providers matched by string beside a `Launcher::locate_transcript` that every harness already implements. Folding "can this harness find its transcript" into the launcher would remove the string match; separate outcome, touches all five launchers.
 
 - Pass 3 observed one Session attachment changed error after manually replacing both thread columns immediately after an interactive Codex launch. Cause unconfirmed. The committed Codex test moves a saved rollout out of the isolated provider home after a headless turn, leaving attachment state intact. Both recovery paths passed. Bare captures set request to None in session_record/capture.rs, so the stored-request check uses a prepared Session.
+- **Selection writes that admission overwrites (built review).** `replace_input_in`'s `CASE WHEN provider IS ?5 THEN provider_thread END` and the explicit `provider_thread=NULL` in `replace_session_input_prepared` are replaced by `attach_in` wherever a launch follows. They matter only while no process is attached. Deleting them is a few lines plus a test sweep.
+- **`thread_persisted` was not built.** `record_saved_thread` in `harness/exit.rs` repeats the `"claude" | "codex"` match inline; same separate outcome as the `thread_lost` string match above.

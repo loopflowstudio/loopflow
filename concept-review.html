@@ -1152,112 +1152,144 @@ button.lf-mark-number {
 <body>
 <main class="lf-page">
 <h1>LOO-1008 concept review — saved provider threads</h1>
-<p>Area: how a conversation remembers the provider thread it can resume, across interactive opens and headless turns (<code>lf -b steer</code>), on one Machine with five harnesses. Reviewed at plan stage: the branch holds no code yet, so this reads <code>.lf/scratch/plan.md</code> against <code>HEAD</code>.</p>
-<p><strong>Verdict:</strong> the plan's direction holds — record a thread only once the provider saved it, and send every resuming reader through one resolver. Its model had one seam: it called the two columns "live" and "saved", then let the resolver fall back from saved to live and added an exit-time repair to make that fallback safe. The plan now states three rules with one owner each, and exit reconciliation is gone before it was built.</p>
+<p>Area: how a conversation remembers the provider thread it can resume, across interactive opens and headless turns (<code>lf -b steer</code>), on one Machine with five harnesses. Built review at <code>c6e229c31</code>, three passes in.</p>
+<p><strong>Verdict: advance.</strong> The code now holds the model the plan set: one column says what was saved, the other says what the attached process speaks in, and nothing resumes from the second. All six review targets hold. Nothing found meets the bar for another pass; four items wait for <code>ship-review</code>.</p>
 
 <h2>Domain vs code concepts</h2>
 <table>
-<thead><tr><th>Domain concept</th><th>Code today</th><th>Match</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Match</th></tr></thead>
 <tbody>
-<tr><td>The thread a conversation can resume</td><td><code>session_inputs.provider_thread</code>, written before <code>spawn()</code> and on an empty <code>SessionStart</code></td><td><strong>Mismatch.</strong> The column records a name lf handed out, and readers treat it as a transcript. This is the bug in the brief.</td></tr>
-<tr><td>The thread the attached process speaks in</td><td><code>agent_sessions.provider_thread</code></td><td><strong>Overloaded.</strong> Also read as a resume reference after exit (<code>conversation_resume_token</code>, <code>open_native</code>), which is why clearing <code>resume_token</code> alone changed nothing.</td></tr>
-<tr><td>"Is it saved?"</td><td><code>thread_lost</code> on two interactive paths; <code>has_provider_history</code> from SQLite everywhere else</td><td><strong>Split.</strong> Interactive asks the disk; headless, fork, list and explain ask a column that can lie.</td></tr>
-<tr><td>A headless turn</td><td>Appends an input whose thread is <code>NULL</code> until <code>system/init</code></td><td><strong>Mismatch.</strong> A turn that fails early makes the conversation look unsaved; only the fallback to the selection hides it, and only for headless.</td></tr>
-<tr><td>Starting fresh</td><td><code>replace_agent(resume_thread)</code> sets the selection outright; input admission keeps whatever was there</td><td>Half matched. The precedent exists; headless admission does not use it.</td></tr>
+<tr><td>The thread a conversation can resume</td><td><code>session_inputs.provider_thread</code>, written at a turn boundary, at headless <code>system/init</code>, by admission carry-forward, or at exit when a transcript exists</td><td><strong>Matches.</strong> No write before <code>spawn()</code> except a Codex remote that already created its rollout.</td></tr>
+<tr><td>The thread the attached process speaks in</td><td><code>agent_sessions.provider_thread</code>, reset by <code>attach_in</code> on every admission to the current input's thread</td><td><strong>Matches.</strong> Remaining readers are wakes, live model switch, authority comparisons and the wire field <code>agent_session_id</code>.</td></tr>
+<tr><td>"Is it saved?"</td><td><code>transcript::saved_thread</code>, called by <code>prepare_input</code>, <code>resolve_session_config</code> and <code>conversation_log::continuation</code></td><td><strong>Matches.</strong> One resolver, reading <code>session_inputs</code> only.</td></tr>
+<tr><td>A headless turn</td><td><code>claim_session_input_in</code> writes the resumed thread onto the new input in the admitting transaction</td><td><strong>Matches.</strong> A turn that dies before the provider starts leaves the conversation saved.</td></tr>
+<tr><td>Starting fresh</td><td><code>run::resume</code> prefixes <code>session.request</code>; <code>fork</code> and <code>create_thread</code> fall back to it when <code>continuation</code> is <code>None</code></td><td><strong>Matches.</strong> Same rule interactive and headless.</td></tr>
+<tr><td>"Does a transcript exist for this thread?"</td><td><code>thread_lost</code> for Claude and Codex, <code>locate_transcript</code> for the rest, chosen by a string match in two places</td><td><strong>Split, below bar.</strong> See finding 3.</td></tr>
 </tbody>
 </table>
 
 <h2>Review targets</h2>
-<p>The plan had none. This pass added six, all unmet because nothing is built: no resuming caller of <code>session_thread</code>; no selection read inside <code>saved_thread</code>; no exit path writing the selection; a failed headless turn keeps <code>has_provider_history</code> true; a managed Pi relaunch after <code>SIGKILL</code> is accepted; no boolean thread flag on <code>continue_with_context</code>.</p>
+<table>
+<thead><tr><th>#</th><th>Target</th><th>Result</th><th>Evidence</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>No caller turns <code>session_thread(</code> into a resume reference</td><td>Met</td><td>Non-test callers: <code>codex.rs:639</code> and <code>runtime.rs:330</code> (authority comparisons), <code>codex.rs:931,976</code>, <code>antigravity.rs:705</code>, <code>switch.rs:286</code> (live), <code>ops/session.rs:1995</code> (wire field), <code>exit.rs:80</code> (names the thread to check on disk). <code>open_native</code> no longer reads it.</td></tr>
+<tr><td>2</td><td><code>saved_thread</code> reads no selection</td><td>Met</td><td><code>transcript/mod.rs:97</code> reads <code>input_provider_session</code> and <code>thread_lost</code> only.</td></tr>
+<tr><td>3</td><td>No exit path writes the selection</td><td>Met</td><td>Selection writers in storage: <code>attach_in</code>, <code>replace_agent</code>, <code>with_provider_context</code>, the two <code>record_session_*</code> observers, input replacement. <code>record_saved_thread</code> writes an input observation only.</td></tr>
+<tr><td>4</td><td>A failed headless turn keeps its saved thread</td><td>Met</td><td><code>attachment_lifecycle_tests.rs</code> claims an input with <code>Some("saved")</code> and reads it back from both columns; <code>has_provider_history</code> is <code>captured.provider_thread IS NOT NULL</code>.</td></tr>
+<tr><td>5</td><td>Managed Pi relaunch after the holder is killed</td><td>Met</td><td><code>pi_native_failed_start_reopens_without_replacing_the_loopflow_session</code>: saved is <code>None</code>, the selection still names <code>abandoned.jsonl</code>, the second <code>lf -i resume</code> succeeds.</td></tr>
+<tr><td>6</td><td>No boolean thread flag on <code>continue_with_context</code></td><td>Met</td><td>Signature takes <code>resume_thread: Option<&amp;AgentSessionId></code>.</td></tr>
+</tbody>
+</table>
+<p>Not run in this pass: any test. Pass 3 recorded six CLI contract checks green; the wider suites are left to CI.</p>
 
-<h2>Biggest mismatch: one question, two columns, four guards</h2>
-<p>The plan as written enforced "never resume an unsaved thread" in four places: truthful writes, a read-time <code>thread_lost</code> check, an exit-time rewrite of the selection, and a clear inside <code>continue_with_context</code>. The third and fourth exist only because readers resume from the selection. The fallback below is where that happens.</p>
+<h2>Biggest mismatch, now closed: the selection read as history</h2>
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p><strong>Now:</strong> the headless launch asks the selection when the input names nothing.</p>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/agent/mod.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/agent/mod.rs</span><span class="lf-codeblock-range">:759-765</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="759"><td class="lf-ln lf-ln-single">759</td><td>    if launch.resume_token.is_none() {</td></tr>
-<tr class="lf-code-row" data-line="760"><td class="lf-ln lf-ln-single">760</td><td>        if let Some(runtime) = &amp;process.runtime {</td></tr>
-<tr class="lf-code-row" data-line="761"><td class="lf-ln lf-ln-single">761</td><td>            launch.resume_token = runtime.conversation_resume_token().map_err(|error| {</td></tr>
-<tr class="lf-code-row" data-line="762"><td class="lf-ln lf-ln-single">762</td><td>                CoreError::ExecutionFailed(format!(&quot;conversation recovery failed: {error}&quot;))</td></tr>
-<tr class="lf-code-row" data-line="763"><td class="lf-ln lf-ln-single">763</td><td>            })?;</td></tr>
-<tr class="lf-code-row" data-line="764"><td class="lf-ln lf-ln-single">764</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="765"><td class="lf-ln lf-ln-single">765</td><td>    }</td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/process/runtime.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/process/runtime.rs</span><span class="lf-codeblock-range">:207-218</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="207"><td class="lf-ln lf-ln-single">207</td><td>    pub(crate) fn conversation_resume_token(&amp;self) -&gt; StoreResult&lt;Option&lt;AgentSessionId&gt;&gt; {</td></tr>
-<tr class="lf-code-row" data-line="208"><td class="lf-ln lf-ln-single">208</td><td>        let runtime = self.0.lock().expect(&quot;Process runtime mutex poisoned&quot;);</td></tr>
-<tr class="lf-code-row" data-line="209"><td class="lf-ln lf-ln-single">209</td><td>        if let Some(Recording { store, session, .. }) = &amp;runtime.owner {</td></tr>
-<tr class="lf-code-row" data-line="210"><td class="lf-ln lf-ln-single">210</td><td>            return store.session_thread(session);</td></tr>
-<tr class="lf-code-row" data-line="211"><td class="lf-ln lf-ln-single">211</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="212"><td class="lf-ln lf-ln-single">212</td><td>        let store = row_store(&amp;runtime.recorder.dir)?;</td></tr>
-<tr class="lf-code-row" data-line="213"><td class="lf-ln lf-ln-single">213</td><td>        let Some(session) = store.session_for_artifact(&amp;runtime.recorder.manifest.artifact_key)?</td></tr>
-<tr class="lf-code-row" data-line="214"><td class="lf-ln lf-ln-single">214</td><td>        else {</td></tr>
-<tr class="lf-code-row" data-line="215"><td class="lf-ln lf-ln-single">215</td><td>            return Ok(None);</td></tr>
-<tr class="lf-code-row" data-line="216"><td class="lf-ln lf-ln-single">216</td><td>        };</td></tr>
-<tr class="lf-code-row" data-line="217"><td class="lf-ln lf-ln-single">217</td><td>        store.session_thread(&amp;session.id)</td></tr>
-<tr class="lf-code-row" data-line="218"><td class="lf-ln lf-ln-single">218</td><td>    }</td></tr>
+<p><strong>Before:</strong> a launch with no resume reference asked the selection, so a name handed out before <code>spawn()</code> became <code>--resume &lt;unsaved&gt;</code>.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/process/runtime.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/process/runtime.rs</span><span class="lf-codeblock-range">:205-220 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="205"><td class="lf-ln lf-ln-single">205</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="206"><td class="lf-ln lf-ln-single">206</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="207"><td class="lf-ln lf-ln-single">207</td><td>    pub(crate) fn conversation_resume_token(&amp;self) -&gt; StoreResult&lt;Option&lt;AgentSessionId&gt;&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="208"><td class="lf-ln lf-ln-single">208</td><td>        let runtime = self.0.lock().expect(&quot;Process runtime mutex poisoned&quot;);</td></tr>
+<tr class="lf-code-row" data-old-line="209"><td class="lf-ln lf-ln-single">209</td><td>        if let Some(Recording { store, session, .. }) = &amp;runtime.owner {</td></tr>
+<tr class="lf-code-row" data-old-line="210"><td class="lf-ln lf-ln-single">210</td><td>            return store.session_thread(session);</td></tr>
+<tr class="lf-code-row" data-old-line="211"><td class="lf-ln lf-ln-single">211</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="212"><td class="lf-ln lf-ln-single">212</td><td>        let store = row_store(&amp;runtime.recorder.dir)?;</td></tr>
+<tr class="lf-code-row" data-old-line="213"><td class="lf-ln lf-ln-single">213</td><td>        let Some(session) = store.session_for_artifact(&amp;runtime.recorder.manifest.artifact_key)?</td></tr>
+<tr class="lf-code-row" data-old-line="214"><td class="lf-ln lf-ln-single">214</td><td>        else {</td></tr>
+<tr class="lf-code-row" data-old-line="215"><td class="lf-ln lf-ln-single">215</td><td>            return Ok(None);</td></tr>
+<tr class="lf-code-row" data-old-line="216"><td class="lf-ln lf-ln-single">216</td><td>        };</td></tr>
+<tr class="lf-code-row" data-old-line="217"><td class="lf-ln lf-ln-single">217</td><td>        store.session_thread(&amp;session.id)</td></tr>
+<tr class="lf-code-row" data-old-line="218"><td class="lf-ln lf-ln-single">218</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="219"><td class="lf-ln lf-ln-single">219</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="220"><td class="lf-ln lf-ln-single">220</td><td>    pub fn recording(&amp;self) -&gt; Option&lt;Recording&gt; {</td></tr>
 </tbody></table></div></div>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p><strong>Proposed (not built):</strong> admission names the thread, as agent replacement already does, and writes it onto the appended input too. The fallback has nothing left to answer.</p>
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/processes.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/processes.rs</span><span class="lf-codeblock-range">:147-158</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td>        )?;</td></tr>
-<tr class="lf-code-row" data-line="148"><td class="lf-ln lf-ln-single">148</td><td>        // The former thread goes to the log. Never clear a saved thread merely</td></tr>
-<tr class="lf-code-row" data-line="149"><td class="lf-ln lf-ln-single">149</td><td>        // because a new harness omitted it.</td></tr>
-<tr class="lf-code-row" data-line="150"><td class="lf-ln lf-ln-single">150</td><td>        let previous_thread: Option&lt;String&gt; = tx.query_row(</td></tr>
-<tr class="lf-code-row" data-line="151"><td class="lf-ln lf-ln-single">151</td><td>            &quot;SELECT provider_thread FROM agent_sessions WHERE id=?1&quot;,</td></tr>
-<tr class="lf-code-row" data-line="152"><td class="lf-ln lf-ln-single">152</td><td>            [session],</td></tr>
-<tr class="lf-code-row" data-line="153"><td class="lf-ln lf-ln-single">153</td><td>            |row| row.get(0),</td></tr>
-<tr class="lf-code-row" data-line="154"><td class="lf-ln lf-ln-single">154</td><td>        )?;</td></tr>
-<tr class="lf-code-row" data-line="155"><td class="lf-ln lf-ln-single">155</td><td>        tx.execute(</td></tr>
-<tr class="lf-code-row" data-line="156"><td class="lf-ln lf-ln-single">156</td><td>            &quot;UPDATE agent_sessions SET provider_thread=?2 WHERE id=?1&quot;,</td></tr>
-<tr class="lf-code-row" data-line="157"><td class="lf-ln lf-ln-single">157</td><td>            params![session, resume_thread],</td></tr>
-<tr class="lf-code-row" data-line="158"><td class="lf-ln lf-ln-single">158</td><td>        )?;</td></tr>
+<p><strong>After:</strong> admission derives the selection from the input, in the one statement every launch runs. A stale selection cannot outlive the next launch, with or without exit code.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/processes.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/processes.rs</span><span class="lf-codeblock-range">:608-622</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -611,6 +613,7 @@ pub(super) fn attach_in(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="611" data-line="613"><td class="lf-ln lf-ln-old">611</td><td class="lf-ln lf-ln-new">613</td><td class="lf-sign"> </td><td>    // once more. A moved conversation stays moved.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="612" data-line="614"><td class="lf-ln lf-ln-old">612</td><td class="lf-ln lf-ln-new">614</td><td class="lf-sign"> </td><td>    tx.execute(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="613" data-line="615"><td class="lf-ln lf-ln-old">613</td><td class="lf-ln lf-ln-new">615</td><td class="lf-sign"> </td><td>        &quot;UPDATE agent_sessions SET agent_process_id=?2,agent_launcher_lf_process_id=?3,</td></tr>
+<tr class="lf-add lf-code-row" data-line="616"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">616</td><td class="lf-sign">+</td><td>            provider_thread=(SELECT provider_thread FROM session_inputs WHERE seq=current_capture),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="614" data-line="617"><td class="lf-ln lf-ln-old">614</td><td class="lf-ln lf-ln-new">617</td><td class="lf-sign"> </td><td>            agent_started_at=?4,agent_pid=NULL,agent_os_started_at=NULL,agent_ended_at=NULL,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="615" data-line="618"><td class="lf-ln lf-ln-old">615</td><td class="lf-ln lf-ln-new">618</td><td class="lf-sign"> </td><td>            agent_exit_code=NULL,idle_stopped_at=NULL,agent_spawn_state=&#39;reserved&#39;,agent_command=NULL,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="616" data-line="619"><td class="lf-ln lf-ln-old">616</td><td class="lf-ln lf-ln-new">619</td><td class="lf-sign"> </td><td>            agent_interactive=interactive,agent_endpoint=NULL,agent_inbox=NULL,agent_socket=NULL,</td></tr>
 </tbody></table></div></div>
-<p>Then <code>saved_thread</code> reads <code>session_inputs</code> alone, exit only records a transcript that exists, and <code>conversation_resume_token</code> can go once its other callers are traced.</p>
+<p>A headless turn carries the thread onto its new input first, so that statement selects it.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/sessions.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/sessions.rs</span><span class="lf-codeblock-range">:935-968</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -935,6 +935,7 @@ pub(super) fn primary_session_in(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="935" data-line="935"><td class="lf-ln lf-ln-old">935</td><td class="lf-ln lf-ln-new">935</td><td class="lf-sign"> </td><td>pub(super) fn claim_session_input_in(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="936" data-line="936"><td class="lf-ln lf-ln-old">936</td><td class="lf-ln lf-ln-new">936</td><td class="lf-sign"> </td><td>    tx: &amp;Transaction&lt;&#39;_&gt;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="937" data-line="937"><td class="lf-ln lf-ln-old">937</td><td class="lf-ln lf-ln-new">937</td><td class="lf-sign"> </td><td>    mut next: LfSession,</td></tr>
+<tr class="lf-add lf-code-row" data-line="938"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">938</td><td class="lf-sign">+</td><td>    resume_thread: Option&lt;&amp;loopflow_model::id::AgentSessionId&gt;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="938" data-line="939"><td class="lf-ln lf-ln-old">938</td><td class="lf-ln lf-ln-new">939</td><td class="lf-sign"> </td><td>    expected: Option&lt;&amp;crate::process::SessionAttachment&gt;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="939" data-line="940"><td class="lf-ln lf-ln-old">939</td><td class="lf-ln lf-ln-new">940</td><td class="lf-sign"> </td><td>    process: &amp;LfProcessId,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="940" data-line="941"><td class="lf-ln lf-ln-old">940</td><td class="lf-ln lf-ln-new">941</td><td class="lf-sign"> </td><td>    start: Option&lt;&amp;crate::process::AttachingLf&gt;,</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -954,6 +955,13 @@ pub(super) fn claim_session_input_in(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="954" data-line="955"><td class="lf-ln lf-ln-old">954</td><td class="lf-ln lf-ln-new">955</td><td class="lf-sign"> </td><td>        ));</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="955" data-line="956"><td class="lf-ln lf-ln-old">955</td><td class="lf-ln lf-ln-new">956</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="956" data-line="957"><td class="lf-ln lf-ln-old">956</td><td class="lf-ln lf-ln-new">957</td><td class="lf-sign"> </td><td>    replace_input_in(tx, &amp;mut next, Some(process))?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="958"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">958</td><td class="lf-sign">+</td><td>    // A failed launch still resumes its predecessor, even before the first hook.</td></tr>
+<tr class="lf-add lf-code-row" data-line="959"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">959</td><td class="lf-sign">+</td><td>    if let Some(thread) = resume_thread {</td></tr>
+<tr class="lf-add lf-code-row" data-line="960"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">960</td><td class="lf-sign">+</td><td>        tx.execute(</td></tr>
+<tr class="lf-add lf-code-row" data-line="961"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">961</td><td class="lf-sign">+</td><td>            &quot;UPDATE session_inputs SET provider_thread=?2 WHERE seq=?1&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="962"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">962</td><td class="lf-sign">+</td><td>            params![next.captured, thread],</td></tr>
+<tr class="lf-add lf-code-row" data-line="963"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">963</td><td class="lf-sign">+</td><td>        )?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="964"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">964</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="957" data-line="965"><td class="lf-ln lf-ln-old">957</td><td class="lf-ln lf-ln-new">965</td><td class="lf-sign"> </td><td>    let attachment = super::processes::attach_in(tx, &amp;next.id, expected, process, start)?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="958" data-line="966"><td class="lf-ln lf-ln-old">958</td><td class="lf-ln lf-ln-new">966</td><td class="lf-sign"> </td><td>    let next = session_in(tx, &amp;next.id)?.ok_or(StoreError::NotFound)?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="959" data-line="967"><td class="lf-ln lf-ln-old">959</td><td class="lf-ln lf-ln-new">967</td><td class="lf-sign"> </td><td>    Ok((next, attachment))</td></tr>
+</tbody></table></div></div>
 
   </div>
 </div>
 
-<p>Why exit is the wrong owner, concretely: Pi's <code>session_start</code> arrives as <code>Activate</code>, which refuses a thread that differs from a set selection.</p>
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/steers.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/steers.rs</span><span class="lf-codeblock-range">:117-134</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="117"><td class="lf-ln lf-ln-single">117</td><td>            match (boundary, selected.as_deref()) {</td></tr>
-<tr class="lf-code-row" data-line="118"><td class="lf-ln lf-ln-single">118</td><td>                (_, Some(current)) if current == thread =&gt; {}</td></tr>
-<tr class="lf-code-row" data-line="119"><td class="lf-ln lf-ln-single">119</td><td>                (NativeBoundary::Select { .. }, _) | (NativeBoundary::Activate { .. }, None) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="120"><td class="lf-ln lf-ln-single">120</td><td>                    tx.execute(</td></tr>
-<tr class="lf-code-row" data-line="121"><td class="lf-ln lf-ln-single">121</td><td>                        &quot;UPDATE agent_sessions SET provider_thread=?2 WHERE id=?1&quot;,</td></tr>
-<tr class="lf-code-row" data-line="122"><td class="lf-ln lf-ln-single">122</td><td>                        params![adapter.session, thread],</td></tr>
-<tr class="lf-code-row" data-line="123"><td class="lf-ln lf-ln-single">123</td><td>                    )?;</td></tr>
-<tr class="lf-code-row" data-line="124"><td class="lf-ln lf-ln-single">124</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="125"><td class="lf-ln lf-ln-single">125</td><td>                (_, Some(current)) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="126"><td class="lf-ln lf-ln-single">126</td><td>                    return Err(StoreError::InvalidAuthority(format!(</td></tr>
-<tr class="lf-code-row" data-line="127"><td class="lf-ln lf-ln-single">127</td><td>                        &quot;Context callback names native conversation {thread}; this Session selects {current}&quot;</td></tr>
-<tr class="lf-code-row" data-line="128"><td class="lf-ln lf-ln-single">128</td><td>                    )));</td></tr>
-<tr class="lf-code-row" data-line="129"><td class="lf-ln lf-ln-single">129</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="130"><td class="lf-ln lf-ln-single">130</td><td>                (NativeBoundary::Turn, None) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="131"><td class="lf-ln lf-ln-single">131</td><td>                    return Err(StoreError::InvalidAuthority(format!(</td></tr>
-<tr class="lf-code-row" data-line="132"><td class="lf-ln lf-ln-single">132</td><td>                        &quot;Context callback names native conversation {thread}; this Session selects none yet&quot;</td></tr>
-<tr class="lf-code-row" data-line="133"><td class="lf-ln lf-ln-single">133</td><td>                    )));</td></tr>
-<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>                }</td></tr>
+<p>The resolver every resuming reader now shares:</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/transcript/mod.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transcript/mod.rs</span><span class="lf-codeblock-range">:93-117</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="93"><td class="lf-ln lf-ln-single">93</td><td>/// The provider thread this input can resume: the one recorded for it, if the</td></tr>
+<tr class="lf-code-row" data-line="94"><td class="lf-ln lf-ln-single">94</td><td>/// provider saved its transcript. A launch that ended before the provider</td></tr>
+<tr class="lf-code-row" data-line="95"><td class="lf-ln lf-ln-single">95</td><td>/// wrote anything, or a transcript deleted since, leaves none, and the</td></tr>
+<tr class="lf-code-row" data-line="96"><td class="lf-ln lf-ln-single">96</td><td>/// conversation starts again from its first request.</td></tr>
+<tr class="lf-code-row" data-line="97"><td class="lf-ln lf-ln-single">97</td><td>pub fn saved_thread(</td></tr>
+<tr class="lf-code-row" data-line="98"><td class="lf-ln lf-ln-single">98</td><td>    store: &amp;SqliteStore,</td></tr>
+<tr class="lf-code-row" data-line="99"><td class="lf-ln lf-ln-single">99</td><td>    session: &amp;crate::session::LfSession,</td></tr>
+<tr class="lf-code-row" data-line="100"><td class="lf-ln lf-ln-single">100</td><td>    launch: Option&lt;(&amp;BTreeMap&lt;String, String&gt;, &amp;Path)&gt;,</td></tr>
+<tr class="lf-code-row" data-line="101"><td class="lf-ln lf-ln-single">101</td><td>    progress: &amp;dyn Fn(String),</td></tr>
+<tr class="lf-code-row" data-line="102"><td class="lf-ln lf-ln-single">102</td><td>) -&gt; Result&lt;Option&lt;AgentSessionId&gt;&gt; {</td></tr>
+<tr class="lf-code-row" data-line="103"><td class="lf-ln lf-ln-single">103</td><td>    let Some(artifact_key) = session.artifact_key.as_deref() else {</td></tr>
+<tr class="lf-code-row" data-line="104"><td class="lf-ln lf-ln-single">104</td><td>        return Ok(None);</td></tr>
+<tr class="lf-code-row" data-line="105"><td class="lf-ln lf-ln-single">105</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="106"><td class="lf-ln lf-ln-single">106</td><td>    let provider = session.provider.as_deref().unwrap_or_default();</td></tr>
+<tr class="lf-code-row" data-line="107"><td class="lf-ln lf-ln-single">107</td><td>    let Some(thread) = store.input_provider_session(artifact_key)? else {</td></tr>
+<tr class="lf-code-row" data-line="108"><td class="lf-ln lf-ln-single">108</td><td>        return Ok(None);</td></tr>
+<tr class="lf-code-row" data-line="109"><td class="lf-ln lf-ln-single">109</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="110"><td class="lf-ln lf-ln-single">110</td><td>    if !thread_lost(store, provider, &amp;thread.agent_session, launch)? {</td></tr>
+<tr class="lf-code-row" data-line="111"><td class="lf-ln lf-ln-single">111</td><td>        return Ok(Some(thread.agent_session));</td></tr>
+<tr class="lf-code-row" data-line="112"><td class="lf-ln lf-ln-single">112</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="113"><td class="lf-ln lf-ln-single">113</td><td>    progress(format!(</td></tr>
+<tr class="lf-code-row" data-line="114"><td class="lf-ln lf-ln-single">114</td><td>        &quot;This conversation has no saved {provider} transcript; starting it again from its first request.&quot;</td></tr>
+<tr class="lf-code-row" data-line="115"><td class="lf-ln lf-ln-single">115</td><td>    ));</td></tr>
+<tr class="lf-code-row" data-line="116"><td class="lf-ln lf-ln-single">116</td><td>    Ok(None)</td></tr>
+<tr class="lf-code-row" data-line="117"><td class="lf-ln lf-ln-single">117</td><td>}</td></tr>
 </tbody></table></div></div>
-<p>Under the plan a failed Pi launch leaves a phantom path selected and no saved thread, so the retry starts fresh, reports a new path, and lands in the refusal above — unless something cleared the selection. Exit code does not run when <code>lf</code> is killed; admission always does.</p>
 
 <h2>Findings</h2>
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. Selection is set at admission; exit reconciliation dropped</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">1. Selection writes that admission now overwrites</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> Applied to the plan. <code>claim_input</code> takes <code>resume_thread</code> and writes it to the selection and to the new input row. Removes the planned <code>reconcile_session_thread</code>, its attachment-ownership check, and the late-exit race it guarded.</p>
+<p><em>Note, below bar.</em> <code>replace_input_in</code> still keeps the selection for a same-provider input (<code>CASE WHEN provider IS ?5</code>), and <code>replace_session_input_prepared</code> still nulls it for an explicit new thread. Wherever a launch follows, <code>attach_in</code> replaces both answers. They only matter between replacing an input and the next admission, when no process is attached. Deleting them is a few lines and one test sweep; left for <code>ship-review</code> to take or pass.</p>
 </div>
-  <div data-choice="f1" data-label="1. Selection is set at admission; exit reconciliation dropped">
+  <div data-choice="f1" data-label="1. Selection writes that admission now overwrites">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1266,13 +1298,13 @@ button.lf-mark-number {
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. A failed headless turn keeps the conversation saved</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">2. Failed cross-provider turn, then a plain retry</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> Applied to the plan. What a person sees: after turn 1 saves and turn 2 dies before the provider starts, <code>lf session list</code> still offers <code>Open here</code> and <code>lf resume</code> resumes turn 1's thread. Today interactive open starts over from the first request in that state while headless resumes — the two disagree.</p>
+<p><em>Separate outcome, small.</em> <code>lf -b -a codex steer</code> on a saved Claude conversation that dies before Codex starts leaves the Session on Codex with nothing saved. What a person sees next: <code>lf session list</code> offers <code>Try again</code>, and a plain <code>lf -b steer</code> carries the first request and not the Claude log. The Claude transcript is still on disk and the earlier input still names it. Not a regression: the same sequence lost the log before this branch. The fix is to import from the nearest saved input when the current one has none.</p>
 </div>
-  <div data-choice="f2" data-label="2. A failed headless turn keeps the conversation saved">
+  <div data-choice="f2" data-label="2. Failed cross-provider turn, then a plain retry">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1281,13 +1313,23 @@ button.lf-mark-number {
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">3. conversation_resume_token deleted if its callers allow</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">3. Two string matches decide which harness can lose a transcript</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work, conditional.</em> Not verified here: whether a Graph step continuing a worker reaches <code>run_admitted_agent</code> with a runtime and no <code>resume_token</code>. The plan says trace first; a caller that needs it moves to <code>saved_thread</code>, and failing that the function stays behind a <code>thread_lost</code> check.</p>
+<p><em>Separate outcome.</em> <code>thread_lost</code> hardcodes Claude and Codex, and <code>record_saved_thread</code> repeats the match to choose between it and <code>locate_transcript</code>. The plan's <code>thread_persisted</code> helper was not built; the check sits inline in <code>exit.rs</code>. One launcher method answering "does this thread have a transcript" would remove both matches and touches five harnesses.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/exit.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/exit.rs</span><span class="lf-codeblock-range">:88-95</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="88"><td class="lf-ln lf-ln-single">88</td><td>        };</td></tr>
+<tr class="lf-code-row" data-line="89"><td class="lf-ln lf-ln-single">89</td><td>        let saved = match provider {</td></tr>
+<tr class="lf-code-row" data-line="90"><td class="lf-ln lf-ln-single">90</td><td>            &quot;claude&quot; | &quot;codex&quot; =&gt; !crate::transcript::thread_lost(store, provider, &amp;thread, None)?,</td></tr>
+<tr class="lf-code-row" data-line="91"><td class="lf-ln lf-ln-single">91</td><td>            _ =&gt; matches!(</td></tr>
+<tr class="lf-code-row" data-line="92"><td class="lf-ln lf-ln-single">92</td><td>                launcher.locate_transcript(store, &amp;thread, &amp;session.cwd)?,</td></tr>
+<tr class="lf-code-row" data-line="93"><td class="lf-ln lf-ln-single">93</td><td>                crate::transcript::Located::Found { .. }</td></tr>
+<tr class="lf-code-row" data-line="94"><td class="lf-ln lf-ln-single">94</td><td>            ),</td></tr>
+<tr class="lf-code-row" data-line="95"><td class="lf-ln lf-ln-single">95</td><td>        };</td></tr>
+</tbody></table></div></div>
 </div>
-  <div data-choice="f3" data-label="3. conversation_resume_token deleted if its callers allow">
+  <div data-choice="f3" data-label="3. Two string matches decide which harness can lose a transcript">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1296,13 +1338,13 @@ button.lf-mark-number {
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">4. One resume_thread value, not a clear_thread flag</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">4. Pre-fix rows still read Open here in the list</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> The plan left the signature open between the two. One optional thread says both what resumes and what clears.</p>
+<p><em>Accepted limit.</em> Opening one recovers it. A sweep would put a filesystem probe per Session into the busiest read.</p>
 </div>
-  <div data-choice="f4" data-label="4. One resume_thread value, not a clear_thread flag">
+  <div data-choice="f4" data-label="4. Pre-fix rows still read Open here in the list">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1311,43 +1353,13 @@ button.lf-mark-number {
 
 <div class="lf-decision" data-decision-id="f5">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">5. Pre-fix rows still read Open here in the list</span>
+    <span class="lf-decision-title">5. The prompt hook records before the file exists</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Accepted limit.</em> Opening one recovers it. A sweep would put a filesystem probe per Session into the busiest read.</p>
+<p><em>Note.</em> Claude and OpenCode record the saved thread at <code>UserPromptSubmit</code>. <code>thread_lost</code> covers Claude at read time and OpenCode's <code>--session</code> creates when absent. Pi, the harness that would refuse, gates on <code>persisted</code>.</p>
 </div>
-  <div data-choice="f5" data-label="5. Pre-fix rows still read Open here in the list">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-<div class="lf-decision" data-decision-id="f6">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">6. Failed cross-provider turn, then a plain retry</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>Note, speculative.</em> <code>lf -b -a codex steer</code> that dies before Codex starts leaves the Session on Codex with nothing saved; the next plain <code>lf -b steer</code> carries the first request and not the Claude log. Separate outcome, small, if it is ever seen.</p>
-</div>
-  <div data-choice="f6" data-label="6. Failed cross-provider turn, then a plain retry">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-<div class="lf-decision" data-decision-id="f7">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">7. thread_lost matches providers by string</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>Separate outcome.</em> <code>thread_lost</code> hardcodes Claude and Codex beside a <code>Launcher::locate_transcript</code> every harness implements. Folding it into the launcher touches five harnesses and is not needed for this outcome.</p>
-</div>
-  <div data-choice="f7" data-label="7. thread_lost matches providers by string">
+  <div data-choice="f5" data-label="5. The prompt hook records before the file exists">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1356,9 +1368,9 @@ button.lf-mark-number {
 
 
 <h2>Open questions</h2>
-<p>None that cannot be undone: no schema, wire or stored-format change in either the original or the revised plan. The carried assumptions are in <code>.lf/scratch/questions.md</code> (what an unsaved headless turn carries; the CLI is <code>lf -b steer</code>; the selection is cleared at admission).</p>
+<p>None that cannot be undone. No schema, migration or wire change ships with this branch.</p>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1008"},"steer":{"kind":"work","work_id":"task_c2ed1c5debab414fba8bdbae18cac099"},"operations":[],"images":[],"base":"5a09bc60ad50b17152265cb86632bc6f61be71ab","head":"5a09bc60a","path":".lf/scratch/concept-review.html","build_id":"52a7630fd95105ae","controls":[{"kind":"choice","id":"f1","label":"1. Selection is set at admission; exit reconciliation dropped","reference":"`.lf/scratch/concept-review.html` § 1. Selection is set at admission; exit reconciliation dropped: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. A failed headless turn keeps the conversation saved","reference":"`.lf/scratch/concept-review.html` § 2. A failed headless turn keeps the conversation saved: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. conversation_resume_token deleted if its callers allow","reference":"`.lf/scratch/concept-review.html` § 3. conversation_resume_token deleted if its callers allow: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. One resume_thread value, not a clear_thread flag","reference":"`.lf/scratch/concept-review.html` § 4. One resume_thread value, not a clear_thread flag: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. Pre-fix rows still read Open here in the list","reference":"`.lf/scratch/concept-review.html` § 5. Pre-fix rows still read Open here in the list: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"6. Failed cross-provider turn, then a plain retry","reference":"`.lf/scratch/concept-review.html` § 6. Failed cross-provider turn, then a plain retry: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f7","label":"7. thread_lost matches providers by string","reference":"`.lf/scratch/concept-review.html` § 7. thread_lost matches providers by string: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":61,"min_revision":61}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1008"},"steer":{"kind":"work","work_id":"task_c2ed1c5debab414fba8bdbae18cac099"},"operations":[],"images":[],"base":"b116aabb824c94d40c6753ff2882ce8dcf5e8d84","head":"c6e229c31","path":".lf/scratch/concept-review.html","build_id":"0319d56f17b9b715","controls":[{"kind":"choice","id":"f1","label":"1. Selection writes that admission now overwrites","reference":"`.lf/scratch/concept-review.html` § 1. Selection writes that admission now overwrites: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. Failed cross-provider turn, then a plain retry","reference":"`.lf/scratch/concept-review.html` § 2. Failed cross-provider turn, then a plain retry: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Two string matches decide which harness can lose a transcript","reference":"`.lf/scratch/concept-review.html` § 3. Two string matches decide which harness can lose a transcript: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. Pre-fix rows still read Open here in the list","reference":"`.lf/scratch/concept-review.html` § 4. Pre-fix rows still read Open here in the list: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. The prompt hook records before the file exists","reference":"`.lf/scratch/concept-review.html` § 5. The prompt hook records before the file exists: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":62,"min_revision":62}}</script>
 <script>
 (function () {
   "use strict";

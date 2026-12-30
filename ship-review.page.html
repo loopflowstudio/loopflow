@@ -2,9 +2,10 @@
 
 <p>
   PR #2453 (<a href="https://github.com/loopflowstudio/loopflow/pull/2453">#2453</a>)
-  retires <code>TaskId</code> across Rust and types the remaining wire Work IDs as
-  <code>WorkId</code> across Rust, Swift, and <code>server_schema.json</code>.
-  No SQLite migration; stored bytes do not change. No Swift UI changes.
+  at <code>1ca6b5b0d1</code> retires <code>TaskId</code> across Rust and types the
+  remaining wire Work IDs as <code>WorkId</code> across Rust, Swift, and
+  <code>server_schema.json</code>. No SQLite migration; stored bytes do not
+  change. No Swift UI changes.
 </p>
 
 <section data-region="person">
@@ -51,7 +52,7 @@
 <section data-region="architecture">
   <h2>How it works</h2>
   <p>
-    One strict identity type now runs from tracker import and SQLite decode
+    One strict identity type now runs from tracker import and SQLite decode/writes
     through Machine routing to the wire schema and Swift models. Select a
     subsystem to inspect its diff and invariants.
   </p>
@@ -62,8 +63,8 @@
         <lf-node key="model" title="WorkId" kicker="loopflow-model" delta="-TaskId, +v8 mint" diff="changed">
           Sole Rust Work identity; absorbs creation marker and tracker mapping.
         </lf-node>
-        <lf-node key="storage" title="SQLite decode" kicker="loopflow-storage" delta="strict FromSql" diff="changed">
-          Direct <code>WorkId</code> row decode and indexed <code>is_routable_task</code>.
+        <lf-node key="storage" title="SQLite decode &amp; writes" kicker="loopflow-storage" delta="strict FromSql" diff="changed">
+          Direct <code>WorkId</code> row decode, typed writes, and indexed <code>is_routable_task</code>.
         </lf-node>
         <lf-node key="routing" title="Exact routing" kicker="work_route · machine/task" delta="edge-only selector" diff="changed">
           <code>addressed_work</code> resolves once; routing below takes <code>&amp;WorkId</code>.
@@ -104,15 +105,23 @@
       </section>
 
       <section data-panel="node:storage">
-        <h3>Strict SQLite decode and primary-key routing check</h3>
+        <h3>Strict SQLite decode, typed writes, and indexed routing check</h3>
         <p>
           SQLite row readers decode Work IDs through <code>WorkId</code>'s strict
           <code>FromSql</code> implementation instead of <code>TaskId::from_raw</code>.
           Malformed stored IDs fail the query with
           <code>FromSqlConversionFailure</code> rather than passing through as raw strings.
+          Planning and tracker writes carry <code>&amp;WorkId</code> directly
+          (<code>enqueue_change</code> and <code>enqueue_project</code> collapse into
+          <code>enqueue_edit</code> keyed by <code>ActionOwner</code>), leaving
+          <code>enqueue_record_change</code> as the sole string-keyed entry for released
+          multi-table records.
         </p>
         <lf-file path="rust/loopflow-storage/src/sqlite/children.rs" lines="816-835">
           <lf-note line="817">Replaces six-way selector lookups below routing with one indexed check that still excludes repository root rows.</lf-note>
+        </lf-file>
+        <lf-file path="rust/loopflow-storage/src/sqlite/tracker_actions.rs" lines="459-490">
+          <lf-note line="471">Only remaining <code>WorkId::parse</code> on a Task ID inside storage; see Outside findings item 3.</lf-note>
         </lf-file>
         <table>
           <thead><tr><th>Surface</th><th>Contract for future work</th></tr></thead>
@@ -198,6 +207,12 @@
       Left as a small follow-up rather than widening this PR.
     </li>
     <li>
+      <strong>Left plan-exchange <code>WorkValue</code> fields as text for now.</strong>
+      Typing <code>WorkValue::{TaskParent, CommentTask, ProjectWave, TaskProject}</code>
+      makes a Machine strict about what it accepts from a peer's plan exchange;
+      that wants its own store probe on parent and comment columns first.
+    </li>
+    <li>
       <strong>Exact-ID routing rejects bare tracker UUIDs sent directly on the wire.</strong>
       Previously the selector fallback below <code>route_to</code> would still
       find a local <code>task_&lt;hex&gt;</code> row from a bare tracker UUID.
@@ -256,13 +271,28 @@
     <button data-lf='{"kind":"work.create","title":"Collapse kind-tagged Work refs (WorkRef, ChildRef, ActionOwner) onto WorkId"}'>File Task: collapse kind-tagged refs</button>
   </lf-component>
 
-  <lf-component name="decision" id="d3" title="3. Make RepositoryId, ProjectId, and WaveId strict and drop WorkSelector's opaque-ID fallback" recommendation="File Task">
+  <lf-component name="decision" id="d3" title="3. Type Work IDs inside plan exchange values (TaskParent, CommentTask, ProjectWave, TaskProject)" recommendation="File Task">
     <p>
-      The 40 remaining <code>WorkId::parse(x.as_str())</code> calls in Rust all
-      convert lenient <code>RepositoryId</code>, <code>ProjectId</code>, or
-      <code>WaveId</code> values. <code>WorkSelector::id()</code>'s
-      opaque-historical fallback is dead once decode is strict and can go in the
-      same follow-up.
+      <code>WorkValue::TaskParent</code>, <code>CommentTask</code>,
+      <code>ProjectWave</code>, and <code>TaskProject</code> still carry IDs as
+      <code>String</code> / <code>Option&lt;String&gt;</code> read from SQLite as
+      text (<code>planning_write.rs:179</code>), beside <code>MemoryOwner(WorkId)</code>.
+      <code>tracker_actions::enqueue_record_change(table, id: &amp;str)</code> is
+      the remaining string-keyed entry for released planning records and holds the
+      only in-storage <code>WorkId::parse(id)</code> for a Task. Typing these makes
+      a Machine strict about a peer's plan exchange; probe both stores' parent and
+      comment columns before changing them.
+    </p>
+    <button data-lf='{"kind":"work.create","title":"Type Work IDs inside plan exchange values (TaskParent, CommentTask, ProjectWave, TaskProject)"}'>File Task: type plan exchange IDs</button>
+  </lf-component>
+
+  <lf-component name="decision" id="d4" title="4. Make RepositoryId, ProjectId, and WaveId strict and drop WorkSelector's opaque-ID fallback" recommendation="File Task">
+    <p>
+      The 56 remaining <code>WorkId::parse(x.as_str())</code> calls in Rust
+      (over half in tests) all convert lenient <code>RepositoryId</code>,
+      <code>ProjectId</code>, or <code>WaveId</code> values.
+      <code>WorkSelector::id()</code>'s opaque-historical fallback is dead once
+      decode is strict and can go in the same follow-up.
     </p>
     <button data-lf='{"kind":"work.create","title":"Make RepositoryId, ProjectId and WaveId strict and drop WorkSelector opaque-ID fallback"}'>File Task: strict sibling IDs</button>
   </lf-component>
@@ -286,9 +316,14 @@
     <button data-value="2a">2a — File Task (recommended)</button>
     <button data-value="2b">2b — Drop</button>
   </div>
-  <div data-choice="c3" data-label="3. Strict RepositoryId / ProjectId / WaveId + drop WorkSelector opaque fallback">
-    <p>3. Track making sibling IDs strict and removing <code>WorkSelector::id()</code>'s dead fallback?</p>
+  <div data-choice="c3" data-label="3. Type Work IDs inside plan exchange values">
+    <p>3. Track typing <code>WorkValue::{TaskParent, CommentTask, ProjectWave, TaskProject}</code> and retiring <code>enqueue_record_change</code>'s string key?</p>
     <button data-value="3a">3a — File Task (recommended)</button>
     <button data-value="3b">3b — Drop</button>
+  </div>
+  <div data-choice="c4" data-label="4. Strict RepositoryId / ProjectId / WaveId + drop WorkSelector opaque fallback">
+    <p>4. Track making sibling IDs strict and removing <code>WorkSelector::id()</code>'s dead fallback?</p>
+    <button data-value="4a">4a — File Task (recommended)</button>
+    <button data-value="4b">4b — Drop</button>
   </div>
 </section>

@@ -280,6 +280,47 @@ fn pi_missing_conversation_is_not_recreated() {
 }
 
 #[tokio::test]
+async fn pi_startup_preserves_model_rejection_before_warnings() {
+    let mut config = AgentConfig::default();
+    let (_ledger, _env, recording) = fixture(&mut config);
+    config.agent.model = Some("unknown-model".into());
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let mut pi = PiDriver::new(
+        &crate::harness::launch_for_test(loopflow_harness::HarnessKind::Pi, &config, &recording),
+        tx,
+    );
+    let error = pi.start().await.unwrap_err();
+    assert_eq!(
+        error.downcast_ref(),
+        Some(&crate::agent::AgentFailure::ModelUnavailable),
+        "{error}"
+    );
+    assert!(error.to_string().contains("unknown-model"));
+}
+
+#[tokio::test]
+async fn pi_extension_failure_before_prompt_ack_does_not_retry_or_resume() {
+    let mut config = AgentConfig::default();
+    let (_ledger, _env, recording) = fixture(&mut config);
+    config.agent.model = Some("unpersisted".into());
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let mut pi = PiDriver::new(
+        &crate::harness::launch_for_test(loopflow_harness::HarnessKind::Pi, &config, &recording),
+        tx,
+    );
+    pi.start().await.unwrap();
+    assert_eq!(pi.agent_session(), None);
+    let error = pi.send_input("early extension error").await.unwrap_err();
+    assert!(!error.is::<crate::agent::AgentFailure>());
+    assert!(error.to_string().contains("pi_extension_error"));
+    let events = completed(&mut rx).await;
+    assert!(
+        matches!(events.as_slice(), [.., ConversationEvent::Error {code, ..}, ConversationEvent::TurnCompleted { .. }] if code == "pi_extension_error")
+    );
+    pi.stop().await.unwrap();
+}
+
+#[tokio::test]
 async fn pi_rejected_prompt_and_malformed_stream_remain_failures() {
     let mut config = crate::agent::AgentConfig::default();
     let (_ledger, _env, recording) = fixture(&mut config);
@@ -290,14 +331,15 @@ async fn pi_rejected_prompt_and_malformed_stream_remain_failures() {
         tx,
     );
     pi.start().await.unwrap();
-    assert!(pi
-        .send_input("reject")
-        .await
-        .unwrap_err()
-        .to_string()
-        .contains("Model not found"));
+    let error = pi.send_input("reject").await.unwrap_err();
+    assert_eq!(
+        error.downcast_ref(),
+        Some(&crate::agent::AgentFailure::SignedOut)
+    );
+    let events = completed(&mut rx).await;
+    assert!(events.iter().any(|event| matches!(event, ConversationEvent::Error { code, message, .. } if code == "pi_signed_out" && message.contains("No API key"))));
     assert!(matches!(
-        completed(&mut rx).await.last(),
+        events.last(),
         Some(ConversationEvent::TurnCompleted {
             status: Lifecycle::Failed,
             ..

@@ -12,6 +12,10 @@ if "--version" in sys.argv:
     sys.exit(0)
 
 args = sys.argv[1:]
+if "unknown-model" in args:
+    print('Error: Model "unknown-model" not found. Use --list-models to see available models.', file=sys.stderr)
+    print("Warning: check settings", file=sys.stderr)
+    sys.exit(1)
 file = (
     Path(args[args.index("--session") + 1])
     if "--session" in args
@@ -21,7 +25,7 @@ file = (
 ASK = Path(os.environ.get("LF_HOME", ".")) / "ask-question"
 # And this one to make any prompt start a turn that never ends on its own.
 HOLD = Path(os.environ.get("LF_HOME", ".")) / "hold-turn"
-if not file.exists():
+if not file.exists() and "unpersisted" not in args:
     file.write_text('{"type":"session","id":"fixture","version":3}\n')
 
 
@@ -188,8 +192,11 @@ for line in sys.stdin:
     elif command == "prompt":
         text = request["message"]
         _record(text)
+        if text == "early extension error":
+            _emit({"type": "extension_error", "error": "503 Service Unavailable"})
+            continue
         if text == "reject":
-            response.update(success=False, error="Model not found: fixture")
+            response.update(success=False, error="No API key found for the selected model.")
         else:
             response["data"] = {"disposition": "started"}
     _emit(response)

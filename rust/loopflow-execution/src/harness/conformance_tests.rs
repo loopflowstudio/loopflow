@@ -434,9 +434,9 @@ fn each_harness_classifies_its_own_refusals() {
                 ("opencode_error", "Your refresh token was revoked", CredentialInvalidated),
             ],
             Pi => &[
-                ("pi_error", "Your refresh token was revoked", CredentialInvalidated),
-                ("pi_error", "Usage limit reached", UsageLimit),
-                ("pi_error", "Model is not available", ModelUnavailable),
+                ("pi_model_error", r#"401 {"error":{"type":"authentication_error","message":"invalid x-api-key"}}"#, CredentialInvalidated),
+                ("pi_model_error", "You have hit your ChatGPT usage limit (plus plan)", UsageLimit),
+                ("pi_model_error", r#"Error: Model "absent" not found. Use --list-models to see available models."#, ModelUnavailable),
             ],
             // agy 1.5.13 signed out and with an unknown model. The quota
             // wording is from its binary's strings.
@@ -505,16 +505,18 @@ fn codex_uses_provider_evidence_not_quota_phrases() {
     );
 }
 
-/// Claude and Codex leave a transient failure to lf; the others retry their own.
 #[test]
-fn a_transient_failure_is_lfs_to_retry_only_where_the_provider_does_not() {
+fn transient_failures_retry_in_a_fresh_process_for_supported_harnesses() {
     for harness in HarnessKind::ALL {
         let retried = super::launcher(harness)
             .classify_failure("fixture_error", "connection reset")
             .is_some();
         assert_eq!(
             retried,
-            matches!(harness, HarnessKind::Claude | HarnessKind::Codex),
+            matches!(
+                harness,
+                HarnessKind::Claude | HarnessKind::Codex | HarnessKind::Pi
+            ),
             "{harness:?}"
         );
     }

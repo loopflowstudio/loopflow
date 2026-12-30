@@ -13,7 +13,8 @@ use loopflow_model::id::AgentSessionId;
 mod failure;
 pub use failure::{classify, Failure};
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, Clone, serde::Serialize, thiserror::Error)]
+#[error("{code}: {message}")]
 pub struct TurnError {
     code: &'static str,
     message: String,
@@ -27,7 +28,11 @@ impl TurnError {
         }
     }
 
-    fn model(message: &str) -> Self {
+    pub fn code(&self) -> &'static str {
+        self.code
+    }
+
+    pub fn model(message: &str) -> Self {
         Self::new(
             classify(message).map_or("pi_model_error", Failure::code),
             message,

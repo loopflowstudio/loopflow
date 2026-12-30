@@ -5340,8 +5340,12 @@ fn held_inbox_providers_roll_over_cold_threads_and_keep_drafts() {
                 let data = home.join(".local/share/opencode");
                 std::fs::create_dir_all(&data).unwrap();
                 let db = rusqlite::Connection::open(data.join("opencode.db")).unwrap();
-                db.execute_batch("CREATE TABLE session_message(id,session_id,type,seq,data)")
-                    .unwrap();
+                db.execute_batch(
+                    "CREATE TABLE session_message(id,session_id,type,seq,data);
+                     CREATE TABLE session_v2(id TEXT PRIMARY KEY);
+                     INSERT INTO session_v2 VALUES('ses_old');",
+                )
+                .unwrap();
                 db.execute(
                     "INSERT INTO session_message VALUES('request','ses_old','user',1,?1)",
                     [json!({"text":previous}).to_string()],

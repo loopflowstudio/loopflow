@@ -102,15 +102,12 @@ pub fn resolve_session_config(
         config.conversation_context = request.conversation_context;
     }
     if resumes_native {
-        if let Some(native) = session
-            .artifact_key
-            .as_deref()
-            .map(|key| store.input_provider_session(key))
-            .transpose()?
-            .flatten()
-        {
-            config.resume_token = Some(native.agent_session);
-        }
+        config.resume_token = crate::transcript::saved_thread(
+            &store,
+            session,
+            None,
+            &crate::ops::session::resume_diagnostic,
+        )?;
     }
     Ok(config)
 }

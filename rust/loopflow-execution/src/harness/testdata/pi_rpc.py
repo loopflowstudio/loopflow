@@ -1,6 +1,7 @@
 # Isolated Pi 1.3 protocol stand-in; no provider, credential or network access.
 import json
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -13,7 +14,10 @@ if "--version" in sys.argv:
 
 args = sys.argv[1:]
 if "unknown-model" in args:
-    print('Error: Model "unknown-model" not found. Use --list-models to see available models.', file=sys.stderr)
+    print(
+        'Error: Model "unknown-model" not found. Use --list-models to see available models.',
+        file=sys.stderr,
+    )
     print("Warning: check settings", file=sys.stderr)
     sys.exit(1)
 file = (
@@ -38,7 +42,12 @@ def _ensure_session():
         file.write_text('{"type":"session","id":"fixture","version":3}\n')
 
 
-if "lazy-session" not in args and "unpersisted" not in args and not (trace and trace.exists()):
+marker = HOLD.with_name("empty-pi")
+empty_start = marker.read_text() if marker.exists() else None
+if empty_start:
+    marker.unlink()
+    file = Path.cwd() / "abandoned.jsonl"
+elif "lazy-session" not in args and "unpersisted" not in args and not (trace and trace.exists()):
     _ensure_session()
 
 
@@ -178,6 +187,18 @@ if "--mode" not in args:
         )
 
     _callback({"type": "session_start"})
+    if empty_start:
+        if empty_start == "kill-holder":
+            # The viewer only detaches. The holder owns this fixture's native process.
+            parent = os.getppid()
+            command = subprocess.check_output(
+                ["/bin/ps", "-p", str(parent), "-o", "command="], text=True
+            )
+            assert command.strip().endswith("/lf holder run"), command
+            signal.signal(signal.SIGHUP, signal.SIG_IGN)
+            os.kill(parent, signal.SIGKILL)
+            marker.with_name("holder-killed").touch()
+        sys.exit(9)
     _callback({"type": "ui_prompt_start", "turn": None, "pendingInput": 1})
     _callback({"type": "ui_prompt_end", "turn": None})
     _record(args[-1] if "--" in args else "")

@@ -67,7 +67,7 @@ fn losing_input_claim_rolls_back_capture_and_provider_reservation() {
     next.input_published = false;
     let before = store.session_history(&session.id, 0, 0).unwrap();
     assert!(
-        attachment::claim_session_input(&store, next.clone(), None, &second, || panic!(
+        attachment::claim_session_input(&store, next.clone(), None, None, &second, || panic!(
             "reserved process needs no close"
         ))
         .is_err()
@@ -96,6 +96,7 @@ fn losing_input_claim_rolls_back_capture_and_provider_reservation() {
     assert!(attachment::claim_session_input(
         &store,
         next.clone(),
+        None,
         Some(&attachment),
         &second,
         || { panic!("reserved process needs no close") }
@@ -117,6 +118,7 @@ fn losing_input_claim_rolls_back_capture_and_provider_reservation() {
     assert!(attachment::claim_session_input(
         &store,
         next.clone(),
+        None,
         Some(&attachment),
         &second,
         || { panic!("live owner must be refused before closing its provider") }
@@ -137,12 +139,29 @@ fn losing_input_claim_rolls_back_capture_and_provider_reservation() {
             false,
         )
         .unwrap();
-    let (admitted, claimed) =
-        attachment::claim_session_input(&store, next.clone(), Some(&attachment), &second, || {
-            panic!("reserved process needs no close")
-        })
-        .unwrap();
+    let (admitted, claimed) = attachment::claim_session_input(
+        &store,
+        next.clone(),
+        Some(&"saved".into()),
+        Some(&attachment),
+        &second,
+        || panic!("reserved process needs no close"),
+    )
+    .unwrap();
     assert_eq!(admitted.artifact_key, next.artifact_key);
+    assert_eq!(
+        store.session_thread(&session.id).unwrap(),
+        Some("saved".into())
+    );
+    assert_eq!(
+        store
+            .input_provider_session(admitted.input_key().unwrap())
+            .unwrap()
+            .unwrap()
+            .agent_session
+            .as_str(),
+        "saved"
+    );
     assert_eq!(admitted.completed_at, Some(10));
     assert_ne!(admitted.captured, session.captured);
     assert_eq!(claimed.lf_process_id, Some(second.clone()));
@@ -158,12 +177,15 @@ fn losing_input_claim_rolls_back_capture_and_provider_reservation() {
     assert_eq!(reserved.parent_lf_process_id.as_ref(), Some(&second));
     assert!(reserved.completed_at.is_none());
     next.artifact_key = Some(loopflow_storage::session_record::new_artifact_key());
-    assert!(
-        attachment::claim_session_input(&store, next, Some(&claimed), &first, || panic!(
-            "reserved process needs no close"
-        ))
-        .is_err()
-    );
+    assert!(attachment::claim_session_input(
+        &store,
+        next,
+        None,
+        Some(&claimed),
+        &first,
+        || panic!("reserved process needs no close")
+    )
+    .is_err());
     assert_eq!(store.session_history(&session.id, 0, 0).unwrap(), history);
 }
 

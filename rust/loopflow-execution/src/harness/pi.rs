@@ -620,24 +620,20 @@ pub fn observe_native(
     );
     let thread = AgentSessionId::from(file);
     let startup = value["type"] == "session_start";
-    let boundary = if startup {
-        NativeBoundary::Activate {
-            source: "pi_session_start",
+    let activate = NativeBoundary::Activate {
+        source: "pi_session_start",
+    };
+    let boundary = if persisted(&thread) {
+        // A file can already exist at session_start. Establish ownership
+        // before recording it, just as for a file created on a later turn.
+        if startup {
+            store.with_provider_context(adapter, file, activate, || Ok(()))?;
         }
+        NativeBoundary::SavedTurn
     } else {
-        NativeBoundary::Turn
+        activate
     };
     store.with_provider_context(adapter, file, boundary, || {
-        let attachment = store.session_attachment(&adapter.session)?.ok_or_else(|| {
-            crate::store::StoreError::InvalidAuthority("Pi has no attachment".into())
-        })?;
-        let mut writer = FactWriter::new(
-            store.clone(),
-            adapter.session.to_string(),
-            Some(attachment),
-            Default::default(),
-        );
-        writer.record(&[ProviderFact::SessionObserved(thread.clone()).into()])?;
         let session = store
             .session(&adapter.session)?
             .ok_or_else(|| crate::store::StoreError::InvalidData("Pi Session missing".into()))?;
@@ -658,15 +654,17 @@ pub fn observe_native(
             },
         )?;
         if startup {
-            crate::session_record::write_provider_session(
-                &crate::session_record::capture_dir(&input)
-                    .map_err(|e| crate::store::StoreError::InvalidData(e.to_string()))?,
-                &thread,
-                None,
-            )
-            .map_err(|e| crate::store::StoreError::InvalidData(e.to_string()))?;
             return Ok(());
         }
+        let attachment = store.session_attachment(&adapter.session)?.ok_or_else(|| {
+            crate::store::StoreError::InvalidAuthority("Pi has no attachment".into())
+        })?;
+        let mut writer = FactWriter::new(
+            store.clone(),
+            adapter.session.to_string(),
+            Some(attachment),
+            Default::default(),
+        );
         let decoded = pi_decode::native(&thread, value)
             .map_err(|e| crate::store::StoreError::InvalidData(e.to_string()))?;
         writer.record(&decoded)

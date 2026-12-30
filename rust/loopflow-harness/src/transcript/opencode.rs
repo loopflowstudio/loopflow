@@ -29,6 +29,18 @@ pub(super) fn open(store: &Path) -> Result<Connection> {
     Ok(connection)
 }
 
+pub fn has_session(store: &Path, id: &str) -> Result<bool> {
+    has_session_in(&open(store)?, id)
+}
+
+pub(super) fn has_session_in(db: &Connection, id: &str) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM session_v2 WHERE id=?1)",
+        [id],
+        |row| row.get(0),
+    )?)
+}
+
 /// Conversation `id`'s messages, oldest first.
 pub(crate) fn messages(store: &Path, id: &str) -> Result<Vec<Value>> {
     let connection = open(store)?;
@@ -384,6 +396,8 @@ mod tests {
     fn an_opencode_conversation_is_found_by_its_directory_since_a_time() {
         let home = store(&[]);
         let source = super::store(home.path());
+        assert!(super::has_session(&source, "ses").unwrap());
+        assert!(!super::has_session(&source, "never-saved").unwrap());
         let written = written_in(&source, Path::new("/work"), 1_794_327_000);
         assert_eq!(written, [("ses".to_owned(), 1_794_327_909)]);
         assert!(written_in(&source, Path::new("/work"), 1_794_328_000).is_empty());

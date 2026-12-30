@@ -32,6 +32,19 @@ fn rate_limited_fixture(refused: bool) -> Fixture {
 }
 
 impl Fixture {
+    fn record_codex_turn(&self) {
+        let script = support::codex_app_server_script("done", "")
+            .replace(
+                "read -r thread_start",
+                "read -r thread_start\nprintf '%s' \"$thread_start\" > \"$HOME/received.json\"",
+            )
+            .replace(
+                "read -r turn_start",
+                "read -r turn_start\nprintf '%s' \"$turn_start\" > \"$HOME/turn.json\"",
+            );
+        fs::write(self.home.path().join("bin/codex"), script).unwrap();
+    }
+
     fn dispatches(&self) -> String {
         fs::read_to_string(self.home.path().join("dispatches")).unwrap()
     }
@@ -220,6 +233,17 @@ if os.path.basename(sys.argv[0]) in ('claude','codex'):
 if '--append-system-prompt-file' in args:
     record['context'] = open(args[args.index('--append-system-prompt-file')+1]).read()
 stream = '--input-format' in args
+failure = Path.home() / 'fail-start'
+if failure.exists():
+    mode = failure.read_text()
+    failure.unlink()
+    if mode == 'hook':
+        import subprocess
+        settings = json.loads(Path(args[args.index('--settings')+1]).read_text())
+        hook = settings['hooks']['SessionStart'][0]['hooks'][0]['command']
+        event = dict(session_id=args[args.index('--session-id')+1], hook_event_name='SessionStart', source='startup')
+        subprocess.run(hook, shell=True, input=json.dumps(event).encode(), check=True)
+    sys.exit('abandoned launch')
 if stream:
     message = json.loads(sys.stdin.readline())
     record['input'] = message
@@ -235,6 +259,12 @@ with open(os.environ['HOME']+'/received.json.tmp', 'w') as out:
 os.replace(os.environ['HOME']+'/received.json.tmp', os.environ['HOME']+'/received.json')
 if stream:
     token = args[args.index('--resume')+1] if '--resume' in args else os.urandom(16).hex()
+    project = Path(native) / 'projects' / 'fixture'
+    project.mkdir(parents=True, exist_ok=True)
+    transcript = project / (token + '.jsonl')
+    if '--resume' in args and not transcript.exists():
+        sys.exit('No conversation found')
+    transcript.write_text('{}\n')
     print(json.dumps({'type':'system','subtype':'init','session_id':token}), flush=True)
     message['session_id'] = token
     print(json.dumps(message), flush=True)
@@ -537,6 +567,7 @@ fn opencode_startup_failure_reports_its_exit_and_keeps_diagnostics() {
         stderr.contains("opencode exited with exit status: 23"),
         "{stderr}"
     );
+    assert_eq!(fixture.threads(&fixture.session()).0, None);
     let logs = files_named(fixture.home.path(), "opencode.stderr.log");
     assert_eq!(logs.len(), 1, "{logs:?}");
     assert_eq!(
@@ -2182,16 +2213,7 @@ fn provider_switch_imports_session_history_with_current_policy() {
         .to_string(),
     )
     .unwrap();
-    let script = support::codex_app_server_script("done", "")
-        .replace(
-            "read -r thread_start",
-            "read -r thread_start\nprintf '%s' \"$thread_start\" > \"$HOME/received.json\"",
-        )
-        .replace(
-            "read -r turn_start",
-            "read -r turn_start\nprintf '%s' \"$turn_start\" > \"$HOME/turn.json\"",
-        );
-    fs::write(fixture.home.path().join("bin/codex"), script).unwrap();
+    fixture.record_codex_turn();
     fixture.settings("claude", true, false);
     let imported = fixture.run(&[
         "-b",
@@ -2692,6 +2714,143 @@ fn contextual_resume_uses_scope_and_recovers_unassociated_checkouts() {
     }
 }
 
+impl Fixture {
+    fn prepare_request(&self, provider: &str) -> String {
+        self.create_wave();
+        support::prepare_native_conversation(
+            &self.home.path().join("machine/loopflow.db"),
+            self.repo.path(),
+            provider,
+            None,
+            "original request",
+        )
+    }
+
+    fn threads(&self, id: &str) -> (Option<String>, Option<String>) {
+        machine_db(self.home.path())
+            .query_row(
+                "SELECT c.provider_thread, s.provider_thread FROM agent_sessions s
+                 JOIN session_inputs c ON c.seq=s.current_capture WHERE s.id=?1",
+                [id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap()
+    }
+
+    fn assert_opening(&self, id: &str, label: &str) {
+        let output = self
+            .command()
+            .args(["session", "list", "--all", "--json"])
+            .output()
+            .unwrap();
+        success(&output);
+        let rows: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let row = rows
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == id)
+            .unwrap_or_else(|| panic!("{id} {label} {rows}"));
+        assert_eq!(row["action"]["label"], label, "{row}");
+    }
+
+    fn fail_claude_start(&self, argv: &[&str], hook: bool) {
+        fs::write(
+            self.home.path().join("fail-start"),
+            if hook { "hook" } else { "exit" },
+        )
+        .unwrap();
+        let output = self.command().args(argv).output().unwrap();
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains("abandoned launch"),
+            "{output:?}"
+        );
+    }
+}
+
+#[test]
+fn a_headless_turn_on_an_unsaved_conversation_starts_then_resumes() {
+    let fixture = Fixture::new("claude");
+    let id = fixture.prepare_request("claude");
+    fixture.fail_claude_start(&["-a", "claude", "resume", &id], false);
+    assert_eq!(fixture.threads(&id), (None, None));
+    for hook in [false, true] {
+        fixture.fail_claude_start(&["-a", "claude", "resume", &id], hook);
+        let (saved, selected) = fixture.threads(&id);
+        assert_eq!(saved, None);
+        assert_eq!(selected.is_some(), hook);
+    }
+    fixture.assert_opening(&id, "Try again");
+    let first = fixture.run(&["-b", "steer", &id, "say ok"]);
+    assert!(!args(&first).contains(&"--resume"));
+    let thread = fixture.threads(&id).0.unwrap();
+    fs::write(fixture.home.path().join("fail-start"), "exit").unwrap();
+    let failed = fixture
+        .command()
+        .args(["-b", "steer", &id, "fail before init"])
+        .output()
+        .unwrap();
+    assert!(!failed.status.success());
+    assert!(!fixture.home.path().join("fail-start").exists());
+    assert_eq!(fixture.threads(&id).0.as_ref(), Some(&thread));
+    fixture.assert_opening(&id, "Open here");
+    let again = fixture.run(&["-b", "steer", &id, "again"]);
+    pair(&again, "--resume", &thread);
+}
+
+#[test]
+fn a_headless_turn_on_an_unsaved_conversation_can_switch_or_recover_missing_history() {
+    for (source, target, stale) in [
+        ("claude", "codex", false),
+        ("claude", "claude", true),
+        ("claude", "codex", true),
+        ("codex", "codex", true),
+        ("codex", "claude", true),
+    ] {
+        let fixture = Fixture::new(source);
+        let id = fixture.prepare_request(source);
+        fixture.record_codex_turn();
+        if source == "codex" {
+            // Expire an actual saved rollout, including its provider-side history.
+            fixture.run(&["-b", "steer", &id, "first turn"]);
+            assert!(fixture.threads(&id).0.is_some());
+            let home = fixture.home.path().join(".codex");
+            fs::rename(home.join("sessions"), home.join("expired")).unwrap();
+        } else {
+            fixture.fail_claude_start(&["-i", "resume", &id], false);
+        }
+        if stale && source == "claude" {
+            // Before LOO-1008 a failed launch left its assigned UUID in both columns.
+            let db = machine_db(fixture.home.path());
+            let missing = "11111111-1111-4111-8111-111111111111";
+            db.execute(
+                "UPDATE agent_sessions SET provider_thread=?1 WHERE id=?2",
+                [missing, &id],
+            )
+            .unwrap();
+            db.execute(
+                "UPDATE session_inputs SET provider_thread=?1
+                 WHERE seq=(SELECT current_capture FROM agent_sessions WHERE id=?2)",
+                [missing, &id],
+            )
+            .unwrap();
+        }
+        let launch = fixture.run(&["-b", "-a", target, "steer", &id, "continue here"]);
+        let input = if target == "codex" {
+            assert_eq!(launch["method"], "thread/start");
+            fs::read_to_string(fixture.home.path().join("turn.json")).unwrap()
+        } else {
+            assert!(!args(&launch).contains(&"--resume"));
+            launch["input"].to_string()
+        };
+        let (_, rest) = input
+            .split_once("original request")
+            .unwrap_or_else(|| panic!("{source} to {target} stale={stale} {input}"));
+        assert!(rest.contains("continue here"), "{input}");
+    }
+}
+
 #[test]
 fn provider_rejected_resume_keeps_the_selected_conversation() {
     let fixture = Fixture::new("claude:sonnet");
@@ -2980,27 +3139,70 @@ fn pi_native_crash_keeps_the_paid_step_and_interrupts_the_turn() {
 }
 
 #[test]
+fn pi_unsaved_start_allows_a_headless_turn_but_a_deleted_file_refuses_it() {
+    for managed in [false, true] {
+        let fixture = pi_fixture();
+        let id = if managed {
+            let id = fixture.prepare_request("pi");
+            fs::write(fixture.home.path().join("machine/empty-pi"), "exit").unwrap();
+            let failed = fixture
+                .command()
+                .args(["-i", "resume", &id])
+                .output()
+                .unwrap();
+            assert!(!failed.status.success());
+            assert!(fixture.threads(&id).1.is_some());
+            id
+        } else {
+            let provider = fixture.home.path().join("bin/pi");
+            let original = fs::read(&provider).unwrap();
+            fs::write(&provider, "#!/bin/sh\nexit 9\n").unwrap();
+            let failed = fixture
+                .command()
+                .args(["-i", ":", "Initial input"])
+                .output()
+                .unwrap();
+            assert!(!failed.status.success());
+            fs::write(&provider, original).unwrap();
+            fixture.session()
+        };
+        assert_eq!(fixture.threads(&id).0, None);
+        let launch = fixture.run(&["-b", "steer", &id, "continue here"]);
+        assert!(!args(&launch).contains(&"--session"));
+        let saved = fixture.threads(&id).0.unwrap();
+        fs::remove_file(saved).unwrap();
+        let failed = fixture
+            .command()
+            .args(["-b", "steer", &id, "again"])
+            .output()
+            .unwrap();
+        assert!(!failed.status.success());
+        let stderr = String::from_utf8_lossy(&failed.stderr);
+        assert!(
+            stderr.contains("Pi conversation file is missing"),
+            "{stderr}"
+        );
+    }
+}
+
+#[test]
 fn pi_native_failed_start_reopens_without_replacing_the_loopflow_session() {
     let fixture = pi_fixture();
-    fixture.create_wave();
-    let prepared = crate::support::prepare_native_conversation(
-        &fixture.home.path().join("machine/loopflow.db"),
-        fixture.repo.path(),
-        "pi",
-        None,
-        "Initial input",
-    );
-    let provider = fixture.home.path().join("bin/pi");
-    let original = fs::read(&provider).unwrap();
-    fs::write(&provider, "#!/bin/sh\nexit 9\n").unwrap();
+    let id = fixture.prepare_request("pi");
+    fs::write(fixture.home.path().join("machine/empty-pi"), "kill-holder").unwrap();
     let failed = fixture
         .command()
-        .args(["-i", "resume", &prepared])
+        .args(["-i", "resume", &id])
         .output()
         .unwrap();
-    assert!(!failed.status.success());
-    let id = fixture.session();
-    fs::write(&provider, original).unwrap();
+    assert!(!failed.status.success(), "{failed:?}");
+    assert!(
+        fixture.home.path().join("machine/holder-killed").exists(),
+        "{failed:?}"
+    );
+    let (saved, selected) = fixture.threads(&id);
+    assert_eq!(saved, None);
+    assert!(selected.unwrap().ends_with("abandoned.jsonl"));
     let resumed = fixture
         .command()
         .args(["-i", "resume", &id])

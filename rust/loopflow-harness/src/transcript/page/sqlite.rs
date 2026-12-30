@@ -107,13 +107,7 @@ impl<'a> Store<'a> {
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?;
-        if first.is_none()
-            && !db.query_row(
-                "SELECT EXISTS(SELECT 1 FROM session_v2 WHERE id=?1)",
-                [id],
-                |row| row.get::<_, bool>(0),
-            )?
-        {
+        if first.is_none() && !opencode::has_session_in(db, id)? {
             return Err(SourceMissing.into());
         }
         let last: Option<(i64, String, i64)> = db

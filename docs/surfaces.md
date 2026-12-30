@@ -844,9 +844,10 @@ Checkpoint · ship-review                         Steer instead
   beside **Open full page** (opening the compiled page inline in
   **Companion → Review** on Desktop and Mobile). Picking an
   option adds the same pending note to your next message and syncs selection
-  state with the full page. On Desktop, both the Session and Workspace must
-  be bound. If the Workspace falls outside the current Review scope,
-  **Open full page** switches to the Work that owns it.
+  state with the full page. On Desktop, inline choices require both the
+  Session and Workspace to be bound. An unbound Session in a bound Workspace
+  shows a clickable page path. Opening a page outside the current Review
+  scope switches to the Work that owns the Workspace.
 - **Per-turn checkout diff cards.** After turns where tracked or untracked
   checkout files changed between turn-boundary snapshots, Chat inserts a
   collapsed card labelled **Checkout changes observed between snapshots · N

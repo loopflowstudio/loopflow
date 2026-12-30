@@ -739,16 +739,15 @@ private struct WorkSessionPane: View {
             openTask: openTask,
             openPullRequest: { openLink(TerminalHyperlink(pullRequest: $0, beside: self.checkout?.pullRequest?.url)) },
             openLink: openLink,
-            readPage: pageFiles.map { files, _ in
+            readPage: pageFiles.map { files in
                 { path, maxBytes in
                     try await query.workspaceFile(files, path: path, maxBytes: maxBytes)
                 }
             },
-            openPage: pageFiles.map { files, owner in
+            openPage: pageFiles.map { files in
                 { path in
-                    let included = work.map { window.store.projection.includes(owner, under: $0) } == true
-                    let target = ViewAddress.Target.page(machineId: files.machine, workspace: files.workspace, path: path)
-                    window.navigate(to: .init(place: included ? selection : .work(owner), target: target))
+                    window.openLink(.page(path: path, fragment: nil),
+                                    files: .workspace(place: selection, machine: files.machine, workspace: files.workspace))
                 }
             },
             openChanges: work.map { _ in

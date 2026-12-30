@@ -348,6 +348,7 @@ final class WorkWindow {
         return composer
     }
 
+    // Files open in the supplied place. Pages keep the canvas when its Review includes the owner.
     enum LinkFiles {
         case workspace(place: ViewAddress.Place, machine: String, workspace: WorkspaceId?)
         case landed
@@ -364,7 +365,11 @@ final class WorkWindow {
         case (.page, .landed), (.file, .landed):
             notices.post(Notice(ReviewLanding.filesUnavailable))
         case let (.page(path, fragment), .workspace(_, machine, workspace)):
-            navigate(to: .init(place: canvas, target: .page(machineId: machine, workspace: workspace,
+            guard let place = pagePlace(machine: machine, workspace: workspace) else {
+                notices.post(Notice("Review pages require a bound Workspace."))
+                return
+            }
+            navigate(to: .init(place: place, target: .page(machineId: machine, workspace: workspace,
                                                             path: path, fragment: fragment)))
         case let (.file(file), .workspace(place, machine, workspace)):
             do {
@@ -376,6 +381,16 @@ final class WorkWindow {
         case (.refused(let reason), _):
             notices.post(Notice(reason))
         }
+    }
+
+    private func pagePlace(machine: String, workspace: WorkspaceId?) -> ViewAddress.Place? {
+        let projection = store.projection
+        let scope = projection.workID(for: canvas)
+        guard let workspace, let owner = projection.workID(for: .workspace(machineId: machine, id: workspace)) else {
+            return scope == nil ? nil : canvas
+        }
+        if let scope, projection.includes(owner, under: scope) { return canvas }
+        return .work(owner)
     }
 
     func openDeepLink(_ url: URL, using query: RegistryQuery) {

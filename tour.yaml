@@ -1,0 +1,15 @@
+at: 8311dd5f0f976fb804d0a053408e476572368d29
+first:
+  - path: docs/surfaces.md
+    why: Behavior as documented
+  - path: swift/LoopflowMac/Work/WorkWindow.swift
+    why: Page-link owner routing
+  - path: swift/LoopflowMac/Work/WorkCompanionStore.swift
+    why: Changes Machine preference
+  - path: swift/LoopflowMac/Work/WorkTreeProjection.swift
+    why: Shared Session Workspace place
+  - path: swift/LoopflowTests/
+    why: Tests
+hide:
+  - path: swift/LoopflowTests/Fixtures/design_ratchet_baseline.json
+    why: Ratchet baseline number

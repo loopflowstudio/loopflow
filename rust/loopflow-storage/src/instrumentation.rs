@@ -155,7 +155,7 @@ pub mod testing {
         conn.execute_batch(
             "CREATE TABLE tasks(rank INTEGER);
              CREATE TABLE revisions(revision INTEGER);
-             INSERT INTO revisions VALUES (0);
+             INSERT INTO revisions (revision) VALUES (0);
              CREATE TRIGGER task_update AFTER INSERT ON tasks WHEN NEW.rank > 0
              BEGIN UPDATE revisions SET revision = revision + 1; END;",
         )
@@ -163,7 +163,7 @@ pub mod testing {
         observe(&conn);
         let work = [0, 1].map(|rank| {
             measure(|| {
-                conn.execute("INSERT INTO tasks VALUES (?1)", [rank])
+                conn.execute("INSERT INTO tasks (rank) VALUES (?1)", [rank])
                     .unwrap()
             })
             .1

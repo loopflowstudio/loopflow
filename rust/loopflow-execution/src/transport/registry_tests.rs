@@ -278,6 +278,18 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
     let mut view = View::attach_sized(&terminal, None, 96);
     view.wait_for("first-ready");
     wait_until("viewer size to reach the PTY", || listing().cols == 96);
+    let report = Incoming {
+        id: 2,
+        request: Request::Placement {
+            placement: Some("desktop-shell".into()),
+        },
+    };
+    view.socket
+        .write_all(&frame(Tag::Request, &serde_json::to_vec(&report).unwrap()))
+        .unwrap();
+    // A later remote viewer never reports placement.
+    let mut remote = View::attach_sized(&terminal, None, 96);
+    remote.wait_for("first-ready");
     let old_terminal = listing();
 
     let mut child = shell(
@@ -336,6 +348,21 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
         assert_eq!((cycle.pid, cycle.previous.code), (next, Some(0)));
     }
     view.wait_for("size: 24 96");
+    remote.wait_for("size: 24 96");
+    wait_until("local placement on the replacement attachment", || {
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT attached_terminal_id FROM agent_sessions WHERE id=?1",
+                [&session.id],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .unwrap()
+            .as_deref()
+            == Some("desktop-shell")
+    });
     assert!(view.position.unwrap() > old_terminal.written);
     assert_eq!(
         view.tags

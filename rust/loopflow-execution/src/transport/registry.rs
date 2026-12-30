@@ -120,8 +120,8 @@ pub struct Start {
 
 /// The revision of the viewer protocol following the answer. The first exchange stays fixed,
 /// so either side of an install reads the other's revision.
-// Revision 4: every view types; attach carries no input claim.
-pub const REVISION: u32 = 4;
+// Revision 5 adds server titles and local viewer placement reports.
+pub const REVISION: u32 = 5;
 
 /// Where connections to held terminals enter the server.
 pub fn entrance() -> Result<PathBuf> {
@@ -272,6 +272,11 @@ struct Entry {
 /// onto the `held-status` worker thread.
 pub(super) enum StoreWork {
     ProgramStatus(TerminalId, Records),
+    ViewerPlacement {
+        session: String,
+        attachment: crate::process::SessionAttachment,
+        placement: Option<String>,
+    },
     EndShellJobs {
         terminal: TerminalId,
         pid: u32,
@@ -1410,6 +1415,17 @@ fn run_store_worker(
         for action in actions {
             match action {
                 StoreWork::ProgramStatus(..) => unreachable!("separated above"),
+                StoreWork::ViewerPlacement {
+                    session,
+                    attachment,
+                    placement,
+                } => {
+                    if let Err(error) = crate::journal::process_ledger().and_then(|store| {
+                        store.record_session_terminal(&session, &attachment, placement.as_deref())
+                    }) {
+                        tracing::debug!(%error, %session, "cannot record viewer placement");
+                    }
+                }
                 StoreWork::EndShellJobs { terminal, pid } => {
                     let is_shell = crate::journal::process_ledger()
                         .and_then(|store| store.is_shell_terminal(&terminal))

@@ -27,8 +27,9 @@ struct OwnerStreamTests {
         #expect(throws: (any Error).self) { try stream.receive(OwnerStream.frame(.reply, body: unexpected)) }
     }
 
-    @Test func remoteDirectoryAdvancesTheStreamAndTheNextOwnerEventArrives() throws {
-        let wire = try loadFixtureData("owner/directory.bin")
+    @Test(arguments: ["directory", "title"])
+    func hostReportsAdvanceTheStreamAndTheNextOwnerEventArrives(_ report: String) throws {
+        let wire = try loadFixtureData("owner/\(report).bin")
         for size in [1, 7, wire.count] {
             var stream = try observed()
             var events: [TerminalEvent] = []
@@ -37,7 +38,7 @@ struct OwnerStreamTests {
             }
             #expect(events.count == 1)
             guard case .sizing(let sizing) = events.first else {
-                Issue.record("The event following a directory report must still arrive"); return
+                Issue.record("The event following a host report must still arrive"); return
             }
             #expect(sizing, "The owner event names this viewer")
             #expect(stream.sizing)

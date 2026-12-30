@@ -163,6 +163,11 @@ pub enum Request {
     Theme {
         theme: serde_json::Value,
     },
+    /// Local viewers report their host once. Null clears an earlier placement.
+    Placement {
+        #[serde(deserialize_with = "Option::deserialize")]
+        placement: Option<String>,
+    },
     /// The viewer is closing on purpose; keep nothing for it.
     Leave,
     /// Whether some view is attached and the native client is ready for it.
@@ -240,6 +245,7 @@ pub enum Event {
     Return {
         detach: String,
     },
+    Title(crate::terminal_title::TerminalNames),
     /// The execution's directory. Hosts read a terminal's foreground process as
     /// well as its reports, so the viewer enters it: host and viewer share a
     /// Machine, and the two sources must not disagree.
@@ -359,6 +365,14 @@ mod tests {
     use super::{encode, event, frame, Decoder, Event, Piece, Scanner, Tag, MAX_PAYLOAD};
 
     #[test]
+    fn clearing_placement_requires_explicit_null() {
+        let clear = r#"{"kind":"placement","placement":null}"#;
+        let request: super::Request = serde_json::from_str(clear).unwrap();
+        assert_eq!(serde_json::to_string(&request).unwrap(), clear);
+        assert!(serde_json::from_str::<super::Request>(r#"{"kind":"placement"}"#).is_err());
+    }
+
+    #[test]
     fn mobile_observer_fixture_is_the_actual_owner_stream() {
         let mut bytes = frame(
             Tag::Reply,
@@ -402,6 +416,39 @@ mod tests {
             bytes,
             include_bytes!("../../../../tests/fixtures/dto/owner/observer.bin")
         );
+    }
+
+    #[test]
+    fn mobile_title_fixture_keeps_owner_event_sequence() {
+        use crate::terminal_title::{TerminalNames, WorkspaceName};
+
+        let events = [
+            Event::Title(TerminalNames {
+                terminal: "LOO-12 Retry".into(),
+                workspace: Some(WorkspaceName::new("LOO-12", "Budget")),
+            }),
+            Event::Title(TerminalNames {
+                terminal: "Chat".into(),
+                workspace: None,
+            }),
+            Event::Owner {
+                viewer: Some("mobile-viewer".into()),
+                name: None,
+                held: true,
+            },
+        ];
+        let mut bytes = Vec::new();
+        let mut scanner = Scanner::new("fixture-nonce");
+        for (seq, report) in (3..).zip(events) {
+            let payload = event("fixture-nonce", seq, report.clone());
+            assert_eq!(scanner.scan(&payload), vec![Piece::Event(seq, report)]);
+            bytes.extend(frame(Tag::Aside, &payload));
+        }
+        assert_eq!(
+            bytes,
+            include_bytes!("../../../../tests/fixtures/dto/owner/title.bin")
+        );
+        assert!(serde_json::from_str::<Event>(r#"{"type":"title","terminal":"Chat"}"#).is_err());
     }
 
     #[test]

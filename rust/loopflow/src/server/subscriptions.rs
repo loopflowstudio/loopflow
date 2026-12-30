@@ -828,63 +828,65 @@ impl Producer {
 
         const WATCH_INSTALL_WAIT: Duration = Duration::from_secs(2);
         let mut failures = 0u32;
-        let mut retry_at = None;
-        let mut install_by = None;
+        enum Wait {
+            Idle,
+            Missing(PathBuf),
+            Installing(Instant),
+            Stalled,
+            Retry(Instant),
+        }
+        let mut wait = Wait::Idle;
         loop {
             let generation = lock(&self.requested).generation;
             let room = Materializing::reserve().await?;
-            let (returned, reading, missing) = tokio::task::spawn_blocking(move || {
-                let mut missing = None;
-                let reading = match files.reading() {
-                    Ok(TaskFilesReading::Installing) => Ok(None),
-                    Ok(TaskFilesReading::Missing(body, path)) => {
-                        missing = Some(path.join(".git"));
-                        Ok(Some(serde_json::to_value(body)?))
+            let frame;
+            (files, frame, wait, failures) = tokio::task::spawn_blocking(move || {
+                let live = |body| own_frame(None, Some(&serde_json::to_value(body)?)).map(Some);
+                let frame = match files.reading() {
+                    Ok(TaskFilesReading::Current(body)) => {
+                        failures = 0;
+                        wait = Wait::Idle;
+                        live(body)?
                     }
-                    Ok(TaskFilesReading::Current(body)) => Ok(Some(serde_json::to_value(body)?)),
-                    Err(error) => Err(error),
+                    Ok(TaskFilesReading::Missing(body, path)) => {
+                        failures = 0;
+                        wait = Wait::Missing(path.join(".git"));
+                        live(body)?
+                    }
+                    Ok(TaskFilesReading::Installing) => {
+                        let now = Instant::now();
+                        match wait {
+                            Wait::Installing(bound) if now < bound => None,
+                            Wait::Installing(_) | Wait::Stalled => {
+                                wait = Wait::Stalled;
+                                Some(own_frame(
+                                    Some("filesystem watch is still starting".into()),
+                                    None,
+                                )?)
+                            }
+                            _ => {
+                                wait = Wait::Installing(now + WATCH_INSTALL_WAIT);
+                                None
+                            }
+                        }
+                    }
+                    Err(error) => {
+                        if Error::refused(&error, ErrorCode::Unavailable).code
+                            != ErrorCode::Unavailable
+                        {
+                            return Err(error);
+                        }
+                        // Joins, marks and planning writes can re-read the same refusal.
+                        if !matches!(wait, Wait::Retry(_)) {
+                            failures = failures.saturating_add(1);
+                            wait = Wait::Retry(Instant::now() + retry_delay(failures));
+                        }
+                        Some(own_frame(Some(error.to_string()), None)?)
+                    }
                 };
-                anyhow::Ok((files, reading, missing))
+                Ok((files, frame, wait, failures))
             })
             .await??;
-            files = returned;
-            let mut deadline = None;
-            let frame = match reading {
-                Ok(None) => {
-                    retry_at = None;
-                    let bound =
-                        *install_by.get_or_insert_with(|| Instant::now() + WATCH_INSTALL_WAIT);
-                    if Instant::now() < bound {
-                        deadline = Some(bound);
-                        None
-                    } else {
-                        Some(own_frame(
-                            Some("filesystem watch is still starting".into()),
-                            None,
-                        )?)
-                    }
-                }
-                Ok(Some(body)) => {
-                    failures = 0;
-                    retry_at = None;
-                    install_by = None;
-                    Some(own_frame(None, Some(&body))?)
-                }
-                Err(error) => {
-                    if Error::refused(&error, ErrorCode::Unavailable).code != ErrorCode::Unavailable
-                    {
-                        return Err(error);
-                    }
-                    install_by = None;
-                    // A mark, join or planning wake can re-read the same refusal.
-                    // Only a new failed attempt advances the backoff.
-                    deadline = Some(*retry_at.get_or_insert_with(|| {
-                        failures = failures.saturating_add(1);
-                        Instant::now() + retry_delay(failures)
-                    }));
-                    Some(own_frame(Some(error.to_string()), None)?)
-                }
-            };
             if let Some(frame) = frame {
                 self.publish(frame, generation, room)?;
             } else {
@@ -893,18 +895,21 @@ impl Producer {
             tokio::select! {
                 _ = self.wake.notified() => {}
                 changed = wait_planning_change(&mut revisions, &mut last_planning) => changed?,
-                _ = async { sleep_until(deadline.expect("armed deadline")).await }, if deadline.is_some() => {
-                    if retry_at.take().is_some() {
+                _ = async {
+                    match &wait {
+                        Wait::Idle | Wait::Stalled => std::future::pending().await,
+                        Wait::Installing(at) | Wait::Retry(at) => sleep_until(*at).await,
+                        Wait::Missing(git) => loop {
+                            tokio::time::sleep(Duration::from_secs(1)).await;
+                            if git.exists() { break; }
+                        },
+                    }
+                } => {
+                    if matches!(wait, Wait::Retry(_)) {
                         files.retry();
+                        wait = Wait::Idle;
                     }
                 }
-                _ = async {
-                    let git = missing.expect("missing checkout");
-                    loop {
-                        tokio::time::sleep(Duration::from_secs(1)).await;
-                        if git.exists() { break; }
-                    }
-                }, if missing.is_some() => {}
             }
         }
     }

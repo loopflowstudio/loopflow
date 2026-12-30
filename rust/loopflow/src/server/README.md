@@ -81,21 +81,10 @@ twice.
 `workspace.files.find` returns `TaskFileInventory` with two required fields,
 `paths` and `truncated`. Search includes ignored files under `.lf/scratch/`.
 
-`workspace.files.watch` subscribes to `TaskFilesRevision` for one bound
-Workspace (`{ workspace_id, machine }`). Opening confirms immediately without
-waiting on the watcher; the first reading waits asynchronously up to 2 s for
-watch installation (holding no blocking thread, `observe::Cache` lock, or
-`Materializing` permit) before emitting
-`unavailable: "filesystem watch is still starting"` (`body: null`). Watch
-refusals and runtime watch errors stay in-stream as `unavailable` frames with
-1 s–60 s exponential backoff—preserving backoff across unrelated planning
-writes, sibling joins, and marks (which re-send the held frame unless the
-recorded checkout path changed)—so relayed subscriptions do not reconnect on a
-loop. When a live Workspace's checkout is absent on disk, the subscription
-emits `checkout: null` and stats `<checkout>/.git` once per second until the
-checkout appears, returns, or is replaced in place, or until the Workspace
-ends. See
-[Watching Workspace files](../../../../docs/server.md#watching-workspace-files).
+For [`workspace.files.watch`](../../../../docs/server.md#watching-workspace-files),
+release the blocking thread, cache lock and `Materializing` permit before
+waiting for installation. Marks, joins and unrelated planning writes may
+replay a refusal but must preserve its retry deadline.
 
 Work operations use typed IDs. `run.show`, `steer.get`, `steer.retract`, and
 Session-addressed operations carry their ID alongside required-nullable

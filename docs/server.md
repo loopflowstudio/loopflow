@@ -854,56 +854,22 @@ tracker and Tasks canceled only upstream stay open here.
 
 ### Watching Workspace files
 
-Subscribe to `workspace.files.watch` on the Machine hosting a bound Workspace
-to follow working-tree invalidations (`revision`) and scratch page stamps
-(`scratch_files`):
+`workspace.files.watch` confirms a bound Workspace immediately. A missing
+or unbound Workspace fails at open with `not_found` or `invalid`. The first
+live checkout reading waits for watch installation. Its `revision` tracks
+working-tree changes and `scratch_files` carries scratch page stamps.
 
-```json
-{
-  "type": "subscribe",
-  "id": "fw-1",
-  "operation": {
-    "kind": "workspace.files.watch",
-    "workspace_id": "ws_00000000000000000000000000000001",
-    "machine": null
-  },
-  "resume": null
-}
-```
+Direct and relayed subscriptions stay open through these interruptions.
 
-If the checkout's filesystem watch is refused (for example, Linux `inotify`
-watch limits or an unreadable subdirectory) or takes longer than two seconds
-to install, the subscription stays open and emits an in-stream `unavailable`
-reading (`body: null`) instead of an unverified live reading followed by a
-terminal error:
-
-```json
-{
-  "type": "reading",
-  "id": "fw-1",
-  "resume": "checkpoint-1",
-  "frame": {
-    "answers": null,
-    "unavailable": "filesystem watch is still starting",
-    "body": null,
-    "work": null,
-    "read_at": null
-  }
-}
-```
-
-Once watching succeeds, the same subscription emits a live reading with
-`unavailable: null` and `body` carrying `checkout`, `revision`, and
-`scratch_files`.
-
-| Situation | What `workspace.files.watch` does |
+| Situation | Reading and recovery |
 |---|---|
-| Missing or unbound Workspace at open | Fails immediately with `not_found` or `invalid` before confirming the subscription. |
-| Watch installation takes longer than 2 s | Confirms the subscription immediately and keeps unrelated Work reads responsive; emits `unavailable: "filesystem watch is still starting"` at 2 s while keeping the watch registered, then promotes to a live reading (or transitions to the OS error) when installation finishes. |
-| Watch installation refused or runtime watch error | Drops the failed watch, emits one `unavailable` reading with the reason (`body: null`), and retries with exponential backoff from 1 s up to 60 s on both direct and relayed subscriptions without duplicate frames or reconnecting the relay. |
-| Live Workspace checkout missing at open or moved aside | Emits a live reading (`unavailable: null`) with `checkout: null`, `revision: null`, and `scratch_files: []`, and checks `<checkout>/.git` once per second (stat-only). When the checkout appears, returns, or is replaced in place, the server reinstalls the watch, emits `checkout` with a new `revision`, and delivers subsequent edits without a planning write. |
-| Workspace ended | Emits `checkout: null` and stops checking the path. |
-| Non-`unavailable` error (such as a store reader-floor mismatch) | Terminates the subscription with `type: "error"`. |
+| Installation takes over 2 seconds | `unavailable: "filesystem watch is still starting"` with `body: null`. Installation continues. |
+| Installation fails or a running watch reports an error | `unavailable` gives the reason and `body` is null. Retries start after 1 second and double up to 60 seconds. Identical failures are suppressed. |
+| Checkout missing at open or moved aside | The body has `checkout: null`, `revision: null`, and `scratch_files: []`. The server checks `<checkout>/.git` once per second until the checkout returns or the Workspace ends. |
+
+When watching resumes, the same stream delivers a fresh revision with
+`unavailable: null`. Ending the Workspace clears the checkout and stops
+polling. Other errors, including store version mismatches, end the stream.
 
 ### Repositories and usage
 

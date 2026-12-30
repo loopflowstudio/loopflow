@@ -541,26 +541,19 @@ impl SqliteStore {
             scope_kind = primary_scope_sql("s"),
         ))?;
         let rows = query.query_map(rusqlite::params_from_iter(work), |row| {
-            Ok((|| {
-                let work = row
-                    .get::<_, Option<String>>(9)?
-                    .map(|work| WorkId::parse(&work))
-                    .transpose()
-                    .map_err(invalid)?;
-                Ok(MachineSession {
-                    agent: session_process_identity(row)?,
-                    id: row.get(7)?,
-                    title: row.get(8)?,
-                    work,
-                    interactive: row.get(10)?,
-                    unviewed: row.get(11)?,
-                    available_at: row.get(12)?,
-                    dormant: row.get(13)?,
-                    workspace: row.get::<_, Option<String>>(14)?.map(WorkspaceId::from_raw),
-                })
-            })())
+            Ok(MachineSession {
+                agent: session_process_identity(row)?,
+                id: row.get(7)?,
+                title: row.get(8)?,
+                work: row.get(9)?,
+                interactive: row.get(10)?,
+                unviewed: row.get(11)?,
+                available_at: row.get(12)?,
+                dormant: row.get(13)?,
+                workspace: row.get::<_, Option<String>>(14)?.map(WorkspaceId::from_raw),
+            })
         })?;
-        rows.map(|row| row?).collect()
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 }
 

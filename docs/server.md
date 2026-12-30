@@ -634,22 +634,20 @@ An unknown ticket and a ticket issued to another admission both return
 it is completed. `sessions` omits a conversation whose terminal stopped, so a
 client opens this one even when no row lists it.
 
-`SessionStatus.workspace_id` is required-nullable (`WorkspaceId | null`) on
-every Session status in `machine.state`, `machines.state`, `work.show`,
-`work.attend`, `work.auto`, and `session.show` (under `status`; `Session` has
-no top-level `workspace_id`). It names the live Workspace whose path equals or
-is the closest ancestor of the Session's normalized working directory, or `null`
-when the Session is outside every live Workspace (such as a primary checkout or
-a retired Workspace). A working directory inside an unregistered nested Git
-repository beneath a live Workspace maps to the enclosing Workspace.
+Every `SessionStatus` includes `workspace_id` (`WorkspaceId | null`) in
+`machine.state`, `machines.state`, `work.show`, `work.attend`, and `work.auto`.
+In `session.show`, read `status.workspace_id`.
+
+The closest live Workspace containing the Session’s normalized working
+directory wins, including an exact match. An unregistered nested Git
+repository still belongs to its enclosing Workspace. Outside all live
+Workspaces, the value is `null`.
 
 ```bash
-lf machine state --json | jq '.machines[].reading.value? // empty | (.works[].sessions[], .unbound_sessions[]) | {id, workspace_id}'
-```
-
-```json
-{"id": "session_00000000000000000000000000000001", "workspace_id": "ws_00000000000000000000000000000001"}
-{"id": "session_00000000000000000000000000000002", "workspace_id": null}
+lf machine state --json | jq '
+  .machines[].reading.value? // empty
+  | (.works[].sessions[], .unbound_sessions[])
+  | {id, workspace_id}'
 ```
 
 The server supplies `kind` on every Work in `work.ls` and `work.show`, including

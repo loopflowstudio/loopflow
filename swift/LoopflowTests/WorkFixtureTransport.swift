@@ -945,21 +945,23 @@ extension WorkFixtureTransport {
         guard let session = sessions[machine]?[id], let state = readings[machine]?.state else {
             throw FixtureError.invalidFixture
         }
-        var status = try Self.fields(session.status)
-        status["workspace_id"] = workspace.rawValue
         var fields = try Self.fields(session)
+        var status: [String: Any] = try Self.cast(fields["status"])
+        status["workspace_id"] = workspace.rawValue
         fields["status"] = status
         let moved: Session = try Self.decode(fields)
-        func updated(_ rows: [SessionStatus]) throws -> [[String: Any]] {
-            try rows.map { $0.id == id ? status : try Self.fields($0) }
+
+        func updated(_ rows: Any?) throws -> [[String: Any]] {
+            let rows: [[String: Any]] = try Self.cast(rows)
+            return rows.map { $0["id"] as? String == id ? status : $0 }
         }
         var body = try Self.fields(state)
-        body["unbound_sessions"] = try updated(state.unboundSessions)
-        body["works"] = try state.works.map { work in
-            var row = try Self.fields(work)
-            row["sessions"] = try updated(work.sessions)
-            return row
+        body["unbound_sessions"] = try updated(body["unbound_sessions"])
+        var works: [[String: Any]] = try Self.cast(body["works"])
+        for index in works.indices {
+            works[index]["sessions"] = try updated(works[index]["sessions"])
         }
+        body["works"] = works
         publish(try Self.decode(body), on: machine)
         publishSession(moved, on: machine)
     }

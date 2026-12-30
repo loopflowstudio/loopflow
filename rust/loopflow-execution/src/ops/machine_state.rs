@@ -271,34 +271,27 @@ fn sessions(
 ) -> anyhow::Result<BTreeMap<Option<String>, Vec<SessionStatus>>> {
     let mut sessions: BTreeMap<Option<String>, Vec<SessionStatus>> = BTreeMap::new();
     for session in store.machine_sessions(work)? {
-        if session.dormant {
-            let work = session.work.map(|work| work.to_string());
-            sessions.entry(work).or_default().push(SessionStatus {
-                availability: None,
-                id: session.id,
-                workspace_id: session.workspace,
-                title: session.title,
-                state: SessionState::Closed,
-            });
-            continue;
-        }
-        let evidence = session.agent.as_ref().map_or(
-            ProcessIdentityEvidence::Unknown,
-            session_projection::agent_evidence,
-        );
+        let evidence = if session.dormant {
+            ProcessIdentityEvidence::Dead
+        } else {
+            session.agent.as_ref().map_or(
+                ProcessIdentityEvidence::Unknown,
+                session_projection::agent_evidence,
+            )
+        };
         let state = super::session::session_state_from_evidence(
             evidence,
             session.interactive,
             session.unviewed,
         );
-        if state == SessionState::Closed {
+        if state == SessionState::Closed && !session.dormant {
             continue;
         }
         let available = evidence == ProcessIdentityEvidence::Live
             && session.available_at.is_some_and(|at| {
                 at <= observed_at || (crate::observe::active() && crate::observe::deadline(at))
             });
-        let work = session.work.map(|work| work.to_string());
+        let work = session.work.map(String::from);
         sessions.entry(work).or_default().push(SessionStatus {
             availability: available.then_some(SessionAvailability::Available),
             id: session.id,
@@ -1285,12 +1278,7 @@ mod tests {
                 .unwrap()
                 .expect("a Session on Machine state is gettable");
             assert_eq!(row.workspace_id.as_ref(), Some(&checkout.id));
-            assert_eq!(row.workspace_id, served.status.workspace_id);
-            assert_eq!(
-                row.availability, served.status.availability,
-                "machine.state and session.show must agree on availability of {}",
-                row.id
-            );
+            assert_eq!(row, &served.status);
         }
         let rows = |rows: &[SessionStatus]| {
             rows.iter()

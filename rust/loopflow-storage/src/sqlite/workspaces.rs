@@ -87,6 +87,11 @@ pub(crate) const RECORD_WORKSPACE_PR_COPY: &str =
         AND (merge_head_sha IS NULL OR merge_head_sha=?4)
         AND EXISTS(SELECT 1 FROM workspaces WHERE id=?1 AND ended_at IS NULL)";
 
+// Keep the registry key identical to the directory prefixes used by Session reads.
+fn path_key(path: &Path) -> std::borrow::Cow<'_, str> {
+    path.components().as_path().to_string_lossy()
+}
+
 fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<WorkspaceRecord> {
     Ok(WorkspaceRecord {
         id: WorkspaceId::from_raw(r.get::<_, String>(0)?),
@@ -236,7 +241,7 @@ impl SqliteStore {
         Ok(conn
             .query_row(
                 &format!("SELECT {COLUMNS} FROM workspaces WHERE path=?1 AND ended_at IS NULL"),
-                [path.components().as_path().to_string_lossy()],
+                [path_key(path)],
                 row,
             )
             .optional()?)
@@ -273,7 +278,7 @@ impl SqliteStore {
             ),
             params![
                 repo.as_str(),
-                path.components().as_path().to_string_lossy(),
+                path_key(path),
                 branch,
                 base_commit,
                 slug,
@@ -531,10 +536,7 @@ pub fn read_workspaces_at(
     ))?;
     let mut workspaces = std::collections::HashMap::new();
     for path in paths {
-        if let Some(workspace) = query
-            .query_row([path.components().as_path().to_string_lossy()], row)
-            .optional()?
-        {
+        if let Some(workspace) = query.query_row([path_key(path)], row).optional()? {
             workspaces.insert(path.clone(), workspace);
         }
     }
@@ -783,7 +785,7 @@ pub(super) fn write_task_checkout_in(conn: &Connection, task: &Task) -> StoreRes
         params![
             task.id.as_str(),
             task.repository_id.as_str(),
-            path.components().as_path().to_string_lossy(),
+            path_key(path),
             task.branch,
             task.base_commit,
             task.parent_pr_id.as_ref().map(TaskPrId::as_str),

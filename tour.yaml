@@ -1,14 +1,25 @@
-at: 1c8ee7f011c63dcd84717801967e9ce1e5dc8ac3
+at: 0a6ac8c1237800aaaeff3fefa5714bd6eca07011
 first:
   - path: docs/surfaces.md
-    why: Behavior contract for page owner queue
-  - path: swift/Loopflow/Views/QueuedNotesLine.swift
-    why: Shared footer naming the destination
-  - path: swift/Loopflow/Views/Chat/ChatPageCard.swift
-    why: Card writes the owner's queue
+    why: Behavior contract for page owner queue and footer
+  - path: docs/view-ontology.md
+    why: Registers the Chat card destination footer
   - path: swift/Loopflow/Views/Chat/SessionChatView.swift
+    why: ChatPages type bundling queue, reader, opener, destination
+  - path: swift/LoopflowMac/Work/WorkSessionDeckView.swift
+    why: Wires ChatPages from projection.pageOwner on Desktop
+  - path: swift/Loopflow/Views/Chat/ChatPageCard.swift
+    why: Renders controls and foreign-owner QueuedNotesLine footer
+  - path: swift/Loopflow/Views/QueuedNotesLine.swift
+    why: Shared page footer constructor used by Review and Chat
+  - path: swift/LoopflowiOS/WorkPanelsView.swift
+    why: Mobile ChatPages wiring
+  - path: swift/LoopflowiOS/SessionChatContainerView.swift
   - path: swift/LoopflowTests/WorkDesktopNavigationTests.swift
-    why: Cross-bound acceptance test
-hide:
-  - path: swift/LoopflowiOSTests/SimulatorCapture.swift
-    why: Harness refactor
+    why: Cross-bound acceptance test and WebKit ready check
+  - path: swift/LoopflowTests/WorkCompanionTests.swift
+    why: Binding matrix for pages and destination
+  - path: swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift
+    why: Adds cross-bound scene and updates unbound scene
+  - path: swift/LoopflowiOSTests/SessionChatTests.swift
+    why: Updates iOS card test to ChatPages

@@ -1,0 +1,17 @@
+at: 21618ca3dd0548d99e22777f49032dbf69bda7e4
+first:
+  - path: rust/loopflow-execution/src/transport/connection.rs
+    why: Reading DTO gains structured close
+  - path: rust/loopflow-execution/src/transport/relay.rs
+    why: Close tag maps to reading
+  - path: swift/LoopflowMac/Services/ServerConnection.swift
+    why: Swift decoder mirror
+  - path: swift/LoopflowMac/Services/Ghostty/GhosttyTerminalView.swift
+    why: Reattach decision
+  - path: tests/fixtures/dto/server_connection_reading_ended_replaced.json
+    why: Pinned wire shape
+  - path: docs/sessions.md
+    why: User-facing behavior
+hide:
+  - path: swift/LoopflowTests/
+    why: Test fixture fallout

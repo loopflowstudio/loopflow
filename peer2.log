@@ -1,0 +1,17 @@
+('machine', 'id') 0 home_45e25f2364d60cbd221cb1072d88d0ed
+ 
+('server', 'status', '--json') 0 {"socket":"/private/tmp/lf-501-c72c4a979bb27e45/machine.sock","ready":true, 
+peer revision 63
+('init', '-b', 'main') 0 Initialized empty Git repository in /private/tmp/tmpxae9uikk/new/src/demo/. 
+('-c', 'user.name=demo', '-c') 0 [main (root-commit) 26647a2] initial
+ 
+('work', 'create', 'Demo') 0 {
+  "task": {
+    "id": "ba37f995-198e-8f63-a781-d0236c667700",
+    "identi 
+('set', '--global', 'machine.tasks') 0 My Work: machine.tasks saved
+ 
+('work', 'update', 'ba37f995-198e-8f63-a781-d0236c667700') 1  Error: studio runs lf 0.16.1+8f36c8f97: Cannot read the server's handshake. Update the older installation.
+  Update studio: lf machine update studio
+  Or install studio's build here: lf install --revision 8f36c8f97
+

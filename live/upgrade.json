@@ -1,0 +1,1 @@
+{"type": "error", "id": null, "code": "incompatible", "sentence": "Server speaks protocol revisions 64\u201364; the client speaks 63\u201363; update the client", "machine": null, "data": {"server": {"min_revision": 64, "revision": 64}, "update": "client"}, "revisions": null}

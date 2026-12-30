@@ -1,0 +1,20 @@
+('machine', 'id') 0 home_6ad12cd4e8b402497178c8d042a6e949
+ 
+('server', 'status', '--json') 0 {"socket":"/private/tmp/lf-501-69dedabf4765ac53/machine.sock","ready":true, 
+peer revision 63
+('init', '-b', 'main') 0 Initialized empty Git repository in /private/tmp/tmpp34blwhc/new/src/demo/. 
+('-c', 'user.name=demo', '-c') 0 [main (root-commit) 4f1109a] initial
+ 
+('work', 'create', 'Demo') 0 {
+  "task": {
+    "id": "17d21d61-1052-889e-a5c7-d0f76c667700",
+    "identi 
+('set', '--global', 'machine.tasks') 0 My Work: machine.tasks saved
+ 
+('work', 'update', '17d21d61-1052-889e-a5c7-d0f76c667700') 1  Error: lf --machine studio exited with status 91 before answering. Check lf machine ls --check studio.
+
+Traceback (most recent call last):
+  File "/Users/jack/.lf/workspaces/loopflow-306e2db2/f2adba-separate-prose-guidance/.lf/scratch/peer.py", line 56, in <module>
+    assert res.returncode and 'studio runs lf' in res.stderr and 'lf machine update studio' in res.stderr and 'missing field' not in res.stderr
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

@@ -1,0 +1,28 @@
+upgrade {'type': 'error', 'id': None, 'code': 'incompatible', 'sentence': 'Server speaks protocol revisions 64–64; the client speaks 63–63; update the client', 'machine': None, 'data': {'server': {'min_revision': 64, 'revision': 64}, 'update': 'client'}, 'revisions': None}
+('init', '-b') 0 Initialized empty Git repository in /private/tmp/tmp70di0sw4/src/payments/.git/
+ 
+('-c', 'user.name=demo') 0 [main (root-commit) db30e20] initial
+ 
+('work', 'create') 0 {
+  "task": {
+    "id": "3f8c9821-e174-858d-99ee-c51d6c667700",
+    "identifier": "3f8c98",
+    "title": "Demo",
+    "short_name": null,
+    "parent_id": "repo_0b2af4c976b24a00b391181f807c9eb5",
+    "description": null,
+    "status": "unstarted",
+    "ended_at 
+moved {'type': 'error', 'id': '064b68e6-feec-47e9-8b1e-ef22ede3e438', 'code': 'not_found', 'sentence': 'Checkout missing at /private/tmp/tmp70di0sw4/src/payments. Found at /private/tmp/tmp70di0sw4/src/moved. Choose Reconnect in Repositories or run lf repo --relocate repo_0b2af4c976b24a00b391181f807c9eb5 from /private/tmp/tmp70di0sw4/src/moved.', 'machine': None, 'data': {'machine_id': 'home_73cc75c36dd90fac5ebe38d9bb6124ab', 'reason': 'checkout_missing', 'repository_id': 'repo_0b2af4c976b24a00b391181f807c9eb5'}, 'revisions': None}
+('run', '3f8c9821-e174-858d-99ee-c51d6c667700') 1  Error: Checkout missing at /private/tmp/tmp70di0sw4/src/payments. Found at /private/tmp/tmp70di0sw4/src/moved. Choose Reconnect in Repositories or run lf repo --relocate repo_0b2af4c976b24a00b391181f807c9eb5 from /private/tmp/tmp70di0sw4/src/moved.
+('repo', 'path') 1  Error: Checkout missing at /private/tmp/tmp70di0sw4/src/payments. Found at /private/tmp/tmp70di0sw4/src/moved. Choose Reconnect in Repositories or run lf repo --relocate repo_0b2af4c976b24a00b391181f807c9eb5 from /private/tmp/tmp70di0sw4/src/moved.
+unreadable {'type': 'error', 'id': 'dd3406e0-a5fb-49a1-aaf1-67b7609086c6', 'code': 'not_found', 'sentence': 'Checkout unreadable at /private/tmp/tmp70di0sw4/src/payments. Fix the path or run lf repo --relocate repo_0b2af4c976b24a00b391181f807c9eb5 from another checkout.', 'machine': 'Permission denied (os error 13)', 'data': {'machine_id': 'home_73cc75c36dd90fac5ebe38d9bb6124ab', 'reason': 'checkout_missing', 'repository_id': 'repo_0b2af4c976b24a00b391181f807c9eb5'}, 'revisions': None}
+('run', '3f8c9821-e174-858d-99ee-c51d6c667700') 1  Error: Checkout unreadable at /private/tmp/tmp70di0sw4/src/payments. Fix the path or run lf repo --relocate repo_0b2af4c976b24a00b391181f807c9eb5 from another checkout. Permission denied (os error 13)
+('repo', 'path') 0 /private/tmp/tmp70di0sw4/src/payments
+ 
+('work', 'update') 1  Error: sqlite error: database is locked
+
+Caused by:
+    0: database is locked
+    1: Error code 5: database is locked
+edit {'type': 'error', 'id': '352ab4c7-6f4b-42d8-bc10-d92f2be6a920', 'code': 'outcome_unknown', 'sentence': 'The request may have gone through. Inspect the affected work before retrying.', 'machine': 'sqlite error: database is locked', 'data': None, 'revisions': None}

@@ -145,7 +145,7 @@ struct WorkDesktopNavigationTests {
         #expect(projection.checkouts(for: .session(machineId: machine, id: unbound.id)) == (ended ? [] : [own]))
     }
 
-    @Test func boundChatReviewsAnUnboundWorkspaceFromEitherPlace() async throws {
+    @Test func boundChatReviewsAnUnboundWorkspaceFromEveryPlace() async throws {
         try await withLiveFixture(query: CompanionFixture.query()) { window, transport in
             let machine = await transport.localMachine()
             let state = try #require(window.store.machines[machine]?.state)
@@ -166,53 +166,80 @@ struct WorkDesktopNavigationTests {
             defer { mounted.contentView = nil }
             try await host.pressAX("Two viewers")
             #expect(window.deck.transcripts.reviewQueues[task].queued(onPage: path) == 1)
+            #expect(host.axElement("Open") == nil)
             try await host.pressAX("Open full page")
             #expect(window.canvas == address.place)
             #expect(window.restoringVisit.target == target)
+            try await expectViewersInReview(window)
 
-            let (review, reader) = CompanionFixture.mount(WorkDetailView(window: window, selection: window.canvas))
-            defer { review.contentView = nil }
-            let web = try await reader.waitForReviewPage(title: "Reconnect review")
-            let answer = try await web.callAsyncJavaScript("""
-                const state = await window.webkit.messageHandlers.loopflow.postMessage({type:'ready', build_id:'design'})
-                return state?.choices.test.value
-                """, arguments: [:], in: nil, contentWorld: .page)
-            #expect(answer as? String == "viewers")
-
-            let fromWorkspace = try await sessionChat(window, for: address, on: workspace).actions
-            #expect(fromWorkspace.readPage != nil)
-            let open = try #require(fromWorkspace.openPage)
-            open(path)
-            #expect(window.canvas == .work(task))
-            #expect(window.restoringVisit.target == target)
-            window.step(.back)
-            #expect(window.canvas == workspace)
-            fromWorkspace.openLink(.page(path: path, fragment: nil))
-            #expect(window.canvas == .work(task))
-            #expect(window.restoringVisit.target == target)
+            for place in [.work(task), workspace] {
+                let actions = try await sessionChat(window, for: address, on: place).actions
+                try #require(actions.pages).open(path)
+                #expect(window.canvas == .work(task))
+                #expect(window.restoringVisit.target == target)
+                try await expectViewersInReview(window)
+                if place == workspace {
+                    window.step(.back)
+                    #expect(window.canvas == workspace)
+                }
+                actions.openLink(.page(path: path, fragment: nil))
+                #expect(window.canvas == .work(task))
+                #expect(window.restoringVisit.target == target)
+            }
         }
     }
 
-    @Test func unboundChatOpensAReportedPageWithoutACommentQueue() async throws {
+    private func expectViewersInReview(_ window: WorkWindow) async throws {
+        let (review, reader) = CompanionFixture.mount(WorkDetailView(window: window, selection: window.canvas))
+        defer { review.contentView = nil }
+        let web = try await reader.waitForReviewPage(title: "Reconnect review")
+        let answer = try await web.callAsyncJavaScript("""
+            const state = await window.webkit.messageHandlers.loopflow.postMessage({type:'ready', build_id:'design'})
+            return state?.choices.test.value
+            """, arguments: [:], in: nil, contentWorld: .page)
+        #expect(answer as? String == "viewers")
+    }
+
+    @Test(arguments: [false, true])
+    func chatQueuesPageChoicesWithTheWorkspaceOwner(sessionBound: Bool) async throws {
         try await withLiveFixture(query: CompanionFixture.query()) { window, transport in
             let machine = await transport.localMachine()
             let state = try #require(window.store.machines[machine]?.state)
             let session = try #require(state.unboundSessions.first)
             let checkout = try #require(state.works.first?.workspaces.first)
             let owner = try #require(checkout.workId)
+            let other = try #require(window.store.projection.catalog.first { $0.work.shortName == "fixture-4" })
+            let task = sessionBound ? other.id : nil
             let address = WorkTreeProjection.SessionAddress(machine: machine, id: session.id)
             try await transport.setSessionWorkspace(checkout.id, for: session.id, on: machine)
-            try await awaitWorkChange { window.store.projection.session(address.place)?.value.workspaceId == checkout.id }
+            if let task { try await transport.bindSession(session.id, on: machine, to: task) }
+            try await awaitWorkChange {
+                window.store.projection.session(address.place)?.value.workspaceId == checkout.id &&
+                    window.store.projection.work(for: address) == task
+            }
 
             let chat = try await sessionChat(window, for: address)
-            #expect(chat.model.review == nil)
+            let queues = window.deck.transcripts.reviewQueues
+            #expect(chat.model.review === task.map { queues[$0] })
             let path = CompanionFixture.designPage
             chat.model.apply(.available(CompanionFixture.pageTranscript))
             let (mounted, host) = CompanionFixture.mount(chat)
             defer { mounted.contentView = nil }
-            try await host.pressAX(path)
+            try await host.waitForAX("Two viewers")
+            #expect(host.axElement("Open") == nil)
+            try await host.pressAX("Two viewers")
+            #expect(queues[owner].queued(onPage: path) == 1)
+            if let task { #expect(queues[task].items.isEmpty) }
+            let title = window.store.projection.title(for: .work(owner))
+            try await host.waitForAX("1 note goes with your next message in \(title)")
+            try await host.pressAX("Open")
+            #expect(window.canvas == .work(owner))
+            window.step(.back)
+            #expect(window.canvas == address.place)
+            try await host.pressAX("Open full page")
             #expect(window.canvas == .work(owner))
             #expect(window.restoringVisit.target == .page(machineId: machine, workspace: checkout.id, path: path))
+            try await expectViewersInReview(window)
         }
     }
 
@@ -303,10 +330,10 @@ struct WorkDesktopNavigationTests {
         #expect(try await fork("abc").identifier == "LOO-13")
 
         let actions = try await sessionChat(window, for: address).actions
-        let read = try #require(actions.readPage)
-        #expect(try await read(path, 1024).content == "demo")
-        let open = try #require(actions.openPage)
-        open(path)
+        let pages = try #require(actions.pages)
+        #expect(try await pages.read(path, 1024).content == "demo")
+        #expect(pages.elsewhere?.title == store.projection.title(for: .work(owner)))
+        pages.open(path)
         #expect(window.canvas == .work(owner))
         #expect(window.restoringVisit.target == .page(machineId: local, workspace: checkout.id, path: path))
     }

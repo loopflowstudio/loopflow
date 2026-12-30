@@ -16,6 +16,34 @@ public struct SessionChatCommand: Identifiable {
     }
 }
 
+/// Inline choices belong to the Work that opens the full page, which can differ from the Session's.
+@MainActor
+public struct ChatPages {
+    @MainActor
+    public struct Elsewhere {
+        let title: String
+        let open: () -> Void
+
+        public init(title: String, open: @escaping () -> Void) {
+            self.title = title
+            self.open = open
+        }
+    }
+
+    let comments: ReviewComments
+    let read: (String, UInt64) async throws -> TaskFileSnapshot
+    let open: (String) -> Void
+    let elsewhere: Elsewhere?
+
+    public init(comments: ReviewComments, read: @escaping (String, UInt64) async throws -> TaskFileSnapshot,
+                open: @escaping (String) -> Void, elsewhere: Elsewhere?) {
+        self.comments = comments
+        self.read = read
+        self.open = open
+        self.elsewhere = elsewhere
+    }
+}
+
 @MainActor
 public struct SessionChatActions {
     public typealias Complete = @MainActor (ChatCompletionTrigger) async -> ChatCompletions
@@ -32,9 +60,8 @@ public struct SessionChatActions {
     let retry: () -> Void
     let openTerminal: (() -> Void)?
     let openLink: @MainActor (TerminalHyperlink) -> Void
-    let readPage: ((String, UInt64) async throws -> TaskFileSnapshot)?
+    let pages: ChatPages?
     let openChanges: ((String, String) -> Void)?
-    let openPage: ((String) -> Void)?
     let readTurnDiffs: (() async throws -> [SessionTurnDiff])?
     let readPatch: ChatTurnDiffCard.ReadPatch?
     let openTask: ((String) -> Void)?
@@ -58,8 +85,7 @@ public struct SessionChatActions {
         openTask: ((String) -> Void)? = nil,
         openPullRequest: @escaping (UInt64) -> Void,
         openLink: @escaping @MainActor (TerminalHyperlink) -> Void,
-        readPage: ((String, UInt64) async throws -> TaskFileSnapshot)? = nil,
-        openPage: ((String) -> Void)? = nil,
+        pages: ChatPages? = nil,
         openChanges: ((String, String) -> Void)? = nil,
         readTurnDiffs: (() async throws -> [SessionTurnDiff])? = nil,
         readPatch: ((_ before: String, _ after: String) async throws -> TaskDiffSnapshot)? = nil,
@@ -81,9 +107,8 @@ public struct SessionChatActions {
         self.openTask = openTask
         self.openPullRequest = openPullRequest
         self.openLink = openLink
-        self.readPage = readPage
+        self.pages = pages
         self.openChanges = openChanges
-        self.openPage = openPage
         self.readTurnDiffs = readTurnDiffs
         self.readPatch = readPatch
         self.commands = commands
@@ -386,8 +411,7 @@ public struct SessionChatView: View {
     }
 
     private var pageCard: ((String) -> ChatPageCard)? {
-        guard let read = actions.readPage, let open = actions.openPage else { return nil }
-        return { ChatPageCard(path: $0, comments: model.review, read: read, open: open) }
+        actions.pages.map { pages in { ChatPageCard(path: $0, pages: pages) } }
     }
 
     private func willToggleDisclosure(_ wasExpanded: Bool) {

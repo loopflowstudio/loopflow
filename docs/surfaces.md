@@ -855,12 +855,12 @@ Checkpoint · ship-review                         Steer instead
   1 note goes with your next message in Auth rollout   Open
   ```
 
-  Click **Open** to switch to that Work and send the note. When the Session’s
-  own Work owns the page—including a bound Session viewed from an unbound
-  Workspace row, where the page opens under the Session’s Work without
-  appearing in its Review list—the note rides with this Chat’s next message
-  with no footer. If neither the Session nor its Workspace is bound, Chat
-  shows no card.
+  Click **Open** to switch to that Work. Your next message there sends the
+  note. When the page belongs to the Session’s Work, the note goes with this
+  Chat’s next message and the footer stays hidden. This also applies when you
+  view a bound Session from an unbound Workspace row. The page opens under
+  the Session’s Work without appearing in its Review list. If neither the
+  Session nor its Workspace is bound, Chat shows no card.
 - **Per-turn checkout diff cards.** After turns where tracked or untracked
   checkout files changed between turn-boundary snapshots, Chat inserts a
   collapsed card labelled **Checkout changes observed between snapshots · N

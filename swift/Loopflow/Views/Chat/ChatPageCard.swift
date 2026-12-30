@@ -3,9 +3,7 @@ import SwiftUI
 
 struct ChatPageCard: View {
     let path: String
-    let comments: ReviewComments?
-    let read: (String, UInt64) async throws -> TaskFileSnapshot
-    let open: (String) -> Void
+    let pages: ChatPages
 
     @State private var reading: ReviewPage?
     @Environment(\.palette) private var palette
@@ -13,7 +11,8 @@ struct ChatPageCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
-            if let page = reading, let comments {
+            if let page = reading {
+                let comments = pages.comments
                 HStack {
                     Text(verbatim: URL(fileURLWithPath: path).lastPathComponent).font(Typography.textStrong)
                     Spacer()
@@ -50,6 +49,11 @@ struct ChatPageCard: View {
                         }
                     }
                 }
+                if let elsewhere = pages.elsewhere {
+                    QueuedNotesLine(title: "Open", message: {
+                        QueuedNotesLine.sentence(count: comments.queued(onPage: path), destination: elsewhere.title)
+                    }, action: elsewhere.open)
+                }
             } else {
                 button(path)
             }
@@ -58,17 +62,16 @@ struct ChatPageCard: View {
         .padding(.horizontal, density.textInset)
         .padding(.vertical, Spacing.xs)
         .task(id: path) {
-            guard let comments else { return }
-            let page = try? await read(path, ReviewPage.maxBytes)
+            let page = try? await pages.read(path, ReviewPage.maxBytes)
             guard !Task.isCancelled else { return }
             let stamp = page.flatMap(ReviewPage.read)
-            if let stamp { _ = comments.pageReady(path: path, buildID: stamp.buildId) }
+            if let stamp { _ = pages.comments.pageReady(path: path, buildID: stamp.buildId) }
             reading = stamp
         }
     }
 
     private func button(_ title: String) -> some View {
-        Button { open(path) } label: {
+        Button { pages.open(path) } label: {
             Text(verbatim: title).underline().foregroundStyle(palette.linkInk).font(Typography.meta)
         }
         .buttonStyle(.plain)

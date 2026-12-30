@@ -189,8 +189,8 @@ struct WorkCompanionTests {
             try await host.waitForAX(Fixture.signature)
             #expect(await transport.fileWatches == [workspace.id])
             let chat = try await sessionChat(window, for: address).actions
-            #expect((chat.openPage != nil) == (sessionBound || workspaceBound))
-            #expect((chat.readPage != nil) == (sessionBound || workspaceBound))
+            #expect((chat.pages != nil) == (sessionBound || workspaceBound))
+            #expect((chat.pages?.elsewhere != nil) == (workspaceBound && !sessionBound))
             if !sessionBound { #expect(chat.forkTurn == nil) }
         }
     }

@@ -1,0 +1,79 @@
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-541-make-planning-writes/rust/loopflow)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.35s
+     Running tests/global_commands.rs (target/debug/deps/global_commands-26bd090f6fa0e124)
+
+running 46 tests
+test installation_uses_candidate_authority_from_any_checkout ... ignored, requires disposable OS installation: scripts/test_task_installation.py
+test global_skill_sync_exports_loopflow_and_prunes_native_copies ... ok
+test explicit_home_ignores_retired_control_home_pins ... ok
+test a_missing_skill_still_fails ... ok
+test context_targets_measure_checkout_wave_and_refresh_local_edits ... ok
+test machine_hub_sync_exchanges_the_checkout_plan ... ok
+test context_explanation_works_outside_git_and_preserves_unavailable_registry ... ok
+test private_install_leaves_an_unreadable_task_registry_untouched ... ignored, requires disposable OS installation: scripts/test_task_installation.py
+test machine_commands_and_catalog_work_without_git_or_a_repository ... ok
+test broken_git_metadata_is_not_treated_as_an_ordinary_folder ... ok
+test machine_state_and_work_show_name_the_running_step_agent ... ok
+test named_work_and_repository_catalog_use_real_checkout_scope has been running for over 60 seconds
+test open_delivers_exact_task_to_desktop_without_preparing_its_execution has been running for over 60 seconds
+test named_work_and_repository_catalog_use_real_checkout_scope ... ok
+test open_explain_preserves_state_and_matches_explicit_and_inferred_work has been running for over 60 seconds
+test open_explain_reads_a_plain_repository_without_initializing_or_launching has been running for over 60 seconds
+test repo_selection_carries_scoped_task_prefix_through_reads_and_writes has been running for over 60 seconds
+test open_delivers_exact_task_to_desktop_without_preparing_its_execution ... FAILED
+test open_explain_preserves_state_and_matches_explicit_and_inferred_work ... ok
+test open_explain_reads_a_plain_repository_without_initializing_or_launching ... ok
+test repo_selection_carries_scoped_task_prefix_through_reads_and_writes ... ok
+test repo_selection_rejects_another_tasks_identity_before_edit_or_checkout has been running for over 60 seconds
+test repo_selection_reports_resolved_missing_or_non_git_path_before_effects has been running for over 60 seconds
+test repo_selection_rejects_another_tasks_identity_before_edit_or_checkout ... ok
+test repo_selection_reports_resolved_missing_or_non_git_path_before_effects ... ok
+test repo_selection_uses_machine_root_or_explicit_checkout_without_registration ... ok
+test repository_concurrent_reconciliation_retains_one_identity ... ok
+test repository_errors_do_not_prevent_home_command_admission ... ok
+test repository_identity_binding_is_explicit_and_does_not_select_planning ... ok
+test repository_locators_isolate_machines_and_collapse_symlink_aliases has been running for over 60 seconds
+test repository_locators_isolate_machines_and_collapse_symlink_aliases ... ok
+test repository_move_keeps_identity_work_and_sibling_checkouts ... ok
+test repository_move_with_a_separate_git_directory_keeps_work_readable ... ok
+test repository_recovery_refuses_copies_and_reuses_verified_legacy_identity ... ok
+test repository_reuse_before_reopening_cannot_steal_work ... ok
+test scheduled_install_preserves_the_account_schedule_from_a_private_home ... ok
+test scoped_first_task_run_prepares_with_its_own_options ... ok
+test repository_upgrade_enrolls_retained_linked_work_without_manual_binding has been running for over 60 seconds
+test session_resume_explain_never_probes_or_claims_a_live_endpoint ... ok
+test resume_rollover_explains_the_decision_and_opens_a_waiting_thread has been running for over 60 seconds
+test session_resume_explain_observes_takeover_without_signaling_owned_client ... ok
+test session_resume_explain_preserves_missing_and_stale_evidence ... ok
+test session_resume_explain_shares_explicit_native_and_inferred_selection_without_effects ... ok
+test task_checkout_explain_reuses_explicit_and_inferred_work_without_effects ... ok
+test task_planning_explain_create_uses_piped_input_and_previews_the_project_joined ... ok
+test task_planning_explain_creation_provenance_follows_resolved_selection ... ok
+test task_planning_explain_retains_deletion_and_missing_evidence ... ok
+test task_planning_explain_validates_mutations_without_changing_checkpointed_storage ... ok
+test task_run_explain_explicit_and_checkout_inferred_actions_preserve_all_state ... ok
+test task_run_explain_reads_unstarted_work_without_preparing_it ... ok
+test the_public_machine_name_follows_the_global_setting_into_ownership_records ... ok
+test unnamed_peers_keep_their_identity_only_in_machine_data ... ok
+test work_ls_all_set_aside ... ok
+test work_show_prints_the_auto_mark ... ok
+test repository_upgrade_enrolls_retained_linked_work_without_manual_binding ... ok
+test resume_rollover_explains_the_decision_and_opens_a_waiting_thread ... ok
+
+failures:
+
+---- open_delivers_exact_task_to_desktop_without_preparing_its_execution stdout ----
+
+thread 'open_delivers_exact_task_to_desktop_without_preparing_its_execution' (170894173) panicked at rust/loopflow/tests/global_commands.rs:1186:5:
+assertion `left == right` failed
+  left: String("loopflow://.tmpcbQcGH/task/572eef")
+ right: String("loopflow://.tmpcbQcGH/task/572eef?session=1922d392dc6e485f8ff9c10dcdc7c784")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    open_delivers_exact_task_to_desktop_without_preparing_its_execution
+
+test result: FAILED. 43 passed; 1 failed; 2 ignored; 0 measured; 0 filtered out; finished in 300.20s
+
+error: test failed, to rerun pass `-p loopflow --test global_commands`

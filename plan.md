@@ -84,18 +84,11 @@ Must pass with:
 
 Pass 1 completed in `3e3200955`. At 20 → 2,000 Tasks, root creation held at 60 statements (3,546 → 3,337 VM steps), linked Project at 64 (3,969 → 3,751). Six focused tests, migration and formatting checks passed.
 
-## Review targets
-
-- **`local_planning::public_local_plan_matches_desktop` passes.** It fails on `3e3200955`: a repository's first Task now reads `rank: 1` (the repository row shares the channel and holds key `0`), and `tests/fixtures/dto/local_task.json:80` pins `"rank": 0`. Set the fixture to `1`; the Rust test is its only reader. Do not add an `id <> sync_channel` predicate to `next_rank` to win back `0` — the key is opaque by recorded direction.
-- **No other test pins a fresh Task's raw key.** Only `local_planning::` and `planning_lookup_tests::` were run in the `loopflow` crate (37 of 38 pass). Run the remaining candidates that create a Task through `create_task` and then read `rank`: `rust/loopflow/tests/machine_commands.rs`, `global_commands.rs`, `page_tests.rs`, `rust/loopflow/tests/work/status_tests.rs`, `subscribe.rs`, `task_adoption_tests.rs`, `repository_team_matrix.rs`, and `cargo test -p loopflow --test dto_fixtures`. Check with:
-  ```bash
-  env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') LOOPFLOW_TEST_LF=$PWD/target/debug/lf \
-    cargo test -p loopflow --lib -- local_planning:: status_tests:: subscribe:: task_adoption_tests:: repository_team_matrix:: < /dev/null
-  ```
-  The full `rust` suite stays with CI.
+Pass 2 completed in `c30363612`. The first Task fixture now follows repository key 0 with key 1. All rank checks passed. Of 290 selected tests, 286 passed including three in process isolation (two Git wrappers and one Node lookup), three require disposable installations, and one unrelated Desktop link assertion failed.
 
 ## Deferred findings
 
+- **Desktop link assertion** in `rust/loopflow/tests/global_commands.rs:1186` fails even in isolation. Preview omits the Session and delivery adds `?session=…` in `rust/loopflow/src/lf/commands/open/conversation.rs:414`. Both paths are unchanged from base. Review separately with `cargo test -p loopflow --test global_commands -- --exact open_delivers_exact_task_to_desktop_without_preparing_its_execution`.
 - **Wire `rank` reads a key while `--rank` writes a position.** `lf work show --json` reports `rank` (the stored key) and `lf work update --rank` takes "Zero-based position in the Project's Work order". After this change a Task third on its board can read `rank: 1873`; writing that number back moves it to the end. They already disagreed after a delete, a move between boards, or a tracker-observed order. Options for a separate outcome: remove `rank` from `Work` on the wire (Swift decodes it and never reads it; list order already travels as array order), or serve the position. Cost: `loopflow_model::contract::work`, `WorkContract.swift`, `tests/fixtures/dto/`, and `waves.rs::task_sort_key` moving to a storage-side order.
 - **`save_issue_link` on a fresh local Task** runs two statements that cannot match. Constant cost; removing them needs the condition at `planning_write.rs:438` restated by field value. Not part of this outcome.
 - **`MAX(planning_rank)+1` past `u32::MAX`** fails the `u32` read if a synced key ever arrives near the ceiling. The exposure is now the repository rather than one board: one such key on any board stops creation everywhere in the repository until a reorder renumbers that board. Note only; no real case found.

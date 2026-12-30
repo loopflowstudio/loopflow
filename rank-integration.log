@@ -1,0 +1,220 @@
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-541-make-planning-writes/rust/loopflow)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 42.30s
+     Running tests/integration.rs (target/debug/deps/integration-e87bec2b40970d4a)
+
+running 183 tests
+test dto_fixtures::a_died_run_carries_where_it_died_and_how_to_restart ... ok
+test dto_fixtures::creation_recovery_dispositions_round_trip ... ok
+test dto_fixtures::a_parked_task_names_the_arrival_its_conversation_can_continue ... ok
+test dto_fixtures::a_breakpoint_position_requires_the_nullable_blocker ... ok
+test dto_fixtures::context_explanation_reports_the_tracker_sync_time ... ok
+test dto_fixtures::opening_receipts_distinguish_focus_from_attachment ... ok
+test dto_fixtures::context_report_keeps_unknown_sources_distinct_from_zero ... ok
+test dto_fixtures::repository_identity_preserves_explicit_local_locators ... ok
+test dto_fixtures::harness_catalog_requires_fields_and_keeps_the_discovery_error_nullable ... ok
+test dto_fixtures::graph_detail_keeps_its_launched_graph_and_every_step ... ok
+test dto_fixtures::retention_summary_keeps_states_expiries_and_policies_exactly ... ok
+test dto_fixtures::prepared_checkout_retains_owning_home_without_starting_execution ... ok
+test dto_fixtures::closed_task_pages_round_trip_plan_rows_and_their_continuation ... ok
+test dto_fixtures::roadmap_rejects_selectors_in_work_ids ... ok
+test dto_fixtures::graph_compositions_round_trip_distinct_compositions_and_required_children ... ok
+test dto_fixtures::session_history_lists_turns_beside_observations ... ok
+test dto_fixtures::session_draft_writes_require_a_nullable_id ... ok
+test dto_fixtures::session_continuity_keeps_nullable_metadata_and_private_claim_text_distinct ... ok
+test dto_fixtures::session_image_save_uses_nullable_selectors_and_redacts_bytes ... ok
+test dto_fixtures::session_live_tail_requires_nullable_lines ... ok
+test dto_fixtures::session_switch_requires_outcome_and_keeps_nullable_fields ... ok
+test dto_fixtures::session_input_history_retains_distinct_native_results_and_unknown_process ... ok
+test dto_fixtures::session_workspace_requires_a_nullable_work_id ... ok
+test dto_fixtures::session_steers_say_when_each_was_read ... ok
+test dto_fixtures::session_resume_explanations_preserve_intent_and_unavailable_evidence ... ok
+test dto_fixtures::task_comments_keep_authorship_and_require_every_field ... ok
+test dto_fixtures::subscribe_frames_carry_each_reads_json_result ... ok
+test dto_fixtures::steer_receipt_requires_its_delivery_and_nullable_machine ... ok
+test dto_fixtures::roadmap_requires_lifecycle_and_working_group ... ok
+test dto_fixtures::composed_lifecycle_hides_the_run_but_retains_carrier_history ... ok
+test dto_fixtures::task_checkout_explanations_keep_proposals_separate_from_admission ... ok
+test dto_fixtures::roadmap_round_trips_and_keeps_workspace_facts ... ok
+test dto_fixtures::task_locations_preserve_owner_freshness_and_unavailable_evidence ... ok
+test dto_fixtures::task_detail_says_each_fact_once ... ok
+test dto_fixtures::task_overview_excludes_diagnostic_process_history ... ok
+test dto_fixtures::task_create_answers_with_the_conversation_without_a_planning_row ... ok
+test dto_fixtures::task_files_share_exact_bases_rename_paths_and_lossless_revisions ... ok
+test dto_fixtures::tracker_connect_requires_the_key_even_for_asana ... ok
+test dto_fixtures::task_work_preserves_sessions_graph_runs_and_graph ... ok
+test dto_fixtures::task_planning_explanations_preserve_intent_and_effects ... ok
+test dto_fixtures::unplaced_wave_preserves_nullable_machine ... ok
+test dto_fixtures::task_detail_requires_where_it_runs_and_whose_reading_it_is ... ok
+test dto_fixtures::work_authors_preserve_names_and_historical_attribution ... ok
+test dto_fixtures::wave_added_receipt_round_trips ... ok
+test dto_fixtures::tracker_sync_preserves_sent_actions_and_retirement_notices ... ok
+test dto_fixtures::work_creation_receipt_carries_one_work_row ... ok
+test dto_fixtures::task_status_preserves_canonical_work_and_tracker_state ... ok
+test dto_fixtures::work_list_area_section_round_trips ... ok
+test dto_fixtures::work_links_carry_readable_labels_routes_and_conversation_relation ... ok
+test dto_fixtures::task_run_explanations_preserve_actions_and_missing_evidence ... ok
+test dto_fixtures::task_delivery_preserves_execution_and_due_unstarted_tasks ... ok
+test machine_commands::a_handed_back_tasks_conversation_resumes_here ... ok
+test machine_commands::a_mid_merge_worktree_refuses_to_move ... ok
+test machine_commands::a_failed_conversation_import_keeps_the_move_available_for_retry ... ok
+test machine_commands::a_hold_for_a_task_mini_runs_is_answered_by_minis_server ... ok
+test machine_commands::a_command_approver_signs_machines_in_to_codex_without_a_terminal ... ok
+test machine_commands::a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine ... ok
+test machine_commands::a_machine_without_the_checkout_shows_no_path_for_it ... ok
+test machine_commands::a_move_checked_on_its_target_stays_a_past_check_after_source_claim_back ... ok
+test machine_commands::a_move_killed_while_leaving_shows_in_status_and_the_same_command_carries_it_on ... ok
+test machine_commands::a_move_retried_on_its_target_asks_the_machine_it_comes_from ... ok
+test machine_commands::a_move_that_did_not_arrive_shows_in_status_and_the_same_command_delivers_it ... ok
+test machine_commands::a_moved_session_clones_its_repository_where_none_is_checked_out ... ok
+test machine_commands::a_moved_task_comes_back_with_the_same_command ... ok
+test machine_commands::a_peer_protocol_refusal_names_both_exact_build_repairs ... ok
+test machine_commands::a_placed_task_releases_only_when_the_owner_confirms_nothing_started ... ok
+test machine_commands::a_placed_task_retries_on_its_owner_after_the_launch_connection_breaks ... ok
+test machine_commands::a_published_pull_request_reaches_the_laptop_through_the_hub ... ok
+Started a new codex thread for claude 0199a213, seeded with what the claude thread knew.
+test machine_commands::a_queued_restart_is_superseded_by_an_explicit_agent_on_open ... ok
+test machine_commands::a_refusing_approver_leaves_the_machine_signed_out ... ok
+test machine_commands::a_rental_requested_on_the_laptop_is_created_and_recorded_on_the_hub has been running for over 60 seconds
+test machine_commands::a_served_run_for_a_task_mini_runs_starts_it_there has been running for over 60 seconds
+test machine_commands::a_status_read_and_steer_for_unowned_work_ignore_wave_placement has been running for over 60 seconds
+test machine_commands::a_rental_requested_on_the_laptop_is_created_and_recorded_on_the_hub ... ok
+test machine_commands::a_served_run_for_a_task_mini_runs_starts_it_there ... ok
+test machine_commands::a_status_read_and_steer_for_unowned_work_ignore_wave_placement ... ok
+test machine_commands::a_status_read_for_a_task_mini_runs_shows_a_rename_made_there ... ok
+test machine_commands::a_status_read_mini_cannot_answer_says_where_the_task_runs_and_why ... ok
+test machine_commands::a_status_subscription_for_a_task_mini_runs_reads_mini ... ok
+test machine_commands::a_task_sent_without_its_reply_delivers_its_conversation_when_repeated ... ok
+test machine_commands::add_alias_rename_connect_and_remove_preserve_identity ... ok
+test machine_commands::addressed_commands_validate_identity_before_reads_writes_and_forwarding ... ok
+test machine_commands::admission_refusals_survive_gateway_retries_only_while_reachable ... ok
+test machine_commands::an_antigravity_tasks_conversation_arrives_seeded_from_its_log ... ok
+test machine_commands::an_lf_that_dies_before_answering_says_so_and_what_it_printed ... ok
+test machine_commands::an_lf_without_the_entry_names_its_version_and_update ... ok
+test machine_commands::an_unreachable_destination_names_the_ssh_check_not_its_server ... ok
+test machine_commands::bare_connect_in_the_repository_opens_its_session_on_your_session_machine ... ok
+test machine_commands::broken_existing_lf_and_failed_install_do_not_register_a_machine ... ok
+test machine_commands::checkout_missing_refuses_before_launch_and_recovers_after_relocation ... ok
+test machine_commands::claiming_a_task_back_ends_a_move_that_never_arrived ... ok
+test machine_commands::claiming_back_a_task_whose_arrival_answer_was_lost_leaves_it_on_its_target ... ok
+test machine_commands::creation_without_an_agent_can_start_after_the_phone_saves_a_default ... ok
+test machine_commands::cross_machine_session_live_tail_follows_work_or_pins_a_machine ... ok
+ssh: connect to host mini port 22: Operation timed out
+ssh: connect to host mini port 22: Operation timed out
+test machine_commands::cross_machine_session_transcript_and_steer_route_to_the_owner ... ok
+test machine_commands::cross_machine_steer_on_a_cold_pinned_session_stops_after_one_frame ... ok
+test machine_commands::cross_machine_steer_reaches_the_owner_and_never_replays_a_lost_reply ... ok
+test machine_commands::cross_machine_steer_recovers_the_original_task_owner_after_a_move ... ok
+test machine_commands::cross_machine_steer_returns_the_carrier_acknowledgement_or_here ... ok
+test machine_commands::cross_machine_steer_validates_before_ssh_and_keeps_the_owners_refusal ... ok
+test machine_commands::ending_a_rental_its_provider_terminated_settles_and_leaves_the_default_listings ... ok
+test machine_commands::explicit_hub_sync_bounds_silence_but_allows_slow_pages ... ok
+test machine_commands::explicit_machine_dispatch_requires_registration_but_does_not_preflight_identity ... ok
+test machine_commands::explicitly_moved_session_resumes_on_its_new_machine ... ok
+test machine_commands::failures_name_the_recovery_without_prompting_or_registering ... ok
+test machine_commands::forward_agent_follows_the_machine_id_through_renames ... ok
+test machine_commands::harness_catalog_discovers_models_on_the_owning_machine_and_refreshes ... ok
+test machine_commands::hub_checkout_failures_appear_in_tracker_and_keep_existing_bindings ... ok
+test machine_commands::interactive_add_offers_this_build_and_declining_registers_nothing ... ok
+test machine_commands::interactive_transcript_usage_includes_open_sessions_in_repo_and_task_reports ... ok
+test machine_commands::linked_workspace_holdings_protect_rental_give_back ... ok
+test machine_commands::listings_skip_blank_aliases_and_checks_can_still_target_the_id ... ok
+test machine_commands::machine_add_on_the_remote_updates_only_its_registry ... ok
+test machine_commands::machine_list_resolves_stored_and_local_defaults_and_reports_missing_machines ... ok
+test machine_commands::machine_update_refuses_unregistered_local_and_changed_identities ... ok
+test machine_commands::mini_starts_nothing_for_a_task_that_moved_back ... ok
+test machine_commands::missing_agent_refusal_precedes_launch_and_admission ... ok
+test machine_commands::missing_lf_never_installs_from_status_batch_json_or_nonterminal ... ok
+test machine_commands::modal_ondemand_list_records_the_sizing_mode_before_any_rental ... ok
+test machine_commands::moved_run_resumes_once_after_interrupted_placement_and_lost_reply ... ok
+test machine_commands::moved_run_resumes_once_when_lost_reply_preceded_target_progress ... ok
+test machine_commands::moving_from_an_unregistered_machine_names_the_owner_and_recovery_commands ... ok
+test machine_commands::named_work_reaches_a_fresh_hub_without_setup_there ... ok
+test machine_commands::naming_a_hub_leaves_task_runs_chats_and_graph_steps_on_this_machine ... ok
+test machine_commands::of_two_claims_made_apart_the_first_holds_on_both_machines ... ok
+This conversation has no saved claude transcript; starting it again from its first request.
+test machine_commands::open_remote_workspace ... ok
+test machine_commands::pause_during_move_arrives_with_the_stopped_build_cursor ... ok
+test machine_commands::pooled_tasks_reach_the_hub_before_launch ... ok
+test machine_commands::pooled_tasks_restore_a_local_claim_when_the_launch_never_arrived ... ok
+test machine_commands::pooled_tasks_run_from_base_release_failed_launches_and_honor_slots ... ok
+test machine_commands::protocol_v2_gateway_runs_work_by_id ... ok
+test machine_commands::refused_signs_in_again_only_the_machines_that_signed_out_or_refused_a_launch ... ok
+test machine_commands::remote_command_exit_reaches_the_local_caller ... ok
+test machine_commands::remote_file_input_reaches_the_command_without_replacing_the_transport_script ... ok
+test machine_commands::remote_preview_connection_failure_never_falls_back_to_local_execution ... ok
+test machine_commands::remote_preview_preserves_absent_corrupt_and_changed_machine_evidence ... ok
+test machine_commands::remote_preview_resolves_repository_on_selected_machine_without_launch_effects ... ok
+test machine_commands::remote_preview_uses_the_same_work_for_explicit_and_inferred_task_selection ... ok
+test machine_commands::remote_session_open_returns_a_local_viewer_of_the_owners_session ... ok
+test machine_commands::remote_task_promotion_needs_no_provider_account ... ok
+test machine_commands::resuming_a_task_conversation_on_mini_moves_its_task ... ok
+test machine_commands::retrying_a_move_after_a_run_keeps_the_destination_running ... ok
+test machine_commands::scratch_notes_move_with_a_task_in_both_directions ... ok
+test machine_commands::scratch_notes_seed_a_rental_and_are_copied_before_give_back ... ok
+test machine_commands::selecting_the_current_machine_executes_locally ... ok
+test machine_commands::served_ownership_routes_to_its_writer_and_never_falls_back_locally ... ok
+test machine_commands::served_workspace_files_read_and_save_on_the_owning_machine ... ok
+test machine_commands::server_routed_task_workspace has been running for over 60 seconds
+test machine_commands::services_that_sign_in_here_only_never_reach_another_machine has been running for over 60 seconds
+test machine_commands::server_routed_task_workspace ... ok
+test machine_commands::services_that_sign_in_here_only_never_reach_another_machine ... ok
+test machine_commands::session_continuity_reads_and_mutations_follow_the_task_to_its_machine has been running for over 60 seconds
+test machine_commands::session_continuity_reads_and_mutations_follow_the_task_to_its_machine ... ok
+test machine_commands::session_image_save_requires_an_existing_checkout_and_open_session ... ok
+test machine_commands::session_image_save_uploads_from_phone_to_the_work_owner ... ok
+Started a new pi thread for claude 0199a213, seeded with what the claude thread knew.
+Started a new pi thread for claude 0199a213, seeded with its original request.
+test machine_commands::session_switch_preserves_the_native_thread_and_replaces_the_held_child ... ok
+test machine_commands::session_switch_routes_to_the_owning_machine ... ok
+test machine_commands::set_machine_changes_local_preferences_without_copying_or_moving_work ... ok
+test machine_commands::sigterm_finishes_the_current_plan_sync_exchange ... ok
+test machine_commands::status_reads_the_same_build_as_the_same_version ... ok
+test machine_commands::status_reports_version_mismatch_and_unreachable_without_prompting ... ok
+test machine_commands::task_move_carries_ownership_graph_and_session ... ok
+test machine_commands::task_move_carries_unread_ancestor_direction ... ok
+test machine_commands::task_move_hands_nothing_off_when_mini_cannot_receive_it ... ok
+test machine_commands::task_move_hands_the_task_back_when_its_checkpoint_cannot_be_pushed ... ok
+test machine_commands::task_move_leaves_a_live_graph_running_on_mini ... ok
+test machine_commands::task_move_refuses_a_mid_merge_worktree ... ok
+test machine_commands::task_move_to_a_mini_without_the_repository_takes_it_in_from_planning ... ok
+test machine_commands::task_ownership_follows_claim_handoff_and_unassign_through_the_writer ... ok
+test page_tests::loopback_serves_page_enforces_admission_and_steers_task ... ok
+test page_tests::page_build_checks_component_focus_bindings_at_original_source_lines ... ok
+test page_tests::page_build_compiles_map_with_live_file_panels ... ok
+test machine_commands::teammate_held_task_refuses_run_until_claimed ... ok
+test page_tests::page_build_escapes_the_heading_once_in_the_document_title ... ok
+test page_tests::page_build_compiles_tech_map_groups_and_topic_cross_links ... ok
+[main 80fc9fb] seed tracked file
+ 1 file changed, 3 insertions(+)
+ create mode 100644 tracked.rs
+test page_tests::page_build_marks_changes_without_a_local_default_branch_and_refuses_a_non_commit_base ... ok
+test page_tests::page_build_pins_images_and_rejects_unservable_sources ... ok
+test page_tests::page_build_shows_a_file_as_it_was_at_the_base ... ok
+test page_tests::page_build_expands_diffs_components_data_lf_and_rejects_broken_references ... ok
+test page_tests::page_runtime_preserves_active_panels_on_anchor_hashchange ... FAILED
+test machine_commands::the_laptop_says_where_a_moved_task_runs_and_prunes_its_checkout ... ok
+test page_tests::page_open_routes_interactive_plain_terminal_to_browser_and_headless_worker_quietly ... ok
+test machine_commands::the_last_publication_survives_pairing_with_a_hub_and_changes_on_reconnect ... ok
+test page_tests::repository_page_memory ... ok
+test page_tests::page_show_records_only_compiled_pages_inside_the_calling_steps_checkout ... ok
+test machine_commands::the_later_change_shows_on_both_machines_through_the_hub has been running for over 60 seconds
+test machine_commands::the_later_change_shows_on_both_machines_through_the_hub ... ok
+test machine_commands::the_owner_server_picks_up_a_steer_from_its_hub ... ok
+test machine_commands::the_terminal_showing_a_moved_task_says_how_to_open_it_on_mini ... ok
+test machine_commands::tracker_status_reads_retirements_locally_while_task_sync_uses_the_hub ... ok
+
+failures:
+
+---- page_tests::page_runtime_preserves_active_panels_on_anchor_hashchange stdout ----
+
+thread 'page_tests::page_runtime_preserves_active_panels_on_anchor_hashchange' (170887750) panicked at rust/loopflow/tests/page_tests.rs:840:10:
+run the Review page runtime in Node: Os { code: 2, kind: NotFound, message: "No such file or directory" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    page_tests::page_runtime_preserves_active_panels_on_anchor_hashchange
+
+test result: FAILED. 182 passed; 1 failed; 0 ignored; 0 measured; 514 filtered out; finished in 514.79s
+
+error: test failed, to rerun pass `-p loopflow --test integration`

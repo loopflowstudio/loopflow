@@ -1,0 +1,118 @@
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-541-make-planning-writes/rust/loopflow)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 10.30s
+     Running unittests src/lib.rs (target/debug/deps/loopflow-55aca114f41a1e97)
+
+running 61 tests
+test local_planning::fresh_home_sync_preserves_an_unreadable_store ... ok
+test local_planning::fresh_home_sync_with_no_hub_leaves_the_store_absent ... ok
+test local_planning::memory_list_leaves_a_fresh_repository_unregistered ... ok
+test local_planning::fresh_home_sync_reports_missing_work_or_login_without_creating_a_store ... ok
+test local_planning::concurrent_creations_are_distinct_and_failed_checkout_retains_its_task ... ok
+test local_planning::canonical_status_retains_content_and_execution_across_acquisition_states ... ok
+test local_planning::nested_work_keeps_its_identity_through_rename_and_reparenting ... ok
+test local_planning::nested_work_inherits_settings_and_memory_and_lists_descendants ... ok
+test local_planning::offline_linear_checkout_uses_known_identifier_and_caps_title ... ok
+test local_planning::ordinary_task_creation_returns_resolvable_identifier_without_a_public_retry_token ... ok
+test local_planning::a_sibling_worktree_reads_wave_memory_without_tracker_rows ... ok
+test local_planning::public_local_plan_matches_desktop ... ok
+test local_planning::graph_defaults_follow_task_wave_and_repository ... ok
+test local_planning::public_local_planning_survives_restart_with_generated_identity ... ok
+test local_planning::public_local_task_places_and_runs_without_a_planning_provider ... ok
+test local_planning::public_task_prefixes_resolve_and_report_ambiguity ... ok
+test local_planning::readable_checkout_names_preserve_explicit_names_and_reject_occupied_branches ... ok
+test local_planning::stored_fields_preserve_order_and_assignment ... ok
+test local_planning::task_unassign_clears_the_assignee ... ok
+test local_planning::task_selectors_use_repository_scope_and_preserve_exact_identity_through_aliases ... ok
+test local_planning::task_creation_defaults_to_standalone_in_bound_contexts ... ok
+test local_planning::task_unassign_clears_the_assignee_of_an_unowned_task ... ok
+test local_planning::stored_task_publishes_and_completes_after_verified_merge ... ok
+test local_planning::work_create_from_a_linked_checkout_saves_one_brief_for_both_checkouts ... ok
+test local_planning::moving_saves_membership_offline_and_retains_inbound_changes has been running for over 60 seconds
+test local_planning::work_link_makes_only_its_own_project ... ok
+test local_planning::unconfigured_repository_runs_tasks_on_the_builtin_code_graph ... ok
+test local_planning::moving_saves_membership_offline_and_retains_inbound_changes ... ok
+test local_planning::work_filing_and_checkout_use_work_wording ... ok
+test local_planning::work_reads_distinguish_missing_registry_from_unreadable ... ok
+test local_planning::waveless_task_lifecycle ... ok
+test local_planning::work_status_and_update_prefer_a_name_at_the_repository_root ... ok
+test local_planning::work_paths_print_every_parent_and_resolve_after_clearing_a_name ... ok
+test local_planning::project_reads_keep_canonical_identity_after_edits has been running for over 60 seconds
+test local_planning::work_telemetry_follows_the_subtree_before_limiting_activity ... ok
+test local_planning::work_name_sets_area_membership_and_can_be_reused ... ok
+test local_planning::saved_wave_brief_survives_legacy_files_and_graphs_still_follow_definitions has been running for over 60 seconds
+test local_planning::task_creation_and_edits_save_offline_in_both_connection_modes has been running for over 60 seconds
+test repository_team_matrix::repository_team_matrix has been running for over 60 seconds
+test local_planning::project_reads_keep_canonical_identity_after_edits ... ok
+test status_tests::exact_task_roadmap_retains_history_without_starting_work has been running for over 60 seconds
+test status_tests::exact_task_roadmap_scopes_duplicate_identifiers_to_registered_repositories has been running for over 60 seconds
+test status_tests::ordinary_task_due_date_is_visible_before_checkout has been running for over 60 seconds
+test status_tests::orphaned_task_work_preserves_status_and_roadmap_evidence has been running for over 60 seconds
+test repository_team_matrix::repository_team_matrix ... ok
+test status_tests::exact_task_roadmap_retains_history_without_starting_work ... ok
+test local_planning::saved_wave_brief_survives_legacy_files_and_graphs_still_follow_definitions ... ok
+test status_tests::persisted_merge_request_without_copy_keeps_status_and_roadmap_readable has been running for over 60 seconds
+test status_tests::ordinary_task_due_date_is_visible_before_checkout ... ok
+test status_tests::orphaned_task_work_preserves_status_and_roadmap_evidence ... ok
+test status_tests::exact_task_roadmap_scopes_duplicate_identifiers_to_registered_repositories ... ok
+test status_tests::previous_release_merge_request_migrates_into_readable_status_and_roadmap has been running for over 60 seconds
+test status_tests::provider_inventory_loss_preserves_saved_planning_in_both_views has been running for over 60 seconds
+test status_tests::reserved_session_does_not_claim_task_in_status_and_roadmap has been running for over 60 seconds
+test status_tests::wave_status_and_roadmap_list_a_started_project_without_tasks has been running for over 60 seconds
+test subscribe::a_confirmation_is_answered_even_when_nothing_changed has been running for over 60 seconds
+test subscribe::a_frame_is_its_answer_and_body has been running for over 60 seconds
+test status_tests::previous_release_merge_request_migrates_into_readable_status_and_roadmap ... ok
+test status_tests::reserved_session_does_not_claim_task_in_status_and_roadmap ... ok
+test status_tests::wave_status_and_roadmap_list_a_started_project_without_tasks ... ok
+test subscribe::a_confirmation_is_answered_even_when_nothing_changed ... ok
+test subscribe::a_store_that_cannot_be_opened_is_unavailable_not_empty ... ok
+test subscribe::a_frame_is_its_answer_and_body ... ok
+test subscribe::a_paused_watch_and_a_truncated_log_both_catch_up has been running for over 60 seconds
+test subscribe::a_steady_writer_is_shown_while_it_writes has been running for over 60 seconds
+test subscribe::a_store_created_after_the_watch_started_is_shown has been running for over 60 seconds
+test subscribe::a_watch_ends_with_its_parent_while_stdin_stays_open has been running for over 60 seconds
+test subscribe::an_offline_comment_reaches_the_open_task_status has been running for over 60 seconds
+test status_tests::persisted_merge_request_without_copy_keeps_status_and_roadmap_readable ... ok
+test subscribe::a_paused_watch_and_a_truncated_log_both_catch_up ... ok
+test subscribe::changing_the_tracker_keeps_hub_status_in_an_open_watch has been running for over 60 seconds
+test subscribe::a_store_created_after_the_watch_started_is_shown ... ok
+test subscribe::a_watch_ends_with_its_parent_while_stdin_stays_open ... ok
+Saved locally; pending Linear sync. Retry with `lf work link sync FIX-1`.
+test subscribe::an_offline_comment_reaches_the_open_task_status ... ok
+test local_planning::task_creation_and_edits_save_offline_in_both_connection_modes ... ok
+test task_adoption_tests::task_adopts_linear_checkout_and_preserves_graph_history ... ignored, requires disposable OS installation: scripts/test_task_installation.py
+test subscribe::a_steady_writer_is_shown_while_it_writes ... ok
+test subscribe::offline_completion_and_reopening_reach_an_open_watch has been running for over 60 seconds
+test subscribe::changing_the_tracker_keeps_hub_status_in_an_open_watch ... ok
+test subscribe::planning_asks_git_once_per_live_checkout has been running for over 60 seconds
+test subscribe::planning_runs_git_per_repository_not_per_wave has been running for over 60 seconds
+test subscribe::reads_record_no_process_and_wake_no_reader has been running for over 60 seconds
+test status_tests::provider_inventory_loss_preserves_saved_planning_in_both_views ... ok
+Saved locally; pending Linear sync. Retry with `lf work link sync FIX-1`.
+Saved locally; pending Linear sync. Retry with `lf work link sync FIX-1`.
+test subscribe::offline_completion_and_reopening_reach_an_open_watch ... ok
+test subscribe::planning_runs_git_per_repository_not_per_wave ... FAILED
+test subscribe::planning_asks_git_once_per_live_checkout ... FAILED
+test subscribe::reads_record_no_process_and_wake_no_reader ... ok
+
+failures:
+
+---- subscribe::planning_runs_git_per_repository_not_per_wave stdout ----
+
+thread 'subscribe::planning_runs_git_per_repository_not_per_wave' (170808066) panicked at rust/loopflow/src/../tests/work/subscribe.rs:612:10:
+read the planning snapshot: cannot discover Git repository in /Users/jack/.lf/workspaces/loopflow-306e2db2/loo-541-make-planning-writes/rust/loopflow: /var/folders/9y/l3mpfvy16wg4yfxlrv7l72000000gp/T/.tmpm9eM9Q/git: line 3: /var/folders/9y/l3mpfvy16wg4yfxlrv7l72000000gp/T/.tmp1Ubk6c/git: No such file or directory
+/var/folders/9y/l3mpfvy16wg4yfxlrv7l72000000gp/T/.tmpm9eM9Q/git: line 3: exec: /var/folders/9y/l3mpfvy16wg4yfxlrv7l72000000gp/T/.tmp1Ubk6c/git: cannot execute: No such file or directory
+
+---- subscribe::planning_asks_git_once_per_live_checkout stdout ----
+
+thread 'subscribe::planning_asks_git_once_per_live_checkout' (170808010) panicked at rust/loopflow/src/../tests/work/subscribe.rs:229:5:
+git ["commit", "--quiet", "--allow-empty", "-m", "base"] failed
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    subscribe::planning_asks_git_once_per_live_checkout
+    subscribe::planning_runs_git_per_repository_not_per_wave
+
+test result: FAILED. 58 passed; 2 failed; 1 ignored; 0 measured; 724 filtered out; finished in 568.28s
+
+error: test failed, to rerun pass `-p loopflow --lib`

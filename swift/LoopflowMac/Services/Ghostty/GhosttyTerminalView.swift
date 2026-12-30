@@ -20,6 +20,7 @@ struct GhosttyTerminalView {
     var onSurfaceCreated: () -> Void = {}
     var onSurfaceFailed: (FailureText) -> Void = { _ in }
     var recoveryAction: (title: String, perform: () -> Void)?
+    var endedAction: (title: String, perform: () -> Void)?
     var onFocus: () -> Void = {}
     var chatModel: SessionChatModel? = nil
     var onOpenLink: TerminalLinkAction = { _ in }
@@ -99,6 +100,7 @@ extension GhosttyTerminalView: NSViewRepresentable {
             nsView.onSurfaceCreated = onSurfaceCreated
             nsView.onSurfaceFailed = onSurfaceFailed
             nsView.recoveryAction = recoveryAction
+            nsView.endedAction = endedAction
             nsView.onFocus = onFocus
             nsView.chatModel = chatModel
             nsView.onOpenLink = onOpenLink
@@ -523,9 +525,10 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     var connectionReading: ServerConnectionReading { serverConnection.reading }
     var connectionAcceptsInput: Bool { !childExited && (command == nil || connectionReading.acceptsInput) }
     var recoveryAction: (title: String, perform: () -> Void)? {
-        didSet {
-            if needsNewViewer, surface != nil { updateConnectionAction() }
-        }
+        didSet { updateConnectionAction() }
+    }
+    var endedAction: (title: String, perform: () -> Void)? {
+        didSet { updateConnectionAction() }
     }
     let connectionLabel = NSTextField(labelWithString: "")
     lazy var retryConnection = NSButton(title: "Retry connection", target: self, action: #selector(retryServerConnection))
@@ -552,19 +555,24 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
                                        width: button.width, height: button.height)
     }
 
-    private var needsNewViewer: Bool {
-        childExited || (connectionReading.state == .unavailable && !serverConnection.canRetry)
+    private var connectionAction: (title: String, perform: () -> Void)? {
+        if serverConnection.canRetry { return ("Retry connection", serverConnection.retry) }
+        if connectionReading.state == .ended { return childExited ? endedAction : nil }
+        return childExited || connectionReading.state == .unavailable ? recoveryAction : nil
     }
 
     @objc private func retryServerConnection() {
-        if needsNewViewer { recoveryAction?.perform() }
-        else { serverConnection.retry() }
+        connectionAction?.perform()
     }
 
     private func updateConnectionAction() {
-        let title = serverConnection.canRetry ? "Retry connection" : (needsNewViewer ? recoveryAction?.title : nil)
-        retryConnection.title = title ?? ""
-        retryConnection.isHidden = title == nil
+        guard surface != nil, command != nil else { return }
+        let action = connectionAction
+        let title = action?.title ?? ""
+        let hidden = action == nil
+        guard retryConnection.title != title || retryConnection.isHidden != hidden else { return }
+        retryConnection.title = title
+        retryConnection.isHidden = hidden
         superview?.needsLayout = true
     }
 
@@ -578,6 +586,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         connectionLabel.stringValue = reading.title ?? ""
         connectionLabel.toolTip = reading.title
         connectionBar.isHidden = reading.title == nil
+        superview?.needsLayout = true
         updateConnectionAction()
         if becameUsable {
             syncChatPlace()
@@ -849,6 +858,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         detaching = true
         reportedDirectory = nil
         recoveryAction = nil
+        endedAction = nil
         pendingChatPlace = nil
         scrollbar = nil
         updateFocus(isFocused: false, isEnabled: false)

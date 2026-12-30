@@ -870,10 +870,7 @@ private struct WorkSessionPane: View {
                 SessionOpeningView().task { await attach() }
             case .failed(let failure):
                 StateView("Terminal unavailable", failure: failure) {
-                    Button("Reattach") {
-                        deck.detach(address)
-                        terminalState = .opening
-                    }
+                    Button("Reattach", action: reattach)
                 }
             case .attached(let attachment, let mount):
                 GhosttyTerminalView(attachment: attachment, terminal: address.terminal, surfacePool: deck.surfaces,
@@ -893,6 +890,7 @@ private struct WorkSessionPane: View {
                             terminalFailed(error)
                         }
                     },
+                    recoveryAction: presentation.canOpenTerminal ? ("Reattach", { reattach() }) : nil,
                     onFocus: { focus(true) },
                     chatModel: presentation.transcript?.model, onOpenLink: openLink)
                     .padding(Spacing.paneInset)
@@ -906,6 +904,11 @@ private struct WorkSessionPane: View {
             }
             terminalState = .opening
         }
+    }
+
+    private func reattach() {
+        deck.detach(address)
+        terminalState = .opening
     }
 
     private func attach() async {

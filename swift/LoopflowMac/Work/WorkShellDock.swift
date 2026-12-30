@@ -189,7 +189,11 @@ struct WorkShellDockView: View {
                         isFocused: focused && visible,
                         onSurfaceCreated: { dock.launched(id) },
                         onSurfaceFailed: { message in Task { failure = message } },
-                        recoveryAction: close == .pending ? nil : recoveryAction(ended: state == .ended),
+                        recoveryAction: close == .pending ? nil : ("Reattach", {
+                            self.attachment = nil
+                            attempt += 1
+                        }),
+                        endedAction: close == .pending ? nil : ("New shell", { dock.add(in: window, replacingEnded: id) }),
                         onFocus: { dock.select(id, in: window) },
                         onOpenLink: {
                             window.openLink($0, files: .workspace(place: window.canvas, machine: dock.checkout.machine,
@@ -206,14 +210,6 @@ struct WorkShellDockView: View {
         }
         .task(id: attempt) { await attach() }
         .onDisappear { deck.surfaces.release(terminal) }
-    }
-
-    private func recoveryAction(ended: Bool) -> (title: String, perform: () -> Void) {
-        if ended { return ("New shell", { dock.add(in: window, replacingEnded: id) }) }
-        return ("Reattach", {
-            attachment = nil
-            attempt += 1
-        })
     }
 
     private var tabs: some View {

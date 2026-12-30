@@ -1,0 +1,5 @@
+<h1>QA — one page, one queue (43f204)</h1>
+<p>Cross-bound Session Chat: pressing <b>Two viewers</b> queues one note on the page owner (record-run) and the card shows "1 note goes with your next message in record-run · Open". Checked in the Terracotta screenshot; Dark and Light were inspected earlier.</p>
+<img src="screenshots/desktop-work-cross-bound-session-page-wide-terracotta.png" width="900">
+<p>Re-ran WorkDesktopNavigationTests: 32 passed. Fixes this pass: none. Not reached: a live cross-bound Session (none exist on either Machine), and iOS was verified only by its Simulator test.</p>
+<p>Still open: the Chat composer sends the Session's own Work queue, so the asking Session cannot send the card's answer (see the plan's deferred findings).</p>

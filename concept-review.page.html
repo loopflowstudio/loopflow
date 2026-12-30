@@ -1,13 +1,13 @@
 <h1>Concept review — one page, one queue (43f204)</h1>
 
-<p><strong>Area:</strong> where a compiled Review page's answers are written and who sends them, on Desktop, for one laptop plus one always-on Machine. This is a plan review: the branch has no code yet (<code data-no-check>HEAD</code> equals the base), so every excerpt below is the code as it stands and every proposal is marked as proposed.</p>
+<p><strong>Area:</strong> where a compiled Review page's answers are written and who sends them, on Desktop and Mobile, for one laptop plus one always-on Machine. This is a built review of <code data-no-check>HEAD</code> (three commits on the branch: docs, the rule, the compression).</p>
 
-<p><strong>Verdict:</strong> the plan's rule is the right one and can be built as written, with one cut. The mismatch it leaves behind is on the sending side, and it is recorded as a deferred finding, not a blocker.</p>
+<p><strong>Verdict: advance.</strong> The code now matches the domain rule on the writing side: one page, one owner, one queue, from both the Chat card and <strong>Companion → Review</strong>. The remaining mismatch is on the sending side. It was known before the code was written, is outside the brief, and stays deferred.</p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
-  <thead><tr><th>Domain concept</th><th>Code today</th><th>Aligned?</th></tr></thead>
+  <thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Aligned?</th></tr></thead>
   <tbody>
     <tr>
       <td>A Work has one pending reply: notes that ride its next message.</td>
@@ -16,111 +16,114 @@
     </tr>
     <tr>
       <td>A compiled page lives in one Workspace, so it has one owner Work.</td>
-      <td><code>WorkTreeProjection.pageOwner(_:asking:)</code>: the Workspace's Work, else the asker's.</td>
-      <td>Yes when the Workspace is bound. In an unbound Workspace the owner is whoever asks (finding 3).</td>
+      <td><code>WorkTreeProjection.pageOwner(_:asking:)</code>: the Workspace's Work, else the asker's. Three callers: the Chat pane, <code>WorkWindow.openLink</code>, <code>WorkReviewView.linkedOwner</code>.</td>
+      <td>Yes. Matches <code>select_execution_work</code> on the Rust side, which stamps the page.</td>
     </tr>
     <tr>
       <td>Answers to a page go to the page owner's pending reply.</td>
-      <td><strong>Review</strong> writes <code>reviewQueues[owner]</code>. The Chat card writes <code>model.review</code>, the Session's Work.</td>
-      <td><strong>No.</strong> Two writers, two rules. This is the Task.</td>
+      <td>The Chat card and Review both write <code>reviewQueues[owner]</code>, with <code>owner</code> from the same rule.</td>
+      <td><strong>Yes, as of this branch.</strong></td>
+    </tr>
+    <tr>
+      <td>A person is told when a note leaves the conversation they are in.</td>
+      <td><code>ChatPages.destination</code> is set only when the owner is not the Session's Work; the card then shows the shared <code>QueuedNotesLine</code>.</td>
+      <td>Yes. Same sentence and button as Review's footer for a descendant's page.</td>
     </tr>
     <tr>
       <td>The pending reply is sent with the next message to that Work.</td>
-      <td>Three senders: Chat composer sends the Session's Work queue; the Steer composer and TUI <strong>Insert</strong> send the canvas Work's queue.</td>
-      <td>Partly. The plan leaves this as is (finding 1).</td>
+      <td>Three senders: the Chat composer sends the Session's Work queue; the Steer composer and TUI <strong>Insert</strong> send the canvas Work's queue.</td>
+      <td>Partly. Unchanged by this branch (finding 1).</td>
     </tr>
   </tbody>
 </table>
 
-<h2>Biggest mismatch and recommendation</h2>
+<h2>Biggest mismatch and what was built</h2>
 
-<p>A Session bound to Work T runs in a Workspace bound to Work U and shows a page. The person picks <strong>Two viewers</strong> in the Chat card, then presses <strong>Open full page</strong>. The full page opens under U with nothing selected, because the card wrote T's queue and Review reads U's.</p>
+<p>A Session bound to Work T runs in a Workspace bound to Work U and shows a page. Before, the card borrowed the Chat's own queue (T) while Review read U's, so <strong>Open full page</strong> showed nothing selected.</p>
 
 <lf-component name="before-after">
   <div slot="before">
-    <p>The card borrows the Chat's own queue, which is fixed to the Session's Work when the transcript store opens.</p>
-    <lf-file path="swift/Loopflow/Views/Chat/SessionChatView.swift" lines="388-391"></lf-file>
-    <lf-file path="swift/LoopflowMac/SessionTranscriptStore.swift" lines="77-79"></lf-file>
-    <p>Review asks the owner rule instead.</p>
-    <lf-file path="swift/LoopflowMac/Work/WorkReviewView.swift" lines="187-190"></lf-file>
+    <p>Three separately optional values on the Chat's actions, and a queue taken from the Session.</p>
+    <lf-file path="swift/Loopflow/Views/Chat/SessionChatView.swift" rev="base" lines="385-392"></lf-file>
   </div>
   <div slot="after">
-    <p><em>Proposed, not yet written.</em> The pane builds one value from the owner rule and the card holds only that.</p>
-<pre>let pages: ChatPages? = files.flatMap { files in
-    guard let owner = projection.pageOwner(files, asking: key.task) else { return nil }
-    return ChatPages(
-        comments: deck.transcripts.reviewQueues[owner],
-        read: { … }, open: { … },
-        elsewhere: owner == key.task ? nil : .init(title: …, open: { … }))
-}</pre>
-    <p>What the person sees in the cross-bound Chat after picking <strong>Two viewers</strong>:</p>
-<pre>design.html                         Open full page
-Who is this for?
- ◉ Two viewers
- ○ One viewer
-1 note goes with your next message in &lt;U title&gt;   Open</pre>
-    <p><strong>Open full page</strong> then shows <strong>Two viewers</strong> already selected.</p>
+    <p>One value built from the owner rule. A card cannot hold a reader for one Workspace and a queue for another Work.</p>
+    <lf-file path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="735-746"></lf-file>
+    <p>Review, unchanged, reads the same queue:</p>
+    <lf-file path="swift/LoopflowMac/Work/WorkReviewView.swift" lines="187-190"></lf-file>
   </div>
 </lf-component>
 
-<p><strong>Recommendation:</strong> build the plan. <code>ChatPages</code> replaces three separately optional values (<code>readPage</code>, <code>openPage</code>, <code>comments</code>) with one, so a card can no longer hold a reader for one Workspace and a queue for another Work. The footer is required, not decoration: without it a choice made in this Chat would vanish from a composer that sends a different queue.</p>
+<p>What the person sees in the cross-bound Chat after picking <strong>Two viewers</strong>. The Session belongs to fixture-4; the Workspace belongs to record-run:</p>
 
-<h2>How often this happens</h2>
+<img src="screenshots/desktop-work-cross-bound-session-page-wide-loopflow-dark.png" alt="Cross-bound Session Chat: Two viewers checked, footer reads 1 note goes with your next message in record-run, with an Open button">
 
-<p>Read from <code>lf machine state --json</code> on both Machines at review time, counting Sessions that have a Workspace:</p>
-
-<table>
-  <thead><tr><th>Session / Workspace</th><th>Laptop</th><th>mini</th></tr></thead>
-  <tbody>
-    <tr><td>Same Work, or both unbound</td><td>31</td><td>15</td></tr>
-    <tr><td>Session bound, Workspace unbound</td><td>1 (closed)</td><td>0</td></tr>
-    <tr><td>Session unbound, Workspace bound</td><td>0</td><td>0</td></tr>
-    <tr><td>Session T, Workspace U (this Task)</td><td>0</td><td>0</td></tr>
-  </tbody>
-</table>
-
-<p>Nothing live is cross-bound today. A launch in a bound checkout always takes the checkout's Work (<code>select_execution_work</code>), so the case needs a Session to be rebound after it starts. That sets the size of the change: fix the rule, tell the person where the note went, and add nothing for rarer cases on top.</p>
+<p>The card itself:</p>
+<lf-diff path="swift/Loopflow/Views/Chat/ChatPageCard.swift"></lf-diff>
 
 <h2>Review targets</h2>
 
-<p><code>.lf/scratch/plan.md</code> has no <code>## Review targets</code> section and there is no built code to hold to one. None added: nothing in the plan blocks the outcome.</p>
+<p><code>.lf/scratch/plan.md</code> has no <code>## Review targets</code> section. The plan's acceptance demo stands in for one and is met:</p>
+
+<table>
+  <thead><tr><th>Demo step</th><th>Evidence</th></tr></thead>
+  <tbody>
+    <tr><td>Press <strong>Two viewers</strong> in a cross-bound Chat; U's queue has 1 note, T's is empty</td><td><code>chatQueuesPageChoicesWithTheWorkspaceOwner(sessionBound: true)</code> in <code>WorkDesktopNavigationTests</code></td></tr>
+    <tr><td>Card shows <code>1 note goes with your next message in &lt;U title&gt;</code> and <strong>Open</strong></td><td>Same test, and the screenshot above</td></tr>
+    <tr><td><strong>Open full page</strong> restores <code>viewers</code> through the WebKit <code>ready</code> handshake</td><td><code>expectViewersInReview</code>, called from that test and from <code>boundChatReviewsAnUnboundWorkspaceFromEveryPlace</code></td></tr>
+    <tr><td>Footer absent when the Session's Work owns the page</td><td><code>#expect(host.axElement("Open") == nil)</code> in the bound-Session test; binding matrix in <code>WorkCompanionTests</code></td></tr>
+  </tbody>
+</table>
+
+<p>This pass read the code and tests and did not rerun them. The plan records 20 focused Desktop tests and one iOS test passing before the compression commit; the affected suites belong to gate and CI.</p>
+
+<h2>Nouns</h2>
+
+<p>The plan has no <code>## Noun inventory</code>. The branch adds one type and removes three fields:</p>
+
+<table>
+  <thead><tr><th>Noun</th><th>Verdict</th></tr></thead>
+  <tbody>
+    <tr><td><code>ChatPages</code></td><td>Keeps. Replaces <code>readPage</code>, <code>openPage</code> and the card's optional <code>comments</code>. Its distinct behavior is that reader, opener and queue come from one owner.</td></tr>
+    <tr><td><code>ChatPages.Destination</code></td><td>Keeps as a tuple alias, following <code>SessionChatActions</code>. No separate type.</td></tr>
+    <tr><td><code>QueuedNotesLine.page</code></td><td>Keeps. Review's footer and the card now share one constructor, so the sentence cannot drift.</td></tr>
+  </tbody>
+</table>
 
 <h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="1. The asking Session's Chat shows a choice it cannot send" recommendation="File Task">
-  <p><em>Separate outcome. Reversible. Cost: a day, mostly deciding.</em></p>
-  <p>After this change the card in T's Chat writes U's queue, but T's Chat composer still sends T's queue. The person reads the footer, presses <strong>Open</strong>, and sends from U. The reply reaches U's conversation. The Session that asked the question is not told.</p>
-  <p>One route does deliver to the asker: opening that Session in <strong>TUI</strong> from U's Workspace row, where <strong>Insert</strong> offers the canvas Work's queue.</p>
+<lf-component name="decision" id="f1" title="1. The asking Session's Chat shows a choice it cannot send" recommendation="Drop">
+  <p><em>Separate outcome. Reversible. Cost: about a day, mostly deciding. Already in the plan's deferred findings.</em></p>
+  <p>The card in T's Chat writes U's queue. T's Chat composer still sends T's queue, because the transcript store fixes it when the Chat opens:</p>
+  <lf-file path="swift/LoopflowMac/SessionTranscriptStore.swift" lines="77-79"></lf-file>
+  <p>The person reads the footer, presses <strong>Open</strong>, and sends from U. The reply reaches U's conversation, not the Session that asked. One route does deliver to the asker: that Session's <strong>TUI</strong> on U's Workspace row, where <strong>Insert</strong> offers the canvas Work's queue.</p>
   <lf-file path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="536-538"></lf-file>
-  <p>So the same Session sends U's notes from TUI and T's notes from Chat. Settling that means one sender rule for a Session pane. It is wider than this Task: it changes where line notes from <strong>Changes</strong> go, and T's <strong>Steer</strong> would send a different queue than T's Session Chat. With no live cross-bound Session, wait for the footer to prove a dead end in use before filing.</p>
+  <p>One sender rule for a Session pane would settle it, and would also move line notes from <strong>Changes</strong>. No live Session is cross-bound on either Machine (46 same-Work or both unbound, 1 closed bound-in-unbound, 0 others), so there is nothing to test a wider rule against. File it if the footer proves a dead end in use.</p>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="2. Cut the rebind handler from the card" recommendation="Fix here">
-  <p><em>This work. Applied to the plan.</em></p>
-  <p>The plan added <code>.onChange(of: ObjectIdentifier(pages.comments))</code> to clear stale notes when a Workspace is rebound while a Chat stays open. The queue already does this on every selection, and the card only shows state for the build it loaded:</p>
-  <lf-file path="swift/Loopflow/Models/ReviewPage.swift" lines="128-129"></lf-file>
-  <p>What is lost: after a rebind, the footer count can include notes from an older build of the same path until the person next picks an option. That needs a rebind, an open Chat, and an older build queued under the new owner, on top of a case with no live instance.</p>
+<lf-component name="decision" id="f2" title="2. The card's Open always leaves the canvas" recommendation="Drop">
+  <p><em>Note. Already in the plan's deferred findings.</em></p>
+  <p>The footer navigates to <code>.work(owner)</code>, as Review's footer does. <strong>Open full page</strong> goes through <code>WorkWindow.openLink</code>, which stays on the canvas when its Work includes the owner. From U's Workspace row, <strong>Open</strong> leaves a canvas that already sends U's queue from Steer.</p>
 </lf-component>
 
-<lf-component name="decision" id="f3" title="3. In an unbound Workspace the owner still depends on who asks" recommendation="Drop">
-  <p><em>Note, not verified as reachable. Separate outcome if it is.</em></p>
-  <p>A bound Session T in an unbound Workspace: the card asks with T. If the full page stays on a canvas whose Work W contains T, Review asks with W.</p>
-  <lf-file path="swift/LoopflowMac/Work/WorkReviewView.swift" lines="178-185"></lf-file>
-  <p><code>pageOwner(files, asking: work)</code> would answer W and the card T, which is two queues for one page. This only happens if a canvas for W hosts a Chat for a descendant's Session; this review did not confirm that it can. The plan now asks the implement pass to check it with one assertion and record the answer.</p>
+<lf-component name="decision" id="f3" title="3. Mobile reads the card's page from the Work's Workspace, not the Session's" recommendation="Drop">
+  <p><em>Note, new this pass. Not shown to be reachable.</em></p>
+  <p>Mobile Chat is opened under a Work and builds its pages value from that Work alone:</p>
+  <lf-file path="swift/LoopflowiOS/WorkPanelsView.swift" lines="567-569"></lf-file>
+  <p>One page still writes one queue there, so the rule holds. But for a T-bound Session running in U's Workspace, Mobile under T would read the path from T's Workspace: a different file with the same name, or a plain link when T has none. The docs scope the Workspace-first rule to Desktop, which is accurate. Same zero live instances as finding 1.</p>
 </lf-component>
 
-<lf-component name="decision" id="f4" title="4. An unbound Session in a bound Workspace gains inline choices" recommendation="Fix here">
-  <p><em>This work. Reversible. Already assumed in the plan.</em></p>
-  <p>Today that Chat shows only a clickable path, and the docs say so. Dropping the <code>model.review != nil</code> precondition gives it the same card as everyone else, queued to U with the footer. Keeping the old behavior is one line (<code>key.task != nil</code>) and brings the precondition back. No live Session is in this state.</p>
+<lf-component name="decision" id="f4" title="4. Docs say the card names the destination; it does so once a note is queued" recommendation="Drop">
+  <p><em>Note for ship-review. One clause in <code>docs/surfaces.md</code>.</em></p>
+  <p>With nothing queued the footer is hidden, which follows the rule in <code>docs/view-ontology.md</code> (“Hide empty counts and footers”). The surfaces paragraph reads as if the destination is always visible; its example line already shows the queued form.</p>
 </lf-component>
 
 <h2>Open questions</h2>
 
-<p>None that block. Nothing here persists: the queue is in memory, and there is no storage, wire, or Rust change. The choice of owner follows the direction in the brief and can be changed later.</p>
+<p>None that block. Nothing here persists: the queue is in memory, and there is no storage, wire, or Rust change. The owner choice follows the brief and can be changed later.</p>
 
-<div data-choice="q1" data-label="1. Which Work should carry a cross-bound page's answer?">
-  <p>Recommended: <strong>1a</strong>. It is what the plan builds.</p>
-  <button data-value="1a">1a. The page's owner U, with a line in T's Chat saying so</button>
-  <button data-value="1b">1b. The asking Session's Work T, and Review under T learns to read U's Workspace</button>
-  <button data-value="1c">1c. The Chat's whole pending reply follows the checkout, so T's Chat sends it</button>
+<div data-choice="q1" data-label="1. Finding 1: file the one-sender-rule Task now, or wait for a real cross-bound Session?">
+  <p>Recommended: <strong>1a</strong>.</p>
+  <button data-value="1a">1a. Wait. Ship the footer and file only if it proves a dead end</button>
+  <button data-value="1b">1b. File it now as a separate Task</button>
 </div>

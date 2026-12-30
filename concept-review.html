@@ -1153,14 +1153,14 @@ button.lf-mark-number {
 <main class="lf-page">
 <h1>Concept review — one page, one queue (43f204)</h1>
 
-<p><strong>Area:</strong> where a compiled Review page's answers are written and who sends them, on Desktop, for one laptop plus one always-on Machine. This is a plan review: the branch has no code yet (<code data-no-check>HEAD</code> equals the base), so every excerpt below is the code as it stands and every proposal is marked as proposed.</p>
+<p><strong>Area:</strong> where a compiled Review page's answers are written and who sends them, on Desktop and Mobile, for one laptop plus one always-on Machine. This is a built review of <code data-no-check>HEAD</code> (three commits on the branch: docs, the rule, the compression).</p>
 
-<p><strong>Verdict:</strong> the plan's rule is the right one and can be built as written, with one cut. The mismatch it leaves behind is on the sending side, and it is recorded as a deferred finding, not a blocker.</p>
+<p><strong>Verdict: advance.</strong> The code now matches the domain rule on the writing side: one page, one owner, one queue, from both the Chat card and <strong>Companion → Review</strong>. The remaining mismatch is on the sending side. It was known before the code was written, is outside the brief, and stays deferred.</p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
-  <thead><tr><th>Domain concept</th><th>Code today</th><th>Aligned?</th></tr></thead>
+  <thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Aligned?</th></tr></thead>
   <tbody>
     <tr>
       <td>A Work has one pending reply: notes that ride its next message.</td>
@@ -1169,43 +1169,67 @@ button.lf-mark-number {
     </tr>
     <tr>
       <td>A compiled page lives in one Workspace, so it has one owner Work.</td>
-      <td><code>WorkTreeProjection.pageOwner(_:asking:)</code>: the Workspace's Work, else the asker's.</td>
-      <td>Yes when the Workspace is bound. In an unbound Workspace the owner is whoever asks (finding 3).</td>
+      <td><code>WorkTreeProjection.pageOwner(_:asking:)</code>: the Workspace's Work, else the asker's. Three callers: the Chat pane, <code>WorkWindow.openLink</code>, <code>WorkReviewView.linkedOwner</code>.</td>
+      <td>Yes. Matches <code>select_execution_work</code> on the Rust side, which stamps the page.</td>
     </tr>
     <tr>
       <td>Answers to a page go to the page owner's pending reply.</td>
-      <td><strong>Review</strong> writes <code>reviewQueues[owner]</code>. The Chat card writes <code>model.review</code>, the Session's Work.</td>
-      <td><strong>No.</strong> Two writers, two rules. This is the Task.</td>
+      <td>The Chat card and Review both write <code>reviewQueues[owner]</code>, with <code>owner</code> from the same rule.</td>
+      <td><strong>Yes, as of this branch.</strong></td>
+    </tr>
+    <tr>
+      <td>A person is told when a note leaves the conversation they are in.</td>
+      <td><code>ChatPages.destination</code> is set only when the owner is not the Session's Work; the card then shows the shared <code>QueuedNotesLine</code>.</td>
+      <td>Yes. Same sentence and button as Review's footer for a descendant's page.</td>
     </tr>
     <tr>
       <td>The pending reply is sent with the next message to that Work.</td>
-      <td>Three senders: Chat composer sends the Session's Work queue; the Steer composer and TUI <strong>Insert</strong> send the canvas Work's queue.</td>
-      <td>Partly. The plan leaves this as is (finding 1).</td>
+      <td>Three senders: the Chat composer sends the Session's Work queue; the Steer composer and TUI <strong>Insert</strong> send the canvas Work's queue.</td>
+      <td>Partly. Unchanged by this branch (finding 1).</td>
     </tr>
   </tbody>
 </table>
 
-<h2>Biggest mismatch and recommendation</h2>
+<h2>Biggest mismatch and what was built</h2>
 
-<p>A Session bound to Work T runs in a Workspace bound to Work U and shows a page. The person picks <strong>Two viewers</strong> in the Chat card, then presses <strong>Open full page</strong>. The full page opens under U with nothing selected, because the card wrote T's queue and Review reads U's.</p>
+<p>A Session bound to Work T runs in a Workspace bound to Work U and shows a page. Before, the card borrowed the Chat's own queue (T) while Review read U's, so <strong>Open full page</strong> showed nothing selected.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p>The card borrows the Chat's own queue, which is fixed to the Session's Work when the transcript store opens.</p>
-    <div class="lf-codeblock" data-path="swift/Loopflow/Views/Chat/SessionChatView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/Chat/SessionChatView.swift</span><span class="lf-codeblock-range">:388-391</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="388"><td class="lf-ln lf-ln-single">388</td><td>    private var pageCard: ((String) -&gt; ChatPageCard)? {</td></tr>
-<tr class="lf-code-row" data-line="389"><td class="lf-ln lf-ln-single">389</td><td>        guard let read = actions.readPage, let open = actions.openPage else { return nil }</td></tr>
-<tr class="lf-code-row" data-line="390"><td class="lf-ln lf-ln-single">390</td><td>        return { ChatPageCard(path: $0, comments: model.review, read: read, open: open) }</td></tr>
-<tr class="lf-code-row" data-line="391"><td class="lf-ln lf-ln-single">391</td><td>    }</td></tr>
+    <p>Three separately optional values on the Chat's actions, and a queue taken from the Session.</p>
+    <div class="lf-codeblock" data-path="swift/Loopflow/Views/Chat/SessionChatView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/Chat/SessionChatView.swift</span><span class="lf-codeblock-range">:385-392 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="385"><td class="lf-ln lf-ln-single">385</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="386"><td class="lf-ln lf-ln-single">386</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="387"><td class="lf-ln lf-ln-single">387</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="388"><td class="lf-ln lf-ln-single">388</td><td>    private var pageCard: ((String) -&gt; ChatPageCard)? {</td></tr>
+<tr class="lf-code-row" data-old-line="389"><td class="lf-ln lf-ln-single">389</td><td>        guard let read = actions.readPage, let open = actions.openPage else { return nil }</td></tr>
+<tr class="lf-code-row" data-old-line="390"><td class="lf-ln lf-ln-single">390</td><td>        return { ChatPageCard(path: $0, comments: model.review, read: read, open: open) }</td></tr>
+<tr class="lf-code-row" data-old-line="391"><td class="lf-ln lf-ln-single">391</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="392"><td class="lf-ln lf-ln-single">392</td><td></td></tr>
 </tbody></table></div></div>
-    <div class="lf-codeblock" data-path="swift/LoopflowMac/SessionTranscriptStore.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/SessionTranscriptStore.swift</span><span class="lf-codeblock-range">:77-79</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>        let store = SessionTranscriptStore(key: key, query: query, draftURL: draftURL,</td></tr>
-<tr class="lf-code-row" data-line="78"><td class="lf-ln lf-ln-single">78</td><td>                                           review: key.task.map { reviewQueues[$0] },</td></tr>
-<tr class="lf-code-row" data-line="79"><td class="lf-ln lf-ln-single">79</td><td>                                           state: state(for: key), cache: cache, saved: saved)</td></tr>
+  
+  </div>
+  <div class="lf-before-after-pane">
+    <div class="lf-before-after-label">After</div>
+    
+    <p>One value built from the owner rule. A card cannot hold a reader for one Workspace and a queue for another Work.</p>
+    <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkSessionDeckView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkSessionDeckView.swift</span><span class="lf-codeblock-range">:735-746</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="735"><td class="lf-ln lf-ln-single">735</td><td>            pages: files.flatMap { files in</td></tr>
+<tr class="lf-code-row" data-line="736"><td class="lf-ln lf-ln-single">736</td><td>                guard let owner = projection.pageOwner(files, asking: key.task) else { return nil }</td></tr>
+<tr class="lf-code-row" data-line="737"><td class="lf-ln lf-ln-single">737</td><td>                return ChatPages(</td></tr>
+<tr class="lf-code-row" data-line="738"><td class="lf-ln lf-ln-single">738</td><td>                    comments: deck.transcripts.reviewQueues[owner],</td></tr>
+<tr class="lf-code-row" data-line="739"><td class="lf-ln lf-ln-single">739</td><td>                    read: { path, maxBytes in try await query.workspaceFile(files, path: path, maxBytes: maxBytes) },</td></tr>
+<tr class="lf-code-row" data-line="740"><td class="lf-ln lf-ln-single">740</td><td>                    open: { path in openLink(.page(path: path, fragment: nil), in: files.workspace) },</td></tr>
+<tr class="lf-code-row" data-line="741"><td class="lf-ln lf-ln-single">741</td><td>                    destination: owner == key.task ? nil : (</td></tr>
+<tr class="lf-code-row" data-line="742"><td class="lf-ln lf-ln-single">742</td><td>                        title: projection.title(for: .work(owner)),</td></tr>
+<tr class="lf-code-row" data-line="743"><td class="lf-ln lf-ln-single">743</td><td>                        open: { window.navigate(to: .init(place: .work(owner))) }</td></tr>
+<tr class="lf-code-row" data-line="744"><td class="lf-ln lf-ln-single">744</td><td>                    )</td></tr>
+<tr class="lf-code-row" data-line="745"><td class="lf-ln lf-ln-single">745</td><td>                )</td></tr>
+<tr class="lf-code-row" data-line="746"><td class="lf-ln lf-ln-single">746</td><td>            },</td></tr>
 </tbody></table></div></div>
-    <p>Review asks the owner rule instead.</p>
+    <p>Review, unchanged, reads the same queue:</p>
     <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkReviewView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkReviewView.swift</span><span class="lf-codeblock-range">:187-190</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="187"><td class="lf-ln lf-ln-single">187</td><td>    private func reader(_ files: WorkspaceAddress, path: String,</td></tr>
 <tr class="lf-code-row" data-line="188"><td class="lf-ln lf-ln-single">188</td><td>                        fragment: String?, owner: WorkId, title: String?) -&gt; some View {</td></tr>
@@ -1214,68 +1238,129 @@ button.lf-mark-number {
 </tbody></table></div></div>
   
   </div>
-  <div class="lf-before-after-pane">
-    <div class="lf-before-after-label">After</div>
-    
-    <p><em>Proposed, not yet written.</em> The pane builds one value from the owner rule and the card holds only that.</p>
-<pre>let pages: ChatPages? = files.flatMap { files in
-    guard let owner = projection.pageOwner(files, asking: key.task) else { return nil }
-    return ChatPages(
-        comments: deck.transcripts.reviewQueues[owner],
-        read: { … }, open: { … },
-        elsewhere: owner == key.task ? nil : .init(title: …, open: { … }))
-}</pre>
-    <p>What the person sees in the cross-bound Chat after picking <strong>Two viewers</strong>:</p>
-<pre>design.html                         Open full page
-Who is this for?
- ◉ Two viewers
- ○ One viewer
-1 note goes with your next message in &lt;U title&gt;   Open</pre>
-    <p><strong>Open full page</strong> then shows <strong>Two viewers</strong> already selected.</p>
-  
-  </div>
 </div>
 
 
-<p><strong>Recommendation:</strong> build the plan. <code>ChatPages</code> replaces three separately optional values (<code>readPage</code>, <code>openPage</code>, <code>comments</code>) with one, so a card can no longer hold a reader for one Workspace and a queue for another Work. The footer is required, not decoration: without it a choice made in this Chat would vanish from a composer that sends a different queue.</p>
+<p>What the person sees in the cross-bound Chat after picking <strong>Two viewers</strong>. The Session belongs to fixture-4; the Workspace belongs to record-run:</p>
 
-<h2>How often this happens</h2>
+<img width="2880" height="1800" data-lf-src="screenshots/desktop-work-cross-bound-session-page-wide-loopflow-dark.png"  alt="Cross-bound Session Chat: Two viewers checked, footer reads 1 note goes with your next message in record-run, with an Open button">
 
-<p>Read from <code>lf machine state --json</code> on both Machines at review time, counting Sessions that have a Workspace:</p>
-
-<table>
-  <thead><tr><th>Session / Workspace</th><th>Laptop</th><th>mini</th></tr></thead>
-  <tbody>
-    <tr><td>Same Work, or both unbound</td><td>31</td><td>15</td></tr>
-    <tr><td>Session bound, Workspace unbound</td><td>1 (closed)</td><td>0</td></tr>
-    <tr><td>Session unbound, Workspace bound</td><td>0</td><td>0</td></tr>
-    <tr><td>Session T, Workspace U (this Task)</td><td>0</td><td>0</td></tr>
-  </tbody>
-</table>
-
-<p>Nothing live is cross-bound today. A launch in a bound checkout always takes the checkout's Work (<code>select_execution_work</code>), so the case needs a Session to be rebound after it starts. That sets the size of the change: fix the rule, tell the person where the note went, and add nothing for rarer cases on top.</p>
+<p>The card itself:</p>
+<div class="lf-codeblock" data-path="swift/Loopflow/Views/Chat/ChatPageCard.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/Chat/ChatPageCard.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -3,9 +3,7 @@ import SwiftUI</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="3" data-line="3"><td class="lf-ln lf-ln-old">3</td><td class="lf-ln lf-ln-new">3</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="4" data-line="4"><td class="lf-ln lf-ln-old">4</td><td class="lf-ln lf-ln-new">4</td><td class="lf-sign"> </td><td>struct ChatPageCard: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="5" data-line="5"><td class="lf-ln lf-ln-old">5</td><td class="lf-ln lf-ln-new">5</td><td class="lf-sign"> </td><td>    let path: String</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="6"><td class="lf-ln lf-ln-old">6</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let comments: ReviewComments?</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="7"><td class="lf-ln lf-ln-old">7</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let read: (String, UInt64) async throws -&gt; TaskFileSnapshot</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="8"><td class="lf-ln lf-ln-old">8</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let open: (String) -&gt; Void</td></tr>
+<tr class="lf-add lf-code-row" data-line="6"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">6</td><td class="lf-sign">+</td><td>    let pages: ChatPages</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="9" data-line="7"><td class="lf-ln lf-ln-old">9</td><td class="lf-ln lf-ln-new">7</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="10" data-line="8"><td class="lf-ln lf-ln-old">10</td><td class="lf-ln lf-ln-new">8</td><td class="lf-sign"> </td><td>    @State private var reading: ReviewPage?</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="11" data-line="9"><td class="lf-ln lf-ln-old">11</td><td class="lf-ln lf-ln-new">9</td><td class="lf-sign"> </td><td>    @Environment(\.palette) private var palette</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -13,14 +11,15 @@ struct ChatPageCard: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="13" data-line="11"><td class="lf-ln lf-ln-old">13</td><td class="lf-ln lf-ln-new">11</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="14" data-line="12"><td class="lf-ln lf-ln-old">14</td><td class="lf-ln lf-ln-new">12</td><td class="lf-sign"> </td><td>    var body: some View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="15" data-line="13"><td class="lf-ln lf-ln-old">15</td><td class="lf-ln lf-ln-new">13</td><td class="lf-sign"> </td><td>        VStack(alignment: .leading, spacing: Spacing.xs) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="16"><td class="lf-ln lf-ln-old">16</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            if let page = reading, let comments {</td></tr>
+<tr class="lf-add lf-code-row" data-line="14"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">14</td><td class="lf-sign">+</td><td>            if let page = reading {</td></tr>
+<tr class="lf-add lf-code-row" data-line="15"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">15</td><td class="lf-sign">+</td><td>                let comments = pages.comments</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="17" data-line="16"><td class="lf-ln lf-ln-old">17</td><td class="lf-ln lf-ln-new">16</td><td class="lf-sign"> </td><td>                HStack {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="18" data-line="17"><td class="lf-ln lf-ln-old">18</td><td class="lf-ln lf-ln-new">17</td><td class="lf-sign"> </td><td>                    Text(verbatim: URL(fileURLWithPath: path).lastPathComponent).font(Typography.textStrong)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="19" data-line="18"><td class="lf-ln lf-ln-old">19</td><td class="lf-ln lf-ln-new">18</td><td class="lf-sign"> </td><td>                    Spacer()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="20" data-line="19"><td class="lf-ln lf-ln-old">20</td><td class="lf-ln lf-ln-new">19</td><td class="lf-sign"> </td><td>                    button(&quot;Open full page&quot;)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="21" data-line="20"><td class="lf-ln lf-ln-old">21</td><td class="lf-ln lf-ln-new">20</td><td class="lf-sign"> </td><td>                }</td></tr>
+<tr class="lf-add lf-code-row" data-line="21"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">21</td><td class="lf-sign">+</td><td>                let state = comments.savedPageState(path: path, buildID: page.buildId) ?? .null</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="22" data-line="22"><td class="lf-ln lf-ln-old">22</td><td class="lf-ln lf-ln-new">22</td><td class="lf-sign"> </td><td>                ForEach(Array(page.controls.enumerated()), id: \.offset) { _, control in</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="23"><td class="lf-ln lf-ln-old">23</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    let state = comments.savedPageState(path: path, buildID: page.buildId) ?? .null</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="24" data-line="23"><td class="lf-ln lf-ln-old">24</td><td class="lf-ln lf-ln-new">23</td><td class="lf-sign"> </td><td>                    let selected = control.selected(in: state)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="25" data-line="24"><td class="lf-ln lf-ln-old">25</td><td class="lf-ln lf-ln-new">24</td><td class="lf-sign"> </td><td>                    if control.kind == .question {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="26" data-line="25"><td class="lf-ln lf-ln-old">26</td><td class="lf-ln lf-ln-new">25</td><td class="lf-sign"> </td><td>                        InputField(control.label, text: Binding(</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -50,6 +49,10 @@ struct ChatPageCard: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="50" data-line="49"><td class="lf-ln lf-ln-old">50</td><td class="lf-ln lf-ln-new">49</td><td class="lf-sign"> </td><td>                        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="51" data-line="50"><td class="lf-ln lf-ln-old">51</td><td class="lf-ln lf-ln-new">50</td><td class="lf-sign"> </td><td>                    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="52" data-line="51"><td class="lf-ln lf-ln-old">52</td><td class="lf-ln lf-ln-new">51</td><td class="lf-sign"> </td><td>                }</td></tr>
+<tr class="lf-add lf-code-row" data-line="52"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">52</td><td class="lf-sign">+</td><td>                if let destination = pages.destination {</td></tr>
+<tr class="lf-add lf-code-row" data-line="53"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">53</td><td class="lf-sign">+</td><td>                    QueuedNotesLine.page(comments, path: path, destination: destination.title,</td></tr>
+<tr class="lf-add lf-code-row" data-line="54"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">54</td><td class="lf-sign">+</td><td>                                         button: &quot;Open&quot;, action: destination.open)</td></tr>
+<tr class="lf-add lf-code-row" data-line="55"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">55</td><td class="lf-sign">+</td><td>                }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="53" data-line="56"><td class="lf-ln lf-ln-old">53</td><td class="lf-ln lf-ln-new">56</td><td class="lf-sign"> </td><td>            } else {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="54" data-line="57"><td class="lf-ln lf-ln-old">54</td><td class="lf-ln lf-ln-new">57</td><td class="lf-sign"> </td><td>                button(path)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="55" data-line="58"><td class="lf-ln lf-ln-old">55</td><td class="lf-ln lf-ln-new">58</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -58,17 +61,16 @@ struct ChatPageCard: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="58" data-line="61"><td class="lf-ln lf-ln-old">58</td><td class="lf-ln lf-ln-new">61</td><td class="lf-sign"> </td><td>        .padding(.horizontal, density.textInset)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="59" data-line="62"><td class="lf-ln lf-ln-old">59</td><td class="lf-ln lf-ln-new">62</td><td class="lf-sign"> </td><td>        .padding(.vertical, Spacing.xs)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="60" data-line="63"><td class="lf-ln lf-ln-old">60</td><td class="lf-ln lf-ln-new">63</td><td class="lf-sign"> </td><td>        .task(id: path) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="61"><td class="lf-ln lf-ln-old">61</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            guard let comments else { return }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="62"><td class="lf-ln lf-ln-old">62</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            let page = try? await read(path, ReviewPage.maxBytes)</td></tr>
+<tr class="lf-add lf-code-row" data-line="64"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">64</td><td class="lf-sign">+</td><td>            let page = try? await pages.read(path, ReviewPage.maxBytes)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="63" data-line="65"><td class="lf-ln lf-ln-old">63</td><td class="lf-ln lf-ln-new">65</td><td class="lf-sign"> </td><td>            guard !Task.isCancelled else { return }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="64" data-line="66"><td class="lf-ln lf-ln-old">64</td><td class="lf-ln lf-ln-new">66</td><td class="lf-sign"> </td><td>            let stamp = page.flatMap(ReviewPage.read)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="65"><td class="lf-ln lf-ln-old">65</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            if let stamp { _ = comments.pageReady(path: path, buildID: stamp.buildId) }</td></tr>
+<tr class="lf-add lf-code-row" data-line="67"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">67</td><td class="lf-sign">+</td><td>            if let stamp { _ = pages.comments.pageReady(path: path, buildID: stamp.buildId) }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="66" data-line="68"><td class="lf-ln lf-ln-old">66</td><td class="lf-ln lf-ln-new">68</td><td class="lf-sign"> </td><td>            reading = stamp</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="67" data-line="69"><td class="lf-ln lf-ln-old">67</td><td class="lf-ln lf-ln-new">69</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="68" data-line="70"><td class="lf-ln lf-ln-old">68</td><td class="lf-ln lf-ln-new">70</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="69" data-line="71"><td class="lf-ln lf-ln-old">69</td><td class="lf-ln lf-ln-new">71</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="70" data-line="72"><td class="lf-ln lf-ln-old">70</td><td class="lf-ln lf-ln-new">72</td><td class="lf-sign"> </td><td>    private func button(_ title: String) -&gt; some View {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="71"><td class="lf-ln lf-ln-old">71</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        Button { open(path) } label: {</td></tr>
+<tr class="lf-add lf-code-row" data-line="73"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">73</td><td class="lf-sign">+</td><td>        Button { pages.open(path) } label: {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="72" data-line="74"><td class="lf-ln lf-ln-old">72</td><td class="lf-ln lf-ln-new">74</td><td class="lf-sign"> </td><td>            Text(verbatim: title).underline().foregroundStyle(palette.linkInk).font(Typography.meta)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="73" data-line="75"><td class="lf-ln lf-ln-old">73</td><td class="lf-ln lf-ln-new">75</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="74" data-line="76"><td class="lf-ln lf-ln-old">74</td><td class="lf-ln lf-ln-new">76</td><td class="lf-sign"> </td><td>        .buttonStyle(.plain)</td></tr>
+</tbody></table></div></div>
 
 <h2>Review targets</h2>
 
-<p><code>.lf/scratch/plan.md</code> has no <code>## Review targets</code> section and there is no built code to hold to one. None added: nothing in the plan blocks the outcome.</p>
+<p><code>.lf/scratch/plan.md</code> has no <code>## Review targets</code> section. The plan's acceptance demo stands in for one and is met:</p>
+
+<table>
+  <thead><tr><th>Demo step</th><th>Evidence</th></tr></thead>
+  <tbody>
+    <tr><td>Press <strong>Two viewers</strong> in a cross-bound Chat; U's queue has 1 note, T's is empty</td><td><code>chatQueuesPageChoicesWithTheWorkspaceOwner(sessionBound: true)</code> in <code>WorkDesktopNavigationTests</code></td></tr>
+    <tr><td>Card shows <code>1 note goes with your next message in &lt;U title&gt;</code> and <strong>Open</strong></td><td>Same test, and the screenshot above</td></tr>
+    <tr><td><strong>Open full page</strong> restores <code>viewers</code> through the WebKit <code>ready</code> handshake</td><td><code>expectViewersInReview</code>, called from that test and from <code>boundChatReviewsAnUnboundWorkspaceFromEveryPlace</code></td></tr>
+    <tr><td>Footer absent when the Session's Work owns the page</td><td><code>#expect(host.axElement("Open") == nil)</code> in the bound-Session test; binding matrix in <code>WorkCompanionTests</code></td></tr>
+  </tbody>
+</table>
+
+<p>This pass read the code and tests and did not rerun them. The plan records 20 focused Desktop tests and one iOS test passing before the compression commit; the affected suites belong to gate and CI.</p>
+
+<h2>Nouns</h2>
+
+<p>The plan has no <code>## Noun inventory</code>. The branch adds one type and removes three fields:</p>
+
+<table>
+  <thead><tr><th>Noun</th><th>Verdict</th></tr></thead>
+  <tbody>
+    <tr><td><code>ChatPages</code></td><td>Keeps. Replaces <code>readPage</code>, <code>openPage</code> and the card's optional <code>comments</code>. Its distinct behavior is that reader, opener and queue come from one owner.</td></tr>
+    <tr><td><code>ChatPages.Destination</code></td><td>Keeps as a tuple alias, following <code>SessionChatActions</code>. No separate type.</td></tr>
+    <tr><td><code>QueuedNotesLine.page</code></td><td>Keeps. Review's footer and the card now share one constructor, so the sentence cannot drift.</td></tr>
+  </tbody>
+</table>
 
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
     <span class="lf-decision-title">1. The asking Session&#39;s Chat shows a choice it cannot send</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Separate outcome. Reversible. Cost: a day, mostly deciding.</em></p>
-  <p>After this change the card in T's Chat writes U's queue, but T's Chat composer still sends T's queue. The person reads the footer, presses <strong>Open</strong>, and sends from U. The reply reaches U's conversation. The Session that asked the question is not told.</p>
-  <p>One route does deliver to the asker: opening that Session in <strong>TUI</strong> from U's Workspace row, where <strong>Insert</strong> offers the canvas Work's queue.</p>
+  <p><em>Separate outcome. Reversible. Cost: about a day, mostly deciding. Already in the plan's deferred findings.</em></p>
+  <p>The card in T's Chat writes U's queue. T's Chat composer still sends T's queue, because the transcript store fixes it when the Chat opens:</p>
+  <div class="lf-codeblock" data-path="swift/LoopflowMac/SessionTranscriptStore.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/SessionTranscriptStore.swift</span><span class="lf-codeblock-range">:77-79</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>        let store = SessionTranscriptStore(key: key, query: query, draftURL: draftURL,</td></tr>
+<tr class="lf-code-row" data-line="78"><td class="lf-ln lf-ln-single">78</td><td>                                           review: key.task.map { reviewQueues[$0] },</td></tr>
+<tr class="lf-code-row" data-line="79"><td class="lf-ln lf-ln-single">79</td><td>                                           state: state(for: key), cache: cache, saved: saved)</td></tr>
+</tbody></table></div></div>
+  <p>The person reads the footer, presses <strong>Open</strong>, and sends from U. The reply reaches U's conversation, not the Session that asked. One route does deliver to the asker: that Session's <strong>TUI</strong> on U's Workspace row, where <strong>Insert</strong> offers the canvas Work's queue.</p>
   <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkSessionDeckView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkSessionDeckView.swift</span><span class="lf-codeblock-range">:536-538</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="536"><td class="lf-ln lf-ln-single">536</td><td>                    if let comments = window.reviewComments(for: selection), !comments.items.isEmpty {</td></tr>
 <tr class="lf-code-row" data-line="537"><td class="lf-ln lf-ln-single">537</td><td>                        let blocked = insertionBlockedReason</td></tr>
 <tr class="lf-code-row" data-line="538"><td class="lf-ln lf-ln-single">538</td><td>                        QueuedNotesLine.terminal(comments) { insertNotes(comments) }</td></tr>
 </tbody></table></div></div>
-  <p>So the same Session sends U's notes from TUI and T's notes from Chat. Settling that means one sender rule for a Session pane. It is wider than this Task: it changes where line notes from <strong>Changes</strong> go, and T's <strong>Steer</strong> would send a different queue than T's Session Chat. With no live cross-bound Session, wait for the footer to prove a dead end in use before filing.</p>
+  <p>One sender rule for a Session pane would settle it, and would also move line notes from <strong>Changes</strong>. No live Session is cross-bound on either Machine (46 same-Work or both unbound, 1 closed bound-in-unbound, 0 others), so there is nothing to test a wider rule against. File it if the footer proves a dead end in use.</p>
 </div>
   <div data-choice="f1" data-label="1. The asking Session&#39;s Chat shows a choice it cannot send">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1287,19 +1372,14 @@ Who is this for?
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. Cut the rebind handler from the card</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">2. The card&#39;s Open always leaves the canvas</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>This work. Applied to the plan.</em></p>
-  <p>The plan added <code>.onChange(of: ObjectIdentifier(pages.comments))</code> to clear stale notes when a Workspace is rebound while a Chat stays open. The queue already does this on every selection, and the card only shows state for the build it loaded:</p>
-  <div class="lf-codeblock" data-path="swift/Loopflow/Models/ReviewPage.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Models/ReviewPage.swift</span><span class="lf-codeblock-range">:128-129</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="128"><td class="lf-ln lf-ln-single">128</td><td>    func select(_ selection: [String], for control: ReviewPage.Control, on page: ReviewPage) {</td></tr>
-<tr class="lf-code-row" data-line="129"><td class="lf-ln lf-ln-single">129</td><td>        let saved = pageReady(path: page.path, buildID: page.buildId) ?? .null</td></tr>
-</tbody></table></div></div>
-  <p>What is lost: after a rebind, the footer count can include notes from an older build of the same path until the person next picks an option. That needs a rebind, an open Chat, and an older build queued under the new owner, on top of a case with no live instance.</p>
+  <p><em>Note. Already in the plan's deferred findings.</em></p>
+  <p>The footer navigates to <code>.work(owner)</code>, as Review's footer does. <strong>Open full page</strong> goes through <code>WorkWindow.openLink</code>, which stays on the canvas when its Work includes the owner. From U's Workspace row, <strong>Open</strong> leaves a canvas that already sends U's queue from Steer.</p>
 </div>
-  <div data-choice="f2" data-label="2. Cut the rebind handler from the card">
+  <div data-choice="f2" data-label="2. The card&#39;s Open always leaves the canvas">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1309,25 +1389,20 @@ Who is this for?
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">3. In an unbound Workspace the owner still depends on who asks</span>
+    <span class="lf-decision-title">3. Mobile reads the card&#39;s page from the Work&#39;s Workspace, not the Session&#39;s</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Note, not verified as reachable. Separate outcome if it is.</em></p>
-  <p>A bound Session T in an unbound Workspace: the card asks with T. If the full page stays on a canvas whose Work W contains T, Review asks with W.</p>
-  <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkReviewView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkReviewView.swift</span><span class="lf-codeblock-range">:178-185</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="178"><td class="lf-ln lf-ln-single">178</td><td>    private func linkedOwner(_ files: WorkspaceAddress, path: String) -&gt; WorkId? {</td></tr>
-<tr class="lf-code-row" data-line="179"><td class="lf-ln lf-ln-single">179</td><td>        let projection = store.projection</td></tr>
-<tr class="lf-code-row" data-line="180"><td class="lf-ln lf-ln-single">180</td><td>        guard ReviewPageItem.isCompiledPath(path),</td></tr>
-<tr class="lf-code-row" data-line="181"><td class="lf-ln lf-ln-single">181</td><td>              store.activeCheckout(machine: files.machine, workspace: files.workspace) != nil,</td></tr>
-<tr class="lf-code-row" data-line="182"><td class="lf-ln lf-ln-single">182</td><td>              let owner = projection.pageOwner(files, asking: work),</td></tr>
-<tr class="lf-code-row" data-line="183"><td class="lf-ln lf-ln-single">183</td><td>              projection.includes(owner, under: work) else { return nil }</td></tr>
-<tr class="lf-code-row" data-line="184"><td class="lf-ln lf-ln-single">184</td><td>        return owner</td></tr>
-<tr class="lf-code-row" data-line="185"><td class="lf-ln lf-ln-single">185</td><td>    }</td></tr>
+  <p><em>Note, new this pass. Not shown to be reachable.</em></p>
+  <p>Mobile Chat is opened under a Work and builds its pages value from that Work alone:</p>
+  <div class="lf-codeblock" data-path="swift/LoopflowiOS/WorkPanelsView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/WorkPanelsView.swift</span><span class="lf-codeblock-range">:567-569</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="567"><td class="lf-ln lf-ln-single">567</td><td>            pages: ChatPages(comments: feed.reviewQueues[work.id], read: { path, maxBytes in</td></tr>
+<tr class="lf-code-row" data-line="568"><td class="lf-ln lf-ln-single">568</td><td>                try await client.file(work: work.id, path: path, maxBytes: maxBytes)</td></tr>
+<tr class="lf-code-row" data-line="569"><td class="lf-ln lf-ln-single">569</td><td>            }, open: { path in</td></tr>
 </tbody></table></div></div>
-  <p><code>pageOwner(files, asking: work)</code> would answer W and the card T, which is two queues for one page. This only happens if a canvas for W hosts a Chat for a descendant's Session; this review did not confirm that it can. The plan now asks the implement pass to check it with one assertion and record the answer.</p>
+  <p>One page still writes one queue there, so the rule holds. But for a T-bound Session running in U's Workspace, Mobile under T would read the path from T's Workspace: a different file with the same name, or a plain link when T has none. The docs scope the Workspace-first rule to Desktop, which is accurate. Same zero live instances as finding 1.</p>
 </div>
-  <div data-choice="f3" data-label="3. In an unbound Workspace the owner still depends on who asks">
+  <div data-choice="f3" data-label="3. Mobile reads the card&#39;s page from the Work&#39;s Workspace, not the Session&#39;s">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1337,14 +1412,14 @@ Who is this for?
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">4. An unbound Session in a bound Workspace gains inline choices</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">4. Docs say the card names the destination; it does so once a note is queued</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>This work. Reversible. Already assumed in the plan.</em></p>
-  <p>Today that Chat shows only a clickable path, and the docs say so. Dropping the <code>model.review != nil</code> precondition gives it the same card as everyone else, queued to U with the footer. Keeping the old behavior is one line (<code>key.task != nil</code>) and brings the precondition back. No live Session is in this state.</p>
+  <p><em>Note for ship-review. One clause in <code>docs/surfaces.md</code>.</em></p>
+  <p>With nothing queued the footer is hidden, which follows the rule in <code>docs/view-ontology.md</code> (“Hide empty counts and footers”). The surfaces paragraph reads as if the destination is always visible; its example line already shows the queued form.</p>
 </div>
-  <div data-choice="f4" data-label="4. An unbound Session in a bound Workspace gains inline choices">
+  <div data-choice="f4" data-label="4. Docs say the card names the destination; it does so once a note is queued">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1354,16 +1429,15 @@ Who is this for?
 
 <h2>Open questions</h2>
 
-<p>None that block. Nothing here persists: the queue is in memory, and there is no storage, wire, or Rust change. The choice of owner follows the direction in the brief and can be changed later.</p>
+<p>None that block. Nothing here persists: the queue is in memory, and there is no storage, wire, or Rust change. The owner choice follows the brief and can be changed later.</p>
 
-<div data-choice="q1" data-label="1. Which Work should carry a cross-bound page's answer?">
-  <p>Recommended: <strong>1a</strong>. It is what the plan builds.</p>
-  <button data-value="1a">1a. The page's owner U, with a line in T's Chat saying so</button>
-  <button data-value="1b">1b. The asking Session's Work T, and Review under T learns to read U's Workspace</button>
-  <button data-value="1c">1c. The Chat's whole pending reply follows the checkout, so T's Chat sends it</button>
+<div data-choice="q1" data-label="1. Finding 1: file the one-sender-rule Task now, or wait for a real cross-bound Session?">
+  <p>Recommended: <strong>1a</strong>.</p>
+  <button data-value="1a">1a. Wait. Ship the footer and file only if it proves a dead end</button>
+  <button data-value="1b">1b. File it now as a separate Task</button>
 </div>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"43f204"},"steer":{"kind":"work","work_id":"43f2042c-74f6-857a-9f69-9b256c667700"},"operations":[],"images":[],"base":"e8bcd80b2f4e1a4abf54b5d4de234642a53a90f1","head":"e8bcd80b2f","path":".lf/scratch/concept-review.html","build_id":"25dcdb44c33966ec","controls":[{"kind":"choice","id":"f1","label":"1. The asking Session's Chat shows a choice it cannot send","reference":"`.lf/scratch/concept-review.html` § 1. The asking Session's Chat shows a choice it cannot send: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. Cut the rebind handler from the card","reference":"`.lf/scratch/concept-review.html` § 2. Cut the rebind handler from the card: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. In an unbound Workspace the owner still depends on who asks","reference":"`.lf/scratch/concept-review.html` § 3. In an unbound Workspace the owner still depends on who asks: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. An unbound Session in a bound Workspace gains inline choices","reference":"`.lf/scratch/concept-review.html` § 4. An unbound Session in a bound Workspace gains inline choices: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"q1","label":"1. Which Work should carry a cross-bound page's answer?","reference":"`.lf/scratch/concept-review.html` § 1. Which Work should carry a cross-bound page's answer?: ","options":[{"value":"1a","label":"1a. The page's owner U, with a line in T's Chat saying so","reply":"1a"},{"value":"1b","label":"1b. The asking Session's Work T, and Review under T learns to read U's Workspace","reply":"1b"},{"value":"1c","label":"1c. The Chat's whole pending reply follows the checkout, so T's Chat sends it","reply":"1c"}]}],"protocol":{"revision":63,"min_revision":63}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"43f204"},"steer":{"kind":"work","work_id":"43f2042c-74f6-857a-9f69-9b256c667700"},"operations":[],"images":[{"src":"screenshots/desktop-work-cross-bound-session-page-wide-loopflow-dark.png","path":".lf/scratch/screenshots/desktop-work-cross-bound-session-page-wide-loopflow-dark.png","sha256":"71cbe01a0b2dcb8d32ca23e0ffc88194d3fe30fa4ffea76b885b7de58c12e1d1","width":2880,"height":1800,"mime":"image/png"}],"base":"e8bcd80b2f4e1a4abf54b5d4de234642a53a90f1","head":"cdabcf9570","path":".lf/scratch/concept-review.html","build_id":"01a9c3fca60c421c","controls":[{"kind":"choice","id":"f1","label":"1. The asking Session's Chat shows a choice it cannot send","reference":"`.lf/scratch/concept-review.html` § 1. The asking Session's Chat shows a choice it cannot send: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. The card's Open always leaves the canvas","reference":"`.lf/scratch/concept-review.html` § 2. The card's Open always leaves the canvas: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Mobile reads the card's page from the Work's Workspace, not the Session's","reference":"`.lf/scratch/concept-review.html` § 3. Mobile reads the card's page from the Work's Workspace, not the Session's: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. Docs say the card names the destination; it does so once a note is queued","reference":"`.lf/scratch/concept-review.html` § 4. Docs say the card names the destination; it does so once a note is queued: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"q1","label":"1. Finding 1: file the one-sender-rule Task now, or wait for a real cross-bound Session?","reference":"`.lf/scratch/concept-review.html` § 1. Finding 1: file the one-sender-rule Task now, or wait for a real cross-bound Session?: ","options":[{"value":"1a","label":"1a. Wait. Ship the footer and file only if it proves a dead end","reply":"1a"},{"value":"1b","label":"1b. File it now as a separate Task","reply":"1b"}]}],"protocol":{"revision":63,"min_revision":63}}</script>
 <script>
 (function () {
   "use strict";

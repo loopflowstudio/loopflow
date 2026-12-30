@@ -33,3 +33,9 @@ For `ship-review`. None blocks the outcome.
 
 1. **Two sender rules in one Session pane.** The card writes `reviewQueues[pageOwner]`, but the Chat composer sends `model.review` (the Session's Work) while the Steer composer and TUI **Insert** send `window.reviewComments(for: selection)` (the canvas Work, `WorkSessionDeckView.swift:536`). In a cross-bound Chat the asking Session cannot send the card's answer; from U's Workspace row in TUI it can. Alternative: the Chat's pending reply follows the checkout (questions §1, third option). Separate outcome, about a day; file only if the footer proves a dead end in use.
 2. The footer’s **Open** always goes to `.work(owner)`, matching Review's footer; `WorkWindow.openLink` instead stays on the canvas when its Work includes the owner. From U's Workspace row the button leaves a canvas that already sends U's queue. Note only.
+3. **Mobile reads the card's page from the Work's Workspace, not the Session's** (`WorkPanelsView.swift:567`, `client.file(work:)`). One page still writes one queue there. A T-bound Session in U's Workspace viewed under T on Mobile would read T's same-named file or show a plain link. Not shown reachable; note only.
+4. `docs/surfaces.md` says the card "names the destination" for a foreign owner; the footer appears once a note is queued (per "Hide empty counts and footers"). One clause to tighten.
+
+## Concept review (built, 2026-12-30, HEAD `cdabcf9570`)
+
+Advance. Card and Review both write `reviewQueues[pageOwner]`; the acceptance demo is covered by `chatQueuesPageChoicesWithTheWorkspaceOwner` and `expectViewersInReview`. No review targets raised. Page: `.lf/scratch/concept-review.html`.

@@ -289,37 +289,32 @@ struct ThemeTests {
         #expect(!ThemeFile.text(legacy.theme).contains(key))
     }
 
-    @Test func webColorsSurviveApplyWithoutConstrainingStatusInks() async throws {
+    @Test func webColorsSurviveApplyAndMobileResolution() async throws {
         try await withThemeServer { location, paths in
             let store = try await AppearanceStore.loaded(paths: paths, systemDark: false, location: location)
             let webColors = """
             loopflow-working-ink = #FFFFFF
-            loopflow-working-fill = #FFFFFF
+            loopflow-working-fill = #EEEEEE
             loopflow-warning-fill = #332211
-            loopflow-failure-fill = #332211
-            loopflow-success-fill = #332211
+            loopflow-failure-fill = #224422
+            loopflow-success-fill = #331122
             """
-            try store.importTheme("""
-            background=ffffff
-            foreground=000000
-            loopflow-available-ink = #ff00ff
-            loopflow-stopped-fill = #112233
-            \(webColors)
-            """)
-            #expect(store.diagnostics.contains("Line 3: loopflow-available-ink was retired; not applied."))
-            #expect(store.diagnostics.contains("Line 4: loopflow-stopped-fill was retired; not applied."))
+            try store.importTheme("background=ffffff\nforeground=000000\n\(webColors)")
             store.editTheme { palette, _ in palette.warningTone.inkRGB = palette.background }
             #expect(!store.canApply)
             #expect(store.draftErrors.contains { $0.contains("selected status glyph") })
-            store.editTheme { palette, _ in palette.warningTone.inkRGB = ThemeRGB(0x332211) }
+            store.editTheme { palette, _ in palette.warningTone.inkRGB = palette.warningTone.fillRGB }
             #expect(store.canApply)
+            let preview = store.selectedTheme
             await store.apply()
             let saved = try String(contentsOf: paths.themes.appendingPathComponent("Personal"), encoding: .utf8)
-            #expect(!saved.contains("loopflow-available-ink"))
-            #expect(!saved.contains("loopflow-stopped-fill"))
             for line in webColors.split(separator: "\n") {
                 #expect(saved.contains(line))
             }
+            let mobile = try await ServerClient.configuration(.configTheme(value: nil), location: location)
+                .decode(MachineThemeAnswer.self).read()
+            #expect(mobile.notice == nil)
+            #expect(mobile.resolved.light == preview)
         }
     }
 

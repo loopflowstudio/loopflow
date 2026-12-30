@@ -24,7 +24,6 @@ public struct ThemeFile: Sendable {
         ("accent-text", \.accentText), ("accent-ink", \.accentInk),
         ("text-selection-fill", \.textSelectionFill), ("text-selection-ink", \.textSelectionInk),
         ("selection-fill", \.selectionFill.rgb),
-        // Working and all status fills are used only by Review pages and the website.
         ("working-ink", \.workingTone.inkRGB), ("working-fill", \.workingTone.fillRGB),
         ("warning-ink", \.warningTone.inkRGB), ("warning-fill", \.warningTone.fillRGB),
         ("failure-ink", \.failureTone.inkRGB), ("failure-fill", \.failureTone.fillRGB),

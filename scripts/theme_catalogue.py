@@ -21,6 +21,8 @@ WEBSITE = ROOT / "website/static/theme.css"
 PAGE_THEME = ROOT / "rust/loopflow-definitions/src/builtins/page/theme.css"
 HANDWRITTEN = ("Loopflow Light", "Loopflow Dark")
 
+STATUS_HUE = {"working": "blue", "warning": "yellow", "failure": "red", "success": "green"}
+STATUS_ROLES = [f"{status}-{part}" for status in STATUS_HUE for part in ("ink", "fill")]
 TERMINAL_KEYS = ["background", "foreground", "cursor-color", "cursor-text", "selection-background", "selection-foreground"]
 ROLES = [
     "desk", "background", "surface", "surface-muted", "surface-element", "border", "border-strong",
@@ -28,9 +30,7 @@ ROLES = [
     "link-ink", "emphasis-ink",
     "accent", "accent-hover", "accent-pressed", "accent-text", "accent-ink",
     "text-selection-fill", "text-selection-ink", "selection-fill",
-    "working-ink", "working-fill", "warning-ink", "warning-fill",
-    "failure-ink", "failure-fill", "success-ink", "success-fill",
-    "diff-added", "diff-removed",
+    *STATUS_ROLES, "diff-added", "diff-removed",
 ]
 # The prototype's names for the roles it paints.
 PROTOTYPE_ROLES = {
@@ -49,8 +49,7 @@ WEBSITE_ROLES = [
     "desk", "background", "surface", "surface-muted", "surface-element", "border",
     "border-strong", "border-active", "shadow", "text", "text-secondary", "text-tertiary",
     "link-ink", "accent", "accent-hover", "accent-pressed",
-    "accent-text", "accent-ink", "working-ink", "working-fill", "warning-ink", "warning-fill",
-    "failure-ink", "failure-fill", "success-ink", "success-fill",
+    "accent-text", "accent-ink", *STATUS_ROLES,
 ]
 
 PAGE_ROLES = [
@@ -58,8 +57,7 @@ PAGE_ROLES = [
     "surface", "surface-muted", "surface-element", "border", "border-strong",
     "text", "text-secondary", "text-tertiary",
     "accent", "accent-hover", "accent-text", "accent-ink",
-    "working-ink", "working-fill", "warning-ink", "warning-fill",
-    "failure-ink", "failure-fill", "success-ink", "success-fill",
+    *STATUS_ROLES,
 ]
 
 
@@ -132,7 +130,6 @@ def readable(color, surfaces, dark, ratio=4.5):
 # ── the families ─────────────────────────────────────────────────────────────
 
 HUES = {"red": 27, "green": 148, "yellow": 88, "blue": 255, "magenta": 330, "cyan": 200}
-STATUS_HUE = {"working": "blue", "warning": "yellow", "failure": "red", "success": "green"}
 
 # One spec per appearance; `idea` heads both files.
 # ground/text/accent are OKLCH. `on_accent` is the button text: "light" or "dark".
@@ -480,7 +477,7 @@ def _page_selection(theme: dict) -> str:
     alpha = round(alpha, 6)
     for ground in (
         "background", "surface", "surface-muted", "surface-element",
-        "working-fill", "warning-fill", "failure-fill", "success-fill",
+        *(f"{status}-fill" for status in STATUS_HUE),
     ):
         selected = mix(roles[ground], paint, alpha)
         if cr(ink, selected) < 4.5 or cr(roles[ground], selected) < 1.2:

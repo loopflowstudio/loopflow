@@ -63,31 +63,20 @@ the editor explains why and disables **Apply**.
 
 ## Derived app roles
 
-`GhosttyThemeMapping` uses ANSI 4 for action and focus (plus the muted web-only
-`working` role), 3 for warning, 1 for failure, and 2 for success.
+**Customize → Status** edits the three inks Desktop and Mobile use for status
+dots, callouts, and Machine health. Each ink needs 4.5:1 contrast on app
+surfaces and 3:1 on selected rows. Missing inks derive from the ANSI palette.
 
-Desktop and Mobile paint three status inks, edited under **Customize → Status**:
-**Warning** (`loopflow-warning-ink`), **Error** (`loopflow-failure-ink`), and
-**Success** (`loopflow-success-ink`). Setting them in `~/.lf/themes/<name>`
-updates status dots, callouts, Machine health warnings, and the **Waiting**,
-**Failed**, and **Landed** preview on each theme card.
+| Picker | Theme key | ANSI | Theme card |
+| --- | --- | --- | --- |
+| Warning | `loopflow-warning-ink` | 3 | Waiting |
+| Error | `loopflow-failure-ink` | 1 | Failed |
+| Success | `loopflow-success-ink` | 2 | Landed |
 
-```text
-loopflow-warning-ink = #7a5200
-loopflow-failure-ink = #b3261e
-loopflow-success-ink = #2c6b3f
-```
-
-Each status ink needs 4.5:1 contrast on app surfaces and 3:1 on selected rows.
-When omitted, Desktop derives each ink against those painted surfaces without
-constraining it to an unrendered fill.
-
-Working and Stopped rows stay neutral in Desktop and Mobile. Theme files still
-carry `loopflow-working-ink`, `loopflow-working-fill`, `loopflow-warning-fill`,
-`loopflow-failure-fill`, and `loopflow-success-fill` so **Loopflow Light** and
-**Loopflow Dark** remain the single source for Review pages and the website
-(checked by `scripts/theme_catalogue.py`). The theme editor omits pickers for
-these five keys and never blocks **Apply** over them.
+ANSI 4 supplies action and focus colors and a muted `loopflow-working-ink`.
+Working and Stopped rows stay neutral. Desktop preserves the Working ink and
+all four status fills for Review pages and the website. These colors have
+no pickers and their contrast never blocks **Apply**.
 
 If `loopflow-desk` is missing, Desktop darkens the stage color until it reaches
 1.17:1 contrast or black. Loopflow Light sets `loopflow-desk` to `#f6f6f4`
@@ -187,27 +176,11 @@ In `~/.config/ghostty/themes`, make the same edits by hand.
 - `loopflow-waiting-ink` → `loopflow-warning-ink`
 - `loopflow-waiting-fill` → `loopflow-warning-fill`
 
-Desktop ignores these retired keys when loading personal or Ghostty themes:
-
-- `loopflow-titlebar`
-- `loopflow-work-selected-secondary-text`
-- `loopflow-available-ink`
-- `loopflow-available-fill`
-- `loopflow-stopped-ink`
-- `loopflow-stopped-fill`
-
-Desktop leaves retired lines in personal files on launch. **Apply** saves
-the theme with current keys only, dropping those lines.
-
-**Import file…** leaves the source untouched, lists old keys under the theme
-name, and derives colors for missing roles. For example, importing a file that
-sets `loopflow-available-ink` on line 3 and `loopflow-stopped-fill` on line 4
-loads the rest of the theme and shows:
-
-```text
-Line 3: loopflow-available-ink was retired; not applied.
-Line 4: loopflow-stopped-fill was retired; not applied.
-```
+Desktop ignores `loopflow-titlebar`, `loopflow-work-selected-secondary-text`,
+`loopflow-available-ink`, `loopflow-available-fill`, `loopflow-stopped-ink`,
+and `loopflow-stopped-fill`. **Import file…** lists each retired key under
+the theme name and leaves the source untouched. **Apply** writes the personal
+theme with current keys only.
 
 ## Diff highlights
 

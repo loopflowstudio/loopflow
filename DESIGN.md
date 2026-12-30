@@ -104,7 +104,7 @@ Loopflow ships **24 built-in themes** across 12 light/dark families inside `swif
 | `failure` | Genuine Run failure / error, destructive verbs | Never links or diffs; distinct from normal stopped-without-error |
 | `success` | Landed / completed state | Never diffs or `"Undo"` notice actions (use neutral text ink) |
 
-**Working** and **Stopped** have no semantic hue in Desktop or Mobile. Working rows carry a hollow `6 pt` neutral dot in `textSecondary` and Stopped rows carry a muted `textTertiary` dot, so amber Waiting stays the sole resting attention hue (with genuine failure as the only other semantic exception). Each theme card in **Settings → Appearance** previews **Waiting**, **Failed**, and **Landed** in these three inks.
+Keep **Working** and **Stopped** neutral so **Waiting** draws attention. Their dots use `textSecondary` and `textTertiary`, respectively. Theme cards preview the three semantic inks as **Waiting**, **Failed**, and **Landed**.
 
 ### Colour invariants
 

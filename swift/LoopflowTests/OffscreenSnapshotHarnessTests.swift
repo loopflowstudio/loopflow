@@ -463,49 +463,8 @@ struct OffscreenSnapshotHarnessTests {
                     } else if let card = try await Fixtures.card(for: surface.scene) {
                         bitmap = try await renderMounted(card.view, press: card.press, visible: card.visible,
                                                          size: size, theme: theme, density: density, alsoVisible: card.alsoVisible)
-                    } else if surface.scene == .settings || surface.scene == .themeEditor {
-                        let appearance = AppearanceStore(paths: .temporary(), systemDark: theme.isDark)
-                        var declaration = try loadFixture("theme_declaration.json")
-                        declaration["value"] = theme.name
-                        declaration["entries"] = [["path": ["theme"], "value": theme.name]]
-                        let data = try JSONSerialization.data(withJSONObject: declaration)
-                        appearance.apply(try JSONDecoder().decode(ThemeDeclaration.self, from: data))
-                        let view = SettingsWindow(navigation: .constant(SettingsNavigation(pane: .appearance)),
-                                                  appearance: appearance, checkout: nil)
-                        if surface.scene == .themeEditor {
-                            appearance.customize()
-                            // Accessibility exposes the picker labels before the disclosure finishes opening.
-                            let editor = view.transaction {
-                                $0.disablesAnimations = true
-                                $0.animation = nil
-                            }
-                            bitmap = try await renderMounted(editor, press: "Status", visible: "Warning", size: size,
-                                                             theme: theme, density: density, alsoVisible: "Success")
-                        } else {
-                            bitmap = try OffscreenSnapshot.render(view, size: size, theme: theme, density: density)
-                        }
-                    } else if surface.scene == .themeBanner || surface.scene == .themeProblems {
-                        let paths = ThemePaths.temporary(root: fixture.directory.appendingPathComponent(theme.name))
-                        try paths.write("broken", theme: "Latte")
-                        try paths.write("broken", theme: "Scratch")
-                        try paths.write(ThemeFile.text(theme), theme: theme.isDark ? "Loopflow Dark" : "Loopflow Light")
-                        let appearance = AppearanceStore(paths: paths, systemDark: theme.isDark)
-                        let declaration = RawJSON(Data(#"""
-                        {"path":"/Users/me/Library/Application Support/Loopflow/Personal Configuration/.lf/config.yaml",
-                         "key":"theme","value":"light:Latte,dark:Onxy","lifecycle":"next_read"}
-                        """#.utf8))
-                        appearance.apply(try declaration.decode(ThemeDeclaration.self))
-                        if surface.scene == .themeBanner {
-                            let window = try #require(fixture.page)
-                            await fixture.seedTranscripts(in: window)
-                            let view = WorkWindowView(window: window).modifier(AppAppearance(appearance: appearance))
-                            bitmap = try await renderMounted(view, press: nil, visible: "2 theme problems", size: size,
-                                                             theme: theme, density: density, alsoVisible: "Choose Theme…")
-                        } else {
-                            let view = SettingsWindow(navigation: .constant(SettingsNavigation(pane: .appearance)),
-                                                      appearance: appearance, checkout: nil)
-                            bitmap = try OffscreenSnapshot.render(view, size: size, theme: theme, density: density)
-                        }
+                    } else if [.settings, .themeEditor, .themeProblems, .themeBanner].contains(surface.scene) {
+                        bitmap = try await appearanceSnapshot(surface.scene, fixture: fixture, size: size, theme: theme, density: density)
                     } else if surface.scene == .indexAll {
                         let view = WorkWindowView(window: try #require(fixture.page))
                         bitmap = try renderPortfolio(view, row: "loopflow", size: size, theme: theme, density: density)
@@ -611,6 +570,45 @@ struct OffscreenSnapshotHarnessTests {
         let press: String?
         let visible: String
         let alsoVisible: String?
+    }
+
+    private func appearanceSnapshot(_ scene: Scene, fixture: WorkWindowSnapshotFixture, size: NSSize,
+                                    theme: ThemeDefinition, density: InterfaceDensity) async throws -> NSBitmapImageRep {
+        let paths = ThemePaths.temporary(root: fixture.directory.appendingPathComponent(theme.name))
+        var declaration = try loadFixture("theme_declaration.json")
+        var choice = theme.name
+        if scene == .themeBanner || scene == .themeProblems {
+            try paths.write("broken", theme: "Latte")
+            try paths.write("broken", theme: "Scratch")
+            try paths.write(ThemeFile.text(theme), theme: theme.isDark ? "Loopflow Dark" : "Loopflow Light")
+            declaration["path"] = "/Users/me/Library/Application Support/Loopflow/Personal Configuration/.lf/config.yaml"
+            choice = "light:Latte,dark:Onxy"
+        }
+        declaration["value"] = choice
+        declaration["entries"] = [["path": ["theme"], "value": choice]]
+        let appearance = AppearanceStore(paths: paths, systemDark: theme.isDark)
+        let data = try JSONSerialization.data(withJSONObject: declaration)
+        appearance.apply(try JSONDecoder().decode(ThemeDeclaration.self, from: data))
+        if scene == .themeBanner {
+            let window = try #require(fixture.page)
+            await fixture.seedTranscripts(in: window)
+            let view = WorkWindowView(window: window).modifier(AppAppearance(appearance: appearance))
+            return try await renderMounted(view, press: nil, visible: "2 theme problems", size: size,
+                                           theme: theme, density: density, alsoVisible: "Choose Theme…")
+        }
+        let settings = SettingsWindow(navigation: .constant(SettingsNavigation(pane: .appearance)),
+                                      appearance: appearance, checkout: nil)
+        if scene == .themeEditor {
+            appearance.customize()
+            // Accessibility exposes the picker labels before the disclosure finishes opening.
+            let editor = settings.transaction {
+                $0.disablesAnimations = true
+                $0.animation = nil
+            }
+            return try await renderMounted(editor, press: "Status", visible: "Warning", size: size,
+                                           theme: theme, density: density, alsoVisible: "Success")
+        }
+        return try OffscreenSnapshot.render(settings, size: size, theme: theme, density: density)
     }
 
     private func renderPortfolio(_ view: WorkWindowView, row: String, size: NSSize, theme: ThemeDefinition,

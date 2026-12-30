@@ -107,11 +107,8 @@ enum GhosttyThemeMapping {
         let accentPressed = accent.mixed(with: ThemeRGB(0), amount: 0.24)
         func tone(_ seed: ThemeRGB, retaining chroma: Double = 0.6) -> ThemeTone {
             let seed = quiet(seed, retaining: chroma)
-            var fill = background
-            for step in stride(from: 7, through: 0, by: -1) {
-                let candidate = background.mixed(with: seed, amount: Double(step) / 100)
-                if canRead(candidate) { fill = candidate; break }
-            }
+            // The 7% element tint already reserves contrast against the strongest possible seed.
+            let fill = background.mixed(with: seed, amount: elementTint.opacity)
             let ink = seed.readable(on: grounds, dark: lightInk)
                 .readable(on: selectedRows, dark: lightInk, ratio: 3)
             return ThemeTone(inkRGB: ink, fillRGB: fill)

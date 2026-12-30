@@ -510,13 +510,13 @@ struct ServerProtocolTests {
     @Test func errorsBranchOnTheirCode() {
         let unknown = ServerError(code: "outcome_unknown", failure: .machine("launch ended without a result"), data: .null)
         #expect(unknown.code == .outcomeUnknown)
-        #expect(unknown.mayHaveHappened)
+        #expect(unknown.mayHaveHappened && !unknown.isDefiniteRefusal)
         #expect(FailureText(unknown) == .machine("launch ended without a result"))
         #expect(unknown.localizedDescription == FailureText(unknown).line)
         let busy = ServerError(code: "busy", failure: .sentence("too many connections"), data: .null)
-        #expect(busy.code == .busy && !busy.mayHaveHappened)
-        // A newer server's code is still an error this client can show.
-        #expect(ServerError(code: "throttled", failure: .sentence("later"), data: .null).code == nil)
+        #expect(busy.code == .busy && busy.isDefiniteRefusal)
+        let unfamiliar = ServerError(code: "throttled", failure: .sentence("later"), data: .null)
+        #expect(unfamiliar.code == nil && !unfamiliar.isDefiniteRefusal)
     }
 
     @Test func uncertainAnswerKeepsTheServersGuidanceAndDiagnostic() throws {

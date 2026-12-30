@@ -426,21 +426,14 @@ impl Connection {
                 false => error,
             });
         }
-        // A peer on another revision may refuse hello in a shape we cannot decode.
-        let welcome = match socket.receive() {
-            Ok(Some(message)) => accept_welcome(message),
-            Ok(None) => return Err(socket.ended(OLDER_PROTOCOL, ErrorCode::Unavailable)),
-            Err(error) if error.is::<serde_json::Error>() => Err(unreadable_hello()),
-            Err(error) => {
-                return Err(match &carrier {
-                    Carrier::Ssh(machine) => {
-                        unanswered(error, machine, within, ErrorCode::Unavailable)
-                    }
-                    Carrier::Socket(_) => stalled(error, "welcome the connection", within),
-                })
-            }
-        }
-        .map_err(|error| match &carrier {
+        let line = socket
+            .receive_line()
+            .map_err(|error| match &carrier {
+                Carrier::Ssh(machine) => unanswered(error, machine, within, ErrorCode::Unavailable),
+                Carrier::Socket(_) => stalled(error, "welcome the connection", within),
+            })?
+            .ok_or_else(|| socket.ended(OLDER_PROTOCOL, ErrorCode::Unavailable))?;
+        let welcome = decode_welcome(&line).map_err(|error| match &carrier {
             Carrier::Ssh(machine) if error.code == ErrorCode::Incompatible => {
                 crate::runtime::block_on(incompatible_on(machine, error, until))
             }
@@ -1016,15 +1009,14 @@ fn left(until: Option<Instant>) -> Duration {
     })
 }
 
-pub fn unreadable_hello() -> Error {
-    Error::new(
-        ErrorCode::Incompatible,
-        "Cannot read the server's handshake. Update the older installation.",
-    )
-}
-
-/// Read the peer's welcome or preserve its typed refusal.
-pub fn accept_welcome(message: ServerMessage) -> Result<Welcome, Error> {
+/// A peer on another revision may refuse hello in a shape we cannot decode.
+pub fn decode_welcome(line: &[u8]) -> Result<Welcome, Error> {
+    let message: ServerMessage = serde_json::from_slice(line).map_err(|_| {
+        Error::new(
+            ErrorCode::Incompatible,
+            "Cannot read the server's handshake. Update the older installation.",
+        )
+    })?;
     match message.accepted()? {
         ServerMessage::Welcome(welcome) => {
             require_compatible(&welcome)?;
@@ -1339,6 +1331,13 @@ impl Socket {
 
     /// The next message; `None` once the server closed after a whole message.
     fn receive(&mut self) -> Result<Option<ServerMessage>> {
+        match self.receive_line()? {
+            Some(line) => Ok(Some(serde_json::from_slice(&line)?)),
+            None => Ok(None),
+        }
+    }
+
+    fn receive_line(&mut self) -> Result<Option<Vec<u8>>> {
         let mut line = Vec::new();
         (&mut self.reader)
             .take(MAX_MESSAGE as u64 + 1)
@@ -1357,7 +1356,7 @@ impl Socket {
             )
             .into());
         }
-        Ok(Some(serde_json::from_slice(&line)?))
+        Ok(Some(line))
     }
 }
 

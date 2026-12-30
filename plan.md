@@ -80,16 +80,7 @@ No schema migrations or wire DTO changes.
 
 ## Passes
 
-### Pass 1 (end-to-end)
-
-1. In `rust/loopflow-execution/src/machine/task.rs`, delete `TaskLookup` and add `find_task` (private), `pub(crate) async fn require_task(store: &Store, work: &WorkId) -> Result<Task>`, and `pub async fn task_source(work: &WorkId) -> Result<Option<TaskSource>>`.
-2. Narrow `work_move::move_task`, `work_move::relay_task`, and `work_move::packet::send_task` to take `&WorkId`, calling `machine::task::require_task`.
-3. Update `mutation.rs:351` and `session.rs:492` to resolve selectors with `work_route::addressed_work`, `ssh.rs:151` to resolve with `machine::task::resolve_task_id(&store, selector, None)`, and unwrap the remaining `TaskLookup::Exact` call sites in `ssh.rs`, `write.rs`, and `work_route.rs`.
-4. Add focused regression tests, each of which fails if the moved call site breaks:
-   - `addressed_work` returns the multi-Task ambiguity error for a tracker label shared across two repositories, and still resolves each exact `WorkId` (the move and send entries now depend on this; `children_tests.rs` already pins the same rule for `task_by_issue`, so do not assert the two paths against each other).
-   - The `ssh.rs` source function: a selector naming a local Task with uncommitted work stops the forward with the commit-and-push error; a selector no Task here answers to returns `None`; a cross-repository tie propagates.
-   - `task_source` returns `None` for a repository-root `WorkId` and for an absent registry.
-5. Verify zero `TaskLookup` references remain and run focused tests (`machine::task`, `work_route`, `ssh`, `task_remote_tests`, and targeted `machine_commands` move tests).
+Pass 1 complete in 20a9e7140. Move and send use addressed_work, SSH resolves optional local sources, and TaskLookup is gone. All 20 focused tests passed, including the short-selector move in the integration test target.
 
 ## Deferred findings
 

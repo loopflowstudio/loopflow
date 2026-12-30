@@ -241,6 +241,7 @@ extension PaletteDefinition {
         for selected in selectedRows.sorted(by: { $0.hex < $1.hex }) {
             check("selected row text", text, on: selected)
             check("selected row secondary text", textSecondary, on: selected)
+            check("selected row focus ring", accentInk, on: selected, ratio: 3)
             for tone in tones {
                 check("selected status glyph", tone.inkRGB, on: selected, ratio: 3)
             }

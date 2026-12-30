@@ -820,14 +820,34 @@ struct ThemeTests {
         let source = "background=\(background)\nforeground=\(foreground)"
         for opacity in [0, 0.03, 0.07, 0.20, 0.30, 0.40, 0.45, 0.49] where opacity <= limit {
             let theme = try imported("\(source)\nloopflow-selection-opacity=\(opacity)").theme
-            let palette = theme.palette.definition
-            #expect(palette.selectionFill.opacity == opacity)
+            #expect(theme.palette.definition.selectionFill.opacity == opacity)
             #expect(theme.readabilityErrors.isEmpty, "Opacity \(opacity)")
-            for ground in Ground.selectedRow {
-                let row = palette.selectionFill.over(palette[ground])
-                #expect(palette.accentInk.contrast(row) >= 3, "Opacity \(opacity) on \(ground)")
-            }
         }
+    }
+
+    @Test(arguments: [
+        ("1e1e2e", "8c8fa1", "#ACB2BA", Ground.surface),
+        ("ffffff", "171615", "#3F5A7F", Ground.desk),
+    ])
+    func selectedRowFocusRingBlocksApply(background: String, foreground: String, ink: String, ground: Ground) throws {
+        let store = AppearanceStore(paths: .temporary(), systemDark: true)
+        let source = "background=\(background)\nforeground=\(foreground)\nloopflow-selection-opacity=0.30"
+        try store.importTheme("\(source)\nloopflow-accent-ink=\(ink)")
+
+        let colors = store.selectedTheme.palette.definition
+        for base in Ground.allCases {
+            #expect(colors.accentInk.contrast(colors[base]) >= 4.5)
+        }
+        let selected = colors.selectionFill.over(colors[ground])
+        #expect(colors.accentInk.contrast(selected) < 3)
+        #expect(store.draftErrors == [
+            "Personal: App selected row focus ring requires 3.0:1 contrast (\(ink) on \(selected.css))."
+        ])
+        #expect(!store.canApply)
+
+        try store.importTheme(source)
+        #expect(store.draftErrors.isEmpty)
+        #expect(store.canApply)
     }
 
     @Test(arguments: [("000000", "808080", 0.46), ("ffffff", "171615", 0.50)])

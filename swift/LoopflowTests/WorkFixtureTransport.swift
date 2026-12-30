@@ -40,6 +40,7 @@ actor WorkFixtureTransport: WorkTransport {
     private var triageWrite: (@Sendable (String, WorkId) async throws -> Void)?
     private(set) var triageWrites: [(action: String, work: WorkId)] = []
     private(set) var sessionFeedOpens: [WorkTreeProjection.SessionAddress: Int] = [:]
+    private var failNextSessionOpen = false
     private var sessionFeeds: [String: [String: [UUID: AsyncThrowingStream<Session, any Error>.Continuation]]] = [:]
     private(set) var closedShells: [String] = []
     private var sessionScript = "printf 'Work fixture terminal\\r\\n'; exec /bin/cat"
@@ -871,11 +872,14 @@ extension WorkFixtureTransport {
         if steerFeeds[id]?.isEmpty == true { steerFeeds.removeValue(forKey: id) }
     }
 
+    func failNextSessionFeed() { failNextSessionOpen = true }
+
     func observeSession(_ id: String, on machine: String) -> AsyncThrowingStream<Session, any Error> {
         callCount += 1
         sessionFeedOpens[.init(machine: machine, id: id), default: 0] += 1
         let (stream, continuation) = AsyncThrowingStream<Session, any Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
-        guard isAvailable(machine), let session = sessions[machine]?[id] else {
+        guard !failNextSessionOpen, isAvailable(machine), let session = sessions[machine]?[id] else {
+            failNextSessionOpen = false
             continuation.finish(throwing: FixtureError.offline)
             return stream
         }
@@ -947,6 +951,13 @@ extension WorkFixtureTransport {
         if let viewers = reading.viewers {
             try setViewerCount(viewers.viewerCount + 1, for: session, on: machine)
         }
+    }
+
+    func setSessionWorkspace(_ workspace: WorkspaceId, for id: String, on machine: String) throws {
+        guard let session = sessions[machine]?[id] else { throw FixtureError.invalidFixture }
+        var fields = try Self.fields(session)
+        fields["workspace_id"] = workspace.rawValue
+        publishSession(try Self.decode(fields), on: machine)
     }
 
     func setViewerCount(_ count: UInt32, for id: String, on machine: String) throws {

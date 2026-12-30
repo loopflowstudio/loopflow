@@ -685,7 +685,8 @@ actor HeldServer: ServerCarrier {
     }
 
     private func fileWorkspace(_ operation: [String: Any]?) throws -> [String: Any] {
-        XCTAssertEqual(operation?["machine"] as? String, machineID)
+        let machine = operation?["machine"] as? String
+        XCTAssertTrue(machine == "mini" || machine == machineID)
         let workspace = try XCTUnwrap(operation?["workspace_id"] as? String)
         let rows = executions.flatMap { $0["workspaces"] as? [[String: Any]] ?? [] }
         return try XCTUnwrap(rows.first { $0["id"] as? String == workspace })

@@ -4,7 +4,7 @@ import SwiftUI
 import LoopflowMobile
 
 struct MobileRepositoryPicker: View {
-    let model: MobileTaskCreation
+    let model: MobileWorkCreation
     @Environment(\.theme) private var theme
     @State private var search = ""
     @State private var refresh: Task<Void, Never>?

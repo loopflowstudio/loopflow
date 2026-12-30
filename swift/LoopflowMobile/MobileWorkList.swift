@@ -191,10 +191,10 @@ public struct MobileWorkRow: Equatable, Identifiable, Sendable {
         ended || unread != nil ? nil : execution
     }
 
-    public var status: TaskRowStatus? {
+    public var status: WorkListRowStatus? {
         if let unread { return .unavailable(unread) }
         guard let visibleExecution else { return nil }
-        return pausing ? .pending("Pausing…") : TaskRowStatus(visibleExecution)
+        return pausing ? .pending("Pausing…") : WorkListRowStatus(visibleExecution)
     }
 
     /// The Machine's sentence while something is happening or asked.

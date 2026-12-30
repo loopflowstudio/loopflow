@@ -402,7 +402,7 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `MachineKeychain.swift` | Paired Machine credential storage | `non-view` |
 | `MachineTheme.swift` | iOS `LoopflowDesign` theme bootstrap & appearance bridge | `non-view` |
 | `MobileDeckView.swift` | Swipeable panel host with DeckTabBar, ModeStrip, saved scope, and connection status | `framed` |
-| `MobileNewTaskView.swift` | Layer (sheet for New Work creation) | `not yet` |
+| `MobileNewWorkView.swift` | Layer (sheet for New Work creation) | `not yet` |
 | `MobileReadyView.swift` | Place (Mobile waiting list and decision cards) | `not yet` |
 | `MobileRepositoryPicker.swift` | Layer (sheet for repository selection) | `not yet` |
 | `MobileReviewPage.swift` | Mode / Layer (interactive review page & optional bridge; read-only when retained) | `not yet` |

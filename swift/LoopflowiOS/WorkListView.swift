@@ -72,8 +72,8 @@ final class WorkFeed {
         ready = MobileReadyFeed(client: client, changes: pendingChanges, notices: notices)
     }
 
-    func creation(retrying: MobileTaskSubmission? = nil, defaultRepository: WorkId? = nil) -> MobileTaskCreation {
-        MobileTaskCreation(submissions: submissions, retrying: retrying, defaultRepository: defaultRepository, destinations: {
+    func creation(retrying: MobileWorkSubmission? = nil, defaultRepository: WorkId? = nil) -> MobileWorkCreation {
+        MobileWorkCreation(submissions: submissions, retrying: retrying, defaultRepository: defaultRepository, destinations: {
             self.tree?.destinations(on: self.client.machineID)
         }, refresh: {
             await self.refresh()
@@ -301,7 +301,7 @@ struct WorkListView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var handledAgentsJump = 0
     @State private var laidOutAgents = false
-    @State private var creation: MobileTaskCreation?
+    @State private var creation: MobileWorkCreation?
     @State private var created: MobileWork?
     @State private var captureError: String?
     @Environment(\.theme) private var theme
@@ -397,7 +397,7 @@ struct WorkListView: View {
             if let created { open(created) }
             created = nil
         }) { model in
-            MobileNewTaskView(model: model) { work in
+            MobileNewWorkView(model: model) { work in
                 guard creation === model else { return }
                 created = work
                 creation = nil
@@ -433,7 +433,7 @@ struct WorkListView: View {
                 .accessibilityValue(feed.filter.title)
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button(action: newTask) { Image(systemName: "plus") }
+                Button(action: newWork) { Image(systemName: "plus") }
                     .accessibilityLabel("New Work")
             }
             ToolbarItem(placement: .topBarTrailing) {
@@ -477,7 +477,7 @@ struct WorkListView: View {
         withTransaction(transaction) { scroll.scrollTo(target, anchor: .center) }
     }
 
-    private func newTask() {
+    private func newWork() {
         created = nil
         creation = feed.creation(defaultRepository: current?.repository)
     }
@@ -485,7 +485,7 @@ struct WorkListView: View {
     @ViewBuilder private func emptyState(_ title: String) -> some View {
         if feed.term.isEmpty {
             StateView(scope != nil && feed.filter == .all ? "No open Work in \(title)" : feed.emptyTitle) {
-                Button("New Work", action: newTask).buttonStyle(LoopflowButtonStyle(.accent))
+                Button("New Work", action: newWork).buttonStyle(LoopflowButtonStyle(.accent))
             }
         } else {
             StateView("No results for “\(feed.term)”") {
@@ -496,13 +496,13 @@ struct WorkListView: View {
 
     private func pendingRow(_ item: PendingCreation) -> some View {
         let request = item.submission
-        let status: TaskRowStatus = switch item.state {
+        let status: WorkListRowStatus = switch item.state {
         case .sending: .pending("Starting…")
         case .waiting: .pending("Waiting for \(request.machineName)")
         case .refused(let reason): .pending("Not started", reason: reason)
         case .unconfirmed(let explanation): .pending("Start unconfirmed", reason: explanation)
         }
-        let row = TaskRow(id: item.id.uuidString, title: request.displayTitle, identifier: nil, status: status)
+        let row = WorkListRow(id: item.id.uuidString, title: request.displayTitle, identifier: nil, status: status)
         return Group {
             if case .refused = item.state {
                 row.opening { creation = feed.creation(retrying: request) }
@@ -519,7 +519,7 @@ struct WorkListView: View {
 
     func link(_ row: MobileWorkRow) -> some View {
         let parent = feed.browsingTree ? feed.tree?.parentRollup(row.id) : nil
-        let status = parent?.strongest.map(TaskRowStatus.init) ?? row.status
+        let status = parent?.strongest.map(WorkListRowStatus.init) ?? row.status
         let context: String? = if case .unavailable(let reason) = status {
             feed.submissions.note(for: row.id) ?? reason
         } else if parent == nil {
@@ -529,9 +529,9 @@ struct WorkListView: View {
         return Button {
             if parent != nil { stepIn(row.id) } else { open(MobileWork(row)) }
         } label: {
-            TaskRow(id: row.id.rawValue, title: title, identifier: row.identifier, status: status,
-                    auto: row.auto, context: context,
-                    openCount: parent?.open, selected: row.id == active)
+            WorkListRow(id: row.id.rawValue, title: title, identifier: row.identifier, status: status,
+                        auto: row.auto, context: context,
+                        openCount: parent?.open, selected: row.id == active)
                 .contentShape(Rectangle())
                 .accessibilityElement(children: .combine)
         }

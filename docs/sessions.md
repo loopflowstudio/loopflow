@@ -662,7 +662,7 @@ The bar disappears when the terminal is live again.
 | **Session unavailable** or **Shell unavailable** | Click **Retry connection** to try the same terminal again. |
 | **Session terminal replaced; reattach by Session.** | Click **Reattach** to join the new terminal after a restart, agent switch, or handoff. |
 | **Session terminal retired; resume when needed.** | Click **Reattach** to resume the Session after Task completion or unassignment. |
-| **Session terminal ended while disconnected; reattach to continue.** or **Session terminal ended; reattach to continue.** | The terminal ended while Desktop was disconnected (for example, during sleep or a server restart). Click **Reattach** to join a replacement terminal or resume the Session. |
+| **Session terminal ended while disconnected; reattach to continue.** or **Session terminal ended; reattach to continue.** | The terminal ended before Desktop could attach or while it was disconnected. Click **Reattach** to join a replacement terminal or resume the Session. |
 | **Session ended.** | The Session finished while connected. Copy what you need from the final screen, then switch to **Chat** or leave the pane. |
 | **Shell ended** | **New shell** replaces only the ended tab, even after Task completion or unassignment. |
 | **Terminal disconnected.** or **Connection status unavailable** | The process may still be running. Click **Reattach** to open a fresh viewer. If **Reattach** is missing in a Session, switch to **Chat** or use **Open in…**. |

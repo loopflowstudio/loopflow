@@ -29,7 +29,11 @@ pub(super) enum Connector {
 impl Connector {
     fn attach(&self) -> Result<Option<UnixStream>> {
         match self {
-            Self::Local(terminal) => super::registry::connect(terminal).map(Some),
+            Self::Local(terminal) => match super::registry::connect(terminal) {
+                // Only an Ended answer is an engine error. Waiting and lost servers retry.
+                Err(error) if error.is::<crate::engine::Error>() => Ok(None),
+                result => result.map(Some),
+            },
             Self::Remote(attach) | Self::Shell(attach) => attach(),
         }
     }
@@ -319,7 +323,14 @@ impl Status {
                 match result {
                     Ok(Some(socket)) => return Ok(Some((socket, recovered))),
                     Ok(None) => {
-                        self.ended(None, connector.shell().then_some("Shell ended"));
+                        let message = if connector.shell() {
+                            "Shell ended"
+                        } else if self.connected_once {
+                            "Session terminal ended while disconnected; reattach to continue."
+                        } else {
+                            "Session terminal ended; reattach to continue."
+                        };
+                        self.ended(None, Some(message));
                         return Ok(None);
                     }
                     Err(error) => {

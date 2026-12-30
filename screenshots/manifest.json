@@ -1,0 +1,101 @@
+[
+  {
+    "density" : "compact",
+    "file" : "desktop-work-unbound-session-brief-wide-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-work-unbound-session-brief",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.WorkWindowView · Unbound Session Brief",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-work-unbound-session-brief-wide-loopflow-light.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-work-unbound-session-brief",
+    "theme" : "Loopflow Light",
+    "view" : "LoopflowMac.WorkWindowView · Unbound Session Brief",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-work-unbound-session-brief-wide-terracotta.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-work-unbound-session-brief",
+    "theme" : "Terracotta",
+    "view" : "LoopflowMac.WorkWindowView · Unbound Session Brief",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-work-bound-session-unbound-workspace-wide-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-work-bound-session-unbound-workspace",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.WorkWindowView · Bound Session in Unbound Workspace",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-work-bound-session-unbound-workspace-wide-loopflow-light.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-work-bound-session-unbound-workspace",
+    "theme" : "Loopflow Light",
+    "view" : "LoopflowMac.WorkWindowView · Bound Session in Unbound Workspace",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-work-bound-session-unbound-workspace-wide-terracotta.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-work-bound-session-unbound-workspace",
+    "theme" : "Terracotta",
+    "view" : "LoopflowMac.WorkWindowView · Bound Session in Unbound Workspace",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-work-cross-bound-session-page-wide-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-work-cross-bound-session-page",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.WorkWindowView · Cross-bound Session page",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-work-cross-bound-session-page-wide-loopflow-light.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-work-cross-bound-session-page",
+    "theme" : "Loopflow Light",
+    "view" : "LoopflowMac.WorkWindowView · Cross-bound Session page",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-work-cross-bound-session-page-wide-terracotta.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-work-cross-bound-session-page",
+    "theme" : "Terracotta",
+    "view" : "LoopflowMac.WorkWindowView · Cross-bound Session page",
+    "width" : 2880
+  }
+]

@@ -62,3 +62,11 @@ Checked `rust/loopflow/src/lf/commands/page/build.rs:266` (`resolve_work_stamp`)
 `select_execution_work` resolves the checkout's bound Work first and falls back
 to `WORK_DECLARATION_ENV` (`LF_WORK`) only when the checkout is unbound. This
 matches `WorkTreeProjection.pageOwner(_:asking:)` 1:1.
+
+## 5. Focused verification
+
+The screenshot command has no scene selector. Limit the capture arguments locally to the three planned scenes for this run, then restore the full list. Use the iOS runner's documented `-only-testing:LoopflowiOSTests/SessionChatTests/testPageCardQuestionFieldUsesProseTyping` selector because it forwards arguments to xcodebuild. Keep the public ChatPages initializers and module-internal stored properties consistent with SessionChatActions.
+
+## 6. Canvas and history
+
+WorkVisitLog.record updates the current target in place when the canvas is unchanged. Opening a page from the Work row stays on the same Work. Only step back to test the Workspace link when opening the card actually changed canvases.

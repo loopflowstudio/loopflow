@@ -1,0 +1,87 @@
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/43f204-unify-comment-queue/rust/loopflow-storage)
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/43f204-unify-comment-queue/rust/loopflow-model)
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/43f204-unify-comment-queue/rust/loopflow-definitions)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/43f204-unify-comment-queue/rust/loopflow-execution)
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/43f204-unify-comment-queue/rust/loopflow-harness)
+   Compiling loopflow-terminal v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/43f204-unify-comment-queue/rust/loopflow-terminal)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/43f204-unify-comment-queue/rust/loopflow)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 5m 43s
+Another instance of SwiftPM (PID: 1947) is already running using '/Users/jack/.lf/workspaces/loopflow-306e2db2/43f204-unify-comment-queue/swift/.build', waiting until that process has finished execution...[0/1] Planning build
+Building for debugging...
+[0/6] Write swift-version--58304C5D6DBC2206.txt
+[1/5] Linking LoopflowMac
+[2/5] Applying LoopflowMac
+[3/4] Linking LoopflowSwiftPackageTests
+Build complete! (17.88s)
+Another instance of SwiftPM (PID: 8866) is already running using '/Users/jack/.lf/workspaces/loopflow-306e2db2/43f204-unify-comment-queue/swift/.build', waiting until that process has finished execution...[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-30 13:05:58.890.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-30 13:05:58.892.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-30 13:05:58.892.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-30 13:05:58.892.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.002) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite ChatPageCardTests started.
+◇ Test cardAndWebViewShareStateAndSendOneNote() started.
+✔ Test cardAndWebViewShareStateAndSendOneNote() passed after 0.008 seconds.
+✔ Suite ChatPageCardTests passed after 0.008 seconds.
+◇ Suite "Design discipline" started.
+◇ Test "The design module owns visuals independently of app and renderer modules" started.
+✔ Test "The design module owns visuals independently of app and renderer modules" passed after 0.107 seconds.
+◇ Test "No view draws a leading-edge stripe" started.
+✔ Test "No view draws a leading-edge stripe" passed after 2.160 seconds.
+◇ Test "Shared and app views set every font from the ramp" started.
+✔ Test "Shared and app views set every font from the ramp" passed after 1.284 seconds.
+◇ Test "Failure callouts preserve guidance and diagnostics" started.
+✔ Test "Failure callouts preserve guidance and diagnostics" passed after 1.028 seconds.
+◇ Test "Plain UI strings omit Markdown backticks" started.
+✔ Test "Plain UI strings omit Markdown backticks" passed after 0.362 seconds.
+◇ Test "LoopflowMac draws every empty or failed pane as StateView" started.
+✔ Test "LoopflowMac draws every empty or failed pane as StateView" passed after 0.163 seconds.
+◇ Test "Font sizes, padding, spacing and radii use design tokens" started.
+✔ Test "Font sizes, padding, spacing and radii use design tokens" passed after 1.334 seconds.
+◇ Test "Shared and app views draw buttons from LoopflowButtonStyle" started.
+✔ Test "Shared and app views draw buttons from LoopflowButtonStyle" passed after 0.446 seconds.
+◇ Test "Desktop and Mobile Work views compose strictly from shared Design controls" started.
+✔ Test "Desktop and Mobile Work views compose strictly from shared Design controls" passed after 0.311 seconds.
+◇ Test "InputField owns SwiftUI text input with one external Mobile selection tint caller" started.
+✔ Test "InputField owns SwiftUI text input with one external Mobile selection tint caller" passed after 2.395 seconds.
+◇ Test "Work frame composition uses the scaffold and framed panes" started.
+✔ Test "Work frame composition uses the scaffold and framed panes" passed after 2.622 seconds.
+◇ Test "Serif is reserved for reading pages and repository titles" started.
+✔ Test "Serif is reserved for reading pages and repository titles" passed after 0.334 seconds.
+◇ Test "Ghostty routes terminal focus through GhosttyMetalView.requestFocus" started.
+✔ Test "Ghostty routes terminal focus through GhosttyMetalView.requestFocus" passed after 0.052 seconds.
+◇ Test "Phone views draw buttons, states and spacing from the shared design" started.
+✔ Test "Phone views draw buttons, states and spacing from the shared design" passed after 0.175 seconds.
+✔ Suite "Design discipline" passed after 12.782 seconds.
+◇ Suite DesignRatchetTests started.
+◇ Test countsMatchReviewedBaselines() started.
+✔ Test countsMatchReviewedBaselines() passed after 0.108 seconds.
+✔ Suite DesignRatchetTests passed after 0.108 seconds.
+◇ Suite WorkCompanionTests started.
+◇ Test sessionFilesAndPaletteUseTheReportedWorkspace(sessionBound:workspaceBound:) started.
+◇ Test case passing 2 arguments sessionBound → false, workspaceBound → false to sessionFilesAndPaletteUseTheReportedWorkspace(sessionBound:workspaceBound:) started.
+◇ Test case passing 2 arguments sessionBound → false, workspaceBound → true to sessionFilesAndPaletteUseTheReportedWorkspace(sessionBound:workspaceBound:) started.
+◇ Test case passing 2 arguments sessionBound → true, workspaceBound → false to sessionFilesAndPaletteUseTheReportedWorkspace(sessionBound:workspaceBound:) started.
+◇ Test case passing 2 arguments sessionBound → true, workspaceBound → true to sessionFilesAndPaletteUseTheReportedWorkspace(sessionBound:workspaceBound:) started.
+✔ Test sessionFilesAndPaletteUseTheReportedWorkspace(sessionBound:workspaceBound:) with 4 test cases passed after 2.886 seconds.
+✔ Suite WorkCompanionTests passed after 2.886 seconds.
+◇ Suite WorkDesktopNavigationTests started.
+◇ Test boundChatReviewsAnUnboundWorkspaceFromEitherPlace() started.
+✔ Test boundChatReviewsAnUnboundWorkspaceFromEitherPlace() passed after 1.403 seconds.
+◇ Test chatQueuesPageChoicesWithTheWorkspaceOwner(sessionBound:) started.
+◇ Test case passing 1 argument sessionBound → false to chatQueuesPageChoicesWithTheWorkspaceOwner(sessionBound:) started.
+◇ Test case passing 1 argument sessionBound → true to chatQueuesPageChoicesWithTheWorkspaceOwner(sessionBound:) started.
+✔ Test chatQueuesPageChoicesWithTheWorkspaceOwner(sessionBound:) with 2 test cases passed after 1.058 seconds.
+◇ Test crossBoundChatOpensTheWorkspaceOwnersPageAndForksOnTheSessionMachine() started.
+✔ Test crossBoundChatOpensTheWorkspaceOwnersPageAndForksOnTheSessionMachine() passed after 0.044 seconds.
+✔ Suite WorkDesktopNavigationTests passed after 2.507 seconds.
+✔ Test run with 20 tests in 5 suites passed after 18.293 seconds.

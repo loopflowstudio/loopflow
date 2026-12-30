@@ -1,0 +1,13 @@
+at: 7429d03bf7bdf5f6e0edae4acc32ac44d9d09ccd
+first:
+  - path: rust/loopflow-model/src/id.rs
+    why: WorkId, the single Work identity
+  - path: rust/loopflow-model/src/durable.rs
+    why: TaskId removed
+  - path: tests/fixtures/dto/server_schema.json
+    why: protocol 62 wire shape
+  - path: rust/loopflow/src/server/schema.rs
+    why: schema and revision bump
+hide:
+  - path: tests/fixtures/dto/
+    why: fixture fallout from typed IDs

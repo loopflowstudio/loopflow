@@ -143,6 +143,31 @@ final class SessionChatTests: XCTestCase {
         }
     }
 
+    func testUnavailableBriefAndWaitingAcrossThemes() async throws {
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        let waiting = "rpc: read tcp: connection reset by peer"
+        for theme in [ThemeDefinition.light, .dark, terracotta] {
+            let fixture = try await Fixture()
+            defer { fixture.forget() }
+            await fixture.server.failBriefAndWaiting(brief: "sqlite: database is locked (5)", waiting: waiting)
+            let root = fixture.root
+            root.deck.homePage = .waiting
+            try await capture(root.scene(theme), name: "waiting-unavailable-\(theme.name)") { _ in
+                try await Self.until { fixture.feed.ready.failure != nil }
+                XCTAssertEqual(fixture.feed.ready.failure, .machine(waiting))
+                let pane = try root.inspect().find(MobileReadyView.self)
+                XCTAssertEqual(try pane.find(text: waiting).attributes().font(), Typography.mono)
+                XCTAssertNoThrow(try pane.find(button: "Retry"))
+            }
+            root.deck.select(fixture.task)
+            root.deck.mode = .brief
+            root.deck.rest(on: .companion)
+            try await capture(root.scene(theme), name: "brief-unavailable-\(theme.name)") { _ in
+                try await Self.until { await fixture.server.requestCounts["work.show"] != nil }
+            }
+        }
+    }
+
     func testMobileHomeChatAndCompanion() async throws {
         let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
         for (scene, theme, size) in [

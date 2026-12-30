@@ -1116,7 +1116,7 @@ struct OffscreenSnapshotHarnessTests {
                         ChatPages(comments: comments, read: { path, maxBytes in
                             #expect(path == file.path && maxBytes == 262_144)
                             return file
-                        }, open: { _ in }, elsewhere: nil)
+                        }, open: { _ in })
                     },
                     readTurnDiffs: interval.map { interval in { [interval] } },
                     readPatch: patch.map { patch in { _, _ in patch } }

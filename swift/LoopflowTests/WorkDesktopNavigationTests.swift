@@ -332,7 +332,7 @@ struct WorkDesktopNavigationTests {
         let actions = try await sessionChat(window, for: address).actions
         let pages = try #require(actions.pages)
         #expect(try await pages.read(path, 1024).content == "demo")
-        #expect(pages.elsewhere?.title == store.projection.title(for: .work(owner)))
+        #expect(pages.destination?.title == store.projection.title(for: .work(owner)))
         pages.open(path)
         #expect(window.canvas == .work(owner))
         #expect(window.restoringVisit.target == .page(machineId: local, workspace: checkout.id, path: path))

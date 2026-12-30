@@ -577,7 +577,7 @@ struct WorkPanelsView: View {
                     deck.mode = .review
                     showPanel(.companion)
                 }
-            }, elsewhere: nil), readPatch: { before, after in
+            }), readPatch: { before, after in
                 try await client.query.workDiff(work: work.id, base: before, head: after, machine: workspace?.machineId)
             }, visible: visible)
     }

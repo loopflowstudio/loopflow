@@ -18,8 +18,8 @@ struct ChatPageCard: View {
                     Spacer()
                     button("Open full page")
                 }
+                let state = comments.savedPageState(path: path, buildID: page.buildId) ?? .null
                 ForEach(Array(page.controls.enumerated()), id: \.offset) { _, control in
-                    let state = comments.savedPageState(path: path, buildID: page.buildId) ?? .null
                     let selected = control.selected(in: state)
                     if control.kind == .question {
                         InputField(control.label, text: Binding(
@@ -49,10 +49,9 @@ struct ChatPageCard: View {
                         }
                     }
                 }
-                if let elsewhere = pages.elsewhere {
-                    QueuedNotesLine(title: "Open", message: {
-                        QueuedNotesLine.sentence(count: comments.queued(onPage: path), destination: elsewhere.title)
-                    }, action: elsewhere.open)
+                if let destination = pages.destination {
+                    QueuedNotesLine.page(comments, path: path, destination: destination.title,
+                                         button: "Open", action: destination.open)
                 }
             } else {
                 button(path)

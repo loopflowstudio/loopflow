@@ -883,7 +883,7 @@ final class SessionChatTests: XCTestCase {
                                  content: html, data: nil, state: .text, revision: "r", readOnlyReason: nil,
                                  sizeBytes: UInt64(html.utf8.count))
             },
-            open: { _ in }, elsewhere: nil
+            open: { _ in }
         )
         let card = ChatPageCard(path: path, pages: pages)
         try await capture(card, name: "page-card-question") { window in

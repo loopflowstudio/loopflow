@@ -19,28 +19,19 @@ public struct SessionChatCommand: Identifiable {
 /// Inline choices belong to the Work that opens the full page, which can differ from the Session's.
 @MainActor
 public struct ChatPages {
-    @MainActor
-    public struct Elsewhere {
-        let title: String
-        let open: () -> Void
-
-        public init(title: String, open: @escaping () -> Void) {
-            self.title = title
-            self.open = open
-        }
-    }
+    public typealias Destination = (title: String, open: () -> Void)
 
     let comments: ReviewComments
     let read: (String, UInt64) async throws -> TaskFileSnapshot
     let open: (String) -> Void
-    let elsewhere: Elsewhere?
+    let destination: Destination?
 
     public init(comments: ReviewComments, read: @escaping (String, UInt64) async throws -> TaskFileSnapshot,
-                open: @escaping (String) -> Void, elsewhere: Elsewhere?) {
+                open: @escaping (String) -> Void, destination: Destination? = nil) {
         self.comments = comments
         self.read = read
         self.open = open
-        self.elsewhere = elsewhere
+        self.destination = destination
     }
 }
 
@@ -410,10 +401,6 @@ public struct SessionChatView: View {
         }
     }
 
-    private var pageCard: ((String) -> ChatPageCard)? {
-        actions.pages.map { pages in { ChatPageCard(path: $0, pages: pages) } }
-    }
-
     private func willToggleDisclosure(_ wasExpanded: Bool) {
         collapseRevision = wasExpanded ? model.timelineRevision : nil
         model.setFollowingLatest(false)
@@ -424,8 +411,8 @@ public struct SessionChatView: View {
         // document. Wait for that before comparing its size to the saved one.
         let target = model.chatViewport != nil && visible.targets.isEmpty ? nil : model.continuityScrollTarget
         let timeline = model.timeline
-        let pageCard = pageCard
-        let targets = timeline.scrollTargets(turnDiffs, hasOlder: hasOlder, includePages: pageCard != nil)
+        let pages = actions.pages
+        let targets = timeline.scrollTargets(turnDiffs, hasOlder: hasOlder, includePages: pages != nil)
         return ScrollView {
             let commands = actions.commands()
             let copyShortcut = commands.first { $0.id == "chat-copy-turn" }?.keys
@@ -451,7 +438,7 @@ public struct SessionChatView: View {
                                                     linkAction: linkAction)
                             }
                         case .page(let path):
-                            pageCard?(path)
+                            if let pages { ChatPageCard(path: path, pages: pages) }
                         case .diff(let interval):
                             ChatTurnDiffCard(interval: interval, openChanges: actions.openChanges, read: actions.readPatch,
                                              fork: actions.forkTurn, comments: model.review,

@@ -158,20 +158,19 @@ On the page:
 
 Drafts are keyed by file path and build hash: reloading the page keeps them,
 and rebuilding the page starts clean. In a browser, run `lf page show` again
-after rebuilding. In **Chat** on Mac and iPhone, a compiled
-page referenced by a turn's `lf page build` or `lf page show` (or historical
-`lf page open`) call renders as an
-inline card built from the page's `#lf-page` stamp (`controls`) without parsing
-HTML. Picking an option in the card writes to the same saved selection state and
-comment queue as the full page—so choices made inline appear selected when you
-click **Open full page** (opening **Companion → Review**), and the reverse—and
-adds the note to the page owner’s next message. Pages built
-without `controls` in their stamp, missing files, or files larger than 256 KiB
-appear as plain links. If `lf server` stops or restarts while a
-page is open in a browser (or a stale URL fails to reconnect), the page shows a
-banner (`Loopflow server disconnected — run lf page show <path>`) and `⌘↩`
-falls back to copying. Browser loopback serves checkouts
-on this Machine. For peer-owned Tasks, open **Review** on Desktop or Mobile.
+after rebuilding.
+
+On Mac and iPhone, **Chat** reads the `controls` in the compiled page’s
+`#lf-page` stamp to show an inline card without parsing HTML. The card and
+**Companion → Review** share selections and a comment queue. Choose an option
+in either view and it appears selected in both. Missing files, pages without
+controls and files larger than 256 KiB appear as plain links.
+
+If `lf server` stops or restarts while a page is open in a browser (or a
+stale URL fails to reconnect), the page shows a banner
+(`Loopflow server disconnected — run lf page show <path>`) and `⌘↩` falls back
+to copying. Browser loopback serves checkouts on this Machine. For peer-owned
+Tasks, open **Review** on Desktop or Mobile.
 
 Desktop and Mobile load Review pages on `about:blank` without `localStorage`.
 Hand-written `.lf/scratch/*.html` pages open without a dock. Embed images,
@@ -841,26 +840,23 @@ Checkpoint · ship-review                         Steer instead
   reporting Machine. See [Loopflow Mobile](#loopflow-mobile) to check a reply
   after a disconnect.
 - **Inline `lf page` cards.** When a turn runs `lf page build` or
-  `lf page show` (formerly `lf page open`), Chat shows the choices from the
-  compiled page’s `#lf-page` controls. Picking one queues a note on the page’s
-  owning Work—the Workspace’s Work first, falling back to the Session’s Work
-  when the Workspace is unbound—so inline choices and **Companion → Review**
-  always stay in sync via **Open full page**.
+  `lf page show` (formerly `lf page open`), pick an option in Chat or use
+  **Open full page** to answer in **Companion → Review**. Both queue the
+  note on the same Work.
 
-  When the Workspace belongs to a different Work than the Session (or the
-  Session is unbound in a bound Workspace), picking an option queues the note
-  on the Workspace’s Work and shows where it will go:
+  On Desktop, the Workspace’s Work owns the page. If the Workspace is
+  unbound, the Session’s Work owns it instead. In that case you can open
+  the page from Chat even though it’s absent from that Work’s Review list.
+  If neither is bound, Chat shows no card.
+
+  If the Session belongs to the page’s Work, your next Chat message sends
+  the note. Otherwise the card names the destination, even for an unbound
+  Session. Click **Open** to switch to that Work. Your next message there
+  sends the note.
 
   ```text
   1 note goes with your next message in Auth rollout   Open
   ```
-
-  Click **Open** to switch to that Work. Your next message there sends the
-  note. When the page belongs to the Session’s Work, the note goes with this
-  Chat’s next message and the footer stays hidden. This also applies when you
-  view a bound Session from an unbound Workspace row. The page opens under
-  the Session’s Work without appearing in its Review list. If neither the
-  Session nor its Workspace is bound, Chat shows no card.
 - **Per-turn checkout diff cards.** After turns where tracked or untracked
   checkout files changed between turn-boundary snapshots, Chat inserts a
   collapsed card labelled **Checkout changes observed between snapshots · N

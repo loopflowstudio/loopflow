@@ -46,9 +46,27 @@ pub enum Pass {
     Ended(u8, Option<Settling>),
 }
 
+#[derive(Debug)]
+pub(super) struct LocalPlacement {
+    order: u64,
+    // A plain local terminal explicitly clears placement. Remote views send no report.
+    terminal: Option<String>,
+}
+
+impl LocalPlacement {
+    fn record(&self, worker: &mpsc::Sender<StoreWork>, exit: &ExitSettlement) {
+        let _ = worker.send(StoreWork::ViewerPlacement {
+            session: exit.session.clone(),
+            attachment: exit.attachment.clone(),
+            placement: self.terminal.clone(),
+        });
+    }
+}
+
 pub(super) struct Hosted {
     id: TerminalId,
     viewers: Vec<Viewer>,
+    placement_order: u64,
     /// The view whose input last reached the provider, which ends its paste if
     /// it leaves mid-way.
     writer: Option<String>,
@@ -126,6 +144,7 @@ impl Hosted {
         );
         let mut hosted = Self {
             viewers: Vec::new(),
+            placement_order: 0,
             writer: None,
             sizing: Sizing::default(),
             size: (24, 80),
@@ -184,13 +203,17 @@ impl Hosted {
             self.output.directory(&record.cwd);
         }
         if let Some(started) = read_kept::<NativeStarted>(&self.directory.join(NATIVE_CLIENT)) {
+            let mut client = native::NativeClient::new(started.exit, started.detach);
+            if let (Some(exit), Some(update)) = (&self.exit_record, self.title.latest()) {
+                client.rename(&exit.session, &update.session);
+            }
             for viewer in self.viewers.iter_mut().filter(|viewer| viewer.attached) {
                 viewer.ready = false;
                 viewer.event(Event::Return {
-                    detach: started.detach.clone(),
+                    detach: client.detach.clone(),
                 });
             }
-            self.client = Some(native::NativeClient::new(started.exit, started.detach));
+            self.client = Some(client);
         }
     }
 
@@ -304,12 +327,14 @@ impl Hosted {
         {
             let Self {
                 viewers,
+                placement_order,
                 writer,
                 sizing,
                 reported_focus,
                 pending_input,
                 output,
                 client,
+                exit_record,
                 attached,
                 close_notice,
                 draft,
@@ -378,12 +403,23 @@ impl Hosted {
                                     }
                                 }
                             }
+                            Request::Placement { placement } => {
+                                if viewer.attached
+                                    && placement.as_ref().is_none_or(|value| value.len() <= 1024)
+                                {
+                                    *placement_order += 1;
+                                    let report = viewer.placement.insert(LocalPlacement {
+                                        order: *placement_order,
+                                        terminal: placement,
+                                    });
+                                    if let Some(exit) = exit_record.as_ref() {
+                                        report.record(worker, exit);
+                                    }
+                                }
+                            }
                             Request::Controlled { ready } => {
-                                if let Some(ready) = ready {
-                                    viewer.ready = viewer.attached
-                                        && client
-                                            .as_ref()
-                                            .is_some_and(|client| client.detach == ready);
+                                if ready.is_some() {
+                                    viewer.ready = viewer.attached && client.is_some();
                                 }
                                 if viewer.attached {
                                     viewer.heartbeat_at = Instant::now();
@@ -464,6 +500,17 @@ impl Hosted {
             self.size = (rows, cols);
             self.output.terminal.resize(rows);
         }
+        let viewed = self.viewers.iter().any(Viewer::live);
+        self.title.set_viewed(viewed);
+        let update = self.title.tick();
+        let mut return_changed = false;
+        if let Some(update) = update {
+            self.output.title(&update.names.terminal);
+            if let (Some(client), Some(exit)) = (&mut self.client, &self.exit_record) {
+                return_changed = client.rename(&exit.session, &update.session);
+            }
+        }
+        let title_changed = update.is_some();
         let mut fresh_owner = false;
         for viewer in self.viewers.iter_mut().filter(|viewer| viewer.attached) {
             // Fresh streams and ownership changes share the same appearance.
@@ -506,19 +553,26 @@ impl Hosted {
                     held: self.sizing.held_by(viewer),
                 });
             }
+            if fresh || title_changed {
+                if let Some(update) = self.title.latest() {
+                    viewer.event(Event::Title(update.names.clone()));
+                }
+            }
             if fresh {
                 viewer.event(Event::ProgramStatus {
                     status: self.output.terminal.program_status().clone(),
                 });
+            }
+            if fresh || return_changed {
                 if let Some(client) = &self.client {
                     viewer.event(Event::Return {
                         detach: client.detach.clone(),
                     });
                 }
-                if self.announced {
-                    if let Some((code, _)) = self.exit {
-                        viewer.event(Event::ChildExited { code });
-                    }
+            }
+            if fresh && self.announced {
+                if let Some((code, _)) = self.exit {
+                    viewer.event(Event::ChildExited { code });
                 }
             }
         }
@@ -529,17 +583,22 @@ impl Hosted {
             .viewers
             .iter()
             .any(|v| self.sizing.held_by(v) && v.current());
-        let viewed = self.viewers.iter().any(Viewer::live);
-        self.title.set_viewed(viewed);
-        if let Some(name) = self.title.tick() {
-            self.output.title(&name);
-        }
         child.forward(&mut self.pending_input);
         let mut at = child.position();
         let chunks = child.read(16);
         if child.pid() != child_pid {
             self.reported_focus = None;
             self.read_provider();
+            // Viewers report once per connection, but the attachment belongs to the child.
+            let latest = self
+                .viewers
+                .iter()
+                .filter(|viewer| viewer.live())
+                .filter_map(|viewer| viewer.placement.as_ref())
+                .max_by_key(|report| report.order);
+            if let (Some(report), Some(exit)) = (latest, &self.exit_record) {
+                report.record(worker, exit);
+            }
         }
         for chunk in chunks {
             let start = chunk.end - chunk.bytes.len() as u64;

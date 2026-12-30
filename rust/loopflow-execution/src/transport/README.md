@@ -28,7 +28,9 @@ protocol defines its tags and payload limits in its own `wire.rs`.
   continuations and redundant resize frames leave the PTY alone.
 - Track viewer DEC mode 1004 across multi-chunk snapshots so focus reporting is enabled once after snapshot delivery, and deduplicate forwarded focus reports (`\x1b[I` / `\x1b[O`) per child without blocking focus-driven sizing handoff.
 - Persist ended Session previews to `<Machine home>/screens/<session>.screen` (`lf-terminal-screen/1\n` + mode header + up to 256 KiB of filtered raw tail); legacy `.ghostsnp` files read as absent and are removed on the next `.screen` write.
+- Stream host names in `Event::Title` and refresh detach and exit text from the full Session title. Held viewers never poll SQLite.
+- Local viewers send `Request::Placement` once per connection. On child replacement, reuse the cached Session title and the latest placement from a connected local viewer.
 - Close unfinished bracketed paste when a view detaches.
 - Gate `aside` messages with a per-session nonce (`ESC _ lf1;<nonce>;…`) to prevent program spoofing.
 - Use monotonic uptime for liveness heartbeats and wall-clock `SystemTime` for 15-min completed-Task retirement.
-- Advance `HELD_PROTOCOL_REVISION` alongside entrance handshakes in `transport_tests.rs` and `machine_commands.rs`.
+- Advance `registry::REVISION` (revision 5) alongside `scripts/benchmarks/server_idle.py` and `swift/Loopflow/Services/OwnerProtocol.swift` (`transport_tests.rs` and `machine_commands.rs` read `registry::REVISION` directly).

@@ -115,6 +115,13 @@ each Mac independently.
 
 ## Live tab titles
 
+```console
+$ lf open LOO-12 --tab                          # LOO-12 runs on mini; tab opens locally in cmux, tmux, or Rex
+$ lf --machine mini session rename session_675c "Retry budget"
+# Tab or window renames live to: LOO-12 Retry budget · Available
+# Detaching (Ctrl+]) prints: Detached from “Retry budget”; it keeps running. Return with: lf open --work task_9f2a…
+```
+
 ```text
 LOO-12 Add tab naming · Working · Implement        # Task with an active Run
 LOO-12 Add tab naming · Available · Waiting · After-explore  # Task waiting at a breakpoint
@@ -132,11 +139,20 @@ input), the Work execution status word (`Working`, `Waiting`, `Stopped`, or
 `Failed` — matching Desktop and Mobile; `Idle` is silent), and the current
 step or breakpoint when one is known.
 
-In Rex, cmux, and tmux, Loopflow updates the host's native tab or window label
-alongside standard OSC sequences. Inside Rex, `lf` updates the tab's window
-label over the local Unix socket without touching the enclosing Rex session
-label, and tracks the block if it detaches or moves between sessions. Headless
-runs (`lf -b` and Flow workers) never rename the caller's tab.
+For held Sessions, the execution Machine streams titles to local and remote
+viewers. After `lf session rename`, the new name also appears when you detach
+(`Ctrl+]`) or exit.
+
+Alongside standard OSC titles, Loopflow updates native host labels.
+
+- In Rex, the window label follows the block between sessions. The enclosing
+  session label stays unchanged.
+- In cmux, the tab follows the Session. The workspace follows the Task as
+  `<Task title> · <identifier>` unless you give it a custom name.
+- In tmux, the viewer renames the window and restores `automatic-rename` on
+  exit. Held workspace shells leave window names alone.
+
+Headless runs (`lf -b` and Flow workers) never rename the caller's tab.
 
 ## Split in the right directory
 

@@ -43,6 +43,13 @@ fn snapshot_preview_fixture() {
         resume_fixture(&case);
         return;
     }
+    if case == "rename" {
+        std::env::set_var("LF_TERMINAL_ID", "pane");
+        std::env::set_var(
+            "LF_TERMINAL_TTY",
+            crate::session_record::stdin_tty().unwrap(),
+        );
+    }
     let mut preview = ViewerTerminal::preview(Some(SESSION)).unwrap();
     assert!(preview.is_some());
     if case == "cancel" {
@@ -156,6 +163,18 @@ fn snapshot_preview_fixture() {
                 .unwrap();
             return;
         }
+        if case == "rename" {
+            for (seq, line) in [(1, "old"), (2, "fresh\x07 title")] {
+                let bytes = wire::event(
+                    "nonce",
+                    seq,
+                    Event::Return {
+                        detach: line.into(),
+                    },
+                );
+                socket.write_all(&wire::frame(Tag::Aside, &bytes)).unwrap();
+            }
+        }
         if reports_directory {
             socket
                 .write_all(&wire::frame(
@@ -227,13 +246,23 @@ fn snapshot_preview_fixture() {
         let mut input = Vec::new();
         socket.read_to_end(&mut input).unwrap();
         decoder.extend(&input);
+        let mut acknowledgements = Vec::new();
+        let mut placements = Vec::new();
         while let Some((tag, payload)) = decoder.next().unwrap() {
             assert_eq!(tag, Tag::Request, "preview input reached the new provider");
             let request: Incoming = serde_json::from_slice(&payload).unwrap();
-            assert!(matches!(
-                request.request,
-                Request::Leave | Request::Controlled { .. }
-            ));
+            match request.request {
+                Request::Leave | Request::Controlled { ready: None } => {}
+                Request::Controlled { ready: Some(line) } => acknowledgements.push(line),
+                Request::Placement { placement } => placements.push(placement),
+                other => panic!("unexpected request {other:?}"),
+            }
+        }
+        if case == "rename" {
+            assert_eq!(acknowledgements, ["old", "fresh\x07 title"]);
+            assert_eq!(placements, [Some("pane".into())]);
+        } else {
+            assert!(placements.is_empty());
         }
     });
     attach_with_terminal(&terminal, None, preview, &mut super::RelayInput::new(true)).unwrap();
@@ -531,6 +560,10 @@ fn preview_case(case: &str) -> (tempfile::TempDir, Vec<u8>) {
         "{error}\n{}",
         String::from_utf8_lossy(&output)
     );
+    if case == "rename" {
+        assert!(error.contains("fresh title"), "{error}");
+        assert!(!error.contains("fresh\x07"));
+    }
     assert!(!display.alternate_screen());
     let mut fresh = Terminal::new(24);
     assert_eq!(mode_replies(&mut display), mode_replies(&mut fresh));
@@ -568,6 +601,17 @@ fn live_mode_resets_each_restore_focus_reporting_once() {
 #[test]
 fn snapshot_preview_hands_off_to_mode_only_live_state() {
     preview_case("modes");
+}
+
+#[test]
+fn rename_refreshes_detach_without_repeating_placement_or_input_ready() {
+    let (_, output) = preview_case("rename");
+    assert_eq!(
+        String::from_utf8_lossy(&output)
+            .matches("loopflow:input-ready")
+            .count(),
+        1
+    );
 }
 
 #[test]

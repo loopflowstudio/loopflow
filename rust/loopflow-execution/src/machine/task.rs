@@ -36,43 +36,27 @@ pub fn resident_args(args: &[String], work: Option<&str>, task_id: Option<&WorkI
     result
 }
 
-/// CLI selection ends once routing has identified a Task.
-#[derive(Debug, Clone, Copy)]
-pub enum TaskLookup<'a> {
-    Selector(&'a str),
-    Exact(&'a WorkId),
+async fn find_task(store: &crate::store::Store, work: &WorkId) -> StoreResult<Option<Task>> {
+    Ok(store
+        .get_task(work)
+        .await?
+        .filter(|task| task.id.as_str() != task.repository_id.as_str()))
 }
 
-impl TaskLookup<'_> {
-    pub(crate) async fn require(self, store: &crate::store::Store) -> Result<Task> {
-        self.resolve(store).await?.with_context(|| {
-            let name = match self {
-                Self::Selector(selector) => selector,
-                Self::Exact(id) => id.as_str(),
-            };
-            format!("no Task {name} on this Machine")
-        })
-    }
+pub(crate) async fn require_task(store: &crate::store::Store, work: &WorkId) -> Result<Task> {
+    find_task(store, work)
+        .await?
+        .with_context(|| format!("no Task {work} on this Machine"))
+}
 
-    async fn resolve(self, store: &crate::store::Store) -> StoreResult<Option<Task>> {
-        match self {
-            Self::Selector(selector) => store.get_task_by_issue(selector).await,
-            Self::Exact(id) => Ok(store
-                .get_task(id)
-                .await?
-                .filter(|task| task.id.as_str() != task.repository_id.as_str())),
-        }
-    }
-
-    pub async fn source(self) -> Result<Option<TaskSource>> {
-        let Some(store) = crate::store::open_existing_store().await? else {
-            return Ok(None);
-        };
-        let Some(task) = self.resolve(&store).await? else {
-            return Ok(None);
-        };
-        Ok(TaskSource::from_task(task)?)
-    }
+pub async fn task_source(work: &WorkId) -> Result<Option<TaskSource>> {
+    let Some(store) = crate::store::open_existing_store().await? else {
+        return Ok(None);
+    };
+    let Some(task) = find_task(&store, work).await? else {
+        return Ok(None);
+    };
+    Ok(TaskSource::from_task(task)?)
 }
 
 /// The caller's repository by identity; `None` outside a repository or before
@@ -232,4 +216,35 @@ pub fn resolve_task_id(
 
 pub fn read_registry() -> Result<Option<SqliteStore>> {
     Ok(crate::store::read_existing_registry()?.map(|store| store.sqlite))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn task_source_skips_missing_registry_and_repository_root() {
+        let ledger = crate::journal::TestLedgerGuard::new();
+        let db = ledger.home().join("loopflow.db");
+        assert!(crate::runtime::block_on(task_source(&WorkId::new()))
+            .unwrap()
+            .is_none());
+        assert!(!db.exists());
+
+        let sqlite = crate::store::opening::open_ephemeral(&db).unwrap();
+        let repo = crate::repository::location::ensure_repository(
+            &sqlite,
+            ledger.home().to_str().unwrap(),
+        )
+        .unwrap();
+        let root = WorkId::parse(repo.as_str()).unwrap();
+        let store = crate::store::Store { sqlite };
+        assert!(crate::runtime::block_on(store.get_task(&root))
+            .unwrap()
+            .is_some());
+        assert!(crate::runtime::block_on(require_task(&store, &root)).is_err());
+        assert!(crate::runtime::block_on(task_source(&root))
+            .unwrap()
+            .is_none());
+    }
 }

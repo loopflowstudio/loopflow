@@ -1231,12 +1231,7 @@ mod tests {
         );
         let store = std::sync::Arc::new(loopflow_execution::store::Store { sqlite: store });
         let error = loopflow_execution::runtime::block_on(
-            loopflow_execution::ops::work_move::packet::send_task(
-                &store,
-                loopflow_execution::machine::task::TaskLookup::Exact(&bare),
-                &here,
-                None,
-            ),
+            loopflow_execution::ops::work_move::packet::send_task(&store, &bare, &here, None),
         )
         .unwrap_err();
         assert_eq!(error.to_string(), format!("no Task {bare} on this Machine"));

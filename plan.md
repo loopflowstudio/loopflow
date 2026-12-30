@@ -89,6 +89,7 @@ Probed read-only on the live 1.1 GB store (`/Users/jack/.lf/loopflow.db`, 2026-1
 
 - Pass 1 · `2f4734104e` shared Session selection and ranked unbound Workspace owners. Focused storage and query-plan tests passed with both fresh and measured statistics.
 - Pass 2 · `2f4734104e` preserved retained pages alongside hosted pages. Both `served_reads work_review` tests and all three Desktop queue cases passed. Docs from `2709e2b201` match the result.
+- Pass 3 · `376a318bc0` built concept review, decision pass 1: advance. Server and Desktop state one ownership rule from one listed-Session definition. At HEAD, storage `work_review query_plans machine_sessions` passed 32 and `served_reads work_review` passed 2. The Swift `WorkReviewTests` unbound-host case is left to CI.
 
 ## Deferred findings
 
@@ -99,5 +100,6 @@ For `ship-review`. None blocks this Task.
 - **Note — headless host exit.** A headless Session's page leaves Review when its agent exits, which is when someone would read it. Consistent with Chat (the Session leaves `machine.state` at the same moment) and with 0 historical cases; revisit only if `lf --ws <unbound> -b <review skill>` bound to a Task becomes common.
 - **Note — two Works sharing one unbound Workspace.** The per-call `row_number` pick means an ancestor Review and a child Review can name different owners for the same page. 0 cases on the live store.
 - **Note — retention.** Pages in a Session-hosted Workspace are not copied to `$LF_HOME/review/<work_id>/` at landing; they vanish with the Session or Workspace.
+- **Note — `listed_sessions_sql` shape.** Each arm's column list travels as a string and Review passes the same one twice; revisit if a third reader appears.
 - **Note — Mobile un-listed sibling links** in unbound Workspaces still resolve through `MobileWorkList.reviewOwner` (bound only).
 

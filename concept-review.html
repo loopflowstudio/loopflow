@@ -1153,125 +1153,206 @@ button.lf-mark-number {
 <main class="lf-page">
 <h1>Concept review: which Work owns a page in an unbound Workspace</h1>
 
-<p>Area: Review pages (<code>work.review</code>, <code>lf work review</code>, Desktop <strong>Companion → Review</strong>, Mobile <strong>Review</strong>) on one laptop that runs Tasks in bound Workspaces and long Wave and Repository conversations in Loopflow-created unbound ones. This is a plan review: no code exists on the branch yet. Task 56ab82.</p>
+<p>Area: Review pages (<code>work.review</code>, <code>lf work review</code>, Desktop <strong>Companion → Review</strong>, Mobile <strong>Review</strong>) on one laptop that runs Tasks in bound Workspaces and long Wave and Repository conversations in Loopflow-created unbound ones. This is a built review at <code>376a318bc0</code>, decision pass 1. Task 56ab82.</p>
 
-<p><strong>Verdict.</strong> The plan's model holds and can be built as written, with one correction applied to <code>plan.md</code>: it claimed Repository Sessions host pages. They do not, and cannot under the predicate it shares with <code>machine.state</code>.</p>
+<p><strong>Verdict: advance.</strong> The code states the same ownership rule as Desktop, from one definition of "Session listed under a Work". Nothing found blocks the outcome or contradicts recorded direction. <code>plan.md</code> has no <code>## Review targets</code>; the plan-review correction (Repository Sessions host nothing) is built and tested.</p>
 
 <section data-region="concepts">
 <h2>Domain vs code concepts</h2>
 <table>
-<thead><tr><th>Domain concept</th><th>Code today</th><th>Plan</th><th>Aligned?</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Aligned?</th></tr></thead>
 <tbody>
 <tr>
 <td>A page belongs to the Work that owns its Workspace, else to the Work of the Session sitting in it.</td>
-<td>Desktop: <code>pageOwner(files, asking:)</code>. Server: bound Workspaces only.</td>
-<td>Server gains the second half as a <code>hosted</code> arm.</td>
-<td>Yes, after this Task. Desktop and server state the same rule.</td>
+<td>Server: bound arm plus a <code>ranked</code> arm restricted to <code>w.work_id IS NULL</code>. Desktop: <code>pageOwner(files, asking:)</code>, unchanged.</td>
+<td>Yes. Both state the same rule; a Session inside another Work's bound Workspace never competes.</td>
 </tr>
 <tr>
 <td>A Session is listed under a Work.</td>
-<td>One SQL definition in <code>machine_sessions</code>: <code>COALESCE(task_id, wave_id)</code>, open with an unended agent or dormant interactive.</td>
-<td>Extracts the two <code>FROM … WHERE</code> fragments and splices them into both queries.</td>
-<td>Yes. One definition, plus a parity test.</td>
+<td><code>sessions::listed_sessions_sql</code>, used by <code>machine_sessions</code> and <code>workspaces_sql</code>. Each caller supplies only its own columns and scope.</td>
+<td>Yes. One definition; the storage test reads both and checks they agree on Work and Workspace.</td>
 </tr>
 <tr>
 <td>A Session's Workspace.</td>
-<td><code>session_workspace_sql</code>: closest live Workspace above the Session's <code>cwd</code>. Same value Desktop receives as <code>workspace_id</code>.</td>
-<td>Reused verbatim.</td>
+<td><code>session_workspace_sql("s")</code> inside the shared fragment, so both readers get the same closest live Workspace.</td>
 <td>Yes.</td>
 </tr>
 <tr>
 <td>A Repository Session belongs to its Repository.</td>
-<td><code>primary_scope='repository'</code>, only <code>repo</code> set. <code>machine.state</code> reports it under <code>unbound_sessions</code>; Desktop indexes it with <code>work: nil</code>.</td>
-<td>Claimed "Task, Wave, or Repository" hosts.</td>
-<td><strong>No.</strong> Corrected in <code>plan.md</code>: hosts are Sessions listed under a Task or Wave.</td>
+<td>Owner expression is NULL, so it hosts nothing. Tested, including when reviewing the Repository root.</td>
+<td>Consistent with <code>machine.state</code>. The domain gap itself is deferred (f1).</td>
 </tr>
 <tr>
-<td>A Wave's Workspace.</td>
-<td>Loopflow creates <code>wave-&lt;id&gt;</code> Workspaces with <code>work_id</code> NULL (3 of 3 live ones).</td>
-<td>Reaches them through the Session, not the Workspace.</td>
-<td>Works, but indirectly. See f2.</td>
+<td>A landed Work's retained pages appear once its last bound Workspace closes.</td>
+<td><code>ReviewWorkspace.bound</code>; <code>ops::work::review</code> suppresses <code>landed[].pages</code> only for Works with a bound live Workspace.</td>
+<td>Yes. An unbound host adds live pages without hiding retained ones.</td>
 </tr>
 <tr>
 <td>Wire row for a listed page.</td>
-<td><code>ReviewPageRow { work_id, workspace_id, … }</code></td>
-<td>Unchanged.</td>
-<td>Yes. <code>work_id</code> already names the owner.</td>
+<td><code>ReviewPageRow { work_id, workspace_id, … }</code>, unchanged. No fixture or Swift production change.</td>
+<td>Yes.</td>
 </tr>
 </tbody>
 </table>
 </section>
 
 <section data-region="evidence">
-<h2>What the live store says</h2>
-<p>Read-only probe of this Machine's store on 2026-12-30:</p>
+<h2>Evidence</h2>
 <ul>
-<li>19 of 110 live Workspaces are unbound.</li>
-<li>Only 3 Sessions have ever been bound to a Work while sitting in a live unbound Workspace. All three are interactive Wave Sessions in <code>wave-&lt;id&gt;</code> Workspaces. One is dormant and listed; two ended without an idle stop and are not listed.</li>
-<li>Those three Workspaces hold 0 compiled pages, so this change lists 0 new rows here on the day it merges.</li>
-<li>19 Repository Sessions are open. One <code>repo</code> Workspace holds 7 compiled pages beside a dormant Repository Session; the planned query does not list them.</li>
-<li>No headless Session has been bound to a Work inside an unbound Workspace.</li>
+<li><code>cargo test -p loopflow-storage --lib -- work_review query_plans machine_sessions</code>: 32 passed at HEAD. Covers both owner tests and <code>work_review_seeks_sessions_in_the_subtree</code> (no growing-table scans, Session index seeks).</li>
+<li><code>cargo test -p loopflow --test served_reads work_review</code> (the plan&rsquo;s headless acceptance check): 2 passed at HEAD.</li>
+<li>Not run here, left to CI: the Swift <code>WorkReviewTests</code> case added for an unbound host.</li>
+<li>Live store, 2026-12-30: 19 of 110 live Workspaces unbound; one listed (Work, unbound Workspace) pair; 0 compiled pages in it. The change lists 0 new rows on this Machine at merge.</li>
 </ul>
 </section>
 
 <section data-region="mismatch">
-<h2>Biggest mismatch and recommendation</h2>
-<p>The plan's outcome sentence promised pages from Sessions bound to a Repository. The owner expression it uses is NULL for every Repository Session, and that is the same expression <code>machine.state</code> uses to file them as unbound:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/sessions.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/sessions.rs</span><span class="lf-codeblock-range">:522-541</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="522"><td class="lf-ln lf-ln-single">522</td><td>    pub fn machine_sessions(&amp;self, work: Option&lt;&amp;WorkId&gt;) -&gt; StoreResult&lt;Vec&lt;MachineSession&gt;&gt; {</td></tr>
-<tr class="lf-code-row" data-line="523"><td class="lf-ln lf-ln-single">523</td><td>        let conn = self.conn.lock().expect(&quot;store mutex poisoned&quot;);</td></tr>
-<tr class="lf-code-row" data-line="524"><td class="lf-ln lf-ln-single">524</td><td>        let scope = if work.is_some() {</td></tr>
-<tr class="lf-code-row" data-line="525"><td class="lf-ln lf-ln-single">525</td><td>            &quot;AND COALESCE(s.task_id,s.wave_id)=?1&quot;</td></tr>
-<tr class="lf-code-row" data-line="526"><td class="lf-ln lf-ln-single">526</td><td>        } else {</td></tr>
-<tr class="lf-code-row" data-line="527"><td class="lf-ln lf-ln-single">527</td><td>            &quot;&quot;</td></tr>
-<tr class="lf-code-row" data-line="528"><td class="lf-ln lf-ln-single">528</td><td>        };</td></tr>
-<tr class="lf-code-row" data-line="529"><td class="lf-ln lf-ln-single">529</td><td>        let mut query = conn.prepare_cached(&amp;format!(</td></tr>
-<tr class="lf-code-row" data-line="530"><td class="lf-ln lf-ln-single">530</td><td>            &quot;SELECT {SESSION_PROCESS_IDENTITY},s.id AS id,s.title AS title,</td></tr>
-<tr class="lf-code-row" data-line="531"><td class="lf-ln lf-ln-single">531</td><td>                    COALESCE(s.task_id,s.wave_id),s.interactive,{unviewed},{available_at},0,{workspace}</td></tr>
-<tr class="lf-code-row" data-line="532"><td class="lf-ln lf-ln-single">532</td><td>             FROM agent_sessions s INDEXED BY machine_session_candidates</td></tr>
-<tr class="lf-code-row" data-line="533"><td class="lf-ln lf-ln-single">533</td><td>             WHERE s.completed_at IS NULL AND s.agent_ended_at IS NULL {scope}</td></tr>
-<tr class="lf-code-row" data-line="534"><td class="lf-ln lf-ln-single">534</td><td>             UNION ALL</td></tr>
-<tr class="lf-code-row" data-line="535"><td class="lf-ln lf-ln-single">535</td><td>             SELECT NULL,NULL,NULL,NULL,0,NULL,NULL,s.id,s.title,</td></tr>
-<tr class="lf-code-row" data-line="536"><td class="lf-ln lf-ln-single">536</td><td>                    COALESCE(s.task_id,s.wave_id),s.interactive,0,NULL,1,{workspace}</td></tr>
-<tr class="lf-code-row" data-line="537"><td class="lf-ln lf-ln-single">537</td><td>             FROM agent_sessions s INDEXED BY agent_sessions_dormant</td></tr>
-<tr class="lf-code-row" data-line="538"><td class="lf-ln lf-ln-single">538</td><td>             LEFT JOIN tasks t ON t.id=s.task_id</td></tr>
-<tr class="lf-code-row" data-line="539"><td class="lf-ln lf-ln-single">539</td><td>             WHERE {DORMANT_SESSION} AND s.agent_ended_at IS NOT NULL</td></tr>
-<tr class="lf-code-row" data-line="540"><td class="lf-ln lf-ln-single">540</td><td>               AND ({attended} OR {scope_kind} IS NOT &#39;task&#39;)</td></tr>
-<tr class="lf-code-row" data-line="541"><td class="lf-ln lf-ln-single">541</td><td>               {scope}</td></tr>
-</tbody></table></div></div>
-<p>Recommendation: keep the shared predicate and drop the Repository claim. Adding a <code>repo</code> → Repository join only in <code>work.review</code> would create the second definition of "listed under a Work" that the plan exists to avoid. Reviewing a Repository still lists pages hosted by Sessions of its descendant Waves and Tasks.</p>
+<h2>Biggest mismatch, now closed</h2>
+<p>Before this branch the server knew half the ownership rule. Desktop's Chat card would open a page under a Session's Work that Review for the same Work did not list.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p>Today: only Workspaces bound to a Work in the subtree.</p>
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/work_review.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/work_review.rs</span><span class="lf-codeblock-range">:61-64</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>const WORKSPACES: &amp;str = &quot;</td></tr>
-<tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td>SELECT t.id,COALESCE(t.issue_title,t.id),w.id,w.path,w.branch</td></tr>
-<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>FROM subtree s CROSS JOIN workspaces w ON w.work_id=s.id CROSS JOIN tasks t ON t.id=s.id</td></tr>
-<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>WHERE w.ended_at IS NULL&quot;;</td></tr>
+<p>Only Workspaces bound to a Work in the subtree.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/work_review.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/work_review.rs</span><span class="lf-codeblock-range">:61-64 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="61"><td class="lf-ln lf-ln-single">61</td><td>const WORKSPACES: &amp;str = &quot;</td></tr>
+<tr class="lf-code-row" data-old-line="62"><td class="lf-ln lf-ln-single">62</td><td>SELECT t.id,COALESCE(t.issue_title,t.id),w.id,w.path,w.branch</td></tr>
+<tr class="lf-code-row" data-old-line="63"><td class="lf-ln lf-ln-single">63</td><td>FROM subtree s CROSS JOIN workspaces w ON w.work_id=s.id CROSS JOIN tasks t ON t.id=s.id</td></tr>
+<tr class="lf-code-row" data-old-line="64"><td class="lf-ln lf-ln-single">64</td><td>WHERE w.ended_at IS NULL&quot;;</td></tr>
 </tbody></table></div></div>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p>Planned: the bound arm, plus one row per unbound Workspace owned by the most recently bound listed Session.</p>
-<pre>hosted(work, ws, at, id) AS MATERIALIZED (
-  SELECT COALESCE(s.task_id, s.wave_id), {session_workspace},
-         COALESCE(s.bound_at, s.created_at), s.id
-  {listed_active_sessions_from(scope)}
-  UNION ALL … {listed_dormant_sessions_from(scope)}
-)
-SELECT …, 1 FROM subtree … workspaces w ON w.work_id = s.id
-UNION ALL
-SELECT …, 0 FROM (pick n=1 per unbound live Workspace) …</pre>
-<p><code>scope</code> limits Sessions to Works in the subtree. Repository Sessions fall out because their owner is NULL.</p>
+<p>The bound arm, plus one row per unbound Workspace owned by the most recently bound listed Session in the subtree.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/work_review.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/work_review.rs</span><span class="lf-codeblock-range">:62-87</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td>fn workspaces_sql() -&gt; String {</td></tr>
+<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>    let binding = &quot;COALESCE(s.bound_at,s.created_at) AS bound_at&quot;;</td></tr>
+<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>    let hosted = super::sessions::listed_sessions_sql(</td></tr>
+<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>        &quot;AND COALESCE(s.task_id,s.wave_id) IN (SELECT id FROM subtree)&quot;,</td></tr>
+<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td>        binding,</td></tr>
+<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>        binding,</td></tr>
+<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>    );</td></tr>
+<tr class="lf-code-row" data-line="69"><td class="lf-ln lf-ln-single">69</td><td>    // Resolve each Session&#39;s Workspace once. Only unbound Workspaces need</td></tr>
+<tr class="lf-code-row" data-line="70"><td class="lf-ln lf-ln-single">70</td><td>    // an owner, chosen from the Sessions in this review&#39;s subtree.</td></tr>
+<tr class="lf-code-row" data-line="71"><td class="lf-ln lf-ln-single">71</td><td>    format!(</td></tr>
+<tr class="lf-code-row" data-line="72"><td class="lf-ln lf-ln-single">72</td><td>        &quot;{SUBTREE}, hosted AS MATERIALIZED ({hosted}),</td></tr>
+<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>ranked AS (</td></tr>
+<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>    SELECT h.work_id,w.id,w.path,w.branch,</td></tr>
+<tr class="lf-code-row" data-line="75"><td class="lf-ln lf-ln-single">75</td><td>           row_number() OVER (PARTITION BY w.id ORDER BY h.bound_at DESC,h.id DESC) AS n</td></tr>
+<tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>    FROM hosted h CROSS JOIN workspaces w ON w.id=h.workspace_id</td></tr>
+<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>    WHERE w.work_id IS NULL</td></tr>
+<tr class="lf-code-row" data-line="78"><td class="lf-ln lf-ln-single">78</td><td>)</td></tr>
+<tr class="lf-code-row" data-line="79"><td class="lf-ln lf-ln-single">79</td><td>SELECT t.id,COALESCE(t.issue_title,t.id),w.id,w.path,w.branch,1</td></tr>
+<tr class="lf-code-row" data-line="80"><td class="lf-ln lf-ln-single">80</td><td>FROM subtree st CROSS JOIN workspaces w ON w.work_id=st.id CROSS JOIN tasks t ON t.id=st.id</td></tr>
+<tr class="lf-code-row" data-line="81"><td class="lf-ln lf-ln-single">81</td><td>WHERE w.ended_at IS NULL</td></tr>
+<tr class="lf-code-row" data-line="82"><td class="lf-ln lf-ln-single">82</td><td>UNION ALL</td></tr>
+<tr class="lf-code-row" data-line="83"><td class="lf-ln lf-ln-single">83</td><td>SELECT t.id,COALESCE(t.issue_title,t.id),r.id,r.path,r.branch,0</td></tr>
+<tr class="lf-code-row" data-line="84"><td class="lf-ln lf-ln-single">84</td><td>FROM ranked r CROSS JOIN tasks t ON t.id=r.work_id</td></tr>
+<tr class="lf-code-row" data-line="85"><td class="lf-ln lf-ln-single">85</td><td>WHERE r.n=1&quot;</td></tr>
+<tr class="lf-code-row" data-line="86"><td class="lf-ln lf-ln-single">86</td><td>    )</td></tr>
+<tr class="lf-code-row" data-line="87"><td class="lf-ln lf-ln-single">87</td><td>}</td></tr>
+</tbody></table></div></div>
 
   </div>
 </div>
 
+
+<p>The Session half comes from the fragment <code>machine.state</code> already used:</p>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/sessions.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/sessions.rs</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -518,6 +518,28 @@ pub struct MachineSession {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="518" data-line="518"><td class="lf-ln lf-ln-old">518</td><td class="lf-ln lf-ln-new">518</td><td class="lf-sign"> </td><td>    pub available_at: Option&lt;i64&gt;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="519" data-line="519"><td class="lf-ln lf-ln-old">519</td><td class="lf-ln lf-ln-new">519</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="520" data-line="520"><td class="lf-ln lf-ln-old">520</td><td class="lf-ln lf-ln-new">520</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="521"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">521</td><td class="lf-sign">+</td><td>// Machine state and Review share the same open and parked Sessions.</td></tr>
+<tr class="lf-add lf-code-row" data-line="522"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">522</td><td class="lf-sign">+</td><td>pub(super) fn listed_sessions_sql(scope: &amp;str, active: &amp;str, dormant: &amp;str) -&gt; String {</td></tr>
+<tr class="lf-add lf-code-row" data-line="523"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">523</td><td class="lf-sign">+</td><td>    let identity = format!(</td></tr>
+<tr class="lf-add lf-code-row" data-line="524"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">524</td><td class="lf-sign">+</td><td>        &quot;s.id AS id, COALESCE(s.task_id,s.wave_id) AS work_id, {} AS workspace_id&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="525"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">525</td><td class="lf-sign">+</td><td>        session_workspace_sql(&quot;s&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="526"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">526</td><td class="lf-sign">+</td><td>    );</td></tr>
+<tr class="lf-add lf-code-row" data-line="527"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">527</td><td class="lf-sign">+</td><td>    format!(</td></tr>
+<tr class="lf-add lf-code-row" data-line="528"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">528</td><td class="lf-sign">+</td><td>        &quot;SELECT {active}, {identity}</td></tr>
+<tr class="lf-add lf-code-row" data-line="529"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">529</td><td class="lf-sign">+</td><td>         FROM agent_sessions s INDEXED BY machine_session_candidates</td></tr>
+<tr class="lf-add lf-code-row" data-line="530"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">530</td><td class="lf-sign">+</td><td>         WHERE s.completed_at IS NULL AND s.agent_ended_at IS NULL {scope}</td></tr>
+<tr class="lf-add lf-code-row" data-line="531"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">531</td><td class="lf-sign">+</td><td>         UNION ALL</td></tr>
+<tr class="lf-add lf-code-row" data-line="532"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">532</td><td class="lf-sign">+</td><td>         SELECT {dormant}, {identity}</td></tr>
+<tr class="lf-add lf-code-row" data-line="533"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">533</td><td class="lf-sign">+</td><td>         FROM agent_sessions s INDEXED BY agent_sessions_dormant</td></tr>
+<tr class="lf-add lf-code-row" data-line="534"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">534</td><td class="lf-sign">+</td><td>         LEFT JOIN tasks t ON t.id=s.task_id</td></tr>
+<tr class="lf-add lf-code-row" data-line="535"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">535</td><td class="lf-sign">+</td><td>         WHERE {DORMANT_SESSION} AND s.agent_ended_at IS NOT NULL</td></tr>
+<tr class="lf-add lf-code-row" data-line="536"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">536</td><td class="lf-sign">+</td><td>           AND ({attended} OR {scope_kind} IS NOT &#39;task&#39;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="537"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">537</td><td class="lf-sign">+</td><td>           {scope}&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="538"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">538</td><td class="lf-sign">+</td><td>        attended = super::session_recovery::attended_task_conversation_sql(&quot;s&quot;, &quot;t&quot;),</td></tr>
+<tr class="lf-add lf-code-row" data-line="539"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">539</td><td class="lf-sign">+</td><td>        scope_kind = primary_scope_sql(&quot;s&quot;),</td></tr>
+<tr class="lf-add lf-code-row" data-line="540"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">540</td><td class="lf-sign">+</td><td>    )</td></tr>
+<tr class="lf-add lf-code-row" data-line="541"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">541</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="542"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">542</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="521" data-line="543"><td class="lf-ln lf-ln-old">521</td><td class="lf-ln lf-ln-new">543</td><td class="lf-sign"> </td><td>impl SqliteStore {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="522" data-line="544"><td class="lf-ln lf-ln-old">522</td><td class="lf-ln lf-ln-new">544</td><td class="lf-sign"> </td><td>    pub fn machine_sessions(&amp;self, work: Option&lt;&amp;WorkId&gt;) -&gt; StoreResult&lt;Vec&lt;MachineSession&gt;&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="523" data-line="545"><td class="lf-ln lf-ln-old">523</td><td class="lf-ln lf-ln-new">545</td><td class="lf-sign"> </td><td>        let conn = self.conn.lock().expect(&quot;store mutex poisoned&quot;);</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -526,37 +548,30 @@ impl SqliteStore {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="526" data-line="548"><td class="lf-ln lf-ln-old">526</td><td class="lf-ln lf-ln-new">548</td><td class="lf-sign"> </td><td>        } else {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="527" data-line="549"><td class="lf-ln lf-ln-old">527</td><td class="lf-ln lf-ln-new">549</td><td class="lf-sign"> </td><td>            &quot;&quot;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="528" data-line="550"><td class="lf-ln lf-ln-old">528</td><td class="lf-ln lf-ln-new">550</td><td class="lf-sign"> </td><td>        };</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="529"><td class="lf-ln lf-ln-old">529</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        let mut query = conn.prepare_cached(&amp;format!(</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="530"><td class="lf-ln lf-ln-old">530</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            &quot;SELECT {SESSION_PROCESS_IDENTITY},s.id AS id,s.title AS title,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="531"><td class="lf-ln lf-ln-old">531</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    COALESCE(s.task_id,s.wave_id),s.interactive,{unviewed},{available_at},0,{workspace}</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="532"><td class="lf-ln lf-ln-old">532</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>             FROM agent_sessions s INDEXED BY machine_session_candidates</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="533"><td class="lf-ln lf-ln-old">533</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>             WHERE s.completed_at IS NULL AND s.agent_ended_at IS NULL {scope}</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="534"><td class="lf-ln lf-ln-old">534</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>             UNION ALL</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="535"><td class="lf-ln lf-ln-old">535</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>             SELECT NULL,NULL,NULL,NULL,0,NULL,NULL,s.id,s.title,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="536"><td class="lf-ln lf-ln-old">536</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    COALESCE(s.task_id,s.wave_id),s.interactive,0,NULL,1,{workspace}</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="537"><td class="lf-ln lf-ln-old">537</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>             FROM agent_sessions s INDEXED BY agent_sessions_dormant</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="538"><td class="lf-ln lf-ln-old">538</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>             LEFT JOIN tasks t ON t.id=s.task_id</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="539"><td class="lf-ln lf-ln-old">539</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>             WHERE {DORMANT_SESSION} AND s.agent_ended_at IS NOT NULL</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="540"><td class="lf-ln lf-ln-old">540</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>               AND ({attended} OR {scope_kind} IS NOT &#39;task&#39;)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="541"><td class="lf-ln lf-ln-old">541</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>               {scope}</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="542"><td class="lf-ln lf-ln-old">542</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>             ORDER BY title,id&quot;,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="543"><td class="lf-ln lf-ln-old">543</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            unviewed = unviewed_sql(&quot;s&quot;),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="544"><td class="lf-ln lf-ln-old">544</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            available_at = availability_at_sql(&quot;s&quot;),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="545"><td class="lf-ln lf-ln-old">545</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            workspace = session_workspace_sql(&quot;s&quot;),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="546"><td class="lf-ln lf-ln-old">546</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            attended = super::session_recovery::attended_task_conversation_sql(&quot;s&quot;, &quot;t&quot;),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="547"><td class="lf-ln lf-ln-old">547</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            scope_kind = primary_scope_sql(&quot;s&quot;),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="548"><td class="lf-ln lf-ln-old">548</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        ))?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="551"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">551</td><td class="lf-sign">+</td><td>        let listed = listed_sessions_sql(</td></tr>
+<tr class="lf-add lf-code-row" data-line="552"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">552</td><td class="lf-sign">+</td><td>            scope,</td></tr>
+<tr class="lf-add lf-code-row" data-line="553"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">553</td><td class="lf-sign">+</td><td>            &amp;format!(</td></tr>
+<tr class="lf-add lf-code-row" data-line="554"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">554</td><td class="lf-sign">+</td><td>                &quot;{SESSION_PROCESS_IDENTITY},s.title,s.interactive,</td></tr>
+<tr class="lf-add lf-code-row" data-line="555"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">555</td><td class="lf-sign">+</td><td>                 {} AS unviewed,{} AS available_at,0 AS dormant&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="556"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">556</td><td class="lf-sign">+</td><td>                unviewed_sql(&quot;s&quot;),</td></tr>
+<tr class="lf-add lf-code-row" data-line="557"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">557</td><td class="lf-sign">+</td><td>                availability_at_sql(&quot;s&quot;),</td></tr>
+<tr class="lf-add lf-code-row" data-line="558"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">558</td><td class="lf-sign">+</td><td>            ),</td></tr>
+<tr class="lf-add lf-code-row" data-line="559"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">559</td><td class="lf-sign">+</td><td>            &quot;NULL,NULL,NULL,NULL,0,NULL,NULL,s.title,s.interactive,0,NULL,1&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="560"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">560</td><td class="lf-sign">+</td><td>        );</td></tr>
+<tr class="lf-add lf-code-row" data-line="561"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">561</td><td class="lf-sign">+</td><td>        let mut query = conn.prepare_cached(&amp;format!(&quot;{listed} ORDER BY title,id&quot;))?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="549" data-line="562"><td class="lf-ln lf-ln-old">549</td><td class="lf-ln lf-ln-new">562</td><td class="lf-sign"> </td><td>        let rows = query.query_map(rusqlite::params_from_iter(work), |row| {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="550" data-line="563"><td class="lf-ln lf-ln-old">550</td><td class="lf-ln lf-ln-new">563</td><td class="lf-sign"> </td><td>            Ok(MachineSession {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="551" data-line="564"><td class="lf-ln lf-ln-old">551</td><td class="lf-ln lf-ln-new">564</td><td class="lf-sign"> </td><td>                agent: session_process_identity(row)?,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="552"><td class="lf-ln lf-ln-old">552</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                id: row.get(7)?,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="553"><td class="lf-ln lf-ln-old">553</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                title: row.get(8)?,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="554"><td class="lf-ln lf-ln-old">554</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                work: row.get(9)?,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="555"><td class="lf-ln lf-ln-old">555</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                interactive: row.get(10)?,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="556"><td class="lf-ln lf-ln-old">556</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                unviewed: row.get(11)?,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="557"><td class="lf-ln lf-ln-old">557</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                available_at: row.get(12)?,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="558"><td class="lf-ln lf-ln-old">558</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                dormant: row.get(13)?,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="559"><td class="lf-ln lf-ln-old">559</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                workspace: row.get::&lt;_, Option&lt;String&gt;&gt;(14)?.map(WorkspaceId::from_raw),</td></tr>
+<tr class="lf-add lf-code-row" data-line="565"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">565</td><td class="lf-sign">+</td><td>                id: row.get(&quot;id&quot;)?,</td></tr>
+<tr class="lf-add lf-code-row" data-line="566"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">566</td><td class="lf-sign">+</td><td>                title: row.get(&quot;title&quot;)?,</td></tr>
+<tr class="lf-add lf-code-row" data-line="567"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">567</td><td class="lf-sign">+</td><td>                interactive: row.get(&quot;interactive&quot;)?,</td></tr>
+<tr class="lf-add lf-code-row" data-line="568"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">568</td><td class="lf-sign">+</td><td>                unviewed: row.get(&quot;unviewed&quot;)?,</td></tr>
+<tr class="lf-add lf-code-row" data-line="569"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">569</td><td class="lf-sign">+</td><td>                available_at: row.get(&quot;available_at&quot;)?,</td></tr>
+<tr class="lf-add lf-code-row" data-line="570"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">570</td><td class="lf-sign">+</td><td>                dormant: row.get(&quot;dormant&quot;)?,</td></tr>
+<tr class="lf-add lf-code-row" data-line="571"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">571</td><td class="lf-sign">+</td><td>                work: row.get(&quot;work_id&quot;)?,</td></tr>
+<tr class="lf-add lf-code-row" data-line="572"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">572</td><td class="lf-sign">+</td><td>                workspace: row</td></tr>
+<tr class="lf-add lf-code-row" data-line="573"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">573</td><td class="lf-sign">+</td><td>                    .get::&lt;_, Option&lt;String&gt;&gt;(&quot;workspace_id&quot;)?</td></tr>
+<tr class="lf-add lf-code-row" data-line="574"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">574</td><td class="lf-sign">+</td><td>                    .map(WorkspaceId::from_raw),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="560" data-line="575"><td class="lf-ln lf-ln-old">560</td><td class="lf-ln lf-ln-new">575</td><td class="lf-sign"> </td><td>            })</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="561" data-line="576"><td class="lf-ln lf-ln-old">561</td><td class="lf-ln lf-ln-new">576</td><td class="lf-sign"> </td><td>        })?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="562" data-line="577"><td class="lf-ln lf-ln-old">562</td><td class="lf-ln lf-ln-new">577</td><td class="lf-sign"> </td><td>        Ok(rows.collect::&lt;rusqlite::Result&lt;_&gt;&gt;()?)</td></tr>
+</tbody></table></div></div>
+
+<p>The remaining mismatch is in the domain, not in this branch: a Repository Session is not listed under any Work, so its pages have no Review home (f1).</p>
 </section>
 
 <section data-region="findings">
@@ -1279,13 +1360,13 @@ SELECT …, 0 FROM (pick n=1 per unbound live Workspace) …</pre>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Repository Sessions host nothing</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">Repository Session pages have no Review home</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> Applied to <code>plan.md</code>: the outcome, the ownership rule, and the docs step now say Task or Wave. A storage test asserts a Repository Session in an unbound Workspace yields no row, including when reviewing the Repository root. Cost: one test.</p>
+<p><em>Separate outcome.</em> Seven real compiled pages sit in a <code>repo</code> Workspace beside a dormant Repository Session; no Work's Review lists them. The fix is to list a Repository Session under its Repository Work in <code>machine_sessions</code>, after which this branch's query lists those pages with no further change. Cost: a <code>machine.state</code> behavior change across CLI, Desktop and Mobile (<code>unbound_sessions</code> shrinks, <code>works[].sessions</code> grows).</p>
 </div>
-  <div data-choice="f1" data-label="Repository Sessions host nothing">
+  <div data-choice="f1" data-label="Repository Session pages have no Review home">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1295,29 +1376,13 @@ SELECT …, 0 FROM (pick n=1 per unbound live Workspace) …</pre>
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Repository Session pages have no Review home</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>Separate outcome.</em> Seven real compiled pages sit in a <code>repo</code> Workspace that no Work's Review will list. The fix is to list a Repository Session under its Repository Work in <code>machine_sessions</code>; this Task's query then lists the pages with no further change. Cost: a <code>machine.state</code> behavior change across CLI, Desktop and Mobile (<code>unbound_sessions</code> shrinks, <code>works[].sessions</code> grows).</p>
-</div>
-  <div data-choice="f2" data-label="Repository Session pages have no Review home">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f3">
-  <div class="lf-decision-head">
     <span class="lf-decision-title">Wave Workspaces are created unbound</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Separate outcome; challenges the premise.</em> Every real host today is a <code>wave-&lt;id&gt;</code> Workspace. Binding it to its Wave at creation would list its pages through the existing arm and retain them at landing, with no Session join. It would not cover a hand-made <code>lf worktree create</code> plus <code>lf session bind</code>, which is the case the recorded direction (f992fe f1, choice 1a) asked for, and it changes what a Wave's <code>works[].workspaces</code> means. Recommended: keep the recorded direction.</p>
+<p><em>Separate outcome; challenges the premise.</em> Every real host today is a <code>wave-&lt;id&gt;</code> Workspace. Binding it to its Wave at creation would list and retain its pages through the bound arm with no Session join. It would not cover a hand-made <code>lf worktree create</code> plus <code>lf session bind</code>, which recorded direction (f992fe f1, choice 1a) asked for. Recorded direction stands.</p>
 </div>
-  <div data-choice="f3" data-label="Wave Workspaces are created unbound">
+  <div data-choice="f2" data-label="Wave Workspaces are created unbound">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1327,16 +1392,16 @@ SELECT …, 0 FROM (pick n=1 per unbound live Workspace) …</pre>
 
 <h3>Notes</h3>
 <ul>
-<li><strong>Headless host exit.</strong> A headless Session's page leaves Review when its agent exits. That matches Chat, and there are 0 historical cases.</li>
-<li><strong>Two Works sharing one unbound Workspace.</strong> An ancestor Review and a child Review can name different owners for the same page. 0 cases.</li>
-<li><strong>Retention.</strong> Session-hosted pages are not copied to the retained review directory at landing.</li>
+<li><strong>Headless host exit.</strong> A headless Session's page leaves Review when its agent exits. Matches Chat; 0 historical cases.</li>
+<li><strong>Two Works sharing one unbound Workspace.</strong> An ancestor Review and a child Review can name different owners for the same page. Tested and documented; 0 cases on the live store.</li>
+<li><strong>Retention.</strong> Session-hosted pages are not copied to the retained review directory at landing. Documented in <code>docs/work.md</code>.</li>
 <li><strong>Mobile.</strong> Un-listed sibling links in unbound Workspaces still resolve through bound Workspaces only.</li>
-<li><strong><code>ReviewWorkspace.bound</code></strong> survives. Without it a landed Work with retained pages and an unbound host would lose its retained pages from <code>landed[].pages</code>.</li>
+<li><strong>Shape of <code>listed_sessions_sql</code>.</strong> It takes each arm's column list as a string, and Review passes the same string twice. It is the price of one definition serving two readers; a third reader would be the moment to revisit.</li>
 </ul>
 <p>Nothing here is irreversible: no migration, no wire change.</p>
 </section>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"56ab82"},"steer":{"kind":"work","work_id":"56ab829b-918b-8518-8031-37eb6c667700"},"operations":[],"images":[],"base":"bf1518f0866f7cd104bb00734c088adf408c5a7a","head":"bf1518f086","path":".lf/scratch/concept-review.html","build_id":"0696b652cf0d402e","controls":[{"kind":"choice","id":"f1","label":"Repository Sessions host nothing","reference":"`.lf/scratch/concept-review.html` § Repository Sessions host nothing: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Repository Session pages have no Review home","reference":"`.lf/scratch/concept-review.html` § Repository Session pages have no Review home: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Wave Workspaces are created unbound","reference":"`.lf/scratch/concept-review.html` § Wave Workspaces are created unbound: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":63,"min_revision":63}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"56ab82"},"steer":{"kind":"work","work_id":"56ab829b-918b-8518-8031-37eb6c667700"},"operations":[],"images":[],"base":"bf1518f0866f7cd104bb00734c088adf408c5a7a","head":"376a318bc0","path":".lf/scratch/concept-review.html","build_id":"87f0b32903e9827a","controls":[{"kind":"choice","id":"f1","label":"Repository Session pages have no Review home","reference":"`.lf/scratch/concept-review.html` § Repository Session pages have no Review home: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Wave Workspaces are created unbound","reference":"`.lf/scratch/concept-review.html` § Wave Workspaces are created unbound: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":63,"min_revision":63}}</script>
 <script>
 (function () {
   "use strict";

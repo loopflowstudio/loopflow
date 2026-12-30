@@ -578,15 +578,16 @@ workflow alongside it.
     for the selected Work or repository and its descendants across
     reporting Machines. Press **⇧⌘↩** to zoom. At 720 pt or wider the list
     stays beside the detail. In a narrower pane, use **‹ All N** to go back.
-    - **Review pages** lists compiled HTML from live Workspaces’ `.lf/scratch`
-      newest first. Titled pages show the H1 above the filename. Untitled
-      pages show the filename. Comments, choices and confirmed actions go to
-      the page’s Work. Each row counts queued notes, marks and answers (`2 notes`).
-      On a descendant page, click **Open** in the footer to switch to the
-      owning Work in the same window. **Send** in **Chat**, **Steer**, or
-      **Insert** in **TUI** clears the count and footer. Once a landed Task’s
-      checkout is pruned, its retained pages move to its entry under **Open
-      merged** or **Landed**.
+    - **Review pages** lists compiled HTML from `.lf/scratch/` in live
+      Workspaces bound to the subtree—and live unbound Workspaces hosting a
+      listed Session for a Task or Wave in the subtree—newest first. Titled
+      pages show the H1 above the filename. Untitled pages show the filename.
+      Comments, choices and confirmed actions go to the page’s Work. Each row
+      counts queued notes, marks and answers (`2 notes`). On a descendant page,
+      click **Open** in the footer to switch to the owning Work in the same
+      window. **Send** in **Chat**, **Steer**, or **Insert** in **TUI** clears
+      the count and footer. Once a landed Task’s bound checkout is pruned, its
+      retained pages move to its entry under **Open merged** or **Landed**.
     - **Open merged** counts and lists open Work with merged PRs, newest
       first. The section disappears when empty. Click the **Complete**
       checkmark to move a row into **Landed** in all Desktop windows.
@@ -845,9 +846,10 @@ Checkpoint · ship-review                         Steer instead
   note on the same Work.
 
   On Desktop, the Workspace’s Work owns the page. If the Workspace is
-  unbound, the Session’s Work owns it instead. In that case you can open
-  the page from Chat even though it’s absent from that Work’s Review list.
-  If neither is bound, Chat shows no card.
+  unbound, the Session’s Task or Wave owns it instead, and the page stays in
+  that Work’s **Companion → Review** list while the Session remains listed
+  under the Work and the Workspace stays live. If neither is bound, Chat shows
+  no card.
 
   If the Session belongs to the page’s Work, your next Chat message sends
   the note. Otherwise, once a note is queued, the card names the destination,

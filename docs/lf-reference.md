@@ -175,11 +175,12 @@ Read commands print concise plain text by default. Use `--json` for structured o
   current `run_id`, Workspace, PR, and `session_id`) in both plain text and
   `--json`, and distinguishes remote-owned Work from unstarted local Work.
 - `lf work review <work> [--limit N] [--after WORK_ID] [--json]` lists compiled
-  `.lf/scratch/**/*.html` review pages in live Workspaces under `<work>` on the
-  answering Machine (labeled by H1 `<title>` when present) alongside every Work
-  in the subtree whose synced PR merged (including retained pages from
-  `~/.lf/review/<work_id>/` once a checkout is pruned) and synced follow-ups or
-  reverts (honors `--machine`).
+  `.lf/scratch/**/*.html` review pages in live bound Workspaces under `<work>`
+  and live unbound Workspaces hosting a listed Session for a Task or Wave in
+  that subtree on the answering Machine (labeled by H1 `<title>` when present)
+  alongside every Work in the subtree whose synced PR merged (including retained
+  pages from `~/.lf/review/<work_id>/` once its bound checkout is pruned) and
+  synced follow-ups or reverts (honors `--machine`).
 - `lf work review <landed-work> --page <path> [--json]` reads the retained
   HTML from the same Machine using the path listed under the landed PR.
 - `lf work review <landed-work> --pr [--json]` reads the PR summary and merge

@@ -97,28 +97,15 @@ Migration-only pieces: none (no storage, schema, or wire DTO changes).
 
 ## Passes
 
-### Pass 1 — Unified `.page` routing (`WorkWindow.pagePlace` + Chat `openPage` collapse)
-Riskiest behavior first (Review scope switching across unbound Session, bound Session, cross-bound Session, and repository Review).
-- Add `pagePlace(machine:workspace:) -> ViewAddress.Place?` on `WorkWindow` (starting from `canvas`; returning `nil` when both `canvas` and the Workspace are unbound) and wire it into `openLink`'s `.page` case, posting `Notice("Review pages require a bound Workspace.")` when `nil`. Add a brief comment on `LinkFiles` noting that `.file` opens in `place` while `.page` routes from `canvas`.
-- Replace `WorkSessionDeckView.chatActions.openPage` inline navigation with `window.openLink(.page(path: path, fragment: nil), files: .workspace(place: selection, machine: files.machine, workspace: files.workspace))`.
-- Extend `WorkDesktopNavigationTests` to cover:
-  - unbound Session + owned Workspace `.page` link → `canvas == .work(owner)` and target `.page(...)`;
-  - bound Session whose Work includes `owner` → stays on `canvas == sessionPlace`;
-  - unbound Session (on `.files`) + unowned or absent Workspace → posts `"Review pages require a bound Workspace."` without changing `canvas`, `target`, or `navigationGeneration`.
-- Run `WorkDesktopNavigationTests` and `WorkReviewTests` (verifying repository Review sibling `.page` links still stay on `.work(repository)`).
+- Pass 1 built in `1ae29ec78e`. Review scope follows the canvas and Workspace owner. Unbound Chat needs a path button because its transcript has no comment queue. See the implementation finding below.
 
-### Pass 2 — Changes Machine default, Brief Workspace facet, snapshot scene, and docs
-- Add `var machineId: String?` on `ViewAddress.Place` (in `ViewAddress.swift` or internal extension in `WorkCompanionStore.swift`) and `preferred: String? = nil` to `ChangesScope.init` in `WorkCompanionStore.swift`; pass `preferred: selection.machineId` from `WorkDetailView.changes`.
-- Render `workspaceFacet(workspace)` in `WorkDetailView.brief`'s `.session` branch and widen `workspaceFacet`'s branch link condition to `selection != .workspace(machineId: report.machine, id: workspace.id)`.
-- Add focused tests in `WorkCompanionTests` for:
-  - `ChangesScope` `preferred` selection, explicit `requested` precedence, cross-Machine fallback to sole checkout, and strict missing `requested`;
-  - mounted `WorkDetailView` Changes on a bound `.session` of a multi-Machine Work vs `.work` of the same multi-Machine Work;
-  - `.session` Brief showing `workspaceFacet`, tapping its branch button to navigate to `.workspace(machineId:id:)`, and omitting the facet when `workspaceId` is nil/unreported.
-- Add `unboundSessionBrief` snapshot scene in `OffscreenSnapshotHarnessTests.swift`, update `docs/surfaces.md` (Brief & Changes lines), run `scripts/test_desktop.sh --filter 'WorkDesktopNavigationTests|WorkCompanionTests|WorkReviewTests|DesignDisciplineTests|DesignRatchetTests'`, render and inspect screenshots in Dark, Light, and Terracotta.
+- Pass 2 built in `58f345e57e`. Changes prefers the Session Machine, Brief links the reported Workspace and shows Machine evidence once. All 108 acceptance tests passed. Inspected Chat and Brief together in `.lf/scratch/screenshots/desktop-work-unbound-session-brief-wide-*.png` across all three themes.
 
 ## Deferred findings
 
 - **Dead `WorkTreeProjection.machine(for:)` (`WorkTreeProjection.swift:1021`):** Zero callers in `swift/`; its `.work` arm returns `states[id]?.first?.machine` (which is wrong for multi-Machine `.work` Changes). Leave `WorkTreeProjection.swift` untouched in `03042e` and evaluate deletion in `ship-review` / separate cleanup.
-- **Repeated `workEvidence(report)` on `.session` Brief:** Top evidence line, `Session` facet (`sessionLine`), and `Workspace` facet (`workspaceFacet`) each render the Machine label (`This Mac` 3×), mirroring existing `.workspace` Brief. Inspect rendered `desktop-work-unbound-session-brief-*.png` in Pass 2 before deciding whether to trim the top line rather than adding a flag to `workspaceFacet`.
 - **`LinkFiles.workspace(place:...)` naming asymmetry:** `place` is used only by `.file` links while `.page` starts from `canvas` (Review is hierarchical; Files is per-Work/Workspace). Documented via comment in Pass 1; renaming the label across callers/tests can wait unless `LinkFiles` changes again.
 - **`WorkSessionPane.openLink` vs. `chatActions.openPage` `workspaceId == nil` boundary:** Intentional that `chatActions.openPage` passes `files` from `checkouts(for:)` while `WorkSessionPane.openLink` stays tied to `presentation.status.value.workspaceId` (`WorkDesktopNavigationTests.swift:472`). Do not collapse `chatActions.openPage` into `self.openLink`.
+
+## Implementation finding — Session Chat entry point
+The router alone would leave an unbound Session without a clickable page. SessionTranscriptRegistry supplies ReviewComments only for key.task, and SessionChatView.pageCard used that queue to gate the entire link. TerminalHyperlink only infers sibling pages inside Review. Keep ordinary file links and comment ownership unchanged. Use ChatPageCard's path button for an unbound Session with a bound checkout, and exercise the rendered link from an lf page show turn.

@@ -7,3 +7,6 @@
 ## Reversible assumptions (headless)
 - Brief on a `.session` renders the full `workspaceFacet` (including `WorkspaceActionsView`), placed between `WorkFacet("Session")` and `bindFacet`, rather than a standalone branch-only link, keeping one Workspace presentation across Desktop.
 - A Session whose Workspace report is absent/pruned renders no Workspace facet and no placeholder copy on Brief; Files already explains an absent Workspace.
+- For an unbound Session in a bound Workspace, show the existing Chat page path button without loading controls or creating a comment queue. Inline choices continue to require a bound Session. Plain terminal paths keep their existing Files behavior.
+- After moving owner lookup to WorkWindow, no caller uses the owner returned by boundCheckout. Return only WorkspaceAddress and adjust the palette consumer.
+- The first screenshot showed “Laptop” three times. Keep evidence on the Session status line and show it inside the Workspace facet only on multi-Machine Work pages. The standalone Workspace page already has a Machine line.

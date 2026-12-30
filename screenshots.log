@@ -1,0 +1,371 @@
+[0/1] Planning build
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Offscreen UI snapshots" started.
+◇ Test captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "mobile", name: "chat", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.chat, viewports: [(name: "compact", width: 390, height: 844)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.work, viewports: [(name: "narrow", width: 900, height: 720), (name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "settings", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.settings, viewports: [(name: "window", width: 960, height: 620)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "settings-theme-editor", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.themeEditor, viewports: [(name: "window", width: 960, height: 620)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "theme-banner", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.themeBanner, viewports: [(name: "narrow", width: 900, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "theme-problems", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.themeProblems, viewports: [(name: "window", width: 960, height: 1840)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "chat-restored-draft", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.restoredDraft, viewports: [(name: "narrow", width: 520, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "chat-sent-draft", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.sentDraft, viewports: [(name: "narrow", width: 520, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "portfolio", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.portfolio, viewports: [(name: "narrow", width: 900, height: 720), (name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "portfolio-all-records", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.allRecords, viewports: [(name: "narrow", width: 900, height: 720), (name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "portfolio-unread", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.unread, viewports: [(name: "narrow", width: 900, height: 720), (name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "brief-children", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.children, viewports: [(name: "narrow", width: 900, height: 720), (name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "repositories", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.repositories, viewports: [(name: "wide", width: 1440, height: 900), (name: "narrow", width: 820, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "repositories-empty", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.repositoriesEmpty, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "repositories-missing", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.checkoutLocal, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "repositories-locate", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.checkoutPeer, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "repositories-reconnect", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.checkoutReconnect, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "repositories-candidates", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.checkoutCandidates, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "repositories-shared", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.checkoutShared, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "repositories-last", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.checkoutLast, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "refused-continue", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.refusedContinue, viewports: [(name: "narrow", width: 440, height: 560)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "refused-retry", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.refusedRetry, viewports: [(name: "narrow", width: 440, height: 560)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "refused-answer", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.refusedAnswer, viewports: [(name: "narrow", width: 440, height: 560)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "refused-cached", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.cachedAnswer, viewports: [(name: "narrow", width: 440, height: 560)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "checkpoint", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.checkpoint, viewports: [(name: "narrow", width: 520, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "mobile", name: "checkpoint", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.checkpoint, viewports: [(name: "compact", width: 390, height: 844)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "page-card", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.pageCard, viewports: [(name: "narrow", width: 520, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "mobile", name: "page-card", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.pageCard, viewports: [(name: "compact", width: 390, height: 844)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "pinned-diff", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.pinnedDiff, viewports: [(name: "narrow", width: 520, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "mobile", name: "pinned-diff", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.pinnedDiff, viewports: [(name: "compact", width: 390, height: 844)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "provenance", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.provenance, viewports: [(name: "narrow", width: 520, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "mobile", name: "provenance", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.provenance, viewports: [(name: "compact", width: 390, height: 844)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "index-all", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.indexAll, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "scope-repository", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.repoScope, viewports: [(name: "narrow", width: 900, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "scope-work", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.workScope, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "scope-nested", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.nestedScope, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-agents", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.agents, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-agents-expanded", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.agentsExpanded, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "scope-collapsed", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.collapsedScope, viewports: [(name: "narrow", width: 900, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "stage-1-fresh-repo", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.fresh, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "stage-2-live-workspace", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.live, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "stage-3-task-kickoff", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.kickoff, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "stage-3-empty-changes", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.clean, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "stage-4-mid-task-checkpoint-diff", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.changes, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "stage-5-ready-to-land", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.land, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-files", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.files, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "file-recovery", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.fileRecovery, viewports: [(name: "narrow", width: 560, height: 520)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-workflow", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.workflow, viewports: [(name: "narrow", width: 900, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-overview", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.overview, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-unbound-session", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.unboundSession, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-unbound-session-brief", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.unboundSessionBrief, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-review", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.review, viewports: [(name: "narrow", width: 900, height: 720), (name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-review-revert", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.reviewRevert, viewports: [(name: "narrow", width: 900, height: 720), (name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-review-empty", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.reviewEmpty, viewports: [(name: "narrow", width: 900, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-review-unavailable", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.reviewUnavailable, viewports: [(name: "narrow", width: 900, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-palette", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.palette, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-palette-disambiguated", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.disambiguated, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-shell", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.shell, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+[GhosttyManager] CoreVideo display link unavailable (-6661); using timer rendering
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "tui-queued-notes", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.queuedTUI, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "tui-queued-notes-checkpoint", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.queuedCheckpointTUI, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "stale-tui", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.staleTUI, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "stale-shell", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.staleShell, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "ended-shell", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.endedShell, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "stale-changes", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.staleChanges, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-review-held", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.reviewHeld, viewports: [(name: "narrow", width: 520, height: 720), (name: "wide", width: 1000, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-review-unread", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.reviewUnread, viewports: [(name: "narrow", width: 520, height: 720), (name: "wide", width: 1000, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-review-read-failure", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.reviewReadFailure, viewports: [(name: "narrow", width: 520, height: 720), (name: "wide", width: 1000, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-area", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.workArea, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "routing-failure", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.routingFailure, viewports: [(name: "pane", width: 440, height: 380)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "pane-failures", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.paneFailures, viewports: [(name: "pane", width: 440, height: 560)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "session-failure", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.sessionFailure, viewports: [(name: "pane", width: 640, height: 620)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "shell-close-failure", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.shellCloseFailure, viewports: [(name: "pane", width: 640, height: 260)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "file-access", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.fileAccess, viewports: [(name: "per-folder", width: 760, height: 560), (name: "granted", width: 760, height: 560), (name: "binary", width: 760, height: 560)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "chat", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.chat, viewports: [(name: "narrow", width: 520, height: 720), (name: "wide", width: 960, height: 720), (name: "terminal-prompt", width: 520, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "shortcuts", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.shortcuts, viewports: [(name: "window", width: 520, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "switcher", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.picker, viewports: [(name: "popover", width: 360, height: 520), (name: "filter", width: 360, height: 520)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "mobile", name: "switcher", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.picker, viewports: [(name: "compact", width: 390, height: 844)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "mobile", name: "task-rows", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $10fd1c82c).Scene.taskRows, viewports: [(name: "compact", width: 390, height: 844)]) to captureRequestedSnapshots(surface:) started.
+✔ Test captureRequestedSnapshots(surface:) with 78 test cases passed after 84.159 seconds.
+✔ Suite "Offscreen UI snapshots" passed after 84.159 seconds.
+✔ Test run with 1 test in 1 suite passed after 84.159 seconds.
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-brief-children-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-brief-children-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-brief-children-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-brief-children-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-brief-children-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-brief-children-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-chat-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-chat-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-chat-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-chat-restored-draft-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-chat-restored-draft-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-chat-restored-draft-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-chat-sent-draft-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-chat-sent-draft-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-chat-sent-draft-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-chat-terminal-prompt-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-chat-terminal-prompt-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-chat-terminal-prompt-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-chat-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-chat-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-chat-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-checkpoint-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-checkpoint-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-checkpoint-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-ended-shell-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-ended-shell-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-ended-shell-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-file-access-binary-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-file-access-binary-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-file-access-binary-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-file-access-granted-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-file-access-granted-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-file-access-granted-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-file-access-per-folder-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-file-access-per-folder-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-file-access-per-folder-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-file-recovery-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-file-recovery-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-file-recovery-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-index-all-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-index-all-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-index-all-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-page-card-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-page-card-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-page-card-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-pane-failures-pane-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-pane-failures-pane-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-pane-failures-pane-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-pinned-diff-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-pinned-diff-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-pinned-diff-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-portfolio-all-records-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-portfolio-all-records-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-portfolio-all-records-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-portfolio-all-records-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-portfolio-all-records-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-portfolio-all-records-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-portfolio-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-portfolio-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-portfolio-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-portfolio-unread-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-portfolio-unread-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-portfolio-unread-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-portfolio-unread-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-portfolio-unread-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-portfolio-unread-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-portfolio-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-portfolio-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-portfolio-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-provenance-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-provenance-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-provenance-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-refused-answer-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-refused-answer-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-refused-answer-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-refused-cached-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-refused-cached-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-refused-cached-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-refused-continue-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-refused-continue-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-refused-continue-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-refused-retry-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-refused-retry-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-refused-retry-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-repositories-candidates-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-repositories-candidates-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-repositories-candidates-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-repositories-empty-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-repositories-empty-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-repositories-empty-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-repositories-last-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-repositories-last-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-repositories-last-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-repositories-locate-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-repositories-locate-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-repositories-locate-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-repositories-missing-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-repositories-missing-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-repositories-missing-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-repositories-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-repositories-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-repositories-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-repositories-reconnect-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-repositories-reconnect-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-repositories-reconnect-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-repositories-shared-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-repositories-shared-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-repositories-shared-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-repositories-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-repositories-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-repositories-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-routing-failure-pane-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-routing-failure-pane-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-routing-failure-pane-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-scope-collapsed-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-scope-collapsed-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-scope-collapsed-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-scope-nested-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-scope-nested-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-scope-nested-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-scope-repository-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-scope-repository-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-scope-repository-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-scope-work-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-scope-work-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-scope-work-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-session-failure-pane-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-session-failure-pane-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-session-failure-pane-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-settings-theme-editor-window-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-settings-theme-editor-window-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-settings-theme-editor-window-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-settings-window-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-settings-window-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-settings-window-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-shell-close-failure-pane-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-shell-close-failure-pane-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-shell-close-failure-pane-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-shortcuts-window-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-shortcuts-window-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-shortcuts-window-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-stage-1-fresh-repo-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-stage-1-fresh-repo-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-stage-1-fresh-repo-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-stage-2-live-workspace-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-stage-2-live-workspace-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-stage-2-live-workspace-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-stage-3-empty-changes-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-stage-3-empty-changes-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-stage-3-empty-changes-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-stage-3-task-kickoff-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-stage-3-task-kickoff-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-stage-3-task-kickoff-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-stage-4-mid-task-checkpoint-diff-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-stage-4-mid-task-checkpoint-diff-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-stage-4-mid-task-checkpoint-diff-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-stage-5-ready-to-land-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-stage-5-ready-to-land-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-stage-5-ready-to-land-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-stale-changes-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-stale-changes-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-stale-changes-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-stale-shell-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-stale-shell-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-stale-shell-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-stale-tui-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-stale-tui-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-stale-tui-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-switcher-filter-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-switcher-filter-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-switcher-filter-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-switcher-popover-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-switcher-popover-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-switcher-popover-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-theme-banner-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-theme-banner-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-theme-banner-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-theme-problems-window-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-theme-problems-window-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-theme-problems-window-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-tui-queued-notes-checkpoint-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-tui-queued-notes-checkpoint-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-tui-queued-notes-checkpoint-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-tui-queued-notes-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-tui-queued-notes-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-tui-queued-notes-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-agents-expanded-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-agents-expanded-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-agents-expanded-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-agents-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-agents-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-agents-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-area-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-area-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-area-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-files-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-files-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-files-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-overview-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-overview-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-overview-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-palette-disambiguated-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-palette-disambiguated-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-palette-disambiguated-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-palette-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-palette-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-palette-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-review-empty-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-review-empty-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-review-empty-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-review-held-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-review-held-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-review-held-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-review-held-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-review-held-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-review-held-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-review-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-review-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-review-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-review-read-failure-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-review-read-failure-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-review-read-failure-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-review-read-failure-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-review-read-failure-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-review-read-failure-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-review-revert-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-review-revert-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-review-revert-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-review-revert-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-review-revert-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-review-revert-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-review-unavailable-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-review-unavailable-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-review-unavailable-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-review-unread-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-review-unread-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-review-unread-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-review-unread-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-review-unread-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-review-unread-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-review-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-review-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-review-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-shell-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-shell-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-shell-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-unbound-session-brief-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-unbound-session-brief-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-unbound-session-brief-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-unbound-session-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-unbound-session-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-unbound-session-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-workflow-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-workflow-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/desktop-work-workflow-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/mobile-chat-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/mobile-chat-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/mobile-chat-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/mobile-checkpoint-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/mobile-checkpoint-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/mobile-checkpoint-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/mobile-page-card-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/mobile-page-card-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/mobile-page-card-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/mobile-pinned-diff-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/mobile-pinned-diff-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/mobile-pinned-diff-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/mobile-provenance-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/mobile-provenance-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/mobile-provenance-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/mobile-switcher-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/mobile-switcher-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/mobile-switcher-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/mobile-task-rows-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/mobile-task-rows-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/mobile-task-rows-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/03042e-polish-desktop-session/.lf/scratch/screenshots/manifest.json

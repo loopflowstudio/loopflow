@@ -158,33 +158,18 @@ lf doctor          # installation and store health
 
 ## "Loopflow server is not running"
 
-```bash
-lf server status   # check listening, ready, work.state, and error
-lf install server  # start a stopped server or replace one with confirmed stalled Work
-```
+Task and Wave launches and Desktop shells require the local server. Plain
+`lf`, `lf <skill>` and standalone Flows via `lf flow run` work without it.
+Run [`lf server status`](server.md#server-readiness-and-stalled-work) to check
+`listening`, `ready`, `work.state` and `error`.
 
-Task/Wave launches and Desktop shells require the local server (plain `lf`,
-`lf <skill>`, and standalone Flows via `lf flow run` do not). Managed launches
-report the specific cause instead of masking every refusal as not running:
-
-- **Not running (`server_not_running`):** run `lf install server`, then check
-  `lf server status`. For a remote Machine, run
-  `lf --machine <machine> install server`.
-- **Work is stalled (`work_stalled`):** `lf server status` shows
-  `"listening": true`, `"ready": false`, and `"work": {"state": "stalled", ...}`.
-  Run `lf install server`: it confirms repeated timeouts on the same `instance`
-  under the install lock, replaces the server once confirmed, waits for
-  `work.state: "ready"`, and leaves live holders and terminal attachments
-  running.
-- **Work is unavailable (`work_unavailable`):** `lf server status` shows
-  `"work": {"state": "unavailable", "error": "..."}` (for example, an
-  unreadable store or unmet reader floor). Fix the reported error (`lf install`
-  for a reader-floor mismatch) rather than restarting the same binary.
-- **Server is busy (`server_busy`):** all control slots are full with healthy
-  work (`work.state: "ready"`). Wait briefly and retry; Loopflow will not
-  restart a healthy busy server.
-- **Incompatible protocol revision (`server_incompatible`):** run `lf install`
-  (or `lf machine update <name>` for a remote Machine).
+| Launch failure | Error code | What to do |
+|---|---|---|
+| `server_not_running` | `unavailable` | Run `lf install server` locally or `lf --machine <machine> install server` remotely. |
+| `work_stalled` | `unavailable` | Run `lf install server` to confirm the stall and replace the server while keeping held terminals running. |
+| `work_unavailable` | `unavailable` | Fix the cause in `work.error`. Run `lf install` for a reader-floor mismatch. |
+| `server_busy` | `busy` | All control slots are full. Wait briefly and retry. |
+| `server_incompatible` | `incompatible` | Run `lf install` locally or `lf machine update <name>` remotely. |
 
 If `lf install` reports that Loopflow was updated but its server is
 unavailable, the new build is already selected. Check `lf server status`,

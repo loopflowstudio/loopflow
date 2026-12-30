@@ -1565,7 +1565,7 @@ fn busy_server_returns_the_saved_work_and_reopen_command_without_installing() {
     let parent_id = task.repository_work();
     let service = Service::start(&task);
     let mut clients: Vec<_> = (0..MAX_CONNECTIONS).map(|_| service.connect()).collect();
-    let status = loopflow_execution::machine::client::status_at(&service.socket).unwrap();
+    let status = loopflow_execution::machine::client::status_at(&service.socket);
     assert!(status.ready);
     let create = Write::WorkCreate {
         follows: None,
@@ -1634,9 +1634,7 @@ fn busy_server_returns_the_saved_work_and_reopen_command_without_installing() {
         "{stderr}"
     );
     assert_eq!(
-        loopflow_execution::machine::client::status_at(&service.socket)
-            .unwrap()
-            .instance,
+        loopflow_execution::machine::client::status_at(&service.socket).instance,
         status.instance
     );
 }

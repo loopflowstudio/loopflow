@@ -51,27 +51,29 @@ pub struct Status {
 }
 
 pub fn status() -> Result<Status> {
-    status_at(&super::socket_path()?)
+    Ok(status_at(&super::socket_path()?))
 }
 
-pub fn status_at(path: &Path) -> Result<Status> {
+const UNKNOWN_WORK: WorkReadiness = WorkReadiness {
+    state: WorkReadinessState::Unknown,
+    error: None,
+};
+
+pub fn status_at(path: &Path) -> Status {
     let mut listening = false;
     match probe(path, &mut listening) {
-        Ok(answer) => Ok(Status::from_readiness(path.to_owned(), answer)),
-        Err(error) => Ok(Status {
+        Ok(answer) => Status::from_readiness(path.to_owned(), answer),
+        Err(error) => Status {
             socket: path.to_owned(),
             ready: false,
             listening,
-            work: WorkReadiness {
-                state: WorkReadinessState::Unknown,
-                error: None,
-            },
+            work: UNKNOWN_WORK,
             instance: None,
             revision: None,
             executable_sha256: None,
             clients: Vec::new(),
             error: Some(error.to_string()),
-        }),
+        },
     }
 }
 
@@ -83,29 +85,10 @@ fn probe(path: &Path, listening: &mut bool) -> Result<Readiness> {
         stream.set_read_timeout(Some(HANDSHAKE))?;
         let mut socket = Socket::new(Stream::Local(stream), 64 * 1024);
         let legacy = matches!(request, ClientMessage::Status);
-        match socket.send(&request).and_then(|()| socket.receive()) {
-            Ok(Some(ServerMessage::Readiness(answer))) if !legacy => return Ok(answer),
-            Ok(Some(ServerMessage::Status(status))) => {
-                return Ok(Readiness {
-                    status,
-                    work: WorkReadiness {
-                        state: WorkReadinessState::Unknown,
-                        error: None,
-                    },
-                })
-            }
-            Ok(Some(ServerMessage::Error {
-                code: ErrorCode::Invalid,
-                ..
-            })) if !legacy => continue,
-            Ok(None) if !legacy => continue,
-            Err(error) if !legacy && resets(&error) => continue,
-            Ok(None) => break,
-            Err(error) if resets(&error) => break,
-            Ok(Some(message)) => {
-                accepted(message)?;
-                anyhow::bail!("Server did not answer the readiness request")
-            }
+        let reply = match socket.send(&request).and_then(|()| socket.receive()) {
+            Ok(reply) => reply,
+            // Closing with unread bytes can look like a reset instead of EOF.
+            Err(error) if resets(&error) => None,
             Err(error) if timed_out(&error) => {
                 return Err(Error::new(
                     ErrorCode::Unavailable,
@@ -115,6 +98,24 @@ fn probe(path: &Path, listening: &mut bool) -> Result<Readiness> {
                 .into())
             }
             Err(error) => return Err(error),
+        };
+        match reply {
+            Some(ServerMessage::Readiness(answer)) if !legacy => return Ok(answer),
+            Some(ServerMessage::Status(status)) => {
+                return Ok(Readiness {
+                    status,
+                    work: UNKNOWN_WORK,
+                })
+            }
+            None => continue,
+            Some(ServerMessage::Error {
+                code: ErrorCode::Invalid,
+                ..
+            }) if !legacy => continue,
+            Some(message) => {
+                accepted(message)?;
+                anyhow::bail!("Server did not answer the readiness request")
+            }
         }
     }
     Err(Error::new(ErrorCode::Incompatible, OLDER_PROTOCOL).into())
@@ -1611,7 +1612,7 @@ mod tests {
                 }
             }
         });
-        let answer = super::status_at(&path).unwrap();
+        let answer = super::status_at(&path);
         server.join().unwrap();
         assert!(answer.listening && !answer.ready);
         assert_eq!(answer.work.state, super::WorkReadinessState::Unknown);

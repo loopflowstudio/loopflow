@@ -38,7 +38,7 @@ fn start(restart: bool) -> Result<Status> {
     super::authorize_server_start(&selected)?;
     let probe = || status_at(&socket);
     let before = if restart {
-        probe()?
+        probe()
     } else {
         let status = confirm_stall(&selected, probe)?;
         if readiness(&status, &selected, Target::Selected(None)).is_ok() {
@@ -56,36 +56,33 @@ fn start(restart: bool) -> Result<Status> {
 }
 
 // Each probe waits a full window, even when joining a wedged check.
-fn confirm_stall(selected: &str, mut probe: impl FnMut() -> Result<Status>) -> Result<Status> {
+fn confirm_stall(selected: &str, mut probe: impl FnMut() -> Status) -> Result<Status> {
     let mut previous = None;
     for attempt in 0..3 {
         if attempt > 0 {
             std::thread::sleep(Duration::from_millis(250));
         }
-        let status = probe()?;
+        let status = probe();
         if !status.listening || status.executable_sha256.as_deref() != Some(selected) {
             return Ok(status);
         }
         match status.work.state {
-            WorkReadinessState::Unavailable => anyhow::bail!(
-                "{}",
-                status
+            WorkReadinessState::Ready | WorkReadinessState::Unknown => return Ok(status),
+            WorkReadinessState::Unavailable => {
+                let detail = status
                     .work
                     .error
                     .as_deref()
-                    .unwrap_or("Work is unavailable")
-            ),
+                    .unwrap_or("Work is unavailable");
+                anyhow::bail!("{detail}")
+            }
             WorkReadinessState::Stalled => {
-                let instance = status
-                    .instance
-                    .as_ref()
-                    .context("stalled server has no instance")?;
-                if previous.as_ref() == Some(instance) {
+                anyhow::ensure!(status.instance.is_some(), "stalled server has no instance");
+                if status.instance == previous {
                     return Ok(status);
                 }
                 previous = status.instance;
             }
-            WorkReadinessState::Ready | WorkReadinessState::Unknown => return Ok(status),
         }
     }
     anyhow::bail!("Loopflow server instance changed repeatedly while confirming stalled Work")
@@ -126,7 +123,7 @@ fn wait_until_ready(socket: &Path, sha256: &str, target: Target<'_>) -> Result<S
     let startup = crate::os_process::SHELL_DEADLINE + Duration::from_secs(10);
     let deadline = Instant::now() + startup;
     loop {
-        let status = status_at(socket)?;
+        let status = status_at(socket);
         let Err(reason) = readiness(&status, sha256, target) else {
             return Ok(status);
         };
@@ -306,7 +303,7 @@ impl EpochFence {
             wait_until_ready(&self.socket, &prior.sha256, Target::Prior)?;
             return Ok(());
         }
-        let before = status_at(&self.socket)?;
+        let before = status_at(&self.socket);
         if readiness(&before, &prior.sha256, Target::Prior).is_ok() {
             return Ok(());
         }
@@ -553,7 +550,7 @@ mod tests {
             ready: true,
             listening: true,
             work: crate::machine::wire::WorkReadiness {
-                state: crate::machine::wire::WorkReadinessState::Ready,
+                state: Ready,
                 error: None,
             },
             instance: Some("old".into()),
@@ -611,7 +608,7 @@ mod tests {
                 status.ready = state == Ready;
                 status.work.state = state;
                 status.work.error = (state == Unavailable).then(|| "reader floor".into());
-                Ok(status)
+                status
             })
         };
         assert!(check(&[("a", Stalled), ("a", Ready)]).unwrap().ready);

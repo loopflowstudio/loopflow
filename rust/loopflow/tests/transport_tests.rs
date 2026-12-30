@@ -5475,7 +5475,6 @@ while [ ! -e "$HOME/stop" ]; do sleep 0.05; done
     std::fs::rename(blocked, &db).unwrap();
     let stalled = client::status_at(&fixture.endpoint("machine"));
     std::fs::rename(saved, db).unwrap();
-    let stalled = stalled.unwrap();
     assert_eq!(
         stalled.work.state,
         WorkReadinessState::Stalled,

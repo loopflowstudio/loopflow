@@ -250,7 +250,7 @@ final class MachineThemeTests: XCTestCase {
     func testWorkFileViewRendersCodeSurfaceAcrossThemes() async throws {
         let server = try HeldServer(machineID: machineID)
         let client = server.client()
-        let work = try await client.work(id: HeldServer.task(1))
+        let work = try await client.work(id: WorkId(HeldServer.task(1)))
 
         func file(_ path: String, line: Int? = nil) -> some View {
             let sheet = MobileSheetStack()
@@ -295,7 +295,7 @@ final class MachineThemeTests: XCTestCase {
              }
             """)
         let client = server.client()
-        let work = try await client.work(id: HeldServer.task(1))
+        let work = try await client.work(id: WorkId(HeldServer.task(1)))
         let sheet = MobileSheetStack()
         sheet.present(.diff(path: path, line: 42))
         let view = MobileSheetContainerView(stack: sheet) { _ in

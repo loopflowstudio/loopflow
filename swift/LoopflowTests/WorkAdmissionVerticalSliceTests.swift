@@ -94,7 +94,7 @@ struct WorkAdmissionVerticalSliceTests {
             #expect(try await sql(primaryRuns) == recovered.runId.rawValue)
             #expect(try await worktreeList() == worktrees)
 
-            let detail = try await desktop.workDetail(work)
+            let detail = try await desktop.workDetail(recovered.workId)
             let cliDetail = try await fixture.run(["work", "get", work, "--json"])
             #expect(try RegistryQuery.decode(WorkDetail.self, from: cliDetail) == detail)
             #expect(detail.lineage.last == detail.work)

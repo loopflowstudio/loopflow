@@ -23,14 +23,14 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case workReviewPage(work: WorkId, path: String, machine: String?)
     case workReviewPr(work: WorkId, machine: String?)
     case workReview(work: WorkId, limit: Int?, after: WorkId?, machine: String?)
-    case workProof(work: String, machine: String?)
+    case workProof(work: WorkId, machine: String?)
     case sessionContinuity(session: String, task: String?, machine: String? = nil)
     case sessionLiveTail(session: String, task: String?, machine: String? = nil)
     case sessionShow(session: String, task: String?, machine: String? = nil)
     case steerGet(steer: String, task: String?, machine: String? = nil)
     case creationGet(requestID: String, task: String?, machine: String? = nil)
     case checkpointGet(runStepId: RunStepId, generation: UInt64, work: WorkId?, machine: String?)
-    case workShow(work: String)
+    case workShow(work: WorkId)
     /// What the Work's checkout changed, without patches.
     case workChanges(work: WorkId, base: String, head: String?, machine: String?)
     case workDiff(work: WorkId, path: String?, base: String, head: String?, draft: String?, machine: String?)
@@ -42,7 +42,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case machinesState(status: [WorkExecutionStatus]? = nil)
     case workspaceLs(work: WorkId? = nil, machine: String? = nil)
     case runLs(work: WorkId?, machine: String?, after: RunId?, limit: UInt32)
-    case runShow(RunId, task: String?, machine: String? = nil)
+    case runShow(RunId, work: WorkId?, machine: String? = nil)
     /// One page of a Work's unfinished Sessions, on the Machine that runs it.
     case sessionLs(work: WorkId?, headless: Bool, machine: String?, limit: Int)
     case usageRepositories(asOf: UnixSeconds)
@@ -56,7 +56,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case repoTracker(directory: String)
     case memoryLs(repository: WorkId, workId: WorkId, local: Bool, retired: Bool)
     case workLinkResolve(directory: String, url: String)
-    case repoPath(id: String)
+    case repoPath(id: WorkId)
     case machineDoctor
     case machineFileAccess
     /// The discoverable commands, Skills, Flows and Waves under `path`.
@@ -125,7 +125,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             TaggedFields("workspace.files.watch", ["workspace_id": workspace.rawValue, "machine": machine])
         case .runLs(let work, let machine, let after, let limit):
             TaggedFields("run.ls", ["work_id": work, "machine": machine, "current": false, "after": after, "limit": limit])
-        case .runShow(let id, let task, let machine): TaggedFields("run.show", ["run_id": id, "work_id": task, "machine": machine])
+        case .runShow(let id, let work, let machine): TaggedFields("run.show", ["run_id": id, "work_id": work, "machine": machine])
         case .sessionLs(let work, let headless, let machine, let limit):
             TaggedFields("session.ls", ["work_id": work, "machine": machine, "headless": headless, "finished": false,
                                         "since": String?.none, "after": String?.none, "limit": limit])
@@ -421,7 +421,7 @@ public struct RegistryQuery: Sendable {
     }
 
     /// Planning and local spend, without the Machine's Workspace or Run.
-    public func workDetail(_ work: String) async throws -> WorkDetail {
+    public func workDetail(_ work: WorkId) async throws -> WorkDetail {
         try await serve(.workShow(work: work)).decode(WorkDetail.self)
     }
 
@@ -437,7 +437,7 @@ public struct RegistryQuery: Sendable {
     }
 
     public func runShow(_ id: RunId, work: WorkId, machine: String?) async throws -> Run {
-        try await serve(.runShow(id, task: work.rawValue, machine: machine)).decode(Run.self)
+        try await serve(.runShow(id, work: work, machine: machine)).decode(Run.self)
     }
 
     private func write<T: Decodable>(_ command: ServedWrite, as type: T.Type = T.self) async throws -> T {
@@ -499,7 +499,7 @@ public struct RegistryQuery: Sendable {
         try await change(submission.write, submission.id).result.decode(TaskCreateReceipt.self)
     }
 
-    public func workProof(work: String, machine: String? = nil) async throws -> WorkProof {
+    public func workProof(work: WorkId, machine: String? = nil) async throws -> WorkProof {
         try await serve(.workProof(work: work, machine: machine)).decode(WorkProof.self)
     }
 
@@ -605,7 +605,7 @@ public struct RegistryQuery: Sendable {
         try await serve(.workspaceLs(work: work, machine: machine)).decode(WorkspaceList.self).workspaces
     }
 
-    func watchFiles(_ address: WorkspaceAddress) throws -> ServerWatch<SubscriptionFrame<TaskFilesRevision>> {
+    public func watchFiles(_ address: WorkspaceAddress) throws -> ServerWatch<SubscriptionFrame<TaskFilesRevision>> {
         try watch(.workspaceFilesWatch(address.workspace, machine: address.machine))
     }
 
@@ -643,7 +643,7 @@ public struct RegistryQuery: Sendable {
     }
 
     /// The checkout this Machine holds for a repository.
-    public func repositoryPath(_ id: String) async throws -> String {
+    public func repositoryPath(_ id: WorkId) async throws -> String {
         try await serve(.repoPath(id: id)).decode(String.self)
     }
 

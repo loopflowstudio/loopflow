@@ -426,7 +426,7 @@ struct WorkCompanionTests {
                 """)
             case .runLs(work: Fixture.work, machine: Fixture.machine, after: primary, limit: 20):
                 return Fixture.earlierRuns
-            case .runShow(earlier, task: Fixture.work.rawValue, machine: Fixture.machine):
+            case .runShow(earlier, work: Fixture.work, machine: Fixture.machine):
                 let runs = try #require(try loadFixture("contract_run.json")["runs"] as? [[String: Any]])
                 return ReadOutput(String(decoding: try JSONSerialization.data(withJSONObject: runs[1]), as: UTF8.self))
             default: throw RegistryQueryError("Unexpected history read \(read)")

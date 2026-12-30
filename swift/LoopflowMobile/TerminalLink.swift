@@ -36,7 +36,7 @@ public final class TerminalLink {
     }
 
     public struct TimingObserver {
-        public enum Event { case opening(task: String), echo }
+        public enum Event { case opening(work: WorkId), echo }
 
         let begin: @MainActor (Event) -> Interaction
         let end: @MainActor (Interaction, @escaping @MainActor () -> Void) -> Void
@@ -115,11 +115,11 @@ public final class TerminalLink {
         hasSnapshot = false
         openingObserved = false
         if case .session = target {
-            self.opening = timing?.begin(.opening(task: work.id))
+            self.opening = timing?.begin(.opening(work: work.id))
         }
         let opening = generation
         do {
-            let link = try await client.terminalAttachment(target, task: work.id) { opening == generation }
+            let link = try await client.terminalAttachment(target, work: work.id) { opening == generation }
             guard opening == generation else { link.close(); return }
             attachment = link
             try await link.attach(size: size)
@@ -145,7 +145,7 @@ public final class TerminalLink {
         } catch let error as SessionUnavailable {
             guard opening == generation else { return }
             state = .unavailable(error.message)
-        } catch is TaskNotStarted {
+        } catch is WorkNotStarted {
             guard opening == generation else { return }
             state = .notStarted
         } catch {
@@ -167,7 +167,7 @@ public final class TerminalLink {
         state = .opening
         let opening = generation
         do {
-            try await client.start(target, task: work.id, size: size) { [weak self] step in
+            try await client.start(target, work: work.id, size: size) { [weak self] step in
                 Task { @MainActor [weak self] in
                     guard let self, self.generation == opening, self.state == .opening else { return }
                     self.startupStep = step
@@ -176,7 +176,7 @@ public final class TerminalLink {
             guard opening == generation else { return }
             startsShell = false
             await open()
-        } catch is TaskNotStarted {
+        } catch is WorkNotStarted {
             guard opening == generation else { return }
             state = .notStarted
         } catch let refusal as ServerError where !refusal.mayHaveHappened {

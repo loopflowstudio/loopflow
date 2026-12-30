@@ -193,7 +193,7 @@ struct MobileReviewView: View {
         LandedDetail(item: item, machineName: feed.machineName, select: { target = $0 }, readPr: {
             try await query.workReviewPr(item.id, on: item.proofMachine)
         }, proof: {
-            try await query.workProof(work: item.id.rawValue, machine: item.proofMachine)
+            try await query.workProof(work: item.id, machine: item.proofMachine)
         }, openLink: landedLinks.open, open: open, file: { submission in
             let receipt = try await query.fileFollowUp(submission)
             review.record(submission, receipt: receipt)
@@ -211,7 +211,7 @@ struct MobileReviewView: View {
         }
         // The creation receipt can arrive before work.ls catches up.
         Task {
-            do { openWork(try await feed.client.work(id: id.rawValue)) }
+            do { openWork(try await feed.client.work(id: id)) }
             catch { feed.notices.post(Notice(machineConnectionMessage(error).line, key: "review-open")) }
         }
     }

@@ -102,7 +102,7 @@ public enum ServerErrorCode: String, Sendable, Equatable {
 
 /// A server `error`, typed so callers branch on `code` rather than its text.
 /// `code` is nil for a code this client does not know yet.
-public struct ServerError: LocalizedError, Sendable, Equatable {
+public struct ServerError: StructuredError, Sendable, Equatable {
     public let code: ServerErrorCode?
     public let message: String
     public let data: JSONValue
@@ -117,14 +117,14 @@ public struct ServerError: LocalizedError, Sendable, Equatable {
         self.revisions = revisions
     }
 
-    static let uncertainOutcome = "It may have happened; refresh before retrying."
+    static let uncertainOutcome = "The request may have gone through; refresh before retrying."
 
     /// Only `outcome_unknown` means the effect may have happened: read state
     /// before retrying. Every other code means nothing changed.
     public var mayHaveHappened: Bool { code == .outcomeUnknown }
 
-    public var errorDescription: String? {
-        mayHaveHappened ? "\(message). \(Self.uncertainOutcome)" : message
+    public var failure: FailureText {
+        mayHaveHappened ? .sentence(Self.uncertainOutcome, machine: message) : .machine(message)
     }
 }
 

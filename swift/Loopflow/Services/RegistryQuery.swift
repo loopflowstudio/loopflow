@@ -1,6 +1,6 @@
 import Foundation
 
-public struct RegistryQueryError: LocalizedError, Sendable {
+public struct RegistryQueryError: StructuredError, Sendable {
     public let failure: FailureText
 
     public init(_ sentence: String, machine: String? = nil) { failure = .sentence(sentence, machine: machine) }
@@ -8,7 +8,6 @@ public struct RegistryQueryError: LocalizedError, Sendable {
     public init(failure: FailureText) { self.failure = failure }
 
     public var message: String { failure.line }
-    public var errorDescription: String? { message }
 }
 
 /// Runs an `lf` command in the given directory and returns captured stdout.

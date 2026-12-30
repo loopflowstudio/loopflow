@@ -12,12 +12,19 @@ struct FailureTextTests {
         #expect(FailureText(error) == .machine(error.localizedDescription))
     }
 
+    @Test func unavailableWatchPreservesRegistryGuidance() {
+        let registry = RegistryQueryError("Open Loopflow.", machine: "Connection refused")
+        let watch = ServerWatchUnavailable(FailureText(registry))
+        #expect(FailureText(watch) == .sentence("Open Loopflow.", machine: "Connection refused"))
+        #expect(watch.localizedDescription == registry.localizedDescription)
+    }
+
     @Test func uncertainWriteKeepsItsDiagnosticVerbatim() {
         let diagnostic = "rpc: EOF\n  while committing"
         let failure = FailureText(ServerError(code: "outcome_unknown", message: diagnostic, data: .null))
-        #expect(failure.sentence == "It may have happened; refresh before retrying.")
-        #expect(failure.machine == diagnostic)
-        #expect(failure.line == "It may have happened; refresh before retrying. " + diagnostic)
+        let guidance = "The request may have gone through; refresh before retrying."
+        #expect(failure == .sentence(guidance, machine: diagnostic))
+        #expect(failure.line == guidance + " " + diagnostic)
         #expect(FailureText.sentence("unreachable", machine: diagnostic).line == "unreachable: " + diagnostic)
     }
 }

@@ -370,7 +370,8 @@ struct AppAppearance: ViewModifier {
         content
             // Work and Repositories draw their window headers through the top safe area.
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if !appearance.editing, let notice = appearance.readFailure ?? appearance.failure ?? appearance.themeNotice?.summary {
+                if !appearance.editing,
+                   let notice = (appearance.readFailure ?? appearance.failure)?.line ?? appearance.themeNotice?.summary {
                     HStack {
                         Text(verbatim: notice).font(Typography.meta).lineLimit(1)
                         // After a failed read, choosing again would send the request that just failed.

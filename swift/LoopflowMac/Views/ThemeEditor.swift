@@ -70,7 +70,7 @@ struct ThemeEditor: View {
             }
             let errors = appearance.draftErrors
             if !errors.isEmpty {
-                InlineCallout("Theme cannot be applied", machine: errors.joined(separator: "\n"), tone: .failure)
+                InlineCallout("Theme cannot be applied", failure: .machine(errors.joined(separator: "\n")))
             }
             HStack {
                 Button("Cancel") { appearance.cancel() }.keyboardShortcut(.cancelAction)

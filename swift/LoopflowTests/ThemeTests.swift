@@ -78,7 +78,7 @@ extension AppearanceStore {
     static func loaded(paths: ThemePaths, systemDark: Bool, location: ServerLocation) async throws -> AppearanceStore {
         let store = AppearanceStore(paths: paths, systemDark: systemDark, location: location)
         await store.reload()
-        if let failure = store.readFailure { throw RegistryQueryError(failure) }
+        if let failure = store.readFailure { throw RegistryQueryError(failure: failure) }
         return store
     }
 }
@@ -617,13 +617,24 @@ struct ThemeTests {
         #expect(file.diagnostics.contains("Line 6: loopflow-waiting-ink is now loopflow-warning-ink; not applied."))
     }
 
+    @Test func failedReadAndMissingThemeKeepSeparateGuidance() async {
+        let location = ServerLocation(startsServer: false) { _ in
+            throw RegistryQueryError("Open Loopflow.", machine: "Connection refused")
+        }
+        let store = AppearanceStore(paths: .temporary(), systemDark: false, location: location)
+        await store.reload()
+        await store.selectTheme("Nope", notices: NoticeCenter(), manager: nil)
+        #expect(store.readFailure == .sentence("Open Loopflow.", machine: "Connection refused"))
+        #expect(store.failure == .sentence("No theme named “Nope”."))
+    }
+
     @Test func migrationFailureSurvivesPublishingAValidTheme() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try Data().write(to: root)
         defer { try? FileManager.default.removeItem(at: root) }
         let store = AppearanceStore(paths: ThemePaths(themes: root, ghostty: nil), systemDark: false)
         let failure = try #require(store.failure)
-        #expect(failure.contains(root.path))
+        #expect(failure.machine?.contains(root.path) == true)
         store.setSystemDark(true)
         #expect(store.effectiveTheme == .dark)
         #expect(store.failure == failure)

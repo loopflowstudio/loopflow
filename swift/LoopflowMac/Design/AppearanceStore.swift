@@ -70,11 +70,11 @@ final class AppearanceStore {
     var otherUnparsed: [ThemeLibrary.Unparsed] {
         library.unparsed.filter { !resolved.problems.contains(.unparsed($0)) }
     }
-    private var actionFailure: String?
-    private var migrationFailure: String?
-    var failure: String? { actionFailure ?? migrationFailure }
+    private var actionFailure: FailureText?
+    private var migrationFailure: FailureText?
+    var failure: FailureText? { actionFailure ?? migrationFailure }
     /// The server couldn't read or write `theme:`; choosing again sends the same request.
-    private(set) var readFailure: String?
+    private(set) var readFailure: FailureText?
     @ObservationIgnored private let location: ServerLocation
     private(set) var saving = false
     @ObservationIgnored private var reading = UUID()
@@ -97,7 +97,7 @@ final class AppearanceStore {
         resolved = ThemeChoice.resolve(nil, in: library)
         effectiveTheme = resolved.theme(dark: self.systemDark)
         previewSide = self.systemDark ? .dark : .light
-        do { try publish(effectiveTheme, effectiveTheme.id) } catch { actionFailure = error.localizedDescription }
+        do { try publish(effectiveTheme, effectiveTheme.id) } catch { actionFailure = FailureText(error) }
         if systemDark == nil {
             observation = NSApplication.shared.observe(\.effectiveAppearance) { [weak self] _, _ in
                 Task { @MainActor [weak self] in
@@ -146,10 +146,10 @@ final class AppearanceStore {
     var canApply: Bool { editing && !saving && draftErrors.isEmpty }
     func themeName(for side: AppearanceMode) -> String { current.name(dark: side == .dark) }
 
-    private static func loadLibrary(_ paths: ThemePaths) -> (ThemeLibrary, String?) {
-        var failure: String?
+    private static func loadLibrary(_ paths: ThemePaths) -> (ThemeLibrary, FailureText?) {
+        var failure: FailureText?
         do { _ = try ThemeFile.migrateRetiredRoles(in: paths.themes) }
-        catch { failure = "\(paths.themes.path): \(error.localizedDescription)" }
+        catch { failure = .machine("\(paths.themes.path): \(error.localizedDescription)") }
         var library = ThemeLibrary()
         library.read(paths.themes, from: .personal)
         if let ghostty = paths.ghostty { library.read(ghostty, from: .ghostty) }
@@ -164,7 +164,7 @@ final class AppearanceStore {
         do {
             answer = try await ServerClient.configuration(.configTheme(value: nil), location: location).decode(ThemeDeclaration.self)
         } catch {
-            if reading == generation { readFailure = error.localizedDescription }
+            if reading == generation { readFailure = FailureText(error) }
             return
         }
         guard reading == generation else { return }
@@ -264,7 +264,7 @@ final class AppearanceStore {
             draft = ThemeDraft(name: theme.name, theme: theme, selection: choice, original: declaration,
                                diagnostics: file.diagnostics)
             update()
-        } catch { actionFailure = error.localizedDescription }
+        } catch { actionFailure = FailureText(error) }
     }
 
     // MARK: Writing
@@ -276,8 +276,15 @@ final class AppearanceStore {
     }
 
     func selectTheme(_ name: String, notices: NoticeCenter, manager: UndoManager?) async {
-        guard let theme = library.resolve(name) else { actionFailure = "No theme named “\(name)”."; return }
-        guard theme.readabilityErrors.isEmpty else { actionFailure = theme.readabilityErrors.joined(separator: "\n"); return }
+        guard let theme = library.resolve(name) else {
+            actionFailure = .sentence("No theme named “\(name)”.")
+            return
+        }
+        let errors = theme.readabilityErrors
+        guard errors.isEmpty else {
+            actionFailure = .machine(errors.joined(separator: "\n"))
+            return
+        }
         let side: AppearanceMode = theme.isDark ? .dark : .light
         var choice = selection
         if choice.mode != .system { choice.mode = side }
@@ -301,10 +308,10 @@ final class AppearanceStore {
                         _ = try await store.edit(.restore(receipt.before), expected: receipt.after)
                         notices?.clear(key: "theme")
                     } catch {
-                        let failure = error.localizedDescription
+                        let failure = FailureText(error)
                         await store.reload()
                         store.readFailure = failure
-                        notices?.post(Notice(failure, key: "theme"))
+                        notices?.post(Notice(failure.line, key: "theme"))
                         return
                     }
                     await store.reload()
@@ -313,7 +320,7 @@ final class AppearanceStore {
             notices?.post(Notice("Theme saved", key: "theme", action: undo))
         } catch {
             await reload()
-            readFailure = error.localizedDescription
+            readFailure = FailureText(error)
         }
     }
 
@@ -348,7 +355,7 @@ final class AppearanceStore {
         } catch {
             await reload()
             if readFailure == nil { self.draft?.original = declaration }
-            actionFailure = error.localizedDescription
+            actionFailure = FailureText(error)
             return
         }
         self.draft = nil
@@ -381,6 +388,6 @@ final class AppearanceStore {
         do {
             if effectiveTheme != theme { try publish(theme, saved.id) }
             effectiveTheme = theme
-        } catch { actionFailure = error.localizedDescription }
+        } catch { actionFailure = FailureText(error) }
     }
 }

@@ -69,6 +69,15 @@ struct DesignDisciplineTests {
         #expect(violations.isEmpty, "\(violations.joined(separator: "\n"))")
     }
 
+    @Test("Failure callouts preserve guidance and diagnostics")
+    func failureCalloutsUseFailureText() throws {
+        let violations = try Self.violations(in: ["Loopflow", "LoopflowMac", "LoopflowiOS", "LoopflowMobile"], [
+            (#"\btone:\s*\.failure\b"#, "pass `failure:` to InlineCallout", true),
+            (#"\.machine\(\s*\w+\.localizedDescription\s*\)"#, "preserve guidance with FailureText(error)", false),
+        ]).filter { !$0.hasPrefix("Loopflow/Services/FailureText.swift:") }
+        #expect(violations.isEmpty, "\(violations.joined(separator: "\n"))")
+    }
+
     @Test("LoopflowMac draws every empty or failed pane as StateView")
     func noGreyIconOverACentredTitle() throws {
         let violations = try Self.violations(in: ["LoopflowMac"], [

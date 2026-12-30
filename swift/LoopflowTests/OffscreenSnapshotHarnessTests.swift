@@ -143,6 +143,7 @@ struct OffscreenSnapshotHarnessTests {
         case sessionFailure = "LoopflowMac.WorkPage · Session feed and viewer failures"
         case shellCloseFailure = "LoopflowMac.WorkShellDockView · Unconfirmed closure"
         case staleTUI = "LoopflowMac.WorkWindowView · Reconnecting Session"
+        case disconnectedTUI = "LoopflowMac.WorkWindowView · Disconnected Session"
         case staleShell = "LoopflowMac.WorkWindowView · Reconnecting Shell"
         case endedShell = "LoopflowMac.WorkWindowView · Ended Shell"
         case staleChanges = "LoopflowMac.WorkWindowView · Cached Changes"
@@ -175,7 +176,8 @@ struct OffscreenSnapshotHarnessTests {
         var stage: WorkflowStage? {
             switch scene {
             case .fresh: .fresh
-            case .work, .themeBanner, .indexAll, .repoScope, .workScope, .nestedScope, .collapsedScope, .workArea, .live, .files, .palette, .shell, .staleShell, .endedShell, .staleTUI: .live
+            case .work, .themeBanner, .indexAll, .repoScope, .workScope, .nestedScope, .collapsedScope, .workArea,
+                 .live, .files, .palette, .shell, .staleShell, .endedShell, .staleTUI, .disconnectedTUI: .live
             case .kickoff, .clean: .kickoff
             case .changes, .workflow, .review, .reviewRevert, .staleChanges, .queuedCheckpointTUI: .review
             case .reviewEmpty, .queuedTUI: .live
@@ -258,6 +260,7 @@ struct OffscreenSnapshotHarnessTests {
             desktop(.queuedTUI, "tui-queued-notes"),
             desktop(.queuedCheckpointTUI, "tui-queued-notes-checkpoint"),
             desktop(.staleTUI, "stale-tui"),
+            desktop(.disconnectedTUI, "disconnected-tui"),
             desktop(.staleShell, "stale-shell"),
             desktop(.endedShell, "ended-shell"),
             desktop(.staleChanges, "stale-changes")
@@ -568,7 +571,8 @@ struct OffscreenSnapshotHarnessTests {
                             press: reverting ? "Revert…" : nil, visible: visible, size: size, theme: theme,
                             density: density, alsoVisible: showsList ? "Landed" : nil,
                             capture: page ? capturePage : reverting ? captureRevert : nil)
-                    } else if [.queuedTUI, .queuedCheckpointTUI, .staleTUI, .staleShell, .endedShell, .staleChanges].contains(surface.scene) {
+                    } else if [.queuedTUI, .queuedCheckpointTUI, .staleTUI, .disconnectedTUI,
+                               .staleShell, .endedShell, .staleChanges].contains(surface.scene) {
                         bitmap = try await connectionSnapshot(surface.scene, fixture: fixture, size: size, theme: theme, density: density)
                     } else if let stage = surface.stage, surface.scene != .workArea {
                         let workWindow = try #require(fixture.page)
@@ -812,10 +816,10 @@ struct OffscreenSnapshotHarnessTests {
         try manager.applyTheme(theme)
         defer { try? manager.applyTheme(previous) }
         let socket = fixture.directory.appendingPathComponent("socket")
-        let waitForExit = scene == .endedShell
+        let waitForExit = scene == .endedShell || scene == .disconnectedTUI
             ? "while [ -e \(shellEscape(socket.path)) ]; do sleep 0.05; done"
             : "exec /bin/cat"
-        let isTUI = queued || scene == .staleTUI
+        let isTUI = queued || scene == .staleTUI || scene == .disconnectedTUI
         let output = isTUI ? """
             Checked the reconnect path in Sources/Transport.swift.
 
@@ -871,7 +875,12 @@ struct OffscreenSnapshotHarnessTests {
                 try #require(view.connectionBar.isHidden)
                 return try composited(await terminalImage(view), over: view, in: host)
             }
-            if scene == .endedShell {
+            if scene == .disconnectedTUI {
+                try FileManager.default.removeItem(at: socket)
+                try await waitForTerminal(view) { view.childExited }
+                try #require(view.connectionLabel.stringValue == "Terminal disconnected.")
+                try #require(!view.retryConnection.isHidden && view.retryConnection.title == "Reattach")
+            } else if scene == .endedShell {
                 try relay.write(ServerConnectionTests.Relay.reading(generation: 2, state: "ended",
                     nativeReady: false, message: "Shell ended"))
                 try FileManager.default.removeItem(at: socket)

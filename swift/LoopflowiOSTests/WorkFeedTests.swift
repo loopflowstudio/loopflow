@@ -40,13 +40,13 @@ actor HeldServer: ServerCarrier {
     private(set) var requestCounts: [String: Int] = [:]
     private(set) var reviewReads: [JSONValue] = []
     private var briefFailure: String?
-    private var waitingFailure: String?
+    private var waitingFailure: FailureText?
     private var archivePaths: [String] = []
     private var archiveSource: ArchiveSource = .live
 
     enum ArchiveSource { case live, cached, peer, unavailable }
 
-    func failBriefAndWaiting(brief: String, waiting: String) {
+    func failBriefAndWaiting(brief: String, waiting: FailureText) {
         briefFailure = brief
         waitingFailure = waiting
     }
@@ -307,9 +307,6 @@ actor HeldServer: ServerCarrier {
     }
 
     private func listReading(_ id: String, kind: String, answers: Any?) {
-        if kind == "waiting", let waitingFailure {
-            return reading(id, body: nil, unavailable: waitingFailure)
-        }
         let unavailable = kind == "machines.state" && archiveSource == .unavailable
         deliver(["type": "reading", "id": id, "resume": "fixture",
                  "frame": ["answers": answers ?? NSNull(), "unavailable": unavailable ? "Fleet unavailable" : NSNull() as Any,
@@ -322,7 +319,7 @@ actor HeldServer: ServerCarrier {
     private func refuseMissingCheckout(_ id: String?) -> Bool {
         guard let machine = missingCheckout else { return false }
         missingCheckout = nil
-        deliver(["type": "error", "id": id as Any, "code": "not_found", "message": "Checkout missing at /src/archive.",
+        deliver(["type": "error", "id": id as Any, "code": "not_found", "machine": NSNull(), "sentence": "Checkout missing at /src/archive.",
                  "data": ["reason": "checkout_missing", "repository_id": Self.archive, "machine_id": machine],
                  "revisions": NSNull()])
         return true
@@ -402,6 +399,11 @@ actor HeldServer: ServerCarrier {
             case "work.ls", "machines.state":
                 let id = try XCTUnwrap(id)
                 let filter = operation?["status"] as? [String] == ["waiting"] ? "waiting" : kind
+                if filter == "waiting", let waitingFailure {
+                    return deliver(["type": "error", "id": id, "code": "unavailable",
+                                    "sentence": waitingFailure.sentence as Any, "machine": waitingFailure.machine as Any,
+                                    "data": NSNull(), "revisions": NSNull()])
+                }
                 listReaders[id] = filter
                 answer(id, result: NSNull())
                 listReading(id, kind: filter, answers: nil)
@@ -495,7 +497,7 @@ actor HeldServer: ServerCarrier {
             children.append(operation?["children"] as? String ?? "null")
             if refuseMissingCheckout(id) { return }
             if let refusal {
-                deliver(["type": "error", "id": id as Any, "code": "conflict", "message": refusal,
+                deliver(["type": "error", "id": id as Any, "code": "conflict", "machine": NSNull(), "sentence": refusal,
                          "data": NSNull(), "revisions": NSNull()])
             } else {
                 heldWrites.append(try XCTUnwrap(id))
@@ -556,7 +558,7 @@ actor HeldServer: ServerCarrier {
                                     """] as [String: Any])
         case "request" where kind == "work.show":
             if let briefFailure {
-                return deliver(["type": "error", "id": id as Any, "code": "unavailable", "message": briefFailure,
+                return deliver(["type": "error", "id": id as Any, "code": "unavailable", "sentence": NSNull(), "machine": briefFailure,
                                 "data": NSNull(), "revisions": NSNull()])
             }
             let id = try XCTUnwrap(operation?["work_id"] as? String)
@@ -706,7 +708,7 @@ actor HeldServer: ServerCarrier {
     }
 
     private func notFound(_ id: String?) {
-        deliver(["type": "error", "id": id as Any, "code": "not_found", "message": "not read here",
+        deliver(["type": "error", "id": id as Any, "code": "not_found", "machine": NSNull(), "sentence": "not read here",
                  "data": NSNull(), "revisions": NSNull()])
     }
 
@@ -1048,7 +1050,7 @@ final class WorkFeedTests: XCTestCase {
         XCTAssertEqual(banner(), "Review unavailable on " + ["the paired Machine", "Workshop"].formatted())
 
         let work = WorkId(HeldServer.task(1))
-        let error = ServerError(code: "not_found", message: "Checkout missing.", data: .object([
+        let error = ServerError(code: "not_found", failure: .sentence("Checkout missing."), data: .object([
             "reason": .string("checkout_missing"), "repository_id": .string(HeldServer.archive),
             "machine_id": .string(paired),
         ]))

@@ -282,7 +282,12 @@ async fn repository_page_memory() {
     let mut missing_message = None;
     for (action, expected) in refused {
         let reply = send(&action).await;
-        let ServerMessage::Error { code, message, .. } = reply else {
+        let ServerMessage::Error {
+            code,
+            sentence: Some(message),
+            ..
+        } = reply
+        else {
             panic!("{action}: {reply:?}")
         };
         assert_ne!(
@@ -762,7 +767,7 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
             let reply = page_exchange(&mut ws, denied).await;
             assert!(matches!(
                 &reply, ServerMessage::Error {
-                    id: Some(id), code: loopflow_execution::engine::ErrorCode::Invalid, message, ..
+                    id: Some(id), code: loopflow_execution::engine::ErrorCode::Invalid, sentence: Some(message), ..
                 } if id == "page-action" && message.contains("page grant")
             ), "{reply:?}");
         }
@@ -771,7 +776,7 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
         for action in foreign_actions {
             let reply = page_exchange(&mut other_page, request(action)).await;
             assert!(
-                matches!(&reply, ServerMessage::Error { message, .. } if message.contains("page grant")),
+                matches!(&reply, ServerMessage::Error { sentence: Some(message), .. } if message.contains("page grant")),
                 "{reply:?}"
             );
         }
@@ -825,7 +830,7 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
             let reply = tokio::time::timeout(Duration::from_secs(5), other_page.next())
                 .await.unwrap().unwrap().unwrap();
             let reply: ServerMessage = serde_json::from_str(reply.to_text().unwrap()).unwrap();
-            assert!(matches!(&reply, ServerMessage::Error { message, .. } if message.contains("page grant")), "{reply:?}");
+            assert!(matches!(&reply, ServerMessage::Error { sentence: Some(message), .. } if message.contains("page grant")), "{reply:?}");
         }
         let _ = ws.close(None).await;
     });

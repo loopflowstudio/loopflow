@@ -760,10 +760,8 @@ fn session_transcript_cli_and_server_keep_live_keys_and_read_cut_text() {
         .unwrap_err()
         .downcast::<Error>()
         .unwrap();
-    assert_eq!(
-        (expired.code, expired.message.as_str()),
-        (ErrorCode::Invalid, "cursor_expired")
-    );
+    assert_eq!(expired.code, ErrorCode::Invalid);
+    assert_eq!(expired.data.unwrap()["reason"], "cursor_expired");
 
     for query in [older, chunk_read] {
         let mut argv = query.argv().unwrap();
@@ -810,7 +808,7 @@ fn session_transcript_cli_and_server_keep_live_keys_and_read_cut_text() {
         .downcast::<Error>()
         .unwrap();
     assert_eq!(error.code, ErrorCode::Invalid);
-    assert_eq!(error.message, "cursor_expired");
+    assert_eq!(error.data.unwrap()["reason"], "cursor_expired");
 }
 
 #[test]
@@ -1420,7 +1418,7 @@ fn headless_session_transcript_and_steering_follow_the_recorded_end() {
     let error = rejected.downcast_ref::<Error>().unwrap();
     assert_eq!(error.code, ErrorCode::Invalid);
     assert_eq!(
-        error.message,
+        error.to_string(),
         format!("Session {session} has ended and reads no more steers")
     );
     assert_eq!(store.session_steers(session, 0, 10).unwrap().items.len(), 1);
@@ -2421,7 +2419,7 @@ fn configuration_edits_use_the_server_without_work_processes() {
         value: "Wrong scope".into(),
     }))
     .unwrap_err();
-    assert!(refused.message.contains("read-only"), "{refused:?}");
+    assert!(refused.to_string().contains("read-only"), "{refused:?}");
     assert!(!repo.path().join(".lf/config.yaml").exists());
     let theme = request(Operation::Write(Write::ConfigTheme { value: None })).unwrap();
     let id = connection
@@ -2665,7 +2663,7 @@ fn served_session_adoption_matches_cli_without_new_execution() {
             .unwrap_err()
             .downcast::<loopflow_execution::engine::Error>()
             .unwrap();
-        assert!(!refused.message.is_empty());
+        assert!(!refused.to_string().is_empty());
         assert_eq!(
             connection
                 .query_row("SELECT count(*) FROM tasks", [], |row| row.get::<_, i64>(0))
@@ -3681,7 +3679,7 @@ fn server_operations_match_their_lf_commands() {
         .wait_with_output()
         .unwrap();
     assert_ne!(cli.status.code(), Some(0));
-    assert!(String::from_utf8_lossy(&cli.stderr).contains(&refused.message));
+    assert!(String::from_utf8_lossy(&cli.stderr).contains(&refused.to_string()));
     let log = fs::read_to_string(home.path().join("logs/lf.log")).unwrap();
     assert!(log.lines().any(|line| line.contains("request finished")
         && line.contains("code=1")

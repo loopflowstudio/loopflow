@@ -78,7 +78,15 @@ function machineServer(delivery, log, wake = null) {
         } else if (message.type === "response") {
           finish(undefined, message.result);
         } else if (message.type === "error") {
-          finish(new Error(`${message.code}: ${message.message}`));
+          const { sentence, machine } = message;
+          if ((sentence !== null && typeof sentence !== "string") ||
+              (machine !== null && typeof machine !== "string") ||
+              (sentence === null && machine === null)) {
+            return finish(new Error("Cannot read the server error. Update Loopflow."));
+          }
+          const line = sentence === null ? machine : machine === null ? sentence :
+            sentence + (/[.!?]$/.test(sentence) ? " " : ": ") + machine;
+          finish(new Error(`${message.code}: ${line}`));
         }
       }
     });

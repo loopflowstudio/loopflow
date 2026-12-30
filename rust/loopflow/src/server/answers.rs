@@ -632,10 +632,9 @@ mod gap {
     fn steer_refusals_are_scoped_and_unreadable_receipts_never_reexecute() {
         let (_ledger, store) = session_store();
         let request = Remembered::new("retry".into(), &operation(), None);
-        let refusal = write(Some(&request), false, |_| {
-            Err(Error::new(ErrorCode::NotFound, "missing"))
-        });
-        assert_eq!(refusal.result.unwrap_err().code, ErrorCode::NotFound);
+        let missing = Error::new(ErrorCode::NotFound, "Cannot open checkout.").because("ENOENT");
+        let refusal = write(Some(&request), false, |_| Err(missing.clone()));
+        assert_eq!(refusal.result.unwrap_err(), missing);
         let peer = loopflow_model::durable::RepositoryId::new();
         let other = Remembered::new("retry".into(), &operation(), Some(&peer));
         let mismatch = write(Some(&other), false, |_| panic!("cannot change origin"));
@@ -646,7 +645,7 @@ mod gap {
             "a cached refusal is not a sent draft"
         );
         let repeat = write(Some(&request), false, |_| panic!("refusal was cached"));
-        assert_eq!(repeat.result.unwrap_err().code, ErrorCode::NotFound);
+        assert_eq!(repeat.result.unwrap_err(), missing);
 
         store
             .conn

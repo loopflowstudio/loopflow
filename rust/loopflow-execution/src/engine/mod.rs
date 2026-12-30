@@ -77,24 +77,81 @@ impl std::fmt::Display for ErrorCode {
 
 /// A refused or failed operation. Shared functions return it inside
 /// `anyhow::Error` to name their code; the server sends it as an `error`
-/// message and the CLI prints its message.
+/// message and the CLI prints its Display line.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, thiserror::Error)]
 #[serde(deny_unknown_fields)]
-#[error("{message}")]
 pub struct Error {
     pub code: ErrorCode,
-    pub message: String,
+    /// Plain text Loopflow wrote for a person, including commands to run.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub sentence: Option<String>,
+    /// Verbatim diagnostics, including the command that failed.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub machine: Option<String>,
     /// Structured detail a client can act on, such as the missing resource.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub data: Option<serde_json::Value>,
 }
 
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match (&self.sentence, &self.machine) {
+            (Some(sentence), Some(machine)) => {
+                let separator = if sentence.ends_with(['.', '!', '?']) {
+                    " "
+                } else {
+                    ": "
+                };
+                write!(f, "{sentence}{separator}{machine}")
+            }
+            (Some(text), None) | (None, Some(text)) => f.write_str(text),
+            (None, None) => Ok(()),
+        }
+    }
+}
+
 impl Error {
-    pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
+    pub fn new(code: ErrorCode, sentence: impl Into<String>) -> Self {
         Self {
             code,
-            message: message.into(),
+            sentence: Some(sentence.into()),
+            machine: None,
             data: None,
         }
+    }
+
+    pub fn machine(code: ErrorCode, diagnostic: impl Into<String>) -> Self {
+        Self {
+            code,
+            sentence: None,
+            machine: Some(diagnostic.into()),
+            data: None,
+        }
+    }
+
+    pub fn because(mut self, diagnostic: impl Into<String>) -> Self {
+        self.machine = Some(diagnostic.into());
+        self
+    }
+
+    pub(crate) fn from_wire(
+        code: ErrorCode,
+        sentence: Option<String>,
+        machine: Option<String>,
+        data: Option<serde_json::Value>,
+    ) -> Result<Self> {
+        if sentence.is_none() && machine.is_none() {
+            return Err(Self::new(
+                ErrorCode::Unavailable,
+                "The server returned an error without any text.",
+            ));
+        }
+        Ok(Self {
+            code,
+            sentence,
+            machine,
+            data,
+        })
     }
 
     fn agent_selection() -> Self {
@@ -153,7 +210,8 @@ impl Error {
     pub fn refused(error: &anyhow::Error, otherwise: ErrorCode) -> Self {
         match Self::named(error) {
             Some(named) => named.clone(),
-            None => Self::new(otherwise, error.to_string()),
+            None if otherwise == ErrorCode::OutcomeUnknown => Self::outcome_unknown(error),
+            None => Self::machine(otherwise, error.to_string()),
         }
     }
 
@@ -192,7 +250,7 @@ impl Error {
             None
         });
         match code {
-            Some(code) => Self::new(code, format!("{error:#}")),
+            Some(code) => Self::machine(code, format!("{error:#}")),
             None => Self::outcome_unknown(error),
         }
     }
@@ -213,8 +271,9 @@ impl Error {
     pub fn outcome_unknown(error: &anyhow::Error) -> Self {
         Self::new(
             ErrorCode::OutcomeUnknown,
-            format!("{error:#}; inspect the affected work before retrying"),
+            "The request may have gone through. Inspect the affected work before retrying.",
         )
+        .because(format!("{error:#}"))
     }
 }
 
@@ -222,6 +281,22 @@ impl Error {
 mod tests {
     use super::{Error, ErrorCode};
     use crate::ops::OpsError;
+
+    #[test]
+    fn cli_joins_guidance_and_verbatim_diagnostics() {
+        let code = ErrorCode::Invalid;
+        assert_eq!(Error::machine(code, "git: error").to_string(), "git: error");
+        for (sentence, expected) in [
+            ("Cannot read", "Cannot read: EIO"),
+            ("Check permissions.", "Check permissions. EIO"),
+            ("Stop!", "Stop! EIO"),
+            ("Retry?", "Retry? EIO"),
+        ] {
+            let error = Error::new(code, sentence);
+            assert_eq!(error.to_string(), sentence);
+            assert_eq!(error.because("EIO").to_string(), expected);
+        }
+    }
 
     #[test]
     fn missing_agent_is_definite_only_before_writing() {

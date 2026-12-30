@@ -749,6 +749,17 @@
     renderDock();
   }
 
+  function serverErrorLine({ sentence, machine }) {
+    if ((sentence !== null && typeof sentence !== "string") ||
+        (machine !== null && typeof machine !== "string") ||
+        (sentence === null && machine === null)) {
+      return "Cannot read the server error. Update Loopflow and rebuild this page.";
+    }
+    if (sentence === null) return machine;
+    if (machine === null) return sentence;
+    return sentence + (/[.!?]$/.test(sentence) ? " " : ": ") + machine;
+  }
+
   function connectLoopback() {
     if (desktopHandler) return;
     const path = loopbackPath();
@@ -792,7 +803,7 @@
         return;
       }
       if (msg.type === "error" && !msg.id) {
-        handshakeError = msg.message || msg.code || "Loopflow server rejected connection";
+        handshakeError = serverErrorLine(msg);
         showBanner(handshakeError);
         return;
       }
@@ -800,7 +811,7 @@
         const entry = pending.get(msg.id);
         pending.delete(msg.id);
         if (msg.type === "response") entry.resolve(msg.result);
-        else entry.reject(new Error(msg.message || msg.code || "Server error"));
+        else entry.reject(new Error(serverErrorLine(msg)));
       }
     });
     ws.addEventListener("close", () => {

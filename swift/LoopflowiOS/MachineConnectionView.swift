@@ -142,7 +142,7 @@ struct MachineAddressView: View {
     @FocusState private var addressFocused: Bool
     @State private var connecting = false
     @State private var scanning = false
-    @State private var error: String?
+    @State private var error: FailureText?
     @State private var operation: Task<Void, Never>?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
@@ -218,11 +218,13 @@ struct MachineAddressView: View {
                             .disabled(connecting)
                         }
                         if let error {
-                            Text(error)
-                                .font(Typography.text)
-                                .foregroundStyle(theme.palette.textSecondary)
-                                .accessibilityLabel("Connection issue: \(error)")
-                                .id("machine-connection-error")
+                            VStack(alignment: .leading, spacing: Spacing.xs) {
+                                error.inlineText
+                            }
+                            .foregroundStyle(theme.palette.textSecondary)
+                            .accessibilityElement(children: .combine)
+                            .accessibilityLabel("Connection issue: \(error.line)")
+                            .id("machine-connection-error")
                         }
                         Text("Your Sessions run on your Machine. This phone connects through your private Tailscale network.")
                             .font(Typography.meta)
@@ -290,7 +292,7 @@ struct MachineAddressView: View {
             error = nil
         } catch {
             endpoint = nil
-            self.error = "Enter the Tailscale address shown in Desktop’s Mobile settings."
+            self.error = .sentence("Enter the Tailscale address shown in Desktop’s Mobile settings.")
         }
     }
 
@@ -306,7 +308,7 @@ struct MachineAddressView: View {
                 try MachineKeychain.save(connected)
                 onConnected(connected)
             } catch {
-                if !Task.isCancelled { self.error = machineConnectionMessage(error).line }
+                if !Task.isCancelled { self.error = machineConnectionMessage(error) }
             }
         }
     }

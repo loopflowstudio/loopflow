@@ -4,7 +4,7 @@ use serde::Serialize;
 
 #[derive(Debug, Clone, Error)]
 pub enum LoadError {
-    #[error("No agent selected. Use `-a <harness>` for this command or `lf set --global default_agent <harness>` to save a preference (claude, codex, opencode, pi, agy). Without a preference, exactly one supported harness must be installed.")]
+    #[error("No agent selected. Use -a <harness> for this command or lf set --global default_agent <harness> to save a preference (claude, codex, opencode, pi, agy). Without a preference, exactly one supported harness must be installed.")]
     AgentSelection,
     #[error("{0}")]
     HarnessUnavailable(String),

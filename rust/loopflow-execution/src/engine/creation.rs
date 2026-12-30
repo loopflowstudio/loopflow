@@ -283,7 +283,7 @@ fn refused_before_filing(error: OpsError) -> Error {
     let error = anyhow::Error::from(error);
     let written = Error::written(&error);
     if written.code == ErrorCode::OutcomeUnknown {
-        Error::new(ErrorCode::Unavailable, error.to_string())
+        Error::machine(ErrorCode::Unavailable, error.to_string())
     } else {
         written
     }

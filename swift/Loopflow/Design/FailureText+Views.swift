@@ -13,7 +13,7 @@ public extension InlineCallout {
     }
 }
 
-extension FailureText {
+public extension FailureText {
     @MainActor @ViewBuilder var inlineText: some View {
         if let sentence { Text(verbatim: sentence).font(Typography.meta) }
         if let machine { Text(verbatim: machine).font(Typography.mono).textSelection(.enabled) }

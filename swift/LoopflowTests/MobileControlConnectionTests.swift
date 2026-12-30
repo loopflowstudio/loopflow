@@ -29,7 +29,7 @@ struct MobileControlConnectionTests {
         let endpoint = ServerEndpoint(
             client: ServerClientIdentity(kind: "mobile", platform: "ios", name: "Loopflow", version: "test"),
             control: { peer }, ticketed: { throw RegistryQueryError("Unexpected bulk ticket") })
-        let expired = ServerError(code: "conflict", message: "Ticket expired", data: .object(["reason": .string("ticket_expired")]))
+        let expired = ServerError(code: "conflict", failure: .sentence("Ticket expired"), data: .object(["reason": .string("ticket_expired")]))
         let carrier = TerminalFixtureCarrier()
         var redeemed: [String] = []
         var current = true
@@ -184,7 +184,7 @@ private actor PhoneControlPeer: ServerCarrier {
             let attaches = operations.filter { $0 == .string("workspace.shell.attach") }.count
             if kind == .string("workspace.shell.attach") && terminalEnds && attaches == 2 {
                 response = ["type": "error", "id": id, "code": "not_found",
-                            "message": "Shell ended", "data": NSNull(), "revisions": NSNull()]
+                            "machine": NSNull(), "sentence": "Shell ended", "data": NSNull(), "revisions": NSNull()]
             } else {
                 let result: [String: Any] = if kind == .string("workspace.shell.attach") {
                     ["ticket": "ticket-\(attaches)", "expires_in_ms": 1]

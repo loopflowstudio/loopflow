@@ -836,7 +836,7 @@ pub(super) async fn welcome<'a, C: Carrier>(
             return Ok(Greeting::Ended);
         }
         Err(parse) => {
-            send(carrier, &error(None, ErrorCode::Invalid, parse.to_string())).await?;
+            send(carrier, &malformed_message(parse)).await?;
             return Ok(Greeting::Ended);
         }
     };
@@ -1036,7 +1036,7 @@ pub(super) fn place_peer_read(mut read: Read, repository: &RepositoryId) -> Resu
     }
     if let Some(directory) = read.directory_mut() {
         *directory = crate::lf::commands::work_route::repository_path(repository)
-            .map_err(|error| Error::new(ErrorCode::NotFound, format!("{error:#}")))?;
+            .map_err(|error| Error::refused(&error, ErrorCode::NotFound))?;
     }
     Ok(read)
 }
@@ -1109,7 +1109,7 @@ pub(super) async fn session<C: Carrier>(
                         }
                         None => {
                             // A null-id error is the connection's last message.
-                            send(lines, &error(None, ErrorCode::Invalid, parse.to_string())).await?;
+                            send(lines, &malformed_message(parse)).await?;
                             return Ok(());
                         }
                     },
@@ -1645,10 +1645,7 @@ async fn start_session(
         Ok(Err(error)) => {
             ServerMessage::error(Some(id), Error::refused(&error, ErrorCode::Unavailable))
         }
-        Err(join) => ServerMessage::error(
-            Some(id),
-            Error::new(ErrorCode::OutcomeUnknown, join.to_string()),
-        ),
+        Err(join) => ServerMessage::error(Some(id), Error::outcome_unknown(&join.into())),
     }
 }
 
@@ -1727,7 +1724,7 @@ async fn shell_here(
 fn no_held_terminals() -> Error {
     Error::new(
         ErrorCode::Unavailable,
-        "this server hosts no held terminals; see logs/lf.log and run `lf server restart`",
+        "this server hosts no held terminals; see logs/lf.log and run lf server restart",
     )
     .with(serde_json::json!({ "resource": "held_terminals" }))
 }
@@ -1924,6 +1921,7 @@ async fn bridge_there(
     };
     match serde_json::from_slice::<ServerMessage>(&answer)
         .map_err(|error| unavailable_on(machine, error.into()))?
+        .accepted()?
     {
         ServerMessage::Bridged { terminal_id } if terminal_id == *expected => {
             Ok(TerminalStream::There {
@@ -1935,16 +1933,6 @@ async fn bridge_there(
             machine,
             anyhow::anyhow!("peer bridged terminal {terminal_id}, expected {expected}"),
         )),
-        ServerMessage::Error {
-            code,
-            message,
-            data,
-            ..
-        } => Err(Error {
-            code,
-            message,
-            data,
-        }),
         _ => Err(unavailable_on(
             machine,
             anyhow::anyhow!("unexpected peer message before bridging"),
@@ -2098,9 +2086,7 @@ pub(super) async fn ticketed<C: Carrier>(
                     Some(refusal) => {
                         let _ = requests.send((Err(refusal), reservation)).await;
                     }
-                    None => {
-                        send(carrier, &error(None, ErrorCode::Invalid, parse.to_string())).await?
-                    }
+                    None => send(carrier, &malformed_message(parse)).await?,
                 },
             }
             Ok(None)
@@ -2168,7 +2154,7 @@ fn refused_operation(line: &str) -> Option<(String, Error)> {
     {
         let refusal = Error::new(
             ErrorCode::Invalid,
-            format!("`{kind}` is not a read, so it has no subscription; send it as a request"),
+            format!("{kind} is not a read, so it has no subscription; send it as a request"),
         );
         return Some((id, refusal.with(serde_json::json!({ "kind": kind }))));
     }
@@ -2187,10 +2173,10 @@ fn refused_operation(line: &str) -> Option<(String, Error)> {
             .find(|refusal| !refusal.to_string().starts_with("unknown variant"))
     };
     let refusal = match known {
-        Some(refusal) => Error::new(ErrorCode::Invalid, format!("{kind}: {refusal}")),
+        Some(refusal) => Error::machine(ErrorCode::Invalid, format!("{kind}: {refusal}")),
         None => Error::new(
             ErrorCode::Invalid,
-            format!("this server has no operation `{kind}`; update the selected installation"),
+            format!("this server has no operation {kind}; update the selected installation"),
         ),
     };
     Some((id, refusal.with(serde_json::json!({ "kind": kind }))))
@@ -2319,7 +2305,7 @@ async fn request(
             revisions: answer.revisions,
         },
         Err(refusal) => {
-            tracing::warn!(request = %id, %instance, %trace_id, code = %refusal.code, error = %refusal.message, "Server request failed");
+            tracing::warn!(request = %id, %instance, %trace_id, code = %refusal.code, error = %refusal, "Server request failed");
             ServerMessage::written_error(Some(id.clone()), refusal, answer.revisions)
         }
     };
@@ -2724,14 +2710,14 @@ async fn served(
             let configuration = result
                 .await
                 .map_err(unavailable)?
-                .map_err(|message| Error::new(ErrorCode::Unavailable, message))?;
+                .map_err(|message| Error::machine(ErrorCode::Unavailable, message))?;
             Ok(serde_json::json!({ "configuration": configuration }))
         }
         Operation::Server(ServerOperation::PageUrl { path }) => {
             let authority = local_authority.expect("page.url is admitted on the local socket");
             let url = authority
                 .loopback
-                .map_err(|error| Error::new(ErrorCode::Unavailable, error))?
+                .map_err(|error| Error::machine(ErrorCode::Unavailable, error))?
                 .url(&path)
                 .await?;
             serde_json::to_value(super::wire::PageUrl { url }).map_err(unavailable)
@@ -2842,7 +2828,7 @@ async fn served(
                 .map_err(refused)?
             } else {
                 let agent = agent.ok_or_else(|| {
-                    Error::new(ErrorCode::Invalid, "Name the `agent` to continue on")
+                    Error::new(ErrorCode::Invalid, "Name the agent to continue on")
                 })?;
                 let target = switch::parse_agent(&agent)
                     .map_err(|error| Error::refused(&error, ErrorCode::Invalid))?;
@@ -3253,8 +3239,12 @@ pub(super) fn reading_checkpoint(scope: &[u8], identity: [u8; 32]) -> String {
     format!("{:x}", hash.finalize())
 }
 
-fn error(id: Option<String>, code: ErrorCode, message: impl Into<String>) -> ServerMessage {
-    ServerMessage::error(id, Error::new(code, message))
+fn malformed_message(parse: serde_json::Error) -> ServerMessage {
+    ServerMessage::error(None, Error::machine(ErrorCode::Invalid, parse.to_string()))
+}
+
+fn error(id: Option<String>, code: ErrorCode, sentence: impl Into<String>) -> ServerMessage {
+    ServerMessage::error(id, Error::new(code, sentence))
 }
 
 fn line(message: &ServerMessage) -> String {
@@ -3541,7 +3531,14 @@ mod tests {
             .err()
             .expect("a bridge for another terminal must not be opened");
             assert_eq!(error.code, ErrorCode::Unavailable);
-            assert!(error.message.contains("peer bridged terminal"), "{error:?}");
+            assert!(
+                error
+                    .machine
+                    .as_deref()
+                    .unwrap()
+                    .contains("peer bridged terminal"),
+                "{error:?}"
+            );
 
             let _path = ssh_script(
                 bin.path(),
@@ -4131,7 +4128,12 @@ mod tests {
                     }
                     client.send(&serde_json::from_value(request).unwrap()).await;
                     let answer = client.receive().await.unwrap();
-                    let ServerMessage::Error { code, message, .. } = &answer else {
+                    let ServerMessage::Error {
+                        code,
+                        sentence: Some(message),
+                        ..
+                    } = &answer
+                    else {
                         panic!("{who} ran {}: {answer:?}", spec.kind);
                     };
                     assert_eq!(*code, ErrorCode::Invalid, "{who} {}: {message}", spec.kind);
@@ -4159,7 +4161,7 @@ mod tests {
             // Admitted, then refused by the handler: this Machine is not the
             // fixture's hub, and a peer's request is never relayed again.
             assert!(
-                matches!(&answer, ServerMessage::Error { message, .. }
+                matches!(&answer, ServerMessage::Error { machine: Some(message), .. }
                     if message.contains("reached the wrong Machine")),
                 "{answer:?}"
             );
@@ -4319,7 +4321,12 @@ mod tests {
                 upload.send(&read).await;
                 upload.ended().await;
                 let answer = client.receive().await.unwrap();
-                let ServerMessage::Error { code, message, .. } = answer else {
+                let ServerMessage::Error {
+                    code,
+                    sentence: Some(message),
+                    ..
+                } = answer
+                else {
                     panic!("expected a refusal for {kind}: {answer:?}")
                 };
                 if kind == MACHINE_CLIENT {
@@ -4844,7 +4851,7 @@ mod tests {
             let ServerMessage::Error {
                 id,
                 code,
-                message,
+                sentence: Some(message),
                 data,
                 ..
             } = client.hello(revision, min_revision).await
@@ -5346,7 +5353,11 @@ mod tests {
             let line = br#"{"type":"request","id":"old","operation":{"kind":"config.catalog"},"idempotency_key":null,"select":null}
 "#;
             client.writer.write_all(line).await.unwrap();
-            let ServerMessage::Error { message, .. } = client.receive().await.unwrap() else {
+            let ServerMessage::Error {
+                machine: Some(message),
+                ..
+            } = client.receive().await.unwrap()
+            else {
                 panic!("expected an error")
             };
             assert!(message.contains("unknown field `select`"), "{message}");
@@ -5423,7 +5434,10 @@ mod tests {
                     client.writer.write_all(line.as_bytes()).await.unwrap();
                 }
                 let ServerMessage::Error {
-                    id, code, message, ..
+                    id,
+                    code,
+                    sentence: Some(message),
+                    ..
                 } = client.receive().await.unwrap()
                 else {
                     panic!("expected a version refusal");
@@ -5449,7 +5463,10 @@ mod tests {
                 .await
                 .unwrap();
             let ServerMessage::Error {
-                id, code, message, ..
+                id,
+                code,
+                sentence: Some(message),
+                ..
             } = client.receive().await.unwrap()
             else {
                 panic!("expected an error")
@@ -5489,7 +5506,7 @@ mod tests {
         let ServerMessage::Error {
             id: None,
             code: ErrorCode::Invalid,
-            message,
+            sentence: Some(message),
             data,
             ..
         } = client.receive().await.unwrap()
@@ -5735,7 +5752,7 @@ mod tests {
                 client.send(&subscribe).await;
                 assert!(matches!(
                     client.receive().await.unwrap(),
-                    ServerMessage::Error { id: Some(id), code: ErrorCode::NotFound, message, .. }
+                    ServerMessage::Error { id: Some(id), code: ErrorCode::NotFound, sentence: Some(message), .. }
                         if id == "placing" && message.contains(repository.as_str())
                 ));
                 cancelled.release.send(()).unwrap();
@@ -5752,7 +5769,7 @@ mod tests {
                 retry.send(&subscribe).await;
                 assert!(matches!(
                     retry.receive().await.unwrap(),
-                    ServerMessage::Error { id: Some(id), code: ErrorCode::NotFound, message, .. }
+                    ServerMessage::Error { id: Some(id), code: ErrorCode::NotFound, sentence: Some(message), .. }
                         if id == "placing" && message.contains(repository.as_str())
                 ));
                 disconnected.release.send(()).unwrap();
@@ -6515,7 +6532,7 @@ mod tests {
             )
             .await;
             assert!(
-                matches!(&reply, ServerMessage::Error { message, .. } if message.contains("No memory entry")),
+                matches!(&reply, ServerMessage::Error { sentence: Some(message), .. } if message.contains("No memory entry")),
                 "{reply:?}"
             );
             assert_eq!(store.planning_revision().unwrap(), revision);

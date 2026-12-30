@@ -343,8 +343,9 @@ required-nullable `duration_ms`:
   completed state never arrives ahead of a half-written final record. An item's
   key (`source_gen`, `record_locator`, `part_ordinal`) stays stable as its tool
   result and `duration_ms` arrive. Echo
-  paging and text tokens verbatim. A stale token returns `cursor_expired`, for
-  example after file replacement or a Pi fork. An OpenCode row update preserves
+  paging and text tokens verbatim. A stale token returns `invalid` with
+  `data.reason` set to `"cursor_expired"`, for example after file replacement or
+  a Pi fork. An OpenCode row update preserves
   the paging boundary and can expire a chunk token for the old text. When routed
   with `--work <TASK>`, live subscriptions follow Task moves and emit an
   `unavailable` frame naming the Machine while it is offline.

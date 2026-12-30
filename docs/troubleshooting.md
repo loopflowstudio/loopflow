@@ -315,7 +315,7 @@ lf run ls --work <ID>
 
 ```text
 $ lf run LOO-12
-Checkout missing at /Users/you/src/payments. Found at /Users/you/src/payments-api. Choose Reconnect in Repositories or run `lf repo --relocate repo_30115cfb3a8ecb51494082029703a1fa` from /Users/you/src/payments-api.
+Checkout missing at /Users/you/src/payments. Found at /Users/you/src/payments-api. Choose Reconnect in Repositories or run lf repo --relocate repo_30115cfb3a8ecb51494082029703a1fa from /Users/you/src/payments-api.
 
 $ cd /Users/you/src/payments-api && lf repo --relocate repo_30115cfb3a8ecb51494082029703a1fa
 $ lf run LOO-12

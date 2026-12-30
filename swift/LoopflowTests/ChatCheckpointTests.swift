@@ -30,7 +30,7 @@ struct ChatCheckpointTests {
         let origin = NoticeCenter()
         let other = NoticeCenter()
         let refuse: CheckpointReply.Submit = { _, _, _ in
-            throw ServerError(code: "invalid", message: "Choice unavailable", data: .null)
+            throw ServerError(code: "invalid", failure: .sentence("Choice unavailable"), data: .null)
         }
         await reply.submit("choice-0", connected: false, notices: origin, reply: refuse)
         await reply.submit("choice-1", connected: false, notices: other, reply: refuse)

@@ -1072,11 +1072,11 @@ struct WorkReviewTests {
             #expect(proof.work == older)
             #expect(proof.machine == peer)
             await transport.onFollowUp { _ in
-                throw ServerError(code: "outcome_unknown", message: "transport: connection lost", data: .null)
+                throw ServerError(code: "outcome_unknown", failure: .sentence("Check for an existing revert before retrying.", machine: "transport: connection lost"), data: .null)
             }
             try await host.pressAX("Open revert PR")
             try await host.waitForAX("Could not confirm creation")
-            try await host.waitForAX(ServerError.uncertainOutcome)
+            try await host.waitForAX("Check for an existing revert before retrying.")
             try await host.expectMachineError("transport: connection lost")
             let data = try loadFixtureData("task_create_receipt.json")
             let receipt = try #require(JSONDecoder().decode([TaskCreateReceipt].self, from: data).first)

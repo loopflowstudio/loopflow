@@ -34,7 +34,7 @@ nc -U ~/.lf/machine.sock
 ## Operation catalog & authority
 
 `catalog.rs` has one row per operation kind. `lf server describe --json`
-publishes revision 63 and each row's `x-effect`, `x-subscribable`, `x-callers`,
+publishes revision 64 and each row's `x-effect`, `x-subscribable`, `x-callers`,
 `x-audience`, `x-replay`, and `x-runs`. Schema tests check the routing fields
 against each wire type.
 
@@ -342,6 +342,9 @@ to the terminal. Preview text stays in memory.
 
 - The current protocol revision, Machine pinning rules, and request examples
   live in the [server protocol reference](../../../../docs/server.md).
+- [Error frames](../../../../docs/server.md#error-frames) separate guidance
+  (`sentence`) from diagnostics (`machine`). Put recovery predicates in `data`
+  so clients never need to parse either text field.
 - A subscription mark asks for a reading whose `frame.answers` echoes the mark.
   To resume, send the last reading's `resume` token in `subscribe.resume`.
 - `Workspace.pull_request`, `landing`, and `ci_incident` are scoped strictly to

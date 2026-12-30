@@ -420,7 +420,7 @@ final class ContinuityMachine {
     private func checkDraft(_ id: String?, text: String?) throws {
         #expect((id != nil) == (text?.isEmpty == false))
         if let id, admitted.contains(id) {
-            throw ServerError(code: "conflict", message: "Sent", data: .object(["reason": .string("draft_sent")]))
+            throw ServerError(code: "conflict", failure: .sentence("Sent"), data: .object(["reason": .string("draft_sent")]))
         }
     }
 
@@ -519,7 +519,7 @@ final class ContinuityMachine {
             try checkDraft(draftID, text: text)
             handoffMachine = machine
             guard machine == owner else {
-                throw ServerError(code: "conflict", message: "Work moved", data: .object(["reason": .string("moved")]))
+                throw ServerError(code: "conflict", failure: .sentence("Work moved"), data: .object(["reason": .string("moved")]))
             }
             if text != nil || expectedRevision != nil {
                 try #require(expectedRevision == (holder == nil ? nil : draftRevision))

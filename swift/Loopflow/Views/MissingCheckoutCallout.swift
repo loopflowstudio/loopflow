@@ -59,13 +59,13 @@ public struct MissingCheckoutCallout: View {
 
     public var body: some View {
         let paths = row?.foundAt ?? []
-        InlineCallout(headline, detail: paths.isEmpty ? nil : row?.sentence,
-                      machine: paths.isEmpty ? refusal.message : nil, tone: .warning) {
+        InlineCallout(headline, detail: paths.isEmpty ? refusal.failure.sentence : row?.sentence,
+                      machine: paths.isEmpty ? refusal.failure.machine : nil, tone: .warning) {
             if let staleness = report?.staleness {
                 MetaText(staleness)
             }
             if let failure = refusals.entries[work]?.failure {
-                Text(verbatim: failure).font(Typography.mono).textSelection(.enabled)
+                failure.inlineText
             }
             let choices = ReconnectChoices(paths, reconnect: reconnect)
                 .disabled(report?.stateReach.isLive != true || refusals.reconnecting)

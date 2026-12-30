@@ -118,7 +118,7 @@ public final class CheckpointReply {
                 state = previous
                 stillWaiting = needsReadback
                 if refusals?.take(refusal, for: target.work) != true {
-                    notices.post(Notice(refusal.message))
+                    notices.post(Notice(refusal.failure.line))
                 }
             } else {
                 lostConfirmation()
@@ -221,6 +221,6 @@ extension CheckpointReplyResult {
     }
 
     private static var unconfirmedCheckpoint: ServerError {
-        ServerError(code: "outcome_unknown", message: "The Machine did not confirm your reply", data: .null)
+        ServerError(code: "outcome_unknown", failure: .sentence("The Machine did not confirm your reply"), data: .null)
     }
 }

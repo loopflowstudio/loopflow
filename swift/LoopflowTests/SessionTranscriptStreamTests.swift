@@ -1272,7 +1272,7 @@ private actor TranscriptPeer: ServerCarrier {
             if case .string(let cursor) = op["before"], let page = byCursor[cursor] {
                 try response(id, JSONSerialization.jsonObject(with: JSONEncoder().encode(page)))
             } else {
-                try refusal(id, "invalid", "cursor_expired")
+                try refusal(id, "invalid", "Reload the transcript.", data: ["reason": "cursor_expired"])
             }
         case (.string("request"), .string("session.transcript.chunk")):
             #expect(op["work_id"] == .string(workID.rawValue))
@@ -1380,8 +1380,9 @@ private actor TranscriptPeer: ServerCarrier {
         try emit(["type": "response", "id": id, "trace_id": "fixture", "revisions": NSNull(), "result": body])
     }
 
-    private func refusal(_ id: String, _ code: String, _ reason: String) throws {
-        try emit(["type": "error", "id": id, "code": code, "message": reason, "data": NSNull(), "revisions": NSNull()])
+    private func refusal(_ id: String, _ code: String, _ sentence: String, data: Any = NSNull()) throws {
+        try emit(["type": "error", "id": id, "code": code, "sentence": sentence, "machine": NSNull(),
+                  "data": data, "revisions": NSNull()])
     }
 
     private func emit(_ msg: [String: Any]) throws {

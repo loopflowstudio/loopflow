@@ -1,8 +1,16 @@
+import LoopflowDesign
 import SwiftUI
 import UIKit
 import WebKit
 import XCTest
 @testable import LoopflowiOS
+
+extension View {
+    func scene(_ theme: ThemeDefinition, phase: ScenePhase = .active) -> some View {
+        environment(\.scenePhase, phase).environment(\.theme, theme)
+            .environment(\.palette, theme.palette).environment(\.colorScheme, theme.colorScheme)
+    }
+}
 
 enum TypingTraits { case raw, literal, prose }
 

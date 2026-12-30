@@ -176,7 +176,7 @@ fn finish_if_jobs_exited(store: &SqliteStore, task: &Task) -> OpsResult<()> {
             .first()
         {
             return Err(Error::conflict(format!(
-                "{} is still stopping process {}; repeat `lf task pause {}` to finish cleanup",
+                "{} is still stopping process {}; repeat lf task pause {} to finish cleanup",
                 task.identifier, live.pid, task.identifier
             ))
             .into());

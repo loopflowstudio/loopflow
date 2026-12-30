@@ -194,7 +194,7 @@ pub(super) fn run_with_io(
     {
         Some(repository) => Some(repository),
         None if cli.remote_repo.is_some() => None,
-        None => loopflow_execution::machine::task::current_repository(directory)?,
+        None => task::current_repository(directory)?,
     };
     // An explicit launch on the hub can need a Task this Machine just saved.
     if launching && !routed && source.is_some() {
@@ -226,7 +226,7 @@ pub(super) fn run_with_io(
     cmd.extend(if preview {
         lf_args.to_vec()
     } else {
-        loopflow_execution::machine::task::resident_args(
+        task::resident_args(
             lf_args,
             cli.work.as_deref(),
             work_route
@@ -370,20 +370,17 @@ fn forwarded_source(
     route: Option<&TaskExecutionRoute>,
     selector: Option<&str>,
 ) -> anyhow::Result<Option<TaskSource>> {
-    let work = match (route, selector) {
-        (Some(route), _) => route.task_id.clone(),
-        (None, Some(selector)) => {
-            let Some(store) = task::read_registry()? else {
-                return Ok(None);
-            };
-            let Some(work) = task::resolve_task_id(&store, selector, None)? else {
-                return Ok(None);
-            };
-            work
-        }
-        (None, None) => return Ok(None),
+    let source = |work| loopflow_execution::runtime::block_on(task::task_source(work));
+    if let Some(route) = route {
+        return source(&route.task_id);
+    }
+    let Some(selector) = selector else {
+        return Ok(None);
     };
-    loopflow_execution::runtime::block_on(task::task_source(&work))
+    match super::work_route::local_work(selector)? {
+        Some(work) => source(&work),
+        None => Ok(None),
+    }
 }
 
 /// A Session `target` prepared, its viewer command reaching it over SSH.

@@ -107,13 +107,18 @@ pub(crate) fn is_local_machine(id: &MachineId) -> Result<bool> {
     Ok(store.saved_local_machine()?.id == *id)
 }
 
+pub(super) fn local_work(selector: &str) -> Result<Option<WorkId>> {
+    let Some(store) = read_registry()? else {
+        return Ok(None);
+    };
+    resolve_task_id(&store, selector, None)
+}
+
 /// The Work a Task selector names, for an operation addressed by its ID.
 pub fn addressed_work(selector: &str) -> Result<WorkId> {
     // A bare UUID can name a tracker issue whose local ID has a task_ prefix.
-    if let Some(store) = read_registry()? {
-        if let Some(work) = store.resolve_task_id(selector, None)? {
-            return Ok(work);
-        }
+    if let Some(work) = local_work(selector)? {
+        return Ok(work);
     }
     // A peer may know Work that has not synced here yet.
     WorkId::parse(selector).map_err(|_| {

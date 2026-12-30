@@ -713,8 +713,12 @@ struct WorkDesktopTests {
         }
     }
 
-    @Test(arguments: [false, true])
-    func workspacePageStopsObservingSessionsOutsideWorkspace(inSibling: Bool) async throws {
+    enum SessionLocation: CaseIterable {
+        case sameWorkspace, siblingWorkspace, noWorkspace
+    }
+
+    @Test(arguments: SessionLocation.allCases)
+    func workspacePageWatchesOnlyMountedSessionsAfterDiscovery(location: SessionLocation) async throws {
         try await withLiveFixture(query: RegistryQuery()) { workWindow, fixture in
             let laptop = await fixture.localMachine()
             let state = try #require(workWindow.store.machines[laptop]?.state)
@@ -725,28 +729,39 @@ struct WorkDesktopTests {
             let own = try #require(workWindow.store.projection.chatSessions(for: selection).first)
             let session = try #require(state.unboundSessions.first)
             let other = WorkTreeProjection.SessionAddress(machine: laptop, id: session.id)
-            try await fixture.reportWorkspace(sibling, on: laptop, for: work.workId)
-            try await fixture.setSessionWorkspace(inSibling ? sibling.id : nil, for: other.id, on: laptop)
-            try await fixture.bindSession(other.id, on: laptop, to: work.workId)
-            try await awaitWorkChange { workWindow.store.projection.chatSessions(for: selection).contains(other) }
 
             workWindow.navigate(to: .init(place: selection))
-            let (window, host) = CompanionFixture.mount(WorkPage(window: workWindow, selection: selection), width: 1100)
+            let (window, host) = CompanionFixture.mount(WorkPage(window: workWindow, selection: selection), width: 1440)
             defer { window.contentView = nil }
-            try await eventually("only the Workspace's own feed stays open", timeout: .seconds(5)) {
+            try await eventually("the first Session mounts") {
                 window.layoutIfNeeded()
-                guard await fixture.sessionFeedOpens == [own: 1, other: 1],
-                      await fixture.hasSessionFeed(own.id, on: laptop) else { return false }
+                return workWindow.deck.existingPanes(for: selection)?.open == [own]
+            }
+
+            switch location {
+            case .sameWorkspace:
+                try await fixture.setSessionWorkspace(workspace.id, for: other.id, on: laptop)
+            case .siblingWorkspace:
+                try await fixture.reportWorkspace(sibling, on: laptop, for: work.workId)
+                try await fixture.setSessionWorkspace(sibling.id, for: other.id, on: laptop)
+            case .noWorkspace:
+                break
+            }
+            try await fixture.bindSession(other.id, on: laptop, to: work.workId)
+            try await eventually("the second feed closes after discovery", timeout: .seconds(5)) {
+                window.layoutIfNeeded()
+                guard await fixture.sessionFeedOpens == [own: 1, other: 1] else { return false }
                 return await !fixture.hasSessionFeed(other.id, on: laptop)
             }
-            let error = RegistryQueryError("transport: disconnected")
-            await fixture.finishSessionFeed(other.id, on: laptop, throwing: error)
-            await fixture.finishSessionFeed(own.id, on: laptop, throwing: error)
+
             let sentence = "Session “Record one Run” unavailable"
+            await fixture.finishSessionFeed(own.id, on: laptop, throwing: RegistryQueryError("transport: disconnected"))
             try await host.waitForAX(sentence)
             try await host.waitForAX("Retry")
+            #expect(host.axElement("Session “\(session.title)” feed closed") == nil)
             #expect(host.axElement("Session “\(session.title)” unavailable") == nil)
-            #expect(host.axElement("Switch conversation") == nil)
+            let showsSwitcher = host.axElement("Switch conversation") != nil
+            #expect(showsSwitcher == (location == .sameWorkspace))
 
             workWindow.store.retryFleet()
             try await eventually("fleet retry reopens only the mounted feed") {
@@ -756,42 +771,9 @@ struct WorkDesktopTests {
                 return await fixture.hasSessionFeed(own.id, on: laptop)
             }
             #expect(await fixture.sessionFeedOpens == [own: 2, other: 1])
-        }
-    }
 
-    @Test func workspacePageWatchesSwitcherSessionsOnlyWhileMounted() async throws {
-        try await withLiveFixture(query: RegistryQuery()) { workWindow, fixture in
-            let laptop = await fixture.localMachine()
-            let state = try #require(workWindow.store.machines[laptop]?.state)
-            let work = try #require(state.works.first)
-            let workspace = try #require(work.workspaces.first)
-            let sibling = try #require(state.unboundWorkspaces.first)
-            let selection = ViewAddress.Place.workspace(machineId: laptop, id: workspace.id)
-            let own = try #require(workWindow.store.projection.chatSessions(for: selection).first)
-            let session = try #require(state.unboundSessions.first)
-            let other = WorkTreeProjection.SessionAddress(machine: laptop, id: session.id)
-            workWindow.navigate(to: .init(place: selection))
-            let (window, host) = CompanionFixture.mount(WorkPage(window: workWindow, selection: selection), width: 1440)
-            defer { window.contentView = nil }
-            try await eventually("the first Session mounts") {
-                window.layoutIfNeeded()
-                return workWindow.deck.existingPanes(for: selection)?.open == [own]
-            }
+            guard location == .sameWorkspace else { return }
             let panes = try #require(workWindow.deck.existingPanes(for: selection))
-            try await fixture.setSessionWorkspace(workspace.id, for: other.id, on: laptop)
-            try await fixture.bindSession(other.id, on: laptop, to: work.workId)
-            try await host.waitForAX("Switch conversation")
-            try await eventually("the switcher retains the Session without its feed", timeout: .seconds(5)) {
-                window.layoutIfNeeded()
-                return await !fixture.hasSessionFeed(other.id, on: laptop)
-            }
-            #expect(await fixture.sessionFeedOpens == [own: 1, other: 1])
-            workWindow.store.retryFleet()
-            try await eventually("fleet retry leaves the switcher Session alone") {
-                window.layoutIfNeeded()
-                return await fixture.sessionFeedOpens[own] == 2
-            }
-            #expect(await fixture.sessionFeedOpens == [own: 2, other: 1])
             panes.openBeside(other, from: own)
             try await eventually("opening beside restarts the feed") {
                 window.layoutIfNeeded()

@@ -193,7 +193,7 @@ struct WorkPage: View {
             return deck.presentation(for: address, reading: reading, in: window.store.projection)
         }
         let sessions = panes.map(\.address)
-        let mounted = workspace?.reconciled(sessions) ?? Array(sessions.prefix(1))
+        let mounted = WorkPanes.mounted(in: sessions, keeping: workspace?.open ?? [])
         let terminals = Set(panes.filter { $0.showsTerminal && mounted.contains($0.address) }.map(\.address))
         let composer = window.composer(for: selection)
         let work = window.store.projection.workID(for: selection)

@@ -946,10 +946,10 @@ extension WorkFixtureTransport {
         }
     }
 
-    func setSessionWorkspace(_ workspace: WorkspaceId?, for id: String, on machine: String) throws {
+    func setSessionWorkspace(_ workspace: WorkspaceId, for id: String, on machine: String) throws {
         guard let session = sessions[machine]?[id] else { throw FixtureError.invalidFixture }
         var fields = try Self.fields(session)
-        fields["workspace_id"] = workspace?.rawValue as Any? ?? NSNull()
+        fields["workspace_id"] = workspace.rawValue
         publishSession(try Self.decode(fields), on: machine)
     }
 

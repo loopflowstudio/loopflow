@@ -22,13 +22,13 @@ final class WorkPanes {
     var canHide: Bool { open.count == 2 && hidden == nil }
     var visible: [Address] { open.filter { $0 != hidden } }
 
-    func reconciled(_ available: [Address]) -> [Address] {
+    static func mounted(in available: [Address], keeping open: [Address]) -> [Address] {
         let surviving = open.filter(available.contains)
         return surviving.isEmpty ? Array(available.prefix(1)) : surviving
     }
 
     func reconcile(_ available: [Address]) {
-        let next = reconciled(available)
+        let next = Self.mounted(in: available, keeping: open)
         guard let first = next.first, next != open else { return }
         open = next
         hidden = nil

@@ -189,17 +189,20 @@ struct WorkPage: View {
         let candidates = window.store.projection.chatSessions(for: selection)
         let panes = candidates.compactMap { address -> WorkSessionPresentation? in
             let reading = feeds[address]?.reading
-            if case .workspace(_, let id) = selection, reading?.workspaceId != id { return nil }
+            guard belongsToPage(reading) else { return nil }
             return deck.presentation(for: address, reading: reading, in: window.store.projection)
         }
         let sessions = panes.map(\.address)
-        let mounted = sessions.isEmpty ? [] : workspace?.open ?? Array(sessions.prefix(1))
+        let mounted = workspace?.reconciled(sessions) ?? Array(sessions.prefix(1))
         let terminals = Set(panes.filter { $0.showsTerminal && mounted.contains($0.address) }.map(\.address))
         let composer = window.composer(for: selection)
         let work = window.store.projection.workID(for: selection)
         let checkpoint = work.flatMap { window.checkpointTarget(for: $0) }
         let pendingPane = panes.first { $0.address == pendingTerminalFocus }
-        let observed = if case .workspace = selection { candidates } else { mounted }
+        // Only the Session reading identifies its Workspace. Keep it after the probe ends.
+        let observed = if case .workspace = selection {
+            candidates.filter { feeds[$0]?.reading == nil || mounted.contains($0) }
+        } else { mounted }
         let sessionNotices = observed.compactMap { address -> SessionNotice? in
             guard let reason = feeds[address]?.interruption,
                   let session = window.store.projection.wakeableSession(at: address) else { return nil }
@@ -408,6 +411,11 @@ struct WorkPage: View {
         }
     }
 
+    private func belongsToPage(_ reading: Session?) -> Bool {
+        guard case .workspace(_, let id) = selection else { return true }
+        return reading?.workspaceId == id
+    }
+
     private func read(_ address: Address) async {
         feeds[address]?.interruption = nil
         let interruption: SessionNotice.Reason
@@ -415,6 +423,7 @@ struct WorkPage: View {
             for try await session in await window.store.observeSession(address) {
                 guard !Task.isCancelled else { return }
                 feeds[address, default: Feed()].reading = session
+                guard belongsToPage(session) else { return }
             }
             interruption = .closed
         } catch {

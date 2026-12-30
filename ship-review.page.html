@@ -1,0 +1,156 @@
+<h1>Ship review — FailureText at remaining Desktop callouts</h1>
+<p><strong>Task 7ea427</strong> · PR #2449 · branch <code>jack-heart/7ea427-migrate-remaining-direct</code> at <code>6a5abe4665</code> (three commits over <code>56770f7d16</code>). Swift-only follow-up to PR #2423 (<code>d16c01</code>); 27 files changed (+129 / &minus;131).</p>
+
+<h2>What changes for the person</h2>
+<p>Nineteen direct-catch Desktop failure surfaces (plus <code>LandedDetail</code> and <code>SessionChatView.turnDiffFailure</code>, which are shared with Loopflow Mobile) stop flattening caught Swift errors into <code>String</code> and carry <code>FailureText</code> from catch to view:</p>
+<ul>
+  <li><strong>Raw server / OS errors:</strong> unchanged (failure-ink title, selectable Spline Sans Mono diagnostic, same actions).</li>
+  <li><strong>Authored guidance</strong> (<code>RegistryQueryError</code>, Desktop-authored connection health reasons): renders in Atkinson <code>meta</code> directly under the title instead of mono.</li>
+  <li><strong>Uncertain writes</strong> (<code>ServerError</code> with <code>outcome_unknown</code>, such as <em>Could not confirm shell closure</em>, <em>Could not confirm creation</em>, and <em>Couldn’t update checkout</em>): renders <code>"It may have happened; refresh before retrying."</code> in Atkinson <code>meta</code> above the raw diagnostic alone in selectable mono.</li>
+</ul>
+
+<p>To reproduce the rendered failure scenes and focused tests locally (with <code>LF_*</code> unset):</p>
+<pre><code>swift test --package-path swift --filter 'WorkDesktopTests|WorkShellDockTests|FailureTextTests|RepositoriesTests|SessionChatViewTests|SettingsWorkflowTests|DesignDisciplineTests|DesignRatchetTests' &lt; /dev/null
+uv run python scripts/loopflow-dev.py screenshots --skip-build</code></pre>
+
+<h3>Rendered QA screenshots (Dark, Light, and Terracotta)</h3>
+<p>Verified directly in Loopflow Dark, Loopflow Light, and Terracotta against fresh renders at <code>6a5abe4665</code>:</p>
+<ul>
+  <li><strong>Pane alignment:</strong> shell header (<code>Laptop · record-run</code>, <code>Shell 1</code> tab, right-aligned <code>+</code>/<code>v</code>/<code>…</code> icons) and session header (<code>Conversation</code> tab, <code>Chat | TUI</code> switcher, <code>…</code> menu) align cleanly with callout gutters.</li>
+  <li><strong>Control styling from <code>LoopflowDesign</code>:</strong> both callouts use <code>InlineCallout(_:failure:actions:)</code> with <code>LoopflowButtonStyle</code> on <code>Retry</code>; zero custom borders, pills, or accent bars.</li>
+  <li><strong>Hierarchy:</strong> failure-ink bold title &gt; Atkinson <code>meta</code> guidance &gt; selectable Spline Sans Mono diagnostic &gt; action button; diagnostic-only callout (<em>Could not open viewer</em> / <code>Ghostty is not installed.</code>) omits the guidance line cleanly.</li>
+  <li><strong>No leaked internals:</strong> no internal Work/Session IDs or raw filesystem paths appear in any theme.</li>
+</ul>
+
+<p>
+  <button data-show="theme:dark">Loopflow Dark</button>
+  <button data-show="theme:light">Loopflow Light</button>
+  <button data-show="theme:terracotta">Terracotta</button>
+</p>
+
+<section data-panel="theme:dark">
+  <h4>Loopflow Dark</h4>
+  <p><strong>Shell close (<code>outcome_unknown</code>):</strong> Atkinson guidance above mono <code>transport: connection lost</code>.</p>
+  <img src="screenshots/desktop-shell-close-failure-pane-loopflow-dark.png" alt="Shell close uncertain-outcome failure in Loopflow Dark">
+  <p><strong>Session feed (<code>RegistryQueryError</code>) + viewer error (diagnostic-only):</strong> split guidance/mono on session feed, mono-only on viewer.</p>
+  <img src="screenshots/desktop-session-failure-pane-loopflow-dark.png" alt="Session feed and viewer failure callouts in Loopflow Dark">
+</section>
+
+<section data-panel="theme:light">
+  <h4>Loopflow Light</h4>
+  <p><strong>Shell close (<code>outcome_unknown</code>):</strong> Atkinson guidance above mono <code>transport: connection lost</code>.</p>
+  <img src="screenshots/desktop-shell-close-failure-pane-loopflow-light.png" alt="Shell close uncertain-outcome failure in Loopflow Light">
+  <p><strong>Session feed (<code>RegistryQueryError</code>) + viewer error (diagnostic-only):</strong> split guidance/mono on session feed, mono-only on viewer.</p>
+  <img src="screenshots/desktop-session-failure-pane-loopflow-light.png" alt="Session feed and viewer failure callouts in Loopflow Light">
+</section>
+
+<section data-panel="theme:terracotta">
+  <h4>Terracotta (bundled non-default theme)</h4>
+  <p><strong>Shell close (<code>outcome_unknown</code>):</strong> Atkinson guidance above mono <code>transport: connection lost</code>.</p>
+  <img src="screenshots/desktop-shell-close-failure-pane-terracotta.png" alt="Shell close uncertain-outcome failure in Terracotta">
+  <p><strong>Session feed (<code>RegistryQueryError</code>) + viewer error (diagnostic-only):</strong> split guidance/mono on session feed, mono-only on viewer.</p>
+  <img src="screenshots/desktop-session-failure-pane-terracotta.png" alt="Session feed and viewer failure callouts in Terracotta">
+</section>
+
+<h2>How it works</h2>
+<p>No new types, helpers, or wire fields were added. Everything builds on the existing <code>FailureText</code> contract and view adapters in <code>Loopflow</code>:</p>
+
+<lf-file path="swift/Loopflow/Services/FailureText.swift" lines="4-21"></lf-file>
+<lf-file path="swift/Loopflow/Design/FailureText+Views.swift" lines="10-21"></lf-file>
+
+<p><strong>Invariant for future work:</strong> a caught <code>Error</code> reaches its view as <code>FailureText</code>. <code>InlineCallout(_, machine:, tone: .failure)</code> is reserved for text that was never a Swift <code>Error</code> (wire strings like <code>WorkMemory.planError</code> and <code>hub.error</code>, scan paths, validation lists, Design Catalog examples, and the deferred <code>AppearanceStore</code> pair).</p>
+
+<h3>Representative changes</h3>
+
+<p><strong>1. Shared chat checkout snapshots (<code>SessionChatView</code>):</strong> collapses paired <code>turnDiffs</code> / <code>turnDiffFailure</code> state into <code>Reading&lt;[SessionTurnDiff]&gt;</code> and renders <code>failure.inlineText</code> below the lead-in, matching <code>ProofOfWorkStrip</code> on both Desktop and Mobile.</p>
+<lf-diff path="swift/Loopflow/Views/Chat/SessionChatView.swift" lines="435-450">
+  <lf-note line="442">Splits authored guidance (Atkinson meta) from copyable raw output (Spline Sans Mono) instead of interpolating into one meta string.</lf-note>
+</lf-diff>
+
+<p><strong>2. Shared landed PR detail &amp; follow-up form (<code>LandedDetail</code>):</strong> keeps read value/failure in one <code>Reading&lt;LandedPr&gt;</code>, tags wire <code>PrBody.unavailable(reason)</code> as <code>.machine(reason)</code>, and pairs retry submission with its <code>FailureText</code> so a failed follow-up cannot lose its idempotent request ID.</p>
+<lf-diff path="swift/Loopflow/Views/LandedDetail.swift" lines="72-89">
+  <lf-note line="84">Wire-string channel enters via .machine so raw Machine output never renders as Loopflow guidance.</lf-note>
+</lf-diff>
+<lf-diff path="swift/Loopflow/Views/LandedDetail.swift" lines="192-242">
+  <lf-note line="195">One tuple replaces two optionals: clearing the note clears both submission and failure together.</lf-note>
+</lf-diff>
+
+<p><strong>3. Machine connection health (<code>MachineConnections</code>):</strong> distinguishes Desktop-authored reasons (<code>.sentence</code>), wire unreachability (<code>.machine</code>), and caught errors (<code>FailureText(error)</code>).</p>
+<lf-diff path="swift/LoopflowMac/Views/MachineConnections.swift" lines="19-37">
+  <lf-note line="32">Desktop-authored sentences move from mono to Atkinson meta; wire reason stays mono.</lf-note>
+</lf-diff>
+
+<p><strong>4. Mobile setup (<code>MobileSettings</code>):</strong> removes the hand-flattening <code>RegistryQueryError</code> catch arm so both guidance and raw diagnostic survive.</p>
+<lf-diff path="swift/LoopflowMac/Views/MobileSettings.swift" lines="50-57">
+  <lf-note line="53">Wire status error wraps explicitly as .machine while caught setup.error carries FailureText directly.</lf-note>
+</lf-diff>
+<lf-diff path="swift/LoopflowMac/Views/MobileSettings.swift" lines="148-155">
+  <lf-note line="152">Single catch delegates to FailureText(error) instead of dropping RegistryQueryError.machine.</lf-note>
+</lf-diff>
+
+<p><strong>5. Shell close confirmation (<code>WorkShellDock</code>):</strong> carries <code>FailureText</code> through <code>Close.failed</code> so <code>outcome_unknown</code> displays the uncertain-outcome guidance above the diagnostic.</p>
+<lf-diff path="swift/LoopflowMac/Work/WorkShellDock.swift" lines="174-182">
+  <lf-note line="178">Renders "It may have happened; refresh before retrying." above the raw transport message when code == outcome_unknown.</lf-note>
+</lf-diff>
+
+<p>The remaining 13 callout sites follow the identical retype: <code>WorkDetailView</code> (now also using <code>Reading&lt;WorkDetail&gt;</code>), <code>WorkSessionDeckView</code> (session feed, viewer open, insert notes, transcript paging via <code>SessionTranscriptStore</code>), <code>RepositoriesWindowView</code>/<code>RepositoriesStore</code>, <code>RepositoryCheckout</code>, <code>RepositorySetup</code>/<code>RepositorySettings</code>, <code>ScopedSettingRow</code>/<code>SettingsSearch</code>/<code>ScopedSettingsModel</code> (deleting <code>RowError.message</code>), <code>MachineFileAccess</code>, <code>SettingsTargetPicker</code>, and <code>LoopflowApp.WorkspaceOpeningFeedback</code>.</p>
+
+<h2>Trade-offs &amp; security</h2>
+<ul>
+  <li><strong>Followed the invariant instead of the Task's approximate line list:</strong> folded in six catch-fed Desktop callouts the brief missed (<code>LoopflowApp</code> opening error, <code>RepositoryCheckout</code>, <code>SettingsTargetPicker</code>, <code>MachineConnections</code> &times;2, <code>MobileSetup</code>), including a write (<code>RepositoryCheckout</code>) where <code>outcome_unknown</code> guidance matters most. Left <code>AppearanceStore</code> out because it also feeds the title-bar notice, <code>Notice</code>, and migration errors.</li>
+  <li><strong>Intentional copy / font changes:</strong> <code>MachineConnectionHealth</code>'s two Desktop-authored reasons move from mono to Atkinson <code>meta</code>. <code>PrBody.unavailable(reason)</code> and transcript <code>.unreadable(reason)</code> stay <code>.machine</code> (raw Machine output today; flipping either is a one-line change if the Machine later sends structured guidance).</li>
+  <li><strong>Snapshot baselines:</strong> two existing offscreen scenes (<code>desktop-session-failure-pane</code> and <code>desktop-shell-close-failure-pane</code>) changed their fixture errors to prove the guidance/diagnostic split; <code>SessionChatView.turnDiffFailure</code> reuses <code>ProofOfWorkStrip</code>'s layout with no new snapshot scene.</li>
+  <li><strong>Security &amp; trust boundary:</strong> Swift UI only — no auth, secrets, network, wire DTO, persistence, or Rust/Python changes. Untrusted wire and OS strings enter strictly via <code>.machine(...)</code> or <code>FailureText(error)</code>, never <code>.sentence(...)</code>. Neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed.</li>
+</ul>
+
+<h2>Fixed here</h2>
+<ul>
+  <li>Corrected two factual misstatements in PR #2449's description (shell-close uncertain-outcome guidance renders <em>above</em> the copyable diagnostic rather than under it; Mobile access now preserves both <code>RegistryQueryError</code>'s guidance sentence and any Machine diagnostic instead of replacing one with the other).</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Finish FailureText rollout: AppearanceStore, one-line Notice order, and DesignDisciplineTests ratchet" recommendation="File Task">
+  <p><strong>Context:</strong> Two related leftovers keep the FailureText contract incomplete across Desktop:</p>
+  <ul>
+    <li><code>AppearanceStore</code> (<code>swift/LoopflowMac/Design/AppearanceStore.swift:167,304,316</code> &rarr; <code>ThemeChooser.swift:20,23</code>) is the single remaining catch-fed site on <code>String</code>; its strings also feed the title-bar notice (<code>LoopflowApp.swift:373</code>), <code>Notice(failure, key: "theme")</code>, a path-prefixed migration error, and theme tests. Once migrated, no catch feeds <code>InlineCallout(machine:tone:.failure)</code> and a <code>DesignDisciplineTests</code> rule can enforce the boundary.</li>
+    <li>One-line error strings currently disagree on order: <code>ServerError.errorDescription</code> formats <code>"&lt;message&gt;. It may have happened; …"</code> while <code>FailureText.line</code> formats <code>"It may have happened; … &lt;message&gt;"</code>. <code>ScopedSettingsModel.report</code> posts <code>Notice(error.localizedDescription)</code> right beside a row callout that uses <code>FailureText</code>, showing the same uncertain save in two opposite orders (~70 <code>localizedDescription</code> calls remain across Notices and logs).</li>
+  </ul>
+  <p><strong>Options:</strong> <code>1a</code> File one bundled Task (Recommended) · <code>1b</code> File only <code>AppearanceStore</code> + <code>DesignDisciplineTests</code> · <code>1c</code> Drop.</p>
+  <p><button data-lf='{"kind":"work.create","title":"Migrate AppearanceStore to FailureText, unify one-line Notice formatting, and add DesignDisciplineTests ratchet"}'>File bundled follow-up Task</button></p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Move Reading.refreshed(by:) into Reading.swift and widen its doc comment" recommendation="Drop">
+  <p><strong>Context:</strong> <code>Reading.refreshed(by:)</code> lives in Desktop-only <code>swift/LoopflowMac/Repositories/RepositoriesStore.swift:5-10</code>, so shared views (<code>SessionChatView</code>, <code>LandedDetail</code>) hand-roll their own <code>do/catch</code> with explicit <code>CancellationError</code> checks (whereas <code>refreshed(by:)</code> currently catches cancellation as a failure). Also <code>Reading</code>'s doc comment in <code>swift/Loopflow/Services/Reading.swift:3</code> still says "one subscription" while five one-shot reads use it.</p>
+  <p><strong>Options:</strong> <code>2a</code> Drop — harmless and the shared views have a real cancellation difference (Recommended) · <code>2b</code> File a small Task to move a cancellation-aware <code>refreshed(by:)</code> into <code>Reading.swift</code> and update the doc comment.</p>
+  <p><button data-lf='{"kind":"work.create","title":"Move cancellation-aware Reading.refreshed(by:) to Loopflow/Services/Reading.swift and update doc comment"}'>File Reading.refreshed Task</button></p>
+</lf-component>
+
+<h3>Dropped (no action)</h3>
+<ul>
+  <li><code>ScopedSettingsModel.fileAccess</code> (<code>Result&lt;FileAccess?, Error&gt;</code>) and <code>RowError.isConflict</code> retain raw <code>Error</code> / conflict state because <code>FailureText</code> intentionally drops server error codes.</li>
+  <li><code>LandedDetail.failure</code> joins two distinct channels (thrown read error vs wire <code>PrBody.unavailable</code>); the computed property is the right single join point.</li>
+  <li><code>SessionChatView.turnDiffFailure</code> and <code>ProofOfWorkStrip</code> hand-build title + <code>inlineText</code> + Retry; promoting those quiet in-flow rows to <code>InlineCallout</code> is a separate visual choice.</li>
+  <li><code>PrBody.unavailable(reason)</code> and transcript <code>.unreadable(reason)</code> are tagged <code>.machine</code>; only revisit if the Machine starts sending structured guidance on the wire.</li>
+  <li><code>WorkDetailView.detail</code> keeping the previous Work's detail under an error callout when switching Works fails is pre-existing behavior outside this change.</li>
+</ul>
+
+<h2>Open questions</h2>
+<div data-choice="q1" data-label="1. FailureText follow-up (f1)">
+  <p><strong>1.</strong> How should we handle the remaining <code>AppearanceStore</code> callouts, one-line <code>Notice</code> ordering, and <code>DesignDisciplineTests</code> ratchet?</p>
+  <button data-value="1a">1a — File one bundled Task (Recommended)</button>
+  <button data-value="1b">1b — File only AppearanceStore + DesignDisciplineTests</button>
+  <button data-value="1c">1c — Drop</button>
+</div>
+
+<div data-choice="q2" data-label="2. Reading.refreshed(by:) placement (f2)">
+  <p><strong>2.</strong> Should we move <code>Reading.refreshed(by:)</code> out of <code>RepositoriesStore.swift</code> into <code>Reading.swift</code>?</p>
+  <button data-value="2a">2a — Drop (Recommended)</button>
+  <button data-value="2b">2b — File a small Task with cancellation-aware refreshed(by:)</button>
+</div>
+
+<div data-choice="q3" data-label="3. Six folded-in catch sites">
+  <p><strong>3.</strong> Keep the six folded-in direct-catch sites beyond the Task's original line list (<code>LoopflowApp</code>, <code>RepositoryCheckout</code>, <code>SettingsTargetPicker</code>, <code>MachineConnections</code> &times;2, <code>MobileSetup</code>)?</p>
+  <button data-value="3a">3a — Keep all 19 surfaces as built (Recommended)</button>
+  <button data-value="3b">3b — Trim back to the original 13 named sites</button>
+</div>

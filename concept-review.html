@@ -1155,8 +1155,8 @@ button.lf-mark-number {
 
 <p>
   Area: how a Task gets its place in the plan order, for one repository holding 2,000+ Tasks
-  spread over the repository's own list and several linked tracker Projects. Reviewed at plan
-  stage: no production code has changed since the base, so every "after" below is proposed.
+  spread over the repository's own list and several linked tracker Projects. Reviewed against
+  built code at <code>3e3200955</code>. Decision: iterate once, for one failing wire test.
 </p>
 
 <h2>Domain concepts against the code</h2>
@@ -1167,29 +1167,29 @@ button.lf-mark-number {
   </thead>
   <tbody>
     <tr>
-      <td>A board: the Tasks ordered together (a linked Project, an Area before it links, or the repository's standalone Tasks)</td>
-      <td><code>scope_for_work</code> + <code>placement_subtree</code>, a recursive walk of the Work tree</td>
-      <td>Matches. Stays the one owner of membership for reorders and tracker order.</td>
+      <td>A board: the Tasks ordered together</td>
+      <td><code>scope_for_work</code> + <code>placement_subtree</code>, now reached only from reorders and tracker order</td>
+      <td>Matches. One owner of membership; creation no longer asks it.</td>
     </tr>
     <tr>
       <td>Order within a board</td>
       <td><code>ORDER BY planning_rank, id</code> over the board's members</td>
-      <td>Matches. Every reader compares keys only inside one board.</td>
+      <td>Matches.</td>
     </tr>
     <tr>
       <td>"Put the new Task last"</td>
-      <td><code>next_rank</code> walks the whole board to find its highest key</td>
-      <td>Mismatch. Appending needs a key above the board's, not the board itself. This walk is the remaining O(N) write.</td>
+      <td><code>next_rank(conn, repository)</code>: one seek on <code>tasks_sync_channel_rank</code></td>
+      <td>Matches. The index has no predicate, so every board member is in it.</td>
     </tr>
     <tr>
-      <td>A Task (order member)</td>
-      <td><code>work_kind_sql = 'task'</code>: any row that is not the repository, the Personal root, or an Area. A named Work with a tracker issue is a Task.</td>
-      <td>The plan's index predicate (<code>short_name IS NULL</code>) used a narrower definition. Fixed in the plan.</td>
+      <td>Rank as an opaque key</td>
+      <td>Storage tests now assert order. One wire fixture still pins a fresh Task at <code>0</code>.</td>
+      <td>Mismatch, and it fails a test. See below.</td>
     </tr>
     <tr>
       <td>Rank as people and agents meet it</td>
-      <td>Read: <code>rank</code> in <code>lf work show --json</code> is the stored key. Write: <code>lf work update --rank N</code> is a zero-based position.</td>
-      <td>One name, two meanings. Deferred, with cost below.</td>
+      <td>Read: <code>rank</code> is the stored key. Write: <code>--rank N</code> is a zero-based position.</td>
+      <td>One name, two meanings. Deferred.</td>
     </tr>
   </tbody>
 </table>
@@ -1197,108 +1197,196 @@ button.lf-mark-number {
 <h2>Biggest mismatch and recommendation</h2>
 
 <p>
-  The plan's direction is right: a new Task does not need its board, only a key higher than
-  anything on it, and every board sits inside one repository channel. The plan then kept three
-  filters on the index (not the repository row, <code>short_name IS NULL</code>, not deleted) so
-  that raw keys would still start at 0. Those filters break the guarantee they were meant to
-  decorate.
+  The storage change is what the plan asked for and nothing more. What it missed is the first
+  place the new key shows on the wire: the repository row shares its own channel and holds key
+  <code>0</code>, so the first Task in any repository now reads <code>rank: 1</code>.
+  <code>local_planning::public_local_plan_matches_desktop</code> compares that Task against a
+  pinned fixture and fails.
 </p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p><strong>Today</strong>: walk the board, take its maximum.</p>
-    <div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/planning_order.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/planning_order.rs</span><span class="lf-codeblock-range">:37-48</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>pub(super) fn next_rank(conn: &amp;Connection, parent: &amp;str) -&gt; StoreResult&lt;u32&gt; {</td></tr>
-<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>    let (work, provider) = scope_for_work(conn, parent, &quot;t.id&quot;)?;</td></tr>
-<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>    let placement = placement_subtree(&quot;?1&quot;, &quot;?2&quot;);</td></tr>
-<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>    Ok(conn</td></tr>
-<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>        .prepare_cached(&amp;format!(</td></tr>
-<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>            &quot;{placement} SELECT COALESCE(max(t.planning_rank)+1,0)</td></tr>
-<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>         FROM placement member CROSS JOIN tasks t ON t.id=member.id</td></tr>
-<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>         WHERE {}&quot;,</td></tr>
-<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>            order_member()</td></tr>
-<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>        ))?</td></tr>
-<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>        .query_row(params![work, provider], |row| row.get(0))?)</td></tr>
-<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>}</td></tr>
+    <p><strong>Committed</strong>: the append, and the fixture that still expects a dense start.</p>
+    <div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/planning_order.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/planning_order.rs</span><span class="lf-codeblock-range">:38-44</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>/// Ranks are sort keys. Every board is a subset of its repository, so one</td></tr>
+<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>/// index seek appends to any board, even when its keys have gaps.</td></tr>
+<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>pub(super) fn next_rank(conn: &amp;Connection, repository: &amp;RepositoryId) -&gt; StoreResult&lt;u32&gt; {</td></tr>
+<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>    Ok(conn</td></tr>
+<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>        .prepare_cached(&quot;SELECT COALESCE(MAX(planning_rank)+1,0) FROM tasks WHERE sync_channel=?1&quot;)?</td></tr>
+<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>        .query_row([repository.as_str()], |row| row.get(0))?)</td></tr>
+<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>}</td></tr>
 </tbody></table></div></div>
-    <p><strong>Plan as written (proposed)</strong>: a filtered index.</p>
-    <pre><code>CREATE INDEX tasks_sync_channel_rank
-    ON tasks(sync_channel, planning_rank)
-    WHERE id &lt;&gt; sync_channel AND short_name IS NULL
-      AND planning_deleted_at IS NULL;</code></pre>
-    <p>
-      A Task named in Loopflow and linked to a tracker issue has both <code>short_name</code> and
-      <code>external_issue_id</code>. It is a board member and is missing from this index, so the
-      next Task created on its board can take a key at or below it and sort ahead of it.
-    </p>
+    <div class="lf-codeblock" data-path="tests/fixtures/dto/local_task.json"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">tests/fixtures/dto/local_task.json</span><span class="lf-codeblock-range">:78-82</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="78"><td class="lf-ln lf-ln-single">78</td><td>      &quot;id&quot;: &quot;task_0123456789ab40008000000000000001&quot;,</td></tr>
+<tr class="lf-code-row" data-line="79"><td class="lf-ln lf-ln-single">79</td><td>      &quot;identifier&quot;: &quot;012345&quot;,</td></tr>
+<tr class="lf-code-row" data-line="80"><td class="lf-ln lf-ln-single">80</td><td>      &quot;rank&quot;: 0,</td></tr>
+<tr class="lf-code-row" data-line="81"><td class="lf-ln lf-ln-single">81</td><td>      &quot;sync&quot;: {</td></tr>
+<tr class="lf-code-row" data-line="82"><td class="lf-ln lf-ln-single">82</td><td>        &quot;actions&quot;: []</td></tr>
+</tbody></table></div></div>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p><strong>Recommended (proposed, now in <code>plan.md</code>)</strong>: no filter.</p>
-    <pre><code>DROP INDEX idx_tasks_sync_channel;
-CREATE INDEX tasks_sync_channel_rank
-    ON tasks(sync_channel, planning_rank);
-
-SELECT COALESCE(MAX(planning_rank)+1,0)
-FROM tasks WHERE sync_channel=?1;</code></pre>
+    <p><strong>Recommended</strong>: the fixture records the key that is served.</p>
+    <pre><code>      "rank": 1,</code></pre>
     <p>
-      The indexed set is the whole channel, so it contains every board by construction. A Task
-      restored after deletion cannot tie with one created meanwhile. The existing
-      <code>tasks(sync_channel)</code> index is a prefix of the new one and leaves in the same
-      migration. No statistics row has to be invented for the query-plan tests.
-    </p>
-    <p>
-      Probe on 5,000 rows, before and after <code>ANALYZE</code>:
-      <code>SEARCH tasks USING COVERING INDEX tasks_sync_channel_rank (sync_channel=?)</code>,
-      one <code>SeekLE</code> and out.
+      The Rust test is the fixture's only reader. The other way out, an
+      <code>id &lt;&gt; sync_channel</code> filter in <code>next_rank</code> so the first key is
+      <code>0</code> again, is the decoration the plan review already removed: it buys a familiar
+      number and gives up the covering seek.
     </p>
   
   </div>
 </div>
 
 
-<p>What defines a Task, as the order code reads it:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/work_detail.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/work_detail.rs</span><span class="lf-codeblock-range">:138-147</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td>pub(super) fn work_kind_sql(alias: &amp;str) -&gt; String {</td></tr>
-<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>    format!(</td></tr>
-<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>        &quot;CASE WHEN {alias}.id=&#39;{}&#39; THEN &#39;personal_root&#39;</td></tr>
-<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>              WHEN {alias}.id IS {alias}.sync_channel THEN &#39;repository&#39;</td></tr>
-<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>              WHEN {alias}.short_name IS NOT NULL AND {alias}.external_issue_id IS NULL THEN &#39;area&#39;</td></tr>
-<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>              ELSE &#39;task&#39; END&quot;,</td></tr>
-<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>        WorkId::PERSONAL_ROOT_ID</td></tr>
-<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>    )</td></tr>
-<tr class="lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td></td></tr>
+<p>The whole production change:</p>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/planning_order.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/planning_order.rs</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -7,6 +7,7 @@ use super::tracker_actions::{self, ActionKind, ActionOwner};</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="7" data-line="7"><td class="lf-ln lf-ln-old">7</td><td class="lf-ln lf-ln-new">7</td><td class="lf-sign"> </td><td>use super::work_detail::work_kind_sql;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="8" data-line="8"><td class="lf-ln lf-ln-old">8</td><td class="lf-ln lf-ln-new">8</td><td class="lf-sign"> </td><td>use super::work_records::PROJECT_DESTINATION;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="9" data-line="9"><td class="lf-ln lf-ln-old">9</td><td class="lf-ln lf-ln-new">9</td><td class="lf-sign"> </td><td>use crate::work::ancestry::{nearest_area, nearest_project_link, placement_subtree};</td></tr>
+<tr class="lf-add lf-code-row" data-line="10"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">10</td><td class="lf-sign">+</td><td>use loopflow_model::durable::RepositoryId;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="10" data-line="11"><td class="lf-ln lf-ln-old">10</td><td class="lf-ln lf-ln-new">11</td><td class="lf-sign"> </td><td>use loopflow_model::plan::WorkValue as Edit;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="11" data-line="12"><td class="lf-ln lf-ln-old">11</td><td class="lf-ln lf-ln-new">12</td><td class="lf-sign"> </td><td>use rusqlite::{params, Connection, OptionalExtension};</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="12" data-line="13"><td class="lf-ln lf-ln-old">12</td><td class="lf-ln lf-ln-new">13</td><td class="lf-sign"> </td><td>use serde_json::json;</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -16,7 +17,7 @@ use crate::{StoreError, StoreResult};</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="16" data-line="17"><td class="lf-ln lf-ln-old">16</td><td class="lf-ln lf-ln-new">17</td><td class="lf-sign"> </td><td>use loopflow_model::id::WorkId;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="17" data-line="18"><td class="lf-ln lf-ln-old">17</td><td class="lf-ln lf-ln-new">18</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="18" data-line="19"><td class="lf-ln lf-ln-old">18</td><td class="lf-ln lf-ln-new">19</td><td class="lf-sign"> </td><td>pub(super) fn reorder_in(conn: &amp;Connection, task: &amp;Task, rank: u32) -&gt; StoreResult&lt;()&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="19"><td class="lf-ln lf-ln-old">19</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let (work, provider) = scope_for_work(conn, task.id.as_str(), &quot;t.parent_task_id&quot;)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="20"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">20</td><td class="lf-sign">+</td><td>    let (work, provider) = scope_for_work(conn, &amp;task.id)?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="20" data-line="21"><td class="lf-ln lf-ln-old">20</td><td class="lf-ln lf-ln-new">21</td><td class="lf-sign"> </td><td>    let mut order = members_in(conn, work.as_str(), provider.as_deref())?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="21" data-line="22"><td class="lf-ln lf-ln-old">21</td><td class="lf-ln lf-ln-new">22</td><td class="lf-sign"> </td><td>    let from = order</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="22" data-line="23"><td class="lf-ln lf-ln-old">22</td><td class="lf-ln lf-ln-new">23</td><td class="lf-sign"> </td><td>        .iter()</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -34,24 +35,16 @@ pub(super) fn reorder_in(conn: &amp;Connection, task: &amp;Task, rank: u32) -&gt; StoreResu</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="34" data-line="35"><td class="lf-ln lf-ln-old">34</td><td class="lf-ln lf-ln-new">35</td><td class="lf-sign"> </td><td>    Ok(())</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="35" data-line="36"><td class="lf-ln lf-ln-old">35</td><td class="lf-ln lf-ln-new">36</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="36" data-line="37"><td class="lf-ln lf-ln-old">36</td><td class="lf-ln lf-ln-new">37</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="37"><td class="lf-ln lf-ln-old">37</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>pub(super) fn next_rank(conn: &amp;Connection, parent: &amp;str) -&gt; StoreResult&lt;u32&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="38"><td class="lf-ln lf-ln-old">38</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let (work, provider) = scope_for_work(conn, parent, &quot;t.id&quot;)?;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="39"><td class="lf-ln lf-ln-old">39</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let placement = placement_subtree(&quot;?1&quot;, &quot;?2&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="38"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">38</td><td class="lf-sign">+</td><td>/// Ranks are sort keys. Every board is a subset of its repository, so one</td></tr>
+<tr class="lf-add lf-code-row" data-line="39"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">39</td><td class="lf-sign">+</td><td>/// index seek appends to any board, even when its keys have gaps.</td></tr>
+<tr class="lf-add lf-code-row" data-line="40"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">40</td><td class="lf-sign">+</td><td>pub(super) fn next_rank(conn: &amp;Connection, repository: &amp;RepositoryId) -&gt; StoreResult&lt;u32&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="40" data-line="41"><td class="lf-ln lf-ln-old">40</td><td class="lf-ln lf-ln-new">41</td><td class="lf-sign"> </td><td>    Ok(conn</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="41"><td class="lf-ln lf-ln-old">41</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .prepare_cached(&amp;format!(</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="42"><td class="lf-ln lf-ln-old">42</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            &quot;{placement} SELECT COALESCE(max(t.planning_rank)+1,0)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="43"><td class="lf-ln lf-ln-old">43</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>         FROM placement member CROSS JOIN tasks t ON t.id=member.id</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="44"><td class="lf-ln lf-ln-old">44</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>         WHERE {}&quot;,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="45"><td class="lf-ln lf-ln-old">45</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            order_member()</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="46"><td class="lf-ln lf-ln-old">46</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        ))?</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="47"><td class="lf-ln lf-ln-old">47</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .query_row(params![work, provider], |row| row.get(0))?)</td></tr>
+<tr class="lf-add lf-code-row" data-line="42"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">42</td><td class="lf-sign">+</td><td>        .prepare_cached(&quot;SELECT COALESCE(MAX(planning_rank)+1,0) FROM tasks WHERE sync_channel=?1&quot;)?</td></tr>
+<tr class="lf-add lf-code-row" data-line="43"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">43</td><td class="lf-sign">+</td><td>        .query_row([repository.as_str()], |row| row.get(0))?)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="48" data-line="44"><td class="lf-ln lf-ln-old">48</td><td class="lf-ln lf-ln-new">44</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="49" data-line="45"><td class="lf-ln lf-ln-old">49</td><td class="lf-ln lf-ln-new">45</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="50"><td class="lf-ln lf-ln-old">50</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>fn scope_for_work(</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="51"><td class="lf-ln lf-ln-old">51</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    conn: &amp;Connection,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="52"><td class="lf-ln lf-ln-old">52</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    id: &amp;str,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="53"><td class="lf-ln lf-ln-old">53</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    start: &amp;str,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="54"><td class="lf-ln lf-ln-old">54</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>) -&gt; StoreResult&lt;(WorkId, Option&lt;String&gt;)&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="46"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">46</td><td class="lf-sign">+</td><td>fn scope_for_work(conn: &amp;Connection, id: &amp;WorkId) -&gt; StoreResult&lt;(WorkId, Option&lt;String&gt;)&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="47"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">47</td><td class="lf-sign">+</td><td>    let start = &quot;t.parent_task_id&quot;;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="55" data-line="48"><td class="lf-ln lf-ln-old">55</td><td class="lf-ln lf-ln-new">48</td><td class="lf-sign"> </td><td>    let link = nearest_project_link(start, &quot;NULL&quot;);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="56" data-line="49"><td class="lf-ln lf-ln-old">56</td><td class="lf-ln lf-ln-new">49</td><td class="lf-sign"> </td><td>    let area = nearest_area(start);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="57" data-line="50"><td class="lf-ln lf-ln-old">57</td><td class="lf-ln lf-ln-new">50</td><td class="lf-sign"> </td><td>    Ok(conn</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -261,6 +254,54 @@ fn apply_order(conn: &amp;Connection, order: &amp;[String], origin: WriteOrigin) -&gt; Stor</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="261" data-line="254"><td class="lf-ln lf-ln-old">261</td><td class="lf-ln lf-ln-new">254</td><td class="lf-sign"> </td><td>mod tests {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="262" data-line="255"><td class="lf-ln lf-ln-old">262</td><td class="lf-ln lf-ln-new">255</td><td class="lf-sign"> </td><td>    use super::*;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="263" data-line="256"><td class="lf-ln lf-ln-old">263</td><td class="lf-ln lf-ln-new">256</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="257"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">257</td><td class="lf-sign">+</td><td>    #[test]</td></tr>
+<tr class="lf-add lf-code-row" data-line="258"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">258</td><td class="lf-sign">+</td><td>    fn append_preserves_order_across_named_issues_and_restores() {</td></tr>
+<tr class="lf-add lf-code-row" data-line="259"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">259</td><td class="lf-sign">+</td><td>        let home = tempfile::tempdir().unwrap();</td></tr>
+<tr class="lf-add lf-code-row" data-line="260"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">260</td><td class="lf-sign">+</td><td>        let store = crate::test_fixture::open(&amp;home.path().join(&quot;db&quot;)).unwrap();</td></tr>
+<tr class="lf-add lf-code-row" data-line="261"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">261</td><td class="lf-sign">+</td><td>        let repo = crate::test_fixture::repository(&amp;store, &quot;/repo&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="262"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">262</td><td class="lf-sign">+</td><td>        let append = || {</td></tr>
+<tr class="lf-add lf-code-row" data-line="263"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">263</td><td class="lf-sign">+</td><td>            store</td></tr>
+<tr class="lf-add lf-code-row" data-line="264"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">264</td><td class="lf-sign">+</td><td>                .create_task(&amp;crate::work::task::NewTask {</td></tr>
+<tr class="lf-add lf-code-row" data-line="265"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">265</td><td class="lf-sign">+</td><td>                    id: WorkId::new(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="266"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">266</td><td class="lf-sign">+</td><td>                    repository_id: repo.clone(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="267"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">267</td><td class="lf-sign">+</td><td>                    project_id: None,</td></tr>
+<tr class="lf-add lf-code-row" data-line="268"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">268</td><td class="lf-sign">+</td><td>                    parent_task_id: None,</td></tr>
+<tr class="lf-add lf-code-row" data-line="269"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">269</td><td class="lf-sign">+</td><td>                    title: &quot;Append&quot;.into(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="270"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">270</td><td class="lf-sign">+</td><td>                    description: String::new(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="271"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">271</td><td class="lf-sign">+</td><td>                    due_date: None,</td></tr>
+<tr class="lf-add lf-code-row" data-line="272"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">272</td><td class="lf-sign">+</td><td>                })</td></tr>
+<tr class="lf-add lf-code-row" data-line="273"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">273</td><td class="lf-sign">+</td><td>                .unwrap()</td></tr>
+<tr class="lf-add lf-code-row" data-line="274"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">274</td><td class="lf-sign">+</td><td>        };</td></tr>
+<tr class="lf-add lf-code-row" data-line="275"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">275</td><td class="lf-sign">+</td><td>        let named = append();</td></tr>
+<tr class="lf-add lf-code-row" data-line="276"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">276</td><td class="lf-sign">+</td><td>        store.conn.lock().unwrap().execute(</td></tr>
+<tr class="lf-add lf-code-row" data-line="277"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">277</td><td class="lf-sign">+</td><td>            &quot;UPDATE tasks SET short_name=&#39;named&#39;,external_issue_id=&#39;ticket&#39;,planning_rank=42 WHERE id=?1&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="278"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">278</td><td class="lf-sign">+</td><td>            [&amp;named.id],</td></tr>
+<tr class="lf-add lf-code-row" data-line="279"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">279</td><td class="lf-sign">+</td><td>        ).unwrap();</td></tr>
+<tr class="lf-add lf-code-row" data-line="280"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">280</td><td class="lf-sign">+</td><td>        let hidden = append();</td></tr>
+<tr class="lf-add lf-code-row" data-line="281"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">281</td><td class="lf-sign">+</td><td>        assert!(hidden.rank &gt; 42);</td></tr>
+<tr class="lf-add lf-code-row" data-line="282"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">282</td><td class="lf-sign">+</td><td>        store</td></tr>
+<tr class="lf-add lf-code-row" data-line="283"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">283</td><td class="lf-sign">+</td><td>            .conn</td></tr>
+<tr class="lf-add lf-code-row" data-line="284"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">284</td><td class="lf-sign">+</td><td>            .lock()</td></tr>
+<tr class="lf-add lf-code-row" data-line="285"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">285</td><td class="lf-sign">+</td><td>            .unwrap()</td></tr>
+<tr class="lf-add lf-code-row" data-line="286"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">286</td><td class="lf-sign">+</td><td>            .execute(</td></tr>
+<tr class="lf-add lf-code-row" data-line="287"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">287</td><td class="lf-sign">+</td><td>                &quot;UPDATE tasks SET planning_deleted_at=1 WHERE id=?1&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="288"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">288</td><td class="lf-sign">+</td><td>                [&amp;hidden.id],</td></tr>
+<tr class="lf-add lf-code-row" data-line="289"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">289</td><td class="lf-sign">+</td><td>            )</td></tr>
+<tr class="lf-add lf-code-row" data-line="290"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">290</td><td class="lf-sign">+</td><td>            .unwrap();</td></tr>
+<tr class="lf-add lf-code-row" data-line="291"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">291</td><td class="lf-sign">+</td><td>        let last = append();</td></tr>
+<tr class="lf-add lf-code-row" data-line="292"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">292</td><td class="lf-sign">+</td><td>        assert!(last.rank &gt; hidden.rank);</td></tr>
+<tr class="lf-add lf-code-row" data-line="293"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">293</td><td class="lf-sign">+</td><td>        let conn = store.conn.lock().unwrap();</td></tr>
+<tr class="lf-add lf-code-row" data-line="294"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">294</td><td class="lf-sign">+</td><td>        conn.execute(</td></tr>
+<tr class="lf-add lf-code-row" data-line="295"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">295</td><td class="lf-sign">+</td><td>            &quot;UPDATE tasks SET planning_deleted_at=NULL WHERE id=?1&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="296"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">296</td><td class="lf-sign">+</td><td>            [&amp;hidden.id],</td></tr>
+<tr class="lf-add lf-code-row" data-line="297"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">297</td><td class="lf-sign">+</td><td>        )</td></tr>
+<tr class="lf-add lf-code-row" data-line="298"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">298</td><td class="lf-sign">+</td><td>        .unwrap();</td></tr>
+<tr class="lf-add lf-code-row" data-line="299"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">299</td><td class="lf-sign">+</td><td>        assert_eq!(</td></tr>
+<tr class="lf-add lf-code-row" data-line="300"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">300</td><td class="lf-sign">+</td><td>            members_in(&amp;conn, repo.as_str(), None).unwrap(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="301"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">301</td><td class="lf-sign">+</td><td>            [named.id.as_str(), hidden.id.as_str(), last.id.as_str()]</td></tr>
+<tr class="lf-add lf-code-row" data-line="302"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">302</td><td class="lf-sign">+</td><td>        );</td></tr>
+<tr class="lf-add lf-code-row" data-line="303"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">303</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="304"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">304</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="264" data-line="305"><td class="lf-ln lf-ln-old">264</td><td class="lf-ln lf-ln-new">305</td><td class="lf-sign"> </td><td>    #[test]</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="265" data-line="306"><td class="lf-ln lf-ln-old">265</td><td class="lf-ln lf-ln-new">306</td><td class="lf-sign"> </td><td>    fn personal_root_is_never_an_order_member() {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="266" data-line="307"><td class="lf-ln lf-ln-old">266</td><td class="lf-ln lf-ln-new">307</td><td class="lf-sign"> </td><td>        let home = tempfile::tempdir().unwrap();</td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/migrations/task_sync_channel_rank.sql"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/migrations/task_sync_channel_rank.sql</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -0,0 +1,2 @@</td></tr>
+<tr class="lf-add lf-code-row" data-line="1"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1</td><td class="lf-sign">+</td><td>DROP INDEX idx_tasks_sync_channel;</td></tr>
+<tr class="lf-add lf-code-row" data-line="2"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2</td><td class="lf-sign">+</td><td>CREATE INDEX tasks_sync_channel_rank ON tasks(sync_channel, planning_rank);</td></tr>
 </tbody></table></div></div>
 
-<p>
-  What someone sees: the first Task in a repository may report <code>rank: 1</code> rather than
-  <code>0</code>, and a Task on a second board reports a key that continues from the first
-  board. List order is unchanged everywhere. A reorder still renumbers its board from 0.
-</p>
-
 <h2>Review targets</h2>
-<p><code>plan.md</code> has no <code>## Review targets</code> yet; none are needed before code exists. The fixes went straight into the plan.</p>
+<ul>
+  <li>
+    <strong>Unmet.</strong> <code>public_local_plan_matches_desktop</code> passes. Evidence:
+    37 of 38 <code>local_planning::</code> and <code>planning_lookup_tests::</code> tests pass on
+    <code>3e3200955</code>; this one reports <code>rank: 1</code> against a pinned <code>0</code>.
+  </li>
+  <li>
+    <strong>Unchecked.</strong> No other test pins a fresh Task's raw key. The remaining
+    candidates in the <code>loopflow</code> crate are listed in <code>plan.md</code> with the
+    command.
+  </li>
+</ul>
+<p>
+  The plan's own acceptance check holds: six storage tests pass, the seek is
+  <code>SEARCH tasks USING COVERING INDEX tasks_sync_channel_rank (sync_channel=?)</code> before
+  and after <code>ANALYZE</code>, creation runs the same statement count at 20 and 2,000 Tasks on
+  both board kinds, and <code>check_migrations.py</code> accepts the index swap.
+</p>
 
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. Index predicate excluded real board members</span>
+    <span class="lf-decision-title">1. A wire fixture pins the first Task at rank 0</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-  <p>
-    <em>This work.</em> Applied to <code>plan.md</code>: plain index, predicate-free query, and a
-    new test that a Task created on a board lands after a named tracker Task and after a restored
-    Task. Reversible.
-  </p>
+  <p><em>This work.</em> One line in <code>tests/fixtures/dto/local_task.json</code>. Reversible.</p>
 </div>
-  <div data-choice="f1" data-label="1. Index predicate excluded real board members">
+  <div data-choice="f1" data-label="1. A wire fixture pins the first Task at rank 0">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1308,80 +1396,21 @@ FROM tasks WHERE sync_channel=?1;</code></pre>
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. Two indexes led by sync_channel</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p>
-    <em>This work.</em> The new index replaces <code>idx_tasks_sync_channel</code> rather than
-    joining it. Nothing names the old index. If <code>scripts/check_migrations.py</code> refuses
-    the drop, both stay and the plan says to record that.
-  </p>
-</div>
-  <div data-choice="f2" data-label="2. Two indexes led by sync_channel">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f3">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">3. Skipping save_issue_link on new Tasks</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
-  </div>
-  <div class="lf-decision-body">
-  <p>
-    <em>This work, removed from the plan.</em> The step replaced <code>created ||</code> with a
-    check over four field variants to save two statements that cost the same at any plan size.
-    It adds a guard and does nothing for growth. If the unfiltered scan assertion points at a
-    statement in there, the fix is that statement's plan.
-  </p>
-  <div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/planning_write.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/planning_write.rs</span><span class="lf-codeblock-range">:438-448</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="438"><td class="lf-ln lf-ln-single">438</td><td>    if table == &quot;tasks&quot;</td></tr>
-<tr class="lf-code-row" data-line="439"><td class="lf-ln lf-ln-single">439</td><td>        &amp;&amp; (created</td></tr>
-<tr class="lf-code-row" data-line="440"><td class="lf-ln lf-ln-single">440</td><td>            || values.iter().any(|value| {</td></tr>
-<tr class="lf-code-row" data-line="441"><td class="lf-ln lf-ln-single">441</td><td>                matches!(</td></tr>
-<tr class="lf-code-row" data-line="442"><td class="lf-ln lf-ln-single">442</td><td>                    value,</td></tr>
-<tr class="lf-code-row" data-line="443"><td class="lf-ln lf-ln-single">443</td><td>                    TaskLinearId(_) | TaskIdentifier(_) | TaskUrl(_) | TaskTeam(_)</td></tr>
-<tr class="lf-code-row" data-line="444"><td class="lf-ln lf-ln-single">444</td><td>                )</td></tr>
-<tr class="lf-code-row" data-line="445"><td class="lf-ln lf-ln-single">445</td><td>            }))</td></tr>
-<tr class="lf-code-row" data-line="446"><td class="lf-ln lf-ln-single">446</td><td>    {</td></tr>
-<tr class="lf-code-row" data-line="447"><td class="lf-ln lf-ln-single">447</td><td>        super::work_records::save_issue_link(conn, id, origin)?;</td></tr>
-<tr class="lf-code-row" data-line="448"><td class="lf-ln lf-ln-single">448</td><td>    }</td></tr>
-</tbody></table></div></div>
-</div>
-  <div data-choice="f3" data-label="3. Skipping save_issue_link on new Tasks">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f4">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">4. rank reads a key, --rank writes a position</span>
+    <span class="lf-decision-title">2. rank reads a key, --rank writes a position</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
   <p>
-    <em>Separate outcome.</em> <code>lf work update --rank</code> is documented as "Zero-based
-    position in the Project's Work order". The <code>rank</code> on the wire is the stored key.
-    They already disagree after a delete, a move between boards, or a tracker order; after this
-    change they disagree on any board that has not been reordered. An agent that reads a
-    neighbour's <code>rank</code> and writes it back sends the Task to the end.
-  </p>
-  <p>
-    Simplest end state: remove <code>rank</code> from <code>Work</code> on the wire. Swift decodes
-    it and never reads it, and lists already arrive in order. Cost: the Rust and Swift contract
-    types, <code>tests/fixtures/dto/</code>, and moving <code>waves.rs::task_sort_key</code> onto
-    the storage order. Removing a wire field is not undoable for released readers, which is why
-    it does not ride along here.
+    <em>Separate outcome.</em> After this change the two disagree on any board that has not been
+    reordered, including a repository's very first Task. An agent that reads a neighbour's
+    <code>rank</code> and writes it back sends the Task to the end. Simplest end state: remove
+    <code>rank</code> from <code>Work</code> on the wire; Swift decodes it and never reads it.
+    Cost: the Rust and Swift contract types, <code>tests/fixtures/dto/</code>, and moving
+    <code>waves.rs::task_sort_key</code> onto the storage order. Removing a wire field cannot be
+    undone for released readers, which is why it does not ride along here.
   </p>
 </div>
-  <div data-choice="f4" data-label="4. rank reads a key, --rank writes a position">
+  <div data-choice="f2" data-label="2. rank reads a key, --rank writes a position">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1392,29 +1421,19 @@ FROM tasks WHERE sync_channel=?1;</code></pre>
 <h3>Notes</h3>
 <ul>
   <li>
-    <code>MAX(planning_rank)+1</code> fails the <code>u32</code> read if a synced key ever sits at
-    the ceiling. Same exposure as today's per-board maximum. No real case found.
+    A synced key at the <code>u32</code> ceiling used to stop creation on one board; it now stops
+    it across the repository until that board is reordered. No real case found.
   </li>
   <li>
-    Personal Work has no <code>sync_channel</code>, and <code>create_task</code> only runs for a
-    registered repository, so <code>next_rank</code> never sees it.
-  </li>
-  <li>
-    CLI tests that pin a fresh Task's raw <code>rank</code>
-    (<code>rust/loopflow/tests/work/local_planning.rs</code> lines 531, 535, 1633, 1711) are
-    candidates to move to order assertions.
-  </li>
-  <li>
-    The October measurement that opened this Task (70 s for 256 Tasks) was already retired by
-    the plan hub work, and <code>lf-world</code> is gone. The plan's choice to prove flat cost in
-    storage tests instead of rebuilding a 2,048-Task recipe stands.
+    <code>plan.md</code> carried a duplicated block of four sections after <code>## Passes</code>;
+    removed in this pass. No content was lost.
   </li>
 </ul>
 
 <h2>Open questions</h2>
-<p>None block the build. Finding 4 is the only choice that cannot be undone once shipped, and it is not part of this Task.</p>
+<p>None block the build. Finding 2 is the only choice that cannot be undone once shipped, and it is not part of this Task.</p>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-541"},"steer":{"kind":"work","work_id":"task_1df2f277a28f4a44b1cdacfc3fc9fd0e"},"operations":[],"images":[],"base":"8f36c8f9772d4a4d2d404b93eff883380fc2cf6d","head":"8f36c8f97","path":".lf/scratch/concept-review.html","build_id":"6b507acfb959ef21","controls":[{"kind":"choice","id":"f1","label":"1. Index predicate excluded real board members","reference":"`.lf/scratch/concept-review.html` § 1. Index predicate excluded real board members: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. Two indexes led by sync_channel","reference":"`.lf/scratch/concept-review.html` § 2. Two indexes led by sync_channel: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Skipping save_issue_link on new Tasks","reference":"`.lf/scratch/concept-review.html` § 3. Skipping save_issue_link on new Tasks: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. rank reads a key, --rank writes a position","reference":"`.lf/scratch/concept-review.html` § 4. rank reads a key, --rank writes a position: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":63,"min_revision":63}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-541"},"steer":{"kind":"work","work_id":"task_1df2f277a28f4a44b1cdacfc3fc9fd0e"},"operations":[],"images":[],"base":"8f36c8f9772d4a4d2d404b93eff883380fc2cf6d","head":"3e3200955","path":".lf/scratch/concept-review.html","build_id":"d4adbbec6a2d8652","controls":[{"kind":"choice","id":"f1","label":"1. A wire fixture pins the first Task at rank 0","reference":"`.lf/scratch/concept-review.html` § 1. A wire fixture pins the first Task at rank 0: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. rank reads a key, --rank writes a position","reference":"`.lf/scratch/concept-review.html` § 2. rank reads a key, --rank writes a position: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":63,"min_revision":63}}</script>
 <script>
 (function () {
   "use strict";

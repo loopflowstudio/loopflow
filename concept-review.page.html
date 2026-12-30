@@ -1,173 +1,131 @@
 <h1>Concept review: one sentence for a theme contrast failure</h1>
 
 <p><strong>Area:</strong> how Loopflow tells someone a theme color pair is unreadable. One person edits a
-theme in Desktop Settings → Appearance → Customize, or imports a Ghostty file, and may later see the same
-lines in Desktop's theme chooser or on their phone. <strong>Stage:</strong> plan review. The branch has no
-code yet (<code>HEAD</code> is the base commit), so every excerpt below is the code the plan will replace.</p>
+theme in Desktop Settings → Appearance → Customize, or imports a Ghostty file, and may later read the same
+lines in Desktop's theme chooser or on their phone. <strong>Stage:</strong> built review at
+<code>27de313db7</code> (9 files, +127 −75 against <code>origin/main</code>).</p>
 
-<p><strong>Verdict:</strong> the plan is right about the concept and about the data type. Two fixes went
-straight into <code>.lf/scratch/plan.md</code>; nothing needs an answer before <code>implement</code>.</p>
+<p><strong>Verdict: advance.</strong> The code now holds the domain fact in one place and all four review
+targets are met. Nothing found meets the bar for another implement pass; five items wait for
+<code>ship-review</code>.</p>
 
 <h2>Domain concept vs code</h2>
 
-<p>The domain has one fact: <em>this ink, on this ground, measures X and needs Y</em>. People meet it in
-three places, and today each place words it differently.</p>
+<p>The domain has one fact: <em>this ink, on this ground, measures X and needs Y</em>.</p>
 
 <table>
   <thead>
-    <tr><th>Where it is produced</th><th>What a person reads today</th><th>Match to the domain fact</th></tr>
+    <tr><th>Domain piece</th><th>Code at HEAD</th><th>Aligned?</th></tr>
   </thead>
   <tbody>
     <tr>
-      <td><code>TerminalPalette.readabilityErrors</code></td>
-      <td><code>Cursor text: #DC8A78 on #DC8A78 is 1.00:1; requires 4.5:1.</code></td>
-      <td>Has the measurement. Names only the ink, not the ground. <code>Default text</code> is the field the editor calls <strong>Foreground</strong>.</td>
+      <td>The sentence for a failing pair</td>
+      <td><code>ThemeRGB.contrastError(_:on:requires:)</code>, called by both <code>TerminalPalette.readabilityErrors</code> and <code>PaletteDefinition.readabilityErrors</code></td>
+      <td>Yes. One owner; it also decides whether the pair fails, so the measurement is computed once.</td>
     </tr>
     <tr>
-      <td><code>PaletteDefinition.readabilityErrors</code></td>
-      <td><code>App warning ink on raised surface requires 4.5:1 contrast (#966300 on #E9E9E6).</code></td>
-      <td>Names ink and ground. Omits the measurement, and prints <code>3.0:1</code> where every doc says <code>3:1</code>.</td>
+      <td>How a measured ratio is displayed</td>
+      <td><code>ThemeRGB.ratioText(_:)</code>, also used by the <code>Repaired:</code> diagnostic in <code>ThemeFile</code></td>
+      <td>Yes. The only <code>%.2f</code> in <code>Tokens/</code>. Floors, so a failing line never prints its own threshold.</td>
     </tr>
     <tr>
-      <td><code>ThemeFile.parse</code> repair</td>
-      <td><code>Repaired: cursor-text #EFF1F5 was 2.34:1 on #DC8A78; now #333547.</code></td>
-      <td>Same fact in the past tense, with its own <code>%.2f</code>. Rounds up, so a 4.498 repair would read <code>was 4.50:1</code>.</td>
+      <td>Subject: owner, ink, ground</td>
+      <td>Terminal: <code>Terminal foreground on background</code>, <code>… selection text on selection</code>, <code>… cursor text on cursor</code>. Buttons: <code>App button text on button / button hover / button pressed</code></td>
+      <td>Yes for terminal and buttons: every word is a <code>ThemeEditor</code> field label. Other app subjects keep role words (<code>error ink</code>, <code>text</code>) that the editor labels differently. Deferred.</td>
+    </tr>
+    <tr>
+      <td>The threshold</td>
+      <td><code>4.5</code> literal in <code>contrastError</code>'s default, the repair gate, <code>readable(ratio:)</code>, and three selection rows</td>
+      <td>Agreeing copies, not one owner. No threshold moves here. Deferred note.</td>
+    </tr>
+    <tr>
+      <td>Consumers</td>
+      <td><code>AppearanceStore.draftErrors</code>, <code>ThemeEditor</code>, <code>ThemeChoice.Problem.unreadable</code>, <code>MachineThemeNoticeView</code></td>
+      <td>Yes. All take <code>[String]</code> and only test emptiness or join lines; a structured error type would have no reader.</td>
     </tr>
   </tbody>
 </table>
 
-<p>Where the code already matches: one <code>ThemeRGB.contrast(_:)</code> computes every ratio, and every
-consumer (<code>AppearanceStore.draftErrors</code>, <code>ThemeEditor</code>,
-<code>ThemeChoice.Problem.unreadable</code>, <code>ThemeNotice.detail</code>,
-<code>MachineThemeNoticeView</code>, the bundled-theme startup check) takes <code>[String]</code> and only
-asks <code>isEmpty</code> or joins with newlines. The plan declines a structured <code>ContrastError</code>
-type for that reason, and the code agrees: nothing would read its fields.</p>
+<h2>Review targets</h2>
 
-<h2>Biggest mismatch and recommendation</h2>
+<table>
+  <thead><tr><th>Target</th><th>Status</th><th>Evidence</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>Exact ordered messages from a broken theme, including three button states</td>
+      <td>Met</td>
+      <td><code>WorkPaletteTests.contrastMessages</code> compares all seven lines with <code>==</code>; <code>qa-tests.log</code> ends "111 tests in 8 suites passed".</td>
+    </tr>
+    <tr>
+      <td>Three terminal subjects name two editor labels each</td>
+      <td>Met</td>
+      <td><code>ThemeDefinition.swift</code> tuples against <code>ThemeEditor.swift:87-88</code> (Background, Foreground, Cursor, Cursor text, Selection, Selection text).</td>
+    </tr>
+    <tr>
+      <td><code>%.2f</code> only inside <code>ratioText</code></td>
+      <td>Met</td>
+      <td><code>rg 'String\(format: "[^"]*%\.2f' swift/LoopflowDesign/Tokens</code> returns one line, <code>ThemeDefinition.swift:35</code>.</td>
+    </tr>
+    <tr>
+      <td>No failing or repaired line prints its threshold</td>
+      <td>Met</td>
+      <td>Test pins <code>#76767F on #FFFFFF</code> → <code>4.49:1</code>; README pins <code>2.99:1; requires 3:1</code>. The old-format grep from the plan exits 1.</td>
+    </tr>
+  </tbody>
+</table>
 
-<p>The plan as written unified the tail of the sentence (measured, required, hex pair) and left the subject
-split: app lines say <code>&lt;ink&gt; on &lt;ground&gt;</code>, terminal lines would have said
-<code>Terminal default text</code>. That is still two templates, and the terminal one uses a name that
-appears on no field, in no file key, and in no doc. The editor's Terminal section labels the six fields
-Background, Foreground, Cursor, Cursor text, Selection, Selection text.</p>
-
-<p><strong>Recommendation, applied to the plan:</strong> the subject is
-<code>&lt;owner&gt; &lt;ink&gt; on &lt;ground&gt;</code> in both validators, and the terminal words are the
-editor's field labels. The line then names the two fields that fix it.</p>
+<h2>Biggest mismatch, now closed</h2>
 
 <lf-component name="before-after">
   <div slot="before">
-    <p>The callout today, with one terminal and two app failures:</p>
+    <p>Two validators, two sentences, a third rounding rule in repairs:</p>
     <pre>Cursor text: #DC8A78 on #DC8A78 is 1.00:1; requires 4.5:1.
 App warning ink on raised surface requires 4.5:1 contrast (#966300 on #E9E9E6).
 App selected row focus ring on surface requires 3.0:1 contrast (#ACB2BA on #5E5E69).</pre>
-    <lf-file path="swift/LoopflowDesign/Tokens/ThemeDefinition.swift" lines="76-83"></lf-file>
-    <lf-file path="swift/LoopflowDesign/Tokens/BrandColors.swift" lines="243-249"></lf-file>
   </div>
   <div slot="after">
-    <p>The callout after pass 1, as the revised plan specifies it:</p>
+    <p>One sentence, one formatter:</p>
     <pre>Terminal cursor text on cursor has 1.00:1 contrast; requires 4.5:1 (#DC8A78 on #DC8A78).
 App warning ink on raised surface has 4.22:1 contrast; requires 4.5:1 (#966300 on #E9E9E6).
 App selected row focus ring on surface has 2.99:1 contrast; requires 3:1 (#ACB2BA on #5E5E69).</pre>
-    <pre>extension ThemeRGB {
-    func ratioText(on base: Self) -> String {
-        String(format: "%.2f:1", (contrast(base) * 100).rounded(.down) / 100)
-    }
-    func contrastError(_ subject: String, on base: Self,
-                       requires minimum: Double = 4.5) -> String? {
-        guard contrast(base) &lt; minimum else { return nil }
-        return "\(subject) has \(ratioText(on: base)) contrast; requires "
-            + "\(String(format: "%g", minimum)):1 (\(css) on \(base.css))."
-    }
-}</pre>
-    <p>Terminal subjects: <code>foreground on background</code>,
-    <code>selection text on selection</code>, <code>cursor text on cursor</code>.</p>
   </div>
 </lf-component>
 
-<p>The second fix is smaller. The plan had <code>static ThemeRGB.ratioText(_ ratio: Double)</code>, a
-formatter on a color type that takes no color. All three callers hold the ink and the base, so it becomes
-<code>ink.ratioText(on: base)</code> and returns the whole displayed ratio (<code>4.22:1</code>). The repair
-line reads <code>stated.ratioText(on: fill)</code>.</p>
+<lf-diff path="swift/LoopflowDesign/Tokens/ThemeDefinition.swift">
++    /// Round down so a failing ratio never displays as its threshold.
++    static func ratioText(_ ratio: Double) -> String {
++        String(format: "%.2f:1", (ratio * 100).rounded(.down) / 100)
++    }
++    func contrastError(_ subject: String, on base: Self, requires minimum: Double = 4.5) -> String? {
++        let measured = contrast(base)
++        guard measured < minimum else { return nil }
++        let threshold = String(format: "%g:1", minimum)
++        return "\(subject) has \(Self.ratioText(measured)) contrast; requires \(threshold) (\(css) on \(base.css))."
++    }
+</lf-diff>
 
-<h2>Plan claims checked against the code</h2>
-
-<ul>
-  <li><strong>Ratios.</strong> A standalone probe of the WCAG formula reproduced every number the plan
-  prints: <code>4.229511 → 4.22</code>, <code>2.996439 → 2.99</code>, <code>1.137512 → 1.13</code>,
-  <code>4.319157 → 4.31</code>, <code>3.046436 → 3.04</code>, <code>4.498575 → 4.49</code>, repairs
-  <code>1.827486 → 1.82</code> and <code>2.336025 → 2.33</code>, with <code>4.13</code>, <code>3.69</code>
-  and <code>1.00</code> unchanged.</li>
-  <li><strong>Flooring at the boundary.</strong> The largest double below each threshold prints
-  <code>4.49</code>, <code>2.99</code>, <code>1.24</code>, <code>1.19</code>. A failing line cannot print
-  its own threshold.</li>
-  <li><strong>Flooring the repair line too.</strong> Kept. The repair gate is the same
-  <code>&lt; 4.5</code>, so the old hedge in <code>questions.md</code> ("drop if repairs should stay
-  byte-identical") is removed.</li>
-  <li><strong>Consumers.</strong> No Rust, Python, script, or iOS test pins the retired wording. The only
-  hits outside the two test files and the Themes README are the two production format strings.</li>
-</ul>
-
-<lf-file path="swift/LoopflowDesign/Tokens/ThemeFile.swift" lines="155-167"></lf-file>
-
-<h2>Review targets</h2>
-
-<p><code>plan.md</code> had no <code>## Review targets</code> section, so none can be marked met or unmet.
-This pass adds four for the built review:</p>
-
-<ol>
-  <li>Every contrast line matches one regex,
-  <code>^(Terminal|App) .+ on .+ has N.NN:1 contrast; requires N:1 (#HEX on #HEX).$</code>, asserted over a
-  deliberately broken theme.</li>
-  <li>The three terminal subjects are exactly the editor's field labels.</li>
-  <li><code>%.2f</code> appears in <code>LoopflowDesign/Tokens</code> only inside
-  <code>ratioText(on:)</code>.</li>
-  <li>No failing or repaired line prints a ratio equal to its threshold.</li>
-</ol>
-
-<h2>Noun inventory</h2>
-
-<p>Updated in place. <code>ratioText</code> changed shape, and one row was added: the terminal subjects
-<code>Default text</code> / <code>Selection text</code> / <code>Cursor text</code> collapse into the
-editor's labels. Every other verdict stands, including "no <code>ContrastError</code> struct".</p>
+<p>The rendered callout
+(<code>.lf/scratch/settings-theme-editor-errors-loopflow-light-preview.png</code>) shows the terminal line
+directly above six app lines in the same shape, wrapping inside 960×620 with Cancel and Apply visible.</p>
 
 <h2>Findings and open questions</h2>
 
-<section data-region="findings">
-  <lf-component name="decision" id="f1" title="Terminal lines name ink and ground with the editor's labels" recommendation="Fix here">
-    <p><em>This work.</em> Applied to the plan. Three string tuples, reversible by editing them back. It
-    supersedes the kickoff's <code>Terminal default text</code>.</p>
-  </lf-component>
+<p>None blocks. No irreversible choice is open: every string here is display text with no stored or wire
+shape.</p>
 
-  <lf-component name="decision" id="f2" title="ratioText is an instance method that returns 4.22:1" recommendation="Fix here">
-    <p><em>This work.</em> Applied to the plan. Removes the only formatter that took a bare
-    <code>Double</code>.</p>
-  </lf-component>
-
-  <lf-component name="decision" id="f3" title="App lines still do not use the editor's field labels" recommendation="File Task">
-    <p><em>Separate outcome</em>, about 15 label strings plus both test files and the README. A line says
-    <code>App text on …</code> for the field <strong>Body</strong>, <code>error ink</code> for
-    <strong>Error</strong>, and both <code>action text</code> and <code>focus ring</code> for
-    <strong>Action text and focus</strong>. After this work the terminal lines name their fields exactly and
-    the app lines still need translating. It rewrites wording #2438 and #2441 just settled, so it should not
-    ride along here.</p>
-  </lf-component>
-
-  <lf-component name="decision" id="f4" title="4.5 is spelled in four places" recommendation="Drop">
-    <p><em>Note.</em> <code>contrastError</code>'s default, the repair gate in <code>ThemeFile</code>,
-    <code>ThemeRGB.readable(ratio:)</code>, and three text-selection rows. They agree and this work moves no
-    threshold. Name the constant when one of them changes.</p>
-  </lf-component>
-
-  <lf-component name="decision" id="f5" title="Mobile wrapping is checked by test, not by picture" recommendation="Drop">
-    <p><em>Note.</em> <code>MachineThemeNoticeView</code> renders the lines verbatim and
-    <code>MachineThemeTests</code> asserts that. No Mobile snapshot shows a line of about 110 mono
-    characters at phone width. The plan's Desktop screenshots cover the editor and chooser.</p>
-  </lf-component>
-</section>
-
-<p><strong>Irreversible choices:</strong> none. The strings are not stored, not on the wire, and not parsed.
-<strong>Challenged constraints:</strong> none. Repair diagnostics keep file-key vocabulary
-(<code>cursor-text</code>) on purpose, because they describe an imported file and not the editor draft.</p>
-
-<p><strong>Loop decision, if asked:</strong> <code>advance</code> to <code>implement</code>.</p>
+<ul>
+  <li><strong>App subjects do not use editor field labels</strong> (<em>separate outcome</em>, about 15
+    label strings plus <code>WorkPaletteTests</code>, <code>ThemeTests</code>, README). The picture above
+    shows the gap: <code>App text on removed word</code> is fixed by the fields <strong>Body</strong> and
+    <strong>Removed</strong>. Terminal and button lines now set the standard the rest would follow.</li>
+  <li><strong>Editor spacing dropped from 16 pt to 12 pt in every state</strong> (<em>this work, for
+    ship-review to accept</em>). Chosen so controls do not shift when errors appear; it also tightens the
+    plain editor. The three <code>settings-theme-editor-*-preview.png</code> files show the result.</li>
+  <li><strong><code>4.5</code> is spelled in four places</strong> (<em>note</em>). Name it when one moves.</li>
+  <li><strong>Repair lines say <code>cursor-text</code>, error lines say <code>cursor text on cursor</code></strong>
+    (<em>note</em>). Deliberate: a repair describes an imported file's key, an error describes the editor draft.</li>
+  <li><strong>Mobile is proven by test, not by picture</strong> (<em>note</em>). No snapshot shows a
+    ~110-character mono line at phone width.</li>
+  <li><strong><code>builtins</code> joins errors with <code>"; "</code></strong> (<em>note</em>). Developer-only
+    crash text; all 24 bundled themes pass.</li>
+</ul>

@@ -1,0 +1,23 @@
+
+<h1>QA: unified contrast errors (e67937)</h1>
+<h2>Ran</h2>
+<ul>
+<li>Filtered Swift suites (Theme, WorkPalette, ThemeWorkflow, ThemeChoice, MachineThemeAnswer, ThemeNotice, DesignDiscipline, DesignRatchet): 111 tests in 8 suites passed, including all bundled themes and Ghostty imports with zero readabilityErrors.</li>
+<li><code>rg '3\.0:1|is [0-9.]+:1; requires|[Dd]efault text' swift/ DESIGN.md</code>: exit 1, no matches.</li>
+<li>Offscreen screenshots in Loopflow Dark, Loopflow Light and Terracotta, inspected directly.</li>
+</ul>
+<h2>Theme editor, mixed failures</h2>
+<p>The terminal line sits directly above the App lines in one template. Long lines wrap cleanly, and Cancel and Apply are fully visible in all three themes. Apply is disabled.</p>
+<img src="screenshots/desktop-settings-theme-editor-errors-window-loopflow-dark.png" width="640">
+<img src="screenshots/desktop-settings-theme-editor-errors-window-loopflow-light.png" width="640">
+<img src="screenshots/desktop-settings-theme-editor-errors-window-terracotta.png" width="640">
+<h2>Theme problems window (regression check)</h2>
+<p>Unchanged. Terracotta inspected.</p>
+<img src="screenshots/desktop-theme-problems-window-terracotta.png" width="480">
+<h2>Fixes made</h2><p>None needed.</p>
+<h2>Not reached</h2>
+<ul><li>Mobile notice wrapping at phone width is covered by a test, not a picture.</li>
+<li>The interactive edit in the real Desktop app was not driven. The screenshot scene covers the same callout.</li></ul>
+<h2>Still rough</h2>
+<p>The problems-window fixture shows raw temp filesystem paths in its callouts. That is pre-existing and outside this change.</p>
+

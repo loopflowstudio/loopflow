@@ -37,14 +37,13 @@ Pass 1 complete in `c43112d914` (docs in `a4c00ea59c`). Both validators and repa
 
 ## Review targets
 
-- `WorkPaletteTests.contrastMessages` checks every line from a broken theme, including the three button states, against the exact expected messages in order.
-- The three terminal subjects are exactly `Terminal foreground on background`, `Terminal selection text on selection`, `Terminal cursor text on cursor`, each naming two `ThemeEditor` Terminal field labels.
-- `rg 'String\(format: "[^"]*%\.2f' swift/LoopflowDesign/Tokens` matches only inside `ThemeRGB.ratioText(_:)`: one place decides how a ratio is displayed.
-- No failing or repaired line prints a ratio equal to its threshold (`#ACB2BA` on `#5E5E69` → `2.99:1`, `#76767F` on `#FFFFFF` → `4.49:1`).
+None open. Built concept review at `27de313db7` found all four met: `WorkPaletteTests.contrastMessages` pins seven lines in order, terminal subjects match `ThemeEditor.swift:87-88`, the only `%.2f` in `Tokens/` is `ThemeRGB.ratioText(_:)`, and `4.49:1` / `2.99:1` are pinned by test and README.
 
 ## Deferred findings
 
 For `ship-review`; none blocks this outcome.
+
+- **Editor spacing is 12 pt in every state (this work, accept or revert).** `ThemeEditor`'s outer `VStack` went from `Spacing.lg` to `Spacing.md` so the mixed failure scene fits 960×620. It also tightens the plain editor; compare `.lf/scratch/settings-theme-editor-*-preview.png`.
 
 - **App subjects do not use editor field labels (separate outcome, ~15 label strings + `WorkPaletteTests`/`ThemeTests`/README).** `App text on …` is the field **Body**, `error ink` is **Error**, `action text` and `focus ring` are both **Action text and focus**, `added word` derives from **Added**. After this work the terminal lines name their fields exactly and the app lines still need translating. Renaming them rewrites the wording #2438 and #2441 just settled, so it is its own Task.
 - **Three vocabularies for the terminal inks (note).** Repair diagnostics say `cursor-text` (file key), errors say `cursor text on cursor` (editor label). Kept deliberately: a repair describes an imported file, an error describes the editor draft.

@@ -1154,276 +1154,169 @@ button.lf-mark-number {
 <h1>Concept review: one sentence for a theme contrast failure</h1>
 
 <p><strong>Area:</strong> how Loopflow tells someone a theme color pair is unreadable. One person edits a
-theme in Desktop Settings → Appearance → Customize, or imports a Ghostty file, and may later see the same
-lines in Desktop's theme chooser or on their phone. <strong>Stage:</strong> plan review. The branch has no
-code yet (<code>HEAD</code> is the base commit), so every excerpt below is the code the plan will replace.</p>
+theme in Desktop Settings → Appearance → Customize, or imports a Ghostty file, and may later read the same
+lines in Desktop's theme chooser or on their phone. <strong>Stage:</strong> built review at
+<code>27de313db7</code> (9 files, +127 −75 against <code>origin/main</code>).</p>
 
-<p><strong>Verdict:</strong> the plan is right about the concept and about the data type. Two fixes went
-straight into <code>.lf/scratch/plan.md</code>; nothing needs an answer before <code>implement</code>.</p>
+<p><strong>Verdict: advance.</strong> The code now holds the domain fact in one place and all four review
+targets are met. Nothing found meets the bar for another implement pass; five items wait for
+<code>ship-review</code>.</p>
 
 <h2>Domain concept vs code</h2>
 
-<p>The domain has one fact: <em>this ink, on this ground, measures X and needs Y</em>. People meet it in
-three places, and today each place words it differently.</p>
+<p>The domain has one fact: <em>this ink, on this ground, measures X and needs Y</em>.</p>
 
 <table>
   <thead>
-    <tr><th>Where it is produced</th><th>What a person reads today</th><th>Match to the domain fact</th></tr>
+    <tr><th>Domain piece</th><th>Code at HEAD</th><th>Aligned?</th></tr>
   </thead>
   <tbody>
     <tr>
-      <td><code>TerminalPalette.readabilityErrors</code></td>
-      <td><code>Cursor text: #DC8A78 on #DC8A78 is 1.00:1; requires 4.5:1.</code></td>
-      <td>Has the measurement. Names only the ink, not the ground. <code>Default text</code> is the field the editor calls <strong>Foreground</strong>.</td>
+      <td>The sentence for a failing pair</td>
+      <td><code>ThemeRGB.contrastError(_:on:requires:)</code>, called by both <code>TerminalPalette.readabilityErrors</code> and <code>PaletteDefinition.readabilityErrors</code></td>
+      <td>Yes. One owner; it also decides whether the pair fails, so the measurement is computed once.</td>
     </tr>
     <tr>
-      <td><code>PaletteDefinition.readabilityErrors</code></td>
-      <td><code>App warning ink on raised surface requires 4.5:1 contrast (#966300 on #E9E9E6).</code></td>
-      <td>Names ink and ground. Omits the measurement, and prints <code>3.0:1</code> where every doc says <code>3:1</code>.</td>
+      <td>How a measured ratio is displayed</td>
+      <td><code>ThemeRGB.ratioText(_:)</code>, also used by the <code>Repaired:</code> diagnostic in <code>ThemeFile</code></td>
+      <td>Yes. The only <code>%.2f</code> in <code>Tokens/</code>. Floors, so a failing line never prints its own threshold.</td>
     </tr>
     <tr>
-      <td><code>ThemeFile.parse</code> repair</td>
-      <td><code>Repaired: cursor-text #EFF1F5 was 2.34:1 on #DC8A78; now #333547.</code></td>
-      <td>Same fact in the past tense, with its own <code>%.2f</code>. Rounds up, so a 4.498 repair would read <code>was 4.50:1</code>.</td>
+      <td>Subject: owner, ink, ground</td>
+      <td>Terminal: <code>Terminal foreground on background</code>, <code>… selection text on selection</code>, <code>… cursor text on cursor</code>. Buttons: <code>App button text on button / button hover / button pressed</code></td>
+      <td>Yes for terminal and buttons: every word is a <code>ThemeEditor</code> field label. Other app subjects keep role words (<code>error ink</code>, <code>text</code>) that the editor labels differently. Deferred.</td>
+    </tr>
+    <tr>
+      <td>The threshold</td>
+      <td><code>4.5</code> literal in <code>contrastError</code>'s default, the repair gate, <code>readable(ratio:)</code>, and three selection rows</td>
+      <td>Agreeing copies, not one owner. No threshold moves here. Deferred note.</td>
+    </tr>
+    <tr>
+      <td>Consumers</td>
+      <td><code>AppearanceStore.draftErrors</code>, <code>ThemeEditor</code>, <code>ThemeChoice.Problem.unreadable</code>, <code>MachineThemeNoticeView</code></td>
+      <td>Yes. All take <code>[String]</code> and only test emptiness or join lines; a structured error type would have no reader.</td>
     </tr>
   </tbody>
 </table>
 
-<p>Where the code already matches: one <code>ThemeRGB.contrast(_:)</code> computes every ratio, and every
-consumer (<code>AppearanceStore.draftErrors</code>, <code>ThemeEditor</code>,
-<code>ThemeChoice.Problem.unreadable</code>, <code>ThemeNotice.detail</code>,
-<code>MachineThemeNoticeView</code>, the bundled-theme startup check) takes <code>[String]</code> and only
-asks <code>isEmpty</code> or joins with newlines. The plan declines a structured <code>ContrastError</code>
-type for that reason, and the code agrees: nothing would read its fields.</p>
+<h2>Review targets</h2>
 
-<h2>Biggest mismatch and recommendation</h2>
+<table>
+  <thead><tr><th>Target</th><th>Status</th><th>Evidence</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>Exact ordered messages from a broken theme, including three button states</td>
+      <td>Met</td>
+      <td><code>WorkPaletteTests.contrastMessages</code> compares all seven lines with <code>==</code>; <code>qa-tests.log</code> ends "111 tests in 8 suites passed".</td>
+    </tr>
+    <tr>
+      <td>Three terminal subjects name two editor labels each</td>
+      <td>Met</td>
+      <td><code>ThemeDefinition.swift</code> tuples against <code>ThemeEditor.swift:87-88</code> (Background, Foreground, Cursor, Cursor text, Selection, Selection text).</td>
+    </tr>
+    <tr>
+      <td><code>%.2f</code> only inside <code>ratioText</code></td>
+      <td>Met</td>
+      <td><code>rg 'String\(format: "[^"]*%\.2f' swift/LoopflowDesign/Tokens</code> returns one line, <code>ThemeDefinition.swift:35</code>.</td>
+    </tr>
+    <tr>
+      <td>No failing or repaired line prints its threshold</td>
+      <td>Met</td>
+      <td>Test pins <code>#76767F on #FFFFFF</code> → <code>4.49:1</code>; README pins <code>2.99:1; requires 3:1</code>. The old-format grep from the plan exits 1.</td>
+    </tr>
+  </tbody>
+</table>
 
-<p>The plan as written unified the tail of the sentence (measured, required, hex pair) and left the subject
-split: app lines say <code>&lt;ink&gt; on &lt;ground&gt;</code>, terminal lines would have said
-<code>Terminal default text</code>. That is still two templates, and the terminal one uses a name that
-appears on no field, in no file key, and in no doc. The editor's Terminal section labels the six fields
-Background, Foreground, Cursor, Cursor text, Selection, Selection text.</p>
-
-<p><strong>Recommendation, applied to the plan:</strong> the subject is
-<code>&lt;owner&gt; &lt;ink&gt; on &lt;ground&gt;</code> in both validators, and the terminal words are the
-editor's field labels. The line then names the two fields that fix it.</p>
+<h2>Biggest mismatch, now closed</h2>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p>The callout today, with one terminal and two app failures:</p>
+    <p>Two validators, two sentences, a third rounding rule in repairs:</p>
     <pre>Cursor text: #DC8A78 on #DC8A78 is 1.00:1; requires 4.5:1.
 App warning ink on raised surface requires 4.5:1 contrast (#966300 on #E9E9E6).
 App selected row focus ring on surface requires 3.0:1 contrast (#ACB2BA on #5E5E69).</pre>
-    <div class="lf-codeblock" data-path="swift/LoopflowDesign/Tokens/ThemeDefinition.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Tokens/ThemeDefinition.swift</span><span class="lf-codeblock-range">:76-83</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>    public var readabilityErrors: [String] {</td></tr>
-<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>        (indexed.count == 256 ? [] : [&quot;Terminal palette requires 256 indexed colors.&quot;]) +</td></tr>
-<tr class="lf-code-row" data-line="78"><td class="lf-ln lf-ln-single">78</td><td>        [(&quot;Default text&quot;, foreground, background), (&quot;Selection text&quot;, selectionForeground, selectionBackground),</td></tr>
-<tr class="lf-code-row" data-line="79"><td class="lf-ln lf-ln-single">79</td><td>         (&quot;Cursor text&quot;, cursorText, cursor)].compactMap { name, ink, base in</td></tr>
-<tr class="lf-code-row" data-line="80"><td class="lf-ln lf-ln-single">80</td><td>            let ratio = ink.contrast(base)</td></tr>
-<tr class="lf-code-row" data-line="81"><td class="lf-ln lf-ln-single">81</td><td>            return ratio &lt; 4.5 ? String(format: &quot;%@: %@ on %@ is %.2f:1; requires 4.5:1.&quot;, name, ink.css, base.css, ratio) : nil</td></tr>
-<tr class="lf-code-row" data-line="82"><td class="lf-ln lf-ln-single">82</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="83"><td class="lf-ln lf-ln-single">83</td><td>    }</td></tr>
-</tbody></table></div></div>
-    <div class="lf-codeblock" data-path="swift/LoopflowDesign/Tokens/BrandColors.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Tokens/BrandColors.swift</span><span class="lf-codeblock-range">:243-249</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="243"><td class="lf-ln lf-ln-single">243</td><td>    public var readabilityErrors: [String] {</td></tr>
-<tr class="lf-code-row" data-line="244"><td class="lf-ln lf-ln-single">244</td><td>        var errors: [String] = []</td></tr>
-<tr class="lf-code-row" data-line="245"><td class="lf-ln lf-ln-single">245</td><td>        func check(_ label: String, _ ink: ThemeRGB, on base: ThemeRGB, ratio: Double = 4.5) {</td></tr>
-<tr class="lf-code-row" data-line="246"><td class="lf-ln lf-ln-single">246</td><td>            if ink.contrast(base) &lt; ratio {</td></tr>
-<tr class="lf-code-row" data-line="247"><td class="lf-ln lf-ln-single">247</td><td>                errors.append(&quot;App \(label) requires \(ratio):1 contrast (\(ink.css) on \(base.css)).&quot;)</td></tr>
-<tr class="lf-code-row" data-line="248"><td class="lf-ln lf-ln-single">248</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="249"><td class="lf-ln lf-ln-single">249</td><td>        }</td></tr>
-</tbody></table></div></div>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p>The callout after pass 1, as the revised plan specifies it:</p>
+    <p>One sentence, one formatter:</p>
     <pre>Terminal cursor text on cursor has 1.00:1 contrast; requires 4.5:1 (#DC8A78 on #DC8A78).
 App warning ink on raised surface has 4.22:1 contrast; requires 4.5:1 (#966300 on #E9E9E6).
 App selected row focus ring on surface has 2.99:1 contrast; requires 3:1 (#ACB2BA on #5E5E69).</pre>
-    <pre>extension ThemeRGB {
-    func ratioText(on base: Self) -> String {
-        String(format: "%.2f:1", (contrast(base) * 100).rounded(.down) / 100)
-    }
-    func contrastError(_ subject: String, on base: Self,
-                       requires minimum: Double = 4.5) -> String? {
-        guard contrast(base) &lt; minimum else { return nil }
-        return "\(subject) has \(ratioText(on: base)) contrast; requires "
-            + "\(String(format: "%g", minimum)):1 (\(css) on \(base.css))."
-    }
-}</pre>
-    <p>Terminal subjects: <code>foreground on background</code>,
-    <code>selection text on selection</code>, <code>cursor text on cursor</code>.</p>
   
   </div>
 </div>
 
 
-<p>The second fix is smaller. The plan had <code>static ThemeRGB.ratioText(_ ratio: Double)</code>, a
-formatter on a color type that takes no color. All three callers hold the ink and the base, so it becomes
-<code>ink.ratioText(on: base)</code> and returns the whole displayed ratio (<code>4.22:1</code>). The repair
-line reads <code>stated.ratioText(on: fill)</code>.</p>
-
-<h2>Plan claims checked against the code</h2>
-
-<ul>
-  <li><strong>Ratios.</strong> A standalone probe of the WCAG formula reproduced every number the plan
-  prints: <code>4.229511 → 4.22</code>, <code>2.996439 → 2.99</code>, <code>1.137512 → 1.13</code>,
-  <code>4.319157 → 4.31</code>, <code>3.046436 → 3.04</code>, <code>4.498575 → 4.49</code>, repairs
-  <code>1.827486 → 1.82</code> and <code>2.336025 → 2.33</code>, with <code>4.13</code>, <code>3.69</code>
-  and <code>1.00</code> unchanged.</li>
-  <li><strong>Flooring at the boundary.</strong> The largest double below each threshold prints
-  <code>4.49</code>, <code>2.99</code>, <code>1.24</code>, <code>1.19</code>. A failing line cannot print
-  its own threshold.</li>
-  <li><strong>Flooring the repair line too.</strong> Kept. The repair gate is the same
-  <code>&lt; 4.5</code>, so the old hedge in <code>questions.md</code> ("drop if repairs should stay
-  byte-identical") is removed.</li>
-  <li><strong>Consumers.</strong> No Rust, Python, script, or iOS test pins the retired wording. The only
-  hits outside the two test files and the Themes README are the two production format strings.</li>
-</ul>
-
-<div class="lf-codeblock" data-path="swift/LoopflowDesign/Tokens/ThemeFile.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Tokens/ThemeFile.swift</span><span class="lf-codeblock-range">:155-167</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="155"><td class="lf-ln lf-ln-single">155</td><td>        func ink(_ key: String, on fill: ThemeRGB, using foreground: ThemeRGB) -&gt; ThemeRGB {</td></tr>
-<tr class="lf-code-row" data-line="156"><td class="lf-ln lf-ln-single">156</td><td>            let stated = colors[key]</td></tr>
-<tr class="lf-code-row" data-line="157"><td class="lf-ln lf-ln-single">157</td><td>            if let stated, complete || stated.contrast(fill) &gt;= 4.5 { return stated }</td></tr>
-<tr class="lf-code-row" data-line="158"><td class="lf-ln lf-ln-single">158</td><td></td></tr>
-<tr class="lf-code-row" data-line="159"><td class="lf-ln lf-ln-single">159</td><td>            // On the terminal background this always starts from the authored foreground.</td></tr>
-<tr class="lf-code-row" data-line="160"><td class="lf-ln lf-ln-single">160</td><td>            let seed = background.contrast(fill) &gt; foreground.contrast(fill) ? background : foreground</td></tr>
-<tr class="lf-code-row" data-line="161"><td class="lf-ln lf-ln-single">161</td><td>            let result = seed.contrast(fill) &gt;= 4.5 ? seed : seed.readable(on: [fill], dark: fill.prefersLightText)</td></tr>
-<tr class="lf-code-row" data-line="162"><td class="lf-ln lf-ln-single">162</td><td>            if let stated {</td></tr>
-<tr class="lf-code-row" data-line="163"><td class="lf-ln lf-ln-single">163</td><td>                diagnostics.append(String(format: &quot;Repaired: %@ %@ was %.2f:1 on %@; now %@.&quot;,</td></tr>
-<tr class="lf-code-row" data-line="164"><td class="lf-ln lf-ln-single">164</td><td>                                          key, stated.css, stated.contrast(fill), fill.css, result.css))</td></tr>
-<tr class="lf-code-row" data-line="165"><td class="lf-ln lf-ln-single">165</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="166"><td class="lf-ln lf-ln-single">166</td><td>            return result</td></tr>
-<tr class="lf-code-row" data-line="167"><td class="lf-ln lf-ln-single">167</td><td>        }</td></tr>
+<div class="lf-codeblock" data-path="swift/LoopflowDesign/Tokens/ThemeDefinition.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Tokens/ThemeDefinition.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -30,6 +30,16 @@ public struct ThemeRGB: Equatable, Hashable, Sendable {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="30" data-line="30"><td class="lf-ln lf-ln-old">30</td><td class="lf-ln lf-ln-new">30</td><td class="lf-sign"> </td><td>        let first = luminance, second = other.luminance</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="31" data-line="31"><td class="lf-ln lf-ln-old">31</td><td class="lf-ln lf-ln-new">31</td><td class="lf-sign"> </td><td>        return (max(first, second) + 0.05) / (min(first, second) + 0.05)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="32" data-line="32"><td class="lf-ln lf-ln-old">32</td><td class="lf-ln lf-ln-new">32</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="33"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">33</td><td class="lf-sign">+</td><td>    /// Round down so a failing ratio never displays as its threshold.</td></tr>
+<tr class="lf-add lf-code-row" data-line="34"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">34</td><td class="lf-sign">+</td><td>    static func ratioText(_ ratio: Double) -&gt; String {</td></tr>
+<tr class="lf-add lf-code-row" data-line="35"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">35</td><td class="lf-sign">+</td><td>        String(format: &quot;%.2f:1&quot;, (ratio * 100).rounded(.down) / 100)</td></tr>
+<tr class="lf-add lf-code-row" data-line="36"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">36</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="37"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">37</td><td class="lf-sign">+</td><td>    func contrastError(_ subject: String, on base: Self, requires minimum: Double = 4.5) -&gt; String? {</td></tr>
+<tr class="lf-add lf-code-row" data-line="38"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">38</td><td class="lf-sign">+</td><td>        let measured = contrast(base)</td></tr>
+<tr class="lf-add lf-code-row" data-line="39"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">39</td><td class="lf-sign">+</td><td>        guard measured &lt; minimum else { return nil }</td></tr>
+<tr class="lf-add lf-code-row" data-line="40"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">40</td><td class="lf-sign">+</td><td>        let threshold = String(format: &quot;%g:1&quot;, minimum)</td></tr>
+<tr class="lf-add lf-code-row" data-line="41"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">41</td><td class="lf-sign">+</td><td>        return &quot;\(subject) has \(Self.ratioText(measured)) contrast; requires \(threshold) (\(css) on \(base.css)).&quot;</td></tr>
+<tr class="lf-add lf-code-row" data-line="42"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">42</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="33" data-line="43"><td class="lf-ln lf-ln-old">33</td><td class="lf-ln lf-ln-new">43</td><td class="lf-sign"> </td><td>    var prefersLightText: Bool { contrast(Self(0xFFFFFF)) &gt; contrast(Self(0)) }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="34" data-line="44"><td class="lf-ln lf-ln-old">34</td><td class="lf-ln lf-ln-new">44</td><td class="lf-sign"> </td><td>    /// White or black, whichever reads better on this color.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="35" data-line="45"><td class="lf-ln lf-ln-old">35</td><td class="lf-ln lf-ln-new">45</td><td class="lf-sign"> </td><td>    public var contrastingText: Self { Self(prefersLightText ? 0xFFFFFF : 0) }</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -74,12 +84,12 @@ public struct TerminalPalette: Equatable, Sendable {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="74" data-line="84"><td class="lf-ln lf-ln-old">74</td><td class="lf-ln lf-ln-new">84</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="75" data-line="85"><td class="lf-ln lf-ln-old">75</td><td class="lf-ln lf-ln-new">85</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="76" data-line="86"><td class="lf-ln lf-ln-old">76</td><td class="lf-ln lf-ln-new">86</td><td class="lf-sign"> </td><td>    public var readabilityErrors: [String] {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="77"><td class="lf-ln lf-ln-old">77</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        (indexed.count == 256 ? [] : [&quot;Terminal palette requires 256 indexed colors.&quot;]) +</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="78"><td class="lf-ln lf-ln-old">78</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        [(&quot;Default text&quot;, foreground, background), (&quot;Selection text&quot;, selectionForeground, selectionBackground),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="79"><td class="lf-ln lf-ln-old">79</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>         (&quot;Cursor text&quot;, cursorText, cursor)].compactMap { name, ink, base in</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="80"><td class="lf-ln lf-ln-old">80</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            let ratio = ink.contrast(base)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="81"><td class="lf-ln lf-ln-old">81</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            return ratio &lt; 4.5 ? String(format: &quot;%@: %@ on %@ is %.2f:1; requires 4.5:1.&quot;, name, ink.css, base.css, ratio) : nil</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="82"><td class="lf-ln lf-ln-old">82</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="87"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">87</td><td class="lf-sign">+</td><td>        [</td></tr>
+<tr class="lf-add lf-code-row" data-line="88"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">88</td><td class="lf-sign">+</td><td>            indexed.count == 256 ? nil : &quot;Terminal palette requires 256 indexed colors.&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="89"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">89</td><td class="lf-sign">+</td><td>            foreground.contrastError(&quot;Terminal foreground on background&quot;, on: background),</td></tr>
+<tr class="lf-add lf-code-row" data-line="90"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">90</td><td class="lf-sign">+</td><td>            selectionForeground.contrastError(&quot;Terminal selection text on selection&quot;, on: selectionBackground),</td></tr>
+<tr class="lf-add lf-code-row" data-line="91"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">91</td><td class="lf-sign">+</td><td>            cursorText.contrastError(&quot;Terminal cursor text on cursor&quot;, on: cursor),</td></tr>
+<tr class="lf-add lf-code-row" data-line="92"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">92</td><td class="lf-sign">+</td><td>        ].compactMap { $0 }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="83" data-line="93"><td class="lf-ln lf-ln-old">83</td><td class="lf-ln lf-ln-new">93</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="84" data-line="94"><td class="lf-ln lf-ln-old">84</td><td class="lf-ln lf-ln-new">94</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="85" data-line="95"><td class="lf-ln lf-ln-old">85</td><td class="lf-ln lf-ln-new">95</td><td class="lf-sign"> </td><td></td></tr>
 </tbody></table></div></div>
 
-<h2>Review targets</h2>
-
-<p><code>plan.md</code> had no <code>## Review targets</code> section, so none can be marked met or unmet.
-This pass adds four for the built review:</p>
-
-<ol>
-  <li>Every contrast line matches one regex,
-  <code>^(Terminal|App) .+ on .+ has N.NN:1 contrast; requires N:1 (#HEX on #HEX).$</code>, asserted over a
-  deliberately broken theme.</li>
-  <li>The three terminal subjects are exactly the editor's field labels.</li>
-  <li><code>%.2f</code> appears in <code>LoopflowDesign/Tokens</code> only inside
-  <code>ratioText(on:)</code>.</li>
-  <li>No failing or repaired line prints a ratio equal to its threshold.</li>
-</ol>
-
-<h2>Noun inventory</h2>
-
-<p>Updated in place. <code>ratioText</code> changed shape, and one row was added: the terminal subjects
-<code>Default text</code> / <code>Selection text</code> / <code>Cursor text</code> collapse into the
-editor's labels. Every other verdict stands, including "no <code>ContrastError</code> struct".</p>
+<p>The rendered callout
+(<code>.lf/scratch/settings-theme-editor-errors-loopflow-light-preview.png</code>) shows the terminal line
+directly above six app lines in the same shape, wrapping inside 960×620 with Cancel and Apply visible.</p>
 
 <h2>Findings and open questions</h2>
 
-<section data-region="findings">
-  <div class="lf-decision" data-decision-id="f1">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Terminal lines name ink and ground with the editor&#39;s labels</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-    <p><em>This work.</em> Applied to the plan. Three string tuples, reversible by editing them back. It
-    supersedes the kickoff's <code>Terminal default text</code>.</p>
-  </div>
-  <div data-choice="f1" data-label="Terminal lines name ink and ground with the editor&#39;s labels">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
+<p>None blocks. No irreversible choice is open: every string here is display text with no stored or wire
+shape.</p>
 
-
-  <div class="lf-decision" data-decision-id="f2">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">ratioText is an instance method that returns 4.22:1</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-    <p><em>This work.</em> Applied to the plan. Removes the only formatter that took a bare
-    <code>Double</code>.</p>
-  </div>
-  <div data-choice="f2" data-label="ratioText is an instance method that returns 4.22:1">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-  <div class="lf-decision" data-decision-id="f3">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">App lines still do not use the editor&#39;s field labels</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
-  </div>
-  <div class="lf-decision-body">
-    <p><em>Separate outcome</em>, about 15 label strings plus both test files and the README. A line says
-    <code>App text on …</code> for the field <strong>Body</strong>, <code>error ink</code> for
-    <strong>Error</strong>, and both <code>action text</code> and <code>focus ring</code> for
-    <strong>Action text and focus</strong>. After this work the terminal lines name their fields exactly and
-    the app lines still need translating. It rewrites wording #2438 and #2441 just settled, so it should not
-    ride along here.</p>
-  </div>
-  <div data-choice="f3" data-label="App lines still do not use the editor&#39;s field labels">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-  <div class="lf-decision" data-decision-id="f4">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">4.5 is spelled in four places</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
-  </div>
-  <div class="lf-decision-body">
-    <p><em>Note.</em> <code>contrastError</code>'s default, the repair gate in <code>ThemeFile</code>,
-    <code>ThemeRGB.readable(ratio:)</code>, and three text-selection rows. They agree and this work moves no
-    threshold. Name the constant when one of them changes.</p>
-  </div>
-  <div data-choice="f4" data-label="4.5 is spelled in four places">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-  <div class="lf-decision" data-decision-id="f5">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Mobile wrapping is checked by test, not by picture</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
-  </div>
-  <div class="lf-decision-body">
-    <p><em>Note.</em> <code>MachineThemeNoticeView</code> renders the lines verbatim and
-    <code>MachineThemeTests</code> asserts that. No Mobile snapshot shows a line of about 110 mono
-    characters at phone width. The plan's Desktop screenshots cover the editor and chooser.</p>
-  </div>
-  <div data-choice="f5" data-label="Mobile wrapping is checked by test, not by picture">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-</section>
-
-<p><strong>Irreversible choices:</strong> none. The strings are not stored, not on the wire, and not parsed.
-<strong>Challenged constraints:</strong> none. Repair diagnostics keep file-key vocabulary
-(<code>cursor-text</code>) on purpose, because they describe an imported file and not the editor draft.</p>
-
-<p><strong>Loop decision, if asked:</strong> <code>advance</code> to <code>implement</code>.</p>
+<ul>
+  <li><strong>App subjects do not use editor field labels</strong> (<em>separate outcome</em>, about 15
+    label strings plus <code>WorkPaletteTests</code>, <code>ThemeTests</code>, README). The picture above
+    shows the gap: <code>App text on removed word</code> is fixed by the fields <strong>Body</strong> and
+    <strong>Removed</strong>. Terminal and button lines now set the standard the rest would follow.</li>
+  <li><strong>Editor spacing dropped from 16 pt to 12 pt in every state</strong> (<em>this work, for
+    ship-review to accept</em>). Chosen so controls do not shift when errors appear; it also tightens the
+    plain editor. The three <code>settings-theme-editor-*-preview.png</code> files show the result.</li>
+  <li><strong><code>4.5</code> is spelled in four places</strong> (<em>note</em>). Name it when one moves.</li>
+  <li><strong>Repair lines say <code>cursor-text</code>, error lines say <code>cursor text on cursor</code></strong>
+    (<em>note</em>). Deliberate: a repair describes an imported file's key, an error describes the editor draft.</li>
+  <li><strong>Mobile is proven by test, not by picture</strong> (<em>note</em>). No snapshot shows a
+    ~110-character mono line at phone width.</li>
+  <li><strong><code>builtins</code> joins errors with <code>"; "</code></strong> (<em>note</em>). Developer-only
+    crash text; all 24 bundled themes pass.</li>
+</ul>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"e67937"},"steer":{"kind":"work","work_id":"e679372a-4387-8de4-a5b9-769c6c667700"},"operations":[],"images":[],"base":"6ad100220b705670b6c451e720e7bf5fb820eabf","head":"6ad100220b","path":".lf/scratch/concept-review.html","build_id":"07d68419ca6628d3","controls":[{"kind":"choice","id":"f1","label":"Terminal lines name ink and ground with the editor's labels","reference":"`.lf/scratch/concept-review.html` § Terminal lines name ink and ground with the editor's labels: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"ratioText is an instance method that returns 4.22:1","reference":"`.lf/scratch/concept-review.html` § ratioText is an instance method that returns 4.22:1: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"App lines still do not use the editor's field labels","reference":"`.lf/scratch/concept-review.html` § App lines still do not use the editor's field labels: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4.5 is spelled in four places","reference":"`.lf/scratch/concept-review.html` § 4.5 is spelled in four places: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"Mobile wrapping is checked by test, not by picture","reference":"`.lf/scratch/concept-review.html` § Mobile wrapping is checked by test, not by picture: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":60,"min_revision":60}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"e67937"},"steer":{"kind":"work","work_id":"e679372a-4387-8de4-a5b9-769c6c667700"},"operations":[],"images":[],"base":"525e40287b910363452b0d5901a64f97891e7504","head":"27de313db7","path":".lf/scratch/concept-review.html","build_id":"58bbbaee5e01c985","controls":[],"protocol":{"revision":60,"min_revision":60}}</script>
 <script>
 (function () {
   "use strict";

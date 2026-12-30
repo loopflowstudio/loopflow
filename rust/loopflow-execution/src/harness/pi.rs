@@ -355,9 +355,7 @@ impl Driver {
             }
         };
         if result.is_ok() {
-            self.stderr = Some(tokio::spawn(async move {
-                let _ = tokio::io::copy(&mut stderr, &mut tokio::io::sink()).await;
-            }));
+            self.stderr = Some(super::common::spawn_stderr_logger(stderr, "pi", None));
         }
         // A specific RPC rejection takes precedence over stderr warnings.
         result.map_err(|error| {

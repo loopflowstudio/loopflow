@@ -524,7 +524,7 @@ Run `lf server restart` to pick up changes to those files. Keys exported
 only in the terminal running `lf resume` do not reach the work session.
 
 Headless runs use Pi RPC and interactive runs keep Pi's native terminal UI. Pi
-does not sandbox tools and does not support cross-harness history transfer.
+does not sandbox tools.
 
 Headless Pi steps classify usage limits, revoked or missing credentials,
 unavailable models, and transient errors (rate limits, overload, 5xx,

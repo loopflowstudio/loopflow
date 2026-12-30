@@ -1,0 +1,23 @@
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-29 18:53:09.627.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-29 18:53:09.628.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-29 18:53:09.628.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-29 18:53:09.628.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Work on another Machine through the phone" started.
+◇ Test everyViewOpensOnTheOwningMachine() started.
+✘ Test everyViewOpensOnTheOwningMachine() recorded an issue at MobileRemoteWorkTests.swift:13:6: Caught error: RegistryQueryError(failure: Loopflow.FailureText.sentence("lf machine add mini --json exited 1: Error: machine \"mini\": unreachable: run `ssh -o ControlPath=none -- \'mini\'` to check the address, network and SSH service; did not answer within 20 seconds\n", machine: nil))
+✘ Test everyViewOpensOnTheOwningMachine() failed after 46.730 seconds with 1 issue.
+◇ Test newWorkIsFiledUnderARepositoryAndRecoveredByItsRequest() started.
+✔ Test newWorkIsFiledUnderARepositoryAndRecoveredByItsRequest() passed after 32.787 seconds.
+◇ Test thePhoneChangesWorkAnotherMachineOwnsByItsID() started.
+✔ Test thePhoneChangesWorkAnotherMachineOwnsByItsID() passed after 15.541 seconds.
+◇ Test aMoveIsFollowedAndAnOldShellAsksForANewOne() started.
+✔ Test aMoveIsFollowedAndAnOldShellAsksForANewOne() passed after 23.211 seconds.
+✘ Suite "Work on another Machine through the phone" failed after 118.271 seconds with 1 issue.
+↳ /// A phone paired with the laptop follows Work to mini through the laptop's server.
+✘ Test run with 4 tests in 1 suite failed after 118.271 seconds with 1 issue.

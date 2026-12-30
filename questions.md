@@ -1,31 +1,18 @@
-# Open questions — 6a74fe
+# Decisions & resolved questions — 6a74fe
 
-Design ran headless. Each item names the assumption the plan takes.
+Kickoff ran headless. All 5 open questions from design were probed and resolved:
 
-1. **Protocol revision.** Plan assumes revision stays 61 because valid traffic
-   is byte-identical and the protocol-61 release note is still unreleased.
-   Two requests (`tracker.sync` claim target, `rental.place`) start refusing a
-   non-ID `work_id`. Bump to 62 instead if 61 has shipped, or if any Machine
-   running a main build between #2445 and this PR must be refused at handshake.
+1. **Protocol revision → Bump to 62.** Probed `scripts/check_repo_rules.py` (`_check_protocol_revision_bump`): CI compares `_wire_shape(tests/fixtures/dto/server_schema.json)` against `origin/main` (already on protocol 61 from PR #2445) and fails unless `x-revision` increases above 61. Removing `$defs.TaskId` and typing the 6 Rust DTOs alters the wire shape, so `REVISION`/`MIN_REVISION` bump to 62 across Rust, Swift, handshake fixtures, docs, and `release/unreleased/`.
 
-2. **One PR or two.** Plan assumes one PR with the `TaskId` → `WorkId` replace
-   as its own commit. The cost is a ~1,400-line mechanical diff that conflicts
-   with every open branch touching a `TaskId` line. Alternative: land the
-   semantic slices with `pub type TaskId = WorkId`, then the replace as a
-   stacked Task. That leaves the alias on main for a while.
+2. **One PR or two → One PR, isolated final rename commit.** Pass 4 (`TaskId` → `WorkId` word-boundary replace + alias deletion) lands as its own commit inside the same PR so `pub type TaskId = WorkId;` never lives on `main` while keeping semantic commits easy to review.
 
-3. **IDs inside stored JSON.** Column values on the live store all parse as
-   `WorkId`. IDs inside `work_moves.packet_json`, `task_events.kind_json` and
-   tracker ownership comments were not measured. Plan assumes they are clean
-   and makes the real-store copy check the gate. If one is not, the choice is
-   between skipping that record with a `warn!` and rewriting it; not decided.
+3. **IDs inside stored JSON & tracker comments → Probed clean.** Read-only scan of all 140 tables in `~/.lf/loopflow.db` (1.0 GB) found 0 invalid `WorkId`s in `work_moves.packet_json` (2 rows), `task_events.kind_json` (83,643 rows), and all other `*_json` columns (`usage_{daily,hourly}_rollups.work_id` hold `""` and are read as `String`, never `TaskId`). Tracker ownership comments (`sqlite/task_ownership.rs::parse_marker`) use `serde_json::from_str(...).ok()`, cleanly skipping malformed external markers.
 
-4. **By-ID reads below routing.** `work_route.rs:136-154` calls
-   `addressed_task`, `task_on` and `remote_task` with `work.as_str()`. Plan
-   assumes each has, or can cheaply get, an exact-ID path. Not confirmed by
-   reading their bodies; if one genuinely needs selector semantics (prefix or
-   tracker match on a full ID), it keeps the string and the plan's grep
-   exception list grows by that call.
+4. **By-ID reads below routing → Exact-ID path confirmed.** Every caller of `machine::task::{remote_task, task_on, addressed_task, remote_ownership_writer}` and `work_route::terminal_machine` already holds a `WorkId` (zero non-`WorkId` callers). `addressed_task` is deleted; the routing helpers take `&WorkId` and check `tasks.id = ?1 AND tasks.id <> tasks.repository_id` (preserving repository-row exclusion), while `addressed_work` resolves local selectors (including bare external Linear UUIDs) before falling back to `WorkId::parse`.
 
-5. **`lf tech-review`.** The brief suggests it. Not run during design; it reads
-   a diff, so it fits after slice 3.
+5. **DTO fixtures with non-UUID placeholders → Scoped into Pass 3.** Probed `tests/fixtures/dto/` and found 68 non-UUID task/work ID strings (e.g. `"task-files"`, `"ts_1111..."`, `"wave-1"`, `"issue-now"`) across fixtures deserialized by `dto_fixtures.rs`, `screens.rs`, and Swift `DTOFixtureTests.swift`. Pass 3 updates those fixtures to valid `WorkId`s alongside matching Rust/Swift test assertions.
+
+6. **`lf tech-review` → Optional after Pass 4.** Reads a branch diff, so it fits after implementation before publishing rather than during kickoff.
+
+7. **Concept review (plan stage, headless) → no irreversible question.** Stored bytes do not change and there is no migration. Assumptions taken: the `directory` parameter is dropped with the selector on the three routing helpers; `WorkRef::Task` keeps its variant name; the hub (`mini`) store joins the real-store acceptance check after a read-only SSH shape check found 0 off-shape `tasks.id` among 2,834 rows.
+

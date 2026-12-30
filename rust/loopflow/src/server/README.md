@@ -71,7 +71,11 @@ Two catalog fields stay internal.
 Operations use typed IDs (`work_id`, `workspace_id`, `run_id`, `session_id`,
 `steer_id`), with `WorkId` as the sole Work identity across `server_schema.json`
 (including `tracker.sync` claim targets and `rental.place`, which reject
-non-ID strings with `invalid` at decode). The server resolves the checkout
+non-ID strings with `invalid` at decode). `RepositoryId` fields (`repository` on
+`memory.*`, `repositories.set` `relocate`, `repo.checkout`, `plan.tracker`,
+`rental.place`, and peer frames; `id` on `repo.path`) strictly require
+`repo_<uuid>` and likewise reject malformed strings with `invalid` at decode.
+The server resolves the checkout
 directory. Both `work.changes`
 and `work.diff` return `work_id` (`WorkId`) and `identifier`. Clients must
 accept explicit nulls and reject missing keys for `files[].old_path` and

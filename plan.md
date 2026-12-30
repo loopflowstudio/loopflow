@@ -1,8 +1,8 @@
-# Plan: Resolve `work move`, `session send --task`, and SSH `--task` source with `addressed_work`, then delete `TaskLookup`
+# Plan: Resolve `work move` and `session send --task` with `addressed_work`, the SSH `--task` source with the local resolver, then delete `TaskLookup`
 
 ## Outcome & demo
 
-Every Task move, Session Task send, and SSH Task source lookup resolves CLI selectors once at entry via `work_route::addressed_work` and passes typed `&WorkId` down into `loopflow-execution`. The temporary `machine::task::TaskLookup` bridge introduced in PR #2453 is deleted; no `&str` selector crosses into `work_move::move_task`, `work_move::packet::send_task`, or `machine::task::task_source`.
+Every Task move and Session Task send resolves its CLI selector once at entry via `work_route::addressed_work`; the SSH Task source resolves its selector once at entry via the local resolver `machine::task::resolve_task_id(&store, selector, None)`. All three pass typed `&WorkId` down into `loopflow-execution`. The temporary `machine::task::TaskLookup` bridge introduced in PR #2453 is deleted; no `&str` selector crosses into `work_move::move_task`, `work_move::packet::send_task`, or `machine::task::task_source`.
 
 **Headless acceptance check:**
 ```bash
@@ -30,6 +30,7 @@ Verified directly in `rust/loopflow-storage/src/sqlite/children.rs`:
 | `work_route::addressed_work` | `survives` | Single CLI-boundary selector-to-`WorkId` resolver (queries local registry via `resolve_task_id(selector, None)`, falls back to `WorkId::parse`, returns `ErrorCode::NotFound` for unknown non-IDs). |
 | `machine::task::task_source` | `collapsed` (replaces `TaskLookup::source`) | Distinct behavior: opens the existing local store without creating it, excludes repository root rows, and validates/builds `Option<TaskSource>` for one `&WorkId`. |
 | `machine::task::require_task` (`pub(crate)`) | `collapsed` (replaces `TaskLookup::require`) | Distinct behavior: loads one `&WorkId` from `Store`, excludes repository root rows (`task.id != task.repository_id`), and returns `"no Task {work} on this Machine"` when absent. |
+| `machine::task::resolve_task_id(store, selector, None)` | `survives` (gains the SSH source caller) | Answers "which Task saved here does this selector name, if any" as `Result<Option<WorkId>>`; already the resolver behind `work_route::resolve`. The SSH source wants exactly this and none of `addressed_work`'s peer fallback or `NotFound`. |
 | `work_move::move_task` / `work_move::packet::send_task` | `survives` (signature narrowed to `&WorkId`) | Core Task transfer operations; no longer accept `&str` selectors. |
 
 No schema migrations or wire DTO changes.
@@ -53,11 +54,10 @@ No schema migrations or wire DTO changes.
    - SSH relay (`work_move::send_from`) already sends full `task.id`; manual CLI invocations with tracker labels, prefixes, or bare UUIDs resolve through `addressed_work` with the same ambiguity and not-found semantics as `mutation.rs`.
 
 3. **`rust/loopflow/src/lf/commands/ssh.rs:144-156` (SSH `--task` source)**
-   - When `work_route` is `Some(route)`, pass `&route.task_id` directly to `machine::task::task_source`.
-   - When `work_route` is `None` and `cli.task` is `Some(selector)`, resolve via `super::work_route::addressed_work(selector)`:
-     - `Ok(work)` -> call `machine::task::task_source(&work)`.
-     - `Err(err)` with `ErrorCode::NotFound` -> treat as `None` (no local `TaskSource` to attach). This preserves SSH forwarding when `cli.task` names a remote-only selector or unimported tracker issue, or when the local registry is absent.
-     - Any other `Err(err)` (cross-repo ambiguity, corrupt/unreadable registry) -> propagate immediately rather than silently skipping `LF_TASK_SOURCE`.
+   - When `work_route` is `Some(route)`, pass `&route.task_id` to `machine::task::task_source`.
+   - When `work_route` is `None` and `cli.task` is `Some(selector)`, ask the local resolver, not `addressed_work`: `read_registry()?` then `machine::task::resolve_task_id(&store, selector, None)?`. `Some(work)` goes to `task_source(&work)`; `None` (absent registry, remote-only selector, unimported tracker issue) attaches no source and SSH proceeds; ambiguity and unreadable-registry errors propagate, as they do today through `TaskLookup::Selector`.
+   - Do **not** call `addressed_work` here and match on `ErrorCode::NotFound`. `addressed_work` answers "which Work ID does this operation address, possibly on a peer"; the source lookup asks "which Task saved here". Raising `NotFound` to catch it one line later, and returning a parsed-but-unknown `WorkId` only for `task_source` to find nothing, is a guard around a precondition the local resolver does not have.
+   - Put the two-arm choice in one private `ssh.rs` function (route's `task_id`, else the local resolver, then `task_source`) so it is testable without `run_with_io`.
 
 4. **Remaining `TaskLookup::Exact` callers (mechanical unwrap to `&WorkId`)**
    - `rust/loopflow-execution/src/ops/work_move.rs`: `move_session`, `move_task`, `relay_task`, `send_task`.
@@ -69,7 +69,7 @@ No schema migrations or wire DTO changes.
 ## Boundaries & security
 
 - **Protocol / wire:** Unchanged (protocol stays at 62, no DTO or SQLite schema changes).
-- **Storage / latency:** One extra read-only SQLite lookup in `addressed_work` at CLI entry (`mutation.rs`, `session.rs`, `ssh.rs` fallback only), matching existing `WorkChanges`, `WorkDiff`, and `SessionTranscript` entry paths. Never creates a missing registry database (`read_registry()` / `open_existing_store()`).
+- **Storage / latency:** One extra read-only SQLite lookup in `addressed_work` at CLI entry (`mutation.rs`, `session.rs`; the `ssh.rs` fallback reads the registry once through `resolve_task_id`), matching existing `WorkChanges`, `WorkDiff`, and `SessionTranscript` entry paths. Never creates a missing registry database (`read_registry()` / `open_existing_store()`).
 - **Security:** No changes to auth, secrets, credential forwarding, outbound data, or untrusted wire input; `lf security-review` is not needed.
 
 ## What goes
@@ -84,9 +84,19 @@ No schema migrations or wire DTO changes.
 
 1. In `rust/loopflow-execution/src/machine/task.rs`, delete `TaskLookup` and add `find_task` (private), `pub(crate) async fn require_task(store: &Store, work: &WorkId) -> Result<Task>`, and `pub async fn task_source(work: &WorkId) -> Result<Option<TaskSource>>`.
 2. Narrow `work_move::move_task`, `work_move::relay_task`, and `work_move::packet::send_task` to take `&WorkId`, calling `machine::task::require_task`.
-3. Update `mutation.rs:351`, `session.rs:492`, and `ssh.rs:151` to resolve selectors with `work_route::addressed_work` (preserving `NotFound => None` for `ssh.rs`'s remote-only `cli.task` fallback while propagating ambiguity/DB errors), and unwrap the remaining `TaskLookup::Exact` call sites in `ssh.rs`, `write.rs`, and `work_route.rs`.
-4. Add focused regression tests covering:
-   - Cross-repository tracker-label ambiguity agreement between `addressed_work` and `store.get_task_by_issue` (both return the multi-Task ambiguity error; exact `WorkId` still resolves).
-   - `ssh.rs` `--task` source fallback: resolves a local selector (catching unpushed/uncommitted source), skips `NotFound` for a remote-only selector so SSH proceeds, and propagates cross-repo ambiguity.
-   - `task_source` ignoring repository-root `WorkId`s and absent registries.
+3. Update `mutation.rs:351` and `session.rs:492` to resolve selectors with `work_route::addressed_work`, `ssh.rs:151` to resolve with `machine::task::resolve_task_id(&store, selector, None)`, and unwrap the remaining `TaskLookup::Exact` call sites in `ssh.rs`, `write.rs`, and `work_route.rs`.
+4. Add focused regression tests, each of which fails if the moved call site breaks:
+   - `addressed_work` returns the multi-Task ambiguity error for a tracker label shared across two repositories, and still resolves each exact `WorkId` (the move and send entries now depend on this; `children_tests.rs` already pins the same rule for `task_by_issue`, so do not assert the two paths against each other).
+   - The `ssh.rs` source function: a selector naming a local Task with uncommitted work stops the forward with the commit-and-push error; a selector no Task here answers to returns `None`; a cross-repository tie propagates.
+   - `task_source` returns `None` for a repository-root `WorkId` and for an absent registry.
 5. Verify zero `TaskLookup` references remain and run focused tests (`machine::task`, `work_route`, `ssh`, `task_remote_tests`, and targeted `machine_commands` move tests).
+
+## Deferred findings
+
+For `ship-review`; none blocks this outcome.
+
+- **Does the SSH `--task` fallback reach anything?** `work_route::resolve(cli)` already resolves `cli.task` for every command `launch_task` admits, so the fallback fires only for `Open`, `Page`, `Session Transcript`, `Task Admit`, `Steer` whose target equals `cli.task`, and a selector found outside a `--repository` scope. If none of those needs `LF_TASK_SOURCE` on the destination, the fallback and its selector go entirely and the source comes from the route alone. Separate outcome (small); needs one real forwarded command per case before deleting. Not here: it changes what a forwarded command carries.
+- **Repository-root exclusion is spelled three ways:** the `task.id != task.repository_id` filter in `find_task`, `SqliteStore::is_routable_task`, and `WHERE t.id<>t.repository_id` in `task_candidates_in`. One owner (a storage read that returns only Tasks) would remove the filter from `machine::task`. Separate outcome (small).
+- **`lf work move NOPE-1` now reads `Work NOPE-1 was not found`** (structured `NotFound`) instead of `no Task NOPE-1 on this Machine`. No test or script matches the old text; an unknown full ID keeps the old sentence. Accepted, worth one line in the PR body.
+- **`Store::get_task_by_issue` still takes selectors inside `loopflow-execution`** at about forty call sites (tracker, linear, pause, auto, run). This plan closes the move path only; the wider "selectors end at entry" rule is a separate, larger outcome.
+- **`session.rs` reads the registry twice** (`open_shared_store` then `addressed_work`'s read-only open). `store.sqlite.resolve_task_id` would save the open but fork the entry rule; keep `addressed_work`.

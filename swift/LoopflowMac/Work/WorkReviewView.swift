@@ -191,7 +191,7 @@ struct WorkReviewView: View {
                           away: pageAway(files.machine)) { path, html in
             let bridge = html.contains(ReviewPageBridge.stamp)
                 ? TaskHTMLBridge(comments: comments, readImage: {
-                    try await query.workspaceFile(files.workspace, machine: files.machine, path: $0)
+                    try await query.workspaceFile(files, path: $0)
                 }) : nil
             TaskHTMLView(path: path, html: html, fragment: fragment, bridge: bridge,
                          fragmentChanged: { [canvas = window.canvas] live in

@@ -219,7 +219,7 @@ final class WorkPaletteController {
         guard mode == .search, !term.isEmpty, let checkout else { return }
         do {
             try await Task.sleep(for: .milliseconds(150))
-            let found = try await query.workspaceFind(checkout.workspace, machine: checkout.machine, query: term, limit: 20)
+            let found = try await query.workspaceFind(checkout, query: term, limit: 20)
             guard !Task.isCancelled, mode == .search, term == self.term, checkout == self.checkout else { return }
             results += found.paths.map { path in
                 let target = ViewAddress.Target.file(machineId: checkout.machine, workspace: checkout.workspace,

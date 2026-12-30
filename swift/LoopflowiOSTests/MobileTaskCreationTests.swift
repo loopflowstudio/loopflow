@@ -380,7 +380,7 @@ final class MobileTaskCreationTests: XCTestCase {
         model.editText("Open my conversation")
         var opened: MobileWork?
         await model.submit { opened = $0 }
-        XCTAssertEqual(opened?.id, client.work.id.rawValue)
+        XCTAssertEqual(opened?.id, client.work.id)
         XCTAssertEqual(opened?.primarySession, "session_fixture")
         XCTAssertEqual(client.requests.count, 1)
         XCTAssertTrue(client.lookups.isEmpty)
@@ -570,7 +570,7 @@ final class MobileTaskCreationTests: XCTestCase {
         let saved = submissions(client).rows
         XCTAssertEqual(saved.map(\.state), [.refused(client.noAgent.message)])
         XCTAssertEqual(saved.first?.submission.request, request.request)
-        await retry.submit(defaultAgent: "claude") { work in XCTAssertEqual(work?.id, client.work.id.rawValue) }
+        await retry.submit(defaultAgent: "claude") { work in XCTAssertEqual(work?.id, client.work.id) }
         pending.opened(client.work.id)
         XCTAssertTrue(submissions(client).pending.isEmpty)
     }

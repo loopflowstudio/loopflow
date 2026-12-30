@@ -487,7 +487,7 @@ extension PortfolioFixture {
         records.append(record("repo_temp1", "/src/removed", .removed))
         var machines = [desk: try machine("Desk", records)]
         if let peer { machines["away"] = try machine("Away", [record(studio, "/work/app", peer)]) }
-        var hidden = archives.map { WorkId($0) } + [WorkId("repo_test"), WorkId("repo_temp1")]
+        var hidden = archives.map(WorkId.init) + [WorkId("repo_test"), WorkId("repo_temp1")]
         if local.standing != .current, peer?.standing != .current { hidden.append(WorkId(studio)) }
         return .init(work: list, machines: machines, setAside: .known(repositories: hidden))
     }

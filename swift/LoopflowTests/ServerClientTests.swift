@@ -516,7 +516,7 @@ struct ServerClientTests {
         let link = try await ServerLink.open(.unix(path: peer.path))
         let query = RegistryQuery.served(readDeadline: .milliseconds(20)) { link }
         do {
-            _ = try await query.repositoryPath("repo_fixture")
+            _ = try await query.repositoryPath(WorkId("repo_fixture"))
             Issue.record("An unanswered read returned")
         } catch {
             #expect(error.localizedDescription == ServerLink.unanswered)
@@ -548,7 +548,7 @@ struct ServerClientTests {
             }
             return true
         }
-        #expect(try await ServerClient.read(.repoPath(id: "repo_1"), location: peer.location).decode(String.self) == "/src/again")
+        #expect(try await ServerClient.read(.repoPath(id: WorkId("repo_1")), location: peer.location).decode(String.self) == "/src/again")
     }
 
     @Test func disconnectedWatchResumesItsBaselineAndNewestConfirmation() async throws {
@@ -667,7 +667,7 @@ struct ServerClientTests {
             }
             return true
         }
-        #expect(try await ServerClient.read(.repoPath(id: "repo_1"), location: peer.location).decode(String.self) == "/src/after-stall")
+        #expect(try await ServerClient.read(.repoPath(id: WorkId("repo_1")), location: peer.location).decode(String.self) == "/src/after-stall")
     }
 
     @Test func delayedBulkReadingKeepsItsPlaceWithoutBlockingOtherRequests() async throws {
@@ -731,7 +731,7 @@ struct ServerClientTests {
             }
             return true
         }
-        #expect(try await ServerClient.read(.repoPath(id: "repo_1"), location: peer.location).decode(String.self) == big)
+        #expect(try await ServerClient.read(.repoPath(id: WorkId("repo_1")), location: peer.location).decode(String.self) == big)
         let output = try await ServerClient.configuration(.configTheme(value: big), location: peer.location)
         #expect(try output.decode(Int.self) == big.utf8.count)
     }
@@ -745,7 +745,7 @@ struct ServerClientTests {
             return true
         }
         do {
-            _ = try await ServerClient.read(.repoPath(id: "repo_1"), location: peer.location)
+            _ = try await ServerClient.read(.repoPath(id: WorkId("repo_1")), location: peer.location)
             Issue.record("An oversized response bypassed the control connection's limit")
         } catch { #expect(error is RegistryQueryError) }
     }
@@ -779,13 +779,13 @@ struct ServerClientTests {
             #expect(error.localizedDescription == "This Loopflow (\(client)) can't read what the server (test) sent. (missing works at root)")
         }
         do {
-            _ = try await query.workProof(work: "task_fixture")
+            _ = try await query.workProof(work: WorkId("task_fixture"))
             Issue.record("The older peer accepted an unknown operation")
         } catch let error as ServerError {
             #expect(error.code == .invalid)
             #expect(error.message.contains("work.proof"))
         }
-        #expect(try await query.repositoryPath("repo_fixture") == "/repo")
+        #expect(try await query.repositoryPath(WorkId("repo_fixture")) == "/repo")
         #expect(try await query.customizeGraph("code", cwd: "/repo") == "/repo/code.yaml")
     }
 
@@ -826,7 +826,7 @@ struct ServerClientTests {
             #expect(error.localizedDescription == "gone")
         }
         // The connection outlives the subscription.
-        #expect(try await ServerClient.read(.repoPath(id: "repo_1"), location: peer.location).decode(String.self) == "still here")
+        #expect(try await ServerClient.read(.repoPath(id: WorkId("repo_1")), location: peer.location).decode(String.self) == "still here")
         subscription.cancel()
     }
 

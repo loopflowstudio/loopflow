@@ -37,7 +37,7 @@ struct RegistryQueryTests {
             ReadOutput(try JSONEncoder().encode(path))
         })
 
-        #expect(try await server.repositoryPath("repo") == path)
+        #expect(try await server.repositoryPath(WorkId("repo")) == path)
     }
 
     @Test func sessionLiveTailSubscriptionCarriesAnExplicitMachinePin() throws {
@@ -137,6 +137,8 @@ struct RegistryQueryTests {
         func object(_ json: String) throws -> NSDictionary {
             try #require(JSONSerialization.jsonObject(with: Data(json.utf8)) as? NSDictionary)
         }
+        let run = ServedRead.runShow(RunId(rawValue: "run_1"), work: WorkId("task_1"), machine: "home")
+        #expect(try object(run) == object(#"{"kind":"run.show","run_id":"run_1","work_id":"task_1","machine":"home"}"#))
         let receipt = ServedRead.creationGet(requestID: "reset", task: "LOO-1")
         #expect(try object(receipt) == object(#"{"kind":"creation.get","creation_id":"reset","work_id":"LOO-1","machine":null}"#))
         let pinned = ServedRead.creationGet(requestID: "reset", task: nil, machine: "home_origin")

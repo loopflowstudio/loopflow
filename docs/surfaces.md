@@ -1992,6 +1992,13 @@ filters; see [Work](work.md#see-where-everything-stands)).
 working. Raw provider sessions started outside `lf` appear with `"raw": true`
 and their provider conversation ID.
 
+For recorded Sessions, `workspace` describes the closest live Workspace
+containing `cwd`. Moving a Workspace can change `workspace.task_id` while
+the Session keeps its recorded `work`. Repository and Wave primaries keep
+`workspace.task_id` null. Outside a registered Workspace, `worktree` can
+still name a Git checkout. If the directory disappears, `lf session show`
+names the missing directory and live Sessions show `checkout missing`.
+
 `lf session transcript <id> --subscribe --json` streams replacement pages.
 Clients reading the same conversation share its cached tail. Each page holds
 up to 64 items and 256 KiB. For paging, text chunks, and the JSON contract, see

@@ -29,12 +29,12 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     private var invalidated = false
     public let savedReadings: SavedReadings
     let recoveryCache: SessionTranscriptCache
-    private var repliesByTask: [String: TerminalReplies] = [:]
+    private var repliesByWork: [WorkId: TerminalReplies] = [:]
 
-    public func terminalReplies(for task: String) -> TerminalReplies {
-        if let replies = repliesByTask[task] { return replies }
-        let replies = TerminalReplies(cache: invalidated ? nil : recoveryCache, task: task)
-        repliesByTask[task] = replies
+    public func terminalReplies(for work: WorkId) -> TerminalReplies {
+        if let replies = repliesByWork[work] { return replies }
+        let replies = TerminalReplies(cache: invalidated ? nil : recoveryCache, work: work)
+        repliesByWork[work] = replies
         return replies
     }
 
@@ -48,8 +48,8 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
             opening.cancel()
             Task { try? await opening.value.close() }
         }
-        for replies in repliesByTask.values { replies.invalidate() }
-        repliesByTask.removeAll()
+        for replies in repliesByWork.values { replies.invalidate() }
+        repliesByWork.removeAll()
     }
 
     public func reportControlLink(to observer: PendingChanges) {
@@ -127,10 +127,6 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
 
     /// The Session the Work opens on, as the Machines report it; nil before it
     /// has one. An unreachable owner throws, so it never reads as none.
-    public func primarySession(task: String) async throws -> String? {
-        try await primarySession(of: query.workDetail(task).work)
-    }
-
     private func primarySession(of work: Work) async throws -> String? {
         let owner = work.owner?.machineId
         var placements: [MobileWorkRow.Placement] = []
@@ -154,7 +150,7 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
 
     /// Open the byte stream without taking its grid. The view can close it
     /// while the attachment handshake is still waiting for the holder.
-    func terminalAttachment(_ terminal: TerminalTarget, task: String,
+    func terminalAttachment(_ terminal: TerminalTarget, work: WorkId,
                             isCurrent: () -> Bool) async throws -> RemoteAttachment {
         var current: Bool { !invalidated && isCurrent() && !Task.isCancelled }
 
@@ -165,17 +161,17 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
                 carrier.close()
                 throw CancellationError()
             }
-            return RemoteAttachment(carrier, address: resolved.address, replies: terminalReplies(for: task))
+            return RemoteAttachment(carrier, address: resolved.address, replies: terminalReplies(for: work))
         }
 
         guard current else { throw CancellationError() }
-        let first = try await ticket(terminal, task: task)
+        let first = try await ticket(terminal, work: work)
         do {
             return try await redeem(first)
         } catch let expired as ServerError where expired.ticketExpired {
             guard current else { throw CancellationError() }
             do {
-                return try await redeem(ticket(terminal, task: task))
+                return try await redeem(ticket(terminal, work: work))
             } catch is SessionNotRunning {
                 // The shell may have ended in between. A retry of an attach
                 // must not take the first-open path that starts a new shell.
@@ -185,17 +181,17 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     }
 
     /// A single-use ticket for the running terminal; `SessionNotRunning` when none runs.
-    private func ticket(_ terminal: TerminalTarget, task: String) async throws -> (ticket: Ticket, address: TerminalAddress) {
+    private func ticket(_ terminal: TerminalTarget, work: WorkId) async throws -> (ticket: Ticket, address: TerminalAddress) {
         let operation: ServerOperation
         let address: TerminalAddress
         switch terminal {
         case .session(let id):
             address = .session(id)
-            operation = .sessionAttach(session: id, task: task)
+            operation = .sessionAttach(session: id, task: work.rawValue)
         case .shell:
-            let shell = try await shell(task: task)
-            address = .shell(machine: shell.machine, workspace: shell.0, shellID: shell.shellID)
-            operation = .workspaceShellAttach(shell.0, machine: shell.machine, shellID: shell.shellID)
+            let shell = try await shell(work: work)
+            address = .shell(machine: shell.machine, workspace: shell.workspace, shellID: shell.shellID)
+            operation = .workspaceShellAttach(shell.workspace, machine: shell.machine, shellID: shell.shellID)
         }
         do { return (try await request(operation).decode(Ticket.self), address) }
         catch let error as ServerError where error.code == .notFound && !error.notStarted { throw SessionNotRunning() }
@@ -208,17 +204,17 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
 
     /// Start the terminal where the Work runs: continue a recorded conversation
     /// whose terminal stopped under a fresh request ID, or the
-    /// phone's shell in the Work's checkout (repeating its ID starts nothing).
-    func start(_ terminal: TerminalTarget, task: String, size: TerminalGeometry,
+    /// phone's shell in the Work's Workspace (repeating its ID starts nothing).
+    func start(_ terminal: TerminalTarget, work: WorkId, size: TerminalGeometry,
                progress: @escaping @Sendable (String) -> Void = { _ in }) async throws {
         let operation: ServerOperation
         switch terminal {
         case .session(let id):
             operation = .sessionOpen(session: id, request: UUID().uuidString.lowercased(),
-                                     rows: size.rows, cols: size.columns, task: task)
+                                     rows: size.rows, cols: size.columns, task: work.rawValue)
         case .shell:
-            let shell = try await shell(task: task)
-            operation = .workspaceShellStart(shell.0, machine: shell.machine, shellID: shell.shellID,
+            let shell = try await shell(work: work)
+            operation = .workspaceShellStart(shell.workspace, machine: shell.machine, shellID: shell.shellID,
                                              rows: size.rows, cols: size.columns)
         }
         // Starting a terminal can spawn its holder over SSH; wait for the server
@@ -227,7 +223,7 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     }
 
     /// The phone's one shell in a Work, named the same on every Machine.
-    static func shellID(task: String) -> String { "mobile-\(task)" }
+    static func shellID(work: WorkId) -> String { "mobile-\(work.rawValue)" }
 
     public func reconnect(_ repository: WorkId, at path: String, on machine: String?) async throws {
         let move = RepositoryChange.relocate(repository: repository, path: path)
@@ -260,7 +256,7 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     }
 
     /// One Work as `work.show` reads it, with the conversation it has now.
-    public func work(id: String) async throws -> MobileWork {
+    public func work(id: WorkId) async throws -> MobileWork {
         let detail = try await query.workDetail(id)
         return MobileWork(detail, primarySession: try await primarySession(of: detail.work))
     }

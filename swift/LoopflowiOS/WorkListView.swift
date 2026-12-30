@@ -294,7 +294,7 @@ struct WorkListView: View {
     let machineMenu: MachineMenu
     let open: (MobileWork) -> Void
     let scope: WorkId?
-    let active: String?
+    let active: WorkId?
     @Binding var agentsExpanded: Bool
     var agentsJump = 0
     let stepIn: (WorkId) -> Void
@@ -531,7 +531,7 @@ struct WorkListView: View {
         } label: {
             TaskRow(id: row.id.rawValue, title: title, identifier: row.identifier, status: status,
                     auto: row.auto, context: context,
-                    openCount: parent?.open, selected: row.id.rawValue == active)
+                    openCount: parent?.open, selected: row.id == active)
                 .contentShape(Rectangle())
                 .accessibilityElement(children: .combine)
         }

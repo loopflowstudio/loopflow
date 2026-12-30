@@ -241,7 +241,7 @@ public final class MobileSubmissions {
             let created = try await client.create(submission)
             guard active else { return .waiting }
             let work = MobileWork(created)
-            resolve(id, task: WorkId(work.id))
+            resolve(id, task: work.id)
             return .created(work)
         } catch let error as ServerError where error.code != nil && !error.mayHaveHappened {
             guard let index = activeIndex(of: id) else { return .waiting }

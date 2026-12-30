@@ -53,7 +53,7 @@ public struct PageReader<Content: View>: View {
                 message: @escaping (any Error) -> FailureText = FailureText.init,
                 @ViewBuilder content: @escaping (String, String) -> Content) {
         self.init(path: path, attempt: attempt, away: away, message: message, load: {
-            let file = try await query.workspaceFile(address.workspace, machine: address.machine, path: path)
+            let file = try await query.workspaceFile(address, path: path)
             guard file.state == .text else { throw RegistryQueryError(file.state.title) }
             return file.content ?? ""
         }, content: content)

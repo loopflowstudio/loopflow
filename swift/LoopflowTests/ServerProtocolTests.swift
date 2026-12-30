@@ -198,10 +198,10 @@ struct ServerProtocolTests {
     }
 
     @Test func workProofRequestsAndPartialReceiptsMatchTheWire() throws {
-        let read = ServedRead.workProof(work: "task_00000000000040008000000000000001", machine: nil)
+        let read = ServedRead.workProof(work: WorkId("task_00000000000040008000000000000001"), machine: nil)
         #expect(try encoded(.request(id: "proof-1", operation: .read(read), idempotencyKey: nil))
                 == value("work_proof"))
-        let remote = ServedRead.workProof(work: "merged", machine: "other")
+        let remote = ServedRead.workProof(work: WorkId("merged"), machine: "other")
         let routed = try encoded(.request(id: "proof-2", operation: .read(remote), idempotencyKey: nil))
         #expect(routed["operation"]["machine"] == .string("other"))
         guard case .response("proof-1", _, let result, _) = try message("work_proof_answer") else {
@@ -664,7 +664,7 @@ struct ServerProtocolTests {
             ("machine_doctor", .read(.machineDoctor)),
             ("machine_file_access", .read(.machineFileAccess)),
             ("machine_ls", .read(.machineLs)),
-            ("repo_path", .read(.repoPath(id: "id"))),
+            ("repo_path", .read(.repoPath(id: WorkId("id")))),
             ("repo_tracker", .read(.repoTracker(directory: directory))),
             ("work_link_resolve", .read(.workLinkResolve(directory: directory, url: "url"))),
             ("workspace_ls", .read(.workspaceLs())),
@@ -714,7 +714,7 @@ struct ServerProtocolTests {
 
     @Test func workReadAndRunAdmissionMatchTheRustRequests() throws {
         let read = ServerClientMessage.request(id: "wg-1", operation: .read(
-            .workShow(work: "task_00000000000040008000000000000001")), idempotencyKey: nil)
+            .workShow(work: WorkId("task_00000000000040008000000000000001"))), idempotencyKey: nil)
         let request = RunAdmitRequest(creationId: "req-1", workId: "task_00000000000040008000000000000001",
                                       flow: .named(name: "deliver"), from: nil, agent: nil, approve: false)
         let write = ServerClientMessage.request(id: "run-1", operation: .command(.runAdmit(request)),
@@ -856,7 +856,7 @@ struct ServerProtocolTests {
             ("machines_state_request", "machines-state-1", .read(.machinesState())),
             ("work_ls", "work-tree-1", .read(.workLs(root: WorkId("repo_00000000000000000000000000000002"), depth: 1))),
             ("run_ls", "run_ls", .read(.runLs(work: nil, machine: nil, after: nil, limit: 1))),
-            ("run_show", "run-1", .read(.runShow(RunId(rawValue: "run_00000000000000000000000000000001"), task: nil))),
+            ("run_show", "run-1", .read(.runShow(RunId(rawValue: "run_00000000000000000000000000000001"), work: nil))),
             ("usage_report", "usage-1", .read(.usageReport(work: nil, from: "2026-12-01", before: "2026-12-08"))),
             ("session_ls", "session_ls", .read(.sessionLs(work: nil, headless: false, machine: nil, limit: 1))),
             ("run_continue", "run-continue-1", .command(.runContinue(

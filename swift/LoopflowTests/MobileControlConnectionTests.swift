@@ -6,6 +6,22 @@ import Testing
 
 @MainActor
 struct MobileControlConnectionTests {
+    @Test func placementStaysTheSameWhenPullRequestMetadataChanges() async throws {
+        let peer = PhoneControlPeer(machine: "paired-machine")
+        defer { peer.close() }
+        let endpoint = ServerEndpoint(
+            client: ServerClientIdentity(kind: "mobile", platform: "ios", name: "Loopflow", version: "test"),
+            control: { peer }, ticketed: { throw RegistryQueryError("Unexpected ticket") })
+        let client = RemoteMobileClient(
+            savedMachine: SavedMachine(endpoint: try #require(URL(string: "https://machine.invalid")), machineID: "paired-machine"),
+            endpoint: endpoint)
+        let work = WorkId("task_phone")
+        let first = try await client.placement(for: work)
+        #expect(first.address?.machine == "paired-machine")
+        await peer.clearPullRequest()
+        #expect(try await client.placement(for: work) == first)
+    }
+
     @Test(arguments: ["redeem", "expired_again", "closed", "ended"])
     func expiredTerminalTicketRetriesAttachOnlyOnce(next: String) async throws {
         let peer = PhoneControlPeer(machine: "paired-machine", terminalEnds: next == "ended")
@@ -30,7 +46,7 @@ struct MobileControlConnectionTests {
             })
 
         do {
-            let attachment = try await client.terminalAttachment(.shell, task: "task_phone") { current }
+            let attachment = try await client.terminalAttachment(.shell, work: WorkId("task_phone")) { current }
             #expect(next == "redeem")
             #expect(attachment.address == .shell(machine: "paired-machine", workspace: WorkspaceId(rawValue: "ws_replacement"),
                                                 shellID: "mobile-task_phone"))
@@ -175,7 +191,7 @@ private actor PhoneControlPeer: ServerCarrier {
                 } else if kind == .string("work.show") {
                     try Self.fixture("contract_work", key: "detail")
                 } else if kind == .string("workspace.ls") {
-                    try Self.workspaces(moved: attaches > 0)
+                    try workspaces(moved: attaches > 0)
                 } else {
                     ["path": "/config.yaml", "key": "theme", "value": "fixture-theme", "lifecycle": "live", "themes": []]
                 }
@@ -189,13 +205,16 @@ private actor PhoneControlPeer: ServerCarrier {
         await responses.first { _ in true }
     }
 
-    private static func workspaces(moved: Bool) throws -> [String: Any] {
-        var result = try fixture("contract_workspace")
-        if moved {
-            var rows = try #require(result["workspaces"] as? [[String: Any]])
-            rows[0]["id"] = "ws_replacement"
-            result["workspaces"] = rows
-        }
+    private var hasPullRequest = true
+
+    func clearPullRequest() { hasPullRequest = false }
+
+    private func workspaces(moved: Bool) throws -> [String: Any] {
+        var result = try Self.fixture("contract_workspace")
+        var rows = try #require(result["workspaces"] as? [[String: Any]])
+        if moved { rows[0]["id"] = "ws_replacement" }
+        if !hasPullRequest { rows[0]["pull_request"] = NSNull() }
+        result["workspaces"] = rows
         return result
     }
 

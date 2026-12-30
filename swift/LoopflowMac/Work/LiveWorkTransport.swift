@@ -6,7 +6,7 @@ actor LiveWorkTransport: WorkTransport {
     let location: ServerLocation
     private let runLf: RegistryRunner
     private var catalogRead: Task<HarnessCatalog, any Error>?
-    private var repositoryPaths: [String: String] = [:]
+    private var repositoryPaths: [WorkId: String] = [:]
 
     init(location: ServerLocation = .shared, runLf: @escaping RegistryRunner = { args, cwd in
         try await LocalWaveAgentLauncher.queryLf(args, cwd: cwd)
@@ -25,7 +25,7 @@ actor LiveWorkTransport: WorkTransport {
 
     func workDetail(_ work: WorkId) async throws -> WorkDetail {
         // A canonical ID resolves in the entire saved tree even without a local checkout.
-        try await read(.workShow(work: work.rawValue))
+        try await read(.workShow(work: work))
     }
 
     func workReviewPage(_ work: WorkId, path: String, on machine: String) async throws -> RetainedReviewPage {
@@ -41,7 +41,7 @@ actor LiveWorkTransport: WorkTransport {
     }
 
     func workProof(_ work: WorkId, on machine: String?) async throws -> WorkProof {
-        try await read(.workProof(work: work.rawValue, machine: machine))
+        try await read(.workProof(work: work, machine: machine))
     }
 
     func fileFollowUp(_ submission: FollowUpSubmission) async throws -> TaskCreateReceipt {
@@ -83,7 +83,7 @@ actor LiveWorkTransport: WorkTransport {
     func routing(for work: WorkId) async throws -> [ConfigExplain] {
         let detail = try await workDetail(work)
         // Skills are listed from a repository; Work outside one has none to route.
-        guard let repository = detail.lineage.first(where: \.isRepository)?.id.rawValue else { return [] }
+        guard let repository = detail.lineage.first(where: \.isRepository)?.id else { return [] }
         let directory = try await repositoryPath(repository)
         struct Entry: Decodable, Sendable { let kind: String; let name: String }
         let entries: [Entry] = try await read(.skillLs(directory: directory, path: ["skill"]))
@@ -182,7 +182,7 @@ actor LiveWorkTransport: WorkTransport {
     }
 
     func run(_ id: RunId, on machine: String) async throws -> Run {
-        try await read(.runShow(id, task: nil, machine: machine))
+        try await read(.runShow(id, work: nil, machine: machine))
     }
 
     nonisolated func observeSession(_ id: String, on machine: String) -> AsyncThrowingStream<Session, any Error> {
@@ -282,7 +282,7 @@ actor LiveWorkTransport: WorkTransport {
         }
     }
 
-    private func repositoryPath(_ repository: String) async throws -> String {
+    private func repositoryPath(_ repository: WorkId) async throws -> String {
         if let path = repositoryPaths[repository] { return path }
         let path: String = try await read(.repoPath(id: repository))
         repositoryPaths[repository] = path

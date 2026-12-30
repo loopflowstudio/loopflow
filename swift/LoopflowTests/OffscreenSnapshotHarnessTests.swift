@@ -144,6 +144,7 @@ struct OffscreenSnapshotHarnessTests {
         case sessionFailure = "LoopflowMac.WorkPage · Session feed and viewer failures"
         case shellCloseFailure = "LoopflowMac.WorkShellDockView · Unconfirmed closure"
         case staleTUI = "LoopflowMac.WorkWindowView · Reconnecting Session"
+        case disconnectedTUI = "LoopflowMac.WorkWindowView · Disconnected Session"
         case staleShell = "LoopflowMac.WorkWindowView · Reconnecting Shell"
         case endedShell = "LoopflowMac.WorkWindowView · Ended Shell"
         case staleChanges = "LoopflowMac.WorkWindowView · Cached Changes"
@@ -176,7 +177,8 @@ struct OffscreenSnapshotHarnessTests {
         var stage: WorkflowStage? {
             switch scene {
             case .fresh: .fresh
-            case .work, .themeBanner, .indexAll, .repoScope, .workScope, .nestedScope, .collapsedScope, .workArea, .live, .files, .palette, .shell, .staleShell, .endedShell, .staleTUI: .live
+            case .work, .themeBanner, .indexAll, .repoScope, .workScope, .nestedScope, .collapsedScope, .workArea,
+                 .live, .files, .palette, .shell, .staleShell, .endedShell, .staleTUI, .disconnectedTUI: .live
             case .kickoff, .clean: .kickoff
             case .changes, .workflow, .review, .reviewRevert, .staleChanges, .queuedCheckpointTUI: .review
             case .reviewEmpty, .queuedTUI: .live
@@ -260,6 +262,7 @@ struct OffscreenSnapshotHarnessTests {
             desktop(.queuedTUI, "tui-queued-notes"),
             desktop(.queuedCheckpointTUI, "tui-queued-notes-checkpoint"),
             desktop(.staleTUI, "stale-tui"),
+            desktop(.disconnectedTUI, "disconnected-tui"),
             desktop(.staleShell, "stale-shell"),
             desktop(.endedShell, "ended-shell"),
             desktop(.staleChanges, "stale-changes")
@@ -581,7 +584,8 @@ struct OffscreenSnapshotHarnessTests {
                             press: reverting ? "Revert…" : nil, visible: visible, size: size, theme: theme,
                             density: density, alsoVisible: showsList ? "Landed" : nil,
                             capture: page ? capturePage : reverting ? captureRevert : nil)
-                    } else if [.queuedTUI, .queuedCheckpointTUI, .staleTUI, .staleShell, .endedShell, .staleChanges].contains(surface.scene) {
+                    } else if [.queuedTUI, .queuedCheckpointTUI, .staleTUI, .disconnectedTUI,
+                               .staleShell, .endedShell, .staleChanges].contains(surface.scene) {
                         bitmap = try await connectionSnapshot(surface.scene, fixture: fixture, size: size, theme: theme, density: density)
                     } else if let stage = surface.stage, surface.scene != .workArea {
                         let workWindow = try #require(fixture.page)
@@ -664,7 +668,10 @@ struct OffscreenSnapshotHarnessTests {
         let settings = SettingsWindow(navigation: .constant(SettingsNavigation(pane: .appearance)),
                                       appearance: appearance, checkout: nil)
         if scene == .themeEditorErrors {
-            appearance.editTheme { palette, _ in palette.diffRemoved = palette.text }
+            appearance.editTheme { palette, _ in
+                // Readable on the stage, too faint on its tinted insets.
+                palette.textTertiary = palette.stage.readable(on: [palette.stage], dark: palette.isDark, ratio: 5)
+            }
             let errors = appearance.draftErrors
             try #require(errors.count >= 2)
             return try await renderMounted(settings, press: nil, visible: "Theme cannot be applied", size: size,
@@ -824,11 +831,12 @@ struct OffscreenSnapshotHarnessTests {
         let previous = manager.theme
         try manager.applyTheme(theme)
         defer { try? manager.applyTheme(previous) }
-        let socket = fixture.directory.appendingPathComponent("socket")
-        let waitForExit = scene == .endedShell
-            ? "while [ -e \(shellEscape(socket.path)) ]; do sleep 0.05; done"
-            : "exec /bin/cat"
-        let isTUI = queued || scene == .staleTUI
+        let exit: (message: String, action: String)? = switch scene {
+        case .disconnectedTUI: ("Terminal disconnected.", "Reattach")
+        case .endedShell: ("Shell ended", "New shell")
+        default: nil
+        }
+        let isTUI = queued || scene == .staleTUI || scene == .disconnectedTUI
         let output = isTUI ? """
             Checked the reconnect path in Sources/Transport.swift.
 
@@ -843,11 +851,7 @@ struct OffscreenSnapshotHarnessTests {
             ✔ Failed writes keep the draft
             ✔ 2 tests passed
             """
-        let script = """
-            printf '%s' "$LF_SERVER_STATUS" > \(shellEscape(socket.path))
-            printf '\\n\\n%s\\n' \(shellEscape(output))
-            \(waitForExit)
-            """
+        let script = fixture.relayScript(output, exits: exit != nil)
         let id: TerminalIdentity
         if isTUI {
             await transport.setSessionScript(script)
@@ -867,14 +871,10 @@ struct OffscreenSnapshotHarnessTests {
         return try await renderMounted(window, press: nil, visible: visible,
                                        size: size, theme: theme, density: density, capture: { host in
             let lastLine = try #require(output.components(separatedBy: "\n").last)
-            try await waitForTerminal(view, timeout: .seconds(5)) {
+            let relay = try await fixture.connectRelay(to: view, showing: lastLine, timeout: .seconds(5)) {
                 host.layoutSubtreeIfNeeded()
-                return terminalViewport(view).contains(lastLine)
             }
-            let relay = try ServerConnectionTests.Relay(path: String(contentsOf: socket, encoding: .utf8))
             defer { withExtendedLifetime(relay) {} }
-            try relay.publish(generation: 1, state: "connected")
-            try await waitForTerminal(view) { view.connectionAcceptsInput }
             if queued {
                 try await host.waitForAX("2 notes ready for your next message")
                 let insert = try await host.waitForAX("Insert")
@@ -884,12 +884,14 @@ struct OffscreenSnapshotHarnessTests {
                 try #require(view.connectionBar.isHidden)
                 return try composited(await terminalImage(view), over: view, in: host)
             }
-            if scene == .endedShell {
-                try relay.write(ServerConnectionTests.Relay.reading(generation: 2, state: "ended",
-                    nativeReady: false, message: "Shell ended"))
-                try FileManager.default.removeItem(at: socket)
-                try await waitForTerminal(view) { view.childExited && view.connectionReading.state == .ended }
-                try #require(!view.retryConnection.isHidden && view.retryConnection.title == "New shell")
+            if let exit {
+                if scene == .endedShell {
+                    try relay.write(ServerConnectionTests.Relay.reading(generation: 2, state: "ended",
+                        nativeReady: false, message: exit.message))
+                }
+                try fixture.exitRelay()
+                try await waitForTerminal(view) { view.childExited && view.connectionLabel.stringValue == exit.message }
+                try #require(!view.retryConnection.isHidden && view.retryConnection.title == exit.action)
             } else {
                 try relay.publish(generation: 2, state: "reconnecting", nativeReady: false)
                 try await waitForTerminal(view) { view.connectionReading.state == .reconnecting }
@@ -916,10 +918,13 @@ struct OffscreenSnapshotHarnessTests {
             let pixels = CIImage(ioSurface: IOSurfaceRef(frame))
             guard let image = Self.renderer.createCGImage(pixels, from: pixels.extent) else { return false }
             let bitmap = NSBitmapImageRep(cgImage: image)
-            let background = bitmap.colorAt(x: 0, y: 0)
-            // Look past the cursor column for ink in the body of the fixture.
+            // A partially drawn frame can contain two background shades.
+            // Look for text contrast past the cursor column.
             for y in stride(from: 40, to: bitmap.pixelsHigh, by: 3) {
-                for x in stride(from: 50, to: min(bitmap.pixelsWide, 300), by: 5) where bitmap.colorAt(x: x, y: y) != background {
+                guard let background = bitmap.colorAt(x: 0, y: y)?.usingColorSpace(.sRGB) else { continue }
+                for x in stride(from: 50, to: min(bitmap.pixelsWide, 300), by: 5) {
+                    guard let pixel = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                          abs(pixel.brightnessComponent - background.brightnessComponent) > 0.2 else { continue }
                     rendered = image
                     return true
                 }
@@ -1573,6 +1578,34 @@ final class WorkWindowSnapshotFixture {
         let chat = try #require(presentation?.transcript?.model)
         await chat.submit { _, _, _ in .init(steerID: "steer_reconnect", sentence: "Saved") }
         try #require(comments.sent.count == 1)
+    }
+
+    private var relayPath: URL { directory.appendingPathComponent("socket") }
+
+    func relayScript(_ output: String, exits: Bool = true) -> String {
+        let path = shellEscape(relayPath.path)
+        let wait = exits ? "while [ -e \(path) ]; do sleep 0.02; done" : "exec /bin/cat"
+        return """
+            printf '%s' "$LF_SERVER_STATUS" > \(path)
+            printf '\\n\\n%s\\n' \(shellEscape(output))
+            \(wait)
+            """
+    }
+
+    func connectRelay(to view: GhosttyMetalView, showing line: String, timeout: Duration = .seconds(20),
+                      layout: () -> Void) async throws -> ServerConnectionTests.Relay {
+        try await waitForTerminal(view, timeout: timeout) {
+            layout()
+            return terminalViewport(view).contains(line)
+        }
+        let relay = try ServerConnectionTests.Relay(path: String(contentsOf: relayPath, encoding: .utf8))
+        try relay.publish(generation: 1, state: "connected")
+        try await waitForTerminal(view) { view.connectionAcceptsInput }
+        return relay
+    }
+
+    func exitRelay() throws {
+        try FileManager.default.removeItem(at: relayPath)
     }
 
     // Unmounting the last host marks cached transcripts stale. Each capture

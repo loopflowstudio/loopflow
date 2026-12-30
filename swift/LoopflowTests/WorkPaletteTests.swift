@@ -153,12 +153,13 @@ struct WorkPaletteTests {
             colors.background = ThemeRGB(0xE3E3E3)
             colors.textSelectionFill = ThemeRGB(0xBCBCBC)
         }
-        let base = dark ? colors.surface : colors.background
+        let ground: Ground = dark ? .surface : .background
+        let base = colors[ground]
         #expect(base != colors.stage)
         #expect(colors.textSecondary.contrast(base) >= 4.5)
         let selected = colors.selectionFill.over(base)
         #expect(colors.readabilityErrors == [
-            "App selected row secondary text requires 4.5:1 contrast (\(colors.textSecondary.css) on \(selected.css))."
+            "App selected row secondary text on \(ground.name) requires 4.5:1 contrast (\(colors.textSecondary.css) on \(selected.css))."
         ])
     }
 
@@ -167,12 +168,62 @@ struct WorkPaletteTests {
         var colors = (dark ? LoopflowPalette.dark : .light).definition
         colors.selectionFill.opacity = 0.3
         let selected = colors.selectionFill.over(colors.stage)
+        let names = dark ? "stage, background" : "stage, background, surface"
         let errors = colors.readabilityErrors
-        #expect(errors.contains { $0.hasPrefix("App selected row secondary text") && $0.contains(selected.css) })
+        #expect(errors.contains(
+            "App selected row secondary text on \(names) requires 4.5:1 contrast (\(colors.textSecondary.css) on \(selected.css))."
+        ))
         if dark {
-            #expect(errors.contains { $0.hasPrefix("App selected row focus ring") && $0.contains(selected.css) })
+            #expect(errors.contains(
+                "App selected row focus ring on \(names) requires 3.0:1 contrast (\(colors.accentInk.css) on \(selected.css))."
+            ))
         }
         #expect(Set(errors).count == errors.count)
+    }
+
+    @Test("An opaque row merges distinct grounds while keeping each failing status ink")
+    func selectedRowStatusInks() {
+        var colors = LoopflowPalette.light.definition
+        colors.selectionFill = ThemePaint(rgb: ThemeRGB(0xCCCCCC), opacity: 1)
+        colors.warningInk = ThemeRGB(0x888888)
+        colors.failureInk = colors.warningInk
+        colors.successInk = colors.warningInk
+        let expected = ["warning ink", "error ink", "success ink"].map { role in
+            "App selected row \(role) on desk, stage, unfocused stage, background, surface requires 3.0:1 contrast (#888888 on #CCCCCC)."
+        }
+        #expect(colors.readabilityErrors.filter { $0.hasPrefix("App selected row ") } == expected)
+    }
+
+    @Test("Tertiary text names both insets and groups matching blends")
+    func insetContrast() {
+        var colors = LoopflowPalette.light.definition
+        colors.textTertiary = colors.stage
+        func insetErrors() -> [String] {
+            colors.readabilityErrors.filter {
+                $0.hasPrefix("App tertiary text on code well") || $0.hasPrefix("App tertiary text on request tint")
+            }
+        }
+        #expect(insetErrors() == [
+            "App tertiary text on code well requires 4.5:1 contrast (#FFFFFF on #F3F3F3).",
+            "App tertiary text on request tint requires 4.5:1 contrast (#FFFFFF on #EBEBEB).",
+        ])
+
+        colors.text = colors.stage
+        #expect(insetErrors() == [
+            "App tertiary text on code well, request tint requires 4.5:1 contrast (#FFFFFF on #FFFFFF)."
+        ])
+    }
+
+    @Test("A selected diff line groups identical stages and keeps the well separate")
+    func selectedDiffLineAliases() throws {
+        var colors = try #require(ThemeDefinition.builtins.first { $0.name == "Contrast" }).palette.definition
+        colors.text = ThemeRGB(0x606060)
+        colors.accentInk = ThemeRGB(0xFFFFFF)
+        let errors = colors.readabilityErrors.filter { $0.hasPrefix("App selected diff line text") }
+        #expect(errors == [
+            "App selected diff line text on stage, unfocused stage requires 4.5:1 contrast (#606060 on #3D3D3D).",
+            "App selected diff line text on code well requires 4.5:1 contrast (#606060 on #414141).",
+        ])
     }
 
     @Test("Composer publishes the well over its inherited ground only when focused", arguments: [false, true])

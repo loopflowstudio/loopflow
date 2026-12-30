@@ -966,6 +966,76 @@ struct WorkDesktopTests {
         }
     }
 
+    @Test(arguments: [true, false])
+    func sessionTerminalPostConnectReattach(relayExits: Bool) async throws {
+        _ = NSApplication.shared
+        GhosttyManager.shared.initialize()
+        try await WorkWindowSnapshotFixture.use(stage: .live) { fixture in
+            let page = try #require(fixture.page)
+            await fixture.seedTranscripts(in: page)
+            let transport = try #require(page.store.transport as? WorkFixtureTransport)
+            let deck = page.deck
+            let address = try #require(deck.existingPanes(for: page.canvas)?.focused)
+            let terminal = TerminalIdentity.session(address.id, machineId: address.machine)
+            await transport.setSessionScript(fixture.relayScript("retained"))
+            deck.setMode(.tui, for: address, model: nil)
+            let view = deck.surfaces.view(for: terminal)
+            let (window, _) = CompanionFixture.mount(WorkPage(window: page, selection: page.canvas), width: 1120)
+            defer { window.contentView = nil; deck.surfaces.release(terminal) }
+
+            let relay = try await fixture.connectRelay(to: view, showing: "retained", layout: window.layoutIfNeeded)
+            defer { withExtendedLifetime(relay) {} }
+            let calls = await transport.attachmentCalls
+            if relayExits {
+                try fixture.exitRelay()
+                try await waitForTerminal(view) { view.childExited }
+                #expect(view.connectionLabel.stringValue == "Terminal disconnected.")
+                let state = try #require(page.store.machines[address.machine]?.state)
+                await transport.disconnect(address.machine)
+                try await eventually("A cached Machine keeps its terminal without offering Reattach") {
+                    window.layoutIfNeeded()
+                    return !page.store.isLive(address.machine) && view.retryConnection.isHidden
+                }
+                #expect(terminalViewport(view).contains("retained"))
+                await transport.publishState(.live(value: state), to: address.machine)
+            } else {
+                try relay.publish(generation: 2, state: "unavailable", nativeReady: false)
+                try await waitForTerminal(view) { view.connectionReading.state == .unavailable }
+                #expect(!view.retryConnection.isHidden && view.retryConnection.title == "Retry connection")
+                view.retryConnection.performClick(nil)
+                #expect(try relay.action()["kind"] as? String == "retry")
+                try #require(shutdown(relay.fd, SHUT_RDWR) == 0)
+                try await waitForTerminal(view) {
+                    view.connectionLabel.stringValue == "Connection status unavailable. Input paused."
+                }
+                #expect(!view.childExited)
+            }
+            try await eventually("The disconnected Session offers Reattach") {
+                window.layoutIfNeeded()
+                return !view.retryConnection.isHidden && view.retryConnection.title == "Reattach"
+            }
+            #expect(!view.connectionBar.isHidden && !view.connectionAcceptsInput)
+            #expect(terminalViewport(view).contains("retained"))
+            await transport.setSessionScript(fixture.relayScript("fresh"))
+            view.retryConnection.performClick(nil)
+            let fresh = deck.surfaces.view(for: terminal)
+            let replacement = try await fixture.connectRelay(to: fresh, showing: "fresh", layout: window.layoutIfNeeded)
+            #expect(view.surface == nil && fresh !== view)
+            #expect(await transport.attachmentCalls == calls + 1)
+
+            try replacement.publish(generation: 2, state: "ended", nativeReady: false)
+            try await waitForTerminal(fresh) { fresh.connectionReading.state == .ended }
+            #expect(fresh.retryConnection.isHidden)
+            try fixture.exitRelay()
+            try await waitForTerminal(fresh) { fresh.childExited }
+            window.layoutIfNeeded()
+            #expect(!fresh.connectionBar.isHidden && fresh.connectionBar.frame.height > 0)
+            #expect(fresh.connectionLabel.stringValue == "Session ended.")
+            #expect(fresh.retryConnection.isHidden)
+            #expect(terminalViewport(fresh).contains("fresh"))
+        }
+    }
+
     @Test func sessionTerminalFailureOffersReattach() async throws {
         try await withLiveFixture(query: RegistryQuery()) { window, transport in
             let first = "relay: dial tcp: refused"

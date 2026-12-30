@@ -359,6 +359,47 @@ struct PendingChangesTests {
         #expect(changes.changes.isEmpty)
     }
 
+    @Test(arguments: [false, true])
+    func unconfirmedSaveRestoresDraftThenRereads(cancelled: Bool) async {
+        let guidance = "The request may have gone through. Inspect the affected work before retrying."
+        let diagnostic = "database is locked\n"
+        let changes = changes()
+        var events: [String] = []
+        let submit = changes.make(.memoryAdd(repository: WorkId("repo_demo"), workId: work, body: "Draft"),
+                                  subject: "Note", verb: "saved", notices: notices,
+                                  answered: { events.append("reread") }, refused: { events.append("restore") })
+        if cancelled {
+            await machine.fail(CancellationError())
+        } else {
+            await machine.fail(ServerError(code: "outcome_unknown", failure: .sentence(guidance, machine: diagnostic),
+                                           data: .null))
+        }
+        await submit.value
+        #expect(events == ["restore", "reread"])
+        #expect(changes.changes.isEmpty)
+        #expect(machine.sent.count == 1)
+        #expect(notices.current?.text == (cancelled ? "Note may not have been saved" : "Note may not have been saved. \(guidance)"))
+        #expect(notices.current?.machine == (cancelled ? nil : diagnostic))
+    }
+
+    @Test func refusalsKeepTheDiagnosticOutOfTheLead() async {
+        let changes = changes()
+        let diagnostic = "database is locked"
+        let reason = "Refresh Work."
+        let errors: [(any Error, String?)] = [
+            (ServerError(code: "conflict", failure: .sentence(reason, machine: diagnostic), data: .null), reason),
+            (ServerError(code: "unavailable", failure: .machine(diagnostic), data: .null), nil),
+            (RegistryQueryError(reason, machine: diagnostic), reason),
+        ]
+        for (error, sentence) in errors {
+            let submit = complete(changes)
+            await machine.fail(error)
+            await submit.value
+            #expect(notices.current?.text == "LOO-2 couldn't be completed" + (sentence.map { ": \($0)" } ?? ""))
+            #expect(notices.current?.machine == diagnostic)
+        }
+    }
+
     @Test func unknownCompleteChecksWorkWithoutSendingUndo() async {
         var writes: [ServedWrite] = []
         var refreshed = false
@@ -373,7 +414,8 @@ struct PendingChangesTests {
         #expect(writes == [.workComplete(work: work, children: nil)])
         #expect(refreshed)
         #expect(changes.changes.isEmpty)
-        #expect(notices.current?.text.contains("didn’t confirm") == true)
+        #expect(notices.current?.text == "LOO-2 may not have been completed. Answer lost")
+        #expect(notices.current?.machine == nil)
     }
 
     @Test(.timeLimit(.minutes(1)), arguments: [false, true])
@@ -513,7 +555,8 @@ struct PendingChangesTests {
         let failure = FailureText.sentence("Check the Run.", machine: "Lost reply")
         await machine.fail(ServerError(code: "outcome_unknown", failure: failure, data: missingCheckout().data))
         await submit.value
-        #expect(notices.current?.text.contains("Check the Run. Lost reply") == true)
+        #expect(notices.current?.text == "LOO-2 may not have been started. Check the Run.")
+        #expect(notices.current?.machine == "Lost reply")
         #expect(refusals.entries[work]?.refusal == nil)
     }
 
@@ -572,6 +615,29 @@ struct PendingChangesTests {
         #expect(!newer.yields(to: reading(5)))
         #expect(reading(5).yields(to: newer))
         #expect(newer.yields(to: newer.failed(.machine("offline"))))
+    }
+
+    @Test func diagnosticHoverRestartsExpiryOnlyForTheCurrentEvent() {
+        let first = Notice("Save failed", machine: "locked")
+        notices.post(first)
+        notices.setHeld(true, for: first.id)
+        notices.expire(notices.posted)
+        #expect(notices.current?.id == first.id)
+
+        let next = Notice("Edit failed", machine: "unavailable")
+        notices.post(next)
+        let posted = notices.posted
+        notices.setHeld(true, for: next.id)
+        notices.setHeld(false, for: first.id)
+        #expect(notices.posted == posted)
+        notices.expire(posted)
+        #expect(notices.current?.id == next.id)
+
+        notices.setHeld(false, for: next.id)
+        notices.expire(posted)
+        #expect(notices.current?.id == next.id)
+        notices.expire(notices.posted)
+        #expect(notices.current == nil)
     }
 
     @Test func aNewEventReplacesTheLastAndARefreshedOneRestarts() {

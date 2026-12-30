@@ -3,9 +3,7 @@ import Foundation
 import Observation
 import SwiftUI
 
-/// The one line that tells a person about something they did, or a read that
-/// failed: at most one action, gone after six seconds unless it is a condition
-/// (the Machine is away), which stays until it ends.
+/// An event or standing condition with optional diagnostic text and at most one action.
 public struct Notice: Identifiable {
     public enum Kind: Sendable { case event, condition }
 
@@ -26,12 +24,14 @@ public struct Notice: Identifiable {
     /// replacing it: one Notice per failing part, not one per failure.
     public let key: String
     public let text: String
+    public let machine: String?
     public let action: Action?
     public let kind: Kind
 
-    public init(_ text: String, key: String? = nil, action: Action? = nil, kind: Kind = .event) {
+    public init(_ text: String, machine: String? = nil, key: String? = nil, action: Action? = nil, kind: Kind = .event) {
         self.key = key ?? text
         self.text = text
+        self.machine = machine
         self.action = action
         self.kind = kind
     }
@@ -45,10 +45,13 @@ public struct Notice: Identifiable {
 public final class NoticeCenter {
     public static let eventLifetime = Duration.seconds(6)
 
-    public private(set) var event: Notice?
+    public private(set) var event: Notice? {
+        didSet { held = false }
+    }
+    @ObservationIgnored private var held = false
     /// Standing conditions, oldest first; one per key.
     public private(set) var conditions: [Notice] = []
-    /// Moves on every event posted, so a refreshed event restarts its six seconds.
+    /// Restarts the six seconds when an event is posted or the pointer leaves.
     public private(set) var posted = 0
 
     public init() {}
@@ -111,14 +114,20 @@ public final class NoticeCenter {
         }
     }
 
+    func setHeld(_ holding: Bool, for id: UUID) {
+        guard event?.id == id, held != holding else { return }
+        held = holding
+        if !holding { posted += 1 }
+    }
+
     /// What the overlay runs after showing an event for its lifetime.
     func expire(_ posted: Int) {
-        guard posted == self.posted else { return }
+        guard posted == self.posted, !held else { return }
         event = nil
     }
 }
 
-/// The overlay at the bottom of a window: one line, at most one action.
+/// The Notice at the bottom of a window.
 public struct NoticeView: View {
     let center: NoticeCenter
     @Environment(\.palette) private var palette
@@ -161,26 +170,44 @@ struct NoticePill: View {
     var widthLimit: CGFloat?
 
     var body: some View {
+        NoticeLayout(widthLimit: widthLimit) { content }
+    }
+
+    private var content: some View {
         let shape = RoundedRectangle(cornerRadius: CornerRadius.row)
-        HStack(spacing: Spacing.md) {
-            Text(notice.text)
-                .lineLimit(1)
-                .accessibilityIdentifier("notice")
-            if let action = notice.action {
-                Button(action.title) {
-                    center.dismiss()
-                    action.perform()
+        return VStack(alignment: .leading, spacing: Spacing.xs) {
+            HStack(spacing: Spacing.md) {
+                Text(notice.text)
+                    .lineLimit(notice.machine == nil ? 1 : 2)
+                    .accessibilityIdentifier("notice")
+                if let action = notice.action {
+                    Button(action.title) {
+                        center.dismiss()
+                        action.perform()
+                    }
+                    #if os(iOS)
+                    .buttonStyle(LoopflowButtonStyle(.quiet))
+                    .layoutPriority(1)
+                    #else
+                    .buttonStyle(.plain)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(palette.success)
+                    #endif
+                    .help(action.help ?? action.title)
+                    .accessibilityIdentifier("notice-action")
                 }
-                #if os(iOS)
-                .buttonStyle(LoopflowButtonStyle(.quiet))
-                .layoutPriority(1)
-                #else
-                .buttonStyle(.plain)
-                .fontWeight(.semibold)
-                .foregroundStyle(palette.success)
-                #endif
-                .help(action.help ?? action.title)
-                .accessibilityIdentifier("notice-action")
+            }
+            if let machine = notice.machine {
+                MachineDiagnostic(machine)
+                    .lineLimit(3)
+                    .accessibilityIdentifier("notice-machine")
+                    #if os(macOS)
+                    .contextMenu {
+                        Button("Copy") { copyToPasteboard(machine) }
+                    }
+                    #else
+                    .textSelection(.enabled)
+                    #endif
             }
         }
         .font(Typography.text)
@@ -191,7 +218,25 @@ struct NoticePill: View {
         .ground(.surfaceElement, in: shape)
         .overlay(shape.strokeBorder(palette.border, lineWidth: 1))
         .environment(\.palette, palette) // The Desktop panel has its own hosting view.
-        .frame(maxWidth: widthLimit)
-        .fixedSize(horizontal: widthLimit != nil, vertical: widthLimit != nil)
+        #if os(macOS)
+        .onHover { hovering in
+            if notice.machine != nil { center.setHeld(hovering, for: notice.id) }
+        }
+        .onDisappear { center.setHeld(false, for: notice.id) }
+        #endif
+    }
+}
+
+/// The panel asks for intrinsic size without proposing a width. Offer the
+/// available width so text wraps, but only claim what the Notice uses.
+private struct NoticeLayout: Layout {
+    let widthLimit: CGFloat?
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews[0].sizeThatFits(ProposedViewSize(width: widthLimit ?? proposal.width, height: nil))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }

@@ -116,17 +116,24 @@ public final class PendingChanges {
                 release(false)
                 guard !invalidated else { return }
                 let failure = error as? ServerError
-                let uncertain = work != nil && (failure?.mayHaveHappened == true || error is CancellationError)
+                let unconfirmed = failure?.mayHaveHappened == true || error is CancellationError
                 let shownInline = write.launchWork.flatMap { refusals?.take(error, for: $0) }
                 if shownInline != true {
-                    let text = uncertain
-                        ? "The Machine didn’t confirm whether \(subject) was \(verb). Check Work before trying again."
-                        : "\(subject) couldn't be \(verb): \(message(for: error))"
-                    notices.post(Notice(text, key: requestID, action: show))
+                    let structured = (error as? any StructuredError)?.failure
+                    let lead = unconfirmed ? "\(subject) may not have been \(verb)" : "\(subject) couldn't be \(verb)"
+                    let sentence: String? = if let structured {
+                        structured.sentence
+                    } else if unconfirmed {
+                        nil
+                    } else {
+                        describe?(error) ?? error.localizedDescription
+                    }
+                    let text = sentence.map { unconfirmed ? "\(lead). \($0)" : "\(lead): \($0)" } ?? lead
+                    notices.post(Notice(text, machine: structured?.machine, key: requestID, action: show))
                 }
                 refused()
                 recordAnswer(failure?.revisions, for: requestID)
-                if uncertain || failure?.revisions != nil { await answered() }
+                if unconfirmed || failure?.revisions != nil { await answered() }
                 return
             }
             release(true)
@@ -156,10 +163,6 @@ public final class PendingChanges {
         deliveries.removeAll()
         tails.removeAll()
         changes.removeAll()
-    }
-
-    private func message(for error: any Error) -> String {
-        (error as? ServerError)?.failure.line ?? describe?(error) ?? error.localizedDescription
     }
 
     /// The server remembers keyed answers for one day from execution.

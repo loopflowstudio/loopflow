@@ -4405,8 +4405,9 @@ fn task_move_carries_ownership_graph_and_session() {
         )
         .unwrap();
 
+    let selector = plan.local.task(&task).unwrap().unwrap().identifier;
     let output = fixture
-        .command(&["task", "move", task.as_str(), "--machine", "mini", "--json"])
+        .command(&["work", "move", &selector, "--to", "mini", "--json"])
         .current_dir(&plan.local_path)
         .output()
         .unwrap();

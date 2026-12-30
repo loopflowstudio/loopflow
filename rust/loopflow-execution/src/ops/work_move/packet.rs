@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::machine::files::MovedFile;
-use crate::machine::task::TaskLookup;
+use crate::machine::task::require_task;
 use crate::ops::session::{provider_conversation, session_by_id, session_not_found};
 use crate::process::Departure;
 use crate::provider_auth::Provider;
@@ -230,13 +230,7 @@ pub async fn send(store: &SharedStore, id: &str, to: &MachineId) -> Result<Move>
         .await?
         .ok_or_else(|| session_not_found(id))?;
     if let Some(task) = conversation_task(&store.sqlite, &session.id)? {
-        return send_task(
-            store,
-            TaskLookup::Exact(&task),
-            to,
-            Some(session.id.as_str()),
-        )
-        .await;
+        return send_task(store, &task, to, Some(session.id.as_str())).await;
     }
     let name = &session.title;
     let root = crate::git::worktree_root(&session.cwd).map_err(|_| {
@@ -294,11 +288,11 @@ pub fn other_machine(store: &SqliteStore, id: &str) -> Result<Option<MachineId>>
 /// reached the caller.
 pub async fn send_task(
     store: &SharedStore,
-    lookup: TaskLookup<'_>,
+    work: &WorkId,
     to: &MachineId,
     conversation: Option<&str>,
 ) -> Result<Move> {
-    let task = lookup.require(store).await?;
+    let task = require_task(store, work).await?;
     let name = &task.identifier;
     let cleanup = crate::ops::task::pause::cleanup_lock(&task.id)?;
     let moving = store.sqlite.task_move_in_flight(&task.id)?;

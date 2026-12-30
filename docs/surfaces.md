@@ -1206,6 +1206,10 @@ Work, Session, **Chat** or **TUI** mode, and keyboard focus.
   feed ends normally, the notice says “feed closed” and has no button.
 - **Changes**, **Files**, and **Workflow** keep the last content they
   loaded. If a refresh fails, use **Retry** above the content.
+- In **Brief → Settings & Routing**, a failed routing or spend read shows
+  **Routing unavailable** or **Spend unavailable** with the selectable machine
+  error and **Retry**. Retrying clears that notice and re-runs only that read,
+  leaving any loaded table data on screen.
 - **Review** keeps a Machine’s pages until it answers again or leaves the
   fleet. Other Machines still update their pages and synced landings. If
   none answer, the last landings stay visible. When Mini goes away, you

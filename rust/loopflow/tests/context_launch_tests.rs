@@ -1033,6 +1033,7 @@ echo '{"jsonrpc":"2.0","id":1,"result":{}}'
 read -r initialized
 read -r thread_start
 printf '%s' "$thread_start" > "$HOME/thread-request"
+printf '%s' "${LF_CONTEXT_DELIVERY:?missing app-server delivery}" > "$HOME/context-delivery"
 echo '{"jsonrpc":"2.0","id":2,"result":{"thread":{"id":"thread-fixture"}}}'
 read -r turn_start
 printf '%s' "$turn_start" > "$HOME/turn-request"
@@ -1087,8 +1088,9 @@ while read -r line; do :; done
     let instructions = thread["params"]["developerInstructions"].as_str().unwrap();
     assert!(!instructions.contains(&session));
     assert!(!instructions.contains("This Session:"));
-    // The actual emitted hook runs with no launch-delivery environment. Codex's
-    // app-server supplies native thread identity on stdin, including compaction.
+    // Hooks inherit launch delivery from the app-server and get the current
+    // native thread identity on stdin, including during compaction.
+    let delivery = fs::read_to_string(home.path().join("context-delivery")).unwrap();
     for (group, expected) in [(0, "start"), (1, "compact")] {
         let callback = thread["params"]["config"]["hooks"]["SessionStart"][group]["hooks"][0]
             ["command"]
@@ -1099,6 +1101,7 @@ while read -r line; do :; done
             .env_clear()
             .env("HOME", home.path())
             .env("PATH", "/usr/bin:/bin")
+            .env("LF_CONTEXT_DELIVERY", &delivery)
             .current_dir(repo.path())
             .args(["-c", callback])
             .stdin(std::process::Stdio::piped())

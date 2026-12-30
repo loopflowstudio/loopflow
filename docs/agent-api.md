@@ -120,7 +120,10 @@ login here, `lf session steers SESSION` and `lf session ls` show why.
 The next eligible steer queues another start.
 
 Once pause cleanup settles, `lf run` lifts the pause hold.
-Use `lf -b steer SESSION TEXT` to run a stopped conversation’s turn here.
+Use `lf -b steer SESSION TEXT` (optionally with `-a <harness>`) to run a
+stopped conversation’s turn here; if the provider never saved history, it
+starts a fresh thread carrying the Session's original request (if any) and
+your message.
 
 Find the current Run ID at `execution.primary_run.id` in
 `lf work show INF-123 --json`. Inspect each step's `session_id`, `exit_code`,

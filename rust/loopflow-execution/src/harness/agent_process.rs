@@ -157,24 +157,40 @@ pub(crate) fn spawn_native(
 /// A managed launch reports turns to the Machine server, so its agent starts
 /// once the server welcomes a connection. The selected installation starts
 /// a stopped server, as it does when opening a work session.
-pub(crate) fn require_server() -> Result<()> {
-    use crate::machine::client::Connection;
-    if Connection::open().is_ok() {
-        return Ok(());
+pub(crate) fn require_server() -> Result<crate::machine::client::Connection> {
+    use crate::machine::client::open_for_work;
+    let path = crate::machine::socket_path()?;
+    let error = match open_for_work(&path) {
+        Ok(connection) => return Ok(connection),
+        Err(error) => error,
+    };
+    // Replacing our own server while it drains this request would deadlock.
+    let reason = error.data.as_ref().and_then(|data| data["reason"].as_str());
+    if crate::journal::request::active()
+        || !matches!(
+            reason,
+            Some("server_not_running" | "server_incompatible" | "work_stalled")
+        )
+    {
+        return Err(error.into());
     }
-    let setup = crate::installation::server::readiness_command()?.output()?;
-    let Err(down) = Connection::open() else {
-        return Ok(());
-    };
-    let setup = String::from_utf8_lossy(&setup.stderr);
-    let reason = match setup.trim() {
-        "" => format!("{down:#}"),
-        setup => setup.to_owned(),
-    };
-    anyhow::bail!(
-        "Loopflow server is not running, and Task and Wave work needs it ({reason}); \
-         run `lf install server`, then `lf server status`"
-    )
+    let setup = crate::installation::server::readiness_command()
+        .and_then(|mut command| Ok(command.output()?));
+    open_for_work(&path).map_err(|mut error| {
+        let detail = match setup {
+            Ok(output) if !output.status.success() => {
+                String::from_utf8_lossy(&output.stderr).trim().to_owned()
+            }
+            Err(failure) => failure.to_string(),
+            _ => String::new(),
+        };
+        if !detail.is_empty() {
+            error
+                .message
+                .push_str(&format!(" (lf install server: {detail})"));
+        }
+        error.into()
+    })
 }
 
 /// Capture identity in the launch's delivery file and give the launch its

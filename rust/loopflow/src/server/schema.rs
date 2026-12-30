@@ -654,7 +654,7 @@ mod tests {
         let mut failed = BTreeMap::new();
         for (name, fixture) in fixtures() {
             let kind = fixture["type"].as_str().unwrap_or_default();
-            // `status` names an arm on both sides: the probe and its answer.
+            // The pre-hello probes share their names with their answers.
             let reports: Vec<_> = messages
                 .iter()
                 .filter_map(|arms| arms.get(kind))

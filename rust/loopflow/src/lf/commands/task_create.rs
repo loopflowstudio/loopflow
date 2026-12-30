@@ -20,20 +20,15 @@ use loopflow_storage::work::task::Task;
 pub type TaskCreated = CreationAnswer<CreationTask>;
 
 /// Join the saved receipt to the current Work and parent after commit.
-pub(crate) fn answer(
-    id: &str,
-    receipt: creation::TaskCreateReceipt,
-    session: Option<SessionRecord>,
-) -> Result<TaskCreated> {
+pub(crate) fn answer(id: &str, created: creation::Created) -> Result<TaskCreated> {
     let _creation = tracing::info_span!(target: loopflow_execution::journal::START_TIMING_TARGET, "task_creation", request_id = id).entered();
     creation::step("row", || {
-        let (task, family) = read_created(&receipt.task.id)?;
+        let (task, family) = read_created(&created.receipt.task.id)?;
         Ok(CreationAnswer::new(
             RelatedWork::from(&family.roadmap).into(),
             family.parent.map(CreationTask::from),
             task,
-            Some(&receipt),
-            session,
+            Some(&created),
         ))
     })
 }
@@ -61,6 +56,8 @@ pub struct CreationAnswer<T> {
     pub milestone: String,
     #[serde(deserialize_with = "Option::deserialize")]
     pub session: Option<SessionRecord>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub launch_error: Option<String>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub parent: Option<T>,
     pub worktree: Option<std::path::PathBuf>,
@@ -109,10 +106,9 @@ impl<T> CreationAnswer<T> {
         task: T,
         parent: Option<T>,
         checkout: Task,
-        receipt: Option<&creation::TaskCreateReceipt>,
-        session: Option<SessionRecord>,
+        created: Option<&creation::Created>,
     ) -> Self {
-        let (graph, session_id, milestone) = match receipt {
+        let (graph, session_id, milestone) = match created.map(|c| &c.receipt) {
             Some(receipt) => (
                 receipt.graph.clone(),
                 receipt.session_id.clone(),
@@ -125,7 +121,8 @@ impl<T> CreationAnswer<T> {
             graph,
             session_id,
             milestone,
-            session,
+            session: created.and_then(|c| c.session.clone()),
+            launch_error: created.and_then(|c| c.launch_error.clone()),
             parent,
             worktree: checkout.worktree,
             branch: (!checkout.branch.is_empty()).then_some(checkout.branch),
@@ -143,11 +140,7 @@ pub struct WorkCreated {
 }
 
 impl WorkCreated {
-    fn read(
-        id: &TaskId,
-        receipt: Option<&creation::TaskCreateReceipt>,
-        session: Option<SessionRecord>,
-    ) -> Result<Self> {
+    fn read(id: &TaskId, created: Option<&creation::Created>) -> Result<Self> {
         let (task, family) = read_created(id)?;
         Ok(Self {
             evidence: TaskEvidence::of(&family.roadmap),
@@ -155,8 +148,7 @@ impl WorkCreated {
                 family.roadmap.task.work,
                 family.parent.map(|row| row.work),
                 task,
-                receipt,
-                session,
+                created,
             ),
             runtime: family.roadmap.runtime,
         })
@@ -214,7 +206,7 @@ pub fn create(
         )?;
         if json {
             let id = TaskId::from_raw(work.id.as_str());
-            let answer = WorkCreated::read(&id, None, None)?;
+            let answer = WorkCreated::read(&id, None)?;
             writeln!(io.output, "{}", serde_json::to_string_pretty(&answer)?)?;
             return Ok(());
         }
@@ -247,23 +239,28 @@ pub fn create(
         },
         crate::lf::navigation::command_merges,
     );
-    let creation::Created {
-        receipt,
-        session,
-        after,
-    } = match created {
+    let created = match created {
         Ok(created) => created,
         Err(error) => {
-            if json {
-                if let Some(result) = creation::lookup(&id).ok().flatten().and_then(|r| r.result) {
+            if let Some(result) = creation::lookup(&id).ok().flatten().and_then(|r| r.result) {
+                if json {
                     writeln!(io.output, "{}", serde_json::to_string_pretty(&result)?)?;
+                } else if let Ok(saved) =
+                    serde_json::from_value::<creation::TaskCreateReceipt>(result)
+                {
+                    writeln!(
+                        io.output,
+                        "{} · {}",
+                        saved.task.identifier, saved.task.title
+                    )?;
                 }
             }
             return Err(error);
         }
     };
+    let receipt = &created.receipt;
     if json {
-        let answer = WorkCreated::read(&receipt.task.id, Some(&receipt), session)?;
+        let answer = WorkCreated::read(&receipt.task.id, Some(&created))?;
         writeln!(io.output, "{}", serde_json::to_string_pretty(&answer)?)?;
     } else {
         print_filed(
@@ -320,29 +317,37 @@ pub fn create(
             }
         }
     }
-    if *run && !approve && receipt.session_id.is_some() {
-        if !json && std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
-            let status = std::process::Command::new(std::env::current_exe()?)
-                .args(["resume", "--work", &receipt.task.identifier])
-                .current_dir(repo)
-                .status()?;
-            if !status.success() {
-                bail!(
-                    "open its conversation with `lf resume --work {}`",
-                    receipt.task.identifier
-                );
-            }
-        } else if !json {
-            writeln!(
-                io.output,
-                "Open its conversation: lf resume --work {}",
-                receipt.task.identifier
-            )?;
+    let result = match created.launch_error {
+        Some(error) => Err(anyhow::anyhow!(
+            "{error}\nOpen its conversation after recovery: lf resume --work {}",
+            receipt.task.identifier
+        )),
+        None if *run && !approve && !json && receipt.session_id.is_some() => {
+            open_conversation(repo, &receipt.task.identifier, io)
         }
-    }
-    // Planning exchange runs after the answer; this process waits for it.
-    if let Some(after) = after {
+        None => Ok(()),
+    };
+    // Keep planning exchange off the path to opening the conversation.
+    if let Some(after) = created.after {
         after.run();
+    }
+    result
+}
+
+fn open_conversation(repo: &Path, identifier: &str, io: &mut CommandIo<'_>) -> Result<()> {
+    if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
+        let status = std::process::Command::new(std::env::current_exe()?)
+            .args(["resume", "--work", identifier])
+            .current_dir(repo)
+            .status()?;
+        if !status.success() {
+            bail!("open its conversation with `lf resume --work {identifier}`");
+        }
+    } else {
+        writeln!(
+            io.output,
+            "Open its conversation: lf resume --work {identifier}"
+        )?;
     }
     Ok(())
 }

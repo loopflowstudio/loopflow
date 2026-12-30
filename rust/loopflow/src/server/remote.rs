@@ -39,6 +39,19 @@ pub(super) enum Control {
     },
 }
 
+// Phone access must remain controllable when Work occupies every blocking worker.
+async fn save_config<T: Send + 'static>(
+    save: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<T> {
+    let (tx, rx) = oneshot::channel();
+    std::thread::Builder::new()
+        .name("mobile-config-save".into())
+        .spawn(move || {
+            let _ = tx.send(save());
+        })?;
+    rx.await?
+}
+
 pub(super) async fn manage(
     initial: Result<Option<Configuration>>,
     mut requests: mpsc::Receiver<Control>,
@@ -101,7 +114,7 @@ pub(super) async fn manage(
                 status.ready = false;
                 status.error = None;
                 if let Some(config) = &mut status.configuration { config.enabled = false; }
-                match tokio::task::spawn_blocking(super::mobile::save_disabled).await? {
+                match save_config(super::mobile::save_disabled).await {
                     Ok(disabled) => status.configuration = disabled,
                     Err(error) => {
                         let error = format!("Mobile access stopped, but disabled state could not be saved: {error:#}");
@@ -134,8 +147,8 @@ pub(super) async fn manage(
         let result = match result {
             Ok(bound) if reply.is_some() => {
                 let config = bound.config.clone();
-                tokio::task::spawn_blocking(move || super::mobile::save(&config))
-                    .await?
+                save_config(move || super::mobile::save(&config))
+                    .await
                     .context("Could not save mobile access; no listener was enabled")
                     .map(|()| bound)
             }
@@ -319,7 +332,7 @@ fn reject(status: StatusCode) -> ErrorResponse {
 /// names: a terminal's bytes or one bulk message.
 // Tungstenite's handshake callback requires an unboxed HTTP ErrorResponse.
 #[allow(clippy::result_large_err)]
-async fn connection<S>(socket: S, admission: Option<Admission>, server: &Server) -> Result<()>
+async fn connection<S>(socket: S, admission: Option<Admission>, server: &Arc<Server>) -> Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send,
 {

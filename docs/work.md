@@ -1598,9 +1598,13 @@ for checkout cleanup and `--force`, and [Finish](#finish) for reopening.
 `--request-id <id>` to `lf work create` so a lost reply never creates a
 duplicate Task. Inspect `lf server receipt <id> --json` (read-only; returns
 `null` if absent), or repeat the exact command with the same ID. Creation JSON
-includes `task`, `graph`, `session_id`, and `milestone` (`filed` without `--run`,
+includes `task`, `graph`, `session_id`, `milestone` (`filed` without `--run`,
 `admitted` with `--run`, where setup finishes inside the Task's conversation;
-if setup fails, `lf resume <ID>` retries it). See
+if setup fails, `lf resume <ID>` retries it), and `launch_error` (`null` on
+success, or the launch error when `--run` saved the Task but could not start
+its conversation). On a post-filing launch failure, `lf work create --run`
+prints the saved receipt alongside the error and `lf resume --work <ID>` so you
+reopen the saved Task instead of filing twice. See
 [Recover a submitted creation](server.md#recover-a-submitted-creation).
 
 **Tracker and hub sync notes.** `lf machine hub sync` asks the local Machine

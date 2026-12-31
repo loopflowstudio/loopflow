@@ -35,20 +35,25 @@ struct TranscriptScroll {
         }
     }
 
-    fileprivate func frames(in scroll: NSScrollView) -> [(target: ChatTimelineTarget, rect: CGRect)] {
-        // Visibility can arrive before AppKit has placed the newly realized views.
+    var viewport: SessionChatModel.SavedViewport? {
+        guard let scroll = mountedScrollView else { return nil }
         scroll.layoutSubtreeIfNeeded()
-        return markers.allObjects.compactMap { view in
+        let clip = scroll.contentView
+        // The topmost visible row has the largest distance from its top to the clip's top.
+        return markers.allObjects.lazy.compactMap { view -> SessionChatModel.SavedViewport? in
             guard view.enclosingScrollView === scroll, let target = view.target else { return nil }
-            return (target, view.convert(view.bounds, to: scroll.contentView))
-        }
+            let row = view.convert(view.bounds, to: clip)
+            guard clip.bounds.intersects(row) else { return nil }
+            let deltaY = clip.isFlipped ? clip.bounds.minY - row.minY : row.maxY - clip.bounds.maxY
+            return .init(target: target, deltaY: deltaY)
+        }.max { $0.deltaY < $1.deltaY }
     }
 
     func scrollView(in window: NSWindow) -> NSScrollView? {
         markers.allObjects.first { $0.window === window }?.enclosingScrollView
     }
 
-    var mountedScrollView: NSScrollView? {
+    private var mountedScrollView: NSScrollView? {
         if let window = NSApp?.keyWindow, let scroll = scrollView(in: window) { return scroll }
         return markers.allObjects.lazy.first { $0.window != nil && $0.enclosingScrollView != nil }?.enclosingScrollView
     }
@@ -56,13 +61,8 @@ struct TranscriptScroll {
 
 extension SessionChatModel {
     public func saveChatViewport() {
-        chatViewport = nil
         tuiEntry = nil
-        guard !isFollowingLatest, let scroll = transcriptScroll.mountedScrollView else { return }
-        let clip = scroll.contentView
-        let visible = transcriptScroll.frames(in: scroll).filter { clip.bounds.intersects($0.rect) }
-        guard let first = visible.min(by: { clip.readingTop($0.rect) < clip.readingTop($1.rect) }) else { return }
-        chatViewport = SavedViewport(target: first.target, deltaY: clip.readingTop(clip.bounds) - clip.readingTop(first.rect))
+        chatViewport = isFollowingLatest ? nil : transcriptScroll.viewport
     }
 
     public func terminalReadingMatch() -> ((String) -> Bool)? {
@@ -93,7 +93,6 @@ extension SessionChatModel {
                 return
             }
             if let text = viewport(), let key = itemMatchingViewport(text) {
-                chatViewport = nil
                 setFollowingLatest(false)
                 restoringPlace = key
                 return
@@ -159,12 +158,6 @@ extension SessionChatModel {
         clip.scroll(to: origin)
         scroll.reflectScrolledClipView(clip)
         return true
-    }
-}
-
-private extension NSClipView {
-    func readingTop(_ rect: CGRect) -> CGFloat {
-        isFlipped ? rect.minY - documentRect.minY : documentRect.maxY - rect.maxY
     }
 }
 #else

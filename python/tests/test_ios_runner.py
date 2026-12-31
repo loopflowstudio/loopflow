@@ -64,22 +64,20 @@ def test_failed_native_test_removes_only_its_disposable_device(monkeypatch):
     assert devices == {"personal-phone"}
 
 
-@pytest.mark.parametrize(
-    "test_status, destination", [(0, "default"), (0, "empty"), (65, "missing")]
-)
+@pytest.mark.parametrize("test_status, destination", [(0, None), (0, "empty"), (65, "missing")])
 def test_screenshots_exports_normalized_pngs_and_cleans_up(
     monkeypatch, tmp_path, capsys, test_status, destination
 ):
     monkeypatch.setattr(test_ios, "ROOT", tmp_path)
+    desktop = tmp_path / ".lf/scratch/screenshots"
+    desktop.mkdir(parents=True)
+    (desktop / "desktop.png").touch()
+    (tmp_path / "empty").mkdir()
+
+    output_dir = desktop / "ios"
     argv = ["test_ios.py", "--screenshots"]
-    if destination == "default":
-        output_dir = tmp_path / ".lf/scratch/screenshots/ios"
-        output_dir.parent.mkdir(parents=True)
-        (output_dir.parent / "desktop.png").touch()
-    else:
-        output_dir = tmp_path / "screenshots"
-        if destination == "empty":
-            output_dir.mkdir()
+    if destination:
+        output_dir = tmp_path / destination
         argv.extend(["--output", str(output_dir)])
     argv.append("-only-testing:LoopflowiOSTests/SessionChatTests/testSample")
     monkeypatch.setattr(sys, "argv", argv)
@@ -136,12 +134,14 @@ def test_screenshots_exports_normalized_pngs_and_cleans_up(
 
     monkeypatch.setattr(test_ios.subprocess, "run", run)
     assert test_ios.main() == test_status
-    assert (output_dir / "offline-chat-Loopflow-Light.png").read_bytes() == b"png-light"
-    assert (output_dir / "offline-chat-Loopflow-Light-2.png").read_bytes() == b"png-dup"
-    assert not (output_dir / "notes.txt").exists()
+    first = output_dir / "offline-chat-Loopflow-Light.png"
+    duplicate = output_dir / "offline-chat-Loopflow-Light-2.png"
+    assert first.read_bytes() == b"png-light"
+    assert duplicate.read_bytes() == b"png-dup"
+    assert set(output_dir.iterdir()) == {first, duplicate}
     assert len(bundle_paths) == 1 and not bundle_paths[0].parent.exists()
     printed = capsys.readouterr().out.splitlines()
-    assert str(output_dir / "offline-chat-Loopflow-Light.png") in printed
+    assert printed[-2:] == [str(duplicate), str(first)]
 
 
 def test_screenshots_fails_when_run_produces_no_pngs(monkeypatch, tmp_path, capsys):

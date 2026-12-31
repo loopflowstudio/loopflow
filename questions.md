@@ -1,0 +1,4 @@
+# Assumptions (headless kickoff)
+
+1. **Shared helper in `scripts/check_migrations.py`**: Placed `execute_migration_sql` in `scripts/check_migrations.py` and imported it from `scripts/check_architecture.py` (next to `replay_leaving_marks`), rather than adding a compatibility shim only inside `check_architecture.py`. This keeps all migration-replaying scripts (`check_architecture.py`, `check_migrations.py`, `schema_page.py`, `due_removals.py`, `model_size.py`) on one stdlib-only replay path.
+2. **Keep CI managed-Python flags unchanged**: Left `--managed-python` / `UV_PYTHON_PREFERENCE: only-managed` in `.github/workflows/ci.yml` and `.github/workflows/architecture-drift.yml`. Earlier migrations still need SQLite `>= 3.48` (`RAISE(ABORT, expr)`), and keeping CI on SQLite `>= 3.53` exercises the native path in CI while pytest directly exercises the `< 3.53` table-rebuild path.

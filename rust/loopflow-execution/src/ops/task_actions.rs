@@ -55,6 +55,7 @@ pub struct TaskActionEvidence<'a> {
     pub latest_pr_presentation_current: Option<bool>,
     /// The Task's Graph stands at `end`.
     pub at_end: bool,
+    pub completion_refusal: Option<&'a str>,
     /// The Task's Graph is parked at a breakpoint.
     pub breakpoint: Option<BreakpointActionEvidence<'a>>,
     pub open_children: u32,
@@ -76,9 +77,12 @@ impl<'a> TaskActionEvidence<'a> {
     }
 }
 
-pub fn paused_task_reason(identifier: &str, at_end: bool) -> String {
+pub fn paused_task_reason(identifier: &str, at_end: bool, refusal: Option<&str>) -> String {
     if at_end {
-        format!("Task is at the end. `lf task complete {identifier}` finishes it.")
+        match refusal {
+            Some(reason) => format!("Task is at the end. {reason}."),
+            None => format!("Task is at the end. `lf work complete {identifier}` finishes it."),
+        }
     } else {
         loopflow_storage::sqlite::task_pause::paused_sentence(identifier)
     }
@@ -114,7 +118,7 @@ pub fn derive_task_actions(evidence: &TaskActionEvidence) -> TaskActionModel {
     let model = match (finished, evidence.breakpoint) {
         (Some(finished), _) => action(
             TaskAction::NoAction,
-            finished.reason(evidence.open_children),
+            finished.reason(evidence.open_children, evidence.completion_refusal),
         ),
         (None, Some(breakpoint)) => action(
             if breakpoint.blocked {
@@ -182,7 +186,7 @@ fn phase_action(evidence: &TaskActionEvidence) -> TaskActionModel {
 pub enum Finished {
     /// Its PR merged.
     Merged,
-    /// It has no PR and its Graph stands at `end`.
+    /// It has no published PR and its Graph stands at `end`.
     AtEnd,
 }
 
@@ -200,14 +204,17 @@ impl Finished {
         }
         match pr {
             Some(PrPhase::Merged) => Some(Self::Merged),
-            None if at_end => Some(Self::AtEnd),
+            Some(PrPhase::Working) | None if at_end => Some(Self::AtEnd),
             _ => None,
         }
     }
 
     /// With children open the Task stays open to conduct them; with none it
     /// waits only to be completed.
-    pub fn reason(self, open_children: u32) -> String {
+    pub fn reason(self, open_children: u32, refusal: Option<&str>) -> String {
+        if let Some(reason) = refusal {
+            return reason.to_owned();
+        }
         let word = match self {
             Self::Merged => "Merged",
             Self::AtEnd => "Finished",
@@ -280,6 +287,7 @@ mod tests {
             latest_pr_merge_request: None,
             latest_pr_presentation_current: Some(true),
             at_end: false,
+            completion_refusal: None,
             breakpoint: None,
             open_children: 0,
             run_refusal: None,
@@ -417,6 +425,15 @@ mod tests {
         let model = derive_task_actions(&evidence);
         assert_eq!(model.recommended, Some(TaskAction::NoAction));
         assert_eq!(model.reason, "Finished; complete the Task");
+
+        evidence.latest_pr_phase = Some(PrPhase::Working);
+        assert_eq!(derive_task_actions(&evidence), model);
+        evidence.completion_refusal = Some("INF-456 is stacked on this Task");
+        assert_eq!(
+            derive_task_actions(&evidence).reason,
+            "INF-456 is stacked on this Task"
+        );
+        evidence.completion_refusal = None;
 
         // At `end` with a PR still open, the PR is what is left.
         evidence.latest_pr_phase = Some(PrPhase::Open);

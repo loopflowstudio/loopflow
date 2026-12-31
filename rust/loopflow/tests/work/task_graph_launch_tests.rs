@@ -90,7 +90,7 @@ fn task_run_checks_admission_while_standalone_graphs_run_with_task_context() {
         let home = tempfile::tempdir().unwrap();
         let _env = support::EnvGuard::new(&[
             ("open", "#!/bin/sh\nexit 0\n"),
-            ("gh", "#!/bin/sh\nexit 1\n"),
+            ("gh", "#!/bin/sh\necho '[]'\n"),
         ]);
         let registered = support::register_task_with_pr(
             home.path(),
@@ -185,7 +185,15 @@ fn task_run_checks_admission_while_standalone_graphs_run_with_task_context() {
         }
         // Each launch has finished when its command returns, and is its own
         // Graph; none continues another. The Task run takes up `proof` and
-        // reaches its end with the PR still open.
+        // reaches its end while publication is pending.
+        let mut pr = registered.pr.clone();
+        pr.publication = Some(PrPublication {
+            requested_at: time::OffsetDateTime::now_utc(),
+            presentation: None,
+            github: None,
+            merge: None,
+        });
+        registered.store.sqlite.update_task_pr(&pr).unwrap();
         for (launched, launch) in LAUNCHES.iter().enumerate() {
             let output = run(launch);
             let error = String::from_utf8_lossy(&output.stderr);
@@ -214,7 +222,7 @@ fn task_run_checks_admission_while_standalone_graphs_run_with_task_context() {
         let error = String::from_utf8_lossy(&output.stderr);
         assert_eq!(
             error.trim(),
-            "Error: No pull request has been published; publish and merge one, or abandon the Task"
+            "Error: The pull request has not opened; merge it once it does, or abandon the Task"
         );
         assert_eq!(support::recorded_graphs(home.path()).len(), 3);
         let status = run(&["work", "pane", "INF-123", "--json"]);
@@ -2792,9 +2800,10 @@ assert paused.returncode == 0, paused.stderr"#,
         paused["control"],
         serde_json::json!({"action": "done", "label": "Done"})
     );
+    assert_eq!(paused["sentence"], "At its end.");
     assert_eq!(
-        paused["sentence"],
-        "At its end. `lf task complete` finishes it."
+        task.status()["actions"]["reason"],
+        "Task is at the end. PR #42 has not merged; merge it or abandon the Task."
     );
     let sqlite = &task.registered.store.sqlite;
     let id = &task.registered.task.id;
@@ -3802,6 +3811,77 @@ fn completion_is_independent_of_graph_position() {
         .run(&["task", "complete", "INF-123", "--summary", "x"])
         .status
         .success());
+}
+
+fn unpublished_task_held_at_end() -> GraphTask {
+    use loopflow_execution::task_graph::CapturedGraph;
+    use loopflow_storage::process::Starter;
+
+    let task = GraphTask::new();
+    let sqlite = &task.registered.store.sqlite;
+    let id = &task.registered.task.id;
+    sqlite.insert_task_pr(&task.registered.pr).unwrap();
+    let graph = CapturedGraph::load("proof", task.repo.path())
+        .unwrap()
+        .unwrap();
+    loopflow_execution::store::task_work::take_up_task_graph(sqlite, id, &graph).unwrap();
+    assert!(sqlite.set_task_graph_step(id, "end").unwrap());
+    sqlite
+        .begin_task_pause(id, &Starter::Person { name: None }, Vec::new())
+        .unwrap();
+    sqlite.settle_task_pause(id, false).unwrap();
+    task
+}
+
+#[test]
+fn unpublished_task_completes_at_end_and_keeps_its_checkout() {
+    for committed in [false, true] {
+        let task = unpublished_task_held_at_end();
+        if committed {
+            task.repo.create_file("local.txt", "keep this");
+            task.repo.stage_all();
+            task.repo.commit("Local work");
+        }
+        assert_eq!(
+            task.status()["actions"]["reason"],
+            "Task is at the end. `lf work complete INF-123` finishes it."
+        );
+        task.ok(&["work", "complete", "INF-123"]);
+        assert_eq!(task.state(), "done");
+        assert!(task.repo.path().is_dir());
+        if committed {
+            assert_eq!(
+                fs::read_to_string(task.repo.path().join("local.txt")).unwrap(),
+                "keep this"
+            );
+        }
+    }
+}
+
+#[test]
+fn unpublished_task_names_the_stack_blocking_completion_at_end() {
+    let task = unpublished_task_held_at_end();
+    let path = task.repo.create_named_worktree("neighbor");
+    let child = support::register_sibling_task(&task.registered, "INF-124", "neighbor", &path);
+    let sqlite = &task.registered.store.sqlite;
+    sqlite
+        .stack_task_placement(&child, &task.registered.pr.id, &task.repo.head_sha())
+        .unwrap();
+
+    let reason = "INF-124 is stacked on this Task; run `lf sync main` in its Workspace or publish and merge this Task's PR";
+    assert_eq!(
+        task.status()["actions"]["reason"],
+        format!("Task is at the end. {reason}.")
+    );
+    assert_eq!(
+        refusal(task.run(&["work", "complete", "INF-123"])).trim(),
+        format!("Error: {reason}")
+    );
+    assert_eq!(task.state(), "idle");
+    assert!(sqlite
+        .task_completion_pending(&task.registered.task.id)
+        .unwrap()
+        .is_none());
 }
 
 #[test]

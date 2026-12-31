@@ -360,6 +360,10 @@ Synced onto origin/jack/loo-12-retry-budget.
 - If the parent has unpublished local commits, stacking bases on
   `origin/<branch>` and reports how many local commits were left out; run
   `lf commit` in the parent checkout to include them.
+- While an open Task is stacked on an unpublished parent, `lf work complete`
+  refuses to complete the parent. Run `lf sync main` in the dependent
+  Workspace, restack or finish the dependent Task, or publish and merge
+  the parent’s PR.
 
 ## Releases
 

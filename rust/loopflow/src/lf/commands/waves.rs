@@ -2000,20 +2000,27 @@ async fn snapshot_task_detail(
         }
         _ => None,
     };
+    let refusal = if at_end {
+        loopflow_execution::ops::task::recorded_completion_refusal(store, pr)?
+    } else {
+        None
+    };
     let finished = loopflow_execution::ops::task_actions::Finished::of(
         status,
         pr_phase,
         at_end,
         breakpoint.is_some(),
     );
-    let conducting = finished
+    let finished_reason = finished.map(|state| state.reason(open_children, refusal.as_deref()));
+    let conducting = finished_reason
+        .as_ref()
         .filter(|_| {
             !held
                 && elsewhere.is_none()
                 && open_children > 0
                 && execution.state != TaskExecutionState::Running
         })
-        .map(|finished| finished.reason(open_children));
+        .cloned();
     let run_control = loopflow_execution::ops::task_run::task_run_control(
         &loopflow_execution::ops::task_run::TaskRunEvidence {
             status,
@@ -2038,7 +2045,7 @@ async fn snapshot_task_detail(
         run_control
             .unavailable
             .clone()
-            .unwrap_or_else(|| paused_task_reason(&task.identifier, at_end))
+            .unwrap_or_else(|| paused_task_reason(&task.identifier, at_end, refusal.as_deref()))
     });
     let next_move = if let Some(runs_on) = elsewhere {
         NextMove {
@@ -2060,15 +2067,10 @@ async fn snapshot_task_detail(
             owner: NextMoveOwner::Work,
             reason: execution.reason.clone(),
         }
-    } else if let Some(reason) = conducting.clone() {
+    } else if let Some(reason) = finished_reason {
         NextMove {
             owner: NextMoveOwner::Work,
             reason,
-        }
-    } else if let Some(finished) = finished {
-        NextMove {
-            owner: NextMoveOwner::Work,
-            reason: finished.reason(open_children),
         }
     } else {
         next_move_for_task(
@@ -2098,6 +2100,7 @@ async fn snapshot_task_detail(
         latest_pr_merge_request: merge_request,
         latest_pr_presentation_current: presentation_current,
         at_end,
+        completion_refusal: refusal.as_deref(),
         breakpoint: breakpoint.as_ref().map(|(_, review)| *review),
         open_children,
         run_refusal: run_refusal.as_deref(),
@@ -3470,6 +3473,7 @@ mod tests {
             latest_pr_merge_request: None,
             latest_pr_presentation_current: None,
             at_end: false,
+            completion_refusal: None,
             breakpoint: Some(
                 loopflow_execution::ops::task_actions::BreakpointActionEvidence {
                     blocked,
@@ -3590,6 +3594,7 @@ mod tests {
                         latest_pr_merge_request: None,
                         latest_pr_presentation_current: None,
                         at_end: false,
+                        completion_refusal: None,
                         breakpoint: None,
                         open_children: 0,
                         run_refusal: None,
@@ -3630,6 +3635,7 @@ mod tests {
                 latest_pr_merge_request: None,
                 latest_pr_presentation_current: None,
                 at_end: false,
+                completion_refusal: None,
                 breakpoint: None,
                 open_children: 0,
                 run_refusal: None,
@@ -3757,6 +3763,7 @@ mod tests {
                     latest_pr_merge_request: None,
                     latest_pr_presentation_current: None,
                     at_end: false,
+                    completion_refusal: None,
                     breakpoint: None,
                     open_children: 0,
                     run_refusal: None,
@@ -3790,6 +3797,7 @@ mod tests {
             latest_pr_merge_request: None,
             latest_pr_presentation_current: Some(true),
             at_end: false,
+            completion_refusal: None,
             breakpoint: None,
             open_children: 0,
             run_refusal: None,

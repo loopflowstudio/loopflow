@@ -164,7 +164,13 @@ pub(super) async fn snapshot_here(
                 crate::task_graph::TaskGraphPosition::At { step } if step == crate::task_graph::END
             )
         });
-        let hold_reason = held.then(|| paused_task_reason(&task.identifier, at_end));
+        let refusal = if at_end {
+            super::recorded_completion_refusal(store, pr.as_ref())?
+        } else {
+            None
+        };
+        let hold_reason =
+            held.then(|| paused_task_reason(&task.identifier, at_end, refusal.as_deref()));
         let action_evidence = TaskActionEvidence {
             status,
             hold_reason: hold_reason.as_deref(),
@@ -176,6 +182,7 @@ pub(super) async fn snapshot_here(
                 .filter(|pr| pr.phase() == PrPhase::Open)
                 .map(|pr| pr.presentation().is_some()),
             at_end,
+            completion_refusal: refusal.as_deref(),
             breakpoint: breakpoint_evidence,
             open_children: store
                 .sqlite

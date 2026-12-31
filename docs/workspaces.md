@@ -196,6 +196,8 @@ tab, splits follow that shell's current `cd` directory. After detaching with
 - **Finished Task worktrees.** About 15 minutes after completion, Loopflow
   deletes the merged worktree and any uncommitted files once no running
   Session or held terminal uses it. Other processes do not delay retirement.
+  A completed Task that never published a PR keeps its checkout so local
+  commits and edits survive.
   [Abandoning Work](work.md#end-work) retires the Workspace immediately
   when checkout cleanup succeeds, even if no PR was opened.
   [Unassigning a Task](work.md#unassign-a-task) commits and pushes its branch

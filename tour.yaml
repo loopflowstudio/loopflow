@@ -1,15 +1,29 @@
 at: 745e6a5bb5fb356b38e9530713c2e6c54a10fd21
 first:
   - path: docs/work.md
-    why: Intended completion behavior
-  - path: rust/loopflow-execution/src/ops/task.rs
-    why: PR refusal ahead of child choice
+    why: Intended CLI and Desktop completion behavior
+  - path: docs/server.md
+    why: Preview omission and work.complete conflict contract
+  - path: docs/surfaces.md
+  - path: release/unreleased/protocol-67-completion-preview.md
+  - path: rust/loopflow-model/src/contract/work.rs
+    why: Wire doc comment on CompletionPreview.parents
+  - path: rust/loopflow-storage/src/work/task/mod.rs
+    why: Shared TaskPr::blocks_completion predicate
   - path: rust/loopflow-storage/src/sqlite/children.rs
-    why: Open-children check in request transaction
+    why: Preview omission, merge check, and leaf-only request reuse
+  - path: rust/loopflow-execution/src/ops/task.rs
+    why: Fresh PR check before child choice on complete
+  - path: rust/loopflow-execution/src/ops/task/retirement.rs
   - path: rust/loopflow/tests/work/pr_tests.rs
-    why: End-to-end refusal coverage
+    why: End-to-end CLI refusal and fresh-merge coverage
+  - path: rust/loopflow-execution/src/ops/task/tests.rs
   - path: swift/LoopflowTests/WorkDesktopNavigationTests.swift
-    why: Desktop Notice without sheet
+    why: Desktop Notice without sheet, fresh merge, mixed batch
+  - path: swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift
+    why: Rendered parent-PR Notice snapshot scene
+  - path: swift/LoopflowTests/WorkFixtureTransport.swift
+  - path: swift/LoopflowTests/WorkReviewTests.swift
 hide:
   - path: tests/fixtures/dto/server_schema.json
-    why: Revision string only
+    why: Regenerated schema description from contract/work.rs

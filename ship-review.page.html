@@ -1,0 +1,289 @@
+<h1>Ship review: refuse a parent on its unmerged PR before asking about children</h1>
+
+<p>
+  <strong>Task <code>a2db7a</code> · PR #2496</strong>
+  (<code>745e6a5bb5</code>, 5 commits ahead of <code>main</code>).
+  Completing a parent Task with open children now checks the parent's own PR before asking
+  what to do with its children — in Desktop triage, in <code>work.completion</code>, and in
+  <code>lf work complete</code>.
+</p>
+
+<h2>What changes for the person</h2>
+
+<ul>
+  <li>
+    <strong>Desktop, blocked parent:</strong> clicking <strong>Complete</strong> skips the
+    <code>CompleteChildrenSheet</code>, posts a window Notice with the PR refusal, and leaves
+    the selection and children untouched.
+  </li>
+  <li>
+    <strong>Desktop, PR merged in the browser since the last status read:</strong> clicking
+    <strong>Complete</strong> skips the sheet on the stale preview, refreshes the PR from GitHub
+    during <code>work.complete</code>, records the merge, gets <code>open_children</code>, and
+    re-previews straight into the sheet. Never a false refusal.
+  </li>
+  <li>
+    <strong>Desktop, mixed batch:</strong> the sheet asks only about parents that can complete;
+    answering completes them and posts the PR refusal Notice for the blocked parent.
+  </li>
+  <li>
+    <strong>CLI:</strong> bare <code>lf work complete</code> on a parent with an unmerged PR
+    reports the blocker immediately instead of printing the open-children tree and
+    <code>--children</code> choices:
+  </li>
+</ul>
+
+<pre><code>$ lf work complete LOO-12
+Error: Task LOO-12 cannot complete: its pull request has not merged; merge it or abandon the Task</code></pre>
+
+<p>
+  Try it locally against any open parent Task whose PR is still open:
+  <code>lf work complete &lt;WORK&gt;</code>.
+</p>
+
+<h3>Desktop Notice in three themes</h3>
+
+<p>
+  No Swift production views changed — <code>WorkWindow.applyTriage</code> already posted a
+  Notice on a bare refusal and re-previewed on <code>open_children</code>. Verified the new
+  <code>work-notice-parent-pr</code> scene at 840×560 across Loopflow Dark, Loopflow Light,
+  and Terracotta:
+</p>
+
+<ul>
+  <li><strong>Pane alignment:</strong> clean narrow sidebar-to-detail split; the floating Notice centers across the bottom without overlapping sidebar chrome or clipping text.</li>
+  <li><strong>Control styling from <code>Design/</code>:</strong> elevated surface/border tokens, Atkinson sans wrapping to 2 lines, and matching <code>Companion</code>/<code>Brief</code> tabs and workspace buttons in all three themes.</li>
+  <li><strong>Hierarchy &amp; data hygiene:</strong> Brief header stays readable above the Notice; displays human titles (<code>Resume after sleep</code>) with no leaked internal IDs or raw paths. Notice copy does repeat the title and refusal verb (see Outside findings, #2).</li>
+</ul>
+
+<div data-region="notice-theme-switcher">
+  <p>
+    <button data-show="theme:dark">Loopflow Dark</button>
+    <button data-show="theme:light">Loopflow Light</button>
+    <button data-show="theme:terracotta">Terracotta</button>
+  </p>
+  <section data-panel="theme:dark">
+    <figure>
+      <img src="screenshots/desktop-work-notice-parent-pr-narrow-loopflow-dark.png" alt="Desktop parent PR refusal Notice in Loopflow Dark (840x560)">
+      <figcaption>Loopflow Dark — <code>desktop-work-notice-parent-pr-narrow-loopflow-dark.png</code></figcaption>
+    </figure>
+  </section>
+  <section data-panel="theme:light">
+    <figure>
+      <img src="screenshots/desktop-work-notice-parent-pr-narrow-loopflow-light.png" alt="Desktop parent PR refusal Notice in Loopflow Light (840x560)">
+      <figcaption>Loopflow Light — <code>desktop-work-notice-parent-pr-narrow-loopflow-light.png</code></figcaption>
+    </figure>
+  </section>
+  <section data-panel="theme:terracotta">
+    <figure>
+      <img src="screenshots/desktop-work-notice-parent-pr-narrow-terracotta.png" alt="Desktop parent PR refusal Notice in Loopflow Terracotta (840x560)">
+      <figcaption>Terracotta — <code>desktop-work-notice-parent-pr-narrow-terracotta.png</code></figcaption>
+    </figure>
+  </section>
+</div>
+
+<h2>How it works</h2>
+
+<p>
+  One predicate (<code>TaskPr::blocks_completion</code>) governs both the snapshot preview and
+  the write path. Click any box to inspect its diff and contract.
+</p>
+
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map group="flow">
+      <lf-node key="preview" title="work.completion" kicker="SQLite snapshot" diff="changed">
+        Omits parents with a recorded blocking PR; never calls GitHub.
+      </lf-node>
+      <lf-node key="complete" title="work.complete" kicker="Execution write" diff="changed">
+        Refreshes published PR from GitHub before checking child choice.
+      </lf-node>
+      <lf-node key="predicate" title="TaskPr::blocks_completion" kicker="Storage model" diff="added">
+        Single check: <code>self.phase() != PrPhase::Merged</code>.
+      </lf-node>
+      <lf-node key="queue" title="request_completion_in" kicker="SQLite tx" diff="changed">
+        Only unfinished leaves create or reuse pending completion requests.
+      </lf-node>
+      <lf-tier label="Read">preview</lf-tier>
+      <lf-tier label="Write">complete</lf-tier>
+      <lf-tier label="Storage">predicate queue</lf-tier>
+      <lf-edge from="preview" to="predicate" diff="added"></lf-edge>
+      <lf-edge from="complete" to="predicate" diff="changed"></lf-edge>
+      <lf-edge from="complete" to="queue" diff="changed"></lf-edge>
+    </lf-map>
+  </div>
+
+  <div>
+    <section data-panel="flow:preview">
+      <h3>1. Preview omits recorded blocked parents</h3>
+      <p>
+        <code>SqliteStore::completion_preview</code> checks <code>TaskPr::blocks_completion</code>
+        after finding direct children and before descending into grandchildren, so a blocked
+        parent's subtree does not pollute <code>descendants</code>, <code>all_merged</code>, or
+        <code>open_grandchildren</code>.
+      </p>
+      <lf-diff path="rust/loopflow-storage/src/sqlite/children.rs" lines="594-615">
+        <lf-note line="602">Recorded PR only — one SQLite snapshot, zero GitHub calls. If the PR merged in the browser, the write path heals it.</lf-note>
+        <lf-note line="606">Subtree walk now runs only after the parent passes the PR check.</lf-note>
+      </lf-diff>
+      <p>
+        Wire contract (protocol 67 unchanged): <code>CompletionPreview.parents</code> doc comment
+        updated in <code>rust/loopflow-model/src/contract/work.rs</code> and regenerated in
+        <code>tests/fixtures/dto/server_schema.json</code>.
+      </p>
+      <lf-diff path="rust/loopflow-model/src/contract/work.rs" lines="52-61"></lf-diff>
+    </section>
+
+    <section data-panel="flow:complete">
+      <h3>2. Write checks GitHub fresh before checking children</h3>
+      <p>
+        <code>ops::task::task_complete</code> now reconciles a published unmerged PR against
+        GitHub before calling <code>check_completion_children</code>. A blocked parent returns a
+        plain <code>conflict</code> (<code>data: null</code>); an unblocked parent with unhandled
+        children returns <code>conflict</code> with <code>data.reason = "open_children"</code>,
+        which tells Desktop to re-preview and open the sheet.
+      </p>
+      <lf-diff path="rust/loopflow-execution/src/ops/task.rs" lines="2430-2478">
+        <lf-note line="2440">Fresh GitHub read reconciles a browser merge before any refusal or child check.</lf-note>
+        <lf-note line="2459">Returns plain conflict when request_task_completion declines a parent — nothing is queued.</lf-note>
+        <lf-note line="2468">Only reached once the PR is merged or absent; emits open_children conflict if choice is missing or stale.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="flow:predicate">
+      <h3>3. Single completion-blocking predicate</h3>
+      <p>
+        <code>TaskPr::blocks_completion</code> replaces inline <code>phase() != PrPhase::Merged</code>
+        checks across preview, write reconciliation, the write-lock guard
+        (<code>require_verified_merge</code>), and checkout retirement.
+      </p>
+      <lf-diff path="rust/loopflow-storage/src/work/task/mod.rs" lines="264-272"></lf-diff>
+    </section>
+
+    <section data-panel="flow:queue">
+      <h3>4. Pending completion requests stay leaf-only</h3>
+      <p>
+        Checking <code>completed || open_task_child_count(conn, task)? &gt; 0</code> ahead of
+        <code>pending.is_some()</code> ensures a former leaf that gained an open child keeps its
+        existing request untouched while the retry is refused as a parent.
+      </p>
+      <lf-diff path="rust/loopflow-storage/src/sqlite/children.rs" lines="2267-2282">
+        <lf-note line="2273">Moved above the pending-reuse branch so a leaf that gained a child refuses instead of reusing the leaf request.</lf-note>
+      </lf-diff>
+    </section>
+  </div>
+</div>
+
+<h3>Contracts future work builds on</h3>
+<table>
+  <thead>
+    <tr><th>Surface</th><th>Contract at HEAD</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>TaskPr::blocks_completion</code></td>
+      <td>Public predicate on <code>loopflow_storage::work::task::TaskPr</code>; true for <code>Working</code>, <code>Publishing</code>, and <code>Open</code>, false only for <code>Merged</code>.</td>
+    </tr>
+    <tr>
+      <td><code>work.completion</code> (protocol 67)</td>
+      <td>Wire shape unchanged; <code>parents</code> omits parents whose recorded active PR blocks completion. No SQLite migration.</td>
+    </tr>
+    <tr>
+      <td><code>work.complete</code> conflicts</td>
+      <td>Plain <code>conflict</code> (<code>data: null</code>) for PR/GitHub refusal; <code>conflict</code> with <code>data.reason = "open_children"</code> when clients should re-preview.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li>
+    <strong>Alternative passed over — preview-side refusal sentences (brief's literal mechanism):</strong>
+    returning <code>CompletionPreview.refused</code> from recorded PR phase would skip the write
+    round trip, but nothing reconciles PR phase in the background. A PR merged in GitHub would
+    trigger a false refusal and never trigger the write that heals the local record. Keeping
+    protocol 67 unchanged leaves this fully reversible (adding <code>refused</code> later costs
+    one protocol bump).
+  </li>
+  <li>
+    <strong>Fail-closed when GitHub is unreachable:</strong> because <code>work.complete</code>
+    now refreshes a published PR before checking children, a parent with an open PR and open
+    children gets the GitHub error as a conflict instead of the children sheet when GitHub is
+    down. Children stay open and nothing is queued.
+  </li>
+  <li>
+    <strong>Bare CLI omits the children tree while the parent PR is unmerged:</strong> intentional;
+    asking about children is moot until the PR merges, after which bare <code>lf work complete</code>
+    prints the tree as before.
+  </li>
+  <li>
+    <strong>Security &amp; review scope:</strong> no credential forwarding, telemetry, auth, or
+    release/install changes (<code>lf security-review</code> not needed). Protocol 67 wire shape
+    and SQLite schema are unchanged (<code>lf tech-review</code> not needed).
+  </li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Keep write-confirmed refusal instead of adding CompletionPreview.refused" recommendation="Drop">
+  <p>
+    The Task brief suggested returning a per-parent refusal sentence from recorded PR phase in
+    <code>work.completion</code>. As built, the preview omits blocked parents and
+    <code>work.complete</code> returns the sentence after a fresh GitHub read. Concept review
+    agreed: on 2026-12-31 the live store had 125 open parents with open children (123 no PR,
+    2 merged, 0 unmerged), so a parent is only in this state right around a merge — exactly
+    when recorded phase is most likely stale.
+  </p>
+  <div data-choice="q1" data-label="1. Parent PR refusal mechanism">
+    <p>How should parent PR refusal work on the wire?</p>
+    <button data-value="1a">1a. Keep write-confirmed refusal as built (Recommended — avoids stale false refusals, keeps protocol 67)</button>
+    <button data-value="1b">1b. File a follow-up Task to add CompletionPreview.refused (requires protocol 68 and deciding stale-read vs preview GitHub refresh)</button>
+  </div>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Refine completion refusal copy (unpublished Working PRs &amp; doubled Desktop Notice prefix)" recommendation="File Task">
+  <p>
+    Two copy rough edges sit on the same refusal sentence that this change now puts directly in
+    Desktop's Notice without a sheet:
+  </p>
+  <ul>
+    <li>
+      <code>completion_refusal</code> says <em>"its pull request has not merged; merge it or abandon the Task"</em>
+      even for a <code>Working</code> PR row that was never published to GitHub.
+    </li>
+    <li>
+      Desktop's Notice prepends <code>&lt;title&gt; couldn't be completed:</code> to
+      <code>Task &lt;label&gt; cannot complete: …</code> (visible in the screenshots above).
+    </li>
+  </ul>
+  <lf-file path="rust/loopflow-execution/src/ops/task.rs" lines="2878-2882"></lf-file>
+  <p>
+    <button data-lf='{"kind":"work.create","title":"Polish completion refusal wording for unpublished PRs and Desktop Notices"}'>File bundled Task</button>
+  </p>
+  <div data-choice="q2" data-label="2. Completion refusal wording">
+    <p>How should we handle the unpublished-PR and doubled Notice wording?</p>
+    <button data-value="2a">2a. File one bundled Task for unpublished Working PR wording and Desktop Notice prefix deduplication (Recommended)</button>
+    <button data-value="2b">2b. File a Task only for the unpublished Working PR sentence in completion_refusal</button>
+    <button data-value="2c">2c. Drop both until a real case warrants changing the shared sentence</button>
+  </div>
+</lf-component>
+
+<h3>Dropped</h3>
+<ul>
+  <li>
+    <strong>Nested-selection Move destination:</strong> selecting both a blocked parent <code>Q</code>
+    and its child parent <code>P</code> names <code>Q</code>'s ancestor on the Move button even though
+    <code>Q</code> stays open and receives <code>P</code>'s children — dropped (0 open parents have
+    unmerged PRs in the live store; ~10-line fix in <code>rehome_destination_in</code> if a nested
+    chain ever appears).
+  </li>
+  <li>
+    <strong>Bare CLI omits open-children tree on blocked parent:</strong> intentional; the tree prints
+    after merge and <code>docs/work.md</code> documents it.
+  </li>
+  <li>
+    <strong>Loopflow Mobile:</strong> still asks from its local child count before the PR check —
+    already tracked in Task <code>2349e4</code>.
+  </li>
+</ul>

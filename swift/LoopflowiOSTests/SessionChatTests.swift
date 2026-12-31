@@ -154,6 +154,19 @@ final class SessionChatTests: XCTestCase {
         }
     }
 
+    fileprivate struct ChatMount: View {
+        @Observable final class Presentation {
+            var showsChat = true
+        }
+
+        let presentation: Presentation
+        let chat: SessionChatView
+
+        var body: some View {
+            if presentation.showsChat { chat }
+        }
+    }
+
     func testRemountRestoresDetachedChatAtTheBottomOfThePane() async throws {
         let turns = (1...76).map { number in
             let message = ChatItem(key: .init(sourceGen: "test", recordLocator: String(number), partOrdinal: 0),
@@ -167,31 +180,39 @@ final class SessionChatTests: XCTestCase {
             var reported: Set<ChatItemKey?> = []
             model.restoreReadingPlace(nil, savedAt: .distantPast) { reported.insert($0) }
             model.apply(.available(ChatTranscript(source: .read, turns: Array(turns.dropLast()))))
-            let chat = SessionChatView(model: model, actions: actions()).ground(.surface).scene(theme)
-            try await capture(chat, name: "chat-detached-\(theme.name)") { window in
+            let presentation = ChatMount.Presentation()
+            let chat = ChatMount(presentation: presentation, chat: SessionChatView(model: model, actions: actions()))
+                .ground(.surface).scene(theme)
+            try await capture(chat, name: "chat-remounted-\(theme.name)") { window in
                 let scroll = try await Self.transcriptScroll(in: window)
                 try await Self.until { scroll.atBottom && model.lastVisibleKey == model.latestKey }
                 // Keep the passage within the initial tail layout on the next mount.
                 model.setFollowingLatest(false)
                 scroll.contentOffset.y -= scroll.bounds.height / 2
                 try await Self.until { model.lastVisibleKey != nil && model.lastVisibleKey != model.latestKey }
-            }
-            let place = try XCTUnwrap(model.lastVisibleKey)
-            reported.removeAll()
-            try await capture(chat, name: "chat-remounted-\(theme.name)") { window in
-                let scroll = try await Self.transcriptScroll(in: window)
+                let place = try XCTUnwrap(model.lastVisibleKey)
+                try await self.capture(window, name: "chat-detached-\(theme.name)")
+
+                // Switch panes inside the current window and wait for Chat to leave the hierarchy.
+                presentation.showsChat = false
+                try await Self.until { scroll.window == nil }
+                XCTAssertNil(model.pendingRestore)
+                reported.removeAll()
+                presentation.showsChat = true
+                let reopened = try await Self.transcriptScroll(in: window)
+                XCTAssertFalse(reopened === scroll)
                 try await Self.until {
-                    !scroll.atBottom && model.lastSeenKey == place && model.lastVisibleKey == place
+                    !reopened.atBottom && model.lastSeenKey == place && model.lastVisibleKey == place
                 }
-                let height = scroll.contentSize.height
+                let height = reopened.contentSize.height
                 model.apply(.available(ChatTranscript(source: .read, turns: turns)))
-                try await Self.until { scroll.contentSize.height > height }
-                XCTAssertFalse(scroll.atBottom)
+                try await Self.until { reopened.contentSize.height > height }
+                XCTAssertFalse(reopened.atBottom)
+                XCTAssertFalse(model.isFollowingLatest)
+                XCTAssertEqual(model.lastVisibleKey, place)
+                XCTAssertEqual(model.lastSeenKey, place)
+                XCTAssertEqual(reported, [place])
             }
-            XCTAssertFalse(model.isFollowingLatest)
-            XCTAssertEqual(model.lastVisibleKey, place)
-            XCTAssertEqual(model.lastSeenKey, place)
-            XCTAssertEqual(reported, [place])
         }
     }
 

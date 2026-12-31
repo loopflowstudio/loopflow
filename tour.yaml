@@ -1,10 +1,18 @@
 at: a052144cde008a1908fda9e699b69f85721234bc
 first:
   - path: docs/work.md
-    why: Outcome as documented
+    why: Outcome and scope as documented
+  - path: docs/surfaces.md
   - path: rust/loopflow-storage/src/sqlite/steers.rs
-    why: Work reply snapshot query
+    why: Work and Session reply snapshot query
   - path: rust/loopflow-execution/src/ops/review_evidence.rs
-    why: Matching and answer stamp
-  - path: rust/loopflow-execution/src/builtins/page/runtime.js
-    why: Read-only rendering
+    why: Reply matching, budget fallback, and answer stamp
+  - path: rust/loopflow-definitions/src/builtins/page/runtime.js
+    why: Read-only answer rendering in embedded runtime
+  - path: rust/loopflow-definitions/src/builtins/page/base.css
+    why: Disabled pressed button and plain-text answer styles
+  - path: rust/loopflow/tests/served_reads.rs
+    why: End-to-end Preview to retained page round-trip
+  - path: rust/loopflow/tests/fixtures/page_retained.mjs
+  - path: swift/LoopflowTests/RetainedPageFixture.swift
+    why: Desktop and iOS WebKit fixture

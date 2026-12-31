@@ -1,0 +1,255 @@
+<h1>Ship review — Preserve recorded answers on retained Review pages</h1>
+
+<p>Task <code>1c4698</code> (PR <strong>#2523</strong>, follow-up to <code>d4dd19</code> / PR #2517).
+When Loopflow retains a compiled Review page at merge, retirement, or pruning, it reads the Work's
+recorded replies from <code>steers</code>, matches each unambiguous control reply, and stamps
+<code>retained.answers</code> into <code>#lf-page</code> so the embedded page runtime renders the
+chosen answers read-only.</p>
+
+<section>
+  <h2>What changes for the person</h2>
+
+  <p>Opening a retained Review page in Desktop <strong>Companion → Review</strong>, Mobile Review,
+  or a browser now shows answers sent through the page's own controls (browser dock, Desktop
+  <strong>Chat</strong> or <strong>Steer</strong>, Mobile <strong>Chat</strong>):</p>
+
+  <ul>
+    <li><strong>Choice &amp; multiselect:</strong> picked option button(s) stay filled with the page
+    accent (<code>aria-pressed="true"</code>) and disabled; unpicked options stay muted and disabled.</li>
+    <li><strong>Question:</strong> the recorded answer renders as plain body text
+    (<code>&lt;p class="lf-answer"&gt;</code>) in place of the input box, keeping the question's
+    heading visible.</li>
+    <li><strong>Unanswered controls:</strong> stay visible and disabled with nothing pressed and no
+    filler copy.</li>
+  </ul>
+
+  <p><strong>Measured baseline on this Machine:</strong> re-run with the production SQL and matching
+  rules across 496 retained pages (332 with stamped controls across 174 Works, 1,187 controls total):
+  <strong>0 currently match</strong>, because recent decisions arrived as prose comments (including
+  the <code>d4dd19</code> card that filed this Task: <code>Accepted 1a (…) and 2a (…)</code>). This
+  PR lands the stamp contract, matcher, and renderer; connecting headless/stand-in decisions to the
+  page's reply form is <a href="#outside-findings">Finding 1</a>.</p>
+
+  <p>Inspect the stamped answers on any landed Work whose page was answered via its controls:</p>
+  <pre><code>lf work review &lt;ID&gt; --page .lf/scratch/ship-review.html | grep -o '"answers":\[[^]]*\]'</code></pre>
+  <p>Real round-trip output produced by the browser dock Preview → Task comment → merge → prune test:</p>
+  <pre><code>"answers":[{"kind":"choice","id":"result","values":["Accept"]},{"kind":"multiselect","id":"areas","values":["UI","Store"]},{"kind":"question","id":"why","values":["No duplicate replies."]}]</code></pre>
+
+  <h3>Rendered QA captures (Desktop &amp; iOS)</h3>
+  <p>No Swift views changed (only <code>swift/LoopflowTests/RetainedPageFixture.swift</code>), but
+  the embedded page assets render inside both WebKit Review hosts. Verified across
+  <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and <strong>Terracotta</strong>:
+  <strong>Keep</strong> is the single accent-filled control while <strong>Revise</strong> and
+  <strong>File follow-up</strong> stay muted and disabled; <strong>Why?</strong> retains its
+  <code>data-label</code> heading above plain body text with no clipped textarea; pane alignment,
+  <code>Design/</code> host chrome, and typography hold cleanly across themes (Terracotta frames the
+  page's dark palette inside warm host chrome); and no internal IDs or raw paths leak.</p>
+
+  <div class="lf-tabs">
+    <button data-show="theme:dark">Loopflow Dark</button>
+    <button data-show="theme:light">Loopflow Light</button>
+    <button data-show="theme:terracotta">Terracotta</button>
+  </div>
+
+  <section data-panel="theme:dark">
+    <img src="screenshots/desktop-work-review-retained-page-wide-loopflow-dark.png" alt="Desktop retained Review page in Loopflow Dark showing Keep accent-filled, Revise muted, and Why? answered as plain text">
+    <img src="screenshots/ios/review-retained-page-Loopflow-Dark.png" alt="iOS retained Review page in Loopflow Dark">
+  </section>
+
+  <section data-panel="theme:light">
+    <img src="screenshots/desktop-work-review-retained-page-wide-loopflow-light.png" alt="Desktop retained Review page in Loopflow Light showing Keep accent-filled, Revise muted, and Why? answered as plain text">
+    <img src="screenshots/ios/review-retained-page-Loopflow-Light.png" alt="iOS retained Review page in Loopflow Light">
+  </section>
+
+  <section data-panel="theme:terracotta">
+    <img src="screenshots/desktop-work-review-retained-page-wide-terracotta.png" alt="Desktop retained Review page in Terracotta showing dark page palette inside Terracotta host chrome">
+    <img src="screenshots/ios/review-retained-page-Terracotta.png" alt="iOS retained Review page in Terracotta">
+  </section>
+</section>
+
+<section>
+  <h2>How it works</h2>
+
+  <p>No migration, no second answer store, and no wire DTO changes. Answers flow across three
+  layers using the existing <code>steers</code> table and <code>#lf-page</code> JSON stamp:</p>
+
+  <div class="lf-split">
+    <div class="lf-sticky">
+      <lf-map group="flow">
+        <lf-node key="store" title="Work replies snapshot" kicker="loopflow-storage" delta="+1 query" diff="added">
+          One indexed read-only savepoint over steers and agent_sessions
+        </lf-node>
+        <lf-node key="retain" title="Matcher &amp; stamp writer" kicker="loopflow-execution" delta="+260 lines" diff="changed">
+          Exact reference matching, budget priority, and script-safe JSON
+        </lf-node>
+        <lf-node key="runtime" title="Read-only renderer" kicker="loopflow-definitions" delta="JS + CSS" diff="changed">
+          Accent-pressed disabled buttons and .lf-answer paragraphs
+        </lf-node>
+        <lf-tier label="Storage">store</lf-tier>
+        <lf-tier label="Retention">retain</lf-tier>
+        <lf-tier label="Page">runtime</lf-tier>
+        <lf-edge from="store" to="retain" diff="added"/>
+        <lf-edge from="retain" to="runtime" diff="changed"/>
+      </lf-map>
+    </div>
+
+    <div>
+      <section data-panel="flow:store">
+        <h3>1. Indexed reply snapshot (<code>loopflow-storage</code>)</h3>
+        <p><code>read_work_replies_at(database, work)</code> opens the store unmigrated in a
+        read-only savepoint (called once per checkout under the destination lock, outside any open
+        write transaction). It returns oldest-first latest-revision unretracted reply texts owned
+        by the Work or its Sessions, excluding all seven Loopflow-generated source prefixes.</p>
+
+        <lf-diff path="rust/loopflow-storage/src/sqlite/steers.rs" lines="575-605">
+          <lf-note line="595">Unary <code>+task_id IS NULL</code> keeps SQLite on <code>agent_sessions_wave</code> instead of scanning every Session without a Task (verified with <code>EXPLAIN QUERY PLAN</code> against the live Machine store).</lf-note>
+          <lf-note line="596">Reuses <code>LATEST</code> and <code>SHARED_SOURCE</code> so edits supersede earlier revisions and system notices never pollute reply matching.</lf-note>
+        </lf-diff>
+      </section>
+
+      <section data-panel="flow:retain">
+        <h3>2. Exact matching &amp; budget-safe stamp (<code>loopflow-execution</code>)</h3>
+        <p>Each control in <code>#lf-page</code> already carries its canonical <code>reference</code>
+        and <code>options[].{value, reply}</code>. Controls sharing a <code>reference</code> on the
+        same page are skipped to prevent misattribution. Remaining controls scan replies newest-first
+        (and occurrences last-first on whitespace boundaries) using one shared option-list matcher
+        for <code>choice</code> and <code>multiselect</code> and boundary terminators for
+        <code>question</code>.</p>
+
+        <lf-diff path="rust/loopflow-execution/src/ops/review_evidence.rs" lines="118-200">
+          <lf-note line="129">Count references over raw JSON values before deserializing so even a malformed sibling control still marks a shared reference as ambiguous.</lf-note>
+          <lf-note line="163">A queued reply sits on one line, optionally followed by <code>(N) `</code>, <code>[already ran:</code>, or a Task comment HTML marker.</lf-note>
+          <lf-note line="189">Matches the longest whole <code>option.reply</code> and requires a valid option after every <code>", "</code>, then stores button <code>value</code> strings so the runtime matches <code>data-value</code>.</lf-note>
+        </lf-diff>
+
+        <lf-diff path="rust/loopflow-execution/src/ops/review_evidence.rs" lines="205-220">
+          <lf-note line="216">Escapes <code>&lt;</code> as <code>\u003c</code> across both <code>unkept</code> and <code>answers</code> so user-typed <code>&lt;/script&gt;</code> cannot close <code>#lf-page</code>.</lf-note>
+        </lf-diff>
+
+        <lf-diff path="rust/loopflow-execution/src/ops/review_evidence.rs" lines="292-314">
+          <lf-note line="298">Budget priority: read-only marker and worst-case capture skip reasons first, then <code>answers</code>, then inlined captures. If answers overflow, only <code>answers</code> is dropped.</lf-note>
+        </lf-diff>
+      </section>
+
+      <section data-panel="flow:runtime">
+        <h3>3. Read-only rendering (<code>loopflow-definitions</code>)</h3>
+        <p>When <code>stamp.retained</code> is present, <code>showRetainedAnswers</code> applies
+        recorded choices/multiselects via the shared <code>selectButtons</code> helper and replaces
+        answered question inputs with <code>&lt;p class="lf-answer"&gt;</code> before disabling all
+        controls.</p>
+
+        <lf-diff path="rust/loopflow-definitions/src/builtins/page/runtime.js" lines="177-207">
+          <lf-note line="193">Iterates <code>querySelectorAll</code> and compares <code>getAttribute</code> directly rather than interpolating <code>answer.id</code> into a CSS selector.</lf-note>
+          <lf-note line="200">Sets question text via <code>textContent</code> (never <code>innerHTML</code>) and appends when a bare <code>[data-question]</code> has no static input element.</lf-note>
+        </lf-diff>
+
+        <lf-diff path="rust/loopflow-definitions/src/builtins/page/base.css" lines="547-612">
+          <lf-note line="550">Excludes <code>.lf-answer</code> from <code>:has(&gt; p, …)</code> so replacing a textarea with a paragraph does not hide a <code>data-label</code>-only question's heading.</lf-note>
+          <lf-note line="582">Outranks the generic retained-disabled button rule so pressed choices stay accent-filled while disabled.</lf-note>
+        </lf-diff>
+      </section>
+    </div>
+  </div>
+
+  <h3>Stamp contract future work builds on</h3>
+  <table>
+    <thead><tr><th>Field</th><th>Shape</th><th>Semantics</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><code>retained.answers</code></td>
+        <td><code>[{kind, id, values}]</code> (optional)</td>
+        <td><code>values</code> holds button <code>data-value</code> (or label) strings for
+        <code>choice</code>/<code>multiselect</code> and a single-element trimmed answer for
+        <code>question</code>.</td>
+      </tr>
+      <tr>
+        <td><code>retained.answers: []</code></td>
+        <td>Empty array</td>
+        <td>Replies were read and none matched any control on this page.</td>
+      </tr>
+      <tr>
+        <td><code>retained.answers</code> omitted</td>
+        <td>Absent key</td>
+        <td>Replies could not be read, answers exceeded the page budget, or the page was retained
+        before this change. Runtime renders identically to <code>[]</code>.</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>Trade-offs &amp; security</h2>
+  <ul>
+    <li><strong>Control replies only, no prose parsing:</strong> prose comments like
+    <code>Accepted 1a</code> reference page prose rather than option values and cannot map reliably.
+    Both <code>docs/work.md</code> and <code>docs/surfaces.md</code> state this boundary plainly.</li>
+    <li><strong>No second answer store or <code>build_id</code> column:</strong> reuses
+    <code>steers</code> and the existing <code>#lf-page</code> control stamp, keeping zero schema
+    migrations and zero wire DTO changes.</li>
+    <li><strong>No time window:</strong> answers survive when a page is rebuilt after being answered.
+    Gating by file mtime would wipe answers on rebuild; re-asking an identical label in a later round
+    shows the earlier answer until a newer reply arrives.</li>
+    <li><strong>Security &amp; architecture reviews:</strong> <code>lf security-review</code> is not
+    needed (no auth, secrets, network, or outbound data; untrusted reply text is JSON-escaped with
+    <code>&lt;</code> → <code>\u003c</code> and rendered via <code>textContent</code>).
+    <code>lf tech-review</code> is not needed (no public contract or migration break; one internal
+    storage helper and one optional key on <code>#lf-page</code>).</li>
+  </ul>
+</section>
+
+<section>
+  <h2>Fixed here</h2>
+  <ul>
+    <li>Updated <code>.lf/scratch/tour.yaml</code> to fix a stale path
+    (<code>rust/loopflow-execution/src/builtins/page/runtime.js</code> →
+    <code>rust/loopflow-definitions/src/builtins/page/runtime.js</code>) and cover all changed
+    files in reading order. No code defects were found; PR #2523 did not need a new commit.</li>
+  </ul>
+</section>
+
+<section id="outside-findings">
+  <h2>Outside findings</h2>
+
+  <lf-component name="decision" id="f1" title="1. Stand-in and headless decisions never reach kept pages" recommendation="File Task">
+    <p>Every recent decision on this Machine (including the <code>d4dd19</code> card that filed this
+    Task) arrived as a prose comment rather than a page control reply, so 0 of 1,187 existing
+    retained controls match. Giving the headless checkpoint-answer path each open control's canonical
+    reply line (or a command that sends it) plus a stand-in skill instruction connects real decisions
+    to the substrate built here with no further retention changes.</p>
+    <button data-lf='{"kind":"work.create","title":"Send page control reply lines from headless checkpoint answers","request":"Give the headless checkpoint-answer path each open Review page control reply line (or a command that sends it) and update stand-in guidance to emit it so retained Review pages show stand-in decisions."}'>File Task</button>
+  </lf-component>
+
+  <lf-component name="decision" id="f2" title="2. Reject duplicate control references in lf page build" recommendation="File Task">
+    <p>Retention skips controls that share a <code>reference</code> on the same page because a reply
+    is ambiguous — and the receiving Session has the exact same ambiguity while the page is live.
+    Failing <code>lf page build</code> when two controls produce the same <code>reference</code>
+    (naming both elements) catches the mistake at build time; one existing retained page (4 controls)
+    would have failed. The retention-side skip stays for pages already built.</p>
+    <button data-lf='{"kind":"work.create","title":"Fail lf page build on duplicate control references","request":"Check controls during lf page build and fail naming both elements when two controls emit the same reply reference, preventing ambiguous answers on live and retained Review pages."}'>File Task</button>
+  </lf-component>
+
+  <h3>Dropped</h3>
+  <ul>
+    <li><strong>Question answers cover 10 of 1,187 controls:</strong> already built as briefed at
+    minimal cost (one regex, 12 runtime lines, one CSS rule); nothing to change.</li>
+    <li><strong>Answer author and timestamp on kept cards:</strong> revisit once Finding 1 makes
+    stand-in answers common; <code>steers</code> already records both.</li>
+    <li><strong>Time window on re-asked identical labels:</strong> zero real cases in the store;
+    gating by mtime would drop answers when a page is rebuilt after being answered.</li>
+    <li><strong>Missing DB file reads as <code>"answers":[]</code> instead of absent key:</strong>
+    matches <code>read_workspaces_at</code>, renders identically, and any Machine keeping pages has
+    its store.</li>
+    <li><strong>Replies sent to a Session the Work does not own:</strong> deliberate Task isolation
+    so replies are never borrowed across Tasks; revisit only if Finding 1 routes stand-in answers
+    through a parent Session.</li>
+  </ul>
+
+  <h3>Open question</h3>
+  <div data-choice="ship-order" data-label="3. Ship this keystone now or hold for Finding 1?">
+    <p><strong>3. Ship order:</strong> on this Machine, 0 of 1,187 controls on existing kept pages
+    have a matching control reply yet because recent decisions arrived as prose comments. Should PR
+    #2523 land now as the substrate, or wait until Finding 1 emits control-form replies?</p>
+    <button data-value="3a">3a — Ship now and file Finding 1 next (recommended)</button>
+    <button data-value="3b">3b — Hold PR #2523 until Finding 1 lands alongside it</button>
+  </div>
+</section>

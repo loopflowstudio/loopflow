@@ -1,0 +1,136 @@
+<h1>Ship review — Unify iPhone Notice host padding across Work list and sheets (549eba)</h1>
+
+<p>PR <a href="https://github.com/loopflowstudio/loopflow/pull/2488">#2488</a> · branch <code>jack-heart/549eba-unify-iphone-notice</code> at <code>3ba18d5116</code> against <code>8cc1ba896a</code> (8 files, +88 −39). Reading order: <code>.lf/scratch/tour.yaml</code>.</p>
+
+<section data-region="changes">
+<h2>What changes</h2>
+
+<p>Every iPhone Notice — on the Work list, on Work panels, inside <code>WorkPanelsView</code> sheets (files, diffs, review pages, headless Sessions), and inside the Waiting detail sheet — now renders as one floating pill that hugs its text and stays <code>Spacing.md</code> (12 pt) clear of both screen edges. No iPhone host carries side padding or <code>fixedSize</code> boilerplate, so any future bare <code>NoticeView(center:)</code> gets the right geometry by default. Desktop Notice layout and pixels are unchanged.</p>
+
+<p>Re-run the iOS Simulator layout test and sheet captures:</p>
+<pre><code>uv run python scripts/test_ios.py --screenshots \
+  -only-testing:LoopflowiOSTests/WorkActionsTests \
+  -only-testing:LoopflowiOSTests/SessionChatTests/testMobileReviewScreens</code></pre>
+
+<h3>Visual verification across Dark, Light, and Terracotta</h3>
+
+<p>Inspected rendered captures at <code>3ba18d5116</code> across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and <strong>Terracotta</strong> (and verified all 12 post-compress iOS Notice PNGs match the pre-compress set byte-for-byte, with <code>0 of 39</code> prior iOS captures differing from base <code>8cc1ba896a</code>):</p>
+<ul>
+<li><strong>Pane &amp; edge alignment:</strong> Panel sheets (<code>notice-sheet-*</code>) and Waiting detail sheets (<code>notice-ready-sheet-*</code>) inset the pill 12 pt from both edges and hug three lines of message plus three lines of monospace diagnostic. Work list captures (<code>notice-long-diagnostic-*</code>) match base pixel-for-pixel. Desktop (<code>desktop-work-notice-refusal-narrow-*</code>) stays bottom-anchored across the window with <code>Spacing.xl</code> inline inset.</li>
+<li><strong>Control styling &amp; hierarchy:</strong> Existing <code>LoopflowDesign</code> tokens only (<code>.surfaceElement</code> ground, 1 pt <code>palette.border</code>, <code>CornerRadius.row</code>, <code>Typography.text</code>, <code>MachineDiagnostic</code>). Sheet headers, Waiting choices, and Close buttons keep clear visual hierarchy; in Light mode on top-anchored panel sheets, the pill's top border touches the header divider and its shadow slightly darkens the bottom of the header (see <a href="#f1">finding f1</a>).</li>
+<li><strong>No leaked internals:</strong> All iPhone captures show only domain titles and diagnostic text — zero internal IDs or raw filesystem paths. (The pre-existing Desktop refusal fixture prints its test UUID in the error string, unchanged from base.)</li>
+</ul>
+
+<div role="tablist" aria-label="Rendered screenshot surfaces">
+<button data-show="shot:sheet">Panel sheet (top)</button>
+<button data-show="shot:ready">Waiting detail sheet (bottom)</button>
+<button data-show="shot:list">Work list (bottom)</button>
+<button data-show="shot:desktop">Desktop (unchanged)</button>
+</div>
+
+<section data-panel="shot:sheet">
+<p><strong>WorkPanelsView sheet (Headless Sessions)</strong> — top-anchored, 12 pt horizontal inset, hugging 3-line message + 3-line diagnostic.</p>
+<div class="lf-grid">
+<figure><img src="screenshots/compress-ios/notice-sheet-Loopflow-Dark.png" alt="Headless Sessions sheet Notice in Loopflow Dark"><figcaption>Loopflow Dark</figcaption></figure>
+<figure><img src="screenshots/compress-ios/notice-sheet-Loopflow-Light.png" alt="Headless Sessions sheet Notice in Loopflow Light"><figcaption>Loopflow Light</figcaption></figure>
+<figure><img src="screenshots/compress-ios/notice-sheet-Terracotta.png" alt="Headless Sessions sheet Notice in Terracotta"><figcaption>Terracotta</figcaption></figure>
+</div>
+</section>
+
+<section data-panel="shot:ready">
+<p><strong>Waiting detail sheet (<code>MobileReadyView.detailSheet</code>)</strong> — bottom-anchored with 12 pt side inset and 20 pt bottom air.</p>
+<div class="lf-grid">
+<figure><img src="screenshots/compress-ios/notice-ready-sheet-Loopflow-Dark.png" alt="Waiting detail sheet Notice in Loopflow Dark"><figcaption>Loopflow Dark</figcaption></figure>
+<figure><img src="screenshots/compress-ios/notice-ready-sheet-Loopflow-Light.png" alt="Waiting detail sheet Notice in Loopflow Light"><figcaption>Loopflow Light</figcaption></figure>
+<figure><img src="screenshots/compress-ios/notice-ready-sheet-Terracotta.png" alt="Waiting detail sheet Notice in Terracotta"><figcaption>Terracotta</figcaption></figure>
+</div>
+</section>
+
+<section data-panel="shot:list">
+<p><strong>Work list (<code>MobileDeckView</code>)</strong> — bottom-anchored, 0 pixel drift from base.</p>
+<div class="lf-grid">
+<figure><img src="screenshots/compress-ios/notice-long-diagnostic-Loopflow-Dark.png" alt="Work list long diagnostic Notice in Loopflow Dark"><figcaption>Loopflow Dark</figcaption></figure>
+<figure><img src="screenshots/compress-ios/notice-long-diagnostic-Loopflow-Light.png" alt="Work list long diagnostic Notice in Loopflow Light"><figcaption>Loopflow Light</figcaption></figure>
+<figure><img src="screenshots/compress-ios/notice-long-diagnostic-Terracotta.png" alt="Work list long diagnostic Notice in Terracotta"><figcaption>Terracotta</figcaption></figure>
+</div>
+</section>
+
+<section data-panel="shot:desktop">
+<p><strong>Desktop Work window (narrow)</strong> — window-filling bottom frame moved into macOS <code>NoticePresentation</code>, visually identical to base.</p>
+<div class="lf-grid">
+<figure><img src="screenshots/desktop/desktop-work-notice-refusal-narrow-loopflow-dark.png" alt="Desktop refusal Notice in Loopflow Dark"><figcaption>Loopflow Dark</figcaption></figure>
+<figure><img src="screenshots/desktop/desktop-work-notice-refusal-narrow-loopflow-light.png" alt="Desktop refusal Notice in Loopflow Light"><figcaption>Loopflow Light</figcaption></figure>
+<figure><img src="screenshots/desktop/desktop-work-notice-refusal-narrow-terracotta.png" alt="Desktop refusal Notice in Terracotta"><figcaption>Terracotta</figcaption></figure>
+</div>
+</section>
+</section>
+
+<section data-region="how-it-works">
+<h2>How it works</h2>
+
+<p>Previously, shared <code>NoticeView.body</code> carried Desktop's full-window <code>.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)</code> while iOS <code>NoticePresentation</code> was a no-op. Every iPhone host had to counteract that frame with <code>.fixedSize(horizontal: false, vertical: true)</code> and remember <code>.padding(.horizontal, Spacing.md)</code> — two sheet hosts forgot one or both.</p>
+
+<table>
+<thead><tr><th>Responsibility</th><th>Owner after 549eba</th></tr></thead>
+<tbody>
+<tr><td>Platform frame &amp; side inset</td><td><code>NoticePresentation</code> — macOS owns full-window bottom frame, inline <code>Spacing.xl</code> inset, and <code>NoticeWindowHost</code>; iOS owns <code>.padding(.horizontal, Spacing.md)</code>.</td></tr>
+<tr><td>Pill rendering, bottom air, expiry timer</td><td><code>NoticeView</code> — computes <code>pill</code> once in <code>body</code>, keys animation on <code>pill?.notice.id</code>, applies <code>NoticePresentation</code>, and runs the 6 s expiry task.</td></tr>
+<tr><td>Edge selection &amp; header clearance</td><td>Each iPhone host's <code>.overlay(alignment:)</code> (plus <code>.padding(.top, HitTarget.touch)</code> on Work panels in <code>MobileDeckView</code>).</td></tr>
+</tbody>
+</table>
+
+<lf-diff path="swift/Loopflow/Services/NoticePresentation.swift" base="origin/main">
+<lf-note line="25">Desktop's full-window bottom frame moves here beside <code>NoticeWindowHost</code>, which needs window-sized bounds to anchor its child <code>NSPanel</code>.</lf-note>
+<lf-note line="210">iOS stops being a no-op: every iPhone <code>NoticeView</code> gets <code>Spacing.md</code> horizontal inset without host boilerplate.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/Loopflow/Services/Notice.swift" base="origin/main">
+<lf-note old-line="150">Removed the shared fill frame so iPhone Notices hug their content naturally without <code>fixedSize</code>.</lf-note>
+<lf-note line="157">Single <code>pill</code> computation shared by rendered content, animation key, and <code>NoticePresentation</code>.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/LoopflowiOS/MobileDeckView.swift" base="origin/main"></lf-diff>
+<lf-diff path="swift/LoopflowiOS/WorkPanelsView.swift" base="origin/main"></lf-diff>
+
+<lf-diff path="swift/LoopflowiOS/MobileReadyView.swift" base="origin/main">
+<lf-note line="95">Extracted <code>detailSheet(_:)</code> beside <code>detail(_:)</code> so <code>WorkActionsTests</code> presents the real sheet overlay without adding test-only production parameters.</lf-note>
+<lf-note line="104">Explicit <code>.bottom</code> alignment preserves Waiting detail sheet placement now that <code>NoticeView</code> no longer fills its host.</lf-note>
+</lf-diff>
+
+<p><code>WorkActionsTests.testNoticeViewInsetsAndHugsContentOnPhone</code> measures fitted <code>UIHostingController</code> sizes at 390×844 pt (<code>DynamicTypeSize.large</code>) for short, wrapping, and diagnostic Notices, asserting <code>width == pill + 2 * Spacing.md</code> and <code>height == pill + Spacing.xl &lt; 844</code>. <code>testSheetNoticesInsetAcrossThemes</code> captures both real sheets across all three themes, posting the Notice fresh per theme inside <code>interact</code> after sheet presentation settles so the 6 s expiry timer cannot fire mid-loop.</p>
+</section>
+
+<section data-region="tradeoffs">
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+<li><strong>Owned in <code>NoticePresentation</code> instead of a <code>.notices(...)</code> host modifier:</strong> The original Task brief floated sharing padding and <code>fixedSize</code> across hosts. Moving the Desktop frame out of <code>NoticeView.body</code> and the side inset into iOS <code>NoticePresentation</code> eliminates <code>fixedSize</code> altogether and makes a bare <code>NoticeView(center:)</code> safe by construction.</li>
+<li><strong>Top-anchored gap left flush on purpose:</strong> <code>NoticeView.body</code> still carries bottom-only <code>.padding(.bottom, Spacing.xl)</code> and <code>.move(edge: .bottom)</code>. Keeping it unchanged guaranteed 0 pixel drift on existing deck and review captures; adding top air is split out as <a href="#f1">finding f1</a>.</li>
+<li><strong>No new <code>NoticeView(center:, edge:)</code> parameter:</strong> Avoids duplicating the edge already declared by the host's <code>.overlay(alignment:)</code> unless edge-aware vertical air and entrance are adopted in a follow-up.</li>
+<li><strong><code>docs/view-ontology.md</code> updated:</strong> The Mobile transient-event row previously claimed every Notice floated at the bottom; it now records bottom on Work list and Waiting detail sheet, and below the header on Work panels and their sheets.</li>
+<li><strong>Security &amp; contracts:</strong> Pure SwiftUI layout, test, and doc change. Touches no auth, credentials, telemetry, server endpoints, SQLite schemas, or wire DTOs — neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed.</li>
+</ul>
+</section>
+
+<section data-region="outside-findings">
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="Add top air and edge-aware entrance for top-anchored iPhone Notices" recommendation="File Task">
+<p>In <code>notice-sheet-Loopflow-Light.png</code>, the pill's top border rests directly on the sheet header divider and its 8 pt shadow darkens the bottom of the "Headless Sessions" header (Dark and Terracotta read cleaner, though still flush). Top-anchored hosts also inherit 20 pt of dead bottom padding and a <code>.move(edge: .bottom)</code> entrance from <code>NoticeView.body</code>. Giving <code>NoticeView.body</code> edge-aware vertical padding and entrance (~10 lines plus re-baselining <code>mobile-review-*</code>, panel captures, and the height assertion in <code>testNoticeViewInsetsAndHugsContentOnPhone</code>) fixes the owner cleanly without host padding.</p>
+<button data-lf='{"kind":"work.create","title":"Add top air and edge-aware entrance for top-anchored iPhone Notices"}'>File follow-up Task</button>
+</lf-component>
+
+<h3>Dropped</h3>
+<ul>
+<li><strong>Desktop hosts repeat <code>.overlay(alignment: .bottom)</code>:</strong> Harmless echo around macOS <code>NoticePresentation</code>'s full-window bottom frame; zero pixels or behavior affected.</li>
+<li><strong>Hostless sheets (New Work, Machine connection, model switcher):</strong> None posts to <code>feed.notices</code> while presented today; revisit a pass-through <code>UIWindow</code> Notice host if one ever does.</li>
+<li><strong>Waiting sheet capture skips row tap and Close button:</strong> Both are unchanged production code, and the capture exercises the exact <code>detailSheet(_:)</code> view body.</li>
+</ul>
+
+<h3>Open questions</h3>
+<div data-choice="q1" data-label="Top-anchored Notice air">
+<p>1. For top-anchored iPhone Notices under a panel or sheet header, should we (a) file a follow-up Task to add top air and a top-edge entrance in <code>NoticeView.body</code>, or (b) keep them flush under the header as shipped?</p>
+<button data-value="a">1a — File follow-up Task for top air in NoticeView</button>
+<button data-value="b">1b — Keep flush under header</button>
+</div>
+</section>

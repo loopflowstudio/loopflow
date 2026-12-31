@@ -1,0 +1,17 @@
+at: d3213dba847700575d3e3ce1f73d94d7fe39aa92
+first:
+  - path: docs/server.md
+    why: Wire contract for turn reads
+  - path: rust/loopflow-model/src/contract/session_turn_diffs.rs
+    why: New session.turn_changes and turn_patch shapes
+  - path: rust/loopflow-execution/src/git/turn_snapshots.rs
+    why: Reads files and patches from retained refs
+  - path: rust/loopflow/src/server/catalog.rs
+    why: Serves the new reads
+  - path: rust/loopflow-execution/src/ops/workspace/files.rs
+    why: workspace.* compares commits literally again
+  - path: rust/loopflow/tests/served_reads.rs
+    why: Acceptance tests
+hide:
+  - path: tests/fixtures/dto/
+    why: Pinned wire fixtures

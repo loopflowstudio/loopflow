@@ -64,7 +64,7 @@ disk or on GitHub.
   link loss with the same envelope `idempotency_key` so the
   server can return a saved answer. The retry delay starts at 250 ms and doubles
   up to 4 seconds. Desktop Task edits have a 60-second wall-clock retry deadline
-  before surfacing `outcome_unknown`. Mobile and Desktop's Work memory editor
+  before reporting the change as unconfirmed. Mobile and Desktop's Work memory editor
   retry for up to 24 hours or until the Machine answers or the edit is cancelled.
   Their edit controls disable after about 10 seconds offline
   ([Changes show at once](surfaces.md#changes-show-at-once)). On iPhone, tapping

@@ -1270,20 +1270,28 @@ parent only. Children stay moved or abandoned. **Reopen Work** works on both
 done and abandoned Work.
 
 If the Machine pauses briefly, edits still show immediately and flush once it
-reconnects. On Mobile and Desktop's Work memory editor, mutation controls
+reconnects. On Mobile and Desktop’s Work memory editor, mutation controls
 disable after ~10 seconds offline until the connection returns; Desktop Task
-edits retry lost links up to a 60-second wall-clock cap before surfacing
-`outcome_unknown`.
+edits retry lost links up to a 60-second wall-clock cap before reporting the
+change as unconfirmed.
 
-In Desktop’s Memory editor and the iPhone Work list, a cancelled write or
-`outcome_unknown` means the change may have taken effect. The app rolls back
-the preview and rereads from the Machine. In Memory, “Note may not have been
-saved” appears and your draft reopens. Check the list before saving again.
+When a write is cancelled, times out locally, or receives `outcome_unknown`
+from the Machine, the change may have taken effect. The app rolls back the
+preview and rereads from the Machine. For a Work edit on either Desktop or
+iPhone, the Notice reads like `Release checklist may not have been completed.
+The link to the Machine was lost before the change was confirmed.` (or includes
+`Inspect the affected work before retrying.` when the Machine reports
+`outcome_unknown`). In Desktop’s Memory editor, `Note may not have been saved.`
+appears (adding `Loopflow stopped retrying after a day.` if the 24-hour retry
+window expires) and your draft reopens. Check the list before saving again.
 
-Notices for these edits show diagnostics like `database is locked` in monospace
-below the guidance. On Desktop, hover to keep the Notice open and right-click
-the diagnostic to **Copy** it. On iPhone, select the diagnostic directly.
-See [Connect clients](server.md) for connection recovery.
+Failure Notices across Desktop and iPhone name what failed on line 1—followed
+by any recovery sentence—and show verbatim diagnostics such as `database is
+locked` in monospace below. On Desktop, hover over a diagnostic Notice to keep
+it open and right-click the diagnostic to **Copy** it. On iPhone, rest a finger
+on a diagnostic Notice to hold it open while reading or selecting the text;
+lifting restarts the six-second timer so you can tap **Copy**. See
+[Connect clients](server.md) for connection recovery.
 
 ### Repositories
 

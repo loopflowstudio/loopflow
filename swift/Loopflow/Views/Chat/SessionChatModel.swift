@@ -459,6 +459,18 @@ public final class SessionChatModel {
         hosts.values.contains { $0.window != window && $0.showing == .chat }
     }
 
+    // A window can detach before teardown captures its viewport. On mount,
+    // hold the message through the initial tail layout unless another pane owns it.
+    func holdReadingPlace(in window: UUID?, viewport: () -> SavedViewport? = { nil }) {
+        guard pendingRestore?.viewport == nil, let place = detachedReadingPlace, !hasChat(outside: window) else { return }
+        if let saved = viewport() {
+            pendingRestore = (place, saved)
+        } else if pendingRestore == nil, lastVisibleKey != nil || place != latestKey {
+            // Expanding a card before first layout can detach Chat with only an inferred tail.
+            pendingRestore = (place, nil)
+        }
+    }
+
     func joinTarget(in window: UUID?) -> ChatTimelineProjection.Row.ID? {
         guard let window, hasChat(outside: window), let place = detachedReadingPlace else { return nil }
         return timeline.rowContaining(place)?.id

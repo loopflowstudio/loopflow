@@ -58,3 +58,9 @@ Assumptions taken headless; each is reversible.
     The adjacent Changes scene still exercises a live unbound Workspace. Mobile
     removes the fixture Work’s checkout before expanding. These screens use
     fixture data, with real Git removal and Fork covered by the socket demo.
+
+12. **Keep one pairing rule in `pairs`.** Patch matches both IDs directly.
+    Fork carries the verified End commit and its parent in `ForkPoint` so
+    restore checks the same HEAD used to place the child. Removed the Swift
+    `SessionWorkspace.address` convenience property after its last call site
+    went away. The required nullable `id` stays on the wire.

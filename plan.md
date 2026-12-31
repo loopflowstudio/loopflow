@@ -36,10 +36,7 @@ No SQLite migration and no migration-only nouns.
 | --- | --- | --- |
 | `session.turn_patch` (`Read::SessionTurnPatch`, `ServedRead.sessionTurnPatch`) | **survives** (new) | One-shot Session-addressed read returning the patch between one retained capture pair of that Session from the repository object store, independent of live Workspaces. |
 | `WorkspaceDiffSnapshot` / `SessionChatModel.TurnPatch` | **collapsed** | Reused directly as `session.turn_patch`'s wire result (`base_commit` = `before_oid`, `head_commit` = `Some(after_oid)`, `path: null`) via a new `WorkspaceDiffSnapshot::from_patch_bytes` constructor over `CheckoutDiff::from_bytes`. No new patch DTO. |
-| `turn_snapshots::RetainedTurn` + `retained_turn(store, record, before_oid, after_oid)` | **survives** (new) | The one answer to "is this OID a turn this Session still keeps, and where": `{ repo, before: Option<String>, after: String, recorded_at }` from `checkout_captures` + `pairs`, or `None`. `turn_patch` and `turn_fork` both go through it, so a turn is resolved one way. No transcript join, no 32 KiB card cap. |
-| `turn_snapshots::TurnPatch` (enum `Patch` / `Unretained` / `NoRepository`) | **deleted** (never added) | `turn_patch` returns `Result<Option<Vec<u8>>>`. A missing repository leaves no retained pair with trees, so it is already `None`; `session.turn_diffs` shows no expandable card in that state, so a separate wire answer has no caller. Also avoids a second `TurnPatch` beside Swift's `SessionChatModel.TurnPatch`. |
-| `turn_snapshots::capture_repo` | **deleted** (never added) | `checkout_captures` already returns the repository it resolved; `RetainedTurn.repo` carries it to `turn_fork`. No second resolver to keep in step. |
-| `turn_snapshots::retained_end_capture` | **collapsed** | Into `retained_turn`. |
+| `turn_snapshots::ForkPoint` | **survives** | Holds the repository, End commit, parent HEAD and capture time for restore. Both operations use `checkout_captures` and `pairs`. Patch matches both IDs and diffs the captures directly. |
 | `git::PINNED_PATCH_FLAGS` | **collapsed** | Lifted from `ops/workspace/files/diff.rs` to `git/mod.rs` (`pub(crate)`) so `workspace.diff` and `turn_patch` pin identical diff flags. |
 | `workspace.diff` (for turn cards) | **deleted** (from turn cards); **survives** for Changes, drafts, and `lf work diff` | Turn cards stop reading from live Workspaces. `workspace.diff` stays for working-tree/draft/Changes diffs. |
 | `MobileWorkRow.turnCheckout(for:listed:)`, `Placement.turnCheckout(for:listed:)`, `WorkPanelsView.turnCheckout(for:)` | **deleted** | Only existed to resolve a `WorkspaceAddress` for turn-card `workspace.diff` on Mobile. |
@@ -52,7 +49,7 @@ No SQLite migration and no migration-only nouns.
 **Built server contract.** See `docs/server.md#reading-turn-patches` and `tests/fixtures/dto/server_schema.json`. Route `session.turn_patch` exactly like `session.turn_diffs`, with required-nullable Work and Machine, plus both OIDs. The read is one-shot and returns `WorkspaceDiffSnapshot`.
 
 **Consumers:**
-- **Rust `ops/turn_fork.rs`:** uses `turn_snapshots::retained_turn(&store.sqlite, &record, None, after_oid)`, then passes `&turn.repo` to `snapshot_head`, `task_create`, `task_checkout`, and `main_repo_root`. `None` keeps today's `"<oid> is not a turn capture of Session <id>"` refusal.
+- **Rust `ops/turn_fork.rs`** uses `fork_point` to resolve the End commit and its parent once. The child starts at that parent and `ForkPoint::restore` checks its HEAD and clean status.
 - **Swift shared (`RegistryQuery.swift`):** adds `ServedRead.sessionTurnPatch(session:task:machine:before:after:)` and `RegistryQuery.sessionTurnPatch(...) -> WorkspaceDiffSnapshot`.
 - **Desktop (`WorkSessionDeckView.swift`):** `readPatch` always calls `query.sessionTurnPatch(session: key.sessionId, task: key.task, machine: key.machineId, before: before, after: after)`; no `files` guard. `openChanges` keeps `files.map { ... }` so "Open in Changes" stays present only when a live checkout resolves.
 - **Mobile (`SessionTranscriptStream.swift`, `SessionChatContainerView.swift`, `WorkPanelsView.swift`, `MobileReadyView.swift`):** adds `SessionTranscriptStream.loadTurnPatch(before:after:)` (routing on `(session: sessionID, task: work, machine: route.machine)`); `SessionChatContainerView` calls it unconditionally and drops `checkout`.
@@ -72,7 +69,7 @@ No SQLite migration and no migration-only nouns.
 ## Boundaries & security
 
 - **Latency & size:** `turn_patch` runs one `git for-each-ref --count=64` (bounded to 64 refs for one Session) plus one `git diff` between two local trees through `observe::git` (`GIT_OPTIONAL_LOCKS=0`, no process `cwd` change, no SQLite write). Output is capped at `MAX_FILE_BYTES` (1 MB) in `CheckoutDiff::from_bytes`, matching `workspace.diff`.
-- **Untrusted input & authorization:** `before_oid` and `after_oid` arrive over local, SSH peer, and Tailscale remote carriers. `turn_patch` never passes request strings to `git`: it matches them against `pairs(&snapshots)` for the requested `session_id` and invokes `git diff` only on the verified `first.oid` / `last.oid` commit SHAs from `refs/lf/turns/<session>/*` with `--no-ext-diff --no-textconv`. This prevents Git option injection, external textconv execution, and arbitrary commit disclosure outside the Session's retained captures. `turn_fork` gets the same validation from the same `retained_turn` call.
+- **Untrusted input & authorization:** `before_oid` and `after_oid` arrive over local, SSH peer, and Tailscale remote carriers. `turn_patch` never passes request strings to `git`: it matches them against `pairs(&snapshots)` for the requested `session_id` and invokes `git diff` only on the verified `first.oid` / `last.oid` commit SHAs from `refs/lf/turns/<session>/*` with `--no-ext-diff --no-textconv`. This prevents Git option injection, external textconv execution, and arbitrary commit disclosure outside the Session's retained captures. `turn_fork` matches the End ID against the same pairs and sends only its retained OID to Git.
 - **Security review:** No auth, credential, or outbound-data changes; standard diff review suffices (`lf security-review` not required unless peer routing changes).
 - **Retention & rentals:** Retention stays 64 captures / 14 days. A Session from a returned rental loses its refs at give-back; `session.turn_diffs` already omits those cards.
 
@@ -92,10 +89,10 @@ No SQLite migration and no migration-only nouns.
 - `WorkPanelsView.swift`: `turnCheckout(for:)` and `checkout:` argument at `SessionChatContainerView(...)`.
 - `MobileReadyView.swift`: `checkout:` argument at `SessionChatContainerView(...)`.
 - `TaskWork.swift`: `TaskSession.checkout` property and `checkout:` parameter.
-- `ops/turn_fork.rs`: `record.cwd` reads and `session_turn_diffs` call (replaced by `retained_turn`).
+- `ops/turn_fork.rs`: `record.cwd` reads and `session_turn_diffs` call (replaced by `fork_point`).
 - Obsolete tests:
   - `WorkScopesTests.swift`: `turnPatchesStayOnTheSessionMachineEvenWhenWorkLivesElsewhere` (tested deleted `turnCheckout`).
-  - `DTOFixtureTests.swift`: `TaskSession(record).checkout` assertion (keep `record.workspace?.address` check on `SessionRecord`).
+  - `DTOFixtureTests.swift`: `TaskSession(record).checkout` assertion (check the required-nullable `SessionWorkspace.id` directly).
   - `WorkCompanionTests.swift`: assertions that `readPatch == nil` when 0 or 2 live checkouts exist (`openChanges == nil` stays asserted).
 
 **Kept on purpose:**
@@ -122,7 +119,7 @@ For `ship-review`; none blocks the outcome.
 
 ## Docs written
 
-- `docs/server.md` — protocol 68, `session.turn_patch` in the `session.*` table, new `Reading turn patches` section with request/response example and absence semantics, and `Reading Workspace diffs` clarified for `.lf/` inclusion vs `session.turn_patch`.
+- `docs/server.md` — protocol 68, `session.turn_patch` in the `session.*` table, new `Reading turn patches` section with request and shared response example and absence semantics, and `Reading Workspace diffs` clarified for `.lf/` inclusion vs `session.turn_patch`.
 - `docs/surfaces.md` — Chat turn cards expand from retained repository snapshots on Desktop and Mobile after worktree cleanup or with multiple live Workspaces; **Open in Changes** still requires a live checkout; **Fork** works after worktree removal.
 - `docs/view-ontology.md` — added `session.turn_patch` to the Files & Changes contract row and guardrail.
 - `rust/loopflow/src/server/README.md` — revision 68 and `session.turn_patch` catalog note.

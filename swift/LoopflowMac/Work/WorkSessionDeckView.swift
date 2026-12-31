@@ -12,6 +12,7 @@ private extension Address {
 /// The window keeps pane layouts, but only mounted TUI panes keep Session viewers.
 @MainActor @Observable
 final class WorkSessionDeckStore {
+    let windowID = UUID()
     let surfaces = GhosttySurfacePool()
     let query: RegistryQuery
     let transcripts: SessionTranscriptRegistry
@@ -54,7 +55,7 @@ final class WorkSessionDeckStore {
             if let model { surfaces.enterTerminal(address.terminal, from: model) }
         case .chat:
             terminalModes.remove(address)
-            if let model { surfaces.returnToChat(address.terminal, model: model) }
+            if let model { surfaces.returnToChat(address.terminal, model: model, window: windowID) }
             surfaces.release(address.terminal)
             sessionAddresses.remove(address)
         }
@@ -489,7 +490,8 @@ private struct WorkSessionPane: View {
         let key = presentation.key
         let transcript = presentation.transcript
         let showsTerminal = presentation.showsTerminal
-        let visibility: SessionTranscriptStore.Presentation = !windowVisible ? .covered : showsTerminal ? .terminal : .chat
+        let hostID = ChatHosts.ID(pane: chatHost, window: deck.windowID)
+        let hostState = ChatHosts.Host(showing: showsTerminal ? .terminal : .chat, covered: !windowVisible)
         Pane(isFocused: focused, isVisible: visible) {
             VStack(spacing: 0) {
                 WorkSessionHeader(presence: presentation.status.value, viewers: presentation.reading?.viewers,
@@ -545,6 +547,7 @@ private struct WorkSessionPane: View {
                     }
                 } else if let transcript {
                     chat(transcript)
+                        .environment(\.chatHost, hostID)
                         .onChange(of: presentation.isEndedHeadless, initial: true) { _, ended in
                             guard ended, case .work(let id) = selection,
                                   let work = window.store.projection.work(id) else { return }
@@ -575,13 +578,13 @@ private struct WorkSessionPane: View {
         .background {
             if let transcript {
                 Color.clear
-                    .onChange(of: visibility, initial: true) {
-                        transcript.activate(chatHost, as: visibility, remote: remote)
+                    .onChange(of: hostState, initial: true) {
+                        transcript.activate(hostID, as: hostState, remote: remote)
                     }
                     .onChange(of: remote) {
-                        transcript.activate(chatHost, as: visibility, remote: remote)
+                        transcript.activate(hostID, as: hostState, remote: remote)
                     }
-                    .onDisappear { transcript.deactivate(chatHost) }
+                    .onDisappear { transcript.deactivate(hostID) }
                     .id(key)
             }
         }

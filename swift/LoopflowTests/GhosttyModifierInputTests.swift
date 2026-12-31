@@ -26,7 +26,7 @@ struct GhosttyModifierInputTests {
 
             view.enterTerminal(from: model)
             view.setFrameSize(size)
-            view.returnToChat(model)
+            view.returnToChat(model, from: UUID())
             view.setFrameSize(size)
             view.enterTerminal(from: model)
             view.setFrameSize(size)

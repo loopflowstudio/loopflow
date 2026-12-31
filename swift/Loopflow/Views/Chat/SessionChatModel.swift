@@ -735,9 +735,13 @@ public final class SessionChatModel {
     func flashQuote(_ key: ChatItemKey) { flashedQuote = key }
     func clearQuoteFlash() { flashedQuote = nil }
 
-    public func jumpToLatest() {
+    func followLatest() {
         focusedTurn = nil
         setFollowingLatest(true)
+    }
+
+    public func jumpToLatest() {
+        followLatest()
         latestJump = UUID()
     }
 

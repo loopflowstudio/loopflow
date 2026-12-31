@@ -1,0 +1,13 @@
+at: dbc7a48725e024e268fa8687b35a38c47358ea17
+first:
+  - path: docs/surfaces.md
+    why: Behavior contract for Chat reading position
+  - path: swift/Loopflow/Views/Chat/TranscriptScroll.swift
+    why: Viewport capture on marker dismantle
+  - path: swift/Loopflow/Views/Chat/SessionChatModel.swift
+    why: Single pending restore (place, viewport)
+  - path: swift/Loopflow/Views/Chat/SessionChatView.swift
+  - path: swift/LoopflowMac/SessionTranscriptStore.swift
+  - path: swift/LoopflowMac/Work/WorkSessionDeckView.swift
+  - path: swift/LoopflowTests/
+    why: Tests for unmount, switch, restore

@@ -211,7 +211,9 @@ pub(super) async fn snapshot_here(
         .sqlite
         .task_completion_pending(&task.id)
         .map_err(task_error)?
-        .map(|(_, reason)| completion_pending_text(&task, pr.as_ref(), &reason));
+        .map(|(_, reason)| {
+            completion_pending_text(&task.identifier, pr.as_ref(), reason.as_deref())
+        });
     let starter = |session: Option<&loopflow_model::id::LfSessionId>| {
         super::auto::starter(&store.sqlite, &repo, session).map_err(task_error)
     };

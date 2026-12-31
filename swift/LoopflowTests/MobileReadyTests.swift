@@ -96,7 +96,7 @@ struct MobileReadyTests {
     private let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
     private var cache: SessionTranscriptCache { SessionTranscriptCache(machineID: "paired", caches: root, support: root) }
     private let notices = NoticeCenter()
-    let changes = PendingChanges(send: { _, _ in nil })
+    let changes = PendingChanges(send: { _, _ in ServerAnswer(result: RawJSON(Data("null".utf8)), revisions: nil) })
 
     private func phone(submit: @escaping CheckpointReply.Submit = { _, _, _ in
                            Issue.record("Unexpected run.answer")

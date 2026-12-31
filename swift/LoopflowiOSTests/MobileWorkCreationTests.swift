@@ -14,7 +14,7 @@ final class MobileWorkCreationTests: XCTestCase {
     private var root: URL { support.appending(path: "Loopflow") }
     private var draftURL: URL { root.appending(path: "new-work.json") }
     private let notices = NoticeCenter()
-    private let changes = PendingChanges(send: { _, _ in nil })
+    private let changes = PendingChanges(send: { _, _ in ServerAnswer(result: RawJSON(Data("null".utf8)), revisions: nil) })
 
     override func tearDown() async throws {
         try? FileManager.default.removeItem(at: support)

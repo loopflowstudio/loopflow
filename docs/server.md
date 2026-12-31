@@ -16,8 +16,8 @@ running build (`executable_sha256`) and [Work readiness](#server-readiness-and-s
 Older servers that answer only the legacy probe report `unknown`.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 71 requires an exact match
-(`x-revision: 71`, `x-min-revision: 71`). Older clients receive `incompatible`.
+servers together. Protocol revision 72 requires an exact match
+(`x-revision: 72`, `x-min-revision: 72`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -676,11 +676,16 @@ on every write. The CLI uses `seen: null` to accept whatever is open.
   descendant must appear in `seen`. If any Work to be abandoned below the
   parent has live work, the Machine returns `conflict` (`data: null`).
 
-A leaf ignores the choice and can queue completion while waiting for a merge.
-Before checking `children`, `work.complete` refreshes a published unmerged
-PR from GitHub and records the result. If the active PR still blocks
-completion or GitHub is unreachable, a parent with open children returns
-`conflict` (`data: null`). The children stay open and no completion is queued.
+Before checking `children`, `work.complete` refreshes any published unmerged
+PR from GitHub. It returns `conflict` (`data: null`) and queues nothing if
+GitHub is unreachable, the PR closed without merging, or a parent with open
+children still needs a merge.
+
+A leaf ignores the child choice. If its PR is open or publishing, the Machine
+queues completion and leaves the leaf open. The
+[`TaskCompleted` result](../tests/fixtures/dto/work_completed.json) includes
+the Task fields, `children`, and `pending`. While queued, `children` is empty
+and `pending` holds the waiting sentence. Once completed, `pending` is `null`.
 
 The Machine checks the choice inside the transaction that settles the
 parent and its children. Completion also rechecks the PR. A missing choice

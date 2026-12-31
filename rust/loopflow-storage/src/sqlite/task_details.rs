@@ -36,8 +36,8 @@ pub struct TaskDetailFacts {
     pub active_prs: HashMap<WorkId, TaskPr>,
     /// Predecessor PRs the Tasks are stacked on.
     pub parent_prs: HashMap<TaskPrId, TaskPr>,
-    /// A pending completion request's reason.
-    pub completion_pending: HashMap<WorkId, String>,
+    /// Queued requests, with the last settlement error if any.
+    pub completion_pending: HashMap<WorkId, Option<String>>,
     pub links: HashMap<WorkId, TaskPlanLinks>,
     /// Each owned Task's ownership; unowned Tasks are absent.
     pub ownership: HashMap<WorkId, TaskOwnership>,
@@ -176,10 +176,10 @@ impl SqliteStore {
             )?,
             completion_pending: keyed(
                 &snapshot,
-                "SELECT work_id,COALESCE(completion_error,'Completion requested') FROM work_local
+                "SELECT work_id,completion_error FROM work_local
                  WHERE completion_request IS NOT NULL AND work_id IN (SELECT value FROM json_each(?1))",
                 &json,
-                |row| Ok((row.get::<_, WorkId>(0)?, row.get::<_, String>(1)?)),
+                |row| Ok((row.get::<_, WorkId>(0)?, row.get::<_, Option<String>>(1)?)),
             )?,
             links: keyed(
                 &snapshot,

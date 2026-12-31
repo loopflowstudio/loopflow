@@ -123,11 +123,12 @@ fn completing_with_children_spends_one_deadline() {
                 Some(&ChildChoice::any(ChildPolicy::Abandon)),
             )
         });
-        assert_eq!(completion.children.len(), 2);
+        let crate::ops::task::TaskCompletion::Done { settled, .. } = completion else {
+            panic!("unpublished parent should complete")
+        };
+        assert_eq!(settled.children.len(), 2);
         // The drain sends these owners concurrently in the same pass.
-        for saved in
-            std::iter::once(task).chain(completion.children.iter().map(|child| &child.task))
-        {
+        for saved in std::iter::once(task).chain(settled.children.iter().map(|child| &child.task)) {
             let state = action(&fixture.store, saved, ActionKind::State);
             assert_eq!(state.phase, ActionPhase::Sent);
             assert_eq!(state.error.as_deref(), Some("request timed out"));

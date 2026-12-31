@@ -156,7 +156,7 @@ struct MobileRemoteWorkTests {
             _ = try await world.laptop.run(["task", "move", id, "--machine", "mini", "--json"], cwd: world.repo)
             let work = WorkId(id)
             func change(_ write: ServedWrite) async throws -> Work {
-                _ = try await client.change(write, requestID: UUID().uuidString)
+                _ = try await client.query.change(write, UUID().uuidString)
                 return try await client.query.workDetail(work).work
             }
 

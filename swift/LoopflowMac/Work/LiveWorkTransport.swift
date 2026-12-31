@@ -65,19 +65,9 @@ actor LiveWorkTransport: WorkTransport {
     }
 
     func completeWork(_ work: WorkId, children: TaskChildChoice?) async throws
-        -> (revisions: Revisions?, settledChildren: Bool) {
-        // The child receipts are recursive. Undo only needs to know if there were any.
-        struct TaskCompleted: Decodable {
-            let settledChildren: Bool
-            enum CodingKeys: CodingKey { case children }
-
-            init(from decoder: Decoder) throws {
-                let fields = try decoder.container(keyedBy: CodingKeys.self)
-                settledChildren = try !fields.nestedUnkeyedContainer(forKey: .children).isAtEnd
-            }
-        }
-        let receipt = try await answer(.workComplete(work: work, children: children), requestID: UUID().uuidString)
-        return (receipt.revisions, try receipt.result.decode(TaskCompleted.self).settledChildren)
+        -> (revisions: Revisions?, receipt: TaskCompletionReceipt) {
+        let answer = try await answer(.workComplete(work: work, children: children), requestID: UUID().uuidString)
+        return (answer.revisions, try answer.result.decode(TaskCompletionReceipt.self))
     }
 
     func abandonWork(_ work: WorkId, children: TaskChildChoice?) async throws -> Revisions? {

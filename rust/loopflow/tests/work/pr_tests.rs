@@ -1162,7 +1162,14 @@ fn task_complete_observes_a_manual_merge_despite_a_warm_open_pr_cache() {
         PrPhase::Open
     );
 
-    task_complete(repo.path(), "INF-123", None, None).expect("complete hand-merged Task");
+    let output = Command::new(loopflow_test_support::lf_binary())
+        .current_dir(repo.path())
+        .args(["work", "complete", "INF-123", "--json"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let receipt: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(receipt.get("pending"), Some(&serde_json::Value::Null));
     assert_eq!(
         store.task_state(&task.task.id).unwrap(),
         loopflow_execution::durable::TaskState::Done
@@ -1312,7 +1319,7 @@ fn repeated_status_of_merged_task_never_completes_work() {
 }
 
 #[test]
-fn end_is_refused_while_a_published_pr_is_unmerged() {
+fn task_complete_queues_an_open_leaf_and_reports_it_on_show() {
     let home = tempfile::TempDir::new().expect("temp home");
     let gh_script = r#"#!/bin/sh
 if [ "$1" = "api" ]; then
@@ -1344,15 +1351,42 @@ fi
     });
     runtime.block_on(task.store.update_task_pr(&pr)).unwrap();
 
-    let message = task_complete(repo.path(), "INF-123", Some("done"), None)
-        .expect_err("an unmerged published PR must block completion")
-        .to_string();
-    assert_eq!(
-        message,
-        "PR #912 has not merged; merge it or abandon the Task"
-    );
+    let work = |args: &[&str]| {
+        let output = Command::new(loopflow_test_support::lf_binary())
+            .current_dir(repo.path())
+            .arg("work")
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert!(output.stderr.is_empty(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let waiting = "INF-123 will complete when PR #912 merges";
+    assert_eq!(work(&["complete", "INF-123"]).trim(), waiting);
+    let store = &task.store.sqlite;
+    let pending = store
+        .task_completion_pending(&task.task.id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(pending.1, None);
 
-    // Refusal preserves the checkout and published PR while refreshing observations.
+    let json = work(&["complete", "INF-123", "--json"]);
+    let receipt: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(receipt["pending"], waiting);
+    assert_eq!(receipt["children"], serde_json::json!([]));
+    assert!(receipt["completed_at"].is_null());
+    assert_eq!(
+        store.task_completion_pending(&task.task.id).unwrap(),
+        Some(pending)
+    );
+    for command in ["show", "status"] {
+        let status = work(&[command, "INF-123"]);
+        assert!(status.contains(&format!("  completion: {waiting}. After a merge outside Loopflow, run lf work complete INF-123")), "{status}");
+        assert!(!status.contains("  error:"), "{status}");
+    }
+
+    // Queueing preserves the checkout and published PR while refreshing observations.
     assert_eq!(
         std::fs::read_to_string(repo.path().join("notes.md")).unwrap(),
         "unpublished\n"

@@ -1604,14 +1604,14 @@ mod tests {
         }
         let (request, _) = store.task_completion_pending(&task).unwrap().unwrap();
         store
-            .fail_task_completion(&task, request, "provider unavailable")
+            .set_completion_error(&task, request, Some("provider unavailable"))
             .unwrap();
         let graph = store.task_graph_row(&task).unwrap().map(|row| row.graph);
         drop(store);
         let store = crate::test_fixture::open(&path).unwrap();
         assert_eq!(
             store.task_completion_pending(&task).unwrap(),
-            Some((request, "provider unavailable".into()))
+            Some((request, Some("provider unavailable".into())))
         );
         let retained = store.task(&task).unwrap().unwrap();
         assert!(matches!(

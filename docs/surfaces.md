@@ -746,13 +746,18 @@ pointer or scrolling dismisses the hint immediately.
   checkout diff, when you hide a pane, switch Sessions, use **Open beside**,
   or switch Work via the sidebar, **⌘K**, or rapid **⌘[** / **⌘]** presses.
   If the row or snapshot disappears, Chat returns to the last message you saw.
-  If you were following the latest reply, Chat keeps following it. Switching
-  away in one window keeps the same Session in place in another.
+  If you were following the latest reply, Chat keeps following it.
 - Press **⌘⇧G** and **TUI** looks for the nearby passage in recent scrollback.
   Press **⌘⇧G** again without scrolling to return to the same spot in Chat.
   Scroll elsewhere in TUI to open the matching turn in Chat, or scroll to
   the bottom to follow the latest reply. Switching back to a scrolled-up TUI
   or focusing it keeps your place.
+- **Windows on the same Session share a reading place.** The last Chat you
+  scroll sets it. If Chat is open in another window, opening Chat or returning
+  from **TUI** takes you to that reply and leaves the other window in place.
+  This holds even if you scrolled in TUI. If Chat was following the latest
+  reply, both windows follow it. **Latest** (`G`) and a Mac–iPhone handoff
+  still move every window showing that Session.
 - After a quit or crash, Desktop restores each Session’s saved message,
   unsent draft, local attachments, and unconfirmed or failed steers.
   Exact line offsets last only during the current Desktop session.
@@ -875,7 +880,8 @@ Checkpoint · ship-review                         Steer instead
   highlighted in each hunk. Chat shortens lines over 1,000 UTF-16 units
   with ` …` and skips word highlights on those lines. Pinned notes still
   quote the full lines. On Mac, **Open in Changes** pins **Companion → Changes**
-  to that turn's snapshots so you can scroll and copy full lines.
+  to the turn’s snapshots. It needs the Session’s live Workspace or a single
+  live Workspace for its Work on the same Machine.
   In a Session bound to Work, select a line, then Shift-click a second line
   on Mac or touch and hold it on iPhone and choose **Extend range**.
   Write a note and choose **Pin note**. It joins the pending notes from
@@ -884,10 +890,10 @@ Checkpoint · ship-review                         Steer instead
   **Steer** message, or **Inserted HH:MM** when a terminal accepts a paste.
   If a snapshot was skipped (non-Git directory, missing checkout,
   or untracked budget exceeded), the card reads **Snapshot skipped: \<reason\>**.
-  Desktop looks for the Session’s own live Workspace, even if it’s unbound.
-  If there’s none, Desktop can use the sole live Workspace of the Session’s
-  Work on that Machine. Without a unique checkout, the card shows only the
-  summary.
+  Cards expand even after checkout removal or when several Workspaces are
+  live. Each Machine keeps up to 64 captures per Session for up to 14 days.
+  If a pair expires while the card is visible, the card shows the error
+  inline with **Retry patch**.
 - **Insert queued notes in TUI.** Mark a screenshot in **Companion → Review**
   and pin a line in **Changes**. The terminal footer counts both notes across
   the Work.
@@ -914,8 +920,9 @@ Checkpoint · ship-review                         Steer instead
   uncommitted changes, with no new commit in the child's history. The child's
   brief names the source Work, Session, capture time, snapshot, and starting
   HEAD. The card then reads **Forked into \<id\>**; select it to open the
-  child. The source Session and checkout are untouched. The child checkout must
-  be clean, so a restore that finds changes fails and the card shows why. In the
+  child. **Fork** leaves the source Session and checkout untouched and works
+  after checkout removal while the Machine retains the snapshot. If the child
+  checkout has changes, the restore fails and the card shows why. In the
   primary Desktop window, **Fork** appears only for local, bound Sessions.
   It uses the Session’s Work and Machine even from another Work’s Workspace.
 
@@ -1759,9 +1766,9 @@ steering and switching Work preserve the terminal grid on your Machine.
   Session. Tap a live option or press `1`–`9` with a hardware keyboard.
   **Steer instead** keeps your draft. Chat also renders inline `lf page` cards
   with **Open full page** opening **Companion → Review**, collapsed per-turn **Checkout changes
-  observed between snapshots** diff cards (reading patches from the Session’s
-  own live Workspace when present) with intraline highlights and
-  line-range notes, and collapsed provenance disclosures (**Continued
+  observed between snapshots** diff cards (expandable while the Machine
+  retains the turn’s snapshots, even after worktree cleanup) with intraline
+  highlights and line-range notes, and collapsed provenance disclosures (**Continued
   automatically**, **Retried after step failed**). **Brief** and **Changes**
   show the collapsible **Proof-of-work receipts** strip with exact verification
   commands and **Stale — edited since** markers when edits follow a passing

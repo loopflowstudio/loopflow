@@ -170,6 +170,7 @@ public struct SessionChatView: View {
     let waitingInTerminal: String?
     let referencePrefixes: Set<String>
     let hostSession: TranscriptSession?
+    let windowID: UUID?
     let link: PendingChanges.Link
     let showsComposer: Bool
     let composerHeader: AnyView?
@@ -188,6 +189,7 @@ public struct SessionChatView: View {
     @State private var restoredViewport: SessionChatModel.SavedViewport?
     @State private var visible = ChatVisibleRows()
     @State private var turnHover = ChatTurnHover()
+    @State private var joining = false
     @State private var userScrolling = false
     @State private var collapseRevision: UUID?
     @State private var disclosureBeforePaging: UUID?
@@ -195,6 +197,7 @@ public struct SessionChatView: View {
     public init(
         model: SessionChatModel,
         actions: SessionChatActions,
+        windowID: UUID? = nil,
         session: TranscriptSession? = nil,
         waitingInTerminal: String? = nil,
         referencePrefixes: Set<String> = [],
@@ -207,6 +210,7 @@ public struct SessionChatView: View {
         self.model = model
         self.actions = actions
         self.hostSession = session
+        self.windowID = windowID
         self.waitingInTerminal = waitingInTerminal
         self.referencePrefixes = referencePrefixes
         self.link = link
@@ -259,6 +263,9 @@ public struct SessionChatView: View {
             }
         }
         .chatReadingShortcuts(model: model)
+        .onChange(of: windowID, initial: true) {
+            joining = model.joinTarget(in: windowID) != nil
+        }
         .onChange(of: activity, initial: true) { _, activity in model.activity = activity }
         .onChange(of: liveTailEnabled, initial: true) { _, enabled in model.liveTailEnabled = enabled }
         .task(id: FindScan(query: model.find?.query, revision: model.timelineRevision, prefixes: referencePrefixes)) {
@@ -420,7 +427,9 @@ public struct SessionChatView: View {
         let targets = timeline.scrollTargets(diffs, hasOlder: hasOlder, includePages: pages != nil)
         // Wait for the initial bottom layout before asking the lazy stack to jump.
         let viewport = model.pendingRestore?.viewport
-        let target = viewport != nil && visible.targets.isEmpty ? nil : model.continuityScrollTarget
+        let join = joining ? model.joinTarget(in: windowID) : nil
+        let waitingForLayout = (viewport != nil || join != nil) && visible.targets.isEmpty
+        let target = waitingForLayout ? nil : (model.continuityScrollTarget ?? join)
         let saved = viewport.flatMap { targets.contains($0.target) ? $0 : nil }
         let materialize = saved.flatMap { visible.targets.contains($0.target) ? nil : $0.target }
         return ScrollView {
@@ -491,7 +500,7 @@ public struct SessionChatView: View {
             .scrollTargetLayout()
             .padding(.vertical, Spacing.md)
             .readingColumn(density)
-            .background { TranscriptScroll.Marker(model: model) }
+            .background { TranscriptScroll.Marker(model: model, windowID: windowID) }
             .coordinateSpace(name: Space.transcript)
         }
         .chatTranscriptInteraction {
@@ -499,14 +508,32 @@ public struct SessionChatView: View {
             model.setFollowingLatest(false)
         }
         .defaultScrollAnchor(.bottom, for: .initialOffset)
-        .scrollPosition($position, anchor: .top)
+        // Keep the binding aligned with the requested edge until the row lands.
+        .scrollPosition($position, anchor: joining ? .bottom : .top)
         .onScrollTargetVisibilityChange(idType: ChatTimelineTarget.self, threshold: 0.01) {
             visible.targets = $0
+        }
+        // Let the overlay consume the landing frame before it reports new scrolls.
+        // A taller pane may show extra replies below the shared one.
+        .onChange(of: joining ? visible.targets : []) { previous, current in
+            if let join, !previous.isEmpty, current.contains(.row(join)) { joining = false }
+        }
+        .onChange(of: join) { _, row in
+            if row == nil { joining = false }
         }
         .task(id: Restore(target: target, materialize: materialize)) {
             // The rule and its target are installed by the same view update.
             // Scroll after that update, not from its synchronous change callback.
-            guard let target, !Task.isCancelled, target == model.continuityScrollTarget else { return }
+            guard let target, !Task.isCancelled else { return }
+            if model.continuityScrollTarget == nil {
+                // Only this new pane needs to catch up. Leave the shared cursor alone.
+                guard joining, target == model.joinTarget(in: windowID) else { return }
+                if visible.targets.last == .row(target) { joining = false }
+                else { position.scrollTo(id: ChatTimelineTarget.row(target), anchor: .bottom) }
+                return
+            }
+            guard target == model.continuityScrollTarget else { return }
+            joining = false
             // Let the lazy stack lay out the saved card before measuring it.
             if case .item = target, let materialize {
                 position.scrollTo(id: materialize, anchor: .top)
@@ -531,6 +558,7 @@ public struct SessionChatView: View {
             if scrolling { dismissGhostHint() }
             switch phase {
             case .interacting, .decelerating:
+                joining = false
                 userScrolling = true
             case .idle:
                 if userScrolling { model.setFollowingLatest(ScrollExtent(context.geometry).nearLatest) }
@@ -562,7 +590,7 @@ public struct SessionChatView: View {
             if userScrolling {
                 collapseRevision = nil
                 if model.isFollowingLatest != new.nearLatest { model.setFollowingLatest(new.nearLatest) }
-            } else if model.continuityScrollTarget == nil {
+            } else if !joining && model.continuityScrollTarget == nil {
                 if model.isFollowingLatest && resized {
                     // Size changes include a streamed edit to a row whose key is unchanged.
                     position.scrollTo(edge: .bottom)
@@ -574,7 +602,7 @@ public struct SessionChatView: View {
             }
         }
         .overlay(alignment: .topLeading) {
-            ChatReadingOverlay(model: model, visible: visible, hasOlder: hasOlder, loadEarlier: loadEarlierPage,
+            ChatReadingOverlay(model: model, visible: visible, joining: joining, hasOlder: hasOlder, loadEarlier: loadEarlierPage,
                                revealPrompt: { position.scrollTo(id: ChatTimelineTarget.row($0), anchor: .top) })
         }
         .overlay(alignment: .bottomTrailing) {
@@ -739,10 +767,11 @@ private final class ChatVisibleRows {
 }
 
 /// Keep the answering header and handoff cursor out of the transcript body.
-/// Only a pending offset restore needs to observe row visibility there.
+/// Only a pending restore or join needs to observe row visibility there.
 private struct ChatReadingOverlay: View {
     let model: SessionChatModel
     let visible: ChatVisibleRows
+    let joining: Bool
     let hasOlder: Bool
     let loadEarlier: () -> Void
     let revealPrompt: (ChatTimelineProjection.Row.ID) -> Void
@@ -753,7 +782,9 @@ private struct ChatReadingOverlay: View {
     var body: some View {
         let position = visible.readingPosition(in: model)
         answering(position.firstTurn)
-            .onChange(of: position.bottomItem) { _, key in model.lastVisibleKey = key }
+            .onChange(of: position.bottomItem) { _, key in
+                if !joining { model.lastVisibleKey = key }
+            }
     }
 
     @ViewBuilder

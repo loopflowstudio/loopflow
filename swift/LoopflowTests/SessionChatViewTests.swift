@@ -99,10 +99,11 @@ struct SessionChatViewTests {
         let model: SessionChatModel
         let actions: SessionChatActions
         var session: TranscriptSession?
+        var windowID: UUID?
 
         var body: some View {
             if let id = mode.chatID {
-                SessionChatView(model: model, actions: actions, session: session).id(id)
+                SessionChatView(model: model, actions: actions, windowID: windowID, session: session).id(id)
             } else {
                 Color.clear
             }
@@ -462,13 +463,99 @@ struct SessionChatViewTests {
         #expect(model.lastSeenKey == place)
     }
 
+    @Test(arguments: [1, 3, 4])
+    func secondWindowJoinsTheSharedReadingPlace(pages: Int) async throws {
+        try await checkWindowJoin(pages: pages, terminalAtBottom: nil)
+    }
+
+    @Test(arguments: [false, true])
+    func returningFromTerminalKeepsTheOtherWindowInPlace(atBottom: Bool) async throws {
+        try await checkWindowJoin(pages: 3, terminalAtBottom: atBottom)
+    }
+
+    private func checkWindowJoin(pages: Int, terminalAtBottom: Bool?) async throws {
+        let model = SessionChatModel()
+        var reported: [ChatItemKey?] = []
+        model.restoreReadingPlace(nil, savedAt: .distantPast) { reported.append($0) }
+        let first = ChatHost(window: UUID(), showing: .chat, visible: true)
+        let second = ChatHost(window: UUID(), showing: .chat, visible: true)
+        let pane = UUID()
+        let rows = (1...75).map { item($0, .message(body: ChatText("Reading passage \($0)"))) }
+        model.apply(.available(ChatTranscript(source: .read, turns: rows.map { turn([$0]) })))
+        model.hosts[UUID()] = first
+        let staying = host(SessionChatView(model: model, actions: actions(), windowID: first.window))
+        defer { staying.contentView = nil }
+        let reader = try #require(model.transcriptScroll.scrollView(in: staying))
+        try await settle(staying, "latest reply") { model.lastVisibleKey == rows.last?.key }
+        let mode = ChatMount.Mode()
+        if terminalAtBottom == nil { mode.chatID = nil }
+        else { model.hosts[pane] = second }
+        let joining = host(ChatMount(mode: mode, model: model, actions: actions(), windowID: second.window))
+        defer { joining.contentView = nil }
+        // At the start of the transcript a taller pane has more replies below the shared one.
+        if pages == 4 { joining.setContentSize(NSSize(width: 680, height: 800)) }
+        for _ in 0..<pages {
+            let previous = model.lastVisibleKey
+            try #require(model.scrollTranscript(for: .pageUp, in: staying))
+            try await settle(staying, "earlier reply") {
+                model.lastVisibleKey != nil && model.lastVisibleKey != previous
+            }
+        }
+        let origin = reader.contentView.bounds.origin
+        let place = try #require(model.lastVisibleKey)
+        let passage = "Reading passage \(place.recordLocator)"
+        try #require(messageIsVisible(passage, in: reader))
+
+        reported.removeAll()
+        if let terminalAtBottom {
+            model.enteredTerminal(offset: 10, atBottom: false)
+            model.hosts[pane] = ChatHost(window: second.window, showing: .terminal, visible: true)
+            _ = joining.measureFrame { mode.chatID = nil }
+            try #require(model.transcriptScroll.scrollView(in: joining) == nil)
+            try #require(model.pendingRestore == nil)
+            model.returnToChat(offset: 50, atBottom: terminalAtBottom, from: second.window) {
+                Issue.record("Returning to another reader should skip the TUI viewport")
+                return "Reading passage 10"
+            }
+            #expect(model.tuiEntry == nil)
+            #expect(model.pendingRestore == nil)
+            #expect(!model.isFollowingLatest)
+        }
+        model.hosts[pane] = second
+        _ = joining.measureFrame { mode.chatID = 0 }
+        let other = try #require(model.transcriptScroll.scrollView(in: joining))
+        try await settle(joining, "second window showing \(passage)", showing: {
+            "Scroll \(other.contentView.bounds), cursor \(String(describing: model.lastVisibleKey)), reports \(reported)"
+        }) {
+            messageIsVisible(passage, in: other) && !messageIsVisible("Reading passage 75", in: other)
+        }
+        _ = joining.measureFrame {}
+        _ = staying.measureFrame {}
+        #expect(reported.allSatisfy { $0 == place })
+        #expect(reader.contentView.bounds.origin == origin)
+        #expect(!model.isFollowingLatest)
+        #expect(model.pendingRestore == nil)
+        #expect(model.lastVisibleKey == place)
+
+        try #require(model.scrollTranscript(for: .pageDown, in: joining))
+        try await settle(joining, "the new reader can move the shared place") {
+            model.lastVisibleKey != nil && model.lastVisibleKey != place
+        }
+        #expect(reader.contentView.bounds.origin == origin)
+    }
+
     @Test func leavingChatKeepsTheOtherWindowInPlace() async throws {
         let model = SessionChatModel()
         let rows = (1...75).map { item($0, .message(body: ChatText("Reading passage \($0)"))) }
         model.apply(.available(ChatTranscript(source: .read, turns: rows.map { turn([$0]) })))
         let mode = ChatMount.Mode()
-        let leaving = host(ChatMount(mode: mode, model: model, actions: actions()))
-        let staying = host(SessionChatView(model: model, actions: actions()))
+        let first = ChatHost(window: UUID(), showing: .chat, visible: true)
+        let second = ChatHost(window: UUID(), showing: .chat, visible: true)
+        let pane = UUID()
+        model.hosts[pane] = first
+        model.hosts[UUID()] = second
+        let leaving = host(ChatMount(mode: mode, model: model, actions: actions(), windowID: first.window))
+        let staying = host(SessionChatView(model: model, actions: actions(), windowID: second.window))
         defer { leaving.contentView = nil; staying.contentView = nil }
         let reader = try #require(model.transcriptScroll.scrollView(in: staying))
         try await settle(staying, "latest in the other window") { messageIsVisible("Reading passage 75", in: reader) }
@@ -477,6 +564,7 @@ struct SessionChatViewTests {
             model.lastVisibleKey != nil && model.lastVisibleKey != model.latestKey
         }
         let origin = reader.contentView.bounds.origin
+        model.hosts[pane] = nil
         _ = leaving.measureFrame { mode.chatID = nil }
         #expect(model.transcriptScroll.scrollView(in: leaving) == nil)
         #expect(model.continuityScrollTarget == nil)

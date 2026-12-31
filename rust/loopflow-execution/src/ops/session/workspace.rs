@@ -34,20 +34,6 @@ impl SessionRecord {
     }
 }
 
-pub(super) fn observed_worktree_root(cwd: &Path) -> Option<PathBuf> {
-    let dir = observe::try_canonicalize(cwd).ok()??;
-    loopflow_storage::address::worktree_root_with(&dir, |marker| {
-        match observe::try_file_type(marker) {
-            Ok(Some(kind)) if kind.is_dir() => observe::is_file(&marker.join("HEAD")),
-            Ok(Some(kind)) if kind.is_file() => {
-                const PREFIX: &[u8] = b"gitdir:";
-                observe::file_bytes(marker, PREFIX.len()).is_ok_and(|(_, bytes)| bytes == PREFIX)
-            }
-            _ => false,
-        }
-    })
-}
-
 /// Membership comes from the summary snapshot. Git only supplies a display
 /// root for checkouts without a live Workspace.
 pub(super) fn associate(

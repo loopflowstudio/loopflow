@@ -48,16 +48,6 @@ public struct MobileWorkRow: Equatable, Identifiable, Sendable {
             self.execution = execution
             self.cachedAt = cachedAt
         }
-
-        public func turnCheckout(for status: SessionStatus, listed: WorkspaceAddress?) -> WorkspaceAddress? {
-            if let workspace = status.workspaceId {
-                return WorkspaceAddress(workspace: workspace, machine: machine)
-            }
-            if let listed, listed.machine == machine { return listed }
-            let choices = execution.workspaces.filter { $0.endedAt == nil }
-            guard choices.count == 1 else { return nil }
-            return WorkspaceAddress(workspace: choices[0].id, machine: machine)
-        }
     }
 
     public let id: WorkId
@@ -155,15 +145,6 @@ public struct MobileWorkRow: Equatable, Identifiable, Sendable {
 
     public var checkout: WorkspaceAddress? {
         workspace.map { WorkspaceAddress(workspace: $0.workspace.id, machine: $0.machine) }
-    }
-
-    /// A Session can run in an unbound Workspace on a different Machine from its Work.
-    public func turnCheckout(for session: String, listed: WorkspaceAddress?) -> WorkspaceAddress? {
-        for placement in placements {
-            guard let status = placement.execution.sessions.first(where: { $0.id == session }) else { continue }
-            return placement.turnCheckout(for: status, listed: listed)
-        }
-        return listed ?? checkout
     }
 
     /// The last-read primary Run, owner first. Keep the open Workflow across link loss.

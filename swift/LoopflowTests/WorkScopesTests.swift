@@ -138,29 +138,6 @@ struct MobileWorkTreeTests {
         return try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: state))
     }
 
-    @Test func turnPatchesStayOnTheSessionMachineEvenWhenWorkLivesElsewhere() throws {
-        let owner = try machineState { $0["sessions"] = [] }.works[0]
-        let peer = try machineState { $0["workspaces"] = [] }.works[0]
-        let session = try #require(peer.sessions.first)
-        var row = MobileWorkRow(id: owner.workId, title: "Review", owner: "desk", placements: [
-            .init(machine: "desk", execution: owner), .init(machine: "mini", execution: peer)
-        ])
-        let unbound = WorkspaceAddress(workspace: try #require(session.workspaceId), machine: "mini")
-        #expect(row.checkout?.machine == "desk")
-        #expect(row.turnCheckout(for: session.id, listed: nil) == unbound)
-        #expect(row.turnCheckout(for: "headless", listed: unbound) == unbound)
-
-        let outside = try machineState { execution in
-            execution["workspaces"] = []
-            var sessions = try #require(execution["sessions"] as? [[String: Any]])
-            sessions[0]["workspace_id"] = NSNull()
-            execution["sessions"] = sessions
-        }.works[0]
-        row.placements[1] = .init(machine: "mini", execution: outside)
-        #expect(row.turnCheckout(for: session.id, listed: nil) == nil)
-        #expect(row.turnCheckout(for: "saved", listed: nil) == row.checkout)
-    }
-
     @Test func unnamedDestinationIsThePairedMachine() throws {
         let sample = try PortfolioFixture.checkouts(local: .current, peer: .checkoutMissing)
         let state = try #require(sample.machines["away"]?.state)

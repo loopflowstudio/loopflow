@@ -32,6 +32,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case sessionTranscript(id: String, task: WorkId?, before: String?, machine: String? = nil)
     case sessionTranscriptChunk(id: String, task: WorkId?, more: String, machine: String? = nil)
     case sessionTurnDiffs(session: String, task: WorkId?, machine: String? = nil)
+    case sessionTurnPatch(session: String, task: WorkId?, machine: String?, before: String, after: String)
     case workReviewPage(work: WorkId, path: String, machine: String?)
     case workReviewPr(work: WorkId, machine: String?)
     case workReview(work: WorkId, limit: Int?, after: WorkId?, machine: String?)
@@ -94,6 +95,9 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             TaggedFields("session.transcript.chunk", ["session_id": id, "work_id": task, "machine": machine, "more": more])
         case .sessionTurnDiffs(let session, let task, let machine):
             TaggedFields("session.turn_diffs", ["session_id": session, "work_id": task, "machine": machine])
+        case .sessionTurnPatch(let session, let task, let machine, let before, let after):
+            TaggedFields("session.turn_patch", ["session_id": session, "work_id": task, "machine": machine,
+                                                "before_oid": before, "after_oid": after])
         case .workReviewPage(let work, let path, let machine):
             TaggedFields("work.review.page", ["work_id": work, "path": path, "machine": machine])
         case .workReviewPr(let work, let machine):
@@ -514,6 +518,12 @@ public struct RegistryQuery: Sendable {
 
     public func sessionTurnDiffs(session: String, task: WorkId?, machine: String? = nil) async throws -> [SessionTurnDiff] {
         try await serve(.sessionTurnDiffs(session: session, task: task, machine: machine)).decode([SessionTurnDiff].self)
+    }
+
+    public func sessionTurnPatch(session: String, task: WorkId?, machine: String?,
+                                 before: String, after: String) async throws -> WorkspaceDiffSnapshot {
+        try await serve(.sessionTurnPatch(session: session, task: task, machine: machine, before: before, after: after))
+            .decode(WorkspaceDiffSnapshot.self)
     }
 
     public func workReview(_ work: WorkId, after: WorkId?, on machine: String) async throws -> WorkReview {

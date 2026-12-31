@@ -9,6 +9,8 @@ import Testing
 
 @MainActor
 final class SessionTranscriptStoreTests {
+    private let host = UUID()
+    private let chat = ChatHost(window: UUID(), showing: .chat, visible: true)
     private let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
 
     deinit { try? FileManager.default.removeItem(at: directory) }
@@ -93,8 +95,7 @@ final class SessionTranscriptStoreTests {
             })
         })
         let store = makeStore(query)
-        let host = UUID()
-        store.activate(host)
+        store.activate(host, as: chat)
         defer { store.deactivate(host); pages.finish(); frames.finish() }
 
         let before = try page(items: [message(1, "Ready")])
@@ -130,7 +131,7 @@ final class SessionTranscriptStoreTests {
         #expect(store.model.latestKey == key(2))
         frames.yield(try previewFrame(["Fresh screen output"], after: after))
         try await eventually { store.model.liveTail == ["Fresh screen output"] }
-        store.activate(host, as: .covered)
+        store.activate(host, as: .init(window: chat.window, showing: .chat, visible: false))
         #expect(store.model.liveTail == nil)
         try await eventually { cancellations.withLock { $0 } == 1 }
         #expect(store.model.reading.current != nil)
@@ -144,9 +145,8 @@ final class SessionTranscriptStoreTests {
             Issue.record("TUI requested a second terminal stream for live Chat output")
             return ServerWatch(updates: .init { $0.finish() }, checkpoint: { _ in }, cancel: {})
         }))
-        let host = UUID()
         store.model.draft = "Keep this draft"
-        store.activate(host, as: .terminal)
+        store.activate(host, as: .init(window: chat.window, showing: .terminal, visible: true))
         defer { store.deactivate(host); pages.finish() }
         let before = TranscriptSession(interactive: true, title: "Fixture", skill: nil, endedAt: nil,
                                        agent: .piOpus, modelSwitch: .liveModelSwitch)
@@ -169,8 +169,7 @@ final class SessionTranscriptStoreTests {
         try composer.moveDraft(to: mac, appending: "Review")
         let id = try #require(mac.model.draftID)
         #expect(machine.saves.isEmpty)
-        let host = UUID()
-        mac.activate(host)
+        mac.activate(host, as: chat)
         defer { mac.deactivate(host) }
         try await eventually { mac.model.isDraftConfirmed }
         #expect(machine.saves == ["Review"])
@@ -188,13 +187,12 @@ final class SessionTranscriptStoreTests {
         let query = machine.query(transcript: try frame(page(items: [message(1, "Before quitting")])))
         let phone = machine.chat("iPhone")
         defer { phone.controller.stop() }
-        let host = UUID()
         let quote = ChatAttachment.quote(text: "Before quitting", source: key(1))
         let original: String
         do {
             let registry = SessionTranscriptRegistry(directory: directory)
             let mac = await registry.open(identity, query: query)
-            mac.activate(host)
+            mac.activate(host, as: chat)
             mac.model.composerDraft = ChatDraft(text: "v1", attachments: [quote])
             original = try #require(mac.model.draftID)
             try await eventually {
@@ -219,7 +217,7 @@ final class SessionTranscriptStoreTests {
         let restored = reopened.model
         #expect(restored.draftID == original)
         #expect(restored.composerDraft == ChatDraft(text: edited ? "v2" : "v1", attachments: [quote]))
-        reopened.activate(host)
+        reopened.activate(host, as: chat)
         defer { reopened.deactivate(host) }
         try await eventually { restored.continuityNotice != nil }
         #expect(restored.draft == (edited ? "v2" : ""))
@@ -300,8 +298,7 @@ final class SessionTranscriptStoreTests {
             ServerWatch(updates: lines, checkpoint: { _ in }, cancel: {})
         })
         let store = await first.open(identity, query: query)
-        let host = UUID()
-        store.activate(host)
+        store.activate(host, as: chat)
         frames.yield(try frame(page(items: [message(1, "Stop here"), message(2, "Later")])))
         try await eventually { store.model.latestKey == key(2) }
         store.model.lastVisibleKey = key(1)
@@ -341,8 +338,7 @@ final class SessionTranscriptStoreTests {
             writes.withLock { $0.append(id) }
             return ServerAnswer(result: RawJSON(receipt), revisions: nil)
         }))
-        let host = UUID()
-        store.activate(host, remote: true)
+        store.activate(host, as: chat, remote: true)
         defer { store.deactivate(host) }
         try await eventually { reads.withLock { $0.count } == 1 }
         let began = try #require(store.model.awaitingFirstLive)
@@ -368,8 +364,7 @@ final class SessionTranscriptStoreTests {
         let store = makeStore(registry(subscribe: { _ in
             ServerWatch(updates: transcript, checkpoint: { _ in }, cancel: {})
         }))
-        let host = UUID()
-        store.activate(host, remote: true)
+        store.activate(host, as: chat, remote: true)
         defer { store.deactivate(host); pages.finish() }
         #expect(store.model.awaitingFirstLive != nil)
         store.model.draft = "Keep this draft"
@@ -379,7 +374,7 @@ final class SessionTranscriptStoreTests {
         }
         #expect(store.model.submissions.first?.state == .held)
 
-        store.activate(host, remote: false)
+        store.activate(host, as: chat, remote: false)
         #expect(store.model.awaitingFirstLive == nil)
         #expect(store.model.submissions.isEmpty)
         #expect(store.model.draft == "Keep this draft")
@@ -423,8 +418,7 @@ final class SessionTranscriptStoreTests {
             let index = subscriptions.withLock { $0 += 1; return $0 }
             return ServerWatch(updates: index == 1 ? live : waking, checkpoint: { _ in }, cancel: {})
         }))
-        let host = UUID()
-        store.activate(host)
+        store.activate(host, as: chat)
         defer { store.deactivate(host); frames.finish(); afterWake.finish() }
         frames.yield(try frame(page(items: [message(1, "Read this")])))
         try await eventually { store.model.latestKey == key(1) }
@@ -464,15 +458,15 @@ final class SessionTranscriptStoreTests {
             })
             return ServerWatch(updates: lines, checkpoint: { _ in }, cancel: {})
         }))
-        let primary = UUID(), second = UUID()
-        store.activate(primary)
-        store.activate(second, as: .covered)
-        defer { store.deactivate(primary); store.deactivate(second); frames.finish() }
+        let second = UUID(), otherWindow = UUID()
+        store.activate(host, as: chat)
+        store.activate(second, as: .init(window: otherWindow, showing: .chat, visible: false))
+        defer { store.deactivate(host); store.deactivate(second); frames.finish() }
 
         frames.yield(try frame(page(items: [message(1, "Visible despite the covered second host")])))
         try await eventually { store.model.latestKey == key(1) }
         store.model.setFollowingLatest(false)
-        store.activate(primary, as: .covered)
+        store.activate(host, as: .init(window: chat.window, showing: .chat, visible: false))
         frames.yield(try frame(page(items: [message(1, "Read"), message(2, "Intermediate")])))
         frames.yield(try frame(page(items: [message(1, "Read"), message(3, "Newest")])))
         if linkLost {
@@ -484,7 +478,7 @@ final class SessionTranscriptStoreTests {
         #expect(store.model.latestKey == key(1))
         #expect(store.model.lastSeenKey == key(1))
 
-        store.activate(second)
+        store.activate(second, as: .init(window: otherWindow, showing: .chat, visible: true))
         #expect(store.model.latestKey == key(3))
         #expect(store.model.lastSeenKey == key(1))
         #expect(store.model.reading.failure == (linkLost ? .machine("Machine unreachable") : nil))
@@ -506,9 +500,8 @@ final class SessionTranscriptStoreTests {
             })
         })
         let store = makeStore(query)
-        let host = UUID()
         let replacement = UUID()
-        store.activate(host)
+        store.activate(host, as: chat)
         defer {
             store.deactivate(host)
             store.deactivate(replacement)
@@ -525,7 +518,7 @@ final class SessionTranscriptStoreTests {
 
         // A new pane can mount before the old one disappears. The remaining
         // host keeps this same subscription, not just the last-good rows.
-        store.activate(replacement)
+        store.activate(replacement, as: chat)
         store.deactivate(host)
         #expect(cancellations.withLock { $0 } == 0)
 
@@ -580,8 +573,7 @@ final class SessionTranscriptStoreTests {
             }
         })
         let store = makeStore(query)
-        let host = UUID()
-        store.activate(host)
+        store.activate(host, as: chat)
         defer { store.deactivate(host) }
         try await eventually { store.model.reading.current != nil }
         let tailItem = try #require(store.model.reading.current?.turns.first?.items.first)
@@ -625,8 +617,7 @@ final class SessionTranscriptStoreTests {
             }
         })
         let store = makeStore(query)
-        let host = UUID()
-        store.activate(host)
+        store.activate(host, as: chat)
         defer { store.deactivate(host) }
         try await eventually { store.model.reading.current != nil }
         if chunk { await store.loadMore(key(2)) } else { await store.loadEarlier() }
@@ -673,8 +664,7 @@ final class SessionTranscriptStoreTests {
             return ServerAnswer(result: RawJSON(answer), revisions: nil)
         })
         let store = makeStore(query)
-        let host = UUID()
-        store.activate(host)
+        store.activate(host, as: chat)
         defer {
             store.deactivate(host)
             frames.finish()
@@ -740,8 +730,7 @@ final class SessionTranscriptStoreTests {
             })
         })
         let store = makeStore(query)
-        let host = UUID()
-        store.activate(host)
+        store.activate(host, as: chat)
         defer { store.deactivate(host) }
 
         for index in 1...9 {
@@ -758,7 +747,7 @@ final class SessionTranscriptStoreTests {
         store.deactivate(host)
         try await eventually { watched.withLock { $0.isEmpty } }
 
-        store.activate(host)
+        store.activate(host, as: chat)
         try await eventually { watched.withLock { $0 } == remaining }
         store.model.resetComposer()
         try await eventually { watched.withLock { $0.isEmpty } }
@@ -784,8 +773,7 @@ final class SessionTranscriptStoreTests {
             return ServerAnswer(result: RawJSON(answer), revisions: nil)
         })
         let store = makeStore(query, machine: machine)
-        let host = UUID()
-        store.activate(host)
+        store.activate(host, as: chat)
         defer { store.deactivate(host) }
         frames.yield(try frame(page(items: [message(1, "Implementing")],
                                     session: .init(interactive: false, title: "Worker", skill: "implement", endedAt: nil,
@@ -822,8 +810,7 @@ final class SessionTranscriptStoreTests {
             throw ServerError(code: "busy", failure: .sentence("The Machine is busy"), data: .null)
         })
         let store = makeStore(query)
-        let host = UUID()
-        store.activate(host)
+        store.activate(host, as: chat)
         defer { store.deactivate(host) }
         try await eventually { store.model.reading.current?.source == .noConversation }
 

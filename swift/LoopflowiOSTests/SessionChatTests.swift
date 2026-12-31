@@ -753,9 +753,10 @@ final class SessionChatTests: XCTestCase {
             defer { fixture.forget() }
             let page = try fixture.page()
             let turn = try XCTUnwrap(page.conversation?.readTurns.last?.key)
-            let unbound = "ws_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-            try await fixture.server.placeChat(in: unbound)
+            await fixture.server.removeChatWorkspace()
             await fixture.feed.refresh()
+            let row = try XCTUnwrap(fixture.feed.row(fixture.work.id))
+            XCTAssertNil(row.checkout)
             await fixture.server.showTranscript(page)
             let diffs = try await fixture.server.showTurnDiffs(joining: turn)
             let interval = try XCTUnwrap(diffs.first)
@@ -777,14 +778,13 @@ final class SessionChatTests: XCTestCase {
                 try await capture(window, name: "chat-checkout-snapshots-\(theme.name)")
 
                 stream.model.toggleExpanded(interval.id)
-                try await Self.until {
-                    await fixture.server.patchReads.contains {
-                        $0.base == interval.beforeOID && $0.head == interval.afterOID
-                    }
-                }
+                try await Self.until { await !fixture.server.patchReads.isEmpty }
                 let patch = await fixture.server.patchReads.first
-                XCTAssertEqual(patch?.workspace, unbound)
-                XCTAssertEqual(patch?.machine, fixture.client.machineID)
+                XCTAssertEqual(patch?["before_oid"], .string(try XCTUnwrap(interval.beforeOID)))
+                XCTAssertEqual(patch?["after_oid"], .string(try XCTUnwrap(interval.afterOID)))
+                XCTAssertEqual(patch?["session_id"], .string(fixture.sessionID))
+                XCTAssertEqual(patch?["work_id"], .string(fixture.work.id.rawValue))
+                XCTAssertEqual(patch?["machine"], .null)
                 stream.model.jumpToLatest()
             }
             let palette = theme.palette.definition
@@ -812,6 +812,18 @@ final class SessionChatTests: XCTestCase {
         XCTAssertEqual(reads.map { $0["session_id"] }, [.string(fixture.sessionID), .string(fixture.sessionID)])
         XCTAssertEqual(reads.map { $0["work_id"] }, [.string(fixture.work.id.rawValue), .null])
         XCTAssertEqual(reads.map { $0["machine"] }, [.null, .string("mini")])
+
+        let before = try XCTUnwrap(expected.first?.beforeOID)
+        let after = try XCTUnwrap(expected.first?.afterOID)
+        for stream in [workChat, standalone] {
+            let patch = try await stream.loadTurnPatch(before: before, after: after)
+            XCTAssertEqual(patch.baseCommit, before)
+            XCTAssertEqual(patch.headCommit, after)
+        }
+        let patches = await fixture.server.patchReads
+        for key in ["session_id", "work_id", "machine"] {
+            XCTAssertEqual(patches.map { $0[key] }, reads.map { $0[key] })
+        }
     }
 
     func testLiveTailToggleLivesInTheChatMenu() async throws {
@@ -2220,7 +2232,7 @@ final class SessionChatTests: XCTestCase {
 
     func testWorkSessionPickerBoundsTheMenuButOpensOlderSessionsFromTheFullList() throws {
         func session(_ title: String, interactive: Bool = false, ended: Int64? = nil) -> TaskSession {
-            TaskSession(id: title.lowercased(), title: title, interactive: interactive, checkout: nil, completedAt: ended)
+            TaskSession(id: title.lowercased(), title: title, interactive: interactive, completedAt: ended)
         }
         let interactive = session("Task chat", interactive: true)
         let running = session("Build")

@@ -19,9 +19,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 67 previews completion and checks which open children the caller saw.
-pub const REVISION: u32 = 67;
-pub const MIN_REVISION: u32 = 67;
+/// Revision 68 serves turn patches after Workspace removal.
+pub const REVISION: u32 = 68;
+pub const MIN_REVISION: u32 = 68;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);

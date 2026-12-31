@@ -98,7 +98,7 @@ fn tick(settled: &mut HashMap<TaskPrId, Revision>) -> Result<()> {
     }
     let db = store::opening::open_read_only_validated(&path)?;
     let mut candidates = Vec::new();
-    let rows = db.live_workspace_facts()?;
+    let rows = db.live_workspace_facts(None)?;
     for row in &rows {
         let Some(pr) = &row.pr else { continue };
         let Some(number) = pr.github().map(|github| github.number) else {

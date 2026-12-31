@@ -1,8 +1,10 @@
-use super::{validate_workspace_relative_path, MAX_FILE_BYTES};
-use crate::ops::util::{git_output_bytes, git_paths};
+use super::{resolve_file_base, validate_workspace_relative_path, MAX_FILE_BYTES};
+use crate::ops::util::{git_output, git_output_bytes, git_paths};
 use crate::ops::{OpsError, OpsResult};
+use loopflow_storage::sqlite::workspaces::WorkspaceRecord;
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::process::Command;
 
 #[derive(Debug)]
 pub struct CheckoutDiff {
@@ -12,7 +14,7 @@ pub struct CheckoutDiff {
 }
 
 impl CheckoutDiff {
-    pub(in crate::ops) fn from_bytes(bytes: &[u8]) -> Self {
+    fn from_bytes(bytes: &[u8]) -> Self {
         let truncated = bytes.len() > MAX_FILE_BYTES;
         let patch = String::from_utf8_lossy(&bytes[..bytes.len().min(MAX_FILE_BYTES)]).into_owned();
         // Git's binary markers start a line; patch content is always prefixed.
@@ -61,7 +63,7 @@ const PINNED_PATCH_FLAGS: [&str; 4] = [
 ];
 
 impl CheckoutComparison<'_> {
-    pub(in crate::ops) fn net_changed_paths(self) -> OpsResult<BTreeMap<String, Option<String>>> {
+    fn net_changed_paths(self) -> OpsResult<BTreeMap<String, Option<String>>> {
         let mut args = vec![
             "diff",
             "--name-status",
@@ -91,7 +93,7 @@ impl CheckoutComparison<'_> {
     }
 
     // Counts need the full tracked patch, before truncation or untracked additions.
-    pub(in crate::ops) fn tracked_patch(self, relative: Option<&str>) -> OpsResult<Vec<u8>> {
+    fn tracked_patch(self, relative: Option<&str>) -> OpsResult<Vec<u8>> {
         let mut args = vec!["diff", "--find-renames"];
         args.extend(PINNED_PATCH_FLAGS);
         args.push(self.base_commit);
@@ -145,10 +147,718 @@ impl CheckoutComparison<'_> {
     }
 }
 
+#[derive(
+    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+pub struct WorkspaceChangedFile {
+    pub path: String,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub old_path: Option<String>,
+    pub committed: bool,
+    pub staged: bool,
+    pub unstaged: bool,
+    pub untracked: bool,
+    /// Runs of changed lines in the file's patch, each the Diff's stop: a run
+    /// ends at an unchanged line, a hunk's end, or a removal after additions.
+    pub changes: u64,
+    /// Text lines in the patch; absent for an untracked file beyond the reader's size limit.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub lines: Option<ChangedLines>,
+}
+
+#[derive(
+    Debug, Copy, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+pub struct ChangedLines {
+    pub added: u64,
+    pub removed: u64,
+}
+
+/// One commit in a Workspace's comparison. A Graph step's commits share the subject
+/// prefix `lf <step>:`.
+#[derive(
+    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+pub struct WorkspaceCommit {
+    pub sha: String,
+    /// The commit's first parent: a step starting here compares against it.
+    pub parent: String,
+    pub subject: String,
+}
+
+#[derive(
+    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+pub struct WorkspaceChangesSnapshot {
+    pub base_commit: String,
+    pub head_commit: String,
+    /// The commits on head's first-parent line since base, oldest first,
+    /// without merges.
+    pub commits: Vec<WorkspaceCommit>,
+    pub files: Vec<WorkspaceChangedFile>,
+    pub scratch: Vec<String>,
+    pub scratch_truncated: bool,
+}
+
+#[derive(
+    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+pub struct WorkspaceDiffSnapshot {
+    pub base_commit: String,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub head_commit: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub path: Option<String>,
+    pub patch: String,
+    pub binary: bool,
+    pub truncated: bool,
+}
+
+fn revisions(
+    record: &WorkspaceRecord,
+    base: &str,
+    head: Option<&str>,
+) -> OpsResult<(String, Option<String>)> {
+    let resolve = |revision: &str| resolve_file_base(&record.path, &record.base_commit, revision);
+    Ok((resolve(base)?, head.map(resolve).transpose()?))
+}
+
+pub fn workspace_changes(
+    record: &WorkspaceRecord,
+    base: &str,
+    head: Option<&str>,
+) -> OpsResult<WorkspaceChangesSnapshot> {
+    let (base, head) = revisions(record, base, head)?;
+    CheckoutComparison {
+        worktree: &record.path,
+        base_commit: &base,
+        head_commit: head.as_deref(),
+    }
+    .changes()
+}
+
+pub fn workspace_diff(
+    record: &WorkspaceRecord,
+    path: Option<&str>,
+    base: &str,
+    head: Option<&str>,
+    draft: Option<&str>,
+) -> OpsResult<WorkspaceDiffSnapshot> {
+    if head.is_some() && draft.is_some() {
+        return Err(OpsError::message(
+            "A commit comparison cannot include a working-tree draft",
+        ));
+    }
+    let (base, head) = revisions(record, base, head)?;
+    let comparison = CheckoutComparison {
+        worktree: &record.path,
+        base_commit: &base,
+        head_commit: head.as_deref(),
+    };
+    let path = path.map(validate_workspace_relative_path).transpose()?;
+    match draft {
+        Some(draft) => comparison.draft_snapshot(
+            path.ok_or_else(|| OpsError::message("Draft diff requires a path"))?,
+            draft,
+        ),
+        None => {
+            let diff = comparison.diff(path.as_deref())?;
+            Ok(comparison.snapshot(path, diff))
+        }
+    }
+}
+
+impl CheckoutComparison<'_> {
+    pub(in crate::ops) fn changes(self) -> OpsResult<WorkspaceChangesSnapshot> {
+        let mut files = BTreeMap::<String, WorkspaceChangedFile>::new();
+        record_changed_paths(
+            self.worktree,
+            &[
+                "diff",
+                "--name-only",
+                "-z",
+                &format!(
+                    "{}..{}",
+                    self.base_commit,
+                    self.head_commit.unwrap_or("HEAD")
+                ),
+            ],
+            &mut files,
+            |file| file.committed = true,
+        )?;
+        if self.head_commit.is_none() {
+            record_changed_paths(
+                self.worktree,
+                &["diff", "--cached", "--name-only", "-z"],
+                &mut files,
+                |file| file.staged = true,
+            )?;
+            record_changed_paths(
+                self.worktree,
+                &["diff", "--name-only", "-z"],
+                &mut files,
+                |file| file.unstaged = true,
+            )?;
+            record_changed_paths(
+                self.worktree,
+                &["ls-files", "--others", "--exclude-standard", "-z"],
+                &mut files,
+                |file| file.untracked = true,
+            )?;
+        }
+        let head_commit = git_output(
+            self.worktree,
+            &["rev-parse", self.head_commit.unwrap_or("HEAD")],
+        )?
+        .trim()
+        .to_string();
+        let commits = git_output(
+            self.worktree,
+            &[
+                "log",
+                "--reverse",
+                "--first-parent",
+                "--no-merges",
+                "--format=%H%x1f%P%x1f%s",
+                &format!("{}..{head_commit}", self.base_commit),
+            ],
+        )?
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.splitn(3, '\u{1f}');
+            Some(WorkspaceCommit {
+                sha: fields.next()?.to_string(),
+                parent: fields.next()?.to_string(),
+                subject: fields.next()?.to_string(),
+            })
+        })
+        .collect();
+        let net = self.net_changed_paths()?;
+        let counts = count_changes(&self.tracked_patch(None)?);
+        files.retain(|path, file| {
+            file.old_path = net.get(path).cloned().flatten();
+            let counts = match counts.get(path) {
+                Some(count) => *count,
+                None if file.untracked => untracked_changes(&self.worktree.join(path)),
+                None => PatchCount::empty(),
+            };
+            file.changes = counts.stops;
+            file.lines = counts.lines;
+            net.contains_key(path) || file.untracked
+        });
+        let (scratch, scratch_truncated) = if self.head_commit.is_none() {
+            crate::git::scratch::paths(self.worktree)?
+        } else {
+            (Vec::new(), false)
+        };
+        Ok(WorkspaceChangesSnapshot {
+            base_commit: self.base_commit.to_string(),
+            head_commit,
+            commits,
+            files: files.into_values().collect(),
+            scratch,
+            scratch_truncated,
+        })
+    }
+}
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+struct PatchCount {
+    stops: u64,
+    lines: Option<ChangedLines>,
+}
+
+impl PatchCount {
+    fn empty() -> Self {
+        Self {
+            stops: 0,
+            lines: Some(ChangedLines {
+                added: 0,
+                removed: 0,
+            }),
+        }
+    }
+}
+
+/// Each tracked file's runs of changed lines, from the patch the Diff reads:
+/// with its usual context, since Git aligns some changes differently without.
+/// A file with no hunks (binary, a pure rename) is absent.
+fn count_changes(patch: &[u8]) -> BTreeMap<String, PatchCount> {
+    let mut counts = BTreeMap::new();
+    let mut old_path = None::<String>;
+    let mut path = None::<String>;
+    // Lines left in the current hunk, old and new side.
+    let (mut old, mut new) = (0u64, 0u64);
+    let mut previous = b' ';
+    let mut count = PatchCount::empty();
+    for line in patch.split(|byte| *byte == b'\n') {
+        if old > 0 || new > 0 {
+            match line.first() {
+                Some(b'-') => old = old.saturating_sub(1),
+                Some(b'+') => new = new.saturating_sub(1),
+                Some(b' ') => {
+                    old = old.saturating_sub(1);
+                    new = new.saturating_sub(1);
+                }
+                _ => continue,
+            }
+            let kind = line[0];
+            let starts = kind != b' ' && (previous == b' ' || (kind == b'-' && previous == b'+'));
+            if kind != b' ' {
+                count.stops += u64::from(starts);
+                if let Some(lines) = &mut count.lines {
+                    lines.added += u64::from(kind == b'+');
+                    lines.removed += u64::from(kind == b'-');
+                }
+            }
+            previous = kind;
+        } else if line.starts_with(b"diff --git ") {
+            if let Some(name) = path.take().or(old_path.take()) {
+                counts.insert(name, count);
+            }
+            count = PatchCount::empty();
+        } else if let Some(name) = line.strip_prefix(b"--- ") {
+            old_path = patch_path(name).strip_prefix("a/").map(str::to_owned);
+        } else if let Some(name) = line.strip_prefix(b"+++ ") {
+            path = patch_path(name).strip_prefix("b/").map(str::to_owned);
+        } else if line.starts_with(b"@@ ") {
+            (old, new) = hunk_lengths(line);
+            previous = b' ';
+        }
+    }
+    if let Some(name) = path.or(old_path) {
+        counts.insert(name, count);
+    }
+    counts
+}
+
+/// A path as Git writes it: C-quoted when it holds
+/// unusual bytes, followed by a tab when it holds a space.
+fn patch_path(name: &[u8]) -> String {
+    let name = name.strip_suffix(b"\t").unwrap_or(name);
+    let Some(quoted) = name
+        .strip_prefix(b"\"")
+        .and_then(|name| name.strip_suffix(b"\""))
+    else {
+        return String::from_utf8_lossy(name).into_owned();
+    };
+    let mut bytes = Vec::with_capacity(quoted.len());
+    let mut rest = quoted.iter().copied();
+    while let Some(byte) = rest.next() {
+        if byte != b'\\' {
+            bytes.push(byte);
+            continue;
+        }
+        match rest.next() {
+            Some(b'n') => bytes.push(b'\n'),
+            Some(b't') => bytes.push(b'\t'),
+            Some(digit @ b'0'..=b'7') => {
+                let mut value = digit - b'0';
+                for _ in 0..2 {
+                    if let Some(next) = rest.next() {
+                        value = value.wrapping_mul(8).wrapping_add(next.wrapping_sub(b'0'));
+                    }
+                }
+                bytes.push(value);
+            }
+            Some(other) => bytes.push(other),
+            None => {}
+        }
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+/// The old and new line counts of `@@ -a[,b] +c[,d] @@`; a missing count is 1.
+fn hunk_lengths(header: &[u8]) -> (u64, u64) {
+    let header = String::from_utf8_lossy(header);
+    let mut sides = header.split(' ').skip(1).take(2);
+    let mut length = || {
+        let side = sides.next().and_then(|side| side.get(1..)).unwrap_or("");
+        side.split_once(',')
+            .map_or(Ok(1), |(_, count)| count.parse())
+            .unwrap_or(0)
+    };
+    (length(), length())
+}
+
+/// An untracked file reads as one addition, unless it is empty or binary (a
+/// NUL in Git's first 8,000 bytes), when there is nothing to step to.
+fn untracked_changes(path: &Path) -> PatchCount {
+    let metadata = match std::fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_symlink() => {
+            return PatchCount {
+                stops: 1,
+                lines: Some(ChangedLines {
+                    added: 1,
+                    removed: 0,
+                }),
+            }
+        }
+        Ok(metadata) if metadata.is_file() => metadata,
+        _ => return PatchCount::empty(),
+    };
+    let limit = if metadata.len() > MAX_FILE_BYTES as u64 {
+        8_000
+    } else {
+        MAX_FILE_BYTES + 1
+    };
+    let Ok((size, bytes)) = crate::observe::file_bytes(path, limit) else {
+        return PatchCount::empty();
+    };
+    if bytes.is_empty() || bytes.iter().take(8_000).any(|b| *b == 0) {
+        return PatchCount::empty();
+    }
+    let lines =
+        (size == bytes.len() as u64 && size <= MAX_FILE_BYTES as u64).then(|| ChangedLines {
+            added: bytes.iter().filter(|b| **b == b'\n').count() as u64
+                + u64::from(!bytes.ends_with(b"\n")),
+            removed: 0,
+        });
+    PatchCount { stops: 1, lines }
+}
+
+impl CheckoutComparison<'_> {
+    fn snapshot(self, path: Option<String>, diff: CheckoutDiff) -> WorkspaceDiffSnapshot {
+        WorkspaceDiffSnapshot {
+            base_commit: self.base_commit.to_string(),
+            head_commit: self.head_commit.map(str::to_owned),
+            path,
+            patch: diff.patch,
+            binary: diff.binary,
+            truncated: diff.truncated,
+        }
+    }
+
+    fn draft_snapshot(self, path: String, draft: &str) -> OpsResult<WorkspaceDiffSnapshot> {
+        if draft.len() > MAX_FILE_BYTES {
+            return Err(OpsError::message("Draft exceeds 1 MB"));
+        }
+        let changes = self.net_changed_paths()?;
+        let old_path = changes
+            .get(&path)
+            .and_then(Option::as_deref)
+            .unwrap_or(&path);
+        let spec = format!("{}:{old_path}", self.base_commit);
+        let exists = !git_output_bytes(
+            self.worktree,
+            &["ls-tree", "-z", self.base_commit, "--", old_path],
+        )?
+        .is_empty();
+        let original = if exists {
+            git_output_bytes(self.worktree, &["show", &spec])?
+        } else {
+            Vec::new()
+        };
+        // Private temporary files only: draft comparisons never touch the worktree or index.
+        // The a/ and b/ directories stand in for Git's prefixes so headers name the real paths.
+        let directory = tempfile::tempdir()?;
+        let before = format!("a/{old_path}");
+        let after = format!("b/{path}");
+        for (relative, bytes) in [(&before, original.as_slice()), (&after, draft.as_bytes())] {
+            let file = directory.path().join(relative);
+            std::fs::create_dir_all(file.parent().expect("prefixed path has a parent"))?;
+            std::fs::write(file, bytes)?;
+        }
+        let output = Command::new("git")
+            .current_dir(directory.path())
+            .args([
+                "diff",
+                "--no-index",
+                "--no-ext-diff",
+                "--no-color",
+                "--no-prefix",
+                "--",
+                &before,
+                &after,
+            ])
+            .output()?;
+        if !output.status.success() && output.status.code() != Some(1) {
+            return Err(OpsError::message(String::from_utf8_lossy(&output.stderr)));
+        }
+        Ok(self.snapshot(Some(path), CheckoutDiff::from_bytes(&output.stdout)))
+    }
+}
+
+fn record_changed_paths(
+    worktree: &Path,
+    args: &[&str],
+    files: &mut BTreeMap<String, WorkspaceChangedFile>,
+    mark: impl Fn(&mut WorkspaceChangedFile),
+) -> OpsResult<()> {
+    for path in git_paths(worktree, args)? {
+        let file = files
+            .entry(path)
+            .or_insert_with_key(|path| WorkspaceChangedFile {
+                path: path.clone(),
+                old_path: None,
+                committed: false,
+                staged: false,
+                unstaged: false,
+                untracked: false,
+                changes: 0,
+                lines: None,
+            });
+        mark(file);
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ops::util::git_output;
+    #[test]
+    fn workspace_changes_offer_first_parent_commits_without_merges() {
+        let repo = tempfile::tempdir().unwrap();
+        let git = |args: &[&str]| git_output(repo.path(), args).unwrap().trim().to_string();
+        let commit = |file: &str, subject: &str| {
+            std::fs::write(repo.path().join(file), subject).unwrap();
+            git(&["add", "."]);
+            git(&["commit", "-qm", subject]);
+            git(&["rev-parse", "HEAD"])
+        };
+        git(&["init", "-q", "-b", "main"]);
+        git(&["config", "user.name", "Test"]);
+        git(&["config", "user.email", "test@example.com"]);
+        let base = commit("base.txt", "base");
+        git(&["checkout", "-qb", "task"]);
+        let before = commit("task.txt", "lf implement: before");
+        git(&["checkout", "-q", "main"]);
+        commit("main.txt", "main moves on");
+        git(&["checkout", "-q", "task"]);
+        git(&["merge", "-q", "--no-edit", "main"]);
+        let merge = git(&["rev-parse", "HEAD"]);
+        let after = commit("task.txt", "lf implement: after");
+        let comparison = CheckoutComparison {
+            worktree: repo.path(),
+            base_commit: &base,
+            head_commit: None,
+        };
+        let changes = comparison.changes().unwrap();
+        // Neither the merge nor main's commit is offered; the commit after the
+        // merge compares against the merge, so it cannot fold into `before`.
+        assert_eq!(
+            changes.commits,
+            [
+                WorkspaceCommit {
+                    sha: before,
+                    parent: base,
+                    subject: "lf implement: before".to_string()
+                },
+                WorkspaceCommit {
+                    sha: after,
+                    parent: merge,
+                    subject: "lf implement: after".to_string()
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn workspace_changes_count_each_files_stops_before_any_patch_is_read() {
+        let repo = tempfile::tempdir().unwrap();
+        let git = |args: &[&str]| git_output(repo.path(), args).unwrap().trim().to_string();
+        let lines = |numbers: &[&str]| numbers.join("\n") + "\n";
+        git(&["init", "-q", "-b", "main"]);
+        git(&["config", "user.name", "Test"]);
+        git(&["config", "user.email", "test@example.com"]);
+        let file =
+            |name: &str, content: &str| std::fs::write(repo.path().join(name), content).unwrap();
+        let ten = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
+        file("edited.txt", &lines(&ten));
+        file("with space.txt", &lines(&ten));
+        file("old name.txt", &lines(&ten));
+        file("removed.txt", &lines(&["a", "b"]));
+        git(&["add", "."]);
+        git(&["commit", "-qm", "base"]);
+        let base = git(&["rev-parse", "HEAD"]);
+        // Two runs: the first line, and the last line replaced with one added.
+        file(
+            "edited.txt",
+            &lines(&[
+                "one", "2", "3", "4", "5", "6", "7", "8", "9", "ten", "eleven",
+            ]),
+        );
+        file(
+            "with space.txt",
+            &lines(&["1", "2", "3", "4", "five", "6", "7", "8", "9", "10"]),
+        );
+        git(&["mv", "old name.txt", "renamed.txt"]);
+        git(&["rm", "-q", "removed.txt"]);
+        file("binary.bin", "\0\u{1}\u{2}");
+        git(&["add", "binary.bin"]);
+        file("new.txt", &lines(&["a", "b", "c"]));
+        file("empty.txt", "");
+        let comparison = CheckoutComparison {
+            worktree: repo.path(),
+            base_commit: &base,
+            head_commit: None,
+        };
+        let changes = comparison.changes().unwrap();
+        let counts = changes
+            .files
+            .iter()
+            .map(|file| (file.path.as_str(), file.changes))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        assert_eq!(
+            counts,
+            std::collections::BTreeMap::from([
+                ("binary.bin", 0),
+                ("edited.txt", 2),
+                ("empty.txt", 0),
+                ("new.txt", 1),
+                ("removed.txt", 1),
+                ("renamed.txt", 0),
+                ("with space.txt", 1),
+            ])
+        );
+        // The Diff's patch holds the same stops; Swift parses the checked-in copy.
+        let diff = comparison.diff(None).unwrap();
+        let nonzero = counts
+            .iter()
+            .filter(|(_, count)| **count > 0)
+            .map(|(path, count)| (path.to_string(), *count))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        assert_eq!(
+            count_changes(diff.patch.as_bytes())
+                .into_iter()
+                .map(|(p, c)| (p, c.stops))
+                .collect::<std::collections::BTreeMap<_, _>>(),
+            nonzero
+        );
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/review/change_counts.patch");
+        assert_eq!(
+            count_changes(&std::fs::read(fixture).unwrap())
+                .into_iter()
+                .map(|(p, c)| (p, c.stops))
+                .collect::<std::collections::BTreeMap<_, _>>(),
+            nonzero
+        );
+        let adjacent =
+            b"diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n+new\n-old\n+again\n-more\n";
+        // A removal right after additions starts a new stop, as the Diff reads it.
+        let count = count_changes(adjacent)["x"];
+        let quoted = b"diff --git a/x b/x\n--- \"a/na\\303\\257ve\"\n+++ \"b/na\\303\\257ve\"\n@@ -1 +1 @@\n-old\n+new\n";
+        assert_eq!(count_changes(quoted)["naïve"].stops, 1);
+        assert_eq!(count.stops, 3);
+        assert_eq!(
+            count.lines,
+            Some(super::ChangedLines {
+                added: 2,
+                removed: 2
+            })
+        );
+    }
+
+    #[test]
+    fn workspace_files_compare_net_parent_head_and_revisioned_drafts() {
+        let repo = tempfile::tempdir().unwrap();
+        let git = |args: &[&str]| git_output(repo.path(), args).unwrap().trim().to_string();
+        git(&["init", "-q", "-b", "main"]);
+        let commit = || {
+            git(&[
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.com",
+                "commit",
+                "-qm",
+                "fixture",
+            ]);
+        };
+        std::fs::write(repo.path().join("cancelled.txt"), "base\n").unwrap();
+        std::fs::write(repo.path().join("old.txt"), "rename me\n").unwrap();
+        git(&["add", "."]);
+        commit();
+        let parent = git(&["rev-parse", "HEAD"]);
+        std::fs::write(repo.path().join("cancelled.txt"), "committed\n").unwrap();
+        git(&["mv", "old.txt", "new.txt"]);
+        git(&["add", "."]);
+        commit();
+        std::fs::write(repo.path().join("cancelled.txt"), "base\n").unwrap();
+        crate::git::scratch::ensure(repo.path()).unwrap();
+        std::fs::create_dir_all(repo.path().join(".lf/scratch/nested")).unwrap();
+        std::fs::write(
+            repo.path().join(".lf/scratch/nested/notes.md"),
+            "\u{feff}notes\r\n",
+        )
+        .unwrap();
+        let comparison = CheckoutComparison {
+            worktree: repo.path(),
+            base_commit: &parent,
+            head_commit: None,
+        };
+        let changes = comparison.changes().unwrap();
+        assert!(!changes
+            .files
+            .iter()
+            .any(|file| file.path == "cancelled.txt"));
+        let renamed = changes
+            .files
+            .iter()
+            .find(|file| file.path == "new.txt")
+            .unwrap();
+        assert_eq!(renamed.old_path.as_deref(), Some("old.txt"));
+        assert_eq!(changes.scratch, [".lf/scratch/nested/notes.md"]);
+        let patch = comparison.diff(Some("new.txt")).unwrap();
+        assert!(patch.patch.contains("rename from old.txt"));
+        let head = resolve_file_base(repo.path(), &parent, "head").unwrap();
+        let committed = CheckoutComparison {
+            worktree: repo.path(),
+            base_commit: &parent,
+            head_commit: Some(&head),
+        };
+        let committed_files = committed.changes().unwrap();
+        assert_eq!(
+            committed_files.commits,
+            [WorkspaceCommit {
+                sha: head.clone(),
+                parent: parent.clone(),
+                subject: "fixture".to_string()
+            }]
+        );
+        assert!(committed_files
+            .files
+            .iter()
+            .any(|file| file.path == "cancelled.txt"));
+        assert!(!committed_files
+            .files
+            .iter()
+            .any(|file| file.untracked || file.staged || file.unstaged));
+        let committed_patch = committed.diff(None).unwrap();
+        assert!(committed_patch.patch.contains("+committed"));
+        assert!(!committed_patch
+            .patch
+            .contains(".lf/scratch/nested/notes.md"));
+        let head_comparison = CheckoutComparison {
+            worktree: repo.path(),
+            base_commit: &head,
+            head_commit: None,
+        };
+        let head_changes = head_comparison.changes().unwrap();
+        assert!(head_changes
+            .files
+            .iter()
+            .any(|file| file.path == "cancelled.txt"));
+        assert!(!head_changes.files.iter().any(|file| file.path == "new.txt"));
+        let draft = comparison
+            .draft_snapshot("new.txt".into(), "local draft\n")
+            .unwrap();
+        assert!(draft.patch.contains("--- a/old.txt\n+++ b/new.txt\n"));
+        assert!(draft.patch.contains("-rename me"));
+        assert!(draft.patch.contains("+local draft"));
+        let quoted = comparison
+            .draft_snapshot("new.txt".into(), "Binary files differ\n")
+            .unwrap();
+        assert!(!quoted.binary);
+        std::fs::write(repo.path().join("new.txt"), "Binary files differ\n").unwrap();
+        assert!(!comparison.diff(Some("new.txt")).unwrap().binary);
+        std::fs::write(repo.path().join("new.txt"), "rename me\n").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(repo.path().join("new.txt")).unwrap(),
+            "rename me\n"
+        );
+    }
 
     #[test]
     fn checkout_file_diff_preserves_renames_and_includes_untracked_files() {

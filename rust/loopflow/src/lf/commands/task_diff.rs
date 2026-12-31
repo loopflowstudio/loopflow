@@ -1,10 +1,77 @@
-//! Display the Task comparison through Git's pager or configured difftool.
+//! Display a Workspace comparison through Git's pager or configured difftool.
 use std::io::{IsTerminal, Write};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result};
+
+use super::{read::Read, work_route};
+use loopflow_execution::engine::{Error, ErrorCode};
+use loopflow_execution::ops::workspace::files::{WorkspaceChangesSnapshot, WorkspaceDiffSnapshot};
+use loopflow_model::contract::{Workspace, WorkspaceList};
+use loopflow_model::durable::MachineId;
+use loopflow_model::id::WorkspaceId;
+
+fn resolve(issue: &str) -> Result<(Option<MachineId>, Workspace)> {
+    let work = work_route::addressed_work(issue)?;
+    let (machine, result) = Read::WorkspaceList {
+        work_id: Some(work.clone()),
+        machine: None,
+    }
+    .read_with_source()?;
+    let list: WorkspaceList = serde_json::from_value(result)?;
+    let workspace = list.workspaces.into_iter().next().ok_or_else(|| {
+        Error::new(ErrorCode::NotFound, format!("Task {issue} is not started"))
+            .with(serde_json::json!({"reason":"not_started", "task_id":work}))
+    })?;
+    Ok((machine, workspace))
+}
+
+fn changes(
+    machine: Option<MachineId>,
+    workspace_id: WorkspaceId,
+    base: &str,
+    head: Option<&str>,
+) -> Result<WorkspaceChangesSnapshot> {
+    Ok(serde_json::from_value(
+        Read::WorkspaceChanges {
+            workspace_id,
+            machine,
+            base: base.to_owned(),
+            head: head.map(str::to_owned),
+        }
+        .read()?,
+    )?)
+}
+
+pub fn list(issue: &str, base: &str, head: Option<&str>, json: bool) -> Result<()> {
+    let (machine, workspace) = resolve(issue)?;
+    let snapshot = changes(machine, workspace.id, base, head)?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&snapshot)?);
+    } else if snapshot.files.is_empty() {
+        println!("{} has no changes from its recorded base", issue);
+    } else {
+        for file in snapshot.files {
+            let mut states = Vec::new();
+            if file.committed {
+                states.push("committed");
+            }
+            if file.staged {
+                states.push("staged");
+            }
+            if file.unstaged {
+                states.push("unstaged");
+            }
+            if file.untracked {
+                states.push("untracked");
+            }
+            println!("{}\t{}", states.join(","), file.path);
+        }
+    }
+    Ok(())
+}
 
 pub fn run(
     issue: &str,
@@ -15,15 +82,16 @@ pub fn run(
     json: bool,
     difftool: bool,
 ) -> Result<()> {
+    let (machine, workspace) = resolve(issue)?;
     if difftool {
-        let checkout = loopflow_execution::ops::task::file_context(
-            &loopflow_execution::ops::task::file_store()?,
-            issue,
-        )?;
-        let changes = loopflow_execution::ops::task::task_changes(issue, base, head)?;
+        anyhow::ensure!(
+            machine.is_none(),
+            "--difftool requires a Workspace on this Machine"
+        );
+        let changes = changes(machine, workspace.id, base, head)?;
         let mut command = Command::new("git");
         command
-            .current_dir(&checkout.worktree)
+            .current_dir(&workspace.path)
             .arg("difftool")
             .arg(&changes.base_commit);
         if head.is_some() {
@@ -32,11 +100,11 @@ pub fn run(
         command.arg("--").args(path);
         return Err(command.exec()).context("start Git's configured difftool");
     }
-    // From the Machine that runs the Task; the difftool above needs a checkout here.
-    let snapshot: loopflow_execution::ops::task::TaskDiffSnapshot = serde_json::from_value(
-        super::read::Read::WorkDiff {
-            work_id: super::work_route::addressed_work(issue)?,
-            machine: None,
+    let local = machine.is_none();
+    let snapshot: WorkspaceDiffSnapshot = serde_json::from_value(
+        Read::WorkspaceDiff {
+            workspace_id: workspace.id,
+            machine,
             path: path.map(str::to_owned),
             base: base.into(),
             draft: draft.map(str::to_owned),
@@ -47,12 +115,8 @@ pub fn run(
     if json {
         println!("{}", serde_json::to_string_pretty(&snapshot)?);
     } else {
-        if std::io::stdout().is_terminal() {
-            let checkout = loopflow_execution::ops::task::file_context(
-                &loopflow_execution::ops::task::file_store()?,
-                issue,
-            )?;
-            page(&checkout.worktree, &snapshot.patch)?;
+        if local && std::io::stdout().is_terminal() {
+            page(Path::new(&workspace.path), &snapshot.patch)?;
         } else {
             std::io::stdout().write_all(snapshot.patch.as_bytes())?;
         }

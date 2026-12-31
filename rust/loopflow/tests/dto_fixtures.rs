@@ -383,7 +383,7 @@ fn tracker_connect_requires_the_key_even_for_asana() {
 
 #[test]
 fn task_files_share_exact_bases_rename_paths_and_lossless_revisions() {
-    use loopflow_execution::ops::{task, workspace::files};
+    use loopflow_execution::ops::workspace::files;
 
     #[derive(serde::Serialize, serde::Deserialize)]
     struct Files {
@@ -391,8 +391,8 @@ fn task_files_share_exact_bases_rename_paths_and_lossless_revisions() {
         grep: files::WorkspaceGrepResults,
         find: files::WorkspaceFileInventory,
         directory: files::WorkspaceDirectory,
-        changes: task::TaskChangesSnapshot,
-        diff: task::TaskDiffSnapshot,
+        changes: files::WorkspaceChangesSnapshot,
+        diff: files::WorkspaceDiffSnapshot,
         file: files::WorkspaceFileSnapshot,
         image: files::WorkspaceFileSnapshot,
         save: files::WorkspaceFileSave,
@@ -400,8 +400,7 @@ fn task_files_share_exact_bases_rename_paths_and_lossless_revisions() {
     }
     let json = include_str!("../../../tests/fixtures/dto/task_files.json");
     let files: Files = serde_json::from_str(json).unwrap();
-    assert_eq!(files.changes.work_id, files.diff.work_id);
-    assert_eq!(files.changes.identifier, "TEST-1");
+    assert_all_keys_required(&files.changes);
     assert_eq!(files.changes.base_commit, files.diff.base_commit);
     assert_all_keys_required(&files.file);
     assert_all_keys_required(&files.image);

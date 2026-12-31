@@ -1,6 +1,5 @@
 use super::delivery::apply_merged_task_landing;
 use super::{lock_task_pr_mutation, resolve_task_create_input, task_event_process_refusal};
-use super::{TaskCheckout, TaskComparison};
 use crate::durable::TaskState;
 use crate::linear::{LinearIssueId, LinearProjectId};
 use crate::ops::pr_landing::{
@@ -942,21 +941,12 @@ fn task_checkout_machine_survives_without_lifecycle_reconciliation() {
                 .workspace_at(&repo.path().canonicalize().unwrap())
                 .unwrap()
                 .unwrap();
-            let compact = fixture.task.id.as_str().replace('-', "");
-            for issue in [
-                "FILES-1",
-                fixture.task.id.as_str(),
-                &compact[..4],
-                &compact[..9],
-                fixture.task.tracker_id.as_ref().unwrap().as_str(),
-            ] {
-                let changes = super::task_changes(issue, "parent", None).unwrap();
-                assert_eq!(changes.base_commit, pr.base_commit);
-                assert_eq!(changes.scratch, [".lf/scratch/note.md"]);
-                let diff = super::task_diff(issue, None, "head", None, None).unwrap();
-                assert!(!diff.patch.contains(".lf/scratch/note.md"));
-                assert!(diff.patch.contains("scratch/catalog.md"));
-            }
+            let changes = files::workspace_changes(&record, "parent", None).unwrap();
+            assert_eq!(changes.base_commit, pr.base_commit);
+            assert_eq!(changes.scratch, [".lf/scratch/note.md"]);
+            let diff = files::workspace_diff(&record, None, "head", None, None).unwrap();
+            assert!(!diff.patch.contains(".lf/scratch/note.md"));
+            assert!(diff.patch.contains("scratch/catalog.md"));
             let file = files::workspace_file(&record, ".lf/scratch/note.md", None, None).unwrap();
             assert_eq!(file.content.as_deref(), Some("local note\n"));
             let saved = files::workspace_file_save(
@@ -1013,7 +1003,7 @@ fn task_checkout_machine_survives_without_lifecycle_reconciliation() {
             let directory =
                 files::workspace_files(&record.path, ".lf/scratch", None, false).unwrap();
             assert_eq!(directory.entries[0].path, ".lf/scratch/note.md");
-            let changes = super::task_changes("FILES-1", "parent", None).unwrap();
+            let changes = files::workspace_changes(&record, "parent", None).unwrap();
             assert_eq!(changes.base_commit, pr.base_commit);
             assert_eq!(changes.scratch, [".lf/scratch/note.md"]);
             let conflict = files::workspace_file_save(
@@ -1066,17 +1056,12 @@ fn task_without_a_local_checkout_never_reads_a_local_path() {
             graphql_url: "http://127.0.0.1:1".into(),
         },
         || {
-            let expected = "is not started";
             assert!(fixture
                 .store
                 .sqlite
                 .workspace_at(&repo.path().canonicalize().unwrap())
                 .unwrap()
                 .is_none());
-            assert!(super::task_changes("LOCATION-1", "head", None)
-                .unwrap_err()
-                .to_string()
-                .contains(expected));
             let work =
                 crate::store::task_work::task_work(&fixture.store.sqlite, &fixture.task.id, |_| {
                     false
@@ -1094,252 +1079,6 @@ fn task_without_a_local_checkout_never_reads_a_local_path() {
     assert_eq!(
         std::fs::read_to_string(repo.path().join("note.md")).unwrap(),
         "local file"
-    );
-}
-
-fn task_checkout_fixture(worktree: &std::path::Path) -> TaskCheckout {
-    TaskCheckout {
-        issue_identifier: "TEST-1".into(),
-        task_id: WorkId::new(),
-        worktree: worktree.to_owned(),
-    }
-}
-
-#[test]
-fn task_changes_offer_first_parent_commits_without_merges() {
-    let repo = tempfile::tempdir().unwrap();
-    let git = |args: &[&str]| git_output(repo.path(), args).unwrap().trim().to_string();
-    let commit = |file: &str, subject: &str| {
-        std::fs::write(repo.path().join(file), subject).unwrap();
-        git(&["add", "."]);
-        git(&["commit", "-qm", subject]);
-        git(&["rev-parse", "HEAD"])
-    };
-    git(&["init", "-q", "-b", "main"]);
-    git(&["config", "user.name", "Test"]);
-    git(&["config", "user.email", "test@example.com"]);
-    let base = commit("base.txt", "base");
-    git(&["checkout", "-qb", "task"]);
-    let before = commit("task.txt", "lf implement: before");
-    git(&["checkout", "-q", "main"]);
-    commit("main.txt", "main moves on");
-    git(&["checkout", "-q", "task"]);
-    git(&["merge", "-q", "--no-edit", "main"]);
-    let merge = git(&["rev-parse", "HEAD"]);
-    let after = commit("task.txt", "lf implement: after");
-    let checkout = task_checkout_fixture(repo.path());
-    let comparison = TaskComparison::from_checkout(&checkout, &base, None);
-    let changes = super::snapshot::changes_snapshot(comparison).unwrap();
-    // Neither the merge nor main's commit is offered; the commit after the
-    // merge compares against the merge, so it cannot fold into `before`.
-    assert_eq!(
-        changes.commits,
-        [
-            super::TaskCommit {
-                sha: before,
-                parent: base,
-                subject: "lf implement: before".to_string()
-            },
-            super::TaskCommit {
-                sha: after,
-                parent: merge,
-                subject: "lf implement: after".to_string()
-            },
-        ]
-    );
-}
-
-#[test]
-fn task_changes_count_each_files_stops_before_any_patch_is_read() {
-    let repo = tempfile::tempdir().unwrap();
-    let git = |args: &[&str]| git_output(repo.path(), args).unwrap().trim().to_string();
-    let lines = |numbers: &[&str]| numbers.join("\n") + "\n";
-    git(&["init", "-q", "-b", "main"]);
-    git(&["config", "user.name", "Test"]);
-    git(&["config", "user.email", "test@example.com"]);
-    let file = |name: &str, content: &str| std::fs::write(repo.path().join(name), content).unwrap();
-    let ten = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
-    file("edited.txt", &lines(&ten));
-    file("with space.txt", &lines(&ten));
-    file("old name.txt", &lines(&ten));
-    file("removed.txt", &lines(&["a", "b"]));
-    git(&["add", "."]);
-    git(&["commit", "-qm", "base"]);
-    let base = git(&["rev-parse", "HEAD"]);
-    // Two runs: the first line, and the last line replaced with one added.
-    file(
-        "edited.txt",
-        &lines(&[
-            "one", "2", "3", "4", "5", "6", "7", "8", "9", "ten", "eleven",
-        ]),
-    );
-    file(
-        "with space.txt",
-        &lines(&["1", "2", "3", "4", "five", "6", "7", "8", "9", "10"]),
-    );
-    git(&["mv", "old name.txt", "renamed.txt"]);
-    git(&["rm", "-q", "removed.txt"]);
-    file("binary.bin", "\0\u{1}\u{2}");
-    git(&["add", "binary.bin"]);
-    file("new.txt", &lines(&["a", "b", "c"]));
-    file("empty.txt", "");
-    let checkout = task_checkout_fixture(repo.path());
-    let comparison = TaskComparison::from_checkout(&checkout, &base, None);
-    let changes = super::snapshot::changes_snapshot(comparison).unwrap();
-    let counts = changes
-        .files
-        .iter()
-        .map(|file| (file.path.as_str(), file.changes))
-        .collect::<std::collections::BTreeMap<_, _>>();
-    assert_eq!(
-        counts,
-        std::collections::BTreeMap::from([
-            ("binary.bin", 0),
-            ("edited.txt", 2),
-            ("empty.txt", 0),
-            ("new.txt", 1),
-            ("removed.txt", 1),
-            ("renamed.txt", 0),
-            ("with space.txt", 1),
-        ])
-    );
-    // The Diff's patch holds the same stops; Swift parses the checked-in copy.
-    let diff = super::snapshot::diff_snapshot(comparison, None).unwrap();
-    let nonzero = counts
-        .iter()
-        .filter(|(_, count)| **count > 0)
-        .map(|(path, count)| (path.to_string(), *count))
-        .collect::<std::collections::BTreeMap<_, _>>();
-    assert_eq!(
-        super::snapshot::count_changes(diff.patch.as_bytes())
-            .into_iter()
-            .map(|(p, c)| (p, c.stops))
-            .collect::<std::collections::BTreeMap<_, _>>(),
-        nonzero
-    );
-    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/fixtures/review/change_counts.patch");
-    assert_eq!(
-        super::snapshot::count_changes(&std::fs::read(fixture).unwrap())
-            .into_iter()
-            .map(|(p, c)| (p, c.stops))
-            .collect::<std::collections::BTreeMap<_, _>>(),
-        nonzero
-    );
-    let adjacent =
-        b"diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n+new\n-old\n+again\n-more\n";
-    // A removal right after additions starts a new stop, as the Diff reads it.
-    let count = super::snapshot::count_changes(adjacent)["x"];
-    let quoted = b"diff --git a/x b/x\n--- \"a/na\\303\\257ve\"\n+++ \"b/na\\303\\257ve\"\n@@ -1 +1 @@\n-old\n+new\n";
-    assert_eq!(super::snapshot::count_changes(quoted)["naïve"].stops, 1);
-    assert_eq!(count.stops, 3);
-    assert_eq!(
-        count.lines,
-        Some(super::ChangedLines {
-            added: 2,
-            removed: 2
-        })
-    );
-}
-
-#[test]
-fn task_files_compare_net_parent_head_and_revisioned_drafts() {
-    let repo = tempfile::tempdir().unwrap();
-    let git = |args: &[&str]| git_output(repo.path(), args).unwrap().trim().to_string();
-    git(&["init", "-q", "-b", "main"]);
-    let commit = || {
-        git(&[
-            "-c",
-            "user.name=Test",
-            "-c",
-            "user.email=test@example.com",
-            "commit",
-            "-qm",
-            "fixture",
-        ]);
-    };
-    std::fs::write(repo.path().join("cancelled.txt"), "base\n").unwrap();
-    std::fs::write(repo.path().join("old.txt"), "rename me\n").unwrap();
-    git(&["add", "."]);
-    commit();
-    let parent = git(&["rev-parse", "HEAD"]);
-    std::fs::write(repo.path().join("cancelled.txt"), "committed\n").unwrap();
-    git(&["mv", "old.txt", "new.txt"]);
-    git(&["add", "."]);
-    commit();
-    std::fs::write(repo.path().join("cancelled.txt"), "base\n").unwrap();
-    crate::git::scratch::ensure(repo.path()).unwrap();
-    std::fs::create_dir_all(repo.path().join(".lf/scratch/nested")).unwrap();
-    std::fs::write(
-        repo.path().join(".lf/scratch/nested/notes.md"),
-        "\u{feff}notes\r\n",
-    )
-    .unwrap();
-    let checkout = task_checkout_fixture(repo.path());
-    let comparison = TaskComparison::from_checkout(&checkout, &parent, None);
-    let changes = super::snapshot::changes_snapshot(comparison).unwrap();
-    assert!(!changes
-        .files
-        .iter()
-        .any(|file| file.path == "cancelled.txt"));
-    let renamed = changes
-        .files
-        .iter()
-        .find(|file| file.path == "new.txt")
-        .unwrap();
-    assert_eq!(renamed.old_path.as_deref(), Some("old.txt"));
-    assert_eq!(changes.scratch, [".lf/scratch/nested/notes.md"]);
-    let patch = super::snapshot::diff_snapshot(comparison, Some("new.txt")).unwrap();
-    assert!(patch.patch.contains("rename from old.txt"));
-    let head = files::resolve_file_base(repo.path(), &parent, "head").unwrap();
-    let committed = TaskComparison::from_checkout(&checkout, &parent, Some(&head));
-    let committed_files = super::snapshot::changes_snapshot(committed).unwrap();
-    assert_eq!(
-        committed_files.commits,
-        [super::TaskCommit {
-            sha: head.clone(),
-            parent: parent.clone(),
-            subject: "fixture".to_string()
-        }]
-    );
-    assert!(committed_files
-        .files
-        .iter()
-        .any(|file| file.path == "cancelled.txt"));
-    assert!(!committed_files
-        .files
-        .iter()
-        .any(|file| file.untracked || file.staged || file.unstaged));
-    let committed_patch = super::snapshot::diff_snapshot(committed, None).unwrap();
-    assert!(committed_patch.patch.contains("+committed"));
-    assert!(!committed_patch
-        .patch
-        .contains(".lf/scratch/nested/notes.md"));
-    assert_eq!(committed_patch.head_commit.as_deref(), Some(head.as_str()));
-    let head_comparison = TaskComparison::from_checkout(&checkout, &head, None);
-    let head_changes = super::snapshot::changes_snapshot(head_comparison).unwrap();
-    assert!(head_changes
-        .files
-        .iter()
-        .any(|file| file.path == "cancelled.txt"));
-    assert!(!head_changes.files.iter().any(|file| file.path == "new.txt"));
-    let draft = super::snapshot::draft_snapshot(comparison, "new.txt", "local draft\n").unwrap();
-    assert!(draft.patch.contains("--- a/old.txt\n+++ b/new.txt\n"));
-    assert!(draft.patch.contains("-rename me"));
-    assert!(draft.patch.contains("+local draft"));
-    let quoted =
-        super::snapshot::draft_snapshot(comparison, "new.txt", "Binary files differ\n").unwrap();
-    assert!(!quoted.binary);
-    std::fs::write(repo.path().join("new.txt"), "Binary files differ\n").unwrap();
-    assert!(
-        !super::snapshot::diff_snapshot(comparison, Some("new.txt"))
-            .unwrap()
-            .binary
-    );
-    std::fs::write(repo.path().join("new.txt"), "rename me\n").unwrap();
-    assert_eq!(
-        std::fs::read_to_string(repo.path().join("new.txt")).unwrap(),
-        "rename me\n"
     );
 }
 

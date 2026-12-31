@@ -7457,133 +7457,6 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf work diff <work> [path] --base <base>`, read where the Work runs.\n`lf work diff <work> --files --base <base> --json`: what the Work's\ncheckout changed, without the patches.",
-          "examples": [
-            {
-              "base": "parent",
-              "head": null,
-              "kind": "work.changes",
-              "machine": null,
-              "work_id": "task_00000000000040008000000000000001"
-            }
-          ],
-          "properties": {
-            "base": {
-              "type": "string"
-            },
-            "head": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "kind": {
-              "const": "work.changes",
-              "type": "string"
-            },
-            "machine": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "work_id": {
-              "$ref": "#/$defs/WorkId"
-            }
-          },
-          "required": [
-            "kind",
-            "work_id",
-            "base",
-            "head",
-            "machine"
-          ],
-          "type": "object",
-          "x-audience": "public",
-          "x-callers": [
-            "client"
-          ],
-          "x-effect": "read",
-          "x-replay": "body",
-          "x-result": {
-            "$ref": "#/$defs/TaskChangesSnapshot"
-          },
-          "x-runs": "on_work",
-          "x-subscribable": true
-        },
-        {
-          "additionalProperties": false,
-          "examples": [
-            {
-              "base": "base",
-              "draft": null,
-              "head": null,
-              "kind": "work.diff",
-              "machine": null,
-              "path": null,
-              "work_id": "task_00000000000040008000000000000001"
-            }
-          ],
-          "properties": {
-            "base": {
-              "type": "string"
-            },
-            "draft": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "head": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "kind": {
-              "const": "work.diff",
-              "type": "string"
-            },
-            "machine": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "path": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "work_id": {
-              "$ref": "#/$defs/WorkId"
-            }
-          },
-          "required": [
-            "kind",
-            "work_id",
-            "path",
-            "base",
-            "draft",
-            "head",
-            "machine"
-          ],
-          "type": "object",
-          "x-audience": "public",
-          "x-callers": [
-            "client"
-          ],
-          "x-effect": "read",
-          "x-replay": "body",
-          "x-result": {
-            "$ref": "#/$defs/TaskDiffSnapshot"
-          },
-          "x-runs": "on_work",
-          "x-subscribable": true
-        },
-        {
-          "additionalProperties": false,
           "description": "`lf work link ls`: tracker links on this Work and its ancestors.",
           "examples": [
             {
@@ -7981,6 +7854,134 @@
             "$ref": "#/$defs/WorkspaceList"
           },
           "x-runs": "on_work",
+          "x-subscribable": true
+        },
+        {
+          "additionalProperties": false,
+          "description": "Changed paths and commits in a Workspace.",
+          "examples": [
+            {
+              "base": "parent",
+              "head": null,
+              "kind": "workspace.changes",
+              "machine": null,
+              "workspace_id": "ws_00000000000000000000000000000001"
+            }
+          ],
+          "properties": {
+            "base": {
+              "type": "string"
+            },
+            "head": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "workspace.changes",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "workspace_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "workspace_id",
+            "base",
+            "head",
+            "machine"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/WorkspaceChangesSnapshot"
+          },
+          "x-runs": "on_machine",
+          "x-subscribable": true
+        },
+        {
+          "additionalProperties": false,
+          "description": "A Workspace patch, optionally comparing a draft or two commits.",
+          "examples": [
+            {
+              "base": "parent",
+              "draft": null,
+              "head": null,
+              "kind": "workspace.diff",
+              "machine": null,
+              "path": null,
+              "workspace_id": "ws_00000000000000000000000000000001"
+            }
+          ],
+          "properties": {
+            "base": {
+              "type": "string"
+            },
+            "draft": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "head": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "workspace.diff",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "path": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "workspace_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "workspace_id",
+            "path",
+            "base",
+            "draft",
+            "head",
+            "machine"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/WorkspaceDiffSnapshot"
+          },
+          "x-runs": "on_machine",
           "x-subscribable": true
         },
         {
@@ -16045,108 +16046,6 @@
       ],
       "type": "object"
     },
-    "TaskChangedFile": {
-      "properties": {
-        "changes": {
-          "description": "Runs of changed lines in the file's patch, each the Diff's stop: a run\nends at an unchanged line, a hunk's end, or a removal after additions.",
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "committed": {
-          "type": "boolean"
-        },
-        "lines": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/ChangedLines"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Text lines in the patch; absent for an untracked file beyond the reader's size limit."
-        },
-        "old_path": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "path": {
-          "type": "string"
-        },
-        "staged": {
-          "type": "boolean"
-        },
-        "unstaged": {
-          "type": "boolean"
-        },
-        "untracked": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "path",
-        "old_path",
-        "committed",
-        "staged",
-        "unstaged",
-        "untracked",
-        "changes",
-        "lines"
-      ],
-      "type": "object"
-    },
-    "TaskChangesSnapshot": {
-      "properties": {
-        "base_commit": {
-          "type": "string"
-        },
-        "commits": {
-          "description": "The commits on head's first-parent line since base, oldest first,\nwithout merges.",
-          "items": {
-            "$ref": "#/$defs/TaskCommit"
-          },
-          "type": "array"
-        },
-        "files": {
-          "items": {
-            "$ref": "#/$defs/TaskChangedFile"
-          },
-          "type": "array"
-        },
-        "head_commit": {
-          "type": "string"
-        },
-        "identifier": {
-          "type": "string"
-        },
-        "scratch": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "scratch_truncated": {
-          "type": "boolean"
-        },
-        "work_id": {
-          "$ref": "#/$defs/WorkId"
-        }
-      },
-      "required": [
-        "identifier",
-        "work_id",
-        "base_commit",
-        "head_commit",
-        "commits",
-        "files",
-        "scratch",
-        "scratch_truncated"
-      ],
-      "type": "object"
-    },
     "TaskCommentAuthor": {
       "description": "Who wrote a comment. Person attribution survives local saves and tracker fetches;\nintegrations are distinct from participant direction. An agent's direction\nis the Session's, written for its requester.",
       "oneOf": [
@@ -16205,27 +16104,6 @@
           "type": "object"
         }
       ]
-    },
-    "TaskCommit": {
-      "description": "One commit in a Task's comparison. A Graph step's commits share the subject\nprefix `lf <step>:`.",
-      "properties": {
-        "parent": {
-          "description": "The commit's first parent: a step starting here compares against it.",
-          "type": "string"
-        },
-        "sha": {
-          "type": "string"
-        },
-        "subject": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "sha",
-        "parent",
-        "subject"
-      ],
-      "type": "object"
     },
     "TaskCompleted": {
       "description": "`lf task complete --json`: the completed Task and what its completion did\nwith each child. Wire type; no defaults.",
@@ -16390,51 +16268,6 @@
         "created_at",
         "updated_at",
         "children"
-      ],
-      "type": "object"
-    },
-    "TaskDiffSnapshot": {
-      "properties": {
-        "base_commit": {
-          "type": "string"
-        },
-        "binary": {
-          "type": "boolean"
-        },
-        "head_commit": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "identifier": {
-          "type": "string"
-        },
-        "patch": {
-          "type": "string"
-        },
-        "path": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "truncated": {
-          "type": "boolean"
-        },
-        "work_id": {
-          "$ref": "#/$defs/WorkId"
-        }
-      },
-      "required": [
-        "identifier",
-        "work_id",
-        "base_commit",
-        "head_commit",
-        "path",
-        "patch",
-        "binary",
-        "truncated"
       ],
       "type": "object"
     },
@@ -19468,6 +19301,158 @@
       ],
       "type": "object"
     },
+    "WorkspaceChangedFile": {
+      "properties": {
+        "changes": {
+          "description": "Runs of changed lines in the file's patch, each the Diff's stop: a run\nends at an unchanged line, a hunk's end, or a removal after additions.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "committed": {
+          "type": "boolean"
+        },
+        "lines": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChangedLines"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Text lines in the patch; absent for an untracked file beyond the reader's size limit."
+        },
+        "old_path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "type": "string"
+        },
+        "staged": {
+          "type": "boolean"
+        },
+        "unstaged": {
+          "type": "boolean"
+        },
+        "untracked": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path",
+        "old_path",
+        "committed",
+        "staged",
+        "unstaged",
+        "untracked",
+        "changes",
+        "lines"
+      ],
+      "type": "object"
+    },
+    "WorkspaceChangesSnapshot": {
+      "properties": {
+        "base_commit": {
+          "type": "string"
+        },
+        "commits": {
+          "description": "The commits on head's first-parent line since base, oldest first,\nwithout merges.",
+          "items": {
+            "$ref": "#/$defs/WorkspaceCommit"
+          },
+          "type": "array"
+        },
+        "files": {
+          "items": {
+            "$ref": "#/$defs/WorkspaceChangedFile"
+          },
+          "type": "array"
+        },
+        "head_commit": {
+          "type": "string"
+        },
+        "scratch": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "scratch_truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "base_commit",
+        "head_commit",
+        "commits",
+        "files",
+        "scratch",
+        "scratch_truncated"
+      ],
+      "type": "object"
+    },
+    "WorkspaceCommit": {
+      "description": "One commit in a Workspace's comparison. A Graph step's commits share the subject\nprefix `lf <step>:`.",
+      "properties": {
+        "parent": {
+          "description": "The commit's first parent: a step starting here compares against it.",
+          "type": "string"
+        },
+        "sha": {
+          "type": "string"
+        },
+        "subject": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sha",
+        "parent",
+        "subject"
+      ],
+      "type": "object"
+    },
+    "WorkspaceDiffSnapshot": {
+      "properties": {
+        "base_commit": {
+          "type": "string"
+        },
+        "binary": {
+          "type": "boolean"
+        },
+        "head_commit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "patch": {
+          "type": "string"
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "base_commit",
+        "head_commit",
+        "path",
+        "patch",
+        "binary",
+        "truncated"
+      ],
+      "type": "object"
+    },
     "WorkspaceDirectory": {
       "properties": {
         "entries": {
@@ -22333,8 +22318,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 65,
-  "x-revision": 65,
+  "x-min-revision": 66,
+  "x-revision": 66,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

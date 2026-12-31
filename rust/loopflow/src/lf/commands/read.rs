@@ -22,7 +22,6 @@ use crate::server::HostedSessions;
 use loopflow_execution::engine::steer::SteerDeliveryContext;
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::client::{Connection, Response};
-use loopflow_execution::ops::task::{task_changes, task_diff};
 use loopflow_execution::ops::workspace::files::{
     self, workspace_file, workspace_files, workspace_find, workspace_grep, workspace_symbols,
 };
@@ -42,23 +41,6 @@ fn review_argv(work: &WorkId, machine: Option<&MachineId>, detail: &[&str]) -> V
     argv.extend(words(&["work", "review", work.as_str()]));
     argv.extend(words(detail));
     argv.push("--json".into());
-    argv
-}
-
-fn diff_argv(
-    work: &str,
-    path: &Option<String>,
-    base: &str,
-    head: &Option<String>,
-    draft: &Option<String>,
-) -> Vec<String> {
-    let mut argv: Vec<String> = words(&["work", "diff", work]);
-    argv.extend(path.clone());
-    argv.extend(["--base".into(), base.into(), "--json".into()]);
-    argv.extend(optional("--head", head.as_ref()));
-    if draft.is_some() {
-        argv.push("--draft".into());
-    }
     argv
 }
 
@@ -273,33 +255,6 @@ pub enum Read {
         depth: Option<u32>,
         include_ended: bool,
     },
-    /// `lf work diff <work> [path] --base <base>`, read where the Work runs.
-    /// `lf work diff <work> --files --base <base> --json`: what the Work's
-    /// checkout changed, without the patches.
-    #[serde(rename = "work.changes")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskChangesSnapshot>()))]
-    WorkChanges {
-        work_id: WorkId,
-        base: String,
-        #[serde(deserialize_with = "Option::deserialize")]
-        head: Option<String>,
-        #[serde(deserialize_with = "Option::deserialize")]
-        machine: Option<MachineId>,
-    },
-    #[serde(rename = "work.diff")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskDiffSnapshot>()))]
-    WorkDiff {
-        work_id: WorkId,
-        #[serde(deserialize_with = "Option::deserialize")]
-        path: Option<String>,
-        base: String,
-        #[serde(deserialize_with = "Option::deserialize")]
-        draft: Option<String>,
-        #[serde(deserialize_with = "Option::deserialize")]
-        head: Option<String>,
-        #[serde(deserialize_with = "Option::deserialize")]
-        machine: Option<MachineId>,
-    },
     /// `lf work link ls`: tracker links on this Work and its ancestors.
     #[serde(rename = "work.link.ls")]
     #[schemars(extend("x-result" = generator.subschema_for::<Vec<loopflow_storage::sqlite::work_tree::WorkLink>>()))]
@@ -325,6 +280,32 @@ pub enum Read {
         /// Only this Work's Workspaces.
         #[serde(deserialize_with = "Option::deserialize")]
         work_id: Option<WorkId>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+    },
+    /// Changed paths and commits in a Workspace.
+    #[serde(rename = "workspace.changes")]
+    #[schemars(extend("x-result" = generator.subschema_for::<files::WorkspaceChangesSnapshot>()))]
+    WorkspaceChanges {
+        workspace_id: WorkspaceId,
+        base: String,
+        #[serde(deserialize_with = "Option::deserialize")]
+        head: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+    },
+    /// A Workspace patch, optionally comparing a draft or two commits.
+    #[serde(rename = "workspace.diff")]
+    #[schemars(extend("x-result" = generator.subschema_for::<files::WorkspaceDiffSnapshot>()))]
+    WorkspaceDiff {
+        workspace_id: WorkspaceId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        path: Option<String>,
+        base: String,
+        #[serde(deserialize_with = "Option::deserialize")]
+        draft: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        head: Option<String>,
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
     },
@@ -618,17 +599,13 @@ macro_rules! address_of {
             | Read::SessionInventory {
                 work_id, machine, ..
             } => (work_id.as_ref(), Some(machine)),
-            Read::WorkProof { work_id, machine }
-            | Read::WorkDiff {
-                work_id, machine, ..
-            }
-            | Read::WorkChanges {
-                work_id, machine, ..
-            } => (Some::<&WorkId>(work_id), Some(machine)),
+            Read::WorkProof { work_id, machine } => (Some::<&WorkId>(work_id), Some(machine)),
             Read::WorkReview { machine, .. }
             | Read::WorkReviewPage { machine, .. }
             | Read::WorkReviewPr { machine, .. }
             | Read::CheckpointGet { machine, .. }
+            | Read::WorkspaceDiff { machine, .. }
+            | Read::WorkspaceChanges { machine, .. }
             | Read::WorkspaceFile { machine, .. }
             | Read::WorkspaceFiles { machine, .. }
             | Read::WorkspaceFind { machine, .. }
@@ -729,32 +706,6 @@ impl Read {
             Self::WorkList { .. } | Self::RunList { .. } | Self::SessionInventory { .. } => {
                 return None
             }
-            Self::WorkChanges {
-                work_id,
-                base,
-                head,
-                ..
-            } => {
-                let mut argv = words(&[
-                    "work",
-                    "diff",
-                    work_id.as_str(),
-                    "--files",
-                    "--base",
-                    base,
-                    "--json",
-                ]);
-                argv.extend(optional("--head", head.as_ref()));
-                argv
-            }
-            Self::WorkDiff {
-                work_id,
-                path,
-                base,
-                head,
-                draft,
-                ..
-            } => diff_argv(work_id.as_str(), path, base, head, draft),
             // No command streams it; this is the read each revision repeats.
             Self::MachinesState { status }
                 if status.as_deref() == Some(&[WorkExecutionStatus::Waiting]) =>
@@ -768,6 +719,8 @@ impl Read {
                 machine: None,
             } => words(&["worktree", "ls", "--json"]),
             Self::WorkspaceList { .. }
+            | Self::WorkspaceDiff { .. }
+            | Self::WorkspaceChanges { .. }
             | Self::WorkspaceFile { .. }
             | Self::WorkspaceFiles { .. }
             | Self::WorkspaceFind { .. }
@@ -849,7 +802,7 @@ impl Read {
     /// What the command reads from stdin.
     pub fn input(&self) -> Option<&str> {
         match self {
-            Self::WorkDiff { draft, .. } => draft.as_deref(),
+            Self::WorkspaceDiff { draft, .. } => draft.as_deref(),
             _ => None,
         }
     }
@@ -860,9 +813,17 @@ impl Read {
         if let Self::MachinesState { status } = &self {
             return crate::server::machines::read_offline(status.as_deref());
         }
-        self.read_with(None, &|| false, |machine, repository, read| {
+        Ok(self.read_with_source()?.1)
+    }
+
+    /// Keep a follow-up Workspace read on the Machine that answered the Work lookup.
+    pub(super) fn read_with_source(self) -> anyhow::Result<(Option<MachineId>, serde_json::Value)> {
+        let mut source = None;
+        let value = self.read_with(None, &|| false, |machine, repository, read| {
+            source = Some(machine.id.clone());
             Connection::open_peer(machine, None)?.query_in(repository, read, None)
-        })
+        })?;
+        Ok((source, value))
     }
 
     pub(crate) fn read_with(
@@ -958,7 +919,9 @@ impl Read {
     /// The Workspace this read names, which the hosting Machine resolves.
     pub(crate) fn workspace_id(&self) -> Option<&WorkspaceId> {
         match self {
-            Self::WorkspaceFile { workspace_id, .. }
+            Self::WorkspaceDiff { workspace_id, .. }
+            | Self::WorkspaceChanges { workspace_id, .. }
+            | Self::WorkspaceFile { workspace_id, .. }
             | Self::WorkspaceFiles { workspace_id, .. }
             | Self::WorkspaceFind { workspace_id, .. }
             | Self::WorkspaceGrep { workspace_id, .. }
@@ -1064,20 +1027,6 @@ impl Read {
                     .ok_or_else(missing)?;
                 value(&proof::work_proof(&store.sqlite, &work)?)
             }
-            Self::WorkDiff {
-                work_id,
-                path,
-                base,
-                head,
-                draft,
-                ..
-            } => value(&task_diff(
-                work_id.as_str(),
-                path.as_deref(),
-                base,
-                head.as_deref(),
-                draft.as_deref(),
-            )?),
             Self::WorkLinkList { work_id } => value(&super::work::work_links(work_id)?),
             Self::SessionContinuity {
                 session_id: session,
@@ -1147,12 +1096,6 @@ impl Read {
                 *depth,
                 *include_ended,
             )?),
-            Self::WorkChanges {
-                work_id,
-                base,
-                head,
-                ..
-            } => value(&task_changes(work_id.as_str(), base, head.as_deref())?),
             Self::MachineStateGet { status } => {
                 let mut state = machine_state::machine()?;
                 if let Some(status) = status {
@@ -1163,14 +1106,31 @@ impl Read {
             Self::MachinesState { .. } => {
                 Err(invalid("An all-Machines read needs a local client").into())
             }
-            Self::WorkspaceList { work_id, .. } => {
-                let mut list = loopflow_execution::ops::workspace::list()?;
-                if work_id.is_some() {
-                    list.workspaces
-                        .retain(|workspace| &workspace.work_id == work_id);
-                }
-                value(&list)
-            }
+            Self::WorkspaceList { work_id, .. } => value(&workspace::list(work_id.as_ref())?),
+            Self::WorkspaceChanges {
+                workspace_id,
+                base,
+                head,
+                ..
+            } => value(&files::workspace_changes(
+                &workspace::live(workspace_id)?,
+                base,
+                head.as_deref(),
+            )?),
+            Self::WorkspaceDiff {
+                workspace_id,
+                path,
+                base,
+                head,
+                draft,
+                ..
+            } => value(&files::workspace_diff(
+                &workspace::live(workspace_id)?,
+                path.as_deref(),
+                base,
+                head.as_deref(),
+                draft.as_deref(),
+            )?),
             Self::WorkspaceFile {
                 workspace_id,
                 path,
@@ -1410,8 +1370,8 @@ impl Read {
             | Self::WorkReviewPage { .. }
             | Self::WorkReviewPr { .. }
             | Self::WorkProof { .. }
-            | Self::WorkDiff { .. }
-            | Self::WorkChanges { .. }
+            | Self::WorkspaceDiff { .. }
+            | Self::WorkspaceChanges { .. }
             | Self::WorkLinkList { .. }
             | Self::SessionLiveTail { .. }
             | Self::SessionShow { .. }

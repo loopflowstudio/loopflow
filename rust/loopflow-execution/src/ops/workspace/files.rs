@@ -14,7 +14,10 @@ use crate::ops::{OpsError, OpsResult};
 use std::path::{Component, Path, PathBuf};
 
 pub(in crate::ops) use diff::CheckoutComparison;
-pub use diff::{checkout_file_diff, CheckoutDiff};
+pub use diff::{
+    checkout_file_diff, workspace_changes, workspace_diff, ChangedLines, CheckoutDiff,
+    WorkspaceChangedFile, WorkspaceChangesSnapshot, WorkspaceCommit, WorkspaceDiffSnapshot,
+};
 pub use directory::{workspace_files, WorkspaceDirectory, WorkspaceFileEntry, WorkspaceFileKind};
 pub use find::{workspace_find, WorkspaceFileInventory};
 pub use grep::{workspace_grep, WorkspaceGrepHit, WorkspaceGrepResults};

@@ -12116,26 +12116,40 @@ fn served_workspace_files_read_and_save_on_the_owning_machine() {
         .unwrap()
         .iter()
         .any(|entry| entry["path"] == "notes.txt"));
-    let read = client
-        .query(Read::WorkspaceFile {
-            workspace_id: workspace_id.clone(),
-            machine: Some(remote.clone()),
-            path: "notes.txt".into(),
-            at: None,
-            max_bytes: None,
-        })
-        .unwrap()
-        .result;
-    assert_eq!(read["content"], "written on mini\n");
-    client
+    let read = Read::WorkspaceFile {
+        workspace_id: workspace_id.clone(),
+        machine: Some(remote.clone()),
+        path: "notes.txt".into(),
+        at: None,
+        max_bytes: None,
+    };
+    let original = client.query(read.clone()).unwrap().result;
+    assert_eq!(original["content"], "written on mini\n");
+    let saved = client
         .request(Write::WorkspaceFileSave {
             workspace_id,
             machine: Some(remote),
             path: "notes.txt".into(),
-            revision: read["revision"].as_str().unwrap().into(),
+            revision: original["revision"].as_str().unwrap().into(),
             content: "saved from the laptop\n".into(),
         })
-        .unwrap();
+        .unwrap()
+        .result;
+    assert_eq!(saved["published"], true);
+    let directory = Path::new(saved["recovery"]["directory"].as_str().unwrap());
+    assert!(directory.starts_with(plan.remote_path.join(".git/loopflow-file-recovery")));
+    assert_eq!(
+        saved["recovery"],
+        serde_json::json!({"directory": directory, "changed": false})
+    );
+    assert_eq!(
+        fs::read_to_string(directory.join("displaced")).unwrap(),
+        "written on mini\n"
+    );
+    let reread = client.query(read).unwrap().result;
+    assert_eq!(reread, saved["file"]);
+    assert!(reread.get("recovery").is_none());
+    assert!(reread.get("recoveries").is_none());
     assert_eq!(
         fs::read_to_string(plan.remote_path.join("notes.txt")).unwrap(),
         "saved from the laptop\n"

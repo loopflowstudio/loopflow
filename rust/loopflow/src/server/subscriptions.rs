@@ -814,13 +814,13 @@ impl Producer {
         };
         let mut last_planning = revisions.borrow_and_update().map(|rev| rev.planning);
         let mut files = tokio::task::spawn_blocking(move || {
-            loopflow_execution::ops::task::TaskFilesWatch::open(workspace, move || {
+            loopflow_execution::ops::task::WorkspaceFilesWatch::open(workspace, move || {
                 wake.notify_one()
             })
         })
         .await??;
         self.latest.send_modify(|latest| latest.ready = true);
-        use loopflow_execution::ops::task::TaskFilesReading;
+        use loopflow_execution::ops::task::WorkspaceFilesReading;
         use loopflow_execution::read_stream::retry_delay;
         use tokio::time::{sleep_until, Instant};
 
@@ -841,17 +841,17 @@ impl Producer {
             (files, frame, wait, failures) = tokio::task::spawn_blocking(move || {
                 let live = |body| own_frame(None, Some(&serde_json::to_value(body)?)).map(Some);
                 let frame = match files.reading() {
-                    Ok(TaskFilesReading::Current(body)) => {
+                    Ok(WorkspaceFilesReading::Current(body)) => {
                         failures = 0;
                         wait = Wait::Idle;
                         live(body)?
                     }
-                    Ok(TaskFilesReading::Missing(body, path)) => {
+                    Ok(WorkspaceFilesReading::Missing(body, path)) => {
                         failures = 0;
                         wait = Wait::Missing(path.join(".git"));
                         live(body)?
                     }
-                    Ok(TaskFilesReading::Installing) => {
+                    Ok(WorkspaceFilesReading::Installing) => {
                         let now = Instant::now();
                         match wait {
                             Wait::Installing(bound) if now < bound => None,

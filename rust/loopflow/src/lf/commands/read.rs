@@ -23,7 +23,8 @@ use loopflow_execution::engine::steer::SteerDeliveryContext;
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::client::{Connection, Response};
 use loopflow_execution::ops::task::{
-    task_changes, task_diff, task_file, task_files, task_find, task_grep, task_symbols,
+    task_changes, task_diff, workspace_file, workspace_files, workspace_find, workspace_grep,
+    workspace_symbols,
 };
 use loopflow_execution::ops::{machine_state, workspace};
 use loopflow_execution::read_stream::{ReadingClock, Subscription, Transport};
@@ -329,7 +330,7 @@ pub enum Read {
     },
     /// One file of a Workspace, or its version at a commit.
     #[serde(rename = "workspace.file.read")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskFileSnapshot>()))]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::WorkspaceFileSnapshot>()))]
     WorkspaceFile {
         workspace_id: WorkspaceId,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -343,7 +344,7 @@ pub enum Read {
     },
     /// One page of a Workspace directory's immediate entries.
     #[serde(rename = "workspace.files.ls")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskDirectory>()))]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::WorkspaceDirectory>()))]
     WorkspaceFiles {
         workspace_id: WorkspaceId,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -355,7 +356,7 @@ pub enum Read {
     },
     /// Matching paths across a Workspace.
     #[serde(rename = "workspace.files.find")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskFileInventory>()))]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::WorkspaceFileInventory>()))]
     WorkspaceFind {
         workspace_id: WorkspaceId,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -367,7 +368,7 @@ pub enum Read {
     },
     /// Search a Workspace for literal text.
     #[serde(rename = "workspace.files.grep")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskGrepResults>()))]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::WorkspaceGrepResults>()))]
     WorkspaceGrep {
         workspace_id: WorkspaceId,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -377,7 +378,7 @@ pub enum Read {
     },
     /// Find declarations of a name in a Workspace.
     #[serde(rename = "workspace.files.symbols")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskSymbols>()))]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::WorkspaceSymbols>()))]
     WorkspaceSymbols {
         workspace_id: WorkspaceId,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -388,7 +389,7 @@ pub enum Read {
     },
     /// Subscribe to changes in a Workspace. A new revision invalidates the file tree.
     #[serde(rename = "workspace.files.watch")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskFilesRevision>()))]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::WorkspaceFilesRevision>()))]
     WorkspaceFilesWatch {
         workspace_id: WorkspaceId,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -1176,7 +1177,7 @@ impl Read {
                 at,
                 max_bytes,
                 ..
-            } => value(&task_file(
+            } => value(&workspace_file(
                 &workspace::live(workspace_id)?,
                 path,
                 at.as_deref(),
@@ -1187,7 +1188,7 @@ impl Read {
                 query,
                 limit,
                 ..
-            } => value(&task_find(
+            } => value(&workspace_find(
                 &workspace::live(workspace_id)?.path,
                 query.as_deref(),
                 *limit,
@@ -1197,7 +1198,7 @@ impl Read {
                 query,
                 whole_word,
                 ..
-            } => value(&task_grep(
+            } => value(&workspace_grep(
                 &workspace::live(workspace_id)?.path,
                 query,
                 *whole_word,
@@ -1208,7 +1209,7 @@ impl Read {
                 name,
                 path,
                 ..
-            } => value(&task_symbols(
+            } => value(&workspace_symbols(
                 &workspace::live(workspace_id)?.path,
                 name,
                 path.as_deref(),
@@ -1220,7 +1221,7 @@ impl Read {
                 cursor,
                 show_ignored,
                 ..
-            } => value(&task_files(
+            } => value(&workspace_files(
                 &workspace::live(workspace_id)?.path,
                 path,
                 cursor.as_deref(),

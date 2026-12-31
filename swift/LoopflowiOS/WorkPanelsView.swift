@@ -750,7 +750,7 @@ struct WorkFileView: View {
     var line: Int? = nil
     var review: (comments: ReviewComments, fragment: String?, openLink: @MainActor (TerminalHyperlink) -> Void,
                  fragmentChanged: @MainActor (String?) -> Void)?
-    @State private var file = Loaded<TaskFileSnapshot>.loading
+    @State private var file = Loaded<WorkspaceFileSnapshot>.loading
     @State private var attempt = 0
 
     var body: some View {
@@ -782,7 +782,7 @@ struct WorkFileView: View {
         .ground(.stage)
         .task(id: attempt) {
             file = .loading
-            let result: Loaded<TaskFileSnapshot>
+            let result: Loaded<WorkspaceFileSnapshot>
             do {
                 result = .value(try await client.file(work: work.id, path: path))
             } catch {

@@ -783,7 +783,7 @@ writes! {
         path: String,
         revision: String,
         content: String,
-    } => loopflow_execution::ops::task::TaskFileSave;
+    } => loopflow_execution::ops::task::WorkspaceFileSave;
     {
         workspace_id,
         path,
@@ -792,7 +792,7 @@ writes! {
         ..
     } => {
         let workspace = loopflow_execution::ops::workspace::live(workspace_id)?;
-        loopflow_execution::ops::task::task_save(&workspace.path, path, revision, content)?
+        loopflow_execution::ops::task::workspace_file_save(&workspace.path, path, revision, content)?
     },
 
     /// `lf -b [--agent <agent>] graph <name> [message]`, started detached: the

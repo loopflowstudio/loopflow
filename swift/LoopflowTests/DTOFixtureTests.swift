@@ -26,10 +26,10 @@ struct DTOFixtureTests {
             _ = try roundTrip(type, fields)
             try requireKeys(type, in: fields, Array(fields.keys))
         }
-        try check("file", TaskFileSnapshot.self)
-        try check("image", TaskFileSnapshot.self)
-        try check("watch", TaskFilesRevision.self)
-        try check("find", TaskFileInventory.self)
+        try check("file", WorkspaceFileSnapshot.self)
+        try check("image", WorkspaceFileSnapshot.self)
+        try check("watch", WorkspaceFilesRevision.self)
+        try check("find", WorkspaceFileInventory.self)
     }
 
     @Test func workChangesAndDiffShareIdentityAndRequireNullableKeys() throws {

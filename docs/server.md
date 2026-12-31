@@ -967,9 +967,9 @@ and `revision`, then send `workspace.file.save` with `idempotency_key: null`
 {"type":"request","id":"wfs-1","idempotency_key":null,"operation":{"kind":"workspace.file.save","workspace_id":"ws_00000000000000000000000000000001","machine":null,"path":".lf/scratch/notes.md","revision":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","content":"notes\n"}}
 ```
 
-A successful exchange returns `WorkspaceFileSave` with the read-back
-`WorkspaceFileSnapshot`, a single outcome sentence in `message`, and the
-retained recovery directory in `recovery`:
+After an exchange, `WorkspaceFileSave` includes the read-back
+`WorkspaceFileSnapshot`, an outcome `message`, and the retained directory
+in `recovery`.
 
 ```json
 {
@@ -995,13 +995,14 @@ retained recovery directory in `recovery`:
   returns recovery data.
 - `WorkspaceFileSave.recovery` is required and nullable. Pre-exchange refusals
   (stale `revision`, non-text file, or a change detected before exchange) return
-  `published: false`, `recovery: null`, and the current `file` on disk.
+  `published: false`, `recovery: null`, and the current `file` on disk. Keep
+  the draft locally until the save succeeds.
 - After an exchange, `recovery` holds `{ directory, changed }`. `directory`
   points to the retained folder under `.git/loopflow-file-recovery/` containing
   `receipt.json`, `draft`, and `displaced`. `changed` is `false` when the
   displaced file matched the expected `revision`, and `true` when a concurrent
-  write or mismatch was detected (`message` reports the outcome in one
-  sentence).
+  write or mismatch was detected. A save can have both `published: true` and
+  `changed: true` when the draft is live and recovery holds a concurrent edit.
 
 ### Repositories and usage
 

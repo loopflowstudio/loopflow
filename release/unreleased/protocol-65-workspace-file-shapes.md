@@ -10,7 +10,7 @@ at handshake. No SQLite migration or manual cleanup is required.
 - `WorkspaceFileSave` adds a required-nullable `recovery` field
   (`WorkspaceFileRecovery | null`): `null` on pre-exchange refusals, or
   `{ directory, changed }` after an exchange. `WorkspaceFileRecovery` drops
-  `message`; `WorkspaceFileSave.message` carries the single outcome sentence.
+  `message`. Read the outcome from `WorkspaceFileSave.message`.
 - Workspace file schema definitions in `lf server describe --json` rename from
   `Task*` to `Workspace*` (operation names and remaining wire keys are
   unchanged):

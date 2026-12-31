@@ -120,7 +120,7 @@ struct OffscreenSnapshotHarnessTests {
         case themeBanner = "LoopflowMac.WorkWindowView · Theme problems"
         case fileAccess = "LoopflowMac.SettingsWindow · Machines"
         case files = "LoopflowMac.WorkWindowView · Files"
-        case fileRecovery = "LoopflowMac.WorkSourceView · Incomplete save"
+        case fileSource = "LoopflowMac.WorkSourceView"
         case fresh = "LoopflowMac.WorkWindowView · Fresh repository"
         case live = "LoopflowMac.WorkWindowView · Live workspace"
         case kickoff = "LoopflowMac.WorkWindowView · Kickoff"
@@ -254,7 +254,7 @@ struct OffscreenSnapshotHarnessTests {
             desktop(.changes, WorkflowStage.review.rawValue),
             desktop(.land, WorkflowStage.land.rawValue),
             desktop(.files, "work-files"),
-            Surface(group: "desktop", name: "file-recovery", scene: .fileRecovery, viewports: [("narrow", 560, 520)]),
+            Surface(group: "desktop", name: "file-source", scene: .fileSource, viewports: [("narrow", 560, 520)]),
             desktop(.workflow, "work-workflow", .narrow),
             desktop(.overview, "work-overview"),
             desktop(.unboundSession, "work-unbound-session"),
@@ -540,14 +540,12 @@ struct OffscreenSnapshotHarnessTests {
                         bitmap = try await renderMounted(refusal.view.padding(Spacing.md), press: nil,
                                                          visible: refusal.visible, size: size, theme: theme,
                                                          density: density, alsoVisible: "Dismiss")
-                    } else if surface.scene == .fileRecovery {
-                        let message = "Incomplete save. Inspect retained files before continuing."
+                    } else if surface.scene == .fileSource {
                         let files = WorkspaceAddress(workspace: CompanionFixture.workspace, machine: CompanionFixture.machine)
-                        let view = WorkSourceView(files: files, query: CompanionFixture.query(recovery: message),
+                        let view = WorkSourceView(files: files, query: CompanionFixture.query(),
                                                   path: CompanionFixture.path, line: nil, revision: nil)
-                        bitmap = try await renderMounted(view.padding(Spacing.md), press: nil, visible: message,
-                                                         size: size, theme: theme, density: density,
-                                                         alsoVisible: "import Foundation")
+                        bitmap = try await renderMounted(view.padding(Spacing.md), press: nil, visible: "import Foundation",
+                                                         size: size, theme: theme, density: density)
                     } else if let checkout = surface.checkout {
                         let view = RepositoriesWindowView(store: try #require(fixture.repositories),
                                                           settings: .constant(.init()))
@@ -1102,7 +1100,7 @@ struct OffscreenSnapshotHarnessTests {
             }
             let request = item(0, .request(from: .person, body: ChatText("Review the waiting status on the Task row.")))
             func make(_ items: [ChatItem], checkpoint: Checkpoint? = nil, provenance: TranscriptTurnProvenance? = nil,
-                      page: TaskFileSnapshot? = nil, interval: SessionTurnDiff? = nil, patch: TaskDiffSnapshot? = nil,
+                      page: WorkspaceFileSnapshot? = nil, interval: SessionTurnDiff? = nil, patch: TaskDiffSnapshot? = nil,
                       press: String? = nil, visible: String, alsoVisible: String? = nil) -> CardFixture {
                 let turn = ChatTurn(key: request.key, conversation: conversation, state: .ended,
                                     items: items, provenance: provenance)
@@ -1186,9 +1184,8 @@ struct OffscreenSnapshotHarnessTests {
                     }]}
                     </script>
                     """
-                let file = TaskFileSnapshot(recoveries: [],
-                                            path: path, content: html, data: nil, state: .text,
-                                            revision: "snapshot", readOnlyReason: nil, sizeBytes: UInt64(html.utf8.count))
+                let file = WorkspaceFileSnapshot(path: path, content: html, data: nil, state: .text,
+                                                 revision: "snapshot", readOnlyReason: nil, sizeBytes: UInt64(html.utf8.count))
                 let page = try #require(ReviewPage.read(file))
                 comments.syncPage(path: path, buildID: page.buildId, state: .object([:]),
                                   items: ["#1 [Iterate] Task row — keep the reason beside the title"],

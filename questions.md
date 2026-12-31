@@ -43,3 +43,7 @@ Implementation decisions after rendering
 Compression
 
 - Model the two ending actions as .end(WorkEnding). The sidebar still exposes four actions. Both supported sidebar widths already render the same two rows, so keep that layout directly.
+
+CI repair
+
+- Treat the parked checkpoint as the synchronization point in the gateway test. Keep the existing deadline and verify the mobile response against the committed checkpoint on mini. Leave Run state projection to its own tests.

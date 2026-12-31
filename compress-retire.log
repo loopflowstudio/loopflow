@@ -1,0 +1,84 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/723ceb-report-retained-checkout/rust/loopflow-execution)
+error: internal compiler error: encountered incremental compilation error with evaluate_obligation(2d9c575aa1717676-8cd37ba68b2c27b4)
+  |
+  = note: please follow the instructions below to create a bug report with the provided information
+  = note: for incremental compilation bugs, having a reproduction is vital
+  = note: an ideal reproduction consists of the code before and some patch that then triggers the bug when applied and compiled again
+  = note: as a workaround, you can run `cargo clean -p loopflow_execution` or `cargo clean` to allow your project to compile
+
+
+thread 'rustc' (55400248) panicked at /rustc-dev/48a229ceaefd4985c50990b14116b6d856af0985/compiler/rustc_middle/src/verify_ich.rs:82:9:
+Found unstable fingerprints for evaluate_obligation(2d9c575aa1717676-8cd37ba68b2c27b4): Err(Canonical)
+stack backtrace:
+   0:        0x1084dbb3c - <<std[f28aaaeafc35a380]::sys::backtrace::BacktraceLock>::print::DisplayBacktrace as core[a5abb519ede9b612]::fmt::Display>::fmt
+   1:        0x105869700 - core[a5abb519ede9b612]::fmt::write
+   2:        0x1084f2030 - <std[f28aaaeafc35a380]::sys::stdio::unix::Stderr as std[f28aaaeafc35a380]::io::Write>::write_fmt
+   3:        0x1084b0590 - std[f28aaaeafc35a380]::panicking::default_hook::{closure#0}
+   4:        0x1084ccfdc - std[f28aaaeafc35a380]::panicking::default_hook
+   5:        0x1064354f0 - std[f28aaaeafc35a380]::panicking::update_hook::<alloc[1878ecf9de060411]::boxed::Box<rustc_driver_impl[2cfba07a6739eddb]::install_ice_hook::{closure#1}>>::{closure#0}
+   6:        0x1084cd5a8 - std[f28aaaeafc35a380]::panicking::panic_with_hook
+   7:        0x1084b0614 - std[f28aaaeafc35a380]::panicking::panic_handler::{closure#0}
+   8:        0x1084a55c4 - std[f28aaaeafc35a380]::sys::backtrace::__rust_end_short_backtrace::<std[f28aaaeafc35a380]::panicking::panic_handler::{closure#0}, !>
+   9:        0x1084b1b3c - __rustc[c25be8c841032803]::rust_begin_unwind
+  10:        0x108590ab0 - core[a5abb519ede9b612]::panicking::panic_fmt
+  11:        0x10866b7f8 - rustc_middle[4856fd60581ab6fd]::verify_ich::incremental_verify_ich_failed
+  12:        0x107995228 - rustc_middle[4856fd60581ab6fd]::verify_ich::incremental_verify_ich::<rustc_middle[4856fd60581ab6fd]::query::erase::ErasedData<[u8; 2usize]>>
+  13:        0x1079391b4 - rustc_query_impl[2ff3f754bac27d1d]::execution::try_execute_query::<rustc_middle[4856fd60581ab6fd]::query::caches::DefaultCache<rustc_type_ir[7a5ced236b2bb7b6]::canonical::CanonicalQueryInput<rustc_middle[4856fd60581ab6fd]::ty::context::TyCtxt, rustc_middle[4856fd60581ab6fd]::ty::ParamEnvAnd<rustc_middle[4856fd60581ab6fd]::ty::predicate::Predicate>>, rustc_middle[4856fd60581ab6fd]::query::erase::ErasedData<[u8; 2usize]>>, true>
+  14:        0x107acfb20 - rustc_query_impl[2ff3f754bac27d1d]::query_impl::evaluate_obligation::execute_query_incr::__rust_end_short_backtrace
+  15:        0x10826410c - <rustc_infer[eea98132f5119d27]::infer::InferCtxt as rustc_trait_selection[1a7ecb83b3c056de]::traits::query::evaluate_obligation::InferCtxtExt>::evaluate_obligation
+  16:        0x1082644c8 - <rustc_infer[eea98132f5119d27]::infer::InferCtxt as rustc_trait_selection[1a7ecb83b3c056de]::traits::query::evaluate_obligation::InferCtxtExt>::evaluate_obligation_no_overflow
+  17:        0x1081ce8d4 - <rustc_trait_selection[1a7ecb83b3c056de]::traits::fulfill::FulfillProcessor>::process_trait_obligation
+  18:        0x1082805d8 - <rustc_trait_selection[1a7ecb83b3c056de]::traits::fulfill::FulfillProcessor as rustc_data_structures[1b54c668b8ceab42]::obligation_forest::ObligationProcessor>::process_obligation
+  19:        0x107ffa550 - <rustc_data_structures[1b54c668b8ceab42]::obligation_forest::ObligationForest<rustc_trait_selection[1a7ecb83b3c056de]::traits::fulfill::PendingPredicateObligation>>::process_obligations::<rustc_trait_selection[1a7ecb83b3c056de]::traits::fulfill::FulfillProcessor>
+  20:        0x106ad14ac - <rustc_trait_selection[1a7ecb83b3c056de]::traits::fulfill::FulfillmentContext<rustc_trait_selection[1a7ecb83b3c056de]::traits::FulfillmentError> as rustc_infer[eea98132f5119d27]::traits::engine::TraitEngine<rustc_trait_selection[1a7ecb83b3c056de]::traits::FulfillmentError>>::try_evaluate_obligations
+  21:        0x106a307b8 - <rustc_hir_typeck[e2fa1ae555d2b1d9]::fn_ctxt::FnCtxt>::check_argument_types
+  22:        0x1069f1324 - <rustc_hir_typeck[e2fa1ae555d2b1d9]::fn_ctxt::FnCtxt>::confirm_builtin_call
+  23:        0x1069d8584 - <rustc_hir_typeck[e2fa1ae555d2b1d9]::fn_ctxt::FnCtxt>::check_expr_kind
+  24:        0x1069edf64 - <rustc_hir_typeck[e2fa1ae555d2b1d9]::fn_ctxt::FnCtxt>::check_expr_with_expectation_and_args
+  25:        0x106a29c2c - <rustc_hir_typeck[e2fa1ae555d2b1d9]::fn_ctxt::FnCtxt>::check_decl
+  26:        0x1069a0edc - <rustc_hir_typeck[e2fa1ae555d2b1d9]::fn_ctxt::FnCtxt>::check_expr_block::{closure#0}
+  27:        0x106a2df34 - <rustc_hir_typeck[e2fa1ae555d2b1d9]::fn_ctxt::FnCtxt>::check_expr_block
+  28:        0x1069edf64 - <rustc_hir_typeck[e2fa1ae555d2b1d9]::fn_ctxt::FnCtxt>::check_expr_with_expectation_and_args
+  29:        0x1069ebe98 - <rustc_hir_typeck[e2fa1ae555d2b1d9]::fn_ctxt::FnCtxt>::check_return_or_body_tail
+  30:        0x106ab2c70 - rustc_hir_typeck[e2fa1ae555d2b1d9]::check::check_fn
+  31:        0x1069d5524 - <rustc_hir_typeck[e2fa1ae555d2b1d9]::fn_ctxt::FnCtxt>::check_expr_kind
+  32:        0x1069edf64 - <rustc_hir_typeck[e2fa1ae555d2b1d9]::fn_ctxt::FnCtxt>::check_expr_with_expectation_and_args
+  33:        0x106a29c2c - <rustc_hir_typeck[e2fa1ae555d2b1d9]::fn_ctxt::FnCtxt>::check_decl
+  34:        0x1069a0edc - <rustc_hir_typeck[e2fa1ae555d2b1d9]::fn_ctxt::FnCtxt>::check_expr_block::{closure#0}
+  35:        0x106a2df34 - <rustc_hir_typeck[e2fa1ae555d2b1d9]::fn_ctxt::FnCtxt>::check_expr_block
+  36:        0x1069edf64 - <rustc_hir_typeck[e2fa1ae555d2b1d9]::fn_ctxt::FnCtxt>::check_expr_with_expectation_and_args
+  37:        0x1069ebe98 - <rustc_hir_typeck[e2fa1ae555d2b1d9]::fn_ctxt::FnCtxt>::check_return_or_body_tail
+  38:        0x106ab2c70 - rustc_hir_typeck[e2fa1ae555d2b1d9]::check::check_fn
+  39:        0x106997a70 - rustc_hir_typeck[e2fa1ae555d2b1d9]::typeck_with_inspect::{closure#0}
+  40:        0x1069be6a4 - rustc_hir_typeck[e2fa1ae555d2b1d9]::typeck_root
+  41:        0x1078ddfe0 - rustc_query_impl[2ff3f754bac27d1d]::execution::try_execute_query::<rustc_data_structures[1b54c668b8ceab42]::vec_cache::VecCache<rustc_span[e7eb7e19b673c9c1]::def_id::LocalDefId, rustc_middle[4856fd60581ab6fd]::query::erase::ErasedData<[u8; 8usize]>, rustc_middle[4856fd60581ab6fd]::dep_graph::graph::DepNodeIndex>, true>
+  42:        0x107ab764c - rustc_query_impl[2ff3f754bac27d1d]::query_impl::typeck_root::execute_query_incr::__rust_end_short_backtrace
+  43:        0x10662f4a4 - <rustc_middle[4856fd60581ab6fd]::query::plumbing::TyCtxtEnsureOk>::typeck::<rustc_span[e7eb7e19b673c9c1]::def_id::LocalDefId>
+  44:        0x1066d07c0 - <rustc_middle[4856fd60581ab6fd]::ty::context::TyCtxt>::par_hir_body_owners::<rustc_hir_analysis[2070c1a32602c328]::check_crate::{closure#1}>::{closure#0}
+  45:        0x1066fd058 - rustc_hir_analysis[2070c1a32602c328]::check_crate
+  46:        0x106cbd6b0 - rustc_interface[6aa419b35c1ddfbe]::passes::analysis
+  47:        0x107901d54 - rustc_query_impl[2ff3f754bac27d1d]::execution::try_execute_query::<rustc_middle[4856fd60581ab6fd]::query::caches::SingleCache<rustc_middle[4856fd60581ab6fd]::query::erase::ErasedData<[u8; 0usize]>>, true>
+  48:        0x107aecd98 - rustc_query_impl[2ff3f754bac27d1d]::query_impl::analysis::execute_query_incr::__rust_end_short_backtrace
+  49:        0x1063ee274 - rustc_interface[6aa419b35c1ddfbe]::passes::create_and_enter_global_ctxt::<core[a5abb519ede9b612]::option::Option<rustc_interface[6aa419b35c1ddfbe]::queries::Linker>, rustc_driver_impl[2cfba07a6739eddb]::run_compiler::{closure#0}::{closure#2}>
+  50:        0x1064348c4 - rustc_interface[6aa419b35c1ddfbe]::interface::run_compiler::<(), rustc_driver_impl[2cfba07a6739eddb]::run_compiler::{closure#0}>::{closure#1}
+  51:        0x10642b0d4 - std[f28aaaeafc35a380]::sys::backtrace::__rust_begin_short_backtrace::<rustc_interface[6aa419b35c1ddfbe]::util::run_in_thread_with_globals<rustc_interface[6aa419b35c1ddfbe]::util::run_in_thread_pool_with_globals<rustc_interface[6aa419b35c1ddfbe]::interface::run_compiler<(), rustc_driver_impl[2cfba07a6739eddb]::run_compiler::{closure#0}>::{closure#1}, ()>::{closure#0}, ()>::{closure#0}::{closure#0}, ()>
+  52:        0x106439064 - <std[f28aaaeafc35a380]::thread::lifecycle::spawn_unchecked<rustc_interface[6aa419b35c1ddfbe]::util::run_in_thread_with_globals<rustc_interface[6aa419b35c1ddfbe]::util::run_in_thread_pool_with_globals<rustc_interface[6aa419b35c1ddfbe]::interface::run_compiler<(), rustc_driver_impl[2cfba07a6739eddb]::run_compiler::{closure#0}>::{closure#1}, ()>::{closure#0}, ()>::{closure#0}::{closure#0}, ()>::{closure#1} as core[a5abb519ede9b612]::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+  53:        0x1084d870c - <std[f28aaaeafc35a380]::sys::thread::unix::Thread>::new::thread_start
+  54:        0x186f58c58 - __pthread_cond_wait
+
+error: the compiler unexpectedly panicked. This is a bug
+
+note: we would appreciate a bug report: https://github.com/rust-lang/rust/issues/new?labels=C-bug%2C+I-ICE%2C+T-compiler&template=ice.md
+
+note: rustc 1.98.1 (48a229cea 2026-09-01) (Homebrew) running on aarch64-apple-darwin
+
+note: compiler flags: -C embed-bitcode=no -C debuginfo=1 -C split-debuginfo=unpacked -C incremental=[REDACTED]
+
+note: some of the compiler flags provided by cargo are hidden
+
+query stack during panic:
+#0 [evaluate_obligation] evaluating trait selection obligation `ops::pr_landing::reconcile_pr_landing::{opaque#0}: core::marker::Send`
+#1 [typeck_root] type-checking `ops::pr_landing::tests::overlapping_check_returns_while_canceled_repair_retains_its_lock`
+... and 1 other queries... use `env RUST_BACKTRACE=1` to see the full query stack
+error: could not compile `loopflow-execution` (lib test) due to 1 previous error

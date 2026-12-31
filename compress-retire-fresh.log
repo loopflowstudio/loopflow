@@ -1,0 +1,17 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/723ceb-report-retained-checkout/rust/loopflow-storage)
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/723ceb-report-retained-checkout/rust/loopflow-model)
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/723ceb-report-retained-checkout/rust/loopflow-definitions)
+   Compiling loopflow-test-support v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/723ceb-report-retained-checkout/rust/loopflow-test-support)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/723ceb-report-retained-checkout/rust/loopflow-execution)
+   Compiling loopflow-terminal v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/723ceb-report-retained-checkout/rust/loopflow-terminal)
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/723ceb-report-retained-checkout/rust/loopflow-harness)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 26s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-237028bdb6b8cce6)
+
+running 2 tests
+test ops::task::retirement::tests::abandon_reports_retained_checkout_for_a_merged_pr ... ok
+test ops::task::retirement::tests::abandoned_checkout_retries_after_live_work_exits_and_keeps_dirty_files ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 2097 filtered out; finished in 2.52s
+

@@ -295,6 +295,25 @@ def test_changes_that_break_older_sql_are_not_additive(repo: Path, sql: str, rea
     assert "is not additive" in result.stderr and reason in result.stderr
 
 
+def test_unique_index_waits_for_old_writers_without_requiring_an_export(repo: Path):
+    merge(repo, "stop_duplicates.sql", "CREATE TABLE later (id TEXT);", 31)
+    merge(repo, "recent.sql", "SELECT 1;", 3)
+    contract = repo / MIGRATIONS / "unique_wave.sql"
+    index = "CREATE UNIQUE INDEX waves_id ON waves(id);\n"
+    contract.write_text("-- expand: recent\n" + index)
+    assert "merged 3 days ago" in check(repo).stderr
+
+    expand = "-- expand: stop_duplicates\n"
+    contract.write_text(expand + index.replace("ON waves", "ON later"))
+    assert "did not exist before stop_duplicates" in check(repo).stderr
+    contract.write_text(expand + index + "ALTER TABLE waves ADD rank INTEGER NOT NULL;\n")
+    assert "required without a default" in check(repo).stderr
+    contract.write_text(expand + index)
+    result = check(repo)
+    assert result.returncode == 0, result.stderr
+    assert "contract of stop_duplicates" in result.stdout
+
+
 def test_a_unique_index_older_rows_never_enter_is_additive(repo: Path):
     (repo / MIGRATIONS / "local_machine.sql").write_text(
         "ALTER TABLE waves ADD COLUMN is_local INTEGER NOT NULL DEFAULT 0;\n"

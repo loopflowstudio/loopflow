@@ -459,7 +459,7 @@ pub fn task() -> (tempfile::TempDir, SqliteStore, Task, TaskPr) {
     let path = dir.path().join("loopflow.db");
     let store = crate::test_fixture::open(&path).expect("open a fresh store");
     let wave_id = WaveId::new();
-    let project_id = ProjectId::new();
+    let project_id = ProjectId::for_wave(&wave_id);
     let task_id = WorkId::new();
     let now = time::OffsetDateTime::now_utc();
     wave(

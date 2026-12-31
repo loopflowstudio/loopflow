@@ -13,7 +13,7 @@ fn defer_holds_the_lifecycle_and_a_run_is_moving_whatever_its_auto_setting() {
     let store = crate::store::opening::open_ephemeral(&path).unwrap();
     let task = WorkId::new();
     let wave = WaveId::new();
-    let project = ProjectId::new();
+    let project = ProjectId::for_wave(&wave);
     let by = LfProcessId::new();
     let carrier = loopflow_storage::graph_process::ExecutionStart {
         started_at: 1,
@@ -33,14 +33,6 @@ fn defer_holds_the_lifecycle_and_a_run_is_moving_whatever_its_auto_setting() {
         &store,
         &crate::work::wave::Wave::new(wave.clone(), "proof".into(), "/repo".into()),
     );
-    {
-        let conn = store.conn.lock().unwrap();
-        conn.execute(
-            "INSERT INTO projects(id,wave_id,created_at) VALUES(?1,?2,1)",
-            params![project.as_str(), wave],
-        )
-        .unwrap();
-    }
     store
         .create_task(&loopflow_storage::work::task::NewTask {
             parent_task_id: None,

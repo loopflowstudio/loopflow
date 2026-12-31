@@ -13,12 +13,11 @@ forward migration.
 - Runtime SQL names its columns, so an older lf can write a store a newer one
   extended.
 - Destructive change is staged (Jack Heart, 2026-10-27): a new slug is additive
-  against origin/main's schema, or it is a contract that drops only what an
-  expand migration merged at least `STAGING_DAYS` ago left behind and exports
-  the data it drops. A rebuild that keeps every column and a trigger or index
-  change are additive. At runtime a contract requires readers to know its
-  expand step. Mark incompatible rewrites with `-- breaks: <reason>` so
-  readers must know the rewrite itself.
+  against origin/main's schema, or it names an expand migration merged at
+  least `STAGING_DAYS` ago. A contract may tighten uniqueness on an existing
+  table and must export any members it drops. At runtime a contract requires
+  readers to know its expand step. Mark incompatible rewrites with
+  `-- breaks: <reason>` so readers must know the rewrite itself.
 - A member the product stopped using carries `-- leaving: <table>[.<column>]
   <Task ID>` in the migration that stopped using it. The mark names a current
   member, and a contract whose expand step carries marks drops only marked
@@ -455,8 +454,8 @@ def _columns(conn: sqlite3.Connection, relation: str) -> dict[str, Column]:
     }
 
 
-def _compare(before: Schema, after: Schema) -> tuple[list[str], list[str]]:
-    """What a migration dropped, and what else breaks SQL written against `before`."""
+def _compare(before: Schema, after: Schema) -> tuple[list[str], list[str], dict[str, str]]:
+    """Drops, incompatible changes, and unique indexes older writers could violate."""
     drops: list[str] = []
     breaks: list[str] = []
     for table, old_columns in before.tables.items():
@@ -489,6 +488,7 @@ def _compare(before: Schema, after: Schema) -> tuple[list[str], list[str]]:
         drops.extend(
             f"column {view}.{column}" for column in old_columns.keys() - new_columns.keys()
         )
+    tightened = {}
     for name, index in after.unique_indexes.items():
         if name in before.unique_indexes or index.table not in before.tables:
             continue
@@ -499,8 +499,8 @@ def _compare(before: Schema, after: Schema) -> tuple[list[str], list[str]]:
             if column not in old_columns
         }
         if index.admits_older_rows(added):
-            breaks.append(f"unique index {name} on {index.table}; an older writer may violate it")
-    return drops, breaks
+            tightened[name] = index.table
+    return drops, breaks, tightened
 
 
 def _check_staging(local: dict[str, bytes], catalog: Catalog, unmerged: list[str]) -> None:
@@ -522,30 +522,42 @@ def _check_staging(local: dict[str, bytes], catalog: Catalog, unmerged: list[str
             if verb == "keeping" and mark.member not in active:
                 _fail(f"{name} keeps {mark.member}, which no earlier migration marks leaving")
         _apply_marks(active, name, marks)
-        drops, breaks = _compare(before, after)
+        drops, breaks, tightened = _compare(before, after)
         if breaks:
             _fail(
                 f"{name} is not additive: {'; '.join(breaks)}. Stage it: add the new shape now"
                 f" and drop the old one in a contract {STAGING_DAYS} days after that merges"
             )
-        if drops:
-            _check_contract(name, sql, drops, catalog, active)
+        if drops or tightened:
+            _check_contract(name, sql, drops, tightened, catalog, active)
 
 
 def _check_contract(
-    name: str, sql: str, drops: list[str], catalog: Catalog, active: ActiveMarks
+    name: str,
+    sql: str,
+    drops: list[str],
+    tightened: dict[str, str],
+    catalog: Catalog,
+    active: ActiveMarks,
 ) -> None:
-    """A contract names an aged expand step, exports, and drops only what that step superseded."""
     dropped = ", ".join(drops)
     expand = EXPAND_MARKER.search(sql)
     if not expand:
+        if tightened:
+            indexes = ", ".join(
+                f"unique index {index} on {table}" for index, table in tightened.items()
+            )
+            _fail(
+                f"{name} is not additive: {indexes}; an older writer may violate it."
+                " Name the migration that stopped duplicate writes with `-- expand: <migration>`"
+            )
         _fail(
             f"{name} drops {dropped} without naming its expand step. Destructive change is"
             f" staged: expand (merge the new shape), wait {STAGING_DAYS} days for older lf to"
             " exit, export and drop. Add `-- expand: <migration>` and `-- exports: <where>`"
         )
     exports = EXPORTS_MARKER.search(sql)
-    if not exports:
+    if drops and not exports:
         _fail(
             f"{name} drops {dropped} without `-- exports: <where>` naming where its preflight"
             " writes that data before the SQL runs (settings-cutover.json is the template)"
@@ -574,13 +586,17 @@ def _check_contract(
                     " migration keeps; a contract of a marking migration drops only marked members"
                 )
     left_behind = _schema(catalog.replay(before=expand_file)).members()
+    for index, table in tightened.items():
+        if f"table {table}" not in left_behind:
+            _fail(f"{name} adds unique index {index} on {table}, which did not exist before {step}")
     for item in drops:
         if item not in left_behind:
             _fail(
                 f"{name} drops {item}, which {step} did not leave behind;"
                 " a contract drops only what its expand step superseded"
             )
-    print(f"{name}: contract of {step} ({age.days} days), exports {exports.group(1)}")
+    export_note = f", exports {exports.group(1)}" if exports else ""
+    print(f"{name}: contract of {step} ({age.days} days){export_note}")
 
 
 REFRESH = "uv run python scripts/check_migrations.py --write-package-order"

@@ -305,9 +305,9 @@ final class GhosttySurfacePool {
         view(for: id).enterTerminal(from: model)
     }
 
-    func returnToChat(_ id: TerminalIdentity, model: SessionChatModel) {
-        if let view = views[id] { view.returnToChat(model) }
-        else { model.returnToChat(offset: nil, atBottom: false) { nil } }
+    func returnToChat(_ id: TerminalIdentity, model: SessionChatModel, window: UUID) {
+        if let view = views[id] { view.returnToChat(model, from: window) }
+        else { model.returnToChat(offset: nil, atBottom: false, from: window) { nil } }
     }
 
     func retirement(of id: TerminalIdentity) -> Task<Void, Never>? { retiring[id]?.task }
@@ -805,11 +805,11 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         syncChatPlace()
     }
 
-    func returnToChat(_ model: SessionChatModel) {
+    func returnToChat(_ model: SessionChatModel, from window: UUID) {
         let bar = pendingChatPlace == nil ? scrollbar : nil
         pendingChatPlace = nil
         let atBottom = bar.map { $0.offset + $0.visible >= $0.total } ?? false
-        model.returnToChat(offset: bar?.offset, atBottom: atBottom, viewport: readViewport)
+        model.returnToChat(offset: bar?.offset, atBottom: atBottom, from: window, viewport: readViewport)
     }
 
     private func syncChatPlace() {
@@ -1973,8 +1973,8 @@ final class GhosttySurfacePool {
     func connectionReading(for id: TerminalIdentity) -> ServerConnectionReading? { nil }
     func title(for id: TerminalIdentity) -> String? { nil }
     func enterTerminal(_ id: TerminalIdentity, from model: SessionChatModel) {}
-    func returnToChat(_ id: TerminalIdentity, model: SessionChatModel) {
-        model.returnToChat(offset: nil, atBottom: false) { nil }
+    func returnToChat(_ id: TerminalIdentity, model: SessionChatModel, window: UUID) {
+        model.returnToChat(offset: nil, atBottom: false, from: window) { nil }
     }
     func retirement(of id: TerminalIdentity) -> Task<Void, Never>? { nil }
     @discardableResult

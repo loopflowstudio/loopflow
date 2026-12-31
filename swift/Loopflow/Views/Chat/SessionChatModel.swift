@@ -20,6 +20,20 @@ public struct ChatSteerReceipt: Equatable, Sendable {
     }
 }
 
+public struct ChatHost: Equatable, Sendable {
+    public enum Showing: Sendable { case chat, terminal }
+
+    public let window: UUID
+    public let showing: Showing
+    public let visible: Bool
+
+    public init(window: UUID, showing: Showing, visible: Bool) {
+        self.window = window
+        self.showing = showing
+        self.visible = visible
+    }
+}
+
 /// Owned by the host for one (Machine, Session), not by the chat pane.
 @MainActor
 @Observable
@@ -192,6 +206,8 @@ public final class SessionChatModel {
     var citation: ChatCitationSelection?
     public var hasReadingOverlay: Bool { commandListOpen || find != nil }
     public var acceptsFindShortcuts: Bool { !commandListOpen }
+    // Key by pane so a replacement can mount before its predecessor leaves the same window.
+    @ObservationIgnored public var hosts: [UUID: ChatHost] = [:]
     @ObservationIgnored let transcriptScroll = TranscriptScroll()
     public private(set) var isFollowingLatest = true
     private(set) var latestJump = UUID()
@@ -436,6 +452,16 @@ public final class SessionChatModel {
         catchUpDigest = digest
         followDigest = digest != nil
         projectTimeline()
+    }
+
+    // Covered Chat panes still have a mounted scroll view.
+    func hasChat(outside window: UUID?) -> Bool {
+        hosts.values.contains { $0.window != window && $0.showing == .chat }
+    }
+
+    func joinTarget(in window: UUID?) -> ChatTimelineProjection.Row.ID? {
+        guard let window, hasChat(outside: window), let place = detachedReadingPlace else { return nil }
+        return timeline.rowContaining(place)?.id
     }
 
     var continuityScrollTarget: ChatTimelineProjection.Row.ID? {
@@ -729,9 +755,13 @@ public final class SessionChatModel {
     func flashQuote(_ key: ChatItemKey) { flashedQuote = key }
     func clearQuoteFlash() { flashedQuote = nil }
 
-    public func jumpToLatest() {
+    func followLatest() {
         focusedTurn = nil
         setFollowingLatest(true)
+    }
+
+    public func jumpToLatest() {
+        followLatest()
         latestJump = UUID()
     }
 

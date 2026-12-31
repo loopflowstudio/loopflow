@@ -9,6 +9,7 @@ struct TranscriptScroll {
 
     final class MarkerView: NSView {
         weak var model: SessionChatModel?
+        var windowID: UUID?
         var target: ChatTimelineTarget?
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -25,6 +26,7 @@ struct TranscriptScroll {
 
     struct Marker: NSViewRepresentable {
         let model: SessionChatModel
+        var windowID: UUID?
         var target: ChatTimelineTarget?
 
         func makeNSView(context: Context) -> MarkerView {
@@ -33,18 +35,15 @@ struct TranscriptScroll {
             return view
         }
 
-        func updateNSView(_ view: MarkerView, context: Context) { view.target = target }
+        func updateNSView(_ view: MarkerView, context: Context) {
+            view.windowID = windowID
+            view.target = target
+        }
 
         static func dismantleNSView(_ view: MarkerView, coordinator: ()) {
             // Only the stack marker has no row target.
             guard view.target == nil, let scroll = view.enclosingScrollView else { return }
-            view.model?.prepareChatRestore(in: scroll)
-        }
-    }
-
-    fileprivate func hasOtherWindow(excluding scroll: NSScrollView) -> Bool {
-        markers.allObjects.contains {
-            $0.window != nil && $0.window !== scroll.window && $0.enclosingScrollView != nil
+            view.model?.prepareChatRestore(in: scroll, leaving: view.windowID)
         }
     }
 
@@ -67,10 +66,10 @@ struct TranscriptScroll {
 
 extension SessionChatModel {
     // A quick switch can unmount the initial tail layout before a pending restore lands.
-    fileprivate func prepareChatRestore(in scroll: NSScrollView? = nil) {
-        guard pendingRestore == nil, let place = detachedReadingPlace else { return }
-        if let scroll, transcriptScroll.hasOtherWindow(excluding: scroll) { return }
-        pendingRestore = (place, scroll.flatMap(transcriptScroll.viewport))
+    fileprivate func prepareChatRestore(in scroll: NSScrollView, leaving window: UUID?) {
+        guard pendingRestore == nil, let place = detachedReadingPlace,
+              !hasChat(outside: window) else { return }
+        pendingRestore = (place, transcriptScroll.viewport(in: scroll))
     }
 
     public func terminalReadingMatch() -> ((String) -> Bool)? {
@@ -92,12 +91,14 @@ extension SessionChatModel {
         tuiEntry = (offset, atBottom)
     }
 
-    public func returnToChat(offset: Int?, atBottom: Bool, viewport: () -> String?) {
+    public func returnToChat(offset: Int?, atBottom: Bool, from window: UUID? = nil, viewport: () -> String?) {
         defer { tuiEntry = nil }
+        // The returning pane will join the reader in the other window on mount.
+        guard !hasChat(outside: window) else { return }
         let stayedPut = tuiEntry.map { $0.offset == offset || ($0.atBottom && atBottom) } ?? false
         if offset != nil, !stayedPut {
             if atBottom {
-                jumpToLatest()
+                followLatest()
                 return
             }
             if let text = viewport(), let key = itemMatchingViewport(text) {
@@ -106,7 +107,7 @@ extension SessionChatModel {
                 return
             }
         }
-        prepareChatRestore()
+        if pendingRestore == nil, let place = detachedReadingPlace { pendingRestore = (place, nil) }
     }
 
     private func itemMatchingViewport(_ text: String) -> ChatItemKey? {
@@ -174,6 +175,7 @@ import SwiftUI
 struct TranscriptScroll {
     struct Marker: View {
         let model: SessionChatModel
+        var windowID: UUID?
         var target: ChatTimelineTarget?
         var body: some View { EmptyView() }
     }

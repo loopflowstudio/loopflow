@@ -79,17 +79,16 @@ Pass 1 complete in `145adcfc5f`. Architecture passed on 3.50.4, upstream 3.51.0 
 
 ## Review targets
 
-- On SQLite `< 3.53`, `uv run python scripts/check_architecture.py` exits 0.
-- The fallback matches only `ALTER TABLE <t> ALTER COLUMN <c> DROP NOT NULL;`; no statement lexer or `SET NOT NULL` path exists.
-- On SQLite `>= 3.53`, a test shows fallback and native replay agree over the real migrations.
-- A replay failure in `check_architecture.py` prints the migration name and SQLite version.
-- No comment in the repository still says replay needs SQLite `>= 3.53`.
+All five targets from the plan review are met at `145adcfc5f` (built concept review, pass 1): architecture check exits 0 on SQLite 3.50.4; one anchored pattern, no lexer; the parity test passed on uv Python 3.13.15 / SQLite 3.53.1; failures name migration and version; no stale 3.53 comment. No open targets.
 
 ## Deferred findings
 
 - **Two replay loops and two orderings.** `check_architecture._ordered_migrations` + `_discover_tables` and `check_migrations.Catalog.ordered` + `replay` each order and apply the same files; the first tolerates a shallow clone, the second refuses one. This plan joins the executor only. Collapsing them is a separate outcome (roughly one pass: `_discover_tables` needs only table names, `Catalog` needs `origin/main` history).
 - **Challenge to the brief: a floor instead of a fallback.** The alternative is no emulation: replay requires SQLite `>= 3.53`, and a failure says so with the fix command. It is five lines and keeps one engine, but every worktree's `.venv` on a Machine with an older `uv` (here `uv 0.9.22`, whose newest 3.14 links SQLite `3.50.4`) fails until someone updates `uv` and its Pythons — a Machine change a headless Run cannot make. The brief asks for the check to pass on old SQLite, so the fallback stays; the named failure message gives the floor option its useful half.
 - **Note:** the fallback will need a new case each time a migration uses syntax newer than the local SQLite. That is intended: the failure names the migration and version, and the choice (extend or raise the interpreter) is made then.
+- **Parity test may be skipped in CI.** The `python-test` job runs `uv sync` with no managed-Python preference; if it picks the runner's system Python (SQLite below 3.53), `test_rebuilt_schema_matches_native_migration_history` is skipped there and parity is checked only locally. Read the skip summary of the first CI run. If skipped: give that job managed Python (changes the interpreter for the whole suite) or accept parity as a local check.
+- **Note:** `_drop_not_null` restores `foreign_keys` but always leaves `legacy_alter_table` OFF. Seven migrations turn it ON for a span; none has a `DROP NOT NULL` inside one. Saving and restoring it like `foreign_keys` is two lines if one ever does.
+- **Note:** `_nullable` counts parentheses and commas in the stored `CREATE TABLE` text; a SQL comment holding either inside a table definition would misplace the column. Fails loudly or in the parity test; no table in history does this.
 
 ## Implementation findings
 

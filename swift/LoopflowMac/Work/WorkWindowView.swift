@@ -32,8 +32,8 @@ struct WorkWindowView: View {
             }
         }
         .overlay(alignment: .bottom) { NoticeView(center: window.notices) }
-        .sheet(item: $window.completing) { question in
-            CompleteChildrenSheet(window: window, question: question)
+        .sheet(item: $window.asking) { question in
+            EndWorkSheet(window: window, question: question)
         }
         .focusedSceneValue(\.workWindow, window)
         .onChange(of: window.store.projection.retainedSessions, initial: true) { _, sessions in

@@ -59,8 +59,27 @@ struct LiveWorkTransportTests {
         }
     }
 
-    @Test(.timeLimit(.minutes(1)), arguments: [TaskChildPolicy.rehome, .abandon])
-    func completeParentWithOpenChild(policy: TaskChildPolicy) async throws {
+    @Test(.timeLimit(.minutes(1)))
+    func abandonLeafRequiresConfirmation() async throws {
+        let fixture = try WorkCLIFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        try await fixture.prepare()
+        let work = try await fixture.createWork("Drop this approach")
+        try await withLiveWindow(fixture, showing: work) { window in
+            await window.triage(.abandon, works: [work])
+            let question = try #require(window.asking)
+            #expect(question.preview.parents.isEmpty)
+            #expect(try await window.store.detail(for: work).work.ended == nil)
+            await window.answer(question, with: nil)
+            #expect(try await window.store.detail(for: work).work.ended?.reason == .abandoned)
+            #expect(window.asking == nil)
+            #expect(window.notices.current == nil)
+            #expect(!window.canUndoTriage)
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: [WorkEnding.complete, .abandon], [TaskChildPolicy.rehome, .abandon])
+    func endParentWithOpenChild(ending: WorkEnding, policy: TaskChildPolicy) async throws {
         let fixture = try WorkCLIFixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }
         try await fixture.prepare()
@@ -68,15 +87,14 @@ struct LiveWorkTransportTests {
         let parent = try await fixture.createWork("Retry budget", under: ancestor)
         let child = try await fixture.createWork("Track attempts", under: parent)
         try await withLiveWindow(fixture, showing: child) { window in
-            await window.triage(.complete, works: [parent])
-            let question = try #require(window.completing)
+            await window.triage(WorkTriageAction(ending), works: [parent])
+            let question = try #require(window.asking)
             #expect(question.preview.moveTitle == "Move Children to Platform")
             #expect(question.preview.descendants == [child])
             await window.answer(question, with: policy)
-            let reopen = try #require(window.notices.current?.action, "\(window.notices.current?.text ?? "No notice")")
-            #expect(reopen.title == "Reopen")
             #expect(!window.canUndoTriage)
-            #expect(try await window.store.detail(for: parent).work.ended?.reason == .completed)
+            let reason = try await window.store.detail(for: parent).work.ended?.reason
+            #expect(reason == (ending == .complete ? .completed : .abandoned))
             let result = try await window.store.detail(for: child).work
             if policy == .rehome {
                 #expect(result.ended == nil)
@@ -84,6 +102,12 @@ struct LiveWorkTransportTests {
             } else {
                 #expect(result.ended?.reason == .abandoned)
             }
+            if ending == .abandon {
+                #expect(window.notices.current == nil)
+                return
+            }
+            let reopen = try #require(window.notices.current?.action, "\(window.notices.current?.text ?? "No notice")")
+            #expect(reopen.title == "Reopen")
             reopen.perform()
             try await awaitWorkChange { window.store.ended(parent) == false }
             #expect(try await window.store.detail(for: parent).work.ended == nil)
@@ -91,8 +115,8 @@ struct LiveWorkTransportTests {
         }
     }
 
-    @Test(.timeLimit(.minutes(1)))
-    func completeParentRefreshesAStaleSheetWithoutSettlingAnyChildren() async throws {
+    @Test(.timeLimit(.minutes(1)), arguments: [WorkEnding.complete, .abandon])
+    func endParentRefreshesAStaleSheetWithoutSettlingAnyChildren(ending: WorkEnding) async throws {
         let fixture = try WorkCLIFixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }
         try await fixture.prepare()
@@ -110,13 +134,14 @@ struct LiveWorkTransportTests {
             let window = store.window()
             let second = try await fixture.createWork("Limit retries", under: parent)
             #expect(store.projection.work(second) == nil)
-            await window.triage(.complete, works: [parent])
-            let original = try #require(window.completing)
+            await window.triage(WorkTriageAction(ending), works: [parent])
+            let original = try #require(window.asking)
             #expect(Set(original.preview.parents.flatMap(\.children).map(\.id)) == [first, second])
             let third = try await fixture.createWork("Report exhaustion", under: parent)
             await window.answer(original, with: .abandon)
-            let refreshed = try #require(window.completing, "\(window.notices.current?.text ?? "No question")")
+            let refreshed = try #require(window.asking, "\(window.notices.current?.text ?? "No question")")
             #expect(refreshed.id != original.id)
+            #expect(refreshed.ending == ending)
             #expect(Set(refreshed.preview.parents.flatMap(\.children).map(\.id)) == [first, second, third])
             #expect(window.notices.current == nil)
             for id in [parent, first, second, third] {

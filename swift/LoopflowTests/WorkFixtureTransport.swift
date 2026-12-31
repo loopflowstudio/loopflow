@@ -370,7 +370,7 @@ actor WorkFixtureTransport: WorkTransport {
         return phase != .merged
     }
 
-    func completionPreview(_ selection: [WorkId]) throws -> CompletionPreview {
+    func completionPreview(_ selection: [WorkId], ending: WorkEnding) throws -> CompletionPreview {
         if let error = failures[.completion] { throw error }
         let tree = WorkScopes(works: workList(includeEnded: true).works)
         let selected = Set(selection)
@@ -384,7 +384,7 @@ actor WorkFixtureTransport: WorkTransport {
             children(work.id).forEach(visit)
         }
         var parents: [CompletionParent] = []
-        for id in selection where !hasUnmergedPR(id) {
+        for id in selection where ending == .abandon || !hasUnmergedPR(id) {
             let direct = children(id)
             guard let parent = tree.works[id], parent.isOpen, !direct.isEmpty else { continue }
             direct.forEach(visit)
@@ -400,12 +400,17 @@ actor WorkFixtureTransport: WorkTransport {
         -> (revisions: Revisions?, settledChildren: Bool) {
         let hadChildren = works.values.contains { $0.parentId == work && $0.isOpen }
         try await recordTriage("complete", work, children: children)
-        return (try setWorkEnded(work, ended: true), hadChildren)
+        return (try setWorkEnded(work, reason: .completed), hadChildren)
+    }
+
+    func abandonWork(_ work: WorkId, children: TaskChildChoice?) async throws -> Revisions? {
+        try await recordTriage("abandon", work, children: children)
+        return try setWorkEnded(work, reason: .abandoned)
     }
 
     func reopenWork(_ work: WorkId) async throws -> Revisions? {
         try await recordTriage("reopen", work)
-        return try setWorkEnded(work, ended: false)
+        return try setWorkEnded(work, reason: nil)
     }
 
     func moveWork(_ work: WorkId, to parent: WorkId) throws {
@@ -417,10 +422,10 @@ actor WorkFixtureTransport: WorkTransport {
     }
 
     @discardableResult
-    func setWorkEnded(_ work: WorkId, ended: Bool) throws -> Revisions {
+    func setWorkEnded(_ work: WorkId, reason: WorkEndReason?) throws -> Revisions {
         guard let node = works[work] else { throw FixtureError.missingWork }
         var fields = try Self.fields(node)
-        fields["ended"] = ended ? ["at": 1_796_000_000, "reason": "completed"] as [String: Any] : NSNull()
+        fields["ended"] = reason.map { ["at": 1_796_000_000, "reason": $0.rawValue] as [String: Any] } ?? NSNull()
         works[work] = try Self.decode(fields) as Work
         publishWorkList()
         return workRevisions

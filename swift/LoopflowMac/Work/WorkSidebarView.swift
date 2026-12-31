@@ -79,19 +79,26 @@ struct WorkSidebarView: View {
 
             if !selection.isEmpty {
                 Rectangle().fill(palette.stageEdge).frame(height: Mark.hairline)
-                HStack(spacing: Spacing.xxs) {
-                    ForEach(WorkTriageAction.allCases, id: \.self) { action in
-                        Button(action.rawValue) { Task { await window.triage(action, works: selection) } }
-                            .buttonStyle(LoopflowButtonStyle(.quiet))
-                            .disabled(!window.canTriage(action, selection: selection))
-                    }
+                let actions = HStack(spacing: Spacing.xxs) {
+                    triageButton(.unattend, selection)
+                    triageButton(.pause, selection)
+                    triageButton(.complete, selection)
+                }
+                let remaining = HStack(spacing: Spacing.xxs) {
+                    triageButton(.abandon, selection)
                     Spacer(minLength: 0)
                     Button("Clear") { window.clearSidebarSelection() }
                         .buttonStyle(LoopflowButtonStyle(.quiet))
-                        .disabled(window.triaging)
+                        .fixedSize()
+                        .disabled(window.triaging || window.asking != nil)
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Spacing.xxs) { actions; remaining }
+                    VStack(alignment: .leading, spacing: Spacing.xxs) { actions; remaining }
                 }
                 .padding(.horizontal, Spacing.sm)
                 .padding(.vertical, Spacing.xs)
+                .accessibilityElement(children: .contain)
                 .accessibilityLabel("Batch triage, \(selection.count) selected")
             }
 
@@ -124,6 +131,13 @@ struct WorkSidebarView: View {
         .task(id: window.scope == nil) {
             if window.scope == nil { await window.store.observeRepositoryUsage() }
         }
+    }
+
+    private func triageButton(_ action: WorkTriageAction, _ selection: [WorkId]) -> some View {
+        Button(action.rawValue) { Task { await window.triage(action, works: selection) } }
+            .buttonStyle(LoopflowButtonStyle(.quiet))
+            .fixedSize()
+            .disabled(!window.canTriage(action, selection: selection))
     }
 
     private var scopeHeader: some View {

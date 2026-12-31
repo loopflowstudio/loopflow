@@ -509,8 +509,8 @@ workflow alongside it.
   **Abandon…**, and **Clear**. **Unattend** lets idle, unviewed Task
   conversations shut down cleanly and leaves branches and PRs intact.
   **Abandon…** checks the Machine for open children and always opens a
-  confirmation sheet before canceling open non-repository Work, closing its
-  PRs, and deleting its branches.
+  confirmation sheet before canceling open non-repository Work. See
+  [End Work](work.md#end-work) for when Loopflow closes PRs and removes branches.
   Press **⌘Z** outside a text field, terminal, or web view to undo the most
   recent **Unattend** or childless **Complete** action (from sidebar triage or
   Review). Undoing **Unattend** restores attendance without changing pages.
@@ -1296,8 +1296,11 @@ For **Complete**, one sheet appears only when a selected parent has open
 children outside the selection, skipping parents whose PR is recorded as
 unmerged. For **Abandon…**, Desktop always opens the confirmation sheet—even
 for childless Work or a parent with an open PR—and warns that abandoning
-cancels the Work, closes its PRs and deletes its branches. For example,
-**⌘-click** `LOO-12` (with an open PR and two open children) and click
+cancels the Work, closes its PRs and deletes its branches. If a dirty checkout
+or a running Session blocks [cleanup](work.md#end-work), cancellation still
+takes effect. Desktop and Mobile don’t report retained checkouts.
+
+For example, **⌘-click** `LOO-12` (with an open PR and two open children) and click
 **Abandon…**: the sheet asks `Abandon LOO-12? 2 children are open`, lists the
 two children outside the selection, and waits for your choice.
 

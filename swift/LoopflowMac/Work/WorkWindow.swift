@@ -105,56 +105,63 @@ final class WorkWindow {
         sidebarEntries.map(\.id).filter(selectedWorkIDs.contains)
     }
 
-    struct ChildQuestion: Identifiable {
+    struct EndingQuestion: Identifiable {
         let id = UUID()
-        let works: [WorkId]
+        let ending: WorkEnding
+        let works: [Work]
         let preview: CompletionPreview
     }
 
-    var completing: ChildQuestion?
+    var asking: EndingQuestion?
 
     func canTriage(_ action: WorkTriageAction, selection: [WorkId]) -> Bool {
-        !triaging && completing == nil && selection.contains { store.canApply(action, to: $0) }
+        !triaging && asking == nil && selection.contains { store.canApply(action, to: $0) }
     }
 
     private static let triageUnavailable = RegistryQueryError("Work is unavailable for this action.")
 
-    private func canCompleteWithoutAsking(_ works: [WorkId]) async -> Bool {
+    private func preview(_ ending: WorkEnding, for works: [Work]) async -> CompletionPreview? {
         do {
-            let preview = try await store.transport.completionPreview(works)
-            if preview.parents.isEmpty { return true }
-            completing = ChildQuestion(works: works, preview: preview)
+            return try await store.transport.completionPreview(works.map(\.id), ending: ending)
         } catch {
             notices.post(Notice("Couldn’t check open children", failure: FailureText(error)))
+            return nil
         }
-        return false
-    }
-
-    func answer(_ question: ChildQuestion, with policy: TaskChildPolicy) async {
-        guard completing?.id == question.id else { return }
-        completing = nil
-        let choice = TaskChildChoice(policy: policy, seen: question.preview.descendants)
-        await applyTriage(.complete, works: question.works, answer: choice)
     }
 
     func triage(_ action: WorkTriageAction, works: [WorkId]) async {
         guard canTriage(action, selection: works) else { return }
-        await applyTriage(action, works: works, answer: nil)
-    }
-
-    private func applyTriage(_ action: WorkTriageAction, works: [WorkId], answer: TaskChildChoice?) async {
         triaging = true
         defer { triaging = false }
-        if action == .complete, answer == nil {
-            let eligible = works.filter { store.canApply(action, to: $0) }
-            guard await canCompleteWithoutAsking(eligible) else { return }
+        if let ending = action.ending {
+            let eligible = works.filter { store.canApply(action, to: $0) }.compactMap(store.projection.work)
+            guard let preview = await preview(ending, for: eligible) else { return }
+            if ending == .abandon || !preview.parents.isEmpty {
+                asking = EndingQuestion(ending: ending, works: eligible, preview: preview)
+                return
+            }
         }
+        await write(action, works: works, children: nil)
+    }
+
+    func answer(_ question: EndingQuestion, with policy: TaskChildPolicy?) async {
+        guard asking?.id == question.id else { return }
+        asking = nil
+        triaging = true
+        defer { triaging = false }
+        let choice = policy.map { TaskChildChoice(policy: $0, seen: question.preview.descendants) }
+        await write(WorkTriageAction(question.ending), works: question.works.map(\.id), children: choice)
+    }
+
+    private func write(_ action: WorkTriageAction, works: [WorkId], children: TaskChildChoice?) async {
         var undoable: [WorkId] = []
         var parents: [Work] = []
-        var unanswered: [(id: WorkId, error: ServerError)] = []
+        var unanswered: [(work: Work, error: ServerError)] = []
         var failed = false
         // The sidebar is in preorder. Resolve selected children before their parent.
         for id in works.reversed() {
+            // The open-only feed can drop the parent before the write returns.
+            let work = store.projection.work(id)
             do {
                 guard store.canApply(action, to: id) else { throw Self.triageUnavailable }
                 switch action {
@@ -164,10 +171,12 @@ final class WorkWindow {
                 case .pause:
                     guard let run = store.currentRun(of: id) else { continue }
                     try await store.transport.pauseWork(id, run: run)
+                case .abandon:
+                    let revisions = try await store.transport.abandonWork(id, children: children)
+                    store.confirm(id, ended: true, at: revisions)
                 case .complete:
-                    // The open-only feed can drop the parent before the write returns.
-                    guard let work = store.projection.work(id) else { throw Self.triageUnavailable }
-                    let receipt = try await store.transport.completeWork(id, children: answer)
+                    guard let work else { throw Self.triageUnavailable }
+                    let receipt = try await store.transport.completeWork(id, children: children)
                     store.confirm(id, ended: true, at: receipt.revisions)
                     if receipt.settledChildren {
                         parents.append(work)
@@ -176,8 +185,8 @@ final class WorkWindow {
                     }
                 }
                 selectedWorkIDs.remove(id)
-            } catch let error as ServerError where action == .complete && error.openChildren {
-                unanswered.append((id, error))
+            } catch let error as ServerError where action.ending != nil && error.openChildren {
+                if let work { unanswered.append((work, error)) }
             } catch {
                 failed = true
                 notices.post(store.triageFailure(action.verb, for: id, error: error))
@@ -196,12 +205,18 @@ final class WorkWindow {
             }))
         }
         // Recheck only refused parents so a failed selected child now appears.
-        if let refusal = unanswered.first, await canCompleteWithoutAsking(unanswered.reversed().map(\.id)) {
-            notices.post(store.triageFailure(action.verb, for: refusal.id, error: refusal.error))
+        if let ending = action.ending, let refusal = unanswered.first {
+            let refused = unanswered.reversed().map(\.work)
+            guard let preview = await preview(ending, for: refused) else { return }
+            if preview.parents.isEmpty {
+                notices.post(store.triageFailure(action.verb, for: refusal.work.id, error: refusal.error))
+            } else {
+                asking = EndingQuestion(ending: ending, works: refused, preview: preview)
+            }
         }
     }
 
-    var canUndoTriage: Bool { !triaging && completing == nil && !undoBatches.isEmpty }
+    var canUndoTriage: Bool { !triaging && asking == nil && !undoBatches.isEmpty }
 
     func undoTriage() async {
         guard canUndoTriage, let batch = undoBatches.popLast() else { return }

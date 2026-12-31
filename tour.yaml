@@ -1,0 +1,17 @@
+at: b16af5792daec9ba0c5504116ce346c1d8ec94cf
+first:
+  - path: docs/config.md
+    why: Behavior and wire shape in prose
+  - path: rust/loopflow-model/src/contract/mod.rs
+    why: AgentOrder and SkillRoute wire types
+  - path: rust/loopflow-execution/src/engine/config.rs
+    why: Shared route resolution and prefer write
+  - path: rust/loopflow/src/lf/commands/config/
+    why: Terminal matrix reading the same routes
+  - path: swift/LoopflowMac/Work/WorkRoutingMatrixView.swift
+    why: Desktop table and edit sheet
+hide:
+  - path: rust/loopflow-execution/tests/fixtures/dto/
+    why: Pinned wire fixtures
+  - path: tests/fixtures/dto/
+    why: Pinned wire fixtures

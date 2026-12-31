@@ -6868,7 +6868,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Read a compiled Review page retained on this Machine.",
+          "description": "Read a Review page retained on this Machine.",
           "examples": [
             {
               "kind": "work.review.page",

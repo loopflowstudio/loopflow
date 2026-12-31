@@ -176,7 +176,7 @@ pub enum Read {
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
     },
-    /// Read a compiled Review page retained on this Machine.
+    /// Read a Review page retained on this Machine.
     #[serde(rename = "work.review.page")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::RetainedReviewPage>()))]
     WorkReviewPage {

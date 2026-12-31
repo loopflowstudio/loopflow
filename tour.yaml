@@ -1,0 +1,6 @@
+at: 0f9cc6b8fbd0d6cc8976ea267e1a0f1d75776af6
+first:
+  - path: .lf/qa/iphone-simulator.md
+    why: Documented mount, lookup, keyboard rules
+  - path: swift/LoopflowiOSTests/SimulatorCapture.swift
+    why: Pause removed; until, mounted, keyboard stub

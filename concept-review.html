@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Concept review — float shadow on Notices (plan, before code)</title>
+<title>Concept review — float shadow on Notices (built, 2e5f5d8b10)</title>
 <style>
 /* Written by scripts/theme_catalogue.py from Loopflow Light and Loopflow Dark. Do not edit.
  * Override individual properties in .lf/theme.css. */
@@ -1151,59 +1151,83 @@ button.lf-mark-number {
 </head>
 <body>
 <main class="lf-page">
-<h1>Concept review — float shadow on Notices (plan, before code)</h1>
+<h1>Concept review — float shadow on Notices (built, <code data-no-check>2e5f5d8b10</code>)</h1>
 
-<p>Area: the shadow under a floating Notice, from the theme file key <code>loopflow-shadow</code> to the pixels around the pill on an iPhone sheet. Setup it serves: one iPhone on Loopflow Light, Loopflow Dark or Terracotta, showing a Notice over a sheet. No code exists on this branch yet; this reviews <code>.lf/scratch/plan.md</code> against <code>HEAD</code> and against the previous Task's captures.</p>
+<p>Area: the shadow under a floating Notice, from the theme file key <code>loopflow-shadow</code> to the pixels around the pill on an iPhone sheet. Setup it serves: one iPhone on Loopflow Light, Loopflow Dark or Terracotta, showing a Notice over a sheet. This pass reviews the committed change against the head Simulator captures.</p>
 
-<p><strong>Verdict: the plan's model is right.</strong> One stored colour, one projected paint, one caller. The numbers below check the plan against real pixels and correct two of its claims.</p>
+<p><strong>Verdict: advance.</strong> The stored tint and the cast paint are now two things in code as they are in the design doc, the change is one line with one caller, and the captures match the numbers the plan predicted to the level.</p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
-<thead><tr><th>Domain concept</th><th>Code</th><th>Match</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Match</th></tr></thead>
 <tbody>
-<tr><td>Shadow <em>tint</em> a theme chooses</td><td><code>PaletteDefinition.shadow</code> (<code>ThemeRGB</code>), key <code>loopflow-shadow</code></td><td>Matches. Two readers: the Swift projection and the web page root (<code>scripts/theme_catalogue.py:508</code>). The plan listed only the first.</td></tr>
-<tr><td>Shadow <em>paint</em> a float casts (<code>DESIGN.md:88</code>: <code>0.12</code> light / <code>0.22</code> dark)</td><td><code>LoopflowPalette.shadow</code> returns the tint opaque</td><td><strong>Mismatch — the bug.</strong> The projection drops the half of the recipe that makes it a shadow. The plan fixes it where it lives.</td></tr>
-<tr><td>Float edge (<code>1 pt borderStrong</code>)</td><td><code>Notice.swift:228</code> strokes <code>palette.border</code></td><td>Mismatch, deferred. On Loopflow Light the stroke is <code>#e8e8e5</code> on a <code>#e9e9e6</code> fill: one level apart, so no visible border.</td></tr>
-<tr><td>"One tight recipe for floats"</td><td>SwiftUI <code>.shadow</code> on iPhone, AppKit <code>panel.hasShadow</code> on Desktop, <code>0 8px 26px</code> / <code>0 10px 30px</code> on web pages</td><td>Three recipes. Outside this change.</td></tr>
+<tr><td>Shadow <em>tint</em> a theme chooses</td><td><code>PaletteDefinition.shadow</code> (<code>ThemeRGB</code>), key <code>loopflow-shadow</code></td><td>Matches. Untouched; still two readers (the Swift projection and <code>scripts/theme_catalogue.py:508</code>).</td></tr>
+<tr><td>Shadow <em>paint</em> a float casts (<code>DESIGN.md:88</code>: <code>0.12</code> light / <code>0.22</code> dark)</td><td><code>LoopflowPalette.shadow</code> = tint at <code>isDark ? 0.22 : 0.12</code></td><td><strong>Matches now.</strong> This was the bug; the rule lives in the projection, beside <code>stageEdge</code>, so a second float cannot forget it.</td></tr>
+<tr><td>Float edge (<code>1 pt borderStrong</code>)</td><td><code>Notice.swift:228</code> strokes <code>palette.border</code></td><td>Mismatch, deferred (d1). The Light capture below reads as a clear card without it.</td></tr>
+<tr><td>"One tight recipe for floats"</td><td>SwiftUI <code>.shadow</code> inline, AppKit <code>panel.hasShadow</code> on an attached Desktop panel, wide <code>rgba</code> shadows on web pages</td><td>Three recipes, deferred (d2). Outside this change.</td></tr>
+</tbody>
+</table>
+
+<h2>Review targets</h2>
+
+<p><code>plan.md</code> carries no <code>## Review targets</code>. The plan's headless acceptance check stands in:</p>
+
+<table>
+<thead><tr><th>Check</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td>Unit: alpha <code>0.12</code> light, <code>0.22</code> dark, custom tint kept</td><td>Met. <code>WorkPaletteTests/floatingShadow</code> fails on base, passes at head (plan Verification). The wider filter is left to gate/CI.</td></tr>
+<tr><td>Light: darkest pixel in the 9 pt band above the pill <code>&gt;= 240</code></td><td>Met, re-measured this pass: <code>155 → 243</code> above, <code>105 → 237</code> below. Predicted <code>243</code> / <code>237</code>.</td></tr>
+<tr><td>Header divider stays clean</td><td>Met. Under the divider the centre column reads <code>254</code> (was <code>249</code> falling to <code>159</code>).</td></tr>
+<tr><td>Dark themes keep separation</td><td>Met. Loopflow Dark: ground <code>44</code>, border <code>76</code>, fill <code>64</code>; Terracotta: <code>36</code> / <code>68</code> / <code>56</code>. The black glow (<code>27</code>, <code>22</code>) is gone and the pill does not flatten.</td></tr>
+<tr><td>Pill interior and position unchanged</td><td>Met. Border and fill rows are identical base to head in all three themes.</td></tr>
 </tbody>
 </table>
 
 <h2>Biggest mismatch &amp; recommendation</h2>
 
-<p>The stored tint and the cast paint are two concepts with one name, and the projection treated them as the same value. Keep both; give the projection the opacity rule. Proposed, not yet written:</p>
+<p>It was one name for two concepts, and it is fixed where it lived. Nothing further recommended here.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<div class="lf-codeblock" data-path="swift/LoopflowDesign/Tokens/BrandColors.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Tokens/BrandColors.swift</span><span class="lf-codeblock-range">:76-92</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>    public var paneFocusedBorder: Color { definition.stage == definition.desk ? borderActive : stageEdge }</td></tr>
-<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>    public var stageEdge: Color { text.opacity(isDark ? 0.16 : 0.20) }</td></tr>
-<tr class="lf-code-row" data-line="78"><td class="lf-ln lf-ln-single">78</td><td>    public var requestTint: Color { text.opacity(PaletteDefinition.requestOpacity) }</td></tr>
-<tr class="lf-code-row" data-line="79"><td class="lf-ln lf-ln-single">79</td><td>    var codeWell: Color { definition.codeWell.color }</td></tr>
-<tr class="lf-code-row" data-line="80"><td class="lf-ln lf-ln-single">80</td><td>    public var border: Color { definition.border.color }</td></tr>
-<tr class="lf-code-row" data-line="81"><td class="lf-ln lf-ln-single">81</td><td>    public var borderStrong: Color { definition.borderStrong.color }</td></tr>
-<tr class="lf-code-row" data-line="82"><td class="lf-ln lf-ln-single">82</td><td>    public var borderActive: Color { definition.borderActive.color }</td></tr>
-<tr class="lf-code-row" data-line="83"><td class="lf-ln lf-ln-single">83</td><td>    public var text: Color { definition.text.color }</td></tr>
-<tr class="lf-code-row" data-line="84"><td class="lf-ln lf-ln-single">84</td><td>    public var textSecondary: Color { definition.textSecondary.color }</td></tr>
-<tr class="lf-code-row" data-line="85"><td class="lf-ln lf-ln-single">85</td><td>    public var textTertiary: Color { definition.textTertiary.color }</td></tr>
-<tr class="lf-code-row" data-line="86"><td class="lf-ln lf-ln-single">86</td><td>    public var accent: Color { definition.accent.color }</td></tr>
-<tr class="lf-code-row" data-line="87"><td class="lf-ln lf-ln-single">87</td><td>    public var accentHover: Color { definition.accentHover.color }</td></tr>
-<tr class="lf-code-row" data-line="88"><td class="lf-ln lf-ln-single">88</td><td>    public var accentPressed: Color { definition.accentPressed.color }</td></tr>
-<tr class="lf-code-row" data-line="89"><td class="lf-ln lf-ln-single">89</td><td>    public var accentInk: Color { definition.accentInk.color }</td></tr>
-<tr class="lf-code-row" data-line="90"><td class="lf-ln lf-ln-single">90</td><td>    public var accentText: Color { definition.accentText.color }</td></tr>
-<tr class="lf-code-row" data-line="91"><td class="lf-ln lf-ln-single">91</td><td>    public var emphasisInk: Color { definition.emphasisInk.color }</td></tr>
-<tr class="lf-code-row" data-line="92"><td class="lf-ln lf-ln-single">92</td><td>    public var shadow: Color { definition.shadow.color }</td></tr>
+<div class="lf-codeblock" data-path="swift/LoopflowDesign/Tokens/BrandColors.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Tokens/BrandColors.swift</span><span class="lf-codeblock-range">:76-92 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="76"><td class="lf-ln lf-ln-single">76</td><td>    public var paneFocusedBorder: Color { definition.stage == definition.desk ? borderActive : stageEdge }</td></tr>
+<tr class="lf-code-row" data-old-line="77"><td class="lf-ln lf-ln-single">77</td><td>    public var stageEdge: Color { text.opacity(isDark ? 0.16 : 0.20) }</td></tr>
+<tr class="lf-code-row" data-old-line="78"><td class="lf-ln lf-ln-single">78</td><td>    public var requestTint: Color { text.opacity(PaletteDefinition.requestOpacity) }</td></tr>
+<tr class="lf-code-row" data-old-line="79"><td class="lf-ln lf-ln-single">79</td><td>    var codeWell: Color { definition.codeWell.color }</td></tr>
+<tr class="lf-code-row" data-old-line="80"><td class="lf-ln lf-ln-single">80</td><td>    public var border: Color { definition.border.color }</td></tr>
+<tr class="lf-code-row" data-old-line="81"><td class="lf-ln lf-ln-single">81</td><td>    public var borderStrong: Color { definition.borderStrong.color }</td></tr>
+<tr class="lf-code-row" data-old-line="82"><td class="lf-ln lf-ln-single">82</td><td>    public var borderActive: Color { definition.borderActive.color }</td></tr>
+<tr class="lf-code-row" data-old-line="83"><td class="lf-ln lf-ln-single">83</td><td>    public var text: Color { definition.text.color }</td></tr>
+<tr class="lf-code-row" data-old-line="84"><td class="lf-ln lf-ln-single">84</td><td>    public var textSecondary: Color { definition.textSecondary.color }</td></tr>
+<tr class="lf-code-row" data-old-line="85"><td class="lf-ln lf-ln-single">85</td><td>    public var textTertiary: Color { definition.textTertiary.color }</td></tr>
+<tr class="lf-code-row" data-old-line="86"><td class="lf-ln lf-ln-single">86</td><td>    public var accent: Color { definition.accent.color }</td></tr>
+<tr class="lf-code-row" data-old-line="87"><td class="lf-ln lf-ln-single">87</td><td>    public var accentHover: Color { definition.accentHover.color }</td></tr>
+<tr class="lf-code-row" data-old-line="88"><td class="lf-ln lf-ln-single">88</td><td>    public var accentPressed: Color { definition.accentPressed.color }</td></tr>
+<tr class="lf-code-row" data-old-line="89"><td class="lf-ln lf-ln-single">89</td><td>    public var accentInk: Color { definition.accentInk.color }</td></tr>
+<tr class="lf-code-row" data-old-line="90"><td class="lf-ln lf-ln-single">90</td><td>    public var accentText: Color { definition.accentText.color }</td></tr>
+<tr class="lf-code-row" data-old-line="91"><td class="lf-ln lf-ln-single">91</td><td>    public var emphasisInk: Color { definition.emphasisInk.color }</td></tr>
+<tr class="lf-code-row" data-old-line="92"><td class="lf-ln lf-ln-single">92</td><td>    public var shadow: Color { definition.shadow.color }</td></tr>
 </tbody></table></div></div>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<pre><code>// proposed — line 92 only
-public var shadow: Color { definition.shadow.color.opacity(isDark ? 0.22 : 0.12) }</code></pre>
-<p>Same shape as <code>stageEdge</code> on line 77. The sole caller stays as it is:</p>
+<div class="lf-codeblock" data-path="swift/LoopflowDesign/Tokens/BrandColors.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Tokens/BrandColors.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -89,7 +89,7 @@ public struct LoopflowPalette: Sendable {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="89" data-line="89"><td class="lf-ln lf-ln-old">89</td><td class="lf-ln lf-ln-new">89</td><td class="lf-sign"> </td><td>    public var accentInk: Color { definition.accentInk.color }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="90" data-line="90"><td class="lf-ln lf-ln-old">90</td><td class="lf-ln lf-ln-new">90</td><td class="lf-sign"> </td><td>    public var accentText: Color { definition.accentText.color }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="91" data-line="91"><td class="lf-ln lf-ln-old">91</td><td class="lf-ln lf-ln-new">91</td><td class="lf-sign"> </td><td>    public var emphasisInk: Color { definition.emphasisInk.color }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="92"><td class="lf-ln lf-ln-old">92</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    public var shadow: Color { definition.shadow.color }</td></tr>
+<tr class="lf-add lf-code-row" data-line="92"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">92</td><td class="lf-sign">+</td><td>    public var shadow: Color { definition.shadow.color.opacity(isDark ? 0.22 : 0.12) }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="93" data-line="93"><td class="lf-ln lf-ln-old">93</td><td class="lf-ln lf-ln-new">93</td><td class="lf-sign"> </td><td>    public var diffAdded: DiffHighlight { DiffHighlight(word: definition.diffAdded.color) }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="94" data-line="94"><td class="lf-ln lf-ln-old">94</td><td class="lf-ln lf-ln-new">94</td><td class="lf-sign"> </td><td>    public var diffRemoved: DiffHighlight { DiffHighlight(word: definition.diffRemoved.color) }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="95" data-line="95"><td class="lf-ln lf-ln-old">95</td><td class="lf-ln lf-ln-new">95</td><td class="lf-sign"> </td><td>    public var warning: Color { definition.warningInk.color }</td></tr>
+</tbody></table></div></div>
+<p>The sole caller is untouched:</p>
 <div class="lf-codeblock" data-path="swift/Loopflow/Services/Notice.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/Notice.swift</span><span class="lf-codeblock-range">:157-160</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="157"><td class="lf-ln lf-ln-single">157</td><td>                pill</td></tr>
 <tr class="lf-code-row" data-line="158"><td class="lf-ln lf-ln-single">158</td><td>                    .compositingGroup()</td></tr>
@@ -1215,40 +1239,25 @@ public var shadow: Color { definition.shadow.color.opacity(isDark ? 0.22 : 0.12)
 </div>
 
 
-<h3>What the previous Task's captures say</h3>
+<h3>Captures, base above head</h3>
 
-<p>Centre column of <code>notice-sheet-Loopflow-Light.png</code> from <code>9c661d</code> (3x, opaque shadow). Sheet ground <code>255</code>, pill border at row 355, header divider at row 318.</p>
+<p><code>notice-sheet-*.png</code> from the iPhone Simulator at 3x, cropped to the header and pill.</p>
 
-<img width="1170" height="750" data-lf-src="screenshots/prior/crop-light.png"  alt="Loopflow Light sheet with an opaque black halo around the Notice pill, reaching the header divider">
+<img width="1170" height="1300" data-lf-src="screenshots/prior/cmp-Loopflow-Light.png"  alt="Loopflow Light: the opaque black halo around the Notice pill at base, and a faint tight shadow at head with a clean header divider">
 
-<table>
-<thead><tr><th>Where</th><th>Today (opaque)</th><th>Shadow coverage</th><th>Predicted at 0.12</th></tr></thead>
-<tbody>
-<tr><td>Row above the pill's top border</td><td><code>155</code></td><td>39%</td><td><code>243</code></td></tr>
-<tr><td>Row below the pill's bottom border</td><td><code>105</code></td><td>59%</td><td><code>237</code></td></tr>
-<tr><td>Just under the header divider (12 pt above the pill)</td><td><code>244</code></td><td>4%</td><td><code>254</code></td></tr>
-<tr><td>Pill border / fill</td><td><code>232</code> / <code>233</code></td><td>—</td><td>unchanged</td></tr>
-</tbody>
-</table>
-
-<ul>
-<li>The plan's gate (<code>&gt;= rgb(240)</code> in the 9 pt band above the pill) is reachable with a margin of three levels. The plan now records the predicted <code>243</code> so a miss reads as a real difference.</li>
-<li>The halo already touches the header divider today. At <code>0.12</code> that tail is half a percent, so <code>radius: 8</code> can stay; the "next lever is <code>radius: 4</code>" in <code>questions.md</code> #2 is unlikely to be needed.</li>
-<li>On Loopflow Dark the same arithmetic gives <code>43 → 39</code> at the top edge. The shadow is close to nothing there; fill (<code>62</code> on <code>43</code>) and border (<code>75</code>) carry the pill. That agrees with <code>questions.md</code> #1.</li>
-</ul>
+<img width="1170" height="1300" data-lf-src="screenshots/prior/cmp-Loopflow-Dark.png"  alt="Loopflow Dark: a black glow under the pill at base, none at head; the pill's lighter fill and border still separate it from the sheet">
 
 <h2>Findings</h2>
 
-<div class="lf-decision" data-decision-id="f1">
+<div class="lf-decision" data-decision-id="d1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">The Light pill has no visible border; the plan said it did</span>
+    <span class="lf-decision-title">The Light pill has no visible border</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work — corrected in the plan, no code.</em> The plan's Visual Intent said the pill is "separated first by <code>surfaceElement</code> ground and <code>1 pt</code> border". On Loopflow Light the border is one level from the fill, so after the change the pill is a <code>233</code> card on a <code>255</code> sheet with a faint shadow and no line. That is probably the quiet layer the outcome asks for.</p>
-<p>If the head capture reads edgeless, the lever is the other half of <code>DESIGN.md:88</code>: stroke <code>palette.borderStrong</code> (<code>#d9d9d5</code>, sixteen levels below the fill) at <code>Notice.swift:228</code>. Someone would see a thin grey outline on every Notice, including the Desktop panel and the catalog specimen. One token, reversible. Deferred to <code>ship-review</code> with the captures in hand.</p>
+<p><em>Separate outcome if wanted; one token, reversible.</em> At head the Light pill is a <code>233</code> card on a <code>255</code> sheet with a faint shadow and no line. It reads as a distinct quiet layer in the capture above, so the "if it reads edgeless" trigger did not fire. Stroking <code>palette.borderStrong</code> at <code>Notice.swift:228</code> would bring the code to <code>DESIGN.md:88</code> and put a thin grey outline on every Notice, including the Desktop panel and catalog specimen. Carried to <code>ship-review</code>.</p>
 </div>
-  <div data-choice="f1" data-label="The Light pill has no visible border; the plan said it did">
+  <div data-choice="d1" data-label="The Light pill has no visible border">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1256,15 +1265,15 @@ public var shadow: Color { definition.shadow.color.opacity(isDark ? 0.22 : 0.12)
 </div>
 
 
-<div class="lf-decision" data-decision-id="f2">
+<div class="lf-decision" data-decision-id="d2">
   <div class="lf-decision-head">
     <span class="lf-decision-title">Three shadow recipes behind &#39;one tight recipe for floats&#39;</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Separate outcome, small Task each if wanted.</em> Desktop Notices take AppKit's panel shadow; web pages get <code>0 8px 26px</code> at <code>0.14</code> and <code>0 10px 30px</code> at <code>0.44</code> from <code>scripts/theme_catalogue.py:518-522</code>, which are the wide ambient shadows <code>DESIGN.md:88</code> forbids "everywhere". Nothing here blocks the Notice fix, and the plan already excludes the Desktop panel. Either the web tokens tighten or the doc says the recipe is for native floats.</p>
+<p><em>Separate outcome, small Task each if wanted.</em> An attached Desktop panel takes AppKit's shadow; web pages get <code>0 8px 26px</code> / <code>0 10px 30px</code> from <code>scripts/theme_catalogue.py:518-522</code>. Either those tighten or the doc scopes the recipe to native floats. Unchanged by this work.</p>
 </div>
-  <div data-choice="f2" data-label="Three shadow recipes behind &#39;one tight recipe for floats&#39;">
+  <div data-choice="d2" data-label="Three shadow recipes behind &#39;one tight recipe for floats&#39;">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1272,15 +1281,15 @@ public var shadow: Color { definition.shadow.color.opacity(isDark ? 0.22 : 0.12)
 </div>
 
 
-<div class="lf-decision" data-decision-id="f3">
+<div class="lf-decision" data-decision-id="d3">
   <div class="lf-decision-head">
     <span class="lf-decision-title">loopflow-shadow is #000000 in all 24 themes</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Note.</em> Tested deleting it: the key has two readers, a Theme Editor swatch, and a Ghostty fallback to ANSI colour 0, and removal changes the theme file format for personal themes. It earns its place only as a tint a personal theme may set. No evidence anyone has. Not this work.</p>
+<p><em>Note.</em> The key survives only as a tint a personal theme may set; the new test pins that a non-black tint keeps its RGB. No evidence anyone has set one.</p>
 </div>
-  <div data-choice="f3" data-label="loopflow-shadow is #000000 in all 24 themes">
+  <div data-choice="d3" data-label="loopflow-shadow is #000000 in all 24 themes">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1288,15 +1297,15 @@ public var shadow: Color { definition.shadow.color.opacity(isDark ? 0.22 : 0.12)
 </div>
 
 
-<div class="lf-decision" data-decision-id="f4">
+<div class="lf-decision" data-decision-id="d4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">The planned unit test restates the constant 24 times</span>
+    <span class="lf-decision-title">Desktop&#39;s inline shadow changed too; the attached panel was not exercised</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Note.</em> What breaks when this breaks is "a float casts an opaque shadow" and "a theme's tint is lost". One light theme, one dark theme and one tinted custom definition cover both. The plan now says that instead of every built-in.</p>
+<p><em>Note for ship-review.</em> The plan first predicted Desktop captures would not move. They did: offscreen hosts have no parent window, so they render the inline <code>NoticeView</code> and its SwiftUI shadow, and <code>desktop-work-notice-refusal-*</code> and <code>desktop-memory-save-*</code> show the softened ring. That is the same consumer, correctly softened. A real attached <code>NSPanel</code> keeps the system shadow and cannot be captured headless. Six other Desktop captures differed outside Notices (temporary paths, sub-four-level noise, one garbled terminal render); none reads <code>palette.shadow</code>.</p>
 </div>
-  <div data-choice="f4" data-label="The planned unit test restates the constant 24 times">
+  <div data-choice="d4" data-label="Desktop&#39;s inline shadow changed too; the attached panel was not exercised">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1305,9 +1314,9 @@ public var shadow: Color { definition.shadow.color.opacity(isDark ? 0.22 : 0.12)
 
 
 <h2>Open questions</h2>
-<p>None that cannot be undone. <code>questions.md</code> #1–#3 stand, with #2 updated by the measurements above.</p>
+<p>None that cannot be undone. <code>questions.md</code> #1 (dark at <code>0.22</code>) is answered by the dark captures: the pill keeps its lift. #2 and #3 stand as recorded.</p>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"6acf8c"},"steer":{"kind":"work","work_id":"6acf8c71-2440-8842-b9be-babf6c667700"},"operations":[],"images":[{"src":"screenshots/prior/crop-light.png","path":".lf/scratch/screenshots/prior/crop-light.png","sha256":"c5aa04166bb36a435814c98b30536587e21085b87f05bcc6b2b13e70fede0b2f","width":1170,"height":750,"mime":"image/png"}],"base":"3fa51e45db9af1fd8cd69d0de2e5dac172960e9f","head":"3fa51e45db","path":".lf/scratch/concept-review.html","build_id":"62dae5b750d2f0ae","controls":[{"kind":"choice","id":"f1","label":"The Light pill has no visible border; the plan said it did","reference":"`.lf/scratch/concept-review.html` § The Light pill has no visible border; the plan said it did: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Three shadow recipes behind 'one tight recipe for floats'","reference":"`.lf/scratch/concept-review.html` § Three shadow recipes behind 'one tight recipe for floats': ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"loopflow-shadow is #000000 in all 24 themes","reference":"`.lf/scratch/concept-review.html` § loopflow-shadow is #000000 in all 24 themes: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"The planned unit test restates the constant 24 times","reference":"`.lf/scratch/concept-review.html` § The planned unit test restates the constant 24 times: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":66,"min_revision":66}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"6acf8c"},"steer":{"kind":"work","work_id":"6acf8c71-2440-8842-b9be-babf6c667700"},"operations":[],"images":[{"src":"screenshots/prior/cmp-Loopflow-Dark.png","path":".lf/scratch/screenshots/prior/cmp-Loopflow-Dark.png","sha256":"b416ce557dcf6c3dd634b93911fb9ce4ac5b43cd9b784bf055b8d3c03952b7c8","width":1170,"height":1300,"mime":"image/png"},{"src":"screenshots/prior/cmp-Loopflow-Light.png","path":".lf/scratch/screenshots/prior/cmp-Loopflow-Light.png","sha256":"e059de73aff004aaf147cd9f30f4173c57f4c38aed7c3f7a9da77364d2bdbcf6","width":1170,"height":1300,"mime":"image/png"}],"base":"3fa51e45db9af1fd8cd69d0de2e5dac172960e9f","head":"2e5f5d8b10","path":".lf/scratch/concept-review.html","build_id":"806636c5b3330a54","controls":[{"kind":"choice","id":"d1","label":"The Light pill has no visible border","reference":"`.lf/scratch/concept-review.html` § The Light pill has no visible border: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d2","label":"Three shadow recipes behind 'one tight recipe for floats'","reference":"`.lf/scratch/concept-review.html` § Three shadow recipes behind 'one tight recipe for floats': ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d3","label":"loopflow-shadow is #000000 in all 24 themes","reference":"`.lf/scratch/concept-review.html` § loopflow-shadow is #000000 in all 24 themes: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d4","label":"Desktop's inline shadow changed too; the attached panel was not exercised","reference":"`.lf/scratch/concept-review.html` § Desktop's inline shadow changed too; the attached panel was not exercised: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":66,"min_revision":66}}</script>
 <script>
 (function () {
   "use strict";

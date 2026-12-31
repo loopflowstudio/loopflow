@@ -1084,9 +1084,12 @@ impl Read {
             Self::WorkReviewPr { work_id, .. } => {
                 value(&super::work::review_pr(None, work_id.as_str())?)
             }
-            Self::WorkCompletion { work_ids } => value(
-                &loopflow_execution::ops::work::completion_preview(work_ids)?,
-            ),
+            Self::WorkCompletion { work_ids } => {
+                value(&loopflow_execution::ops::work::completion_preview(
+                    work_ids,
+                    loopflow_model::contract::WorkEnding::Complete,
+                )?)
+            }
             Self::WorkProof { work_id: work, .. } => {
                 use loopflow_execution::{store, transcript::proof};
                 let missing = || {

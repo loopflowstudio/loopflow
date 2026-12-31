@@ -2410,8 +2410,6 @@ pub fn task_complete(
     note: Option<&str>,
     children: Option<&loopflow_storage::sqlite::children::ChildChoice>,
 ) -> OpsResult<TaskCompletion> {
-    use loopflow_storage::sqlite::children::ChildPolicy;
-
     block_on_task(async {
         let (store, mut task) = resolve_saved_task(repo, None, issue).await?;
         let label = store.sqlite.work_label(&task.id).map_err(task_error)?;
@@ -2469,18 +2467,7 @@ pub fn task_complete(
                 .map_err(task_error)?;
             return Err(task_error(refusal));
         }
-        let open = store
-            .sqlite
-            .check_completion_children(&task.id, children)
-            .map_err(completion_error)?;
-        if open && children.is_none() {
-            return Err(open_children_error(open_children_refusal(&store, &task)?));
-        }
-        if open && children.is_some_and(|choice| choice.policy == ChildPolicy::Abandon) {
-            if let Some(refusal) = live_abandon_refusal(&store, &task)? {
-                return Err(refused(refusal));
-            }
-        }
+        check_child_choice(&store, &task, children)?;
         let completion = store
             .sqlite
             .complete_task_now(&task, note, children)
@@ -2499,6 +2486,28 @@ pub fn task_complete(
             rehomed_to: completion.rehomed_to,
         })
     })
+}
+
+fn check_child_choice(
+    store: &SharedStore,
+    task: &Task,
+    children: Option<&loopflow_storage::sqlite::children::ChildChoice>,
+) -> OpsResult<()> {
+    use loopflow_storage::sqlite::children::ChildPolicy;
+
+    let open = store
+        .sqlite
+        .check_completion_children(&task.id, children)
+        .map_err(completion_error)?;
+    if open && children.is_none() {
+        return Err(open_children_error(open_children_refusal(store, task)?));
+    }
+    if open && children.is_some_and(|choice| choice.policy == ChildPolicy::Abandon) {
+        if let Some(refusal) = live_abandon_refusal(store, task)? {
+            return Err(refused(refusal));
+        }
+    }
+    Ok(())
 }
 
 /// Input refused before anything was written.

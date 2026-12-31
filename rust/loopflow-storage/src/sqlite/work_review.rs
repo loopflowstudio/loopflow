@@ -61,11 +61,8 @@ ORDER BY page.is_open DESC,page.rank DESC,page.id DESC"
 
 fn workspaces_sql() -> String {
     let binding = "COALESCE(s.bound_at,s.created_at) AS bound_at";
-    let hosted = super::sessions::listed_sessions_sql(
-        "AND COALESCE(s.task_id,s.wave_id) IN (SELECT id FROM subtree)",
-        binding,
-        binding,
-    );
+    let hosted =
+        super::sessions::listed_sessions_sql("IN (SELECT id FROM subtree)", binding, binding);
     // Resolve each Session's Workspace once. Only unbound Workspaces need
     // an owner, chosen from the Sessions in this review's subtree.
     format!(
@@ -235,7 +232,7 @@ mod tests {
     }
 
     #[test]
-    fn dormant_wave_hosts_pages_until_the_workspace_or_session_ends() {
+    fn repository_and_wave_sessions_host_pages_until_the_workspace_or_session_ends() {
         let (_dir, store, task, _) = crate::test_fixture::task();
         let repo = task.repository_id;
         let wave = WorkId::parse(task.wave_id.unwrap().as_str()).unwrap();
@@ -249,11 +246,16 @@ mod tests {
         let update = |sql: &str| store.conn.lock().unwrap().execute_batch(sql).unwrap();
         update("INSERT INTO agent_sessions(id,title,title_source,created_at,cwd,repo,primary_scope,interactive,input_published)
                 VALUES('repo','Repo','human',1,'/probe','/repo','repository',1,1)");
-        assert!(owners(&store, repo.as_str()).is_empty());
+        let repository = WorkId::from(&repo);
+        let hosted = [(repository.clone(), ws.clone(), false)];
+        assert_eq!(owners(&store, repo.as_str()), hosted);
+        assert!(owners(&store, wave.as_str()).is_empty());
+        update("UPDATE agent_sessions SET agent_ended_at=2,idle_stopped_at=2 WHERE id='repo'");
+        assert_eq!(owners(&store, repo.as_str()), hosted);
 
         store.conn.lock().unwrap().execute(
             "INSERT INTO agent_sessions(id,title,title_source,created_at,cwd,wave_id,primary_scope,interactive,input_published,agent_ended_at,idle_stopped_at)
-             VALUES('wave','Wave','human',1,'/probe/src',?1,'wave',1,1,2,2)", [&wave]
+             VALUES('wave','Wave','human',3,'/probe/src',?1,'wave',1,1,4,4)", [&wave]
         ).unwrap();
         let expected = [(wave.clone(), ws.clone(), false)];
         assert_eq!(owners(&store, repo.as_str()), expected);
@@ -267,8 +269,16 @@ mod tests {
         store.end_unowned_workspace(&ws).unwrap();
         assert!(owners(&store, repo.as_str()).is_empty());
         let replacement = reserve();
-        assert_eq!(owners(&store, repo.as_str()), [(wave, replacement, false)]);
-        update("UPDATE agent_sessions SET completed_at=3 WHERE id='wave'");
+        assert_eq!(
+            owners(&store, repo.as_str()),
+            [(wave, replacement.clone(), false)]
+        );
+        update("UPDATE agent_sessions SET completed_at=5 WHERE id='wave'");
+        assert_eq!(
+            owners(&store, repo.as_str()),
+            [(repository, replacement, false)]
+        );
+        update("UPDATE agent_sessions SET completed_at=6 WHERE id='repo'");
         assert!(owners(&store, repo.as_str()).is_empty());
     }
 

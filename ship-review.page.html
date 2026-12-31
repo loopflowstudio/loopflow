@@ -1,0 +1,139 @@
+<h1>Ship review — Soften <code>palette.shadow</code> for floating Notices</h1>
+
+<p>Task <code>6acf8c</code> · PR <a href="https://github.com/loopflowstudio/loopflow/pull/2494">#2494</a> · commit <code>2e5f5d8b10</code>. Follow-up from <code>9c661d</code> (PR #2492) ship-review f2.</p>
+
+<h2>What changes for the person</h2>
+
+<p>Floating Notices now cast the faint tight shadow specified in <code>DESIGN.md:88</code> (<code>0.12</code> on light themes, <code>0.22</code> on dark themes) instead of an opaque <code>#000000</code> halo. On <strong>Loopflow Light</strong>, the dark band muddying the sheet header divider disappears (9&nbsp;pt band above the pill lightens from min gray <code>155</code> to <code>243</code>; below from <code>105</code> to <code>237</code>; divider row stays uniform at <code>254</code>). On <strong>Loopflow Dark</strong> and <strong>Terracotta</strong>, the black glow drops away while each pill's <code>surfaceElement</code> fill and <code>1&nbsp;pt</code> border keep clear separation from the sheet ground.</p>
+
+<pre><code>swift test --package-path swift --disable-xctest --filter WorkPaletteTests/floatingShadow</code></pre>
+
+<h3>Visual verification across Loopflow Light, Loopflow Dark, and Terracotta</h3>
+
+<p>Rendered iPhone Simulator (18 Notice-bearing PNGs changed only in the shadow ring; 15 unchanged), Desktop (6 inline-Notice PNGs softened; 324 unchanged; 6 unrelated diffs outside Notices), and Design Catalog (86/86 byte-identical) captures were inspected across all three required themes:</p>
+
+<ul>
+  <li><strong>Pane alignment:</strong> Notice pills sit inside the sheet and panel insets without clipping or geometry drift; pill interior rows and positions are identical base to head across all three themes.</li>
+  <li><strong>Control styling from <code>Design/</code>:</strong> <code>NoticePill</code> keeps its <code>surfaceElement</code> ground, <code>CornerRadius.row</code>, <code>1&nbsp;pt</code> <code>palette.border</code>, <code>Typography.text</code>, and monospace <code>MachineDiagnostic</code> styling; Desktop Work, Memory, and Design Catalog controls are unchanged.</li>
+  <li><strong>Hierarchy:</strong> Sheet and window headers stay primary; Notices read as one quiet floating layer rather than a heavy stamped box.</li>
+  <li><strong>No leaked internal IDs or raw paths:</strong> Visible Notice, sheet, and Desktop captures show only user-facing titles, actions, and expected error diagnostics (<code>work.complete</code>, <code>database is locked</code>) with no internal UUIDs or filesystem paths.</li>
+</ul>
+
+<div role="tablist" aria-label="Theme captures">
+  <button data-show="theme:light">Loopflow Light</button>
+  <button data-show="theme:dark">Loopflow Dark</button>
+  <button data-show="theme:terracotta">Terracotta</button>
+</div>
+
+<section data-panel="theme:light">
+  <h4>iPhone sheet — base above head (Loopflow Light)</h4>
+  <img src="screenshots/prior/cmp-Loopflow-Light.png" alt="Loopflow Light base vs head crop: opaque black halo replaced by a faint tight shadow and clean header divider">
+  <h4>iPhone sheet &amp; panel — head (Loopflow Light)</h4>
+  <lf-component name="before-after">
+    <div slot="before">
+      <img src="screenshots/ios-head/notice-sheet-Loopflow-Light.png" alt="iPhone Notice sheet at head on Loopflow Light">
+    </div>
+    <div slot="after">
+      <img src="screenshots/ios-head/notice-panel-Loopflow-Light.png" alt="iPhone Notice panel at head on Loopflow Light">
+    </div>
+  </lf-component>
+  <h4>Desktop offscreen inline Notices — head (Loopflow Light)</h4>
+  <img src="screenshots/desktop/desktop-work-notice-refusal-narrow-loopflow-light.png" alt="Desktop Work refusal Notice at head on Loopflow Light">
+  <img src="screenshots/desktop/desktop-memory-save-sheet-loopflow-light.png" alt="Desktop Memory save Notice at head on Loopflow Light">
+</section>
+
+<section data-panel="theme:dark">
+  <h4>iPhone sheet — base above head (Loopflow Dark)</h4>
+  <img src="screenshots/prior/cmp-Loopflow-Dark.png" alt="Loopflow Dark base vs head crop: black glow removed while fill and 1pt border hold separation">
+  <h4>iPhone sheet &amp; panel — head (Loopflow Dark)</h4>
+  <lf-component name="before-after">
+    <div slot="before">
+      <img src="screenshots/ios-head/notice-sheet-Loopflow-Dark.png" alt="iPhone Notice sheet at head on Loopflow Dark">
+    </div>
+    <div slot="after">
+      <img src="screenshots/ios-head/notice-panel-Loopflow-Dark.png" alt="iPhone Notice panel at head on Loopflow Dark">
+    </div>
+  </lf-component>
+  <h4>Desktop offscreen inline Notices — head (Loopflow Dark)</h4>
+  <img src="screenshots/desktop/desktop-work-notice-refusal-narrow-loopflow-dark.png" alt="Desktop Work refusal Notice at head on Loopflow Dark">
+  <img src="screenshots/desktop/desktop-memory-save-sheet-loopflow-dark.png" alt="Desktop Memory save Notice at head on Loopflow Dark">
+</section>
+
+<section data-panel="theme:terracotta">
+  <h4>iPhone sheet — base above head (Terracotta)</h4>
+  <img src="screenshots/prior/cmp-Terracotta.png" alt="Terracotta base vs head crop: black glow removed while warm fill and 1pt border hold separation">
+  <h4>iPhone sheet &amp; panel — head (Terracotta)</h4>
+  <lf-component name="before-after">
+    <div slot="before">
+      <img src="screenshots/ios-head/notice-sheet-Terracotta.png" alt="iPhone Notice sheet at head on Terracotta">
+    </div>
+    <div slot="after">
+      <img src="screenshots/ios-head/notice-panel-Terracotta.png" alt="iPhone Notice panel at head on Terracotta">
+    </div>
+  </lf-component>
+  <h4>Desktop offscreen inline Notices — head (Terracotta)</h4>
+  <img src="screenshots/desktop/desktop-work-notice-refusal-narrow-terracotta.png" alt="Desktop Work refusal Notice at head on Terracotta">
+  <img src="screenshots/desktop/desktop-memory-save-sheet-terracotta.png" alt="Desktop Memory save Notice at head on Terracotta">
+</section>
+
+<h2>How it works</h2>
+
+<p><code>PaletteDefinition.shadow</code> stays an opaque <code>ThemeRGB</code> tint stored under <code>loopflow-shadow</code>. The SwiftUI projection <code>LoopflowPalette.shadow</code> now applies the light/dark opacity rule directly beside <code>stageEdge</code>, so every SwiftUI float reading the token inherits the rule without call-site repetition.</p>
+
+<lf-diff path="swift/LoopflowDesign/Tokens/BrandColors.swift">
+  <lf-note line="92">Applies <code>DESIGN.md:88</code> (<code>0.12</code> light / <code>0.22</code> dark) in the SwiftUI projection while keeping <code>PaletteDefinition.shadow</code> an opaque <code>ThemeRGB</code> tint.</lf-note>
+</lf-diff>
+
+<p><code>Notice.swift</code> is the sole <code>palette.shadow</code> and <code>.shadow(</code> caller in <code>swift/</code> and stays untouched:</p>
+
+<lf-file path="swift/Loopflow/Services/Notice.swift" lines="155-163"></lf-file>
+
+<p><code>WorkPaletteTests</code> pins both built-in opacities and confirms that a non-black custom shadow tint keeps its RGB channels:</p>
+
+<lf-diff path="swift/LoopflowTests/WorkPaletteTests.swift">
+  <lf-note line="392">Guards against hardcoding black: personal themes and Ghostty imports with a non-black <code>loopflow-shadow</code> still tint the cast shadow.</lf-note>
+</lf-diff>
+
+<p>Untouched contracts future work relies on: <code>loopflow-shadow</code> stays a 6-digit hex RGB key in <code>ThemeFile.swift:21</code>, <code>GhosttyThemeMapping.swift:122</code>, all 24 bundled themes, and <code>ThemeEditor.swift:24</code>; attached Desktop Notice panels keep AppKit's <code>panel.hasShadow = true</code> (<code>NoticePresentation.swift:137</code>); web review pages apply their own CSS <code>rgba</code> shadow opacities in <code>scripts/theme_catalogue.py:518-522</code>.</p>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Dark themes drop to <code>0.22</code> too:</strong> The Task brief focused on light themes, while <code>DESIGN.md:88</code> specifies both (<code>0.12</code> light / <code>0.22</code> dark). Applying both removes the opaque black glow on Loopflow Dark and Terracotta while preserving separation on fill and border alone. One-line reversal if dark themes should stay heavier.</li>
+  <li><strong>Projection over call-site opacity or schema keys:</strong> Putting opacity on <code>LoopflowPalette.shadow</code> avoids repeating <code>.opacity(...)</code> at future callers, avoids adding a <code>loopflow-shadow-opacity</code> file key and editor slider across 24 themes, and avoids a premature <code>floatShadow()</code> wrapper for a single callsite.</li>
+  <li><strong>Desktop offscreen vs attached panels:</strong> Offscreen Desktop captures lack a parent window, so they render the inline <code>NoticeView</code> and pick up the softened SwiftUI shadow; live attached Desktop panels use AppKit's window shadow and were not changed.</li>
+  <li><strong>Security:</strong> Pure computed <code>Color</code> property with no auth, secrets, outbound data, credential forwarding, or install/release impact. Neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed.</li>
+</ul>
+
+<h2>Fixed here</h2>
+
+<ul>
+  <li>Updated PR #2494's stale description, which still claimed rendered screenshots had not been checked and implied other Swift surfaces read <code>palette.shadow</code>.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<p>Nothing blocks shipping. Two small follow-up calls remain from <code>concept-review</code>; both recommend <strong>Drop</strong> unless strict alignment with every clause of <code>DESIGN.md:88</code> is wanted.</p>
+
+<lf-component name="decision" id="f1" title="1. Notice border on Loopflow Light (palette.border vs palette.borderStrong)" recommendation="Drop">
+  <p><code>Notice.swift:228</code> strokes <code>palette.border</code> (<code>#e8e8e5</code> on <code>#e9e9e6</code> fill — visually invisible on Loopflow Light), whereas <code>DESIGN.md:88</code> specifies <code>1&nbsp;pt borderStrong</code> (<code>#d9d9d5</code>). At head, the Light pill's <code>233</code> fill on the <code>255</code> sheet plus the faint <code>0.12</code> shadow already reads as a clear quiet card. Switching to <code>borderStrong</code> puts a thin grey outline on every Notice across iOS, Desktop panels, and the Design Catalog specimen.</p>
+  <div data-choice="f1" data-label="Notice border on Light">
+    <button data-value="1a">1a. Drop — keep palette.border (Recommended)</button>
+    <button data-value="1b">1b. File Task — stroke palette.borderStrong in Notice.swift:228</button>
+  </div>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Three float-shadow recipes behind DESIGN.md:88" recommendation="Drop">
+  <p><code>DESIGN.md:88</code> calls for "one tight recipe for floats" and forbids wide ambient shadows, while three separate recipes exist today: SwiftUI inline <code>.shadow(radius: 8, y: 2)</code>, AppKit <code>panel.hasShadow = true</code> on attached Desktop panels (<code>NoticePresentation.swift:137</code>), and web review page CSS shadows <code>0 8px 26px</code> / <code>0 10px 30px</code> (<code>scripts/theme_catalogue.py:518-522</code>). Unchanged by this PR.</p>
+  <div data-choice="f2" data-label="Float-shadow recipes">
+    <button data-value="2a">2a. Drop — leave Desktop NSPanel and web CSS shadows as-is (Recommended)</button>
+    <button data-value="2b">2b. File Task — tighten web shadow tokens and scope DESIGN.md:88 to native floats</button>
+  </div>
+</lf-component>
+
+<h3>Dropped notes</h3>
+
+<ul>
+  <li><strong><code>loopflow-shadow</code> is <code>#000000</code> in all 24 bundled themes:</strong> Dropped — stays as an RGB tint key for personal themes and Ghostty imports; <code>WorkPaletteTests.floatingShadow</code> pins tint preservation.</li>
+  <li><strong>Attached Desktop <code>NSPanel</code> not exercised headless &amp; six unrelated Desktop diffs:</strong> Dropped — attached panels keep AppKit's system shadow; the six unrelated Desktop capture differences (temporary paths in theme-problems fixtures, &le;4-level dark Agents pane variance, and one garbled terminal render in <code>desktop-disconnected-end-tui-narrow-loopflow-light.png</code>) do not read <code>palette.shadow</code>.</li>
+</ul>

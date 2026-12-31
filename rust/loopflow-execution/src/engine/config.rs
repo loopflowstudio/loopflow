@@ -15,7 +15,7 @@ use serde_yaml_ng::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use loopflow_model::contract::ConfigExplain;
+use loopflow_model::contract::{AgentOrder, ConfigExplain};
 use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::WorkSettings;
 
@@ -105,8 +105,8 @@ fn declared(destination: &Destination, key: &str, edit: SettingEdit<'_>) -> Resu
 /// Graph occurrence, each with every source's candidate.
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct Inspection {
-    #[serde(skip)]
-    pub config: crate::config::Config,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub agent_order: Option<AgentOrder>,
     pub ignored_private_file: Option<IgnoredPrivateFile>,
     pub skill: Option<String>,
     pub occurrence: Option<crate::config::settings::OccurrenceSettings>,
@@ -844,15 +844,15 @@ fn inspect_selection(
     step: Option<&str>,
 ) -> anyhow::Result<Vec<Inspection>> {
     let inspect = |selection: Option<&Skill>| -> Result<Inspection> {
-        let (config, settings) = match selection {
+        let (agent_order, settings) = match selection {
             Some(skill) => {
                 let resolved = crate::config::settings::resolve(&general.config, Some(skill))?;
-                (resolved.config, resolved.settings)
+                (resolved.config.agent_order()?, resolved.settings)
             }
-            None => (general.config.clone(), general.settings.clone()),
+            None => (general.config.agent_order()?, general.settings.clone()),
         };
         Ok(Inspection {
-            config,
+            agent_order,
             ignored_private_file: general.ignored_private_file.clone(),
             skill: selection.map(|skill| skill.name.clone()),
             occurrence: selection.and_then(|skill| skill.occurrence.as_deref().cloned()),

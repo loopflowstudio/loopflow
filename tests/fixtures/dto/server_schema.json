@@ -106,6 +106,26 @@
         }
       ]
     },
+    "AgentOrder": {
+      "additionalProperties": false,
+      "description": "Launch order including model fallbacks, before provider availability checks.",
+      "properties": {
+        "order": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "pinned": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "order",
+        "pinned"
+      ],
+      "type": "object"
+    },
     "AgentProcessId": {
       "type": "string"
     },
@@ -3690,6 +3710,16 @@
     "Inspection": {
       "description": "The effective settings of one selection: general, or a skill and its\nGraph occurrence, each with every source's candidate.",
       "properties": {
+        "agent_order": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentOrder"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "ignored_private_file": {
           "anyOf": [
             {
@@ -3724,6 +3754,7 @@
         }
       },
       "required": [
+        "agent_order",
         "ignored_private_file",
         "skill",
         "occurrence",

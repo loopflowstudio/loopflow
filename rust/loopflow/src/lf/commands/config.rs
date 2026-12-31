@@ -6,6 +6,7 @@ use loopflow_execution::config::catalog::{definition, Category};
 use loopflow_execution::config::settings::{SettingCandidate, SettingTarget};
 use loopflow_execution::config::ConfigSource;
 use loopflow_execution::output::{column_width, truncate, Colors};
+use loopflow_model::contract::AgentOrder;
 
 use super::setting::{self, DestinationArgs};
 use crate::lf::{Cli, ConfigCommand};
@@ -265,6 +266,11 @@ fn short_path(locator: &str, repo: &Path) -> String {
     locator.to_owned()
 }
 
+fn format_agent_order(order: &AgentOrder) -> String {
+    let strength = if order.pinned { "pinned" } else { "preferred" };
+    format!("{} ({strength})", order.order.join(", then "))
+}
+
 fn render(
     output: &[config::Inspection],
     repo: &Path,
@@ -299,21 +305,10 @@ fn render(
         let mut rows = Vec::with_capacity(visible.len());
         for (key, setting) in &visible {
             let value = match key.as_str() {
-                "agent" if setting.value.is_null() => "Not selected".into(),
-                "agent" => {
-                    let (first, rest) = item.config.resolve_agents()?;
-                    let order = std::iter::once(first)
-                        .chain(rest)
-                        .map(|agent| agent.to_string())
-                        .collect::<Vec<_>>()
-                        .join(", then ");
-                    let strength = if item.config.agent.is_some() {
-                        "pinned"
-                    } else {
-                        "preferred"
-                    };
-                    format!("{order} ({strength})")
-                }
+                "agent" => item
+                    .agent_order
+                    .as_ref()
+                    .map_or_else(|| "Not selected".into(), format_agent_order),
                 _ => truncate(&setting_value(&setting.value)?, 36),
             };
             rows.push((key.as_str(), value, effective_source(&setting.candidates)));
@@ -350,10 +345,7 @@ fn render(
                 .filter(|key| settings.contains_key(**key))
                 .count()
             - visible.len();
-        if settings
-            .get("agent")
-            .is_some_and(|agent| agent.value.is_null())
-        {
+        if item.agent_order.is_none() {
             out.push_str(&format!(
                 "\n  {}\n",
                 loopflow_execution::error::LoadError::AgentSelection

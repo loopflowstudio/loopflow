@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::LoadError;
 use crate::work_context::WorkContextWalk;
 use loopflow_harness::HarnessKind;
+use loopflow_model::contract::AgentOrder;
 use loopflow_storage::sqlite::WorkSettings;
 
 pub mod catalog;
@@ -417,8 +418,7 @@ pub struct LogConfig {
 }
 
 impl Config {
-    /// Resolve authored preferences, or the sole installed harness: an `agent`
-    /// choice, else the first of [`Config::agent_order`].
+    /// Select the first authored agent or, absent preferences, the sole installed harness.
     ///
     /// # Errors
     /// Returns `AgentSelection` when no preference resolves and installation is ambiguous or absent.
@@ -435,7 +435,7 @@ impl Config {
     /// `default_agent` followed by the rest of `agents`. A `default_agent`
     /// the list lacks is added in front for this context only. Entries are
     /// `harness[:model]` as written; a bare harness is its own entry.
-    pub fn agent_order(&self) -> Vec<String> {
+    pub(crate) fn agent_entries(&self) -> Vec<String> {
         if let Some(agent) = &self.agent {
             return vec![agent.clone()];
         }
@@ -450,9 +450,25 @@ impl Config {
             .collect()
     }
 
+    /// Inspect the launch order without treating an unselected harness as invalid config.
+    pub fn agent_order(&self) -> Result<Option<AgentOrder>, LoadError> {
+        let (first, rest) = match self.resolve_agents() {
+            Ok(agents) => agents,
+            Err(LoadError::AgentSelection) => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        Ok(Some(AgentOrder {
+            order: std::iter::once(first)
+                .chain(rest)
+                .map(|agent| agent.to_string())
+                .collect(),
+            pinned: self.agent.is_some(),
+        }))
+    }
+
     /// Resolve launch choices before provider effects, including configured models.
     pub fn resolve_agents(&self) -> Result<(Agent, Vec<Agent>), LoadError> {
-        let mut entries = self.agent_order();
+        let mut entries = self.agent_entries();
         if entries.is_empty() {
             entries.push(self.agent()?.to_owned());
         }
@@ -1349,7 +1365,7 @@ mod tests {
         let resolved = resolve_layers(&layers.declarations, None).unwrap();
         assert_eq!(resolved.config.machine.tasks.as_deref(), Some("mini"));
         assert_eq!(resolved.config.machine.capacity, None);
-        assert_eq!(resolved.config.agent_order()[0].as_str(), "codex");
+        assert_eq!(resolved.config.agent_entries()[0].as_str(), "codex");
         let source = resolved.settings["agent"].selected().unwrap();
         assert_eq!(source.scope, SettingScope::Work);
         assert!(source.locator.ends_with(&format!("#waves.{child}")));
@@ -1592,19 +1608,16 @@ mod tests {
                 ..Config::default()
             };
             config.claude.model = model.map(str::to_owned);
-            let (first, rest) = config.resolve_agents().unwrap();
-            let actual = std::iter::once(first)
-                .chain(rest)
-                .map(|a| a.to_string())
-                .collect::<Vec<_>>();
-            assert_eq!(actual.join(" "), expected);
+            let actual = config.agent_order().unwrap().unwrap();
+            assert_eq!(actual.order.join(" "), expected);
+            assert_eq!(actual.pinned, pin.is_some());
         }
         let config = Config {
             agent: Some("unknown:model".into()),
             ..Config::default()
         };
         assert!(matches!(
-            config.resolve_agents(),
+            config.agent_order(),
             Err(LoadError::InvalidAgent(_))
         ));
     }
@@ -1740,7 +1753,7 @@ chrome: true
     fn default_agent_leads_the_agents_order_and_a_choice_pins_one() {
         let order = |yaml: &str| {
             let config: Config = serde_yaml_ng::from_str(yaml).expect("parse config");
-            (config.agent().unwrap().to_owned(), config.agent_order())
+            (config.agent().unwrap().to_owned(), config.agent_entries())
         };
         assert_eq!(
             order("agents: [claude:opus, codex, claude:fable]"),
@@ -1762,7 +1775,7 @@ chrome: true
         let pinned: Config =
             serde_yaml_ng::from_str("agents: [claude, codex]\ndefault_agent: codex\nagent: pi")
                 .unwrap();
-        assert_eq!(pinned.agent_order(), ["pi"]);
+        assert_eq!(pinned.agent_entries(), ["pi"]);
     }
 
     #[test]

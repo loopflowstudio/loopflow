@@ -495,6 +495,25 @@ impl SqliteStore {
         Ok(GraphProcessPage { entries, next })
     }
 
+    /// A single process exit or live PID without loading the Flow and step history.
+    pub fn execution(&self, owner: RunOwner, id: &LfProcessId) -> StoreResult<Option<Execution>> {
+        let table = match owner {
+            RunOwner::GraphRun => "run_attempts",
+            RunOwner::GraphStep => "run_steps",
+        };
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        Ok(conn
+            .query_row(
+                &format!(
+                    "SELECT {} FROM {table} p WHERE p.lf_process_id=?1",
+                    run_columns("p")
+                ),
+                [id],
+                read_run,
+            )
+            .optional()?)
+    }
+
     /// One Graph by its Graph process id or a unique prefix of it.
     pub fn graph_process(
         &self,

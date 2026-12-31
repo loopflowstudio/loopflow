@@ -31,10 +31,11 @@ use loopflow_execution::task_graph::CapturedGraph;
 use loopflow_model::contract::RunAdmitRequest;
 use loopflow_model::durable::WorkRef;
 use loopflow_model::id::LfProcessId;
-use loopflow_storage::graph_process::{GraphContinuation, RunOwner};
+use loopflow_storage::graph_process::RunOwner;
 use loopflow_storage::sqlite::{AutoState, SqliteStore};
 use loopflow_storage::work::task::Task;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 /// Run a graph: print pipeline header, then execute each skill sequentially.
 pub fn run(
@@ -60,39 +61,6 @@ pub fn run(
         repo,
         binding,
         None,
-    )
-}
-
-/// `lf --work ISSUE flow run`: carry the Task's Graph from the cursor its
-/// `lf task run`, this process's parent, recorded: where the run began, then
-/// the step after each one finished. The Graph writes where it left the Task:
-/// at its breakpoint or at `end`.
-pub fn run_task_graph(cli: &Cli, repo: &Path, binding: Option<&WorkBinding>) -> Result<()> {
-    let Some(WorkRef::Task(task)) = binding.map(|binding| &binding.work) else {
-        anyhow::bail!("`lf __run` carries a Task's Flow; `lf run` starts it");
-    };
-    let store = block_on(open_graph_store())?;
-    store.sqlite.require_task_launch(task)?;
-    let row = loopflow_execution::store::task_work::task_graph_row(&store.sqlite, task)?;
-    let Some((graph, (start, carrier))) = row.and_then(|row| row.run.map(|run| (row.graph, run)))
-    else {
-        anyhow::bail!("the Task is not on a run; `lf run` starts one");
-    };
-    let parent = journal::current_parent_lf_process_id();
-    anyhow::ensure!(
-        parent.as_ref() == Some(&carrier.id),
-        "the Task's run is carried by another `lf run`; read `lf work show {task}`"
-    );
-    print_pipeline_header(&graph.name, &graph.steps);
-    execute(
-        &graph.name,
-        &graph.steps,
-        start,
-        None,
-        cli,
-        repo,
-        binding,
-        Some(GraphContinuation::TaskCarrier(&carrier.id)),
     )
 }
 
@@ -173,7 +141,7 @@ impl StandaloneContinuation {
             cli,
             &self.cwd,
             binding.as_ref(),
-            Some(GraphContinuation::Standalone(&self.previous)),
+            Some(&self.previous),
         )
     }
 }
@@ -308,178 +276,166 @@ enum TaskRunStopped {
     },
 }
 
-impl TaskRunStopped {
-    /// Auto stays as it was: the next `lf task run` stands in again.
-    fn stop(self, status: std::process::ExitStatus) -> Result<()> {
-        // Render before the detached run's log closes when its process exits.
-        eprintln!("{self}");
-        Err(anyhow::Error::new(exit_of(status)).context(self))
+/// Keep the failure tied to this invocation, even when a previous try launched
+/// an agent at exactly the same cursor.
+#[derive(Debug, thiserror::Error)]
+#[error("{message}")]
+struct FailedStep {
+    id: LfProcessId,
+    agent: bool,
+    message: String,
+}
+
+impl FailedStep {
+    /// Return the cause to compare across tries, or the reason to stop here.
+    fn retry_cause(
+        &self,
+        sqlite: &SqliteStore,
+        task: &Task,
+        run: &str,
+        step: &str,
+    ) -> Result<String> {
+        let cause = sqlite
+            .execution(RunOwner::GraphStep, &self.id)?
+            .and_then(|step| step.error)
+            .unwrap_or_else(|| self.message.clone());
+        if self.agent && sqlite.process_input(&self.id)?.is_none() {
+            return Err(TaskRunStopped::Unlaunched {
+                issue: task.identifier.clone(),
+                run: run.to_owned(),
+                cause,
+            }
+            .into());
+        }
+        if let Some(question) = sqlite.step_unanswered_question(&self.id)? {
+            return Err(TaskRunStopped::Question {
+                issue: task.identifier.clone(),
+                run: run.to_owned(),
+                step: step.to_owned(),
+                cause: question,
+            }
+            .into());
+        }
+        if let Some(recovery) = sqlite.agent_limit_recovery(&self.id)? {
+            if let Some(retry_at) = recovery
+                .retry_at
+                .filter(|at| *at > loopflow_storage::rows::now_unix())
+            {
+                anyhow::bail!("The run of {run} is waiting on a limit until {}; it starts again at {step} then.",
+                        loopflow_execution::output::format_time(retry_at));
+            }
+            if let Some(cause) = loopflow_execution::ops::task_execution::limit_stop(&recovery) {
+                return Err(TaskRunStopped::Limit {
+                    issue: task.identifier.clone(),
+                    run: run.to_owned(),
+                    step: step.to_owned(),
+                    cause,
+                }
+                .into());
+            }
+        }
+        Ok(cause)
     }
 }
 
-/// Carry one Task run: start the Task's Graph as a child Graph process, and
-/// retry failed Graphs unless a provider refusal stopped them, a skill step
-/// failed before its agent started, or its agent asked a question nobody was
-/// there to answer. Each attempt records
-/// its own GraphExecution beneath this process and sets out at the step the last
-/// one failed at. A Graph held for a person or a
-/// watcher, an interrupted one, and a launch refused before any Graph started
-/// are returned as they ended. Once someone interrupts the Task, nothing is
-/// started again.
-/// `run` names the graph and where the run set out, for messages.
-///
-/// A bare run inside its execution owner lets its launcher go once the first
-/// attempt has registered, and carries on with its output in that attempt's
-/// log. `announce` hears the first registered Graph process and that log,
-/// before the launcher goes.
-pub fn run_task_graph_for(
+fn drive_primary_graph(
     cli: &Cli,
     task: &Task,
     run: &str,
-    cursor: i64,
-    announce: &mut dyn FnMut(&LfProcessId, Option<&Path>) -> Result<()>,
+    interrupt: i64,
+    announce: impl FnOnce(&SqliteStore, &LfProcessId, Option<&Path>) -> Result<()>,
 ) -> Result<()> {
-    let checkout = task.worktree()?;
-    let args = task_run_args(cli, task.id.as_str(), &["__run"]);
     let store = block_on(open_graph_store())?;
-    let store = &store.sqlite;
     let process =
         journal::current_lf_process_id().context("a Task run requires a registered Process")?;
-    let letting_go = lets_launcher_go(cli);
-    let mut released = false;
-    let mut attempt = 1;
-    // The error every failed attempt so far shared, if they all shared one.
-    let mut repeated: Option<String> = None;
-    loop {
-        // This process mints the attempt's Graph run id; the child runs as it.
-        let graph_run = LfProcessId::default();
-        let mut log = letting_go
-            .then(|| PendingLog::open(&format!("pending-{process}-{attempt}")))
-            .transpose()?;
-        let sink = log.as_ref().map(|log| log.file.try_clone()).transpose()?;
-        let status = spawn_task_child(&args, checkout, sink, Some(cursor), &graph_run, |child| {
-            let registered = registration(store, &graph_run, child)?;
-            match (registered, log.take()) {
-                (true, Some(mut log)) => {
-                    log.settle(&graph_run)?;
-                    if !released {
-                        announce(&graph_run, Some(&log.path))?;
-                        release_launcher(&log.file)?;
-                        released = true;
-                    }
+    let checkout = task.worktree()?;
+    let log = lets_launcher_go(cli)
+        .then(|| PendingLog::open(process.as_str()))
+        .transpose()?;
+    announce(
+        &store.sqlite,
+        &process,
+        log.as_ref().map(|log| log.path.as_path()),
+    )?;
+    if let Some(log) = log {
+        release_launcher(&log.file)?;
+    }
+    let mut repeated = None;
+    for attempt in 1..=TASK_RUN_ATTEMPTS {
+        let row = loopflow_execution::store::task_work::task_graph_row(&store.sqlite, &task.id)?
+            .context("the Task's Run disappeared")?;
+        let Some((mut cursor, _)) = row.run.filter(|(_, owner)| *owner == process) else {
+            return Err(loopflow_execution::process::CommandExit(130).into());
+        };
+        let running = RunningGraph {
+            store: store.clone(),
+            process: process.clone(),
+            graph: &row.graph.name,
+            steps: &row.graph.steps,
+            message: None,
+            cwd: checkout,
+            launcher: cli,
+            task: Some(task.id.clone()),
+            primary: true,
+            interrupt: Some(interrupt),
+        };
+        print_pipeline_header(running.graph, running.steps);
+        let error = match block_on(drive(&running, &mut cursor)) {
+            Ok(outcome) => {
+                running.arrive(task, cursor, &outcome)?;
+                let completed = matches!(outcome, GraphOutcome::Completed);
+                report_outcome(outcome)?;
+                // Completion and retirement must see this Graph as finished.
+                // A later failure settling the Task cannot undo a successful Run.
+                store.sqlite.finish_run(
+                    RunOwner::GraphRun,
+                    &process,
+                    loopflow_storage::rows::now_unix(),
+                    Some(0),
+                    None,
+                )?;
+                if completed {
+                    block_on(running.schedule_retirement(&task.id))?;
                 }
-                (true, None) if !released => {
-                    announce(&graph_run, None)?;
-                    released = true;
-                }
-                (false, Some(log)) => log.replay(),
-                _ => {}
+                return Ok(loopflow_execution::ops::task::task_run_finished(task)?);
             }
-            Ok(())
-        })?;
-        // A child that died before writing its end leaves what this process saw.
-        record_spawner_end(store, RunOwner::GraphRun, &graph_run, status.code(), None);
-        if status.success() {
-            return Ok(());
-        }
-        if store.task_graph_stopped_since(&task.id, cursor)? {
+            Err(error) => error,
+        };
+        if loopflow_execution::agent::interrupted()
+            || store.sqlite.task_graph_stopped_since(&task.id, interrupt)?
+        {
             eprintln!("Task run interrupted; not starting it again.");
             return Err(loopflow_execution::process::CommandExit(130).into());
         }
-        // Only a Graph process that failed, or that a signal nobody sends to
-        // stop it killed, is started again.
-        let failed = (status.code() == Some(1)
-            || (status.code().is_none() && !interrupted(status)))
-            && store.graph_run_recorded(&graph_run)?;
-        if failed {
-            if let Some(stash) = loopflow_execution::ops::checkout::retained_edits(checkout)? {
-                eprintln!(
-                    "The run of {run} failed with the checkout's edits retained in stash {stash}; this Task run stops here. Restore them with `git stash apply --index {stash}`."
-                );
-                return Err(loopflow_execution::process::CommandExit(1).into());
-            }
-            let cause = store
-                .graph_failure_cause(&graph_run)?
-                .map(|(_, cause)| cause);
-            // A launch lf refused would be refused again: the next attempt
-            // has nothing to retry.
-            if store.graph_failed_before_its_agent(&graph_run)? {
-                let stop = TaskRunStopped::Unlaunched {
-                    issue: task.identifier.clone(),
-                    run: run.to_string(),
-                    cause: cause.unwrap_or_else(|| "it failed".into()),
-                };
-                return stop.stop(status);
-            }
-            // A question nobody answered would only be asked again.
-            if let Some(question) = store.graph_unanswered_question(&graph_run)? {
-                let stop = TaskRunStopped::Question {
-                    issue: task.identifier.clone(),
-                    run: run.to_string(),
-                    step: stopped_step(store, task)?.unwrap_or_else(|| "its step".into()),
-                    cause: question,
-                };
-                return stop.stop(status);
-            }
-            repeated = cause.filter(|cause| attempt == 1 || repeated.as_ref() == Some(cause));
-            if let Some((step, recovery)) =
-                loopflow_execution::ops::task::limit_recovery::ended_step_recovery(store, &task.id)?
-            {
-                // The recovery sweep restarts a wait at its reset, not now.
-                if let Some(retry_at) = recovery
-                    .retry_at
-                    .filter(|at| *at > loopflow_storage::rows::now_unix())
-                {
-                    eprintln!(
-                        "The run of {run} is waiting on a limit until {}; it starts again at {step} then.",
-                        loopflow_execution::output::format_time(retry_at),
-                    );
-                    return Err(exit_of(status).into());
-                }
-                if let Some(cause) = loopflow_execution::ops::task_execution::limit_stop(&recovery)
-                {
-                    let stop = TaskRunStopped::Limit {
-                        issue: task.identifier.clone(),
-                        run: run.to_string(),
-                        step,
-                        cause,
-                    };
-                    return stop.stop(status);
-                }
-            }
+        eprintln!("Error: {error:#}");
+        if let Some(stash) = loopflow_execution::ops::checkout::retained_edits(checkout)? {
+            anyhow::bail!("The run of {run} failed with the checkout's edits retained in stash {stash}; this Task run stops here. Restore them with `git stash apply --index {stash}`.");
         }
-        if !failed || attempt == TASK_RUN_ATTEMPTS {
-            if failed {
-                if let Some(cause) = repeated {
-                    let repeated = TaskRunStopped::Repeated {
-                        run: run.to_string(),
-                        cause,
-                    };
-                    return repeated.stop(status);
+        let step = row
+            .graph
+            .step_name_of(&cursor)
+            .unwrap_or_else(|| "its step".into());
+        let cause = match error.downcast_ref::<FailedStep>() {
+            Some(failed) => failed.retry_cause(&store.sqlite, task, run, &step)?,
+            None => error.to_string(),
+        };
+        repeated = (attempt == 1 || repeated.as_ref() == Some(&cause)).then_some(cause);
+        if attempt == TASK_RUN_ATTEMPTS {
+            if let Some(cause) = repeated {
+                return Err(TaskRunStopped::Repeated {
+                    run: run.to_owned(),
+                    cause,
                 }
-                eprintln!("The run of {run} failed {attempt} times; this Task run stops here.");
+                .into());
             }
-            return Err(exit_of(status).into());
+            anyhow::bail!("The run of {run} failed {attempt} times; this Task run stops here.");
         }
-        let again =
-            stopped_step(store, task)?.map_or_else(String::new, |step| format!(" at {step}"));
-        eprintln!(
-            "The run of {run} failed (attempt {attempt} of {TASK_RUN_ATTEMPTS}); starting it again{again}."
-        );
-        attempt += 1;
+        eprintln!("The run of {run} failed (attempt {attempt} of {TASK_RUN_ATTEMPTS}); starting it again at {step}.");
     }
+    unreachable!("the last try returns its result")
 }
 
-/// The step the Task's Graph stopped at: a failed Graph checkpointed after
-/// each step it finished.
-fn stopped_step(store: &SqliteStore, task: &Task) -> Result<Option<String>> {
-    Ok(
-        loopflow_execution::store::task_work::task_graph_row(store, &task.id)?
-            .and_then(|row| row.graph.step_name_of(&row.run?.0)),
-    )
-}
-
-/// Both adapters use the same detached CLI carrier and typed answer.
+/// Both adapters use the same detached Run and typed answer.
 pub fn admit_task_run(cli: &Cli, request: RunAdmitRequest, json: bool) -> Result<()> {
     use loopflow_execution::{engine::launch, ops::task};
     if !launch::expected() {
@@ -501,19 +457,15 @@ pub fn admit_task_run(cli: &Cli, request: RunAdmitRequest, json: bool) -> Result
         return Ok(());
     };
     let task = admission.task.clone();
-    let mut pending = Some(admission);
-    run_task_graph_for(cli, &task, &label, cursor, &mut |_, _| {
-        let admission = pending.take().expect("one first Graph registration");
+    drive_primary_graph(cli, &task, &label, cursor, move |_, _, _| {
         launch::report(Ok(&admission.registered()?));
         Ok(())
-    })?;
-    Ok(loopflow_execution::ops::task::task_run_finished(&task)?)
+    })
 }
 
 pub(super) const ANSWERED_FROM_ENV: &str = "LF_ANSWERED_FROM";
 
-/// A fenced `lf run` goes through this process so an advanced run has
-/// its carrier: the winning reply is reported once its Graph registers.
+/// Report a winning reply once this process has claimed the next step.
 pub fn reply_checkpoint(
     cli: &Cli,
     directory: &Path,
@@ -601,13 +553,10 @@ pub fn reply_checkpoint(
         launch::report(Ok(&reply.result));
         return Ok(());
     };
-    let mut pending = Some(reply.result);
-    run_task_graph_for(cli, &task, &label, cursor, &mut |_, _| {
-        let result = pending.take().expect("one first Graph registration");
-        launch::report(Ok(&result));
+    drive_primary_graph(cli, &task, &label, cursor, |_, _, _| {
+        launch::report(Ok(&reply.result));
         Ok(())
-    })?;
-    Ok(loopflow_execution::ops::task::task_run_finished(&task)?)
+    })
 }
 
 /// `lf task run`: place the Task and carry its run in this process. What the
@@ -653,12 +602,8 @@ fn carry_placed_task(cli: &Cli, task: Task, start: TaskRunStart, json: bool) -> 
         TaskRunStart::Waiting(step) => return announce(&TaskRun::Waiting { issue, step }),
         TaskRunStart::Ended => return announce(&TaskRun::Ended { issue }),
     };
-    // This process carries the run; its Graph process writes where the
-    // Task stopped. A run that never arrives leaves the Task to start it again.
-    run_task_graph_for(cli, &task, &step, cursor, &mut |graph, log| {
-        let store = block_on(open_graph_store())?;
+    drive_primary_graph(cli, &task, &step, cursor, |store, graph, log| {
         let run_id = store
-            .sqlite
             .run_id_for_attempt(graph)?
             .context("the registered attempt must belong to a Run")?;
         announce(&TaskRun::Running {
@@ -669,134 +614,34 @@ fn carry_placed_task(cli: &Cli, task: Task, start: TaskRunStart, json: bool) -> 
             graph_process: graph.clone(),
             log: log.map(Path::to_path_buf),
         })
-    })?;
-    Ok(loopflow_execution::ops::task::task_run_finished(&task)?)
+    })
 }
 
-/// Whether a Graph process ended on a signal people and lf send to stop one:
-/// ctrl-C, `lf task interrupt`, or its terminal closing. Any other signal,
-/// such as a SIGKILL, killed it.
-fn interrupted(status: std::process::ExitStatus) -> bool {
-    use std::os::unix::process::ExitStatusExt;
-    matches!(
-        status.signal(),
-        Some(libc::SIGINT | libc::SIGTERM | libc::SIGHUP)
-    )
-}
-
-fn exit_of(status: std::process::ExitStatus) -> loopflow_execution::process::CommandExit {
-    let code = match status.code().and_then(|code| u8::try_from(code).ok()) {
-        Some(code) => code,
-        None if interrupted(status) => 130,
-        None => 1,
-    };
-    loopflow_execution::process::CommandExit(code)
-}
-
-/// What a spawner saw of a run that may have died before writing its end.
-/// Best-effort: a busy store must not fail a run whose child succeeded or
-/// replace the error that stopped it; the child's own write and the liveness
-/// read cover a missed one.
-fn record_spawner_end(
+/// The step normally records its own end. Fill it in if spawn failed or the
+/// child died before it could write the result.
+fn record_step_end(
     store: &SqliteStore,
-    owner: RunOwner,
-    run: &LfProcessId,
+    step: &LfProcessId,
     exit_code: Option<i32>,
     error: Option<&str>,
 ) {
-    if let Err(store_error) = store.finish_run(
-        owner,
-        run,
+    if let Err(error) = store.finish_run(
+        RunOwner::GraphStep,
+        step,
         loopflow_storage::rows::now_unix(),
         exit_code,
         error,
     ) {
-        tracing::warn!(error = %store_error, %run, "could not record the end of a run this process spawned");
-    }
-}
-
-/// Start `lf <args>` in `checkout` and wait for it, writing to `log` when given
-/// and to this terminal otherwise. A Graph child receives the Task's interrupt
-/// cursor; a skill's agent shell must never inherit it. `started` runs once the
-/// child is up. An interrupted caller takes the running child with it.
-fn spawn_task_child(
-    args: &[String],
-    checkout: &Path,
-    log: Option<std::fs::File>,
-    interrupt: Option<i64>,
-    graph_run: &LfProcessId,
-    started: impl FnOnce(&mut std::process::Child) -> Result<()>,
-) -> Result<std::process::ExitStatus> {
-    static ATTEMPT_PID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    loopflow_execution::agent::register_interrupt_cleanup(|| {
-        let pid = ATTEMPT_PID.load(std::sync::atomic::Ordering::Acquire);
-        if pid != 0 {
-            loopflow_execution::platform::kill_process(pid);
-        }
-    });
-    let lf = loopflow_execution::os_process::resolve_lf_binary()?;
-    let mut command = std::process::Command::new(&lf);
-    command.args(args).current_dir(checkout);
-    command.env_remove(graph_process::TASK_RECOVERY_RUN_ENV);
-    command.env(
-        loopflow_execution::journal::LF_EXECUTION_ID_ENV,
-        graph_run.as_str(),
-    );
-    if let Some(cursor) = interrupt {
-        command.env(graph_process::TASK_INTERRUPT_CURSOR_ENV, cursor.to_string());
-    }
-    let output = match log {
-        Some(log) => {
-            command
-                .stdin(std::process::Stdio::null())
-                .stdout(log.try_clone()?)
-                .stderr(log);
-            None
-        }
-        None => loopflow_execution::terminal_output::TerminalOutput::for_child(&mut command)?,
-    };
-    let mut child = command.spawn().context("could not start the Task's step")?;
-    ATTEMPT_PID.store(child.id(), std::sync::atomic::Ordering::Release);
-    started(&mut child)?;
-    let status = child.wait();
-    drop(output);
-    ATTEMPT_PID.store(0, std::sync::atomic::Ordering::Release);
-    status.context("could not wait for the Task's step")
-}
-
-/// Whether the attempt recorded its Graph run before it ended, so a Task run
-/// that lets its launcher go can settle its output. No deadline: the child's
-/// own exit bounds the wait.
-fn registration(
-    store: &SqliteStore,
-    graph_run: &LfProcessId,
-    child: &mut std::process::Child,
-) -> Result<bool> {
-    loop {
-        if store.graph_run_recorded(graph_run)? {
-            return Ok(true);
-        }
-        if child.try_wait()?.is_some() {
-            return Ok(false);
-        }
-        std::thread::sleep(std::time::Duration::from_millis(50));
+        tracing::warn!(%error, %step, "could not record the end of a Graph step");
     }
 }
 
 /// A detached run releases its launcher once it is underway.
-pub(crate) fn lets_launcher_go(cli: &Cli) -> bool {
+fn lets_launcher_go(cli: &Cli) -> bool {
     !cli.batch && !cli.interactive && loopflow_execution::os_process::detached::launched()
 }
 
-/// The child a Task run starts: this launcher's options, the Task, then `tail`.
-pub(crate) fn task_run_args(cli: &Cli, issue: &str, tail: &[&str]) -> Vec<String> {
-    let mut args = cli.step_args();
-    args.extend(["--work", issue].map(str::to_owned));
-    args.extend(tail.iter().map(|arg| arg.to_string()));
-    args
-}
-
-/// Drive the Graph in this process from `start`, bracketed by graph journal events.
+/// A standalone Graph registers itself and saves its own continuation.
 #[allow(clippy::too_many_arguments)]
 fn execute(
     graph_name: &str,
@@ -806,12 +651,8 @@ fn execute(
     cli: &Cli,
     repo: &Path,
     binding: Option<&WorkBinding>,
-    continuation: Option<GraphContinuation<'_>>,
+    continuation: Option<&LfProcessId>,
 ) -> Result<()> {
-    let task_run = match continuation {
-        Some(GraphContinuation::TaskCarrier(carrier)) => Some(carrier),
-        _ => None,
-    };
     report_outcome(block_on(async {
         let store = open_graph_store().await?;
         let task = binding.and_then(|binding| match &binding.work {
@@ -819,7 +660,12 @@ fn execute(
             _ => None,
         });
         let interrupt = match &task {
-            Some(task) => Some(interrupt_cursor(&store, task).await?),
+            Some(task) => Some(
+                store
+                    .latest_task_event(task)
+                    .await?
+                    .map_or(0, |event| event.id),
+            ),
             None => None,
         };
         let running = RunningGraph {
@@ -832,7 +678,7 @@ fn execute(
             cwd: repo,
             launcher: cli,
             task,
-            task_run: task_run.cloned(),
+            primary: false,
             interrupt,
         };
         let admission = loopflow_execution::store::admission::lock_task_checkouts(
@@ -858,16 +704,12 @@ fn execute(
             .context("could not record the Graph; no steps launched")?;
         journal::mark_run_owner(RunOwner::GraphRun);
         drop(admission);
-        if task_run.is_none() {
-            running.save_position(&cursor)?;
-        }
+        running.save_position(&cursor)?;
         let result = drive(&running, &mut cursor).await;
-        if task_run.is_none()
-            && !matches!(
-                result,
-                Ok(GraphOutcome::Completed | GraphOutcome::StoppedAt(_))
-            )
-        {
+        if !matches!(
+            result,
+            Ok(GraphOutcome::Completed | GraphOutcome::StoppedAt(_))
+        ) {
             if let (Some(step), Ok(Some(run))) = (
                 cursor.current_step(items),
                 running.store.sqlite.run_id_for_attempt(&running.process),
@@ -877,57 +719,11 @@ fn execute(
             }
         }
         let outcome = result?;
-        if let (Some(carrier), Some(task)) = (task_run, &running.task) {
-            let current = cursor.current_step(items);
-            let step = match (&outcome, current) {
-                (GraphOutcome::Completed, _) => Some(loopflow_execution::task_graph::END),
-                (GraphOutcome::StoppedAt(step), _) => Some(step.as_str()),
-                (GraphOutcome::Blocked(_), Some(ConcreteStep::Breakpoint(stop))) => {
-                    Some(stop.name.as_str())
-                }
-                _ => None,
-            };
-            if let Some(step) = step {
-                let review = matches!(current, Some(ConcreteStep::Breakpoint(_)))
-                    .then(|| running.breakpoint_handoff(step, carrier, cursor))
-                    .transpose()?;
-                running.store.sqlite.arrive_task_graph(
-                    task,
-                    carrier,
-                    step,
-                    review
-                        .as_ref()
-                        .map(|(record, text)| (record.as_str(), text.as_str())),
-                )?;
-            }
-        }
-        // A step that completed its Task could not clean up under its own live
-        // Graph; the finished Graph can.
         if let (GraphOutcome::Completed, Some(task)) = (&outcome, &running.task) {
-            let task = running
-                .store
-                .get_task(task)
-                .await?
-                .context("Graph Task disappeared")?;
-            loopflow_execution::ops::task::retirement::schedule(&running.store, &task).await?;
+            running.schedule_retirement(task).await?;
         }
         Ok(outcome)
     })?)
-}
-
-/// The interrupt cursor of the Task run this Graph belongs to, or its own when
-/// it was started directly.
-async fn interrupt_cursor(store: &SharedStore, task: &loopflow_model::id::WorkId) -> Result<i64> {
-    if let Some(cursor) = std::env::var(graph_process::TASK_INTERRUPT_CURSOR_ENV)
-        .ok()
-        .and_then(|value| value.parse().ok())
-    {
-        return Ok(cursor);
-    }
-    Ok(store
-        .latest_task_event(task)
-        .await?
-        .map_or(0, |event| event.id))
 }
 
 /// Run `future` to completion from this synchronous command.
@@ -958,7 +754,7 @@ fn report_outcome(outcome: GraphOutcome) -> Result<()> {
 }
 
 /// Run every step from the first until the Graph completes, stops or blocks.
-/// A Graph process that dies leaves its Processes as history; nothing resumes it.
+/// Each retry starts from the last saved cursor.
 async fn drive(running: &RunningGraph<'_>, cursor: &mut ExecutionCursor) -> Result<GraphOutcome> {
     let fields = |extra: LfEventFields| LfEventFields {
         graph: Some(running.graph.to_owned()),
@@ -1077,9 +873,8 @@ struct RunningGraph<'a> {
     cwd: &'a Path,
     launcher: &'a Cli,
     task: Option<loopflow_model::id::WorkId>,
-    /// The `lf task run` this Graph carries its Task for: a stop keeps it from
-    /// merging, and each checkpoint is where that run's next attempt sets out.
-    task_run: Option<LfProcessId>,
+    /// Only the primary Graph moves the Task's cursor.
+    primary: bool,
     /// The Task's latest interrupt when its run began; a later one stops the Graph.
     interrupt: Option<i64>,
 }
@@ -1107,6 +902,38 @@ enum StepKind<'a> {
 }
 
 impl RunningGraph<'_> {
+    async fn schedule_retirement(&self, task: &loopflow_model::id::WorkId) -> Result<()> {
+        let task = self
+            .store
+            .get_task(task)
+            .await?
+            .context("Graph Task disappeared")?;
+        loopflow_execution::ops::task::retirement::schedule(&self.store, &task).await?;
+        Ok(())
+    }
+
+    fn arrive(&self, task: &Task, cursor: ExecutionCursor, outcome: &GraphOutcome) -> Result<()> {
+        let current = cursor.current_step(self.steps);
+        let step = match (outcome, current) {
+            (GraphOutcome::Completed, _) => loopflow_execution::task_graph::END,
+            (GraphOutcome::StoppedAt(step), _) => step.as_str(),
+            (GraphOutcome::Blocked(_), Some(ConcreteStep::Breakpoint(stop))) => &stop.name,
+            _ => return Ok(()),
+        };
+        let review = matches!(current, Some(ConcreteStep::Breakpoint(_)))
+            .then(|| self.breakpoint_handoff(step, cursor))
+            .transpose()?;
+        self.store.sqlite.arrive_task_graph(
+            &task.id,
+            &self.process,
+            step,
+            review
+                .as_ref()
+                .map(|(record, text)| (record.as_str(), text.as_str())),
+        )?;
+        Ok(())
+    }
+
     fn position(&self, cursor: &ExecutionCursor) -> Result<String> {
         Ok(serde_json::to_string(&GraphCheckpoint {
             graph: CapturedGraph {
@@ -1163,7 +990,7 @@ impl RunningGraph<'_> {
     /// and the current off mark still needs a review. Read when the step is reached, so a stop
     /// made mid-run counts; an unreadable mark fails the step.
     fn stopped_landing(&self, cursor: &ExecutionCursor) -> Result<Option<String>> {
-        let Some(task) = self.task.as_ref().filter(|_| self.task_run.is_some()) else {
+        let Some(task) = self.task.as_ref().filter(|_| self.primary) else {
             return Ok(None);
         };
         let Some(step) = cursor.current_step(self.steps).and_then(|step| {
@@ -1226,6 +1053,16 @@ impl RunningGraph<'_> {
             eprintln!("Graph {} interrupted before {label}.", self.graph);
             return Ok((StepExit::Interrupted, None));
         }
+        static STEP_PID: AtomicU32 = AtomicU32::new(0);
+        static CLEANUP: std::sync::Once = std::sync::Once::new();
+        CLEANUP.call_once(|| {
+            loopflow_execution::agent::register_interrupt_cleanup(|| {
+                let pid = STEP_PID.load(Ordering::Acquire);
+                if pid != 0 {
+                    loopflow_execution::platform::kill_process(pid);
+                }
+            })
+        });
         // The absolute selected path becomes argv[0] in the child's Process record.
         let mut command =
             tokio::process::Command::new(loopflow_execution::os_process::resolve_lf_binary()?);
@@ -1240,13 +1077,9 @@ impl RunningGraph<'_> {
         let agent = matches!(kind, StepKind::Agent(_));
         command.env(
             loopflow_execution::journal::GRAPH_STEP_ENV,
-            if self.task_run.is_some() {
-                "worker"
-            } else {
-                "bare"
-            },
+            if self.primary { "worker" } else { "bare" },
         );
-        command.env_remove(graph_process::TASK_INTERRUPT_CURSOR_ENV);
+        command.env_remove(graph_process::TASK_RECOVERY_RUN_ENV);
         if self.launcher.verbose {
             command.arg("--verbose");
         }
@@ -1288,24 +1121,25 @@ impl RunningGraph<'_> {
         let (admission, output, mut child) = match spawned {
             Ok(spawned) => spawned,
             Err(error) => {
-                if let Some(step) = &step {
-                    record_spawner_end(
-                        &self.store.sqlite,
-                        RunOwner::GraphStep,
-                        step,
-                        None,
-                        Some(&format!("{error:#}")),
-                    );
+                if let Some(id) = step {
+                    let message = format!("{error:#}");
+                    record_step_end(&self.store.sqlite, &id, None, Some(&message));
+                    return Err(FailedStep { id, agent, message }.into());
                 }
                 return Err(error);
             }
         };
+        STEP_PID.store(child.id().unwrap_or_default(), Ordering::Release);
         drop(admission);
         if let (Some(step), Some(pid)) = (&step, child.id()) {
             let birth = loopflow_execution::process::os_process::process_started_at(pid)
                 .ok()
                 .flatten();
-            self.store.sqlite.record_graph_step_pid(step, pid, birth)?;
+            // Once spawned, wait for the child even if recording its PID fails.
+            // Returning early here would retry while the first child still runs.
+            if let Err(error) = self.store.sqlite.record_graph_step_pid(step, pid, birth) {
+                tracing::warn!(%error, %step, "could not record the Graph step PID");
+            }
         }
         let mut watch = tokio::time::interval(std::time::Duration::from_secs(1));
         watch.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -1326,6 +1160,7 @@ impl RunningGraph<'_> {
                 }
             }
         };
+        STEP_PID.store(0, Ordering::Release);
         drop(output);
         // A step that died before writing its end leaves what this Graph saw.
         if let Some(step) = &step {
@@ -1336,13 +1171,7 @@ impl RunningGraph<'_> {
                     Some(format!("could not wait for Graph step: {error}")),
                 ),
             };
-            record_spawner_end(
-                &self.store.sqlite,
-                RunOwner::GraphStep,
-                step,
-                code,
-                error.as_deref(),
-            );
+            record_step_end(&self.store.sqlite, step, code, error.as_deref());
         }
         // A new installation can select a newer child. Never read its result
         // through an older schema.
@@ -1371,6 +1200,7 @@ impl RunningGraph<'_> {
             // A turn someone else interrupted, such as a native takeover, is held.
             Some(3 | 130) => Ok((StepExit::Held, step)),
             _ => {
+                let mut message = format!("{label} process exited with {status}");
                 // The step's input says how its last turn ended.
                 if let Some((_, input)) = self.captured(step.as_ref())? {
                     if let Some(end) = self.store.sqlite.input_turn_end(&input)? {
@@ -1378,11 +1208,14 @@ impl RunningGraph<'_> {
                             return Ok((StepExit::Held, step));
                         }
                         if let Some(error) = end.error {
-                            anyhow::bail!("{label}: {error}");
+                            message = format!("{label}: {error}");
                         }
                     }
                 }
-                anyhow::bail!("{label} process exited with {status}")
+                match step {
+                    Some(id) => Err(FailedStep { id, agent, message }.into()),
+                    None => anyhow::bail!(message),
+                }
             }
         }
     }
@@ -1400,15 +1233,11 @@ impl RunningGraph<'_> {
             .map(|(session, input, _)| (session, input)))
     }
 
-    fn breakpoint_handoff(
-        &self,
-        step: &str,
-        carrier: &LfProcessId,
-        cursor: ExecutionCursor,
-    ) -> Result<(String, String)> {
+    fn breakpoint_handoff(&self, step: &str, cursor: ExecutionCursor) -> Result<(String, String)> {
         let mut text = self.breakpoint_review(step, &cursor)?;
         let (body, leaf) = cursor.current_body(self.steps);
-        text.push_str(&format!("\nPresent the result, links, proposed next action and questions in this conversation. Discuss questions here. When the person chooses, continue with `lf run --at-arrival {carrier} --reason <their-reply-and-selected-option>`."));
+        let arrival_id = &self.process;
+        text.push_str(&format!("\nPresent the result, links, proposed next action and questions in this conversation. Discuss questions here. When the person chooses, continue with `lf run --at-arrival {arrival_id} --reason <their-reply-and-selected-option>`."));
         if return_target(body, leaf.index).is_some() {
             text.push_str(
                 " To change the loop decision, include `--decision advance` or `--decision iterate`.",
@@ -1417,7 +1246,7 @@ impl RunningGraph<'_> {
         eprintln!("{text}");
         let position = location(self.steps, &cursor)?;
         let arrival = loopflow_execution::store::task_work::BreakpointArrival {
-            id: carrier.clone(),
+            id: self.process.clone(),
             cursor,
             graph_process: Some(self.process.clone()),
             position: Some(position),
@@ -1697,7 +1526,7 @@ impl RunningGraph<'_> {
     /// contributing to a Task that another run carries leaves the checkout's
     /// edits to that run. Best-effort: the next step runs either way.
     async fn commit_step(&self, step: &str) {
-        let contribution = self.task.is_some() && self.task_run.is_none();
+        let contribution = self.task.is_some() && !self.primary;
         if contribution
             || !matches!(
                 loopflow_execution::git::intervention_state(self.cwd),
@@ -1724,7 +1553,7 @@ impl SkillExecutor for &RunningGraph<'_> {
         if self.launcher.batch {
             return Ok(true);
         }
-        if let Some(task) = self.task.as_ref().filter(|_| self.task_run.is_some()) {
+        if let Some(task) = self.task.as_ref().filter(|_| self.primary) {
             return Ok(self
                 .store
                 .sqlite
@@ -1756,11 +1585,11 @@ impl SkillExecutor for &RunningGraph<'_> {
     async fn checkpoint(&self, cursor: &ExecutionCursor) -> Result<()> {
         // A Task run that fails starts again here, not where it began. A stale
         // cursor reruns finished steps; that beats failing a finished step.
-        if let (Some(task), Some(carrier)) = (&self.task, &self.task_run) {
+        if let Some(task) = self.task.as_ref().filter(|_| self.primary) {
             if let Err(error) = loopflow_execution::store::task_work::advance_task_graph_run(
                 &self.store.sqlite,
                 task,
-                carrier,
+                &self.process,
                 cursor,
             ) {
                 tracing::warn!(%task, %error, "could not record where the Task run goes on");
@@ -1821,7 +1650,7 @@ impl SkillExecutor for &RunningGraph<'_> {
         let mut args = step_cli.step_args();
         // A Task run's step is the Task's own conversation, not a bare `lf`
         // in its checkout, so it names the Task.
-        if let Some(task) = self.task.as_ref().filter(|_| self.task_run.is_some()) {
+        if let Some(task) = self.task.as_ref().filter(|_| self.primary) {
             args.extend(["--work".to_owned(), task.to_string()]);
         }
         args.extend(
@@ -1920,7 +1749,7 @@ fn print_step_progress(cursor: &ExecutionCursor, total: usize, name: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{render_pipeline_lines, task_run_args};
+    use super::render_pipeline_lines;
     use loopflow_execution::graph::ConcreteStep;
     use std::fs;
     use tempfile::tempdir;
@@ -1992,7 +1821,7 @@ mod tests {
                 cwd: repo,
                 launcher: &cli,
                 task: None,
-                task_run: None,
+                primary: false,
                 interrupt: None,
             };
             record_run(&running);
@@ -2078,11 +1907,14 @@ mod tests {
                 cwd: repo,
                 launcher: &cli,
                 task: Some(task.id.clone()),
-                task_run: None,
+                primary: false,
                 interrupt: Some(
-                    runtime
-                        .block_on(super::interrupt_cursor(&fixture.store, &task.id))
-                        .unwrap(),
+                    fixture
+                        .store
+                        .sqlite
+                        .latest_task_event(&task.id)
+                        .unwrap()
+                        .map_or(0, |event| event.id),
                 ),
             };
             record_run(&running);
@@ -2152,11 +1984,14 @@ mod tests {
                     cwd: repo,
                     launcher: &cli,
                     task: Some(task.id.clone()),
-                    task_run: None,
+                    primary: false,
                     interrupt: Some(
-                        runtime
-                            .block_on(super::interrupt_cursor(&fixture.store, &task.id))
-                            .unwrap(),
+                        fixture
+                            .store
+                            .sqlite
+                            .latest_task_event(&task.id)
+                            .unwrap()
+                            .map_or(0, |event| event.id),
                     ),
                 };
                 record_run(&running);
@@ -2258,23 +2093,6 @@ mod tests {
     }
 
     #[test]
-    fn task_run_children_carry_only_the_launch_override() {
-        use clap::Parser;
-        let mode = |argv: &[&str]| {
-            let cli = crate::lf::Cli::try_parse_from(argv).unwrap();
-            let args = task_run_args(&cli, "INF-1", &["__run"]);
-            assert!(args.ends_with(&["--work", "INF-1", "__run"].map(String::from)));
-            (
-                args.contains(&"--batch".to_owned()),
-                args.contains(&"--interactive".to_owned()),
-            )
-        };
-        assert_eq!(mode(&["lf", "task", "run", "INF-1"]), (false, false));
-        assert_eq!(mode(&["lf", "-b", "task", "run", "INF-1"]), (true, false));
-        assert_eq!(mode(&["lf", "-i", "task", "run", "INF-1"]), (false, true));
-    }
-
-    #[test]
     fn breakpoint_review_reads_commands_resolves_artifacts_and_handles_missing_sources() {
         use crate::lf::Cli;
         use clap::Parser;
@@ -2328,7 +2146,7 @@ mod tests {
             cwd: repo.path(),
             launcher: &cli,
             task: None,
-            task_run: None,
+            primary: false,
             interrupt: None,
         };
         record_run(&running);
@@ -2599,7 +2417,7 @@ mod tests {
                 cwd: repo,
                 launcher: &cli,
                 task: None,
-                task_run: None,
+                primary: false,
                 interrupt: None,
             };
             let graph_b = super::RunningGraph {
@@ -2611,7 +2429,7 @@ mod tests {
                 cwd: repo,
                 launcher: &cli,
                 task: None,
-                task_run: None,
+                primary: false,
                 interrupt: None,
             };
             record_run(&graph_a);

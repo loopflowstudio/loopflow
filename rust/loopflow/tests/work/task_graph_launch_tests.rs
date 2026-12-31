@@ -865,8 +865,6 @@ fn task_run_returns_while_its_graph_keeps_running() {
     assert!(killed.success());
     shell.wait().unwrap();
     fs::write(&release, "").unwrap();
-    // The carrier and Graph settle independently. Wait for the Task's arrival
-    // before asserting the parked run's state.
     let deadline = Instant::now() + Duration::from_secs(60);
     while !at_breakpoint(&task.graph()["position"], "review") {
         assert!(Instant::now() < deadline, "Graph never parked at review");
@@ -1388,9 +1386,7 @@ os.execv({binary}, [{binary}, *sys.argv[1:]])
         );
     }
 
-    /// Wait for the run a returned `lf work run` printed, if it printed one:
-    /// until the Task's records show nothing running and its carrier has
-    /// exited. Its code is its last Graph run's: a carrier's result is its Graph's.
+    /// Wait for the announced attempt, including its in-process retries.
     fn ran(&self, output: std::process::Output) -> Ran {
         let mut text = format!(
             "{}{}",
@@ -1410,30 +1406,21 @@ os.execv({binary}, [{binary}, *sys.argv[1:]])
             };
         };
         let db = rusqlite::Connection::open(self.home.path().join("loopflow.db")).unwrap();
-        let task: String = db
-            .query_row(
-                "SELECT task_id FROM runs WHERE run_id=?1",
-                [&run_id],
-                |row| row.get(0),
-            )
-            .unwrap();
-        // The carrier's pid while its records show it, then the OS until it exits.
-        let mut carrier: Option<u32> = None;
+        let mut process = None;
         let deadline = Instant::now() + Duration::from_secs(120);
-        loop {
-            let (pid, graphs): (Option<u32>, bool) = db
+        let code = loop {
+            let (pid, ended, code): (Option<i32>, bool, Option<i32>) = db
                 .query_row(
-                    "SELECT (SELECT run_pid FROM primary_runs WHERE task_id=?1),
-                        EXISTS(SELECT 1 FROM run_attempts WHERE task_id=?1 AND ended_at IS NULL)",
-                    [&task],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
+                    "SELECT pid,ended_at IS NOT NULL,exit_code FROM run_attempts WHERE run_id=?1 ORDER BY rowid DESC LIMIT 1",
+                    [&run_id],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
                 )
                 .unwrap();
-            carrier = carrier.or(pid);
-            // SAFETY: signal 0 only asks whether the pid exists.
-            let carrier_runs = carrier.is_some_and(|pid| unsafe { libc::kill(pid as i32, 0) } == 0);
-            if pid.is_none() && !graphs && !carrier_runs {
-                break;
+            // Completion can still be settling after the Graph records success.
+            process = process.or(pid);
+            // SAFETY: signal 0 only asks whether this fixture's process exists.
+            if ended && process.is_none_or(|pid| unsafe { libc::kill(pid, 0) } == -1) {
+                break code;
             }
             assert!(
                 Instant::now() < deadline,
@@ -1441,15 +1428,7 @@ os.execv({binary}, [{binary}, *sys.argv[1:]])
                 fs::read_to_string(&log).unwrap_or_default()
             );
             std::thread::sleep(Duration::from_millis(50));
-        }
-        let code: Option<i32> = db
-            .query_row(
-                "SELECT exit_code FROM run_attempts WHERE task_id=?1
-                 ORDER BY started_at DESC,rowid DESC LIMIT 1",
-                [&task],
-                |row| row.get(0),
-            )
-            .unwrap();
+        };
         text.push_str(&fs::read_to_string(&log).unwrap_or_default());
         Ran { code, text }
     }
@@ -1905,9 +1884,16 @@ fn a_run_that_ended_waiting_on_a_limit_starts_again_at_that_step_without_replayi
         .collect::<rusqlite::Result<_>>()
         .unwrap()
     };
-    // The last attempt started at the failed step.
     let steps = steps_of_latest_graph();
-    assert_eq!(steps.len(), 1, "{steps:?}");
+    assert_eq!(
+        steps,
+        [
+            "sync --plan",
+            "flow show late",
+            "flow show late",
+            "flow show late"
+        ]
+    );
     // The step ended waiting on a limit; the wait is over.
     let waiting: String = db
         .query_row(
@@ -1945,8 +1931,7 @@ fn a_run_that_ended_waiting_on_a_limit_starts_again_at_that_step_without_replayi
     let again = task.task_run(&["task", "run", "INF-123"]);
     assert!(!again.success(), "{}", again.text);
     let steps = steps_of_latest_graph();
-    assert_eq!(steps.len(), 1, "{steps:?}");
-    assert!(steps[0].contains("late"), "{steps:?}");
+    assert_eq!(steps, ["flow show late"; 3]);
 }
 
 #[test]
@@ -2575,7 +2560,7 @@ fn interrupt_worker_build(pause: bool) {
 
 /// Invoke pause from an independent CLI while the process being paused is
 /// still inside the launch or Git operation that called this fixture.
-fn pause_fixture(task: &GraphTask, path: &Path, body: &str) {
+fn lf_fixture(task: &GraphTask, path: &Path, body: &str) {
     use std::os::unix::fs::PermissionsExt;
     let script = format!(
         r#"#!/usr/bin/env python3
@@ -2599,48 +2584,6 @@ def task(*args):
 }
 
 #[test]
-fn pause_after_run_admission_stops_the_graph_before_its_first_step() {
-    let task = GraphTask::new();
-    let shim = task.home.path().join("lf");
-    pause_fixture(
-        &task,
-        &shim,
-        r#"if sys.argv[-1] == '__run':
-    task('pause', 'INF-123').check_returncode()
-os.execv(lf, [lf, *sys.argv[1:]])"#,
-    );
-
-    let ran = command(
-        task.repo.path(),
-        task.home.path(),
-        &["-b", "task", "run", "INF-123", "proof"],
-    )
-    .env("LF_BIN", shim)
-    .output()
-    .unwrap();
-    assert_eq!(ran.status.code(), Some(130), "{ran:?}");
-    assert_eq!(task.state(), "idle");
-    assert!(
-        support::recorded_graphs(task.home.path())
-            .iter()
-            .all(|(_, steps)| steps.is_empty()),
-        "a step started after pause"
-    );
-    let retry = command(
-        task.repo.path(),
-        task.home.path(),
-        &["task", "run", "INF-123"],
-    )
-    .env("LF_TASK_RECOVERY_RUN", task.registered.task.id.as_str())
-    .output()
-    .unwrap();
-    assert!(refusal(retry).contains("Task is paused"));
-    assert_eq!(task.state(), "idle");
-    task.task_run_ok(&["task", "run", "INF-123"]);
-    assert_eq!(task.graph()["position"], at("end"));
-}
-
-#[test]
 fn pause_during_commit_finishes_the_commit_and_stops_before_the_next_step() {
     let task = GraphTask::new();
     task.repo.create_file(
@@ -2650,7 +2593,7 @@ fn pause_during_commit_finishes_the_commit_and_stops_before_the_next_step() {
     task.repo.create_file("feature.txt", "commit this change");
     let hook = task.repo.path().join(".git/hooks/pre-commit");
     task.publish(false);
-    pause_fixture(
+    lf_fixture(
         &task,
         &hook,
         r#"paused = task('pause', 'INF-123')
@@ -2713,7 +2656,7 @@ fn draining_command_before_breakpoint_arrives_under_pause_hold() {
     task.repo.create_file("feature.txt", "commit this change");
     let hook = task.repo.path().join(".git/hooks/pre-commit");
     task.publish(false);
-    pause_fixture(
+    lf_fixture(
         &task,
         &hook,
         r#"paused = task('pause', 'INF-123')
@@ -2778,7 +2721,7 @@ fn draining_final_command_arrives_at_paused_end_without_completing() {
     task.repo.create_file("feature.txt", "commit this change");
     let hook = task.repo.path().join(".git/hooks/pre-commit");
     task.publish(false);
-    pause_fixture(
+    lf_fixture(
         &task,
         &hook,
         r#"paused = task('pause', 'INF-123')
@@ -2817,9 +2760,9 @@ assert paused.returncode == 0, paused.stderr"#,
     assert_eq!(task.state(), "done");
 }
 
-fn landing_carrier(start: ExecutionStart) -> GraphTask {
+fn landing_attempt(start: ExecutionStart) -> GraphTask {
     use loopflow_execution::task_graph::CapturedGraph;
-    use loopflow_model::id::{LfProcessId, TraceId};
+    use loopflow_model::id::LfProcessId;
 
     let task = GraphTask::new();
     task.repo
@@ -2832,15 +2775,11 @@ fn landing_carrier(start: ExecutionStart) -> GraphTask {
     loopflow_execution::store::task_work::take_up_task_graph(sqlite, id, &captured).unwrap();
 
     sqlite.set_task_graph_step(id, "start").unwrap();
-    let carrier = LfProcessId::new();
-    {
-        let conn = sqlite.conn.lock().unwrap();
-        conn.execute(
-            "INSERT INTO processes(id,trace_id,started_at) VALUES(?1,?2,1)",
-            rusqlite::params![carrier, TraceId::new()],
-        )
-        .unwrap();
-    }
+    let launch = loopflow_storage::graph_process::GraphLaunch {
+        started: start,
+        compiled: loopflow_execution::graph::compiled::compile(&captured.name, &captured.steps),
+        ..loopflow_storage::test_fixture::graph_launch(&LfProcessId::new(), &captured.name)
+    };
     let cursor = captured.find("land").unwrap().cursor();
     assert!(sqlite
         .start_task_graph_run(
@@ -2852,30 +2791,58 @@ fn landing_carrier(start: ExecutionStart) -> GraphTask {
                 arrival: None,
             },
             &serde_json::to_string(&cursor).unwrap(),
-            (&carrier, &start),
+            &launch,
         )
         .unwrap());
     task
 }
 
-#[test]
-fn auto_on_before_graph_registration_keeps_the_carrier() {
+fn live_landing_attempt() -> GraphTask {
     let pid = std::process::id();
-    let task = landing_carrier(ExecutionStart {
+    landing_attempt(ExecutionStart {
         pid: Some(pid),
         os_started_at: loopflow_execution::process::os_process::process_started_at(pid).unwrap(),
         ..ExecutionStart::reserved(loopflow_storage::rows::now_unix())
-    });
+    })
+}
+
+#[test]
+fn auto_on_before_the_first_step_keeps_the_live_attempt() {
+    let task = live_landing_attempt();
     let live = task.served_auto_on();
     assert_eq!(live["execution"]["auto"], true, "{live}");
-    assert!(support::recorded_graphs(task.home.path()).is_empty());
+    assert_eq!(support::recorded_graphs(task.home.path()).len(), 1);
     let sqlite = &task.registered.store.sqlite;
     let row = sqlite
         .task_graph_row(&task.registered.task.id)
         .unwrap()
         .unwrap();
-    let (_, carrier) = row.run.unwrap();
-    assert_eq!(carrier.pid, Some(pid));
+    let attempt = row.latest_attempt.unwrap();
+    assert_eq!(row.run.unwrap().1, attempt.id);
+    assert_eq!(attempt.pid, Some(std::process::id()));
+}
+
+#[test]
+fn a_live_pre_upgrade_attempt_blocks_a_second_run_despite_an_unmatched_claim() {
+    let task = live_landing_attempt();
+    let sqlite = &task.registered.store.sqlite;
+    let id = &task.registered.task.id;
+    sqlite
+        .conn
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE runs SET lf_process_id=?2 WHERE task_id=?1",
+            rusqlite::params![id.as_str(), loopflow_model::id::LfProcessId::new()],
+        )
+        .unwrap();
+    assert_eq!(
+        sqlite.task_state(id).unwrap(),
+        loopflow_storage::execution::TaskState::Moving
+    );
+    let error = refusal(task.run(&["-b", "run", "INF-123"]));
+    assert!(error.contains("is running graph stops"), "{error}");
+    assert_eq!(support::recorded_graphs(task.home.path()).len(), 1);
 }
 
 #[test]
@@ -2883,7 +2850,7 @@ fn auto_off_while_held_at_a_landing_cursor_waits_when_run() {
     use loopflow_storage::process::Starter;
     use loopflow_storage::sqlite::{Auto, AutoState};
 
-    let task = landing_carrier(ExecutionStart::reserved(1));
+    let task = landing_attempt(ExecutionStart::reserved(1));
     let sqlite = &task.registered.store.sqlite;
     let id = &task.registered.task.id;
     let person = Starter::Person {
@@ -3505,6 +3472,41 @@ fn a_step_that_cannot_launch_is_not_started_again() {
 }
 
 #[test]
+fn a_retry_refused_before_launch_stops_even_when_the_first_try_ran_an_agent() {
+    let failing = STAND_IN_CLAUDE.replace("message['session_id'] = 'stand-in'", "sys.exit(1)");
+    let task = GraphTask::with_tools(&[("claude", &failing)]);
+    task.repo.create_file(".lf/graphs/try.yaml", "- demo\n");
+    let shim = task.home.path().join("lf");
+    lf_fixture(
+        &task,
+        &shim,
+        r#"if '__step' in sys.argv and os.path.exists(os.path.join(env['LF_HOME'], 'stand-ins.jsonl')):
+    sys.exit(1)
+os.execv(lf, [lf, *sys.argv[1:]])"#,
+    );
+    let ran = task.ran(
+        command(
+            task.repo.path(),
+            task.home.path(),
+            &["-b", "-a", "claude", "run", "INF-123", "try"],
+        )
+        .env("LF_BIN", shim)
+        .output()
+        .unwrap(),
+    );
+    assert_eq!(ran.code, Some(1), "{}", ran.text);
+    assert!(
+        ran.text.contains("stopped before any agent started"),
+        "{}",
+        ran.text
+    );
+    assert_eq!(stand_ins(&task).len(), 1);
+    let graphs = support::recorded_graphs(task.home.path());
+    assert_eq!(graphs.len(), 1);
+    assert_eq!(graphs[0].1.len(), 2, "{}", ran.text);
+}
+
+#[test]
 fn a_failed_command_step_is_started_again() {
     let task = GraphTask::new();
     let failed = task.task_run(&["task", "run", "INF-123", "held-review"]);
@@ -3516,14 +3518,22 @@ fn a_failed_command_step_is_started_again() {
         "{}",
         failed.text
     );
-    // The first attempt finished `task sync`; the retries start at the failed step.
     let graphs = support::recorded_graphs(task.home.path());
-    assert_eq!(graphs.len(), 3);
-    assert_eq!(graphs[0].1.len(), 2);
-    for retry in &graphs[1..] {
-        assert_eq!(retry.1.len(), 1);
-        assert_eq!(retry.1[0]["label"], "flow show late");
-    }
+    assert_eq!(graphs.len(), 1);
+    let labels: Vec<_> = graphs[0]
+        .1
+        .iter()
+        .map(|s| s["label"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        labels,
+        [
+            "sync --plan",
+            "flow show late",
+            "flow show late",
+            "flow show late"
+        ]
+    );
     let stopped = task.graph();
     assert_eq!(stopped["position"]["step"], "start");
     assert_eq!(stopped["position"]["at"], "flow show late");
@@ -3603,10 +3613,7 @@ fn a_stopped_run_is_started_again_at_the_step_that_failed() {
     assert_eq!(stopped["position"]["step"], "review");
     assert_eq!(stopped["position"]["at"], "flow show late");
     assert_eq!(stopped["position"]["running"], false);
-    assert_eq!(
-        attempts(task.home.path(), mark),
-        ["failed", "failed", "failed"]
-    );
+    assert_eq!(attempts(task.home.path(), mark), ["failed"]);
     let status = task.text_status();
     assert!(
         status.contains("Graph gated: Stopped in gate at flow show late."),
@@ -3638,11 +3645,8 @@ fn a_stopped_run_is_started_again_at_the_step_that_failed() {
     assert!(ran.success(), "{}", ran.text);
     // The bare run started the stopped run again at the gate, not after review.
     assert!(at_breakpoint(&task.graph()["position"], "accepted"));
-    assert_eq!(
-        attempts(task.home.path(), mark),
-        ["failed", "failed", "succeeded"]
-    );
-    assert_eq!(support::recorded_graphs(task.home.path()).len(), 7);
+    assert_eq!(attempts(task.home.path(), mark), ["succeeded"]);
+    assert_eq!(support::recorded_graphs(task.home.path()).len(), 3);
 }
 
 #[test]
@@ -3792,7 +3796,7 @@ fn completion_is_independent_of_graph_position() {
     task.task_run_ok(&["task", "run", "INF-123", "gated"]);
     assert!(at_breakpoint(&task.graph()["position"], "review"));
     assert_eq!(task.state(), "active");
-    // Wait for the carrier to exit before reading the stopped position.
+    // Wait for the Graph to exit before reading the stopped position.
     let failed = task.task_run(&["-b", "task", "run", "INF-123"]);
     assert_eq!(failed.code, Some(1), "{}", failed.text);
     let status = task.status();
@@ -4111,7 +4115,7 @@ fn unmerged_completion_in_graph_is_retryable_without_replaying_it() {
 }
 
 #[test]
-fn reopening_restores_a_live_carrier_and_completion_ends_its_run() {
+fn reopening_restores_a_live_attempt_and_completion_ends_its_run() {
     let task = holding_task();
     let worktree = tokio::runtime::Runtime::new()
         .unwrap()
@@ -4926,10 +4930,7 @@ fn a_run_that_fails_the_same_way_stops_and_keeps_auto_on() {
         "{stderr}"
     );
     // The foreground run finished all three attempts and left auto on.
-    assert_eq!(
-        attempts(task.home.path(), mark),
-        ["failed", "failed", "failed"]
-    );
+    assert_eq!(attempts(task.home.path(), mark), ["failed"]);
     assert_eq!(task.state(), "idle");
     assert_eq!(task.status()["auto"]["state"], "on");
     let stopped = task.run(&["work", "update", "INF-123", "--auto", "off"]);
@@ -4987,38 +4988,11 @@ fn an_auto_run_meets_a_hand_merged_pr_at_its_landing_step() {
     assert!(turns[1].contains("lf:skill:research"), "{}", turns[1]);
 }
 
-#[test]
-fn an_auto_run_whose_carrier_dies_still_reaches_its_end() {
-    let task = stand_in_task();
-    fs::write(task.home.path().join("hold"), "").unwrap();
-    task.auto_on();
-    let mut first = command(
-        task.repo.path(),
-        task.home.path(),
-        &["-b", "run", "INF-123"],
-    )
-    .stdin(std::process::Stdio::null())
-    .stdout(std::process::Stdio::null())
-    .stderr(std::process::Stdio::null())
-    .spawn()
-    .unwrap();
-    wait_for("the stand-in", || !stand_ins(&task).is_empty());
-    first.kill().unwrap();
-    first.wait().unwrap();
-    fs::remove_file(task.home.path().join("hold")).unwrap();
-    // The Graph outlives its carrier and arrives at `end` itself.
-    wait_for("the run to reach end", || {
-        task.graph()["position"] == at("end")
-    });
-    // Auto was turned on once.
-    assert_eq!(handoffs(&task).len(), 1);
-}
-
 fn debug_run(task: &GraphTask) -> String {
     let db = rusqlite::Connection::open(task.home.path().join("loopflow.db")).unwrap();
     let mut out = String::new();
     for sql in [
-        "SELECT json_array(step,run_start,lf_process_id,run_pid,restarts,restarted_at) FROM primary_runs",
+        "SELECT json_array(step,run_start,lf_process_id,restarts,restarted_at) FROM primary_runs",
         "SELECT json_array(lf_process_id,graph,started_at,ended_at,pid,exit_code) FROM run_attempts",
         "SELECT json_array(task_id,auto) FROM primary_runs",
     ] {
@@ -5031,86 +5005,119 @@ fn debug_run(task: &GraphTask) -> String {
     out
 }
 
-/// Start `lf work run INF-123 <args>` in its own process group, holding at its
-/// stand-in, and once `before` ran, SIGKILL its Graph and steps the way a
-/// crash would, with its carrier too when `carrier`.
-fn kill_a_carried_run(task: &GraphTask, args: &[&str], carrier: bool, before: impl FnOnce()) {
-    use std::os::unix::process::CommandExt;
-    let turns = stand_ins(task).len();
-    fs::write(task.home.path().join("hold"), "").unwrap();
-    let mut launcher = command(
-        task.repo.path(),
-        task.home.path(),
-        &[&["task", "run", "INF-123"], args].concat(),
-    )
-    .process_group(0)
-    .stdin(std::process::Stdio::null())
-    .stdout(std::process::Stdio::null())
-    .stderr(std::process::Stdio::null())
-    .spawn()
-    .unwrap();
-    wait_for("the stand-in", || stand_ins(task).len() > turns);
-    before();
-    // The run's carrier is the detached `lf work run` the launcher let go;
-    // the Graph and its steps run in groups of their own. A crash takes them
-    // all, the carrier first so it cannot start its Graph again.
+#[test]
+fn sigterm_to_the_graph_interrupts_its_active_step_without_recovery() {
+    let task = holding_task();
+    task.repo.create_file(".lf/graphs/proof.yaml", HOLD_STEP);
+    let mut held = HeldGraph {
+        child: command(task.repo.path(), task.home.path(), LAUNCHES[0])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap(),
+        release: task.home.path().join("release"),
+        caller: task.home.path().join("unused"),
+    };
+    wait_for("the active worker", || {
+        assert!(held.child.try_wait().unwrap().is_none());
+        task.home.path().join("stream-ready").exists()
+    });
     let db = rusqlite::Connection::open(task.home.path().join("loopflow.db")).unwrap();
-    let pids: Vec<i32> = db
-        .prepare(
-            "SELECT run_pid FROM primary_runs WHERE run_pid IS NOT NULL AND ?1
-             UNION ALL SELECT pid FROM run_attempts WHERE ended_at IS NULL AND pid IS NOT NULL
-             UNION ALL SELECT pid FROM run_steps WHERE ended_at IS NULL AND pid IS NOT NULL",
+    // The batch launcher waits for the detached Graph's exit.
+    let pid: i32 = db
+        .query_row(
+            "SELECT pid FROM run_attempts WHERE ended_at IS NULL",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(pid > 1);
+    // SAFETY: this is the active Graph in the fixture's private Home.
+    assert_eq!(unsafe { libc::kill(pid, libc::SIGTERM) }, 0);
+    assert_eq!(held.child.wait().unwrap().code(), Some(130));
+    wait_for("the step to record its interruption", || {
+        db.query_row(
+            "SELECT exit_code IS 130 FROM run_steps WHERE lf_process_id IS NOT NULL",
+            [],
+            |row| row.get::<_, bool>(0),
         )
         .unwrap()
-        .query_map([carrier], |row| row.get(0))
-        .unwrap()
-        .collect::<rusqlite::Result<_>>()
+    });
+    assert_eq!(attempts(task.home.path(), 0), ["interrupted"]);
+    assert!(loopflow_execution::ops::task::run_recovery::died_run(
+        &task.registered.store.sqlite,
+        &task.registered.task.id
+    )
+    .unwrap()
+    .is_none());
+}
+
+/// Stop the fixture server so all CLI reads can observe the crash before settlement.
+fn crash_run(task: &mut GraphTask, args: &[&str]) {
+    let turns = stand_ins(task).len();
+    let hold = task.home.path().join("hold");
+    fs::write(&hold, "").unwrap();
+    task.ok(&[&["task", "run", "INF-123"], args].concat());
+    wait_for("the stand-in", || stand_ins(task).len() > turns);
+    task.server.stop();
+    let db = rusqlite::Connection::open(task.home.path().join("loopflow.db")).unwrap();
+    let (graph, step): (i32, i32) = db
+        .query_row(
+            "SELECT a.pid,s.pid FROM runs r
+         JOIN run_attempts a ON a.lf_process_id=r.lf_process_id AND a.run_id=r.run_id
+         JOIN run_steps s ON s.graph_lf_process_id=a.lf_process_id
+         WHERE r.task_id=?1 AND r.is_primary AND r.run_pid IS NULL AND a.task_carrier_id IS NULL
+           AND a.ended_at IS NULL AND s.ended_at IS NULL AND s.pid IS NOT NULL",
+            [task.registered.task.id.as_str()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
         .unwrap();
-    assert!(pids.len() > usize::from(carrier), "{pids:?}");
-    for pid in pids {
-        // SAFETY: kill and killpg only send signals to processes this test started.
-        unsafe {
-            libc::kill(pid, libc::SIGKILL);
-            libc::killpg(pid, libc::SIGKILL);
+    let sqlite = &task.registered.store.sqlite;
+    let id = &task.registered.task.id;
+    for pid in [graph, step] {
+        assert!(pid > 1);
+        // SAFETY: these are the two live PIDs in this fixture's private Home.
+        assert_eq!(unsafe { libc::kill(pid, libc::SIGKILL) }, 0);
+        if pid == graph {
+            wait_for("the Graph to exit", || {
+                // SAFETY: signal 0 probes this fixture's Graph.
+                unsafe { libc::kill(graph, 0) == -1 }
+            });
+            assert!(
+                loopflow_execution::ops::task::run_recovery::died_run(sqlite, id)
+                    .unwrap()
+                    .is_none()
+            );
+            task.check_run("running", "Running demo");
         }
     }
-    launcher.wait().unwrap();
-}
-
-#[test]
-fn a_killed_graph_is_started_again_by_its_carrier() {
-    let task = stand_in_task();
-    task.repo
-        .create_file(".lf/graphs/carried.yaml", "- demo\n- breakpoint: review\n");
-    task.repo.stage_all();
-    task.repo.commit("Define a Graph with a step before review");
-    // A SIGKILL is no person's stop: the carrier starts the Graph again.
-    kill_a_carried_run(&task, &["carried"], false, || {});
-    fs::remove_file(task.home.path().join("hold")).unwrap();
-    wait_for("the run to stop at review", || {
-        at_breakpoint(&task.graph()["position"], "review")
+    fs::remove_file(hold).unwrap();
+    wait_for("the Graph and step to exit", || {
+        loopflow_execution::ops::task::run_recovery::died_run(sqlite, id)
+            .unwrap()
+            .is_some()
     });
-    let graphs = support::recorded_graphs(task.home.path());
-    assert_eq!(graphs.len(), 2, "{}", debug_run(&task));
-    assert_eq!(task.status()["execution"]["state"], "idle");
+    task.check_run("interrupted", "stopped at demo");
+    assert_eq!(
+        sqlite.task_state(id).unwrap(),
+        loopflow_storage::execution::TaskState::Moving
+    );
+    task.server = MachineServer::start_with_path(
+        loopflow_test_support::lf_binary(),
+        task.home.path(),
+        &std::env::var("PATH").unwrap(),
+    );
 }
 
 #[test]
-fn a_task_run_whose_carrier_died_is_carried_again_and_gives_up_after_five() {
-    let task = stand_in_task();
-    task.repo
-        .create_file(".lf/graphs/carried.yaml", "- demo\n- breakpoint: review\n");
-    task.repo.stage_all();
-    task.repo.commit("Define a Graph with a step before review");
-    kill_a_carried_run(&task, &["carried"], true, || {});
-    fs::remove_file(task.home.path().join("hold")).unwrap();
-    // The recovery pass runs `lf work run` again, which stops at review as
-    // the first one would have; nothing turned auto on.
-    wait_for("the carried run to stop at review", || {
+fn sigkill_leaves_one_dead_attempt_and_recovery_restarts_at_the_saved_cursor() {
+    let mut task = stand_in_task();
+    crash_run(&mut task, &["feature"]);
+    wait_for("the recovered Run to stop at review", || {
         at_breakpoint(&task.graph()["position"], "review")
     });
     let db = rusqlite::Connection::open(task.home.path().join("loopflow.db")).unwrap();
-    let assert_stopped = |index: usize| {
+    let assert_stopped = |task: &GraphTask, index: usize| {
         let output = task.run(&["task", "status", "INF-123", "--json"]);
         assert!(output.status.success(), "{output:?}");
         let status: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
@@ -5120,49 +5127,56 @@ fn a_task_run_whose_carrier_died_is_carried_again_and_gives_up_after_five() {
         let id = graphs[index]["id"].as_str().unwrap();
         let text = task.text_status();
         assert!(
-            text.contains(&format!("Graph: {id}  carried  Stopped")),
+            text.contains(&format!("Graph: {id}  feature  Stopped")),
             "{text}"
         );
         let settled: bool = db
             .query_row(
                 "SELECT a.ended_at IS NOT NULL AND a.pid IS NULL AND a.os_started_at IS NULL
-                    AND a.exit_code IS NULL AND s.ended_at IS NOT NULL AND s.pid IS NULL
+                    AND a.exit_code IS NULL AND a.error IS NULL AND s.ended_at IS NOT NULL AND s.pid IS NULL
                     AND s.os_started_at IS NULL
              FROM run_attempts a JOIN run_steps s ON s.graph_lf_process_id=a.lf_process_id
-             WHERE a.lf_process_id=?1",
+             WHERE a.lf_process_id=?1 ORDER BY s.seq DESC LIMIT 1",
                 [id],
                 |row| row.get(0),
             )
             .unwrap();
         assert!(settled, "{id}");
     };
-    assert_stopped(0);
+    assert_stopped(&task, 0);
     assert!(task.status()["auto"].is_null());
-    let graphs = support::recorded_graphs(task.home.path()).len();
-    assert_eq!(graphs, 2, "one Graph killed, one carried again");
-    std::thread::sleep(Duration::from_secs(2));
-    assert_eq!(support::recorded_graphs(task.home.path()).len(), graphs);
-
-    // A run carried again five times in a row waits for a person.
-    kill_a_carried_run(&task, &["--from", "demo"], true, || {
-        let db = rusqlite::Connection::open(task.home.path().join("loopflow.db")).unwrap();
-        db.execute(
-            "UPDATE runs SET restarts=5,restarted_at=unixepoch() WHERE task_id=?1",
-            [task.registered.task.id.as_str()],
-        )
-        .unwrap();
-    });
-    fs::remove_file(task.home.path().join("hold")).unwrap();
-    wait_for("recovery to record the exhausted carrier's death", || {
+    let attempts = support::recorded_graphs(task.home.path());
+    assert_eq!(attempts.len(), 2, "{}", debug_run(&task));
+    assert_eq!(attempts[0].1.len(), 2);
+    assert_eq!(attempts[1].1.len(), 1);
+    assert_eq!(attempts[1].1[0]["label"], "demo");
+    assert_eq!(
         db.query_row(
-            "SELECT run_pid IS NULL AND run_os_started_at IS NULL AND run_died_at IS NOT NULL
-             FROM primary_runs WHERE task_id=?1",
+            "SELECT count(DISTINCT run_id) FROM run_attempts",
+            [],
+            |row| row.get::<_, i64>(0)
+        )
+        .unwrap(),
+        1
+    );
+
+    // A Run restarted five times without progress waits for a person.
+    db.execute(
+        "UPDATE runs SET restarts=5,restarted_at=unixepoch() WHERE task_id=?1",
+        [task.registered.task.id.as_str()],
+    )
+    .unwrap();
+    crash_run(&mut task, &["--from", "demo"]);
+    wait_for("recovery to settle the exhausted attempt", || {
+        db.query_row(
+            "SELECT a.ended_at IS NOT NULL FROM primary_runs r
+             JOIN run_attempts a ON a.lf_process_id=r.lf_process_id WHERE r.task_id=?1",
             [task.registered.task.id.as_str()],
             |row| row.get::<_, bool>(0),
         )
-        .unwrap()
+        .unwrap_or(false)
     });
-    assert_stopped(2);
+    assert_stopped(&task, 2);
     assert_ne!(
         task.registered
             .store
@@ -5186,8 +5200,8 @@ fn a_task_run_whose_carrier_died_is_carried_again_and_gives_up_after_five() {
     std::thread::sleep(Duration::from_secs(2));
     assert_eq!(
         support::recorded_graphs(task.home.path()).len(),
-        graphs + 1,
-        "nothing carried it again"
+        attempts.len() + 1,
+        "recovery exceeded its restart budget"
     );
 }
 

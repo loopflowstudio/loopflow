@@ -287,12 +287,17 @@ impl MachineServer {
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
     }
+
+    /// Stop automatic recovery while a test observes the state left by a crash.
+    pub fn stop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
 }
 
 impl Drop for MachineServer {
     fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+        self.stop();
     }
 }
 

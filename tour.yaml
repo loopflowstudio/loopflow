@@ -1,10 +1,11 @@
 at: 813838847ed29fe0e5cd9d43c1e8925d80f039d0
 first:
   - path: swift/Loopflow/Services/Notice.swift
-    why: Notice copy and macOS/iOS line rule
-  - path: swift/LoopflowiOS/WorkPanelsView.swift
-    why: Write sites switched to noticeName
+    why: macOS single-line vs iOS two-line Notice rule
   - path: swift/LoopflowiOS/WorkListView.swift
+    why: noticeName rule and row-taking WorkFeed.change
+  - path: swift/LoopflowiOS/WorkPanelsView.swift
+    why: Panel write sites and Abandon dialog on noticeName
   - path: swift/LoopflowiOSTests/WorkActionsTests.swift
-    why: Notice names and captures
+    why: Notice name assertions and Simulator captures
   - path: swift/LoopflowiOSTests/WorkFeedTests.swift

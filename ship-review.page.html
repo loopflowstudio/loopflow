@@ -1,0 +1,151 @@
+<h1>Ship review: Name the Work in iPhone write failure Notices</h1>
+
+<p>Task <code data-no-check>24bdcf</code> · PR <a href="https://github.com/loopflowstudio/loopflow/pull/2476">#2476</a> · HEAD <code>813838847e</code> (base <code>958249203c</code>).</p>
+
+<section data-region="changes">
+  <h2>What changes on iPhone</h2>
+
+  <p>Every iPhone Work write failure, unconfirmed-write Notice, and Abandon confirmation now names the Work with <code>row.noticeName</code> (<code>shortName ?? identifier ?? title</code>) instead of <code>row.issue</code> (<code>identifier ?? "Work"</code>), and wraps Notice text up to two lines on iOS so title-length names do not push the verb off a 390 pt screen.</p>
+
+  <table>
+    <thead>
+      <tr><th>Work</th><th>Before</th><th>After</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Has <code>shortName</code> <code>"sync"</code></td>
+        <td><code>LOO-2 couldn't be paused: …</code> / <code>Abandon LOO-2?</code></td>
+        <td><code>sync couldn't be paused: …</code> / <code>Abandon sync?</code></td>
+      </tr>
+      <tr>
+        <td>Ticketed, no <code>shortName</code></td>
+        <td><code>LOO-2 couldn't be completed: …</code></td>
+        <td><code>LOO-2 couldn't be completed: …</code> (unchanged)</td>
+      </tr>
+      <tr>
+        <td>Unticketed, no <code>shortName</code></td>
+        <td><code>Work couldn't be completed: …</code></td>
+        <td><code>Update the guide couldn't be completed: …</code></td>
+      </tr>
+      <tr>
+        <td>Unconfirmed write (<code>outcome_unknown</code>)</td>
+        <td><code>Work may not have been paused. …</code></td>
+        <td><code>sync may not have been paused. Check the Run.</code></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <p>Reproduce the iOS tests and rendered Simulator captures locally:</p>
+  <pre><code>uv run python scripts/test_ios.py --screenshots -only-testing:LoopflowiOSTests/WorkActionsTests -only-testing:LoopflowiOSTests/WorkFeedTests</code></pre>
+
+  <h3>Rendered Simulator captures (390 pt)</h3>
+
+  <p>All 12 PNGs in <code>.lf/scratch/screenshots/</code> were inspected directly across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and <strong>Terracotta</strong> (and match the post-compress captures byte-for-byte):</p>
+
+  <ul>
+    <li><strong>Pane alignment:</strong> <code>NoticePill</code> sits centered above the bottom safe area with consistent horizontal margins and <code>CornerRadius.row</code> framing; zero overlap with the <code>All repositories</code> header, search input, or repository rows.</li>
+    <li><strong>Control styling from <code>Design/</code>:</strong> Uses the shared <code>NoticePill</code> surface (<code>.surfaceElement</code> fill, 1 pt <code>border</code>, <code>text</code> ink, muted monospace <code>MachineDiagnostic</code> on diagnostic Notices) across all three themes with no custom colors or added chrome.</li>
+    <li><strong>Hierarchy:</strong> The <code>Waiting</code> / <code>Work</code> tab bar and Work list remain primary; the Notice stays compact at the bottom and expands to two text lines only when the sentence wraps.</li>
+    <li><strong>No leaked internal IDs or raw paths:</strong> Unticketed Work shows its title (never a <code>work_…</code> ID or filesystem path), ticketed Work shows <code>LOO-2</code>, and the diagnostic row shows only <code>database is locked</code>.</li>
+  </ul>
+
+  <h4>Ordinary unticketed title across three themes</h4>
+  <p><code>Update the guide couldn't be completed:</code> fits on line 1 with <code>There are open children.</code> intact on line 2 in Dark, Light, and Terracotta.</p>
+
+  <div class="lf-grid" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;">
+    <figure>
+      <img src="screenshots/notice-unticketed-Loopflow-Dark.png" alt="Loopflow Dark: Update the guide couldn't be completed: There are open children.">
+      <figcaption>Loopflow Dark</figcaption>
+    </figure>
+    <figure>
+      <img src="screenshots/notice-unticketed-Loopflow-Light.png" alt="Loopflow Light: Update the guide couldn't be completed: There are open children.">
+      <figcaption>Loopflow Light</figcaption>
+    </figure>
+    <figure>
+      <img src="screenshots/notice-unticketed-Terracotta.png" alt="Terracotta: Update the guide couldn't be completed: There are open children.">
+      <figcaption>Terracotta</figcaption>
+    </figure>
+  </div>
+
+  <h4>Title length boundaries and diagnostic height</h4>
+  <p>A 47-character title shows the full title and verb while clipping the reason; a 64-character title clips the verb at two lines; an unconfirmed diagnostic Notice keeps its two-line sentence plus monospace diagnostic in full.</p>
+
+  <div class="lf-grid" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;">
+    <figure>
+      <img src="screenshots/notice-real-title-Loopflow-Dark.png" alt="47-character title: full title and verb visible, reason clipped at There are o...">
+      <figcaption>47-char title (Dark) — verb whole, reason clipped</figcaption>
+    </figure>
+    <figure>
+      <img src="screenshots/notice-long-title-Loopflow-Dark.png" alt="64-character title: verb clipped at couldn't be comple...">
+      <figcaption>64-char title (Dark) — verb clipped</figcaption>
+    </figure>
+    <figure>
+      <img src="screenshots/notice-diagnostic-Terracotta.png" alt="Terracotta diagnostic Notice: LOO-2 may not have been completed, guidance, and database is locked">
+      <figcaption>Unconfirmed + diagnostic (Terracotta)</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section data-region="how-it-works">
+  <h2>How it works</h2>
+
+  <p>Three small changes across shared <code>NoticePill</code> and the iPhone Work views; no wire format, storage schema, or command changes.</p>
+
+  <h3>1. Two-line wrap on iOS in shared <code>NoticePill</code></h3>
+  <lf-diff path="swift/Loopflow/Services/Notice.swift" lines="187-196">
+    <lf-note line="191">iPhone allows two lines for every Notice so unticketed titles do not truncate the verb; macOS keeps its single-line rule unless a machine diagnostic is present.</lf-note>
+  </lf-diff>
+
+  <h3>2. Row-owned naming in <code>WorkFeed.change</code></h3>
+  <p><code>WorkFeed.change(_:for:verb:show:)</code> now takes <code>MobileWorkRow</code> directly and passes <code>row.noticeName</code> into <code>PendingChanges.make</code>. The private <code>MobileWorkRow.issue</code> helper is removed.</p>
+  <lf-diff path="swift/LoopflowiOS/WorkListView.swift" lines="149-167">
+    <lf-note line="153">Captures the tapped row snapshot so Undo/Reopen still names the Work after it disappears from the active list.</lf-note>
+    <lf-note line="161">Single source of truth for the Notice subject across all 10 production write callsites.</lf-note>
+  </lf-diff>
+  <lf-diff path="swift/LoopflowiOS/WorkListView.swift" lines="278-286">
+    <lf-note old-line="282">Removed: no remaining iOS write site falls back to the literal string "Work".</lf-note>
+  </lf-diff>
+
+  <h3>3. Consistent Abandon dialog and panel write callsites</h3>
+  <p>All eight panel write callsites in <code>WorkPanelsView.swift</code> (Abandon, Run, Pause/Interrupt, Reopen, Unassign, Claim, Auto, Attend) pass <code>row</code> and address <code>row.id</code>, and the Abandon confirmation title now uses <code>noticeName</code>.</p>
+  <lf-diff path="swift/LoopflowiOS/WorkPanelsView.swift" lines="159-168">
+    <lf-note line="162">Previously used <code>current?.identifier ?? work.title</code>, which could ask "Abandon LOO-2?" and fail with "sync couldn't be abandoned".</lf-note>
+  </lf-diff>
+</section>
+
+<section data-region="tradeoffs">
+  <h2>Trade-offs &amp; security</h2>
+
+  <ul>
+    <li><strong>Snapshot row on tap:</strong> <code>WorkFeed.change</code> captures the tapped <code>MobileWorkRow</code> so Undo works after completion removes the row from the feed. If the Work is renamed before a retry finishes, the Notice keeps the name from when the action was tapped.</li>
+    <li><strong>iOS-only two-line limit:</strong> Kept <code>#if os(iOS)</code> so macOS Notices keep their existing single-line cadence when there is no machine diagnostic.</li>
+    <li><strong>Naming scope:</strong> <code>MobileWorkRow.displayName</code> (<code>shortName ?? title</code>) stays for list headings where the ticket ID sits beside the row; <code>noticeName</code> (<code>shortName ?? identifier ?? title</code>) now covers every sentence about a Work on iPhone.</li>
+    <li><strong>Security &amp; core contracts:</strong> UI presentation change only — no auth, credential, storage, or wire changes (<code>lf security-review</code> and <code>lf tech-review</code> not needed).</li>
+    <li><strong>Deferred verification:</strong> After fixing <code>testInlineReconnectWaitsForFreshTasksAndPinsTheRefusingPeer</code> during compress, only that test was re-run locally; full Swift and UI suites are running on PR #2476 CI.</li>
+  </ul>
+</section>
+
+<section data-region="findings">
+  <h2>Outside findings</h2>
+
+  <lf-component name="decision" id="f1" title="1. Allow three lines in iPhone NoticePill so 47-char titles keep their refusal reason" recommendation="File Task">
+    <p>In <code>notice-real-title-*</code>, this Task's own 47-character title reads <code>Use noticeName for iPhone write failure Notices couldn't be completed: There are o…</code>. Not a regression (<code>main</code> cut the same reason at one line), but Work created with <code>lf work create</code> commonly hits 40–50 characters and hides the actionable reason.</p>
+    <p>Changing <code>.lineLimit(2)</code> to <code>.lineLimit(3)</code> under <code>#if os(iOS)</code> in <code>NoticePill</code> (one expression plus screenshot recapture) shows the full refusal reason for 47-character titles and also uncovers the clipped verb on 64-character titles, staying within the height <code>NoticePill</code> already uses with a diagnostic.</p>
+    <p><strong>Choices:</strong> <strong>1a</strong> File Task (Recommended) · <strong>1b</strong> Drop</p>
+    <button data-lf='{"kind":"work.create","title":"Allow three lines in iPhone NoticePill so refusal reasons fit"}'>File Task now</button>
+  </lf-component>
+
+  <lf-component name="decision" id="f2" title="2. Unify Desktop and iPhone Notice subject naming (displayName vs noticeName)" recommendation="Drop">
+    <p>Both platforms call shared <code>Notice.write</code>, but Desktop passes <code>Work.displayName</code> (<code>shortName ?? title</code>, via <code>WorkStore.swift:327</code>) while iPhone passes <code>MobileWorkRow.noticeName</code> (<code>shortName ?? identifier ?? title</code>). A ticketed Work without a short name fails as <code>Session input study couldn't be paused</code> on Desktop and <code>LOO-1 couldn't be paused</code> on iPhone.</p>
+    <p>Preferring <code>LOO-1</code> on a 390 pt phone screen keeps ticketed Notices short enough for the refusal reason to fit; switching iPhone to <code>displayName</code> would increase truncation unless paired with f1 or changing Desktop to prefer ticket IDs too.</p>
+    <lf-file path="swift/LoopflowMac/Work/WorkStore.swift" lines="326-328"></lf-file>
+    <p><strong>Choices:</strong> <strong>2a</strong> Drop (Recommended — keep compact ticket ID on iPhone) · <strong>2b</strong> File Task to share one naming rule in <code>swift/Loopflow/</code></p>
+    <button data-lf='{"kind":"work.create","title":"Share one Work Notice naming rule across Desktop and iPhone"}'>File Task now</button>
+  </lf-component>
+
+  <h3>Dropped</h3>
+  <ul>
+    <li><strong>Verb-first <code>Notice.write</code> copy (<code>Couldn't complete &lt;name&gt;: …</code>):</strong> Shared with Desktop, touches ~30 assertions and needs infinitives for <code>taken off auto</code> / <code>left unattended</code>; finding 1's third line already uncovers the clipped verb on 64-character titles.</li>
+    <li><strong><code>TaskChildPolicy.question(issue:)</code> parameter label:</strong> Cosmetic label rename shared with Desktop (<code>swift/Loopflow/Services/RegistryQuery.swift</code>); iPhone already passes <code>noticeName</code>.</li>
+  </ul>
+</section>

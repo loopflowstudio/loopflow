@@ -25,6 +25,9 @@
   presentation, merge request and CI facts from the open PR because both consumers read those
   facts only for `PrPhase::Open`. Keep the full phase for pending completion and Task status.
 
+- **Breakpoint test setup.** Treat migration replay as fixture setup and finish it before starting
+  the review server. The test still checks resume and worker execution through the served CLI.
+
 ## Resolved by code probe
 
 - **Abandoned active rows on open Tasks reach `completion_refusal` and can be republished.**

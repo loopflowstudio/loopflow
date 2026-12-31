@@ -999,14 +999,14 @@ final class WorkFeedTests: XCTestCase {
         let row = try XCTUnwrap(feed.row(work))
         let run = try XCTUnwrap(row.runningRun)
         XCTAssertEqual(row.status?.word, "Working")
-        feed.change(.runPause(work: work, run: run.status.id, machine: run.machine), name: row.noticeName, verb: "paused")
+        feed.change(.runPause(work: work, run: run.status.id, machine: run.machine), for: row, verb: "paused")
         feed.filter = .working
         let shown = feed.shown(in: WorkId(HeldServer.repository))
         XCTAssertEqual(shown.rows.first?.status, .pending("Pausing…"))
         XCTAssertEqual(shown.agents.first?.status, .pending("Pausing…"))
         XCTAssertEqual(shown.agents.agentStatusFacts.map(\.text), ["1 working"])
 
-        feed.change(.workUnassign(work: work), name: row.noticeName, verb: "unassigned")
+        feed.change(.workUnassign(work: work), for: row, verb: "unassigned")
         XCTAssertNil(feed.row(work)?.status)
         XCTAssertTrue(feed.shown(in: nil).agents.isEmpty)
     }
@@ -1022,7 +1022,7 @@ final class WorkFeedTests: XCTestCase {
         XCTAssertEqual(Set(subscribed), ["work.ls", "machines.state"])
         await server.refuse("land is still finishing")
         let work = WorkId(HeldServer.task(2))
-        feed.change(.runContinue(work: work), name: "LOO-2", verb: "started")
+        feed.change(.runContinue(work: work), for: try XCTUnwrap(feed.row(work)), verb: "started")
         XCTAssertTrue(feed.pendingChanges.hasPendingRunControl(for: work))
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"])
         XCTAssertEqual(feed.shown(in: WorkId(HeldServer.repository)).rows[1].state, .stopped)
@@ -1189,8 +1189,9 @@ final class WorkFeedTests: XCTestCase {
         await feed.start()
         try await until { feed.loaded }
         let work = WorkId(HeldServer.task(4))
+        let archived = MobileWorkRow(id: work, identifier: "LOO-4", title: "Archived study")
         await server.refuseNextLaunch(on: "mini")
-        feed.change(.runContinue(work: work), name: "LOO-4", verb: "started")
+        feed.change(.runContinue(work: work), for: archived, verb: "started")
         try await until { !feed.pendingChanges.hasPendingRunControl(for: work) }
         XCTAssertNil(feed.notices.current)
 

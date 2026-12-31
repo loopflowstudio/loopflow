@@ -26,17 +26,21 @@ final class WorkActionsTests: XCTestCase {
         let server = try HeldServer(machineID: "HOME_\(UUID().uuidString.lowercased())", paused: paused, run: run,
                                     attended: attended)
         let feed = WorkFeed(client: server.client())
-        let root = MobileDeckView(feed: feed, machineMenu: .fixture)
-        try root.inspect().find(button: "Work").tap()
         defer { try? feed.forget() }
-        await feed.start()
-        try await until { feed.loaded }
-        let row = try XCTUnwrap(feed.shown(in: WorkId(HeldServer.repository)).rows.first)
-        root.deck.select(MobileWork(row))
-        try root.inspect().find(WorkPanelsView.self).find(button: button).tap()
+        try await tap(button, in: feed)
         try await until { await !server.commands.isEmpty }
         let commands = await server.commands
         return try XCTUnwrap(commands.first)
+    }
+
+    private func tap(_ button: String, in feed: WorkFeed) async throws {
+        let root = MobileDeckView(feed: feed, machineMenu: .fixture)
+        try root.inspect().find(button: "Work").tap()
+        await feed.start()
+        try await until { feed.loaded }
+        let row = try XCTUnwrap(feed.row(WorkId(HeldServer.task(1))))
+        root.deck.select(MobileWork(row))
+        try root.inspect().find(WorkPanelsView.self).find(button: button).tap()
     }
 
     func testDiagnosticHoldSharesTouchesWithCopyAndActions() {
@@ -76,7 +80,6 @@ final class WorkActionsTests: XCTestCase {
             ("real-title", "Use noticeName for iPhone write failure Notices"),
             ("long-title", "Rewrite the pairing handshake so a second Mac reconnects cleanly"),
         ]
-        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
         for (name, title) in cases {
             let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())",
                                         leadingRepository: ("loopflow", [title]))
@@ -87,16 +90,12 @@ final class WorkActionsTests: XCTestCase {
             try await until { feed.loaded }
             let row = try XCTUnwrap(feed.row(WorkId(HeldServer.task(5))))
             feed.complete(row)
-            XCTAssertEqual(feed.notices.event?.text, "Completed \(title)")
-            try await until { feed.notices.event?.text.contains("couldn't be") == true }
+            let completed = try XCTUnwrap(feed.notices.event)
+            XCTAssertEqual(completed.text, "Completed \(title)")
+            try await until { feed.notices.event?.id != completed.id }
             XCTAssertEqual(feed.notices.event?.text, "\(title) couldn't be completed: There are open children.")
             XCTAssertNil(feed.notices.event?.machine)
-
-            let root = MobileDeckView(feed: feed, machineMenu: .fixture)
-            root.deck.homePage = .work
-            for theme in [ThemeDefinition.dark, .light, terracotta] {
-                try await capture(root.scene(theme), name: "notice-\(name)-\(theme.name)")
-            }
+            try await captureWorkListNotice(feed, name: name)
         }
     }
 
@@ -108,16 +107,20 @@ final class WorkActionsTests: XCTestCase {
         defer { try? feed.forget() }
         await feed.start()
         try await until { feed.loaded }
-        let root = MobileDeckView(feed: feed, machineMenu: .fixture)
-        root.deck.homePage = .work
         let row = try XCTUnwrap(feed.row(WorkId(HeldServer.task(2))))
         feed.complete(row)
         try await until { feed.notices.event?.machine != nil }
         XCTAssertEqual(feed.notices.event?.text, "LOO-2 may not have been completed. \(guidance)")
         XCTAssertEqual(feed.notices.event?.machine, "database is locked")
+        try await captureWorkListNotice(feed, name: "diagnostic")
+    }
+
+    private func captureWorkListNotice(_ feed: WorkFeed, name: String) async throws {
+        let root = MobileDeckView(feed: feed, machineMenu: .fixture)
+        root.deck.homePage = .work
         let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
         for theme in [ThemeDefinition.dark, .light, terracotta] {
-            try await capture(root.scene(theme), name: "notice-diagnostic-\(theme.name)")
+            try await capture(root.scene(theme), name: "notice-\(name)-\(theme.name)")
         }
     }
 
@@ -179,12 +182,7 @@ final class WorkActionsTests: XCTestCase {
         await server.refuse("Check the Run.", code: "outcome_unknown")
         let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
-        await feed.start()
-        try await until { feed.loaded }
-        let root = MobileDeckView(feed: feed, machineMenu: .fixture)
-        let row = try XCTUnwrap(feed.row(WorkId(HeldServer.task(1))))
-        root.deck.select(MobileWork(row))
-        try root.inspect().find(WorkPanelsView.self).find(button: "Pause").tap()
+        try await tap("Pause", in: feed)
         try await until { feed.notices.event != nil }
         XCTAssertEqual(feed.notices.event?.text, "sync may not have been paused. Check the Run.")
     }

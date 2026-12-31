@@ -162,7 +162,7 @@ struct WorkPanelsView: View {
         .confirmationDialog("Abandon \(current?.noticeName ?? work.title)?", isPresented: $confirmingAbandon,
                             presenting: current) { row in
             Button("Abandon Work", role: .destructive) {
-                feed.change(.workAbandon(work: work.id), name: row.noticeName, verb: "abandoned")
+                feed.change(.workAbandon(work: row.id), for: row, verb: "abandoned")
             }
         } message: { _ in
             Text("Cancels the Work, closes its PRs and deletes its branches.")
@@ -315,13 +315,13 @@ struct WorkPanelsView: View {
     }
 
     private func run(_ row: MobileWorkRow, from step: String?) {
-        feed.change(.runContinue(work: work.id, from: step), name: row.noticeName, verb: "started")
+        feed.change(.runContinue(work: row.id, from: step), for: row, verb: "started")
     }
 
     private func pause(_ row: MobileWorkRow, stop: Bool) {
         guard let running = row.runningRun else { return }
-        feed.change(.runPause(work: work.id, run: running.status.id, stop: stop, machine: running.machine),
-                    name: row.noticeName, verb: stop ? "interrupted" : "paused")
+        feed.change(.runPause(work: row.id, run: running.status.id, stop: stop, machine: running.machine),
+                    for: row, verb: stop ? "interrupted" : "paused")
     }
 
     private func metadata(_ row: MobileWorkRow?, chat: SessionTranscriptStream?) -> some View {
@@ -347,12 +347,11 @@ struct WorkPanelsView: View {
 
     @ViewBuilder
     private func workMetadata(_ row: MobileWorkRow) -> some View {
-        let name = row.noticeName
         let pending = feed.pendingChanges.hasPendingRunControl(for: work.id)
         if feed.pendingChanges.acceptsChanges {
             if row.ended {
                 Button("Reopen Work") {
-                    feed.change(.workReopen(work: work.id), name: name, verb: "reopened")
+                    feed.change(.workReopen(work: row.id), for: row, verb: "reopened")
                 }
             } else {
                 runItems(row, pending: pending)
@@ -365,11 +364,11 @@ struct WorkPanelsView: View {
                 }
                 if row.owned {
                     Button("Unassign Work") {
-                        feed.change(.workUnassign(work: work.id), name: name, verb: "unassigned")
+                        feed.change(.workUnassign(work: row.id), for: row, verb: "unassigned")
                     }
                 } else {
                     Button("Claim Work") {
-                        feed.change(.workClaim(work: work.id), name: name, verb: "claimed")
+                        feed.change(.workClaim(work: row.id), for: row, verb: "claimed")
                     }
                 }
                 if !row.isRepository {
@@ -395,7 +394,6 @@ struct WorkPanelsView: View {
     /// Run / Continue / Pause, Auto, Attend and Complete.
     @ViewBuilder
     private func runItems(_ row: MobileWorkRow, pending: Bool) -> some View {
-        let name = row.noticeName
         if let unread = row.unread {
             // The owner's execution is unknown, so nothing here starts or stops it.
             Text(unread).accessibilityIdentifier("task-actions-refusal")
@@ -410,14 +408,14 @@ struct WorkPanelsView: View {
                 .accessibilityIdentifier("task-workflow-primary")
         }
         Button(row.auto ? "Turn Auto off" : "Turn Auto on") {
-            feed.change(.workAuto(work: work.id, auto: !row.auto, reason: nil, machine: nil),
-                        name: name, verb: row.auto ? "taken off auto" : "put on auto")
+            feed.change(.workAuto(work: row.id, auto: !row.auto, reason: nil, machine: nil),
+                        for: row, verb: row.auto ? "taken off auto" : "put on auto")
         }
         .disabled(!row.auto && pending)
         .accessibilityIdentifier("task-auto")
         Button(row.attended ? "Unattend" : "Attend") {
-            feed.change(.workAttend(work: work.id, attended: !row.attended, machine: nil),
-                        name: name, verb: row.attended ? "left unattended" : "attended")
+            feed.change(.workAttend(work: row.id, attended: !row.attended, machine: nil),
+                        for: row, verb: row.attended ? "left unattended" : "attended")
         }
         .accessibilityIdentifier("task-attend")
         if !row.isRepository {

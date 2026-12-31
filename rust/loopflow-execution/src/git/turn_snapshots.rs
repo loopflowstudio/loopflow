@@ -15,7 +15,7 @@ use loopflow_storage::sqlite::SqliteStore;
 use serde::{Deserialize, Serialize};
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
-use super::{git_command, run_git, successful_output, NON_SOURCE_PATHSPECS};
+use super::{git_command, run_git, successful_output, NON_SOURCE_PATHSPECS, PINNED_PATCH_FLAGS};
 
 const PREFIX: &str = "refs/lf/turns/";
 const RETAIN: usize = 64;
@@ -54,11 +54,11 @@ struct Capture {
 }
 
 impl Capture {
-    fn tree(&self) -> Option<String> {
+    fn tree(&self) -> Option<&str> {
         self.record
             .missed_reason
             .is_none()
-            .then(|| self.oid.clone())
+            .then_some(self.oid.as_str())
     }
 }
 
@@ -456,19 +456,17 @@ fn captures(repo: &Path, session: &LfSessionId, now: OffsetDateTime) -> Result<V
     Ok(captures)
 }
 
-fn stats(repo: &Path, before: &str, after: &str) -> Result<(u64, u64, u64)> {
-    let mut args = vec![
-        "diff",
-        "--numstat",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--find-renames",
-        before,
-        after,
-        "--",
-        ".",
-    ];
+fn diff_args<'a>(before: &'a str, after: &'a str, flags: &[&'a str]) -> Vec<&'a str> {
+    let mut args = vec!["diff", "--no-textconv"];
+    args.extend(PINNED_PATCH_FLAGS);
+    args.extend(flags);
+    args.extend([before, after, "--", "."]);
     args.extend(NON_SOURCE_PATHSPECS);
+    args
+}
+
+fn stats(repo: &Path, before: &str, after: &str) -> Result<(u64, u64, u64)> {
+    let args = diff_args(before, after, &["--numstat", "--find-renames"]);
     let raw = successful_output(&args, run_git(repo, &args)?)?;
     let mut counts = (0, 0u64, 0u64);
     for line in raw
@@ -553,22 +551,21 @@ fn interval<'a>(
         .or_else(|| first.record.missed_reason.clone());
     let before_oid = first.tree();
     let after_oid = last.tree();
-    let (files, added, removed) =
-        if let Some((before, after)) = before_oid.as_deref().zip(after_oid.as_deref()) {
-            stats(
-                repo.context("snapshot comparison has no checkout")?,
-                before,
-                after,
-            )?
-        } else {
-            (0, 0, 0)
-        };
+    let (files, added, removed) = if let Some((before, after)) = before_oid.zip(after_oid) {
+        stats(
+            repo.context("snapshot comparison has no checkout")?,
+            before,
+            after,
+        )?
+    } else {
+        (0, 0, 0)
+    };
     Ok((files != 0 || missed_reason.is_some()).then_some(Interval {
         first,
         last,
         diff: SessionTurnDiff {
-            before_oid,
-            after_oid,
+            before_oid: before_oid.map(str::to_owned),
+            after_oid: after_oid.map(str::to_owned),
             recorded_at: last.record.recorded_at,
             files,
             added,
@@ -623,11 +620,11 @@ fn checkout_captures(
     record: &loopflow_storage::session::LfSession,
 ) -> Result<(Option<PathBuf>, Vec<Capture>)> {
     let session = &record.id;
-    let repo = super::worktree_root(&record.cwd).ok().or_else(|| {
+    let repo = super::observed_worktree_root(&record.cwd).or_else(|| {
         record
             .repo
             .as_deref()
-            .and_then(|path| super::worktree_root(Path::new(path)).ok())
+            .and_then(|path| super::observed_worktree_root(Path::new(path)))
     });
     let now = OffsetDateTime::now_utc();
     let mut snapshots = match &repo {
@@ -642,6 +639,61 @@ fn checkout_captures(
     snapshots.truncate(RETAIN);
     snapshots.reverse();
     Ok((repo, snapshots))
+}
+
+#[derive(Debug)]
+pub(crate) struct RetainedTurn {
+    pub repo: PathBuf,
+    pub before: Option<String>,
+    pub after: String,
+    pub recorded_at: UnixSeconds,
+}
+
+/// Fork needs only the End capture. A patch must match both ends of one
+/// interval, even when two End captures share a commit.
+pub(crate) fn retained_turn(
+    store: &SqliteStore,
+    record: &loopflow_storage::session::LfSession,
+    before_oid: Option<&str>,
+    after_oid: &str,
+) -> Result<Option<RetainedTurn>> {
+    let (repo, snapshots) = checkout_captures(store, record)?;
+    let Some(repo) = repo else { return Ok(None) };
+    for (first, last) in pairs(&snapshots) {
+        if last.tree() != Some(after_oid) {
+            continue;
+        }
+        let before = first.tree();
+        if before_oid.is_some() && before != before_oid {
+            continue;
+        }
+        return Ok(Some(RetainedTurn {
+            repo,
+            before: before.map(str::to_owned),
+            after: last.oid.clone(),
+            recorded_at: last.record.recorded_at,
+        }));
+    }
+    Ok(None)
+}
+
+pub fn turn_patch(
+    store: &SqliteStore,
+    record: &loopflow_storage::session::LfSession,
+    before_oid: &str,
+    after_oid: &str,
+) -> Result<Option<Vec<u8>>> {
+    let Some(RetainedTurn {
+        repo,
+        before: Some(before),
+        after,
+        ..
+    }) = retained_turn(store, record, Some(before_oid), after_oid)?
+    else {
+        return Ok(None);
+    };
+    let args = diff_args(&before, &after, &["--find-renames"]);
+    Ok(Some(successful_output(&args, run_git(&repo, &args)?)?))
 }
 
 /// Ends at the newest nonempty interval, using the same observations as the
@@ -660,17 +712,7 @@ pub(crate) fn latest_edit(
         if before.record.missed_reason.is_some() || end.record.missed_reason.is_some() {
             continue;
         }
-        let mut args = vec![
-            "diff",
-            "--quiet",
-            "--no-ext-diff",
-            "--no-textconv",
-            &before.oid,
-            &end.oid,
-            "--",
-            ".",
-        ];
-        args.extend(NON_SOURCE_PATHSPECS);
+        let args = diff_args(&before.oid, &end.oid, &["--quiet"]);
         let output = run_git(&repo, &args)?;
         if output.status.code() == Some(1) {
             return Ok(Some(OffsetDateTime::from_unix_timestamp_nanos(
@@ -939,6 +981,45 @@ mod tests {
         assert!(patch.contains("-before\n+after\n"));
         assert!(patch.contains("+new source\n"));
         assert!(!patch.contains(".lf/"));
+    }
+
+    #[test]
+    fn turn_patch_requires_both_captures_from_the_same_interval() {
+        let repo = repo();
+        let home = tempfile::tempdir().unwrap();
+        let store = crate::store::opening::open_ephemeral(&home.path().join("store.db")).unwrap();
+        let mut session =
+            store.test_session("session_pairs", &crate::session_record::new_artifact_key());
+        session.cwd = repo.path().to_owned();
+        let misses = misses_repo(home.path());
+        for id in ["first", "second"] {
+            capture(
+                &session.cwd,
+                &misses,
+                session.id.clone(),
+                Boundary::Start,
+                Some(id),
+            )
+            .unwrap();
+            fs::write(session.cwd.join("tracked"), id).unwrap();
+            capture(
+                &session.cwd,
+                &misses,
+                session.id.clone(),
+                Boundary::End,
+                Some(id),
+            )
+            .unwrap();
+        }
+        let (_, snapshots) = checkout_captures(&store, &session).unwrap();
+        let patch = |start: usize, end: usize| {
+            turn_patch(&store, &session, &snapshots[start].oid, &snapshots[end].oid).unwrap()
+        };
+        assert!(patch(0, 3).is_none());
+        assert!(patch(0, 2).is_none());
+        let patch = String::from_utf8(patch(2, 3).unwrap()).unwrap();
+        assert!(patch.contains("-first\n"));
+        assert!(patch.contains("+second\n"));
     }
 
     #[test]

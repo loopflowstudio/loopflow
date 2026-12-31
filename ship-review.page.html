@@ -1,0 +1,138 @@
+<h1>Ship review: turn-diff disclosure in SessionChatModel &amp; iPhone open-patch capture</h1>
+
+<p>Task <code>8a225d</code> (<a href="https://github.com/loopflowstudio/loopflow/pull/2469">PR #2469</a>, at <code>dd4cad87c0</code>). Pure client UI state and iOS/macOS test fixtures — no Rust, SQLite, or wire DTO changes.</p>
+
+<h2>What changes for the person</h2>
+
+<ul>
+  <li><strong>Open patches stay open.</strong> Expanding <em>Checkout changes observed between snapshots</em> in Chat now survives scrolling past a <code>LazyVStack</code> recycle, switching to Terminal and back, and receiving a delayed transcript refresh that joins the snapshot to a turn (<code>turn: nil → key</code>) without tearing down the card or re-reading <code>work.diff</code>.</li>
+  <li><strong>Repeated edits start collapsed.</strong> Because disclosure keys on <code>(beforeOID, afterOID, recordedAt)</code>, a later edit that happens to restore an earlier tree is a distinct snapshot and stays collapsed until opened.</li>
+  <li><strong>Open patch well verified on iPhone.</strong> The Simulator capture test now expands the card through <code>SessionChatModel</code>, waits for the real <code>work.diff</code> RPC, and checks both collapsed and open states (including composited added and removed line fills) in Loopflow Light, Loopflow Dark, and Terracotta.</li>
+</ul>
+
+<p>Try the focused verification locally:</p>
+<pre><code>swift test --package-path swift --no-parallel --filter 'SessionChatModelTests|SessionChatViewTests|ChatTurnDiffTests'
+uv run python scripts/test_ios.py --screenshots --output .lf/scratch/ios-check \
+  -only-testing:LoopflowiOSTests/SessionChatTests/testChatShowsCheckoutSnapshots</code></pre>
+
+<h2>Visual verification</h2>
+
+<p>Inspected all 9 rendered captures across <strong>Loopflow Light</strong>, <strong>Loopflow Dark</strong>, and <strong>Terracotta</strong> (non-default bundled theme):</p>
+<ul>
+  <li><strong>Pane alignment:</strong> iPhone Chat column aligns cleanly at 375 pt between the top header (<code>Session input study</code>) and bottom composer/tab bar; Desktop narrow chat aligns with unchanged gutters and composer strip.</li>
+  <li><strong>Control styling (<code>LoopflowDesign</code>):</strong> open patches render inside <code>.codeWell()</code> with <code>LoopflowButtonStyle</code> buttons (<code>Fork</code>, <code>Remove note</code>, <code>Latest</code>, <code>Load earlier</code>) and theme-composited added/removed line fills at <code>DiffHighlight.lineOpacity</code> (0.45).</li>
+  <li><strong>Hierarchy:</strong> meta-weight disclosure heading with leading chevron recedes when collapsed; open wells lead with <code>Typography.textStrong</code> file paths over monospace hunks, with the skipped-snapshot note quietly beneath.</li>
+  <li><strong>No leaked internal IDs or raw paths:</strong> only relative filenames (<code>History.swift</code>, <code>Navigation.swift</code>, <code>WorkListRow.swift</code>) and human titles appear — no UUIDs, <code>task_*</code>/<code>session_*</code> IDs, or host filesystem paths.</li>
+  <li><strong>Determinism &amp; baselines:</strong> repeated iPhone Simulator runs match byte-for-byte (<code>0 of 6 differ</code>); collapsed iPhone captures and Desktop pinned-diff captures each match <code>main</code> (<code>0 of 3 differ</code>).</li>
+</ul>
+
+<h3>iPhone Simulator — collapsed vs. open patch (Loopflow Light, Loopflow Dark, Terracotta)</h3>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <p><strong>Collapsed — Loopflow Light</strong></p>
+    <img src="chat-checkout-snapshots-Loopflow-Light.png" alt="iPhone collapsed checkout card in Loopflow Light">
+  </div>
+  <div slot="after">
+    <p><strong>Open patch well — Loopflow Light</strong></p>
+    <img src="chat-checkout-patch-Loopflow-Light.png" alt="iPhone open checkout patch well in Loopflow Light">
+  </div>
+</lf-component>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <p><strong>Collapsed — Loopflow Dark</strong></p>
+    <img src="chat-checkout-snapshots-Loopflow-Dark.png" alt="iPhone collapsed checkout card in Loopflow Dark">
+  </div>
+  <div slot="after">
+    <p><strong>Open patch well — Loopflow Dark</strong></p>
+    <img src="chat-checkout-patch-Loopflow-Dark.png" alt="iPhone open checkout patch well in Loopflow Dark">
+  </div>
+</lf-component>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <p><strong>Collapsed — Terracotta</strong></p>
+    <img src="chat-checkout-snapshots-Terracotta.png" alt="iPhone collapsed checkout card in Terracotta">
+  </div>
+  <div slot="after">
+    <p><strong>Open patch well — Terracotta</strong></p>
+    <img src="chat-checkout-patch-Terracotta.png" alt="iPhone open checkout patch well in Terracotta">
+  </div>
+</lf-component>
+
+<h3>Desktop — pinned turn diff (unchanged from main)</h3>
+
+<figure>
+  <img src="screenshots/desktop-pinned-diff-narrow-loopflow-light.png" alt="Desktop pinned turn diff in Loopflow Light">
+  <figcaption>Loopflow Light</figcaption>
+</figure>
+<figure>
+  <img src="screenshots/desktop-pinned-diff-narrow-loopflow-dark.png" alt="Desktop pinned turn diff in Loopflow Dark">
+  <figcaption>Loopflow Dark</figcaption>
+</figure>
+<figure>
+  <img src="screenshots/desktop-pinned-diff-narrow-terracotta.png" alt="Desktop pinned turn diff in Terracotta">
+  <figcaption>Terracotta</figcaption>
+</figure>
+
+<h2>How it works</h2>
+
+<p>One identity — <code>SessionTurnDiff.ID</code> (<code>beforeOID</code>, <code>afterOID</code>, <code>recordedAt</code>) — now names a checkout interval both as its <code>ForEach</code> scroll target and as its disclosure key in <code>SessionChatModel</code>. Because <code>turn</code> is recomputed on every <code>session.turn_diffs</code> read, dropping it from identity means a late join updates the card in place instead of replacing the row.</p>
+
+<lf-diff path="swift/Loopflow/Views/Chat/ChatTimelineProjection.swift" lines="1-20">
+  <lf-note line="5">Client-side <code>Identifiable</code> extension keeps <code>Models/Contract/SessionTurnDiff.swift</code> a pure wire mirror. <code>recordedAt</code> prevents a revert + re-edit with matching trees from inheriting an earlier disclosure.</lf-note>
+  <lf-note line="17">Using the ID as the scroll target stops a late transcript join (<code>turn: nil → key</code>) from tearing down the card and discarding its loaded patch or open note editor.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/Loopflow/Views/Chat/SessionChatModel.swift" lines="468-482">
+  <lf-note line="472">Routes through <code>disclose</code> like every other chat row, bumping <code>disclosureRevision</code> and leaving latest-follow off.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/Loopflow/Views/Chat/ChatTurnDiffCard.swift" lines="32-46">
+  <lf-note line="35">Reading <code>model.isExpanded(interval.id)</code> inside <code>body</code> scopes SwiftUI observation to the card rather than re-evaluating <code>SessionChatView.timeline</code>.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/Loopflow/Views/Chat/SessionChatView.swift" lines="440-452">
+  <lf-note line="444">Linear scan over at most 64 retained server intervals avoids building a secondary index on every timeline update.</lf-note>
+</lf-diff>
+
+<p>On iPhone, <code>HeldServer.showTurnDiffs(joining:)</code> now returns its decoded intervals (removing a duplicate <code>session.turn_diffs</code> read) and answers null-path <code>work.diff</code> requests with a deterministic 3-file, <code>+18 −2</code> patch. <code>checkColor(_:fill:theme:)</code> moved from <code>MachineThemeTests</code> into <code>SimulatorCapture.swift</code> so <code>testChatShowsCheckoutSnapshots</code> asserts the exact alpha-composited line fills over <code>codeWell.over(stage)</code>.</p>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Identity omits <code>turn</code> instead of keying on the whole <code>SessionTurnDiff</code> value:</strong> keying on the whole struct would keep rebuilding the card and reloading <code>work.diff</code> whenever transcript capture catches up. Reversible — client-only state.</li>
+  <li><strong>Interval list (<code>turnDiffReading</code>) and loaded <code>patch</code> stay view/card-local:</strong> moving only disclosure keeps this diff small and matches the Task brief. The consequence is tracked in finding <code>f1</code> below.</li>
+  <li><strong>375 pt expanded iPhone framing:</strong> the bottom-aligned capture after <code>jumpToLatest()</code> starts partway through <code>Route.swift</code> so both added and removed fills, <code>Fork</code>, and the skipped-snapshot row appear in frame; the collapsed capture shows the full card heading.</li>
+  <li><strong>Security:</strong> no auth, secrets, outbound data, permissions, or untrusted wire parsing changed; <code>lf security-review</code> is not needed.</li>
+</ul>
+
+<h2>Fixed here</h2>
+
+<ul>
+  <li><strong>PR #2469 body updated:</strong> corrected stale copy that claimed iPhone Simulator captures, pixel-color checks, and the join walkthrough were not run, fixed "joins a skipped snapshot" wording, and corrected the test helper summary (<code>checkColor</code> moved to <code>SimulatorCapture.swift</code>; checkout patch lives on <code>HeldServer</code>).</li>
+  <li><strong>QA Mac suite timeout explained &amp; verified:</strong> QA saw hosted-UI timeouts when running 89 AppKit tests in parallel under load average 22–53; running with <code>--no-parallel</code> (matching <code>scripts/test_desktop.sh</code>) passed all 89 tests in <code>SessionChatModelTests</code>, <code>SessionChatViewTests</code>, and <code>ChatTurnDiffTests</code> at HEAD in 17.7 s.</li>
+  <li><strong>Cleaned duplicate paste in <code>.lf/scratch/plan.md</code>:</strong> removed an accidental duplicated mid-file block above <code>## Deferred findings</code>.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Move turnDiffReading (and optional patch cache / pruning) into SessionChatModel" recommendation="File Task">
+  <p>Bundles deferred findings <code>d1</code>, <code>d2</code>, and <code>d6</code>. Right now <code>SessionChatModel</code> owns the transcript and <code>expandedDiffs</code>, while <code>SessionChatView</code> still owns <code>turnDiffReading</code> (<code>@State</code>) and <code>ChatTurnDiffCard</code> owns the loaded <code>patch</code>. On every return to Chat (Terminal and back, or panel switch), checkout cards are absent until <code>session.turn_diffs</code> answers (after a 1 s sleep in a live Session at <code>SessionChatView.swift:391</code>), and an open card briefly shows <em>Loading patch…</em> while re-reading <code>work.diff</code>. Because initial document height is shorter, <code>takeChatOffset()</code> falls back to the saved passage before reopening the well instead of restoring exact pixel offset. Moving <code>turnDiffReading</code> into <code>SessionChatModel</code> (~40 lines plus test moves) lets remounts keep exact scroll offsets, avoids reload flicker if patches are cached, and lets <code>expandedDiffs</code> prune stale keys like <code>expandedKeys</code>.</p>
+  <button data-lf='{"kind":"work.create","title":"Move turnDiffReading into SessionChatModel so remounts keep scroll offset and prune expandedDiffs"}'>File Task</button>
+</lf-component>
+
+<p><strong>Dropped (no action):</strong></p>
+<ul>
+  <li><strong>d3:</strong> Two skipped intervals recorded in the same second share <code>(nil, nil, recordedAt)</code> and <code>placing</code> keeps the first; skipped rows are non-interactive and no real collision is known.</li>
+  <li><strong>d4:</strong> <code>willToggleDisclosure</code> and <code>disclose</code> both clear latest-follow, matching every other expandable chat row.</li>
+  <li><strong>d5:</strong> "Expand all in turn" skips checkout cards, unchanged from <code>main</code>.</li>
+</ul>
+
+<h3>Open questions</h3>
+<div data-choice="q1" data-label="1. Follow-up Task for turnDiffReading ownership (f1)">
+  <p>1. Should we file one follow-up Task to move <code>turnDiffReading</code> into <code>SessionChatModel</code> (bundling exact remount scroll-offset restoration, patch retention across recycle/remount, and <code>expandedDiffs</code> pruning), or drop it and keep the passage-fallback behavior?</p>
+  <button data-value="1a">1a. File the bundled follow-up Task (recommended)</button>
+  <button data-value="1b">1b. Drop — passage fallback + reload on remount is fine</button>
+</div>

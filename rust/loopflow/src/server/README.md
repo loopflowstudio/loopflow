@@ -202,7 +202,13 @@ ancestry before filtering by `status`.
 
 - `status: null` returns full `MachineState` (`observed_at`, `read_at`, `works`,
   `unbound_workspaces`, `unbound_sessions`, `provider_limits`, `disk`,
-  `repositories`).
+  `repositories`). `works[].sessions` includes open and parked Sessions for
+  Tasks, Waves, and selected Repository Work (`primary_scope = 'repository'`
+  matched to the checkout's selected `repository_plans` row); `unbound_sessions`
+  retains plain chats with no Task or Wave and repository primaries with no
+  selected Repository Work. A listed Repository Session places its `repo_…`
+  Work in `works` and keeps that repository out of `set_aside`, matching Wave
+  Sessions.
 - `status: [...]` retains matching `works`, clears `unbound_workspaces` and
   `unbound_sessions`, and passes `provider_limits`, `disk`, `repositories`, and
   the unfiltered `set_aside` through. `lf ready` passes `status: ["waiting"]`.

@@ -384,13 +384,17 @@ landings with details from the answering Machine without contacting GitHub.
   newest first. Source files ending in `.page.html` stay out of the list.
   - A bound Workspace’s Work owns its pages. In the example, `probe` is
     unbound. Its pages appear under **Record the run** because a Session in
-    `probe` is bound to that Task. A Wave Session works the same way.
-    Repository-scoped Sessions have no such binding.
+    `probe` is bound to that Task. A Wave Session works the same way, and a
+    repository’s primary Session (`lf session resume --repository`) lists pages
+    from its unbound Workspace under the selected Repository Work. Plain
+    unbound chats—and repository Sessions in unregistered checkouts with no
+    Repository Work—stay outside Review.
   - If several listed Sessions share an unbound Workspace, each page appears
-    once under the most recently bound Session’s Work in the reviewed subtree.
-    Pages stay visible while the Workspace is live and at least one Session
-    remains listed under a Task or Wave there. A parked interactive Session
-    can keep pages visible. A headless Session stops doing so when it exits.
+    once under the most recently bound or started Session’s Work in the
+    reviewed subtree. Pages stay visible while the Workspace is live and at
+    least one Session remains listed under a Task, Wave, or Repository Work
+    there. A parked interactive Session can keep pages visible. A headless
+    Session stops doing so when it exits.
   - Each row includes `title` from the page’s `<title>` tag, which `lf page build`
     writes from the first `<h1>`. Review reads only the first 4 KiB. If the title
     is missing, incomplete, empty, or equal to the file stem, the value is

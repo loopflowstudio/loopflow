@@ -361,8 +361,10 @@ required-nullable `duration_ms`:
 - **Turn-boundary checkout snapshots.** For interactive and headless Sessions
   across `claude`, `codex`, `opencode`, `pi`, and `agy`, Loopflow captures
   non-destructive checkout snapshots at turn start and end under local hidden
-  Git refs (`refs/lf/turns/<session_id>/<seq>`), using a temporary index
-  excluding `.lf/` so `git status` and the working index stay unchanged. Each
+  Git refs (`refs/lf/turns/<session_id>/<seq>`), using a temporary index so
+  `git status` and the working index stay unchanged.
+  [Snapshot contents](security.md#stored-and-transmitted-data) follow Git’s
+  tracking and ignore rules, including under `.lf/`. Each
   capture retains the newest 64 refs per Session and prunes turn refs older than
   14 days. Non-Git directories, missing checkouts, or checkouts exceeding the
   untracked budget (>500 files, >2 MiB for one file, or >16 MiB total) record a

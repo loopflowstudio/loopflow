@@ -747,12 +747,13 @@ mod tests {
         let repo = repository();
         let git = |args: &[&str]| git_output(repo.path(), args).unwrap().trim().to_string();
         std::fs::write(repo.path().join("cancelled.txt"), "base\n").unwrap();
-        std::fs::write(repo.path().join("old.txt"), "rename me\n").unwrap();
+        std::fs::create_dir_all(repo.path().join(".lf")).unwrap();
+        std::fs::write(repo.path().join(".lf/old.txt"), "rename me\n").unwrap();
         git(&["add", "."]);
         git(&["commit", "-qm", "fixture"]);
         let parent = git(&["rev-parse", "HEAD"]);
         std::fs::write(repo.path().join("cancelled.txt"), "committed\n").unwrap();
-        git(&["mv", "old.txt", "new.txt"]);
+        git(&["mv", ".lf/old.txt", "new.txt"]);
         git(&["add", "."]);
         git(&["commit", "-qm", "fixture"]);
         std::fs::write(repo.path().join("cancelled.txt"), "base\n").unwrap();
@@ -774,10 +775,10 @@ mod tests {
             .iter()
             .find(|file| file.path == "new.txt")
             .unwrap();
-        assert_eq!(renamed.old_path.as_deref(), Some("old.txt"));
+        assert_eq!(renamed.old_path.as_deref(), Some(".lf/old.txt"));
         assert_eq!(changes.scratch, [".lf/scratch/nested/notes.md"]);
         let patch = comparison.diff(Some("new.txt")).unwrap();
-        assert!(patch.patch.contains("rename from old.txt"));
+        assert!(patch.patch.contains("rename from .lf/old.txt"));
         let head = resolve_file_base(repo.path(), &parent, "head").unwrap();
         let committed = CheckoutComparison {
             worktree: repo.path(),
@@ -803,6 +804,7 @@ mod tests {
             .all(|file| file.states().eq(["committed"])));
         let committed_patch = committed.diff(None).unwrap();
         assert!(committed_patch.patch.contains("+committed"));
+        assert!(committed_patch.patch.contains("rename from .lf/old.txt"));
         assert!(!committed_patch
             .patch
             .contains(".lf/scratch/nested/notes.md"));
@@ -814,7 +816,7 @@ mod tests {
             .any(|file| file.path == "cancelled.txt"));
         assert!(!head_changes.files.iter().any(|file| file.path == "new.txt"));
         let draft = comparison.draft_diff("new.txt", "local draft\n").unwrap();
-        assert!(draft.patch.contains("--- a/old.txt\n+++ b/new.txt\n"));
+        assert!(draft.patch.contains("--- a/.lf/old.txt\n+++ b/new.txt\n"));
         assert!(draft.patch.contains("-rename me"));
         assert!(draft.patch.contains("+local draft"));
         let quoted = comparison

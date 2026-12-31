@@ -19,7 +19,6 @@ struct ChatTurnDiffCard: View {
 
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
-    @State private var patch = Reading<(snapshot: TaskDiffSnapshot, diff: ReviewDiff)>.loading
     @State private var fileLimit = 12
     @State private var forking = false
     @State private var forked: TurnFork?
@@ -65,7 +64,7 @@ struct ChatTurnDiffCard: View {
         }
         .padding(.top, Spacing.sm)
         .task(id: expanded) {
-            if expanded, patch.isLoading { await load() }
+            if expanded, model.patch(for: interval.id).value == nil { await load() }
         }
     }
 
@@ -77,6 +76,7 @@ struct ChatTurnDiffCard: View {
     }
 
     @ViewBuilder private var content: some View {
+        let patch = model.patch(for: interval.id)
         if let openChanges, let before = interval.beforeOID, let after = interval.afterOID {
             Button("Open in Changes") { openChanges(before, after) }.buttonStyle(LoopflowButtonStyle())
         }
@@ -129,11 +129,11 @@ struct ChatTurnDiffCard: View {
             let snapshot = try await read(before, after)
             let diff = await Task.detached { ReviewDiff.parse(snapshot.patch) }.value
             try Task.checkCancellation()
-            patch = .available((snapshot, diff))
+            model.apply(.available(.init(snapshot: snapshot, diff: diff)), for: interval.id)
         } catch is CancellationError {
         } catch {
             guard !Task.isCancelled else { return }
-            patch = patch.failed(FailureText(error))
+            model.apply(.unavailable(lastGood: nil, reason: FailureText(error)), for: interval.id)
         }
     }
 }

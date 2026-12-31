@@ -5,6 +5,44 @@ import SwiftUI
 
 struct TranscriptScroll: NSViewRepresentable {
     private let markers = NSHashTable<NSView>.weakObjects()
+    private let anchors = NSHashTable<Anchor>.weakObjects()
+
+    private final class Anchor: NSView {
+        var target: ChatTimelineTarget?
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    private struct TargetAnchor: NSViewRepresentable {
+        let target: ChatTimelineTarget
+        let anchors: NSHashTable<Anchor>
+
+        func makeCoordinator() -> NSHashTable<Anchor> { anchors }
+
+        func makeNSView(context: Context) -> Anchor {
+            let view = Anchor()
+            anchors.add(view)
+            return view
+        }
+
+        func updateNSView(_ view: Anchor, context: Context) { view.target = target }
+
+        static func dismantleNSView(_ view: Anchor, coordinator: NSHashTable<Anchor>) {
+            coordinator.remove(view)
+        }
+    }
+
+    func anchor(for target: ChatTimelineTarget) -> some View {
+        TargetAnchor(target: target, anchors: anchors)
+    }
+
+    fileprivate func frames(in scroll: NSScrollView) -> [(target: ChatTimelineTarget, rect: CGRect)] {
+        // Visibility can arrive before AppKit has placed the newly realized views.
+        scroll.layoutSubtreeIfNeeded()
+        return anchors.allObjects.compactMap { view in
+            guard view.enclosingScrollView === scroll, let target = view.target else { return nil }
+            return (target, view.convert(view.bounds, to: scroll.contentView))
+        }
+    }
 
     func makeNSView(context: Context) -> NSView {
         let marker = NSView()
@@ -28,21 +66,20 @@ extension SessionChatModel {
     public func saveChatViewport() {
         chatViewport = nil
         tuiEntry = nil
-        guard !isFollowingLatest, let scroll = transcriptScroll.mountedScrollView,
-              let contentSize = scroll.documentView?.frame.size else { return }
+        guard !isFollowingLatest, let scroll = transcriptScroll.mountedScrollView else { return }
         let clip = scroll.contentView
-        let offset = clip.isFlipped
-            ? clip.bounds.minY - clip.documentRect.minY
-            : clip.documentRect.maxY - clip.bounds.maxY
-        chatViewport = (offset, contentSize)
+        let visible = transcriptScroll.frames(in: scroll).filter { clip.bounds.intersects($0.rect) }
+        guard let first = visible.min(by: { clip.readingTop($0.rect) < clip.readingTop($1.rect) }) else { return }
+        chatViewport = SavedViewport(target: first.target, deltaY: clip.readingTop(clip.bounds) - clip.readingTop(first.rect))
     }
 
-    /// The raw item key is still the reading place if the Chat layout changes.
+    /// Lazy stacks estimate offscreen heights differently on each mount.
+    /// Only the distance into the realized target survives that estimate.
     func takeChatOffset() -> CGFloat? {
         defer { chatViewport = nil }
-        guard let chatViewport,
-              transcriptScroll.mountedScrollView?.documentView?.frame.size == chatViewport.contentSize else { return nil }
-        return chatViewport.offset
+        guard let chatViewport, let scroll = transcriptScroll.mountedScrollView,
+              let frame = transcriptScroll.frames(in: scroll).first(where: { $0.target == chatViewport.target }) else { return nil }
+        return scroll.contentView.readingTop(frame.rect) + min(chatViewport.deltaY, frame.rect.height)
     }
 
     public func terminalReadingMatch() -> ((String) -> Bool)? {
@@ -141,11 +178,18 @@ extension SessionChatModel {
         return true
     }
 }
+
+private extension NSClipView {
+    func readingTop(_ rect: CGRect) -> CGFloat {
+        isFlipped ? rect.minY - documentRect.minY : documentRect.maxY - rect.maxY
+    }
+}
 #else
 import SwiftUI
 
 struct TranscriptScroll: View {
     var body: some View { EmptyView() }
+    func anchor(for target: ChatTimelineTarget) -> some View { EmptyView() }
 }
 
 extension SessionChatModel {

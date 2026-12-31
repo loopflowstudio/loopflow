@@ -45,6 +45,49 @@ struct SessionChatModelTests {
         #expect(!model.isExpanded(interval.id))
     }
 
+    @Test func onlyASuccessfulListCanRetireAnOpenPatch() throws {
+        let model = SessionChatModel()
+        let older = try turnDiffInterval(at: 10, turn: key(1))
+        let newer = try turnDiffInterval(at: 20, turn: key(2))
+        let snapshot = try checkoutPatch(lines: 1)
+        let patch = SessionChatModel.TurnPatch(snapshot: snapshot, diff: ReviewDiff.parse(snapshot.patch))
+        model.apply(turnDiffs: .available([older, newer]))
+        model.toggleExpanded(older.id)
+        model.toggleExpanded(newer.id)
+        model.apply(.available(patch), for: older.id)
+
+        model.apply(turnDiffs: .unavailable(lastGood: nil, reason: .machine("Disconnected")))
+        #expect(model.turnDiffs.value == [older, newer])
+        #expect(model.patch(for: older.id).current == patch)
+        model.apply(turnDiffs: .available([older]))
+        #expect(!model.isExpanded(newer.id))
+        #expect(model.patch(for: older.id).current == patch)
+
+        model.apply(turnDiffs: .available([]))
+        model.apply(turnDiffs: .available([older, newer]))
+        #expect(!model.isExpanded(older.id))
+        #expect(!model.isExpanded(newer.id))
+        model.toggleExpanded(older.id)
+        #expect(model.patch(for: older.id).isLoading)
+    }
+
+    @Test func patchFailureKeepsTheLastReadAndALateReadCannotReopenTheCard() throws {
+        let model = SessionChatModel()
+        let id = try turnDiffInterval(at: 10).id
+        let snapshot = try checkoutPatch(lines: 1)
+        let patch = SessionChatModel.TurnPatch(snapshot: snapshot, diff: ReviewDiff.parse(snapshot.patch))
+        model.toggleExpanded(id)
+        model.apply(.available(patch), for: id)
+        model.apply(.unavailable(lastGood: nil, reason: .machine("Disconnected")), for: id)
+        #expect(model.patch(for: id).value == patch)
+        #expect(model.patch(for: id).current == nil)
+        model.toggleExpanded(id)
+        model.apply(.available(patch), for: id)
+        #expect(!model.isExpanded(id))
+        model.toggleExpanded(id)
+        #expect(model.patch(for: id).isLoading)
+    }
+
     @Test func resettingOneChatKeepsOtherSessionsSentTints() async throws {
         let comments = ReviewComments()
         let first = SessionChatModel(review: comments)

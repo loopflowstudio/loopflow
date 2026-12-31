@@ -1,9 +1,11 @@
-at: b16af5792daec9ba0c5504116ce346c1d8ec94cf
+at: 14be0604376d514f644a96c46892835e65baa236
 first:
   - path: docs/config.md
     why: Behavior and wire shape in prose
-  - path: rust/loopflow-model/src/contract/mod.rs
+  - path: rust/loopflow-model/src/contract/system.rs
     why: AgentOrder and SkillRoute wire types
+  - path: rust/loopflow-execution/src/config.rs
+    why: Config::agent_order and agent_entries rename
   - path: rust/loopflow-execution/src/engine/config.rs
     why: Shared route resolution and prefer write
   - path: rust/loopflow/src/lf/commands/config/

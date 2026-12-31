@@ -243,9 +243,10 @@ struct SessionChatViewTests {
         }
         let interval = try turnDiffInterval(at: 10, turn: rows[10].key)
         model.apply(.available(ChatTranscript(source: .read, turns: rows.map { turn([$0]) })))
-        // Start detached so a queued jump to Latest can't move the short transcript during expansion.
+        // Lay out the loaded patch before Find sets the reading position.
         model.apply(turnDiffs: .available([interval]))
-        model.setFollowingLatest(false)
+        model.toggleExpanded(interval.id)
+        model.apply(.available(.init(try checkoutPatch(lines: 80))), for: interval.id)
         var patchReads = 0
         let readPatch: ChatTurnDiffCard.ReadPatch = { _, _ in
             patchReads += 1
@@ -253,25 +254,20 @@ struct SessionChatViewTests {
         }
         let window = host(SessionChatView(model: model, actions: actions(readPatch: readPatch), session: endedSession))
         defer { window.contentView = nil }
-        try await settle(window, "the tail") { model.lastVisibleKey == rows.last?.key }
+        try await settle(window, "the first transcript layout") { model.transcriptScroll.viewport != nil }
         let scroll = try #require(model.transcriptScroll.scrollView(in: window))
         func findPassage() async throws {
             model.openFind()
             model.queryFind(passage)
-            try await settle(window, "Find scrolls to the passage above the patch") {
+            try await settle(window, "Find scrolls to the passage above the patch", showing: {
+                "clip \(scroll.contentView.bounds), visible \(String(describing: model.lastVisibleKey))"
+            }) {
                 model.find?.current?.key == rows[10].key && messageIsVisible(passage, in: scroll)
+                    && model.lastVisibleKey == rows[10].key
             }
             model.closeFind()
         }
         try await findPassage()
-        let label = ChatTurnDiffCard.summary(interval)
-        try await settle(window, "checkout changes below the passage") { element(label, in: window) != nil }
-        try press(label, in: window)
-        try await settle(window, "expanded patch below the passage", showing: {
-            "reads \(patchReads), clip \(scroll.contentView.bounds), visible \(String(describing: model.lastVisibleKey))"
-        }) {
-            element("main.swift", in: window) != nil && model.lastVisibleKey == rows[10].key
-        }
         func scrollIntoPatch() async throws {
             try #require(model.scrollTranscript(for: .pageDown, in: window))
             try await settle(window, "only the expanded patch in the viewport", showing: {
@@ -283,7 +279,6 @@ struct SessionChatViewTests {
         }
         try await scrollIntoPatch()
         try await findPassage()
-        try await settle(window, "passage visible again") { model.lastVisibleKey == rows[10].key }
         try await scrollIntoPatch()
         model.focusTurn(-1)
         model.focusTurn(10 - (rows.count - 1))
@@ -304,6 +299,7 @@ struct SessionChatViewTests {
         }
         let original = try #require(lineOffset(in: window))
         model.saveChatViewport()
+        try #require(model.chatViewport?.target == .diff(interval.id))
         window.contentView = nil
         model.enteredTerminal(offset: 12, atBottom: false)
         model.returnToChat(offset: 12, atBottom: false) { nil }
@@ -323,7 +319,7 @@ struct SessionChatViewTests {
         let reader = try #require(model.transcriptScroll.scrollView(in: restored))
         #expect(!messageIsVisible(passage, in: reader))
         #expect(model.lastSeenKey == rows[10].key)
-        #expect(patchReads == 1)
+        #expect(patchReads == 0)
         try #require(model.scrollTranscript(for: .pageDown, in: restored))
         try await settle(restored, "paging away from the restored line") {
             lineOffset(in: restored) == nil

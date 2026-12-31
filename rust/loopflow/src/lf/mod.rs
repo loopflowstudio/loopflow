@@ -751,8 +751,10 @@ Use .lf-split with .lf-sticky for a map beside its detail pane, or
 examples, run `lf help orchestration --docs`.
 
 Build checks (fail naming element and line):
-  Malformed, duplicate, missing, or unreachable focus bindings; invalid map
-  nodes, tiers, or edges, including crossing wires and overcrowded gutters;
+  Repeated control ID within a kind or repeated single-line reply label across
+  controls (data-label or ID); malformed, duplicate, missing, or unreachable
+  focus bindings; invalid map nodes, tiers, or edges, including crossing wires
+  and overcrowded gutters;
   missing repo path in <lf-diff>, <lf-file>, or [data-path]; path/range absent
   from diff; non-data: <img> with remote/absolute src, path outside .lf/scratch/,
   missing file, > 16 MiB, or non-PNG/JPEG bytes; unknown 7-40 hex SHA in <code>

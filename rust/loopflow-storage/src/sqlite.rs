@@ -70,6 +70,7 @@ pub mod workspaces;
 
 pub mod steer_receipts;
 mod steers;
+pub use steers::read_work_replies_at;
 mod task_comments;
 pub use task_comments::TaskCommentThread;
 mod task_content;

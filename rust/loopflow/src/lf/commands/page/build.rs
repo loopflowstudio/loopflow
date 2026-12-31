@@ -113,7 +113,7 @@ pub(super) fn build(cli: &Cli, source: &Path, base_override: Option<&str>) -> Re
         let document = scraper::Html::parse_fragment(&body_html);
         (
             extract_title(&document),
-            controls::extract(&document, &path),
+            controls::extract(&document, &expanded, &path)?,
         )
     };
     // Marks belong to the exact captures, even after a same-size replacement.

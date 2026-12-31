@@ -582,7 +582,11 @@ and expands:
 - `data-region="<name>"` labels an element and its descendants. Marking one
   includes the nearest region name alongside the CSS selector in the reply.
 - `data-choice`, `data-multiselect`, `data-question`: interactive controls
-  included in the `⌘↩` reply.
+  included in the `⌘↩` reply. Give each control a unique ID within its kind
+  and a unique reply label across the page. The label comes from `data-label`
+  or falls back to the ID, with whitespace collapsed to single spaces.
+  A decision component uses `id` for `data-choice` and `title` for `data-label`.
+  Controls in comments and `<template>` are ignored.
 - `data-lf='<partial JSON>'` declares a Machine operation. The compiler fills
   in IDs from the checkout, validates the operation, and stamps eligible actions
   in `#lf-page` for browser loopback. These are `work.create` without `run` or
@@ -669,6 +673,11 @@ stay at 860 px:
   `data-show` targeting a missing panel, or an unreachable `data-panel`.
   These checks include bindings from `<lf-component>` templates and point
   to the invocation for template-provided bindings.
+- Repeated control IDs within a kind or duplicate reply labels anywhere
+  on the page. The first collision stops the build before it writes
+  the output. The error names both controls and points to their source lines
+  when available, including component invocations. If both ID and label
+  repeat, fix the ID first because the controls share a pick.
 - Invalid `<lf-map>` structure or topology: unknown attributes,
   unknown `diff` values (only `added`, `changed`, or `removed`), duplicate or
   unknown node keys, a node missing from or repeated in the tiers, an

@@ -1,0 +1,21 @@
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-31 09:29:59.816.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-31 09:29:59.818.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-31 09:29:59.818.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-31 09:29:59.818.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.002) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite WorkReviewTests started.
+◇ Test reviewPageReportsSiblingFilesWithoutImages(_:) started.
+◇ Test case passing 1 argument html → "<link rel="stylesheet" href="style.css">" to reviewPageReportsSiblingFilesWithoutImages(_:) started.
+◇ Test case passing 1 argument html → "<iframe src="frame.html"></iframe>" to reviewPageReportsSiblingFilesWithoutImages(_:) started.
+◇ Test case passing 1 argument html → "<video src="demo.mp4"></video>" to reviewPageReportsSiblingFilesWithoutImages(_:) started.
+◇ Test case passing 1 argument html → "<audio><source src="clip.mp3"></audio>" to reviewPageReportsSiblingFilesWithoutImages(_:) started.
+◇ Test case passing 1 argument html → "<object data="diagram.svg"></object>" to reviewPageReportsSiblingFilesWithoutImages(_:) started.
+◇ Test case passing 1 argument html → "<script src="./page.js"></script>" to reviewPageReportsSiblingFilesWithoutImages(_:) started.
+✔ Test reviewPageReportsSiblingFilesWithoutImages(_:) with 6 test cases passed after 1.065 seconds.
+✔ Suite WorkReviewTests passed after 1.065 seconds.
+✔ Test run with 1 test in 1 suite passed after 1.065 seconds.

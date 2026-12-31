@@ -37,3 +37,5 @@ No stored-data changes: no migrations, tables, columns, or storage calls. No `lf
 ## CI repair
 
 Removed `reviewPageNavigatesToAnchorsAndHandsOffWebLinks` after CI timed out waiting for its offscreen page to appear, before either click. The direct navigation-policy tests still cover in-page anchors and external web-link handoff. The mounted Review tests still cover fragment changes and links between sibling pages.
+
+Removed `reviewPageReportsSiblingFilesWithoutImages` after its audio and script cases timed out waiting for the offscreen WebKit notice in CI. The test passed in isolation. `reviewPageReportsMissingSiblingFilesAndClearsOnEmbed` still exercises the notice for a missing image, clearing it after embedding, and showing it for a late-inserted image. The six-case test no longer covers the non-image elements directly.

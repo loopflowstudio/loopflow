@@ -1,0 +1,15 @@
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-31 09:30:54.131.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-31 09:30:54.132.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-31 09:30:54.132.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-31 09:30:54.132.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite WorkReviewTests started.
+◇ Test reviewPageReportsMissingSiblingFilesAndClearsOnEmbed() started.
+✔ Test reviewPageReportsMissingSiblingFilesAndClearsOnEmbed() passed after 1.398 seconds.
+✔ Suite WorkReviewTests passed after 1.398 seconds.
+✔ Test run with 1 test in 1 suite passed after 1.399 seconds.

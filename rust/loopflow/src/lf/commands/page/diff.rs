@@ -136,14 +136,13 @@ impl<'a> DiffExpander<'a> {
         match self.cache.entry(path.to_owned()) {
             Entry::Occupied(entry) => Ok(entry.into_mut()),
             Entry::Vacant(entry) => {
-                let snapshot =
-                    checkout_file_diff(self.repo_root, self.base, path).map_err(|err| {
-                        anyhow::anyhow!("line {line}: <{elem} path=\"{path}\"> failed: {err}")
-                    })?;
-                if snapshot.binary {
+                let diff = checkout_file_diff(self.repo_root, self.base, path).map_err(|err| {
+                    anyhow::anyhow!("line {line}: <{elem} path=\"{path}\"> failed: {err}")
+                })?;
+                if diff.binary {
                     bail!("line {line}: <{elem} path=\"{path}\"> is a binary file");
                 }
-                Ok(entry.insert(parse_unified_diff(&snapshot.patch)))
+                Ok(entry.insert(parse_unified_diff(&diff.patch)))
             }
         }
     }

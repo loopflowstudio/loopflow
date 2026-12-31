@@ -60,18 +60,7 @@ const PINNED_PATCH_FLAGS: [&str; 4] = [
     "--dst-prefix=b/",
 ];
 
-impl<'a> CheckoutComparison<'a> {
-    /// `git diff` over the comparison, renames found whatever `diff.renames` says.
-    /// Pathspecs follow.
-    pub(in crate::ops) fn diff_args(self) -> Vec<&'a str> {
-        let mut args = vec!["diff", "--find-renames"];
-        args.extend(PINNED_PATCH_FLAGS);
-        args.push(self.base_commit);
-        args.extend(self.head_commit);
-        args.push("--");
-        args
-    }
-
+impl CheckoutComparison<'_> {
     pub(in crate::ops) fn net_changed_paths(self) -> OpsResult<BTreeMap<String, Option<String>>> {
         let mut args = vec![
             "diff",
@@ -101,20 +90,25 @@ impl<'a> CheckoutComparison<'a> {
         Ok(paths)
     }
 
-    pub(in crate::ops) fn diff(self, relative: Option<&str>) -> OpsResult<CheckoutDiff> {
+    // Counts need the full tracked patch, before truncation or untracked additions.
+    pub(in crate::ops) fn tracked_patch(self, relative: Option<&str>) -> OpsResult<Vec<u8>> {
+        let mut args = vec!["diff", "--find-renames"];
+        args.extend(PINNED_PATCH_FLAGS);
+        args.push(self.base_commit);
+        args.extend(self.head_commit);
+        args.push("--");
+        // Both sides of a rename are needed for Git to preserve its identity.
         let old_path = match relative {
             Some(path) => self.net_changed_paths()?.remove(path).flatten(),
             None => None,
         };
-        let mut args = self.diff_args();
-        // Both sides of a rename are needed for Git to preserve its identity.
-        if let Some(old) = &old_path {
-            args.push(old);
-        }
-        if let Some(path) = relative {
-            args.push(path);
-        }
-        let mut patch = git_output_bytes(self.worktree, &args)?;
+        args.extend(old_path.as_deref());
+        args.extend(relative);
+        git_output_bytes(self.worktree, &args)
+    }
+
+    pub(in crate::ops) fn diff(self, relative: Option<&str>) -> OpsResult<CheckoutDiff> {
+        let mut patch = self.tracked_patch(relative)?;
         let untracked = if self.head_commit.is_none() {
             git_paths(
                 self.worktree,

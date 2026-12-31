@@ -8,8 +8,7 @@ use super::{
 };
 use crate::ops::util::{git_output, git_output_bytes, git_paths};
 use crate::ops::workspace::files::{
-    resolve_file_base, validate_workspace_relative_path, CheckoutComparison, CheckoutDiff,
-    MAX_FILE_BYTES,
+    resolve_file_base, validate_workspace_relative_path, CheckoutDiff, MAX_FILE_BYTES,
 };
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -330,7 +329,7 @@ pub(super) fn changes_snapshot(comparison: TaskComparison<'_>) -> OpsResult<Task
     })
     .collect();
     let net = checkout.net_changed_paths()?;
-    let counts = change_counts(checkout)?;
+    let counts = count_changes(&checkout.tracked_patch(None)?);
     files.retain(|path, file| {
         file.old_path = net.get(path).cloned().flatten();
         let counts = match counts.get(path) {
@@ -380,13 +379,6 @@ impl PatchCount {
 /// Each tracked file's runs of changed lines, from the patch the Diff reads:
 /// with its usual context, since Git aligns some changes differently without.
 /// A file with no hunks (binary, a pure rename) is absent.
-fn change_counts(checkout: CheckoutComparison<'_>) -> OpsResult<BTreeMap<String, PatchCount>> {
-    Ok(count_changes(&git_output_bytes(
-        checkout.worktree,
-        &checkout.diff_args(),
-    )?))
-}
-
 pub(super) fn count_changes(patch: &[u8]) -> BTreeMap<String, PatchCount> {
     let mut counts = BTreeMap::new();
     let mut old_path = None::<String>;

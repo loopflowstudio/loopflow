@@ -1639,7 +1639,7 @@ fn page_open_routes_interactive_plain_terminal_to_browser_and_headless_worker_qu
 }
 
 #[test]
-fn page_show_records_only_compiled_pages_inside_the_calling_steps_checkout() {
+fn page_show_records_only_review_pages_inside_the_calling_steps_checkout() {
     use rusqlite::params;
 
     let repo = TestRepo::new();

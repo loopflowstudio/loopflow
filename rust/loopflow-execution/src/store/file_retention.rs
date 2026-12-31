@@ -266,7 +266,7 @@ impl<'a> Cleanup<'a> {
                     let path = entry.path();
                     if directory(&path) {
                         pending.push(path);
-                    } else if crate::git::scratch::is_compiled_page(&path)
+                    } else if crate::git::scratch::is_review_page(&path)
                         && modified_unix(&path).is_some_and(|time| time < cutoff)
                         && self.remove(&path, false)
                     {

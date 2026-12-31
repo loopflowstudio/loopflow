@@ -653,8 +653,8 @@ conversations waiting at a checkpoint close cleanly and do not block.
 
 Loopflow Desktop and Loopflow Mobile
 [ask about open children](surfaces.md#changes-show-at-once) once the parent’s
-PR allows completion. Loopflow Mobile asks the same question when abandoning a
-parent, even while its PR is still open.
+PR allows completion, and always ask before abandoning Work—including parents
+whose PR is still open.
 
 Completing or abandoning a Task closes any waiting stop, ends its live primary
 Run, clears `attended` on its Machine, and removes its waiting checkpoints from
@@ -1505,6 +1505,12 @@ to move direct open children up to the nearest open ancestor (closed children
 keep their place in history), or `--children abandon` to settle every open
 descendant (merged descendants mark `done`, the rest abandon). Abandoning the
 repository root is always refused.
+
+In [Loopflow Desktop](surfaces.md#changes-show-at-once), select one or more
+open non-repository rows in the sidebar (**⌘-click**, **⇧-click**, or
+`Space`) and click **Abandon…** in the triage bar. In Loopflow Mobile, choose
+**Abandon Work…** in `···`. Both always ask for confirmation first and offer
+the same child choices when open children exist.
 
 ## Memory
 

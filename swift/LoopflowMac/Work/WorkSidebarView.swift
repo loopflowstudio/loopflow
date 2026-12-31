@@ -79,19 +79,24 @@ struct WorkSidebarView: View {
 
             if !selection.isEmpty {
                 Rectangle().fill(palette.stageEdge).frame(height: Mark.hairline)
-                HStack(spacing: Spacing.xxs) {
-                    ForEach(WorkTriageAction.allCases, id: \.self) { action in
-                        Button(action.rawValue) { Task { await window.triage(action, works: selection) } }
-                            .buttonStyle(LoopflowButtonStyle(.quiet))
-                            .disabled(!window.canTriage(action, selection: selection))
+                VStack(alignment: .leading, spacing: Spacing.xxs) {
+                    HStack(spacing: Spacing.xxs) {
+                        triageButton("Unattend", .unattend, selection)
+                        triageButton("Pause", .pause, selection)
+                        triageButton("Complete", .complete, selection)
                     }
-                    Spacer(minLength: 0)
-                    Button("Clear") { window.clearSidebarSelection() }
-                        .buttonStyle(LoopflowButtonStyle(.quiet))
-                        .disabled(window.triaging)
+                    HStack(spacing: Spacing.xxs) {
+                        triageButton("Abandon…", .abandon, selection)
+                        Spacer(minLength: 0)
+                        Button("Clear") { window.clearSidebarSelection() }
+                            .fixedSize()
+                            .disabled(!window.canStartTriage)
+                    }
                 }
+                .buttonStyle(LoopflowButtonStyle(.quiet))
                 .padding(.horizontal, Spacing.sm)
                 .padding(.vertical, Spacing.xs)
+                .accessibilityElement(children: .contain)
                 .accessibilityLabel("Batch triage, \(selection.count) selected")
             }
 
@@ -124,6 +129,12 @@ struct WorkSidebarView: View {
         .task(id: window.scope == nil) {
             if window.scope == nil { await window.store.observeRepositoryUsage() }
         }
+    }
+
+    private func triageButton(_ title: String, _ action: WorkTriageAction, _ selection: [WorkId]) -> some View {
+        Button(title) { Task { await window.triage(action, works: selection) } }
+            .fixedSize()
+            .disabled(!window.canTriage(action, selection: selection))
     }
 
     private var scopeHeader: some View {

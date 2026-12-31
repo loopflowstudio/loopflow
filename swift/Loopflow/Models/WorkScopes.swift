@@ -10,6 +10,13 @@ public extension Work {
 }
 
 public extension WorkEnding {
+    var consequence: String? {
+        switch self {
+        case .complete: nil
+        case .abandon: "Cancels the Work, closes its PRs and deletes its branches."
+        }
+    }
+
     func question(issue: String, openChildren: Int) -> String {
         let verb = self == .complete ? "Complete" : "Abandon"
         let question = "\(verb) \(issue)?"

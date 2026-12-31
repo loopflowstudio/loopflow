@@ -782,10 +782,10 @@ struct WorkReviewTests {
             let (review, host) = Self.reviewWindow(window, width: 920)
             defer { review.contentView = nil }
             try await host.pressAX("Complete")
-            try await eventually("Ask before completing the merged parent") { window.completing != nil }
+            try await eventually("Ask before completing the merged parent") { window.asking != nil }
             #expect(await transport.triageWrites.isEmpty)
-            let question = try #require(window.completing)
-            let sheet = CompleteChildrenSheet(window: window, question: question)
+            let question = try #require(window.asking)
+            let sheet = EndWorkSheet(window: window, question: question)
             let (panel, content) = CompanionFixture.mount(sheet, width: SheetSurface.formWidth, height: 300)
             defer { panel.contentView = nil }
             try await content.waitForAX("Complete Pair a second Mac? 1 child is open")
@@ -794,7 +794,8 @@ struct WorkReviewTests {
             if merged {
                 try await content.waitForAX("Every open child’s PR has merged. Finishing marks them done.")
                 #expect(content.axElement("Abandon Children") == nil)
-                try await content.pressAX("Finish Children")
+                let enter = try terminalKeyEvent("\r", 36, windowNumber: panel.windowNumber)
+                try #require(panel.performKeyEquivalent(with: enter))
             } else {
                 try await content.waitForAX("Abandon Children")
                 #expect(content.axElement("Finish Children") == nil)
@@ -805,6 +806,74 @@ struct WorkReviewTests {
             let choice = TaskChildChoice(policy: merged ? .abandon : .rehome, seen: [child])
             #expect(await transport.triageWrites.map(\.children) == [choice])
             #expect(!window.canUndoTriage)
+        }
+    }
+
+    @Test(arguments: [false, true], [false, true])
+    func sidebarAbandonAsksEvenWithoutChildren(batch: Bool, cancel: Bool) async throws {
+        try await withLiveFixture(WorkFixtureTransport(workCount: 7)) { window, transport in
+            let tree = window.store.projection
+            let names = batch ? ["fixture-4", "fixture-5"] : ["fixture-4"]
+            let works = try names.map { name in
+                try #require(tree.catalog.first { $0.work.shortName == name }?.id)
+            }
+            window.setScope(tree.scopeParent(of: works[0]))
+            for work in works {
+                window.selectSidebarWork(work, ordered: window.sidebarEntries.map(\.id), extending: false, toggling: true)
+            }
+            let (sidebar, host) = CompanionFixture.mount(WorkSidebarView(window: window), width: 244)
+            defer { sidebar.contentView = nil }
+            try await host.pressAX("Abandon…")
+            try await eventually("Confirm abandon") { window.asking != nil }
+            let sheet = EndWorkSheet(window: window, question: try #require(window.asking))
+            let (panel, content) = CompanionFixture.mount(sheet, width: SheetSurface.formWidth, height: 180)
+            defer { panel.contentView = nil }
+            try await content.waitForAX(batch ? "Abandon 2 selected Work?" : "Abandon fixture-4?")
+            if batch {
+                for name in names { try await content.waitForAX(name) }
+            }
+            try await content.waitForAX("Cancels the Work, closes its PRs and deletes its branches.")
+            try await content.waitForAX("Abandon Work")
+            #expect(content.axElement("Abandon Children") == nil)
+            let enter = try terminalKeyEvent("\r", 36, windowNumber: panel.windowNumber)
+            #expect(!panel.performKeyEquivalent(with: enter))
+            #expect(await transport.triageWrites.isEmpty)
+            if cancel {
+                let escape = try terminalKeyEvent("\u{1b}", 53, windowNumber: panel.windowNumber)
+                try #require(panel.performKeyEquivalent(with: escape))
+            } else {
+                try await content.pressAX("Abandon Work")
+            }
+            try await eventually("Confirmation closed") { window.canStartTriage }
+            #expect(window.sidebarSelection == (cancel ? works : []))
+            #expect(await transport.triageWrites.map(\.work) == (cancel ? [] : Array(works.reversed())))
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func abandonBatchNamesLeavesAndParentsAndOffersChildChoices(merged: Bool) async throws {
+        try await withLiveFixture(WorkFixtureTransport(workCount: 8, branchSize: 1)) { window, transport in
+            let tree = window.store.projection
+            let parent = try #require(tree.catalog.first { $0.work.shortName == "fixture-4" }?.id)
+            let child = try #require(tree.children(of: parent).first?.id)
+            let leaf = try #require(tree.catalog.first { $0.work.shortName == "fixture-6" }?.id)
+            if merged { await transport.setPR(.merged, for: [child]) }
+            await window.triage(.abandon, works: [parent, leaf])
+            let sheet = EndWorkSheet(window: window, question: try #require(window.asking))
+            let (panel, content) = CompanionFixture.mount(sheet, width: SheetSurface.formWidth, height: 360)
+            defer { panel.contentView = nil }
+            try await content.waitForAX("Abandon 2 selected Work? 1 child is open")
+            for name in ["fixture-4", "fixture-5", "fixture-6", "Move Children to delivery"] {
+                try await content.waitForAX(name)
+            }
+            try await content.waitForAX(merged ? "Finish Children" : "Abandon Children")
+            let enter = try terminalKeyEvent("\r", 36, windowNumber: panel.windowNumber)
+            #expect(!panel.performKeyEquivalent(with: enter))
+            try await content.pressAX(merged ? "Finish Children" : "Move Children to delivery")
+            try await eventually("Batch abandoned") { window.canStartTriage }
+            let choice = TaskChildChoice(policy: merged ? .abandon : .rehome, seen: [child])
+            #expect(await transport.triageWrites.map(\.children) == [choice, choice])
+            #expect(window.notices.current == nil)
         }
     }
 
@@ -889,7 +958,7 @@ struct WorkReviewTests {
                 window.layoutIfNeeded()
                 return store.projection.work(item.workId) == nil && host.axElement("Open merged") == nil
             }
-            try await transport.setWorkEnded(item.workId, ended: false)
+            try await transport.setWorkEnded(item.workId, reason: nil)
             try await host.waitForAX("Open merged")
             let button = try await host.waitForAX("Complete")
             #expect(button.value(forKey: "accessibilityEnabled") as? Bool == true)
@@ -929,7 +998,7 @@ struct WorkReviewTests {
             #expect(store.ended(id) == false)
             store.confirm(id, ended: true, at: Revisions(["planning": revision + 1]))
             #expect(store.ended(id) == true)
-            try await transport.setWorkEnded(id, ended: true)
+            try await transport.setWorkEnded(id, reason: .completed)
             try await eventually("Hide completed Work") { store.projection.work(id) == nil }
             #expect(store.ended(id) == true)
             window.state.sidebarFilter.run = .done
@@ -941,14 +1010,14 @@ struct WorkReviewTests {
 
             store.confirm(id, ended: false, at: Revisions(["planning": revision + 2]))
             #expect(store.ended(id) == false)
-            try await transport.setWorkEnded(id, ended: false)
+            try await transport.setWorkEnded(id, reason: nil)
             try await eventually("Publish the reopen") { store.projection.work(id) != nil }
             #expect(store.ended(id) == false)
-            try await transport.setWorkEnded(id, ended: true)
+            try await transport.setWorkEnded(id, reason: .completed)
             try await eventually("Forget the reopen after outside completion") { store.ended(id) == nil }
             store.confirm(id, ended: true, at: nil)
             #expect(store.ended(id) == true)
-            try await transport.setWorkEnded(id, ended: false)
+            try await transport.setWorkEnded(id, reason: nil)
             try await eventually("Prefer the list to an unversioned confirmation") { store.ended(id) == false }
         }
     }

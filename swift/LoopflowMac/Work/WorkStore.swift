@@ -4,16 +4,20 @@ import Loopflow
 import Observation
 import OSLog
 
-enum WorkTriageAction: String, CaseIterable {
-    case unattend = "Unattend"
-    case pause = "Pause"
-    case complete = "Complete"
+enum WorkTriageAction: Equatable {
+    case unattend
+    case pause
+    case end(WorkEnding)
+
+    static let complete = Self.end(.complete)
+    static let abandon = Self.end(.abandon)
 
     var verb: String {
         switch self {
         case .unattend: "unattended"
         case .pause: "paused"
-        case .complete: "completed"
+        case .end(.complete): "completed"
+        case .end(.abandon): "abandoned"
         }
     }
 }

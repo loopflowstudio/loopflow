@@ -169,15 +169,8 @@ pub enum SkillRoute {
 
 1. **Done in `70e249d576`** — Inspection, CLI, source lookup, schema and both contract fixtures passed six focused tests and the four-model demo. Reuse `format_agent_order` and `ResolvedSettings::agent_source` in pass 2. Bare `agent: claude` can be pinned with multiple models.
 2. **Done in `4d4a48fdeb`** — Revision 74 serves the Skill map directly and saves preferences atomically. Nine focused tests passed including CLI/server parity, PTY, pin replacement, YAML quoting, My Work and wire fixtures. Swift should send the Work destination with an explicit nullable agent and keep minRevision 73.
-3. **Swift contract mirrors, fixtures, and transports**
-   - Mirror `AgentOrder` and `SkillRoute` in `SystemContract.swift` (strict decoding, zero defaults, required-nullable `source` on `resolved`).
-   - Bump `ServerProtocol.revision` 73 → 74; add `.configRoutes` to `ServedRead` (`RegistryQuery.swift`) and `.configPrefer` to `ConfigOperation` (`ServerProtocol.swift`).
-   - Update `WorkTransport`, `LiveWorkTransport` (delete `agents.*` mapping and N-read loop), and `WorkFixtureTransport`.
-   - Add round-trip & key-stripping tests in `ContractFixtureTests.swift`, request-encoding tests in `ServerProtocolTests.swift`, and live transport coverage in `LiveWorkTransportTests.swift`.
-4. **Desktop routing table, edit sheet, tests & screenshots**
-   - Move `ConfigExplain.winningLayer` to `RepositorySettings.swift`; update `RepositoriesTests.swift` away from `agents.implement`.
-   - Update `WorkRoutingMatrixView.swift`: **Then** column, `SkillRoute.resolved.source` for **Set by**, `WorkRoutingEditSheet` outcome sentence / pin notices / `"Preferred agent …"` / **Save Preference** calling `preferAgent` + refreshing `routes`.
-   - Rewrite `WorkDesktopTests.routingUsesPositionalProvenanceAndRendersProducerSpend` around `SkillRoute` + `preferAgent`.
+3. **Done in `a099aab6a5`** — Swift wire, fixtures, transport, table and sheet moved together to keep Desktop buildable. Fourteen Swift tests and Rust contract/schema checks passed, including live pin → preference → inherit. Render `WorkRoutingTable` and `WorkRoutingEditSheet` in pass 4 using the record-run Task for the Studio source and design pin. Allow the sheet’s layer read to finish.
+4. **Desktop snapshots, design checks and visual review**
    - Add expanded routing table & edit sheet snapshot scenes to `OffscreenSnapshotHarnessTests.swift`, run `scripts/test_desktop.sh --filter 'DesignDisciplineTests|DesignRatchetTests'`, render and visually inspect Dark / Light / Terracotta screenshots.
 
 ## Verify

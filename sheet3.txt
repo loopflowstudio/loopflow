@@ -1,0 +1,29 @@
+    @Test func routingSheetDistinguishesPinsFromPreferencesAtTheSelectedScope() async throws {
+        try await withFixture { window, transport in
+            let task = try #require(window.store.projection.catalog(matching: "record-run").last?.id)
+            let root = try #require(window.store.projection.ancestors(of: task).last)
+            let routes = try await transport.routing(for: task)
+            let preferred = try #require(routes["implement"])
+            let sheet = WorkRoutingEditSheet(window: window, scope: task, skill: "implement", route: preferred) {}
+            _ = try sheet.inspect().find(text: "Runs codex:sol, then pi.")
+            _ = try sheet.inspect().find(button: "Save Preference")
+            _ = try sheet.inspect().find(button: "Inherit")
+
+            let pin = AgentOrder(order: ["pi"], pinned: true)
+            let cases: [(WorkId, ConfigLayerSource, String, Bool)] = [
+                (task, .workSetting(workId: task), "Record one Run", true),
+                (root.id, .personalRoot, "My Work", true),
+                (task, .personalRoot, "My Work", false),
+                (task, .localWorkSetting(workId: task), "Record one Run (local)", false),
+            ]
+            for (scope, source, label, replaces) in cases {
+                let pinned = WorkRoutingEditSheet(window: window, scope: scope, skill: "implement",
+                                                  route: .resolved(agentOrder: pin, source: source)) {}
+                let content = try pinned.inspect()
+                _ = try content.find(text: "Pinned to pi by \(label).")
+                _ = try content.find(text: replaces ? "Saving replaces the pin here with a preference."
+                                                    : "A preference here waits behind that pin.")
+            }
+        }
+    }
+

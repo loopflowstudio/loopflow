@@ -86,3 +86,8 @@ preferences instead of agent pins."
 - Use Destination::Work for selected Work in the terminal matrix and its explanation. Both now use the same registered checkout and lineage as Desktop. The repository and global scopes keep their original destinations.
 - config.routes is a one-shot answer with no subscription. Cache CLI Work labels by ID for the table and wrap long terminal detail lines at the screen width.
 - In an isolated checkout a bare claude entry starts with claude. Set claude.model to fable in the served test for the explicit four-model example.
+
+## Implementation decisions — pass 3
+
+- Move the routing table, sheet, and their tests with the transport signature so Desktop compiles without a second API. Reserve pass 4 for the screenshot scenes, rendered review, and design checks.
+- Refresh routes in the parent after a successful save. A refresh error belongs in Routing unavailable with Retry, so the sheet cannot invite a duplicate save.

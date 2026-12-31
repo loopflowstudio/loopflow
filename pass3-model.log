@@ -1,0 +1,18 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.13s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_model-7ee92d905dcc2912)
+
+running 10 tests
+test contract::tests::only_the_target_steer_contract_rejects_extra_delivery_fields ... ok
+test contract::tests::contract_work_review_round_trips_and_requires_keys ... ok
+test contract::tests::contract_workspace_round_trips_and_requires_keys ... ok
+test contract::tests::contract_admission_round_trips_and_names_its_primary_run ... ok
+test contract::tests::contract_session_round_trips_and_requires_keys ... ok
+test contract::tests::contract_machine_readings_round_trip_and_require_keys ... ok
+test contract::tests::contract_config_and_sync_round_trip_and_require_keys ... ok
+test contract::tests::contract_run_round_trips_and_requires_keys ... ok
+test contract::tests::contract_execution_round_trips_and_requires_keys ... ok
+test contract::tests::contract_work_round_trips_and_requires_keys ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 35 filtered out; finished in 0.02s
+

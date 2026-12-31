@@ -1,0 +1,119 @@
+[0/1] Planning build
+Building for debugging...
+[0/8] Write sources
+[3/8] Write swift-version--58304C5D6DBC2206.txt
+[5/10] Compiling Loopflow SystemContract.swift
+[6/10] Emitting module Loopflow
+[7/13] Emitting module LoopflowMac
+[8/13] Compiling LoopflowMac WorkRoutingMatrixView.swift
+[8/13] Write Objects.LinkFileList
+[9/13] Linking LoopflowMac
+[10/13] Applying LoopflowMac
+[12/17] Compiling LoopflowTests WorkFixtureTransport.swift
+[13/17] Compiling LoopflowTests WorkDesktopTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b1d56c-expose-resolved-agent/swift/LoopflowTests/WorkDesktopTests.swift:128:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 126 |             }
+ 127 | 
+ 128 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+     |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 129 |             let frame = NSRect(x: 0, y: 0, width: 700, height: 800)
+ 130 |             let page = WorkDetailView(window: workWindow, selection: .work(work))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b1d56c-expose-resolved-agent/swift/LoopflowTests/WorkDesktopTests.swift:633:19: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 631 |             defer { window.resignKey(); window.contentView = nil }
+ 632 |             window.makeKey()
+ 633 |             NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+     |                   `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 634 |             window.layoutIfNeeded()
+ 635 |             workWindow.focusCheckpoint(stop)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b1d56c-expose-resolved-agent/swift/LoopflowTests/WorkDesktopTests.swift:912:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 910 |             status.receive(.report(prompt), incarnation: status.incarnation)
+ 911 | 
+ 912 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+     |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 913 |             let host = NSHostingView(rootView: WorkWindowView(window: workWindow))
+ 914 |             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b1d56c-expose-resolved-agent/swift/LoopflowTests/WorkDesktopTests.swift:1227:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1225 | 
+1226 |     private func mountOutliner(_ workWindow: WorkWindow) -> (NSWindow, NSView) {
+1227 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+     |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1228 |         let frame = NSRect(x: 0, y: 0, width: 1000, height: 800)
+1229 |         let host = NSHostingView(rootView: WorkOutlinerView(window: workWindow))
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[14/18] Compiling LoopflowTests WorkDesktopTerminalTests.swift
+[15/18] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b1d56c-expose-resolved-agent/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1752:24: warning: no calls to throwing functions occur within 'try' expression
+1750 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1751 |             }
+1752 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1753 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1754 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b1d56c-expose-resolved-agent/swift/LoopflowTests/TerminalFeedbackTests.swift:146:13: warning: no calls to throwing functions occur within 'try' expression
+144 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+145 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+146 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+147 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+148 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b1d56c-expose-resolved-agent/swift/LoopflowTests/TerminalFeedbackTests.swift:151:13: warning: no calls to throwing functions occur within 'try' expression
+149 |         }
+150 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+151 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+152 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+153 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b1d56c-expose-resolved-agent/swift/LoopflowTests/TerminalFeedbackTests.swift:239:13: warning: no calls to throwing functions occur within 'try' expression
+237 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+238 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+239 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+240 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+241 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b1d56c-expose-resolved-agent/swift/LoopflowTests/TerminalFeedbackTests.swift:244:13: warning: no calls to throwing functions occur within 'try' expression
+242 |         }
+243 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+244 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+245 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+246 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[16/18] Compiling LoopflowTests ContractFixtureTests.swift
+[16/18] Write Objects.LinkFileList
+[17/18] Linking LoopflowSwiftPackageTests
+Build complete! (15.33s)
+Test Suite 'Selected tests' started at 2026-12-31 14:54:27.976.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-31 14:54:27.976.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-31 14:54:27.976.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-31 14:54:27.977.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Frozen wire contracts" started.
+◇ Test skillRoutesPreserveOrdersPinsAndMissingSources() started.
+✔ Test skillRoutesPreserveOrdersPinsAndMissingSources() passed after 0.007 seconds.
+◇ Test skillRoutesRejectEmptyOrdersAndFieldsFromOtherCases() started.
+✔ Test skillRoutesRejectEmptyOrdersAndFieldsFromOtherCases() passed after 0.001 seconds.
+✔ Suite "Frozen wire contracts" passed after 0.007 seconds.
+◇ Suite RepositoriesTests started.
+◇ Test repositoryOverridesClearToTheInheritedValueAndJumpToTheCheckout() started.
+✔ Test repositoryOverridesClearToTheInheritedValueAndJumpToTheCheckout() passed after 0.024 seconds.
+✔ Suite RepositoriesTests passed after 0.024 seconds.
+◇ Suite WorkDesktopTests started.
+◇ Test routingAndSpendRetryIndependently() started.
+✔ Test routingAndSpendRetryIndependently() passed after 0.517 seconds.
+◇ Test routingSheetDistinguishesPinsFromPreferencesAtTheSelectedScope() started.
+✔ Test routingSheetDistinguishesPinsFromPreferencesAtTheSelectedScope() passed after 0.087 seconds.
+◇ Test routingUsesPositionalProvenanceAndRendersProducerSpend() started.
+✔ Test routingUsesPositionalProvenanceAndRendersProducerSpend() passed after 0.163 seconds.
+✔ Suite WorkDesktopTests passed after 0.769 seconds.
+✔ Test run with 6 tests in 3 suites passed after 0.802 seconds.

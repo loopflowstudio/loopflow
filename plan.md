@@ -200,17 +200,12 @@ Delete in this same change (no compatibility shims or dual-write adapters):
 Land as one coherent protocol-66 PR across 4 passes (riskiest first):
 
 1. **Built in `3f4880b484`** — Rust protocol 66, CLI and fixtures passed 44 focused tests including unbound turn snapshots and remote CLI routing. Both `workspace_diff.json` and `workspace_changes.json` use `base: "parent"` in `ServerProtocolTests.swift`. The CLI retains the Machine that answered `workspace.ls` via `Read::read_with_source` (one `route_to` lookup).
-2. **Swift shared contract & Desktop**:
-   - Bump `ServerProtocol.revision` / `minRevision` to `66`; replace `TaskChanges.swift` with `WorkspaceChanges.swift`; replace `ServedRead` / `RegistryQuery` `.workChanges` / `.workDiff` with `.workspaceChanges` / `.workspaceDiff`; update `ChatTurnDiffCard`, `SessionChatView`, `SessionChatModel`, `DTOFixtureTests`, `ServerProtocolTests`, `ChatTurnDiffTests`, `SessionChatViewTests`.
-   - Update `CompanionMode.modes(for: nil)` to `[.brief, .changes, .files]` and reshape `ViewAddress.Target.changes` to `(checkout: WorkspaceAddress?, turn: Turn?)` (encode `machineId` + `workspace`; decode a lone `machineId` as `checkout: nil`), with a decode test for the pre-66 persisted shape.
-   - Delete `ChangesScope`; rewrite `WorkDetailView.changesMode` to resolve `WorkspaceAddress` from `checkouts(for: selection)` (plus explicit live turn workspace); pass `comments: ReviewComments?` from `pageOwner(files, asking: binding)` to `WorkChangesView`; rename `"Work changes"` → `"Workspace changes"`.
-   - Update `WorkSessionDeckView.chatActions` so `readPatch` and `openChanges` map over the existing `files` address (`query.workspaceDiff(files, …)`, `.changes(checkout: files, turn:)`) instead of `work`.
-   - Update Desktop tests (`WorkCompanionTests`, `OffscreenSnapshotHarnessTests`) including unbound Session turn-card expansion, Open in Changes on a bound Session in an unbound Workspace, and multi-Workspace Changes selection on one Machine.
+2. **Built in `ec38ff84f1`** — Swift protocol 66 and Desktop Workspace picker, turn expansion, Open in Changes and read-only unbound views passed 56 distinct focused tests. SwiftPM also builds `MobileRemoteWorkTests`, so `WorkPlacement.swift` now exposes `changes(work:)`, `diff(work:path:)` and `WorkNotStarted` and those tests compile. Running the two-Machine tests and visual inspection are deferred.
 3. **Mobile**:
    - Add `workspaceId: WorkspaceId?` to `TaskSession` (populated from `SessionRecord.workspace?.id`).
-   - Add `changes(work:)` / `diff(work:...)` helpers in `WorkPlacement.swift` (mirroring `file(work:)` so unreachable owners throw while confirmed unstarted Works return `WorkNotStarted`).
+   - Use the placement helpers from pass 2 when the row has no Workspace. Catch `WorkNotStarted` for confirmed absence only, and let unreachable owners throw.
    - Update `WorkPanelsView`, `WorkChangesView`, `WorkDiffView`, and `SessionFileReferenceView` to query `workspaceChanges` / `workspaceDiff` by `WorkspaceAddress` (and resolve turn card `readPatch` from the Session's own `workspaceId` first).
-   - Update `WorkFeedTests`, `MachineThemeTests`, and `MobileRemoteWorkTests`.
+   - Update `WorkFeedTests` and `MachineThemeTests`. The iOS views in `swift/LoopflowiOS/{WorkPanelsView,SessionChatContainerView}.swift` still reference the retired Swift API and are outside SwiftPM. `TaskSession` lives in `swift/Loopflow/Models/TaskWork.swift`.
 4. **Docs, design checks, and visual verification**:
    - Update `docs/server.md`, `docs/surfaces.md`, `DESIGN.md`, and `rust/loopflow/src/server/README.md`.
    - Run headless Rust + Swift suites, `DesignDisciplineTests` / `DesignRatchetTests`, and `scripts/check_repo_rules.py`.

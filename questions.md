@@ -64,3 +64,8 @@
 10. **Work-filtered listings (pass 1).** Filter live Workspaces by work_id in
     SQLite before loading delivery and Run facts. Preserve ORDER BY branch,
     path and first-result selection.
+11. **SwiftPM target boundary (pass 2).** Moved the Mobile placement helpers
+    and remote tests forward because SwiftPM compiles them alongside Desktop.
+    The iOS application views belong to the Xcode target and stay in pass 3.
+    Files and Changes share the Workspace picker and clear the other mode’s
+    saved target on a pick so a stale file or pinned turn cannot undo it.

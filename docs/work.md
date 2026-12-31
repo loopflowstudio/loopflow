@@ -253,7 +253,7 @@ custom branch stays on `origin`.
 lf work ls                                     # open Work in this repository
 lf work ls --all                               # saved My Work tree across repositories (also works outside Git)
 lf work show LOO-12                            # saved brief and live execution here (with active run_id and session_id)
-lf work review flow                            # compiled review pages and landed PRs across the flow subtree
+lf work review flow                            # Review pages and landed PRs across the flow subtree
 lf machine state --json                        # live, cached, or unreachable execution state across registered Machines
 lf usage LOO-12                                # rollup tokens and cost across LOO-12 and its descendants
 lf attend LOO-12                               # attend LOO-12 on its Machine (`lf work attend`; routes checkpoints to you; --json returns WorkExecution)
@@ -380,7 +380,7 @@ includes open Work. Use the ID at the end of each open row with
 [JSON response](../tests/fixtures/dto/contract_work_review.json) combines synced
 landings with details from the answering Machine without contacting GitHub.
 
-- `pages` lists compiled HTML in live Workspaces’ `.lf/scratch/` directories,
+- `pages` lists HTML in live Workspaces’ `.lf/scratch/` directories,
   newest first. Source files ending in `.page.html` stay out of the list.
   - A bound Workspace’s Work owns its pages. In the example, `probe` is
     unbound. Its pages appear under **Record the run** because a Session in
@@ -428,7 +428,7 @@ one of these options and omit the list flags `--limit` and `--after`.
   [`body.state`](../tests/fixtures/dto/contract_work_review_pr.json) is
   `available` with `text`, `empty`, or `unavailable` with a `reason`.
 
-At merge, Loopflow copies compiled HTML only from bound checkouts into
+At merge, Loopflow copies hand-written and compiled pages from bound checkouts into
 `$LF_HOME/review/<work_id>/`. It refreshes the copies before retirement or
 pruning removes the checkout. Embed screenshots as `data:` URIs to keep them
 readable after pruning. Loopflow skips separate image files and pages over

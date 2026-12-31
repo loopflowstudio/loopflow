@@ -758,6 +758,37 @@ struct WorkReviewTests {
         }
     }
 
+    @Test func inlineCompletionAsksBeforeMovingOpenChildren() async throws {
+        try await WorkWindowSnapshotFixture.use(stage: .review) { fixture in
+            let window = try #require(fixture.page)
+            let transport = try #require(window.store.transport as? WorkFixtureTransport)
+            let sample = try mergePage(.mixed)
+            let item = try #require(sample.landed.first)
+            let wave = try #require(item.parentId)
+            let child = try #require(window.store.projection.catalog.first { $0.work.title == "Retain queued drafts" }?.id)
+            try await transport.moveWork(child, to: item.workId)
+            try await awaitWorkChange { window.store.projection.hasOpenChildren(item.workId) }
+            await transport.onReview { _, _, _ in sample }
+            window.navigate(to: .init(place: .work(wave), target: .landed(work: item.workId)))
+            let (review, host) = Self.reviewWindow(window, width: 920)
+            defer { review.contentView = nil }
+            try await host.pressAX("Complete")
+            try await eventually("Ask before completing the merged parent") { window.completing != nil }
+            #expect(await transport.triageWrites.isEmpty)
+            let question = try #require(window.completing)
+            let sheet = CompleteChildrenSheet(window: window, question: question)
+            let (panel, content) = CompanionFixture.mount(sheet, width: SheetSurface.formWidth, height: 300)
+            defer { panel.contentView = nil }
+            try await content.waitForAX("Complete Pair a second Mac? 1 child is open")
+            try await content.waitForAX("Retain queued drafts")
+            try await content.pressAX("Move Children to connections")
+            try await host.waitForAX("Landed")
+            try await eventually("Finish moving the children") { window.notices.current?.action?.title == "Reopen" }
+            #expect(await transport.triageWrites.map(\.children) == [.rehome])
+            #expect(!window.canUndoTriage)
+        }
+    }
+
     @Test func inlineCompletionKeepsSelectionAndUndoRestoresTheOpenGroup() async throws {
         try await WorkWindowSnapshotFixture.use(stage: .review) { fixture in
             let workWindow = try #require(fixture.page)
@@ -781,7 +812,7 @@ struct WorkReviewTests {
             defer { pending.continuation.finish() }
             await transport.handleTriageWrites { _, _ in
                 for await _ in pending.stream {}
-                throw RegistryQueryError("There are open children.")
+                throw RegistryQueryError("The pull request has not merged.")
             }
             try await host.pressAX("Complete")
             try await eventually("Disable completion during the write") {
@@ -790,7 +821,7 @@ struct WorkReviewTests {
             #expect(!workWindow.canUndoTriage)
             pending.continuation.finish()
             try await eventually("Show the refusal") {
-                workWindow.notices.current?.text == "Pair a second Mac couldn't be completed: There are open children."
+                workWindow.notices.current?.text == "Pair a second Mac couldn't be completed: The pull request has not merged."
             }
             #expect(!workWindow.canUndoTriage)
             try await eventually("Re-enable completion after refusal") {

@@ -511,7 +511,8 @@ workflow alongside it.
   recent **Unattend** or **Complete** action (from sidebar triage or Review).
   Undoing **Unattend** restores attendance without changing pages. Undoing
   **Complete** reopens the Task's planning state. Loopflow manages its checkout
-  and execution separately.
+  and execution separately. If you [chose what to do with open children](#changes-show-at-once),
+  use **Reopen** in the completion Notice.
 - **Drop onto any sidebar row.** Drop text, a URL, a file, or an image onto a
   Work row to append it to that Work’s focused Chat composer. If Chat isn’t
   open, Desktop uses the primary conversation reported by the Machine.
@@ -595,11 +596,10 @@ workflow alongside it.
       first. The section disappears when empty. Click the **Complete**
       checkmark to move a row into **Landed** in all Desktop windows.
       Selection and detail stay put. Use **Show earlier** for older merges.
-      Reopen with **⌘Z** or `lf work reopen` and the row returns to **Open
-      merged** in all windows without a reload.
-      The checkmark is disabled during triage or when Work is unavailable.
-      If open children block completion, Desktop explains why. Use
-      [`lf work complete`](work.md#finish) to choose what happens to them.
+      Desktop [asks how to handle open children](#changes-show-at-once).
+      Reopening the Work returns the row to **Open merged** in all windows
+      without a reload. The checkmark is disabled during triage or when
+      Work is unavailable.
       With **Done** off in every window, Work completed outside Desktop
       can stay here with a disabled checkmark until Review reloads.
     - **Landed** lists the remaining merged PRs, newest merge first
@@ -1261,19 +1261,36 @@ If automatic retries stop or the process exits, see
 Actions in Desktop (Complete, Abandon, Reopen, Claim, Unassign, Pause, Move, Rename)
 update the UI on the click, including for remote Machines and the phone. If the
 Machine refuses, the row returns and a Notice explains why for six seconds.
-After **Complete**, choose **Undo** to reopen the Task.
+To reopen a Task completed without a child choice, press **⌘Z** on Desktop
+or choose **Undo** on iOS.
 
-Completing a parent with open children asks before writing. In Desktop,
-**Complete Work…** opens a dialog naming the open children: when any open
-descendant would be abandoned, **Complete & Move Children to \<ancestor\>** (or
-**Complete & Move Children to Top Level**) is the default action and
-**Complete & Abandon Children** is destructive; when every open descendant
-already has a merged PR, **Complete & Finish Children** is the default with
-**Complete & Move Children to …** beside it. On iOS, swiping a parent left and
-tapping **Complete** keeps the row in place and asks between **Move Children
-Up** and **Abandon Children**. The Notice then offers **Reopen** for the
-parent only. Children stay moved or abandoned. **Reopen Work** works on both
-done and abandoned Work.
+In the Desktop sidebar or Review’s **Open merged** list, **Complete** asks
+what to do with open children before writing. One sheet lists them by parent.
+Your choice applies to the whole selection.
+
+- The default action moves children and their subtrees to the nearest open
+  ancestor and keeps them open. The button names the destination, such as
+  **Move Children to Platform** or **Move Children to Top Level**. For
+  multiple destinations it reads **Move Children Up**.
+- **Abandon Children** marks descendants with merged PRs done and abandons
+  the rest, including open grandchildren. The Machine refuses to complete a
+  parent if any descendant it would abandon has live work.
+- **Cancel** keeps the selection and writes nothing.
+
+Desktop completes selected children first. If one fails or Desktop sees a new
+child, it asks about the remaining children before completing the parent.
+
+After a successful batch, the Notice offers **Reopen** for parents that
+needed a child choice. **⌘Z** still reopens other Tasks completed in that
+batch. If a write fails, the Notice shows the failure. Use `lf work reopen`
+for any completed parent.
+
+On iOS, swipe a parent left and tap **Complete** to choose **Move Children
+Up** or **Abandon Children**. The row stays in place until you choose.
+The Notice then offers **Reopen**.
+
+On both platforms **Reopen** restores only the parent. Children stay moved,
+done, or abandoned. You can reopen both done and abandoned Work.
 
 If the Machine disconnects briefly, Loopflow retries edits when it reconnects.
 Desktop retries Task edits for up to a minute. Mobile and Desktop’s Memory

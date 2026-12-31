@@ -60,6 +60,8 @@ Run `uv run python scripts/loopflow-dev.py run-debug`, right-click an open Task 
 
 - Compress complete. Removed the duplicate ancestor walk and command dispatch cases. All 10 selected checks passed in `.lf/scratch/compress-tests.log`.
 
+- Built concept review at `48bcf35bd9`: advance. Concepts match the code; no review targets. Page: `.lf/scratch/concept-review.html`.
+
 ## Deferred findings
 
 For `ship-review`. None blocks this Task.
@@ -69,3 +71,4 @@ For `ship-review`. None blocks this Task.
 - **Right-click on a marked row acts on that row only** (`questions.md` item 2). Kept: every other item in the same menu (`Open in New Window`, `Scope Window to…`) already acts on the clicked row, and the sheet names what ends. Challenge to revisit if the demo surprises: act on the marked selection and title it "Abandon N Selected…".
 - **The page stays on an abandoned Work** (`questions.md` item 5). Same as Review's single-Work Complete today. Observe in the demo before changing navigation.
 - **`triageAvailability` changes batch triage at the fence.** A Work reopened but not yet streamed becomes eligible; one abandoned but not yet streamed becomes ineligible. Both are more correct than `work.ended == nil`, and the fenced test in Pass 1 covers the second.
+- **Review hides Complete where the row menu greys Abandon.** `WorkReviewView.complete` returns no button when triage cannot run now. Different controls, and ⌘K follows the same hide rule. Align only if a triage reason sentence arrives.

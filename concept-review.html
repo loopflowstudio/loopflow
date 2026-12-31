@@ -1153,164 +1153,212 @@ button.lf-mark-number {
 <main class="lf-page">
 <h1>Concept review: abandoning one Work on Desktop</h1>
 
-<p><strong>Area:</strong> how a person ends Work from Loopflow Desktop (sidebar, All Work table, Command Palette, Review), for one laptop running Desktop against its own Machine and one always-on Machine. <strong>Stage:</strong> plan review. The branch has no code yet, so this page judges <code>.lf/scratch/plan.md</code> against the code on <code>main</code>.</p>
+<p><strong>Area:</strong> how a person ends Work from Loopflow Desktop (sidebar, All Work table, Command Palette, Review), for one laptop running Desktop against its own Machine and one always-on Machine. <strong>Stage:</strong> built review of <code data-no-check>48bcf35bd9</code>, three commits over the documented plan.</p>
 
-<p><strong>Verdict:</strong> the plan patches the right concept. Abandoning one Work is not a new action; it is a new door to the existing <code>triage(.abandon, works: [id])</code> and <code>EndWorkSheet</code>, which Review already uses for single-Work Complete. Three names in the plan were heavier than the idea they carried. All three are fixed in <code>plan.md</code>; nothing waits on a decision.</p>
+<p><strong>Verdict: advance.</strong> Abandoning one Work is still not a new action. It is three doors onto the existing <code>triage(.abandon, works: [id])</code> and <code>EndWorkSheet</code>, and the code says so: one action builder, one eligibility answer, one write path. The plan review's three naming fixes landed, one of them in a better shape than recommended. Nothing found blocks the outcome or contradicts recorded direction.</p>
 
 <section data-region="domain-vs-code">
 <h2>Domain vs code concepts</h2>
 <table>
-<thead><tr><th>Domain concept</th><th>Code today</th><th>Plan as written</th><th>Verdict</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Verdict</th></tr></thead>
 <tbody>
 <tr>
-  <td>End Work (Complete or Abandon), for one or many, behind one question</td>
-  <td><code>WorkWindow.triage</code>, <code>asking</code>, <code>EndWorkSheet</code></td>
-  <td>Reused unchanged with <code>[id]</code></td>
-  <td>Aligned. One write path, one sheet, three doors.</td>
+  <td>End Work (Complete or Abandon), one or many, behind one question</td>
+  <td><code>WorkWindow.triage</code>, <code>asking</code>, <code>EndWorkSheet</code>, untouched</td>
+  <td>Aligned. The branch adds no write path and no sheet.</td>
 </tr>
 <tr>
   <td>What you can do to this row</td>
-  <td><code>windowActions(for:)</code> tuples, plus Attend built by hand in the table, plus the hover bell in the sidebar</td>
-  <td><code>WorkRowAction</code> with a <code>group</code> enum, Attend still by hand</td>
-  <td><strong>Mismatch, fixed.</strong> The enum existed only to place a divider. See below.</td>
+  <td><code>rowMenu(for:) -&gt; [[WorkRowAction]]</code>, read by the SwiftUI sidebar menu and the AppKit table menu</td>
+  <td>Aligned. Sections are the menu's shape; each renderer draws one divider between them. Attend is still hand-built in the table (deferred).</td>
 </tr>
 <tr>
-  <td>Work that triage can act on (open, not a repository, inside a repository)</td>
-  <td>Inline guard in <code>WorkStore.canApply</code></td>
-  <td><code>canEnd(_:)</code>, also called for Pause</td>
-  <td><strong>Misnamed, fixed.</strong> Pause ends nothing. Now <code>triageSubject(_:) -&gt; Work?</code>.</td>
+  <td>Can triage act on this Work: never, not now, or yes</td>
+  <td><code>WorkStore.TriageAvailability { ineligible, offline, available }</code></td>
+  <td>Aligned, and better than the plan review's <code>triageSubject(_:) -&gt; Work?</code>. One value answers both "show the item?" and "enable it?", and batch <code>canApply</code> reads the same value.</td>
 </tr>
 <tr>
-  <td>Can this happen right now (Machine live, nothing else in flight)</td>
-  <td><code>canApply</code>, <code>canTriage</code></td>
-  <td>Reused: row item disabled, palette row absent</td>
-  <td>Aligned. Hidden means "this verb never applies here"; disabled means "not now". Mobile draws the same line.</td>
-</tr>
-<tr>
-  <td>The Work on the page</td>
-  <td><code>canvas</code> / <code>projection.workID(for:)</code></td>
-  <td>New <code>abandonableCanvasWork</code> property</td>
-  <td><strong>Wrapper, removed.</strong> One caller, two conditions; inlined in the palette.</td>
+  <td>Abandon this Work</td>
+  <td><code>WorkWindow.abandonAction(for:)</code>, one builder for both menus and ⌘K</td>
+  <td>Aligned. The palette takes the same action and lists it only when enabled.</td>
 </tr>
 <tr>
   <td>A palette command</td>
-  <td><code>WorkAction</code> (requires a key binding), <code>Destination.repositories</code> for the one keyless command</td>
-  <td><code>Destination.abandon(WorkId)</code></td>
-  <td>Aligned. <code>WorkAction</code> cannot exist without a default key, and a destructive command should not have one.</td>
+  <td><code>Destination.command(@MainActor (WorkWindow) -&gt; Void)</code></td>
+  <td>Aligned. The enum used to hold a <code>WorkAction</code> plus a special <code>.repositories</code> case for the one keyless command. Both are now the same case, and Abandon needed no third.</td>
+</tr>
+<tr>
+  <td>Ended, as far as this window knows</td>
+  <td><code>store.ended(id)</code> through the revision fence</td>
+  <td>Aligned. Batch triage used to read <code>work.ended == nil</code>, which lags the fence; it now shares the fenced read.</td>
 </tr>
 </tbody>
 </table>
 </section>
 
 <section data-region="biggest-mismatch">
-<h2>Biggest mismatch: a row menu described by an enum instead of its shape</h2>
+<h2>Biggest mismatch, now closed: "eligible" was a boolean that meant two things</h2>
 
-<p>A row's context menu is a list of sections with dividers between them. The plan modelled it as a flat list where each item carries a <code>group</code>, and both renderers (SwiftUI and AppKit) watch for the group to change. That puts the same divider logic in two places and needs a new enum case for every future section. Attend/Unattend, which the table already draws above a separator, would need a third.</p>
-
-<p>Today's source, which both menus read:</p>
-<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkActions.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkActions.swift</span><span class="lf-codeblock-range">:100-111</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="100"><td class="lf-ln lf-ln-single">100</td><td>extension WorkWindow {</td></tr>
-<tr class="lf-code-row" data-line="101"><td class="lf-ln lf-ln-single">101</td><td>    func windowActions(for place: ViewAddress.Place) -&gt; [(title: String, perform: @MainActor () -&gt; Void)] {</td></tr>
-<tr class="lf-code-row" data-line="102"><td class="lf-ln lf-ln-single">102</td><td>        var actions: [(String, @MainActor () -&gt; Void)] = [</td></tr>
-<tr class="lf-code-row" data-line="103"><td class="lf-ln lf-ln-single">103</td><td>            (&quot;Open in New Window&quot;, { [store] in</td></tr>
-<tr class="lf-code-row" data-line="104"><td class="lf-ln lf-ln-single">104</td><td>                store.newWindow(scope: store.projection.nearestScope(for: place), selecting: place)</td></tr>
-<tr class="lf-code-row" data-line="105"><td class="lf-ln lf-ln-single">105</td><td>            })</td></tr>
-<tr class="lf-code-row" data-line="106"><td class="lf-ln lf-ln-single">106</td><td>        ]</td></tr>
-<tr class="lf-code-row" data-line="107"><td class="lf-ln lf-ln-single">107</td><td>        if case .work(let id) = place, let work = store.projection.work(id), store.projection.canScope(id) {</td></tr>
-<tr class="lf-code-row" data-line="108"><td class="lf-ln lf-ln-single">108</td><td>            actions.append((&quot;Scope Window to “\(work.displayName)”&quot;, { self.setScope(id) }))</td></tr>
-<tr class="lf-code-row" data-line="109"><td class="lf-ln lf-ln-single">109</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="110"><td class="lf-ln lf-ln-single">110</td><td>        return actions</td></tr>
-<tr class="lf-code-row" data-line="111"><td class="lf-ln lf-ln-single">111</td><td>    }</td></tr>
-</tbody></table></div></div>
-
-<p>And the table, where Attend is already a hand-built first section:</p>
-<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkOutlinerTable.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkOutlinerTable.swift</span><span class="lf-codeblock-range">:280-300</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="280"><td class="lf-ln lf-ln-single">280</td><td>        private func menu(at index: Int) -&gt; NSMenu? {</td></tr>
-<tr class="lf-code-row" data-line="281"><td class="lf-ln lf-ln-single">281</td><td>            guard (0..&lt;content.count).contains(index) else { return nil }</td></tr>
-<tr class="lf-code-row" data-line="282"><td class="lf-ln lf-ln-single">282</td><td>            let place = content.place(at: index)</td></tr>
-<tr class="lf-code-row" data-line="283"><td class="lf-ln lf-ln-single">283</td><td>            let menu = NSMenu()</td></tr>
-<tr class="lf-code-row" data-line="284"><td class="lf-ln lf-ln-single">284</td><td>            menu.autoenablesItems = false</td></tr>
-<tr class="lf-code-row" data-line="285"><td class="lf-ln lf-ln-single">285</td><td>            if case .work(let id) = place {</td></tr>
-<tr class="lf-code-row" data-line="286"><td class="lf-ln lf-ln-single">286</td><td>                let attended = window.store.isAttended(id)</td></tr>
-<tr class="lf-code-row" data-line="287"><td class="lf-ln lf-ln-single">287</td><td>                let item = menu.addItem(withTitle: attended ? &quot;Unattend&quot; : &quot;Attend&quot;,</td></tr>
-<tr class="lf-code-row" data-line="288"><td class="lf-ln lf-ln-single">288</td><td>                                        action: #selector(changeAttendance(_:)), keyEquivalent: &quot;&quot;)</td></tr>
-<tr class="lf-code-row" data-line="289"><td class="lf-ln lf-ln-single">289</td><td>                item.target = self</td></tr>
-<tr class="lf-code-row" data-line="290"><td class="lf-ln lf-ln-single">290</td><td>                item.toolTip = window.store.attendanceHelp(id)</td></tr>
-<tr class="lf-code-row" data-line="291"><td class="lf-ln lf-ln-single">291</td><td>                item.representedObject = (id, !attended)</td></tr>
-<tr class="lf-code-row" data-line="292"><td class="lf-ln lf-ln-single">292</td><td>                item.isEnabled = !window.triaging &amp;&amp; window.store.canSetAttended(id)</td></tr>
-<tr class="lf-code-row" data-line="293"><td class="lf-ln lf-ln-single">293</td><td>                menu.addItem(.separator())</td></tr>
-<tr class="lf-code-row" data-line="294"><td class="lf-ln lf-ln-single">294</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="295"><td class="lf-ln lf-ln-single">295</td><td>            for action in window.windowActions(for: place) {</td></tr>
-<tr class="lf-code-row" data-line="296"><td class="lf-ln lf-ln-single">296</td><td>                let item = menu.addItem(withTitle: action.title, action: #selector(windowAction(_:)), keyEquivalent: &quot;&quot;)</td></tr>
-<tr class="lf-code-row" data-line="297"><td class="lf-ln lf-ln-single">297</td><td>                item.target = self</td></tr>
-<tr class="lf-code-row" data-line="298"><td class="lf-ln lf-ln-single">298</td><td>                item.representedObject = action.perform</td></tr>
-<tr class="lf-code-row" data-line="299"><td class="lf-ln lf-ln-single">299</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="300"><td class="lf-ln lf-ln-single">300</td><td>            return menu</td></tr>
-</tbody></table></div></div>
+<p>Before this branch, <code>canApply</code> returned one <code>Bool</code> covering both "triage never applies to this row" (repository, ended, outside a repository) and "the Machine is not reachable right now". The batch bar could live with that because it only greys a button. A row menu cannot: the first case must hide the item and the second must grey it. The branch split the boolean where the domain splits.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<h4>Plan as written</h4>
-<pre><code>struct WorkRowAction {
-    enum Group { case window, ending }
-    let title: String
-    let group: Group
-    let enabled: Bool
-    let perform: @MainActor () -> Void
-}
-func rowActions(for:) -> [WorkRowAction]
-var abandonableCanvasWork: Work?      // palette only
-func canEnd(_ id: WorkId) -> Bool     // also gates Pause</code></pre>
-<p>Each renderer compares neighbouring groups to decide where a divider goes.</p>
+<h4>main</h4>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkStore.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkStore.swift</span><span class="lf-codeblock-range">:312-320 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="312"><td class="lf-ln lf-ln-single">312</td><td>    func canApply(_ action: WorkTriageAction, to id: WorkId) -&gt; Bool {</td></tr>
+<tr class="lf-code-row" data-old-line="313"><td class="lf-ln lf-ln-single">313</td><td>        if action == .unattend { return isAttended(id) &amp;&amp; canSetAttended(id) }</td></tr>
+<tr class="lf-code-row" data-old-line="314"><td class="lf-ln lf-ln-single">314</td><td>        guard let work = projection.work(id), work.ended == nil, !work.isRepository,</td></tr>
+<tr class="lf-code-row" data-old-line="315"><td class="lf-ln lf-ln-single">315</td><td>              projection.ancestors(of: id).contains(where: \.isRepository) else { return false }</td></tr>
+<tr class="lf-code-row" data-old-line="316"><td class="lf-ln lf-ln-single">316</td><td>        if action == .pause &amp;&amp; currentRun(of: id) == nil { return false }</td></tr>
+<tr class="lf-code-row" data-old-line="317"><td class="lf-ln lf-ln-single">317</td><td>        if let owner = work.owner?.machineId { return isLive(owner) }</td></tr>
+<tr class="lf-code-row" data-old-line="318"><td class="lf-ln lf-ln-single">318</td><td>        let reports = projection.states[id] ?? []</td></tr>
+<tr class="lf-code-row" data-old-line="319"><td class="lf-ln lf-ln-single">319</td><td>        return reports.isEmpty ? localMachineId.map(isLive) == true : reports.contains { $0.cachedAt == nil }</td></tr>
+<tr class="lf-code-row" data-old-line="320"><td class="lf-ln lf-ln-single">320</td><td>    }</td></tr>
+</tbody></table></div></div>
+<p>One answer. A caller that wants "hidden vs disabled" has to re-derive the structural half.</p>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<h4>Plan now</h4>
-<pre><code>struct WorkRowAction {
-    let title: String
-    let enabled: Bool
-    let perform: @MainActor () -> Void
-}
-func rowMenu(for:) -> [[WorkRowAction]]   // sections
-func triageSubject(_ id: WorkId) -> Work? // canApply binds `work` from it</code></pre>
-<p>Each renderer puts one divider between sections. An ineligible row simply returns one section. The palette checks <code>canvas</code> and <code>canTriage</code> inline.</p>
+<h4>HEAD</h4>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkStore.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkStore.swift</span><span class="lf-codeblock-range">:312-327</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="312"><td class="lf-ln lf-ln-single">312</td><td>    enum TriageAvailability { case ineligible, offline, available }</td></tr>
+<tr class="lf-code-row" data-line="313"><td class="lf-ln lf-ln-single">313</td><td></td></tr>
+<tr class="lf-code-row" data-line="314"><td class="lf-ln lf-ln-single">314</td><td>    func triageAvailability(for id: WorkId) -&gt; TriageAvailability {</td></tr>
+<tr class="lf-code-row" data-line="315"><td class="lf-ln lf-ln-single">315</td><td>        guard let work = projection.work(id), ended(id) == false, !work.isRepository,</td></tr>
+<tr class="lf-code-row" data-line="316"><td class="lf-ln lf-ln-single">316</td><td>              projection.ancestors(of: id).contains(where: \.isRepository) else { return .ineligible }</td></tr>
+<tr class="lf-code-row" data-line="317"><td class="lf-ln lf-ln-single">317</td><td>        if let owner = work.owner?.machineId { return isLive(owner) ? .available : .offline }</td></tr>
+<tr class="lf-code-row" data-line="318"><td class="lf-ln lf-ln-single">318</td><td>        let reports = projection.states[id] ?? []</td></tr>
+<tr class="lf-code-row" data-line="319"><td class="lf-ln lf-ln-single">319</td><td>        let live = reports.isEmpty ? localMachineId.map(isLive) == true : reports.contains { $0.cachedAt == nil }</td></tr>
+<tr class="lf-code-row" data-line="320"><td class="lf-ln lf-ln-single">320</td><td>        return live ? .available : .offline</td></tr>
+<tr class="lf-code-row" data-line="321"><td class="lf-ln lf-ln-single">321</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="322"><td class="lf-ln lf-ln-single">322</td><td></td></tr>
+<tr class="lf-code-row" data-line="323"><td class="lf-ln lf-ln-single">323</td><td>    func canApply(_ action: WorkTriageAction, to id: WorkId) -&gt; Bool {</td></tr>
+<tr class="lf-code-row" data-line="324"><td class="lf-ln lf-ln-single">324</td><td>        if action == .unattend { return isAttended(id) &amp;&amp; canSetAttended(id) }</td></tr>
+<tr class="lf-code-row" data-line="325"><td class="lf-ln lf-ln-single">325</td><td>        if action == .pause &amp;&amp; currentRun(of: id) == nil { return false }</td></tr>
+<tr class="lf-code-row" data-line="326"><td class="lf-ln lf-ln-single">326</td><td>        return triageAvailability(for: id) == .available</td></tr>
+<tr class="lf-code-row" data-line="327"><td class="lf-ln lf-ln-single">327</td><td>    }</td></tr>
+</tbody></table></div></div>
+<p>Three answers. <code>canApply</code> keeps only what is specific to an action (Unattend's own rules, Pause needing a Run).</p>
 
   </div>
 </div>
 
 
-<p>What a person sees is identical under both: <strong>Open in New Window</strong>, optionally <strong>Scope Window to “name”</strong>, a divider, <strong>Abandon Work…</strong>. The difference is that the next section costs no new type.</p>
+<p>The single consumer that needs all three states:</p>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkActions.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkActions.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -97,17 +97,35 @@ struct WorkAction: Identifiable {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="97" data-line="97"><td class="lf-ln lf-ln-old">97</td><td class="lf-ln lf-ln-new">97</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="98" data-line="98"><td class="lf-ln lf-ln-old">98</td><td class="lf-ln lf-ln-new">98</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="99" data-line="99"><td class="lf-ln lf-ln-old">99</td><td class="lf-ln lf-ln-new">99</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="100"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">100</td><td class="lf-sign">+</td><td>struct WorkRowAction {</td></tr>
+<tr class="lf-add lf-code-row" data-line="101"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">101</td><td class="lf-sign">+</td><td>    let title: String</td></tr>
+<tr class="lf-add lf-code-row" data-line="102"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">102</td><td class="lf-sign">+</td><td>    var enabled = true</td></tr>
+<tr class="lf-add lf-code-row" data-line="103"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">103</td><td class="lf-sign">+</td><td>    let perform: @MainActor (WorkWindow) -&gt; Void</td></tr>
+<tr class="lf-add lf-code-row" data-line="104"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">104</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="105"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">105</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="100" data-line="106"><td class="lf-ln lf-ln-old">100</td><td class="lf-ln lf-ln-new">106</td><td class="lf-sign"> </td><td>extension WorkWindow {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="101"><td class="lf-ln lf-ln-old">101</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    func windowActions(for place: ViewAddress.Place) -&gt; [(title: String, perform: @MainActor () -&gt; Void)] {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="102"><td class="lf-ln lf-ln-old">102</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        var actions: [(String, @MainActor () -&gt; Void)] = [</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="103"><td class="lf-ln lf-ln-old">103</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            (&quot;Open in New Window&quot;, { [store] in</td></tr>
+<tr class="lf-add lf-code-row" data-line="107"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">107</td><td class="lf-sign">+</td><td>    func rowMenu(for place: ViewAddress.Place) -&gt; [[WorkRowAction]] {</td></tr>
+<tr class="lf-add lf-code-row" data-line="108"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">108</td><td class="lf-sign">+</td><td>        var navigation = [</td></tr>
+<tr class="lf-add lf-code-row" data-line="109"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">109</td><td class="lf-sign">+</td><td>            WorkRowAction(title: &quot;Open in New Window&quot;) { window in</td></tr>
+<tr class="lf-add lf-code-row" data-line="110"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">110</td><td class="lf-sign">+</td><td>                let store = window.store</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="104" data-line="111"><td class="lf-ln lf-ln-old">104</td><td class="lf-ln lf-ln-new">111</td><td class="lf-sign"> </td><td>                store.newWindow(scope: store.projection.nearestScope(for: place), selecting: place)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="105"><td class="lf-ln lf-ln-old">105</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            })</td></tr>
+<tr class="lf-add lf-code-row" data-line="112"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">112</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="106" data-line="113"><td class="lf-ln lf-ln-old">106</td><td class="lf-ln lf-ln-new">113</td><td class="lf-sign"> </td><td>        ]</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="107"><td class="lf-ln lf-ln-old">107</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        if case .work(let id) = place, let work = store.projection.work(id), store.projection.canScope(id) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="108"><td class="lf-ln lf-ln-old">108</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            actions.append((&quot;Scope Window to “\(work.displayName)”&quot;, { self.setScope(id) }))</td></tr>
+<tr class="lf-add lf-code-row" data-line="114"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">114</td><td class="lf-sign">+</td><td>        guard case .work(let id) = place else { return [navigation] }</td></tr>
+<tr class="lf-add lf-code-row" data-line="115"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">115</td><td class="lf-sign">+</td><td>        if let work = store.projection.work(id), store.projection.canScope(id) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="116"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">116</td><td class="lf-sign">+</td><td>            navigation.append(WorkRowAction(title: &quot;Scope Window to “\(work.displayName)”&quot;) { $0.setScope(id) })</td></tr>
+<tr class="lf-add lf-code-row" data-line="117"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">117</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="118"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">118</td><td class="lf-sign">+</td><td>        guard let abandon = abandonAction(for: id) else { return [navigation] }</td></tr>
+<tr class="lf-add lf-code-row" data-line="119"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">119</td><td class="lf-sign">+</td><td>        return [navigation, [abandon]]</td></tr>
+<tr class="lf-add lf-code-row" data-line="120"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">120</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="121"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">121</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="122"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">122</td><td class="lf-sign">+</td><td>    func abandonAction(for id: WorkId) -&gt; WorkRowAction? {</td></tr>
+<tr class="lf-add lf-code-row" data-line="123"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">123</td><td class="lf-sign">+</td><td>        let availability = store.triageAvailability(for: id)</td></tr>
+<tr class="lf-add lf-code-row" data-line="124"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">124</td><td class="lf-sign">+</td><td>        guard availability != .ineligible else { return nil }</td></tr>
+<tr class="lf-add lf-code-row" data-line="125"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">125</td><td class="lf-sign">+</td><td>        let enabled = canStartTriage &amp;&amp; availability == .available</td></tr>
+<tr class="lf-add lf-code-row" data-line="126"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">126</td><td class="lf-sign">+</td><td>        return WorkRowAction(title: &quot;Abandon Work…&quot;, enabled: enabled) { window in</td></tr>
+<tr class="lf-add lf-code-row" data-line="127"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">127</td><td class="lf-sign">+</td><td>            Task { await window.triage(.abandon, works: [id]) }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="109" data-line="128"><td class="lf-ln lf-ln-old">109</td><td class="lf-ln lf-ln-new">128</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="110"><td class="lf-ln lf-ln-old">110</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        return actions</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="111" data-line="129"><td class="lf-ln lf-ln-old">111</td><td class="lf-ln lf-ln-new">129</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="112" data-line="130"><td class="lf-ln lf-ln-old">112</td><td class="lf-ln lf-ln-new">130</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="113" data-line="131"><td class="lf-ln lf-ln-old">113</td><td class="lf-ln lf-ln-new">131</td><td class="lf-sign"> </td><td></td></tr>
+</tbody></table></div></div>
 
-<p>The structural guard that becomes <code>triageSubject</code>:</p>
-<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkStore.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkStore.swift</span><span class="lf-codeblock-range">:312-320</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="312"><td class="lf-ln lf-ln-single">312</td><td>    func canApply(_ action: WorkTriageAction, to id: WorkId) -&gt; Bool {</td></tr>
-<tr class="lf-code-row" data-line="313"><td class="lf-ln lf-ln-single">313</td><td>        if action == .unattend { return isAttended(id) &amp;&amp; canSetAttended(id) }</td></tr>
-<tr class="lf-code-row" data-line="314"><td class="lf-ln lf-ln-single">314</td><td>        guard let work = projection.work(id), work.ended == nil, !work.isRepository,</td></tr>
-<tr class="lf-code-row" data-line="315"><td class="lf-ln lf-ln-single">315</td><td>              projection.ancestors(of: id).contains(where: \.isRepository) else { return false }</td></tr>
-<tr class="lf-code-row" data-line="316"><td class="lf-ln lf-ln-single">316</td><td>        if action == .pause &amp;&amp; currentRun(of: id) == nil { return false }</td></tr>
-<tr class="lf-code-row" data-line="317"><td class="lf-ln lf-ln-single">317</td><td>        if let owner = work.owner?.machineId { return isLive(owner) }</td></tr>
-<tr class="lf-code-row" data-line="318"><td class="lf-ln lf-ln-single">318</td><td>        let reports = projection.states[id] ?? []</td></tr>
-<tr class="lf-code-row" data-line="319"><td class="lf-ln lf-ln-single">319</td><td>        return reports.isEmpty ? localMachineId.map(isLive) == true : reports.contains { $0.cachedAt == nil }</td></tr>
-<tr class="lf-code-row" data-line="320"><td class="lf-ln lf-ln-single">320</td><td>    }</td></tr>
+<p>And the palette enum losing a case instead of gaining one:</p>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkPalette.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkPalette.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -9,10 +9,9 @@ final class WorkPaletteController {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="9" data-line="9"><td class="lf-ln lf-ln-old">9</td><td class="lf-ln lf-ln-new">9</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="10" data-line="10"><td class="lf-ln lf-ln-old">10</td><td class="lf-ln lf-ln-new">10</td><td class="lf-sign"> </td><td>    enum Destination {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="11" data-line="11"><td class="lf-ln lf-ln-old">11</td><td class="lf-ln lf-ln-new">11</td><td class="lf-sign"> </td><td>        case visit(ViewAddress)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="12"><td class="lf-ln lf-ln-old">12</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        case command(WorkAction)</td></tr>
+<tr class="lf-add lf-code-row" data-line="12"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">12</td><td class="lf-sign">+</td><td>        case command(@MainActor (WorkWindow) -&gt; Void)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="13" data-line="13"><td class="lf-ln lf-ln-old">13</td><td class="lf-ln lf-ln-new">13</td><td class="lf-sign"> </td><td>        case shell(WorkspaceAddress)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="14" data-line="14"><td class="lf-ln lf-ln-old">14</td><td class="lf-ln lf-ln-new">14</td><td class="lf-sign"> </td><td>        case setAsideRecords(search: String)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="15"><td class="lf-ln lf-ln-old">15</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        case repositories</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="16" data-line="15"><td class="lf-ln lf-ln-old">16</td><td class="lf-ln lf-ln-new">15</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="17" data-line="16"><td class="lf-ln lf-ln-old">17</td><td class="lf-ln lf-ln-new">16</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="18" data-line="17"><td class="lf-ln lf-ln-old">18</td><td class="lf-ln lf-ln-new">17</td><td class="lf-sign"> </td><td>    struct Result {</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -194,12 +193,17 @@ final class WorkPaletteController {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="194" data-line="193"><td class="lf-ln lf-ln-old">194</td><td class="lf-ln lf-ln-new">193</td><td class="lf-sign"> </td><td>            let mode = action.companionMode</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="195" data-line="194"><td class="lf-ln lf-ln-old">195</td><td class="lf-ln lf-ln-new">194</td><td class="lf-sign"> </td><td>            let row = PaletteShell.Row(title, symbol: mode?.symbol ?? &quot;command&quot;, detail: action.key.display)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="196" data-line="195"><td class="lf-ln lf-ln-old">196</td><td class="lf-ln lf-ln-new">195</td><td class="lf-sign"> </td><td>            let prefix = mode == nil ? &quot;Command&quot; : &quot;Companion&quot;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="197"><td class="lf-ln lf-ln-old">197</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            catalog.append(.keywords(Result(row: row, destination: .command(action)), &quot;\(prefix) \(title)&quot;))</td></tr>
+<tr class="lf-add lf-code-row" data-line="196"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">196</td><td class="lf-sign">+</td><td>            catalog.append(.keywords(Result(row: row, destination: .command(action.choose)), &quot;\(prefix) \(title)&quot;))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="198" data-line="197"><td class="lf-ln lf-ln-old">198</td><td class="lf-ln lf-ln-new">197</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="199" data-line="198"><td class="lf-ln lf-ln-old">199</td><td class="lf-ln lf-ln-new">198</td><td class="lf-sign"> </td><td>        if workWindow.store.openRepositoriesWindow != nil {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="200" data-line="199"><td class="lf-ln lf-ln-old">200</td><td class="lf-ln lf-ln-new">199</td><td class="lf-sign"> </td><td>            let title = &quot;Open Repositories&quot;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="201" data-line="200"><td class="lf-ln lf-ln-old">201</td><td class="lf-ln lf-ln-new">200</td><td class="lf-sign"> </td><td>            let row = PaletteShell.Row(title, symbol: &quot;folder&quot;)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="202"><td class="lf-ln lf-ln-old">202</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            catalog.append(.keywords(Result(row: row, destination: .repositories), &quot;Command \(title)&quot;))</td></tr>
+<tr class="lf-add lf-code-row" data-line="201"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">201</td><td class="lf-sign">+</td><td>            let result = Result(row: row, destination: .command { $0.store.openRepositoriesWindow?() })</td></tr>
+<tr class="lf-add lf-code-row" data-line="202"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">202</td><td class="lf-sign">+</td><td>            catalog.append(.keywords(result, &quot;Command \(title)&quot;))</td></tr>
+<tr class="lf-add lf-code-row" data-line="203"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">203</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="204"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">204</td><td class="lf-sign">+</td><td>        if case .work(let id) = place, let action = workWindow.abandonAction(for: id), action.enabled {</td></tr>
+<tr class="lf-add lf-code-row" data-line="205"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">205</td><td class="lf-sign">+</td><td>            let row = PaletteShell.Row(action.title, note: projection.title(for: place), symbol: &quot;command&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="206"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">206</td><td class="lf-sign">+</td><td>            catalog.append(.keywords(Result(row: row, destination: .command(action.perform)), &quot;Command \(action.title)&quot;))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="203" data-line="207"><td class="lf-ln lf-ln-old">203</td><td class="lf-ln lf-ln-new">207</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="204" data-line="208"><td class="lf-ln lf-ln-old">204</td><td class="lf-ln lf-ln-new">208</td><td class="lf-sign"> </td><td>        for visit in visits.dropFirst(5) { catalog.append(visit) }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="205" data-line="209"><td class="lf-ln lf-ln-old">205</td><td class="lf-ln lf-ln-new">209</td><td class="lf-sign"> </td><td>        let visited = Set(recent)</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -264,8 +268,7 @@ final class WorkPaletteController {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="264" data-line="268"><td class="lf-ln lf-ln-old">264</td><td class="lf-ln lf-ln-new">268</td><td class="lf-sign"> </td><td>            else { workWindow.navigate(to: address) }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="265" data-line="269"><td class="lf-ln lf-ln-old">265</td><td class="lf-ln lf-ln-new">269</td><td class="lf-sign"> </td><td>        case .shell(let checkout):</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="266" data-line="270"><td class="lf-ln lf-ln-old">266</td><td class="lf-ln lf-ln-new">270</td><td class="lf-sign"> </td><td>            if place == workWindow.canvas { workWindow.openShell(in: checkout) }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="267"><td class="lf-ln lf-ln-old">267</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        case .command(let action): action.choose(in: workWindow)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="268"><td class="lf-ln lf-ln-old">268</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        case .repositories: workWindow.store.openRepositoriesWindow?()</td></tr>
+<tr class="lf-add lf-code-row" data-line="271"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">271</td><td class="lf-sign">+</td><td>        case .command(let perform): perform(workWindow)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="269" data-line="272"><td class="lf-ln lf-ln-old">269</td><td class="lf-ln lf-ln-new">272</td><td class="lf-sign"> </td><td>        case .setAsideRecords(let search): workWindow.store.showAllRecords(from: workWindow, search: search)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="270" data-line="273"><td class="lf-ln lf-ln-old">270</td><td class="lf-ln lf-ln-new">273</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="271" data-line="274"><td class="lf-ln lf-ln-old">271</td><td class="lf-ln lf-ln-new">274</td><td class="lf-sign"> </td><td>    }</td></tr>
 </tbody></table></div></div>
 </section>
 
 <section data-region="walk">
 <h2>One Work, followed from right-click to gone</h2>
 <ol>
-<li>Right-click an open Task in the sidebar. <code>rowMenu</code> returns two sections because <code>triageSubject(id)</code> finds it. If its Machine is offline the item is grey.</li>
-<li>Choose <strong>Abandon Work…</strong>. <code>triage</code> re-checks <code>canTriage</code>, so a menu left open across a refresh does nothing rather than something stale. It asks the Machine for open children.</li>
-<li><code>EndWorkSheet</code> names the one Task. Return does not confirm. Cancel leaves any marked rows marked.</li>
-<li>Confirm. <code>abandonWork</code> writes, <code>store.confirm(id, ended: true, …)</code> holds the result behind the revision fence, and the row leaves the sidebar.</li>
-<li>Right-click the same row in All Work before the stream catches up: no Abandon item, because <code>triageSubject</code> reads <code>ended(id)</code> through the fence. With the old <code>work.ended == nil</code> check this would have offered a second Abandon and ended in a refusal Notice.</li>
-<li>If the Task was the page on the canvas, the page stays on it and <code>⌘K</code> no longer lists the command.</li>
+<li>Right-click an open Task in the sidebar or the All Work table. <code>rowMenu</code> returns navigation plus an Abandon section. Offline Machine or a pending question: the item is grey. Repository, ended, or unbound Workspace/Session row: one section, no item.</li>
+<li>Choose <strong>Abandon Work…</strong>. <code>triage</code> re-checks <code>canTriage</code>, so a menu left open across a refresh does nothing.</li>
+<li><code>EndWorkSheet</code> names that one Task. Return does not confirm. Cancel leaves marked rows marked (<code>rowAbandonAsksOnlyAboutTheClickedWorkAndKeepsMarksOnCancel</code>).</li>
+<li>Confirm. The write lands, the fence holds <code>ended</code>, the row leaves. A second right-click before the stream catches up shows no Abandon item, and batch triage refuses it too (same test file, fenced case).</li>
+<li>From the Task's page, ⌘K then <code>aban</code>: one row, the Task's name as its note. It is never the first row of an untyped palette. After abandoning, the command is gone and the page stays put.</li>
 </ol>
-<p>Checked claims that held: <code>PaletteShell</code> applies <code>.fixedSize()</code> to <code>detail</code> and tail-truncates <code>note</code>, and its accessibility label is <code>"title, note"</code>; the table menu already sets <code>autoenablesItems = false</code>; the sheet is attached to the window, so it opens from any canvas including All Work.</p>
-<p>One claim that did not hold, corrected in the plan: the palette row was promised "below the 10-row initial viewport". Its position depends on how many commands are enabled. What is true is that it is never the first row, and choosing it only opens the sheet.</p>
+<p>Evidence: 88 tests in 5 suites pass on HEAD (<code>.lf/scratch/qa-tests.log</code>); the AppKit test opens the real <code>NSMenu</code> and chooses the item; palette and sheet PNGs were inspected in three themes.</p>
+<img width="2880" height="1800" data-lf-src="screenshots/desktop-work-palette-abandon-wide-terracotta.png"  >
+<p>Docs read true against the code: <code>docs/surfaces.md</code> states the disabled-in-menu, omitted-in-⌘K rule, and <code>docs/work.md</code> names all three doors plus the batch bar.</p>
+</section>
+
+<section data-region="review-targets">
+<h2>Review targets</h2>
+<p><code>plan.md</code> carries no <code>## Review targets</code> section, and this pass adds none. The plan review's fixes are all present at HEAD: sections instead of a group enum, no <code>abandonableCanvasWork</code> wrapper, no <code>canEnd</code> gating Pause.</p>
 </section>
 
 <section data-region="findings">
@@ -1318,13 +1366,13 @@ func triageSubject(_ id: WorkId) -> Work? // canApply binds `work` from it</code
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Row menu as sections, not a group enum</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">Attend/Unattend still lives outside the row menu</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> Applied to <code>plan.md</code>: <code>rowMenu(for:) -&gt; [[WorkRowAction]]</code>, no <code>group</code>. Reversible.</p>
+<p><em>Separate outcome, about half a day.</em> The table builds it by hand above <code>rowMenu</code>; the sidebar has it only on the hover bell. Folding it in as the first section needs a <code>help</code> string on <code>WorkRowAction</code>.</p>
 </div>
-  <div data-choice="f1" data-label="Row menu as sections, not a group enum">
+  <div data-choice="f1" data-label="Attend/Unattend still lives outside the row menu">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1334,13 +1382,13 @@ func triageSubject(_ id: WorkId) -> Work? // canApply binds `work` from it</code
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">canEnd renamed to triageSubject, returning the Work</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">Disabled Abandon gives no reason</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> Applied. <code>canApply(.pause)</code> calling <code>canEnd</code> read wrong, and <code>canApply</code> needs the <code>Work</code> for its owner check. Reversible.</p>
+<p><em>Separate outcome, small once f1 lands.</em> <code>TriageAvailability.offline</code> is already the fact a sentence would read from. If Mobile should share the sentence it belongs in Rust and travels on the wire.</p>
 </div>
-  <div data-choice="f2" data-label="canEnd renamed to triageSubject, returning the Work">
+  <div data-choice="f2" data-label="Disabled Abandon gives no reason">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1350,13 +1398,13 @@ func triageSubject(_ id: WorkId) -> Work? // canApply binds `work` from it</code
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">abandonableCanvasWork inlined in the palette</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">Review hides Complete where the row menu greys Abandon</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> Applied. Palette tests assert on the palette's rows instead of a helper.</p>
+<p><em>Note.</em> <code>WorkReviewView.complete</code> returns no button when triage cannot run right now; the row menu shows a grey item. Different controls (an inline button vs a menu item), and ⌘K already follows the hide rule. Worth aligning only if f2 gives Review a reason to show.</p>
 </div>
-  <div data-choice="f3" data-label="abandonableCanvasWork inlined in the palette">
+  <div data-choice="f3" data-label="Review hides Complete where the row menu greys Abandon">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1366,13 +1414,13 @@ func triageSubject(_ id: WorkId) -> Work? // canApply binds `work` from it</code
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Attend/Unattend still lives outside the row menu</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
+    <span class="lf-decision-title">Right-click on a marked row abandons only that row</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Separate outcome, about half a day.</em> Fold it in as the first section so the sidebar's right-click gains Attend and the table drops its hand-built item. Needs a <code>help</code> string on <code>WorkRowAction</code>. The sections shape makes this additive.</p>
+<p><em>Note.</em> Kept. Every other item in the menu acts on the clicked row, and the docs say so. Revisit if the demo surprises.</p>
 </div>
-  <div data-choice="f4" data-label="Attend/Unattend still lives outside the row menu">
+  <div data-choice="f4" data-label="Right-click on a marked row abandons only that row">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1382,45 +1430,13 @@ func triageSubject(_ id: WorkId) -> Work? // canApply binds `work` from it</code
 
 <div class="lf-decision" data-decision-id="f5">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Disabled Abandon gives no reason</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>Separate outcome, small once f4 lands.</em> Mobile shows a refusal reason; Desktop's batch bar and this item are silent. With <code>help</code> on the row action the offline sentence is one line. If the sentence should be shared with Mobile it belongs in Rust and travels on the wire.</p>
-</div>
-  <div data-choice="f5" data-label="Disabled Abandon gives no reason">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f6">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Right-click on a marked row abandons only that row</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>Note.</em> Kept as planned. The other items in the same menu already act on the clicked row, and the sheet names what ends. Revisit only if the demo surprises.</p>
-</div>
-  <div data-choice="f6" data-label="Right-click on a marked row abandons only that row">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f7">
-  <div class="lf-decision-head">
     <span class="lf-decision-title">The page stays on an abandoned Work</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Note.</em> Same as Review's single-Work Complete today. Watch it in the demo before adding navigation.</p>
+<p><em>Note.</em> Same as Review's single-Work Complete. Watch it in the interactive demo before adding navigation.</p>
 </div>
-  <div data-choice="f7" data-label="The page stays on an abandoned Work">
+  <div data-choice="f5" data-label="The page stays on an abandoned Work">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1431,11 +1447,10 @@ func triageSubject(_ id: WorkId) -> Work? // canApply binds `work` from it</code
 
 <section data-region="open-questions">
 <h2>Open questions</h2>
-<p>None that cannot be undone. No wire shape, schema or CLI changes. The five assumptions in <code>.lf/scratch/questions.md</code> stand; item 4 was corrected to say Desktop lacks a sentence for refused triage specifically, since it does have per-item reasons for Attend and for Review pages.</p>
-<p>No <code>## Review targets</code> section exists in the plan, so there is nothing to mark met or unmet. Findings f4 to f7 are recorded under <code>## Deferred findings</code>.</p>
+<p>None that cannot be undone. No wire shape, schema, or CLI change. Still unseen by a person: a physical right-click on a sidebar row (native menus do not render headless), and how the page reads after its Work is abandoned.</p>
 </section>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"6ab07a"},"steer":{"kind":"work","work_id":"6ab07a44-7a67-85d3-a919-db8c6c667700"},"operations":[],"images":[],"base":"3e11876de00c60526e26458224b080ce272f28b1","head":"3e11876de0","path":".lf/scratch/concept-review.html","build_id":"18ff92fe3b6c2548","controls":[{"kind":"choice","id":"f1","label":"Row menu as sections, not a group enum","reference":"`.lf/scratch/concept-review.html` § Row menu as sections, not a group enum: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"canEnd renamed to triageSubject, returning the Work","reference":"`.lf/scratch/concept-review.html` § canEnd renamed to triageSubject, returning the Work: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"abandonableCanvasWork inlined in the palette","reference":"`.lf/scratch/concept-review.html` § abandonableCanvasWork inlined in the palette: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Attend/Unattend still lives outside the row menu","reference":"`.lf/scratch/concept-review.html` § Attend/Unattend still lives outside the row menu: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"Disabled Abandon gives no reason","reference":"`.lf/scratch/concept-review.html` § Disabled Abandon gives no reason: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"Right-click on a marked row abandons only that row","reference":"`.lf/scratch/concept-review.html` § Right-click on a marked row abandons only that row: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f7","label":"The page stays on an abandoned Work","reference":"`.lf/scratch/concept-review.html` § The page stays on an abandoned Work: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":71,"min_revision":71}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"6ab07a"},"steer":{"kind":"work","work_id":"6ab07a44-7a67-85d3-a919-db8c6c667700"},"operations":[],"images":[{"src":"screenshots/desktop-work-palette-abandon-wide-terracotta.png","path":".lf/scratch/screenshots/desktop-work-palette-abandon-wide-terracotta.png","sha256":"820e647e4e099f5991ac1a4f3ebb1818dbe5d2f134b9ac332c13edf34a2f6643","width":2880,"height":1800,"mime":"image/png"}],"base":"7dd2c9182bf39a1dc83f86aab8d7b12cbbb98e32","head":"48bcf35bd9","path":".lf/scratch/concept-review.html","build_id":"d4a9835de14b26dc","controls":[{"kind":"choice","id":"f1","label":"Attend/Unattend still lives outside the row menu","reference":"`.lf/scratch/concept-review.html` § Attend/Unattend still lives outside the row menu: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Disabled Abandon gives no reason","reference":"`.lf/scratch/concept-review.html` § Disabled Abandon gives no reason: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Review hides Complete where the row menu greys Abandon","reference":"`.lf/scratch/concept-review.html` § Review hides Complete where the row menu greys Abandon: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Right-click on a marked row abandons only that row","reference":"`.lf/scratch/concept-review.html` § Right-click on a marked row abandons only that row: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"The page stays on an abandoned Work","reference":"`.lf/scratch/concept-review.html` § The page stays on an abandoned Work: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":71,"min_revision":71}}</script>
 <script>
 (function () {
   "use strict";

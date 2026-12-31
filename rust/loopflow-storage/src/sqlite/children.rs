@@ -569,14 +569,6 @@ impl SqliteStore {
 
     /// Preview one selection in the same snapshot as its projected Work rows.
     pub fn completion_preview(&self, work_ids: &[WorkId]) -> StoreResult<CompletionPreview> {
-        fn collect(tree: &[OpenDescendant], ids: &mut Vec<WorkId>, all_merged: &mut bool) {
-            for node in tree {
-                ids.push(node.task.id.clone());
-                *all_merged &= node.merged();
-                collect(&node.children, ids, all_merged);
-            }
-        }
-
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.savepoint()?;
         let mut eligible = tx.prepare_cached(&format!(
@@ -584,37 +576,44 @@ impl SqliteStore {
              AND t.id<>?2 AND {}",
             open_task_children_where()
         ))?;
+        let mut child_ids = tx.prepare_cached(&format!(
+            "SELECT t.id FROM tasks t WHERE t.parent_task_id=?1 AND {}
+             ORDER BY t.created_at,t.rowid",
+            open_task_children_where()
+        ))?;
         let mut selected = HashSet::new();
-        let ordered: Vec<_> = work_ids
-            .iter()
-            .filter(|id| selected.insert((*id).clone()))
-            .collect();
+        let mut ordered = Vec::new();
+        for id in work_ids {
+            if selected.insert(id.clone()) {
+                ordered.push(id);
+            }
+        }
         let mut groups = Vec::new();
         let mut projected = HashSet::new();
         let mut descendants = Vec::new();
-        let mut all_merged = true;
-        let mut open_grandchildren = false;
         for id in ordered {
             if !eligible.exists(params![id, WorkId::PERSONAL_ROOT_ID])? {
                 continue;
             }
-            // A selected child answers for its own subtree, even when nested
-            // under an unselected child. A failed write leaves it outside seen.
-            let tree = open_descendants_in(&tx, id, &selected)?;
-            if tree.is_empty() {
+            let children = preview_children(&mut child_ids, id, &selected, &mut descendants)?;
+            if children.is_empty() {
                 continue;
             }
-            collect(&tree, &mut descendants, &mut all_merged);
-            open_grandchildren |= tree.iter().any(|node| !node.children.is_empty());
-            let children: Vec<_> = tree.into_iter().map(|node| node.task.id).collect();
             let destination = rehome_destination_in(&tx, id, &selected)?.map(|task| task.id);
             projected.insert(id.clone());
             projected.extend(children.iter().chain(&destination).cloned());
             groups.push((id, children, destination));
         }
+        let mut all_merged = !descendants.is_empty();
+        for id in &descendants {
+            if !merged(active_task_pr_on(&tx, id)?.as_ref()) {
+                all_merged = false;
+                break;
+            }
+        }
         let works = super::work_detail::works_by_ids(&tx, &projected)?;
         let work = |id: &WorkId| works.get(id).cloned().ok_or(StoreError::NotFound);
-        let parents = groups
+        let parents: Vec<_> = groups
             .into_iter()
             .map(|(id, children, destination)| {
                 Ok(CompletionParent {
@@ -625,10 +624,11 @@ impl SqliteStore {
             })
             .collect::<StoreResult<_>>()?;
         Ok(CompletionPreview {
+            open_grandchildren: descendants.len()
+                > parents.iter().map(|p| p.children.len()).sum::<usize>(),
             parents,
-            all_merged: all_merged && !descendants.is_empty(),
             descendants,
-            open_grandchildren,
+            all_merged,
         })
     }
 
@@ -636,7 +636,7 @@ impl SqliteStore {
     pub fn open_descendants(&self, parent: &WorkId) -> StoreResult<Vec<OpenDescendant>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.savepoint()?;
-        let descendants = open_descendants_in(&tx, parent, &HashSet::new())?;
+        let descendants = open_descendants_in(&tx, parent)?;
         tx.commit()?;
         Ok(descendants)
     }
@@ -766,13 +766,9 @@ impl SqliteStore {
             )));
         }
         record_task_completion(&tx, &task.id, note)?;
-        let settled = match children.filter(|_| open).map(|choice| choice.policy) {
-            None => ParentCompletion::default(),
-            Some(ChildPolicy::Abandon) => ParentCompletion {
-                children: complete_children(&tx, &task.id)?,
-                rehomed_to: None,
-            },
-            Some(ChildPolicy::Rehome) => rehome_children(&tx, &task.id)?,
+        let settled = match children {
+            Some(choice) if open => settle_children_in(&tx, &task.id, choice.policy)?,
+            _ => ParentCompletion::default(),
         };
         tx.commit()?;
         Ok(settled)
@@ -787,13 +783,7 @@ impl SqliteStore {
     ) -> StoreResult<ParentCompletion> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let settled = match children {
-            ChildPolicy::Abandon => ParentCompletion {
-                children: complete_children(&tx, parent)?,
-                rehomed_to: None,
-            },
-            ChildPolicy::Rehome => rehome_children(&tx, parent)?,
-        };
+        let settled = settle_children_in(&tx, parent, children)?;
         tx.commit()?;
         Ok(settled)
     }
@@ -2320,6 +2310,20 @@ fn children_where(conn: &Connection, parent: &WorkId, filter: &str) -> StoreResu
     Ok(children)
 }
 
+fn settle_children_in(
+    conn: &Connection,
+    parent: &WorkId,
+    policy: ChildPolicy,
+) -> StoreResult<ParentCompletion> {
+    match policy {
+        ChildPolicy::Abandon => Ok(ParentCompletion {
+            children: complete_children(conn, parent)?,
+            rehomed_to: None,
+        }),
+        ChildPolicy::Rehome => rehome_children(conn, parent),
+    }
+}
+
 /// Completing a Task means one thing by any path: a child closed here, done
 /// or abandoned, settles its own children by the same rule.
 fn complete_children(conn: &Connection, parent: &WorkId) -> StoreResult<Vec<ChildCompletion>> {
@@ -2419,20 +2423,37 @@ fn rehome_destination_in(
     Ok(None)
 }
 
-fn open_descendants_in(
-    conn: &Connection,
+/// Only IDs are needed below the direct children. A selected child answers
+/// for its own subtree and stays outside `seen` if its write fails.
+fn preview_children(
+    query: &mut rusqlite::Statement<'_>,
     parent: &WorkId,
     selected: &HashSet<WorkId>,
-) -> StoreResult<Vec<OpenDescendant>> {
+    descendants: &mut Vec<WorkId>,
+) -> StoreResult<Vec<WorkId>> {
+    let mut children = Vec::new();
+    for id in query.query_map([parent], |row| row.get::<_, WorkId>(0))? {
+        let id = id?;
+        if !selected.contains(&id) {
+            children.push(id);
+        }
+    }
+    for id in &children {
+        descendants.push(id.clone());
+        preview_children(query, id, selected, descendants)?;
+    }
+    Ok(children)
+}
+
+fn open_descendants_in(conn: &Connection, parent: &WorkId) -> StoreResult<Vec<OpenDescendant>> {
     children_where(conn, parent, &open_task_children_where())?
         .into_iter()
-        .filter(|task| !selected.contains(&task.id))
         .map(|task| {
             Ok(OpenDescendant {
                 state: super::durable::task_state_in(conn, &task.id)?,
                 pr: active_task_pr_on(conn, &task.id)?,
                 step: parked_step(conn, &task.id)?,
-                children: open_descendants_in(conn, &task.id, selected)?,
+                children: open_descendants_in(conn, &task.id)?,
                 task,
             })
         })
@@ -3022,26 +3043,16 @@ mod completion_tests {
         }
         assert!(!preview.open_grandchildren);
         assert!(!preview.all_merged);
+        let choice = ChildChoice {
+            policy: ChildPolicy::Rehome,
+            seen: Some(preview.descendants),
+        };
         let moved = store
-            .complete_task_now(
-                &child,
-                None,
-                Some(&ChildChoice {
-                    policy: ChildPolicy::Rehome,
-                    seen: Some(preview.descendants.clone()),
-                }),
-            )
+            .complete_task_now(&child, None, Some(&choice))
             .unwrap();
         assert_eq!(moved.rehomed_to.unwrap().id, parent.id);
         let moved = store
-            .complete_task_now(
-                &parent,
-                None,
-                Some(&ChildChoice {
-                    policy: ChildPolicy::Rehome,
-                    seen: Some(preview.descendants),
-                }),
-            )
+            .complete_task_now(&parent, None, Some(&choice))
             .unwrap();
         assert_eq!(moved.children.len(), 2);
         assert_eq!(moved.rehomed_to.unwrap().id, top.id);
@@ -3166,11 +3177,11 @@ mod completion_tests {
         };
         refuse(None);
         refuse(Some(&choice));
-        choice.policy = ChildPolicy::Rehome;
         refuse(Some(&ChildChoice {
-            policy: choice.policy,
+            policy: ChildPolicy::Rehome,
             seen: Some(vec![]),
         }));
+        choice.policy = ChildPolicy::Rehome;
 
         let moved = store
             .complete_task_now(&parent, None, Some(&choice))

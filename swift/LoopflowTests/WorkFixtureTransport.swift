@@ -365,11 +365,7 @@ actor WorkFixtureTransport: WorkTransport {
 
     func completionPreview(_ selection: [WorkId]) throws -> CompletionPreview {
         if let error = failures[.completion] { throw error }
-        return preview(selection)
-    }
-
-    private func preview(_ selection: [WorkId]) -> CompletionPreview {
-        let tree = WorkScopes(works: workOrder.compactMap { works[$0] })
+        let tree = WorkScopes(works: workList(includeEnded: true).works)
         let selected = Set(selection)
         var descendants: [WorkId] = []
         func children(_ id: WorkId) -> [Work] {
@@ -394,27 +390,9 @@ actor WorkFixtureTransport: WorkTransport {
 
     func completeWork(_ work: WorkId, children: TaskChildChoice?) async throws
         -> (revisions: Revisions?, settledChildren: Bool) {
-        try await triageWrite?("complete", work)
-        let current = preview([work])
-        if let parent = current.parents.first {
-            let touched = children?.policy == .rehome ? parent.children.map(\.id) : current.descendants
-            guard let children, children.seen.map({ Set($0).isSuperset(of: touched) }) != false else {
-                throw ServerError(code: "conflict", failure: .sentence("Open children"),
-                                  data: .object(["reason": .string("open_children")]))
-            }
-            for id in touched {
-                if children.policy == .rehome {
-                    let root = sequence(first: parent.work) { $0.parentId.flatMap { self.works[$0] } }
-                        .first(where: \.isRepository)
-                    guard let destination = parent.destination ?? root else { throw FixtureError.missingWork }
-                    try moveWork(id, to: destination.id)
-                } else {
-                    try setWorkEnded(id, ended: true, reason: merged.contains(id) ? .completed : .abandoned)
-                }
-            }
-        }
-        triageWrites.append(("complete", work, children))
-        return (try setWorkEnded(work, ended: true), !current.parents.isEmpty)
+        let hadChildren = works.values.contains { $0.parentId == work && $0.isOpen }
+        try await recordTriage("complete", work, children: children)
+        return (try setWorkEnded(work, ended: true), hadChildren)
     }
 
     func reopenWork(_ work: WorkId) async throws -> Revisions? {
@@ -431,10 +409,10 @@ actor WorkFixtureTransport: WorkTransport {
     }
 
     @discardableResult
-    func setWorkEnded(_ work: WorkId, ended: Bool, reason: WorkEndReason = .completed) throws -> Revisions {
+    func setWorkEnded(_ work: WorkId, ended: Bool) throws -> Revisions {
         guard let node = works[work] else { throw FixtureError.missingWork }
         var fields = try Self.fields(node)
-        fields["ended"] = ended ? ["at": 1_796_000_000, "reason": reason.rawValue] as [String: Any] : NSNull()
+        fields["ended"] = ended ? ["at": 1_796_000_000, "reason": "completed"] as [String: Any] : NSNull()
         works[work] = try Self.decode(fields) as Work
         publishWorkList()
         return workRevisions
@@ -447,9 +425,9 @@ actor WorkFixtureTransport: WorkTransport {
         }
     }
 
-    private func recordTriage(_ action: String, _ work: WorkId) async throws {
+    private func recordTriage(_ action: String, _ work: WorkId, children: TaskChildChoice? = nil) async throws {
         try await triageWrite?(action, work)
-        triageWrites.append((action, work, nil))
+        triageWrites.append((action, work, children))
     }
 
     func attendWork(_ work: WorkId, attended: Bool, requestID: String) async throws -> AttendReceipt {

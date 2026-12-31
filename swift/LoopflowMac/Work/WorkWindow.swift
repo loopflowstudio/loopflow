@@ -127,11 +127,15 @@ final class WorkWindow {
 
     private static let triageUnavailable = RegistryQueryError("Work is unavailable for this action.")
 
-    private func askAboutChildren(_ works: [WorkId]) async throws -> Bool {
-        let preview = try await store.transport.completionPreview(works)
-        guard !preview.parents.isEmpty else { return false }
-        completing = ChildQuestion(works: works, preview: preview)
-        return true
+    private func canCompleteWithoutAsking(_ works: [WorkId]) async -> Bool {
+        do {
+            let preview = try await store.transport.completionPreview(works)
+            if preview.parents.isEmpty { return true }
+            completing = ChildQuestion(works: works, preview: preview)
+        } catch {
+            notices.post(Notice("Couldn’t check open children", failure: FailureText(error)))
+        }
+        return false
     }
 
     func answer(_ question: ChildQuestion, with policy: TaskChildPolicy) async {
@@ -151,12 +155,7 @@ final class WorkWindow {
         defer { triaging = false }
         if action == .complete, answer == nil {
             let eligible = works.filter { store.canApply(action, to: $0) }
-            do {
-                if try await askAboutChildren(eligible) { return }
-            } catch {
-                notices.post(Notice("Couldn’t check open children", failure: FailureText(error)))
-                return
-            }
+            guard await canCompleteWithoutAsking(eligible) else { return }
         }
         var undoable: [WorkId] = []
         var parents: [Work] = []
@@ -204,15 +203,9 @@ final class WorkWindow {
                 Task { await self?.undo(.complete, works: ids) }
             }))
         }
-        if let refusal = unanswered.first {
-            // A failed selected child must now appear under its parent.
-            do {
-                if try await !askAboutChildren(unanswered.reversed().map(\.id)) {
-                    notices.post(store.triageFailure(action.verb, for: refusal.id, error: refusal.error))
-                }
-            } catch {
-                notices.post(Notice("Couldn’t check open children", failure: FailureText(error)))
-            }
+        // Recheck only refused parents so a failed selected child now appears.
+        if let refusal = unanswered.first, await canCompleteWithoutAsking(unanswered.reversed().map(\.id)) {
+            notices.post(store.triageFailure(action.verb, for: refusal.id, error: refusal.error))
         }
     }
 

@@ -4,7 +4,7 @@
   <code>work.changes</code> and <code>work.diff</code> are replaced by <code>workspace.changes</code> and
   <code>workspace.diff</code> in protocol 66 (exact match). Any Session with a live Workspace—bound or
   unbound—can expand its turn diff cards inline and open Companion <strong>Changes</strong> on that
-  checkout. Branch at <code>db4ef66177</code> (PR #2485); reading order in
+  checkout. Branch at <code>c81d3c626f</code> (PR #2485); reading order in
   <a href="tour.yaml"><code>.lf/scratch/tour.yaml</code></a>.
 </p>
 
@@ -41,14 +41,15 @@
 
 <pre><code>lf work diff 24ab2c --files --json</code></pre>
 
-<p>Example protocol 66 request and response shape (pinned in <code>tests/fixtures/dto/task_files.json</code>):</p>
+<p>Pinned protocol 66 request envelope (response shape pinned in <code>tests/fixtures/dto/task_files.json</code>):</p>
 
 <lf-file path="rust/loopflow-execution/tests/fixtures/dto/server/workspace_diff.json"></lf-file>
 
 <h3>Visual verification (Desktop and iOS)</h3>
 
 <p>
-  Inspected rendered fixture captures across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and
+  Inspected rendered QA captures from <code>.lf/scratch/screenshots/</code> across
+  <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and
   <strong>Terracotta</strong> (non-default bundled theme):
 </p>
 
@@ -99,11 +100,11 @@
 
 <div class="lf-split">
   <figure>
-    <img src="ios-preview/chat-checkout-patch-Loopflow-Dark.png" alt="iPhone Simulator chat showing expanded checkout patch in Loopflow Dark">
+    <img src="screenshots/ios/chat-checkout-patch-Loopflow-Dark.png" alt="iPhone Simulator chat showing expanded checkout patch in Loopflow Dark">
     <figcaption>iOS Loopflow Dark — inline checkout turn patches with <code>Fork</code> action and skipped-snapshot notice.</figcaption>
   </figure>
   <figure>
-    <img src="ios-preview/task-diff-Loopflow-Light.png" alt="iPhone Simulator diff sheet in Loopflow Light">
+    <img src="screenshots/ios/task-diff-Loopflow-Light.png" alt="iPhone Simulator diff sheet in Loopflow Light">
     <figcaption>iOS Loopflow Light — file diff sheet with truncation callout and <code>Whole file</code> toggle.</figcaption>
   </figure>
 </div>
@@ -138,14 +139,17 @@
         <code>OnMachine</code>, key on <code>(workspace_id, machine)</code>, and automatically participate in
         <code>require_peer_workspace</code> via <code>Read::workspace_id</code>.
       </p>
-      <lf-diff path="rust/loopflow/src/server/catalog.rs"></lf-diff>
-      <lf-note>
+      <lf-diff path="rust/loopflow/src/server/catalog.rs">
+        <lf-note line="224"><code>workspace.changes</code> and <code>workspace.diff</code> route <code>OnMachine</code> alongside <code>workspace.file.*</code>, removing Work ownership as a prerequisite.</lf-note>
+        <lf-note old-line="251">Retiring <code>work.diff</code> and <code>work.changes</code> bumps protocol revision 65 → 66 (exact match).</lf-note>
+      </lf-diff>
+      <p>
         <strong>Wire DTOs:</strong> <code>WorkspaceChangesSnapshot</code> and <code>WorkspaceDiffSnapshot</code> drop
         <code>work_id</code> and <code>identifier</code>, keeping every remaining nullable key required-nullable
         (<code>old_path</code>, <code>lines</code>, <code>head_commit</code>, <code>path</code>).
         <code>session.ls</code> adds required-nullable <code>workspace.id</code>.
-      </lf-note>
-      <lf-file path="swift/Loopflow/Models/WorkspaceChanges.swift" lines="61-109"></lf-file>
+      </p>
+      <lf-file path="swift/Loopflow/Models/WorkspaceChanges.swift" lines="60-112"></lf-file>
     </section>
 
     <section data-panel="node:engine">
@@ -156,11 +160,11 @@
         through <code>ops::workspace::live(workspace_id)</code> and compute diffs against
         <code>WorkspaceRecord.base_commit</code> (or explicit turn OIDs) in <code>ops/workspace/files/diff.rs</code>.
       </p>
-      <lf-note>
+      <p>
         <strong>Draft isolation:</strong> Unsaved drafts (capped at <code>MAX_FILE_BYTES</code>, 1 MB) are written into
         a private <code>tempfile::tempdir()</code> and diffed with pinned Git flags; the checkout's worktree and index
-        are never touched.
-      </lf-note>
+        are never touched. Launch prompt summaries share one untracked listing via <code>checkout_summary</code>.
+      </p>
       <lf-file path="rust/loopflow-execution/src/ops/workspace/files/diff.rs" lines="1-45"></lf-file>
     </section>
 
@@ -172,11 +176,11 @@
         <code>workspace.changes</code> / <code>workspace.diff</code> on that same Machine.
       </p>
       <lf-file path="rust/loopflow/src/lf/commands/task_diff.rs" lines="16-55"></lf-file>
-      <lf-note>
+      <p>
         <code>file_context</code> and <code>file_store</code> are deleted; local paging and <code>--difftool</code>
         take their working directory from the returned <code>Workspace.path</code>, while remote <code>--difftool</code>
         continues to refuse clearly.
-      </lf-note>
+      </p>
     </section>
 
     <section data-panel="node:desktop">
@@ -187,11 +191,11 @@
         and <code>WorkCompanionStore.resolve(_:)</code>.
       </p>
       <lf-file path="swift/LoopflowMac/Work/WorkDetailView.swift" lines="73-120"></lf-file>
-      <lf-note>
+      <p>
         In Chat, <code>readPatch</code> and <code>openChanges</code> reuse the session's existing <code>files</code>
         address (own live Workspace, else the Work's sole live Workspace on that Machine), matching file completions
         and review pages.
-      </lf-note>
+      </p>
       <lf-file path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="747-761"></lf-file>
     </section>
 
@@ -202,11 +206,11 @@
         so Mobile Work and Ready chats read patches from the Session's own Workspace, while Changes and file diffs
         resolve the Work's live <code>WorkspaceAddress</code> through <code>RemoteMobileClient.placement(for:)</code>.
       </p>
-      <lf-file path="swift/LoopflowMobile/WorkPlacement.swift" lines="25-52"></lf-file>
-      <lf-note>
+      <lf-file path="swift/LoopflowMobile/WorkPlacement.swift" lines="20-51"></lf-file>
+      <p>
         Throwing from <code>placement(for:)</code> when the owning Machine is unreachable preserves
         <code>"Changes unavailable"</code> with Retry rather than falsely reporting <code>"No Workspace yet"</code>.
-      </lf-note>
+      </p>
     </section>
   </div>
 </div>
@@ -246,15 +250,11 @@
 
 <ul>
   <li>
-    <code>db4ef66177</code> — Removed the branch-only flat <code>machineId</code> + <code>workspace</code> decode
-    branch from <code>swift/Loopflow/Models/ViewAddress.swift</code> (and its test case in
-    <code>swift/LoopflowTests/WorkReviewTests.swift</code>); pre-66 <code>machineId</code>-only visits still decode
-    to <code>checkout: nil</code>. Verified with <code>WorkReviewTests</code> + <code>WorkCompanionTests</code> and
-    republished PR #2485.
-  </li>
-  <li>
-    <code>9b59fa2f6d</code> — Already updated <code>.lf/qa/iphone-simulator.md</code> from <code>work.diff</code> to
-    <code>workspace.diff</code> before this pass; removed both settled items from <code>.lf/scratch/plan.md</code>.
+    <code>c81d3c626f</code> — Reflowed the <code>workspace.diff</code> sentence in <code>.lf/qa/iphone-simulator.md</code>
+    from 151 lines back to 150 lines (the QA playbook limit), fixing the failing <code>CI/architecture-check</code> and
+    <code>CI/python-test</code> (<code>test_current_repository_passes_all_rules</code>) jobs on PR #2485. Verified
+    with <code>scripts/check_repo_rules.py</code> and <code>python/tests/test_repo_rules.py</code>, updated
+    <code>.lf/scratch/tour.yaml</code>, and republished PR #2485.
   </li>
 </ul>
 
@@ -304,6 +304,11 @@
     <strong>Three-step Mobile <code>turnCheckout</code> helpers:</strong> <code>WorkPanelsView</code> →
     <code>MobileWorkRow</code> → <code>Placement</code> each own data the others cannot see and
     <code>MobileReadyView</code> calls the innermost directly; collapsing adds no clarity.
+  </li>
+  <li>
+    <strong>Prompt summary borrowing <code>WorkspaceChangedFile</code>:</strong> <code>checkout_summary</code>
+    (<code>ops/workspace/files/diff.rs</code>) is <code>pub(in crate::ops)</code> with one caller reading only
+    <code>path</code> and <code>states()</code>; introduce a smaller struct only if a second caller appears.
   </li>
   <li>
     <strong>Structured error code for pruned turn snapshots:</strong> Git's <code>rev-parse</code> error after 64

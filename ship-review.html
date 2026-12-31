@@ -1157,7 +1157,7 @@ button.lf-mark-number {
   <code>work.changes</code> and <code>work.diff</code> are replaced by <code>workspace.changes</code> and
   <code>workspace.diff</code> in protocol 66 (exact match). Any Session with a live Workspace—bound or
   unbound—can expand its turn diff cards inline and open Companion <strong>Changes</strong> on that
-  checkout. Branch at <code>db4ef66177</code> (PR #2485); reading order in
+  checkout. Branch at <code>c81d3c626f</code> (PR #2485); reading order in
   <a href="tour.yaml"><code>.lf/scratch/tour.yaml</code></a>.
 </p>
 
@@ -1194,7 +1194,7 @@ button.lf-mark-number {
 
 <pre><code>lf work diff 24ab2c --files --json</code></pre>
 
-<p>Example protocol 66 request and response shape (pinned in <code>tests/fixtures/dto/task_files.json</code>):</p>
+<p>Pinned protocol 66 request envelope (response shape pinned in <code>tests/fixtures/dto/task_files.json</code>):</p>
 
 <div class="lf-codeblock" data-path="rust/loopflow-execution/tests/fixtures/dto/server/workspace_diff.json"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/tests/fixtures/dto/server/workspace_diff.json</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="1"><td class="lf-ln lf-ln-single">1</td><td>{&quot;type&quot;:&quot;request&quot;,&quot;id&quot;:&quot;workspace_diff&quot;,&quot;operation&quot;:{&quot;base&quot;:&quot;parent&quot;,&quot;draft&quot;:null,&quot;head&quot;:null,&quot;kind&quot;:&quot;workspace.diff&quot;,&quot;machine&quot;:null,&quot;path&quot;:null,&quot;workspace_id&quot;:&quot;ws_00000000000000000000000000000001&quot;},&quot;idempotency_key&quot;:null}</td></tr>
@@ -1203,7 +1203,8 @@ button.lf-mark-number {
 <h3>Visual verification (Desktop and iOS)</h3>
 
 <p>
-  Inspected rendered fixture captures across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and
+  Inspected rendered QA captures from <code>.lf/scratch/screenshots/</code> across
+  <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and
   <strong>Terracotta</strong> (non-default bundled theme):
 </p>
 
@@ -1254,11 +1255,11 @@ button.lf-mark-number {
 
 <div class="lf-split">
   <figure>
-    <img width="289" height="650" data-lf-src="ios-preview/chat-checkout-patch-Loopflow-Dark.png"  alt="iPhone Simulator chat showing expanded checkout patch in Loopflow Dark">
+    <img width="1125" height="2532" data-lf-src="screenshots/ios/chat-checkout-patch-Loopflow-Dark.png"  alt="iPhone Simulator chat showing expanded checkout patch in Loopflow Dark">
     <figcaption>iOS Loopflow Dark — inline checkout turn patches with <code>Fork</code> action and skipped-snapshot notice.</figcaption>
   </figure>
   <figure>
-    <img width="300" height="650" data-lf-src="ios-preview/task-diff-Loopflow-Light.png"  alt="iPhone Simulator diff sheet in Loopflow Light">
+    <img width="1170" height="2532" data-lf-src="screenshots/ios/task-diff-Loopflow-Light.png"  alt="iPhone Simulator diff sheet in Loopflow Light">
     <figcaption>iOS Loopflow Light — file diff sheet with truncation callout and <code>Whole file</code> toggle.</figcaption>
   </figure>
 </div>
@@ -1323,12 +1324,13 @@ button.lf-mark-number {
         <code>OnMachine</code>, key on <code>(workspace_id, machine)</code>, and automatically participate in
         <code>require_peer_workspace</code> via <code>Read::workspace_id</code>.
       </p>
-      <div class="lf-codeblock" data-path="rust/loopflow/src/server/catalog.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/catalog.rs</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+      <div class="lf-codeblock" data-path="rust/loopflow/src/server/catalog.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/catalog.rs</span><span class="lf-codeblock-range"></span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-hunk"><td colspan="4">@@ -221,6 +221,8 @@ pub(crate) const CATALOG: &amp;[OperationSpec] = &amp;[</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="221" data-line="221"><td class="lf-ln lf-ln-old">221</td><td class="lf-ln lf-ln-new">221</td><td class="lf-sign"> </td><td>    read(&quot;machine.state&quot;),</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="222" data-line="222"><td class="lf-ln lf-ln-old">222</td><td class="lf-ln lf-ln-new">222</td><td class="lf-sign"> </td><td>    read(&quot;machines.state&quot;).runs(AllMachines),</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="223" data-line="223"><td class="lf-ln lf-ln-old">223</td><td class="lf-ln lf-ln-new">223</td><td class="lf-sign"> </td><td>    read(&quot;workspace.ls&quot;).runs(OnWork),</td></tr>
 <tr class="lf-add lf-code-row" data-line="224"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">224</td><td class="lf-sign">+</td><td>    read(&quot;workspace.changes&quot;).runs(OnMachine),</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4"><code>workspace.changes</code> and <code>workspace.diff</code> route <code>OnMachine</code> alongside <code>workspace.file.*</code>, removing Work ownership as a prerequisite.</td></tr>
 <tr class="lf-add lf-code-row" data-line="225"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">225</td><td class="lf-sign">+</td><td>    read(&quot;workspace.diff&quot;).runs(OnMachine),</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="224" data-line="226"><td class="lf-ln lf-ln-old">224</td><td class="lf-ln lf-ln-new">226</td><td class="lf-sign"> </td><td>    read(&quot;workspace.file.read&quot;).runs(OnMachine),</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="225" data-line="227"><td class="lf-ln lf-ln-old">225</td><td class="lf-ln lf-ln-new">227</td><td class="lf-sign"> </td><td>    read(&quot;workspace.files.ls&quot;).runs(OnMachine),</td></tr>
@@ -1338,18 +1340,20 @@ button.lf-mark-number {
 <tr class="lf-ctx lf-code-row" data-old-line="249" data-line="251"><td class="lf-ln lf-ln-old">249</td><td class="lf-ln lf-ln-new">251</td><td class="lf-sign"> </td><td>    read(&quot;work.link.resolve&quot;).repository(),</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="250" data-line="252"><td class="lf-ln lf-ln-old">250</td><td class="lf-ln lf-ln-new">252</td><td class="lf-sign"> </td><td>    read(&quot;work.link.ls&quot;),</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="251"><td class="lf-ln lf-ln-old">251</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    read(&quot;work.diff&quot;).runs(OnWork),</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Retiring <code>work.diff</code> and <code>work.changes</code> bumps protocol revision 65 → 66 (exact match).</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="252"><td class="lf-ln lf-ln-old">252</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    read(&quot;work.changes&quot;).runs(OnWork),</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="253" data-line="253"><td class="lf-ln lf-ln-old">253</td><td class="lf-ln lf-ln-new">253</td><td class="lf-sign"> </td><td>    read(&quot;repo.path&quot;),</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="254" data-line="254"><td class="lf-ln lf-ln-old">254</td><td class="lf-ln lf-ln-new">254</td><td class="lf-sign"> </td><td>    read(&quot;machine.doctor&quot;),</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="255" data-line="255"><td class="lf-ln lf-ln-old">255</td><td class="lf-ln lf-ln-new">255</td><td class="lf-sign"> </td><td>    answer(&quot;machine.file_access&quot;),</td></tr>
 </tbody></table></div></div>
-      <lf-note>
+      <p>
         <strong>Wire DTOs:</strong> <code>WorkspaceChangesSnapshot</code> and <code>WorkspaceDiffSnapshot</code> drop
         <code>work_id</code> and <code>identifier</code>, keeping every remaining nullable key required-nullable
         (<code>old_path</code>, <code>lines</code>, <code>head_commit</code>, <code>path</code>).
         <code>session.ls</code> adds required-nullable <code>workspace.id</code>.
-      </lf-note>
-      <div class="lf-codeblock" data-path="swift/Loopflow/Models/WorkspaceChanges.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Models/WorkspaceChanges.swift</span><span class="lf-codeblock-range">:61-109</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+      </p>
+      <div class="lf-codeblock" data-path="swift/Loopflow/Models/WorkspaceChanges.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Models/WorkspaceChanges.swift</span><span class="lf-codeblock-range">:60-112</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>public struct WorkspaceChangesSnapshot: Codable, Sendable, Hashable {</td></tr>
 <tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>    public let baseCommit: String</td></tr>
 <tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td>    public let headCommit: String</td></tr>
 <tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>    /// Head&#39;s first-parent line since base, oldest first, without merges.</td></tr>
@@ -1366,39 +1370,42 @@ button.lf-mark-number {
 <tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>    }</td></tr>
 <tr class="lf-code-row" data-line="75"><td class="lf-ln lf-ln-single">75</td><td>}</td></tr>
 <tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td></td></tr>
-<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>public struct WorkspaceDiffSnapshot: Codable, Sendable, Hashable {</td></tr>
+<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>public struct WorkspaceDiffSnapshot: Sendable, Hashable {</td></tr>
 <tr class="lf-code-row" data-line="78"><td class="lf-ln lf-ln-single">78</td><td>    public let baseCommit: String</td></tr>
 <tr class="lf-code-row" data-line="79"><td class="lf-ln lf-ln-single">79</td><td>    public let headCommit: String?</td></tr>
 <tr class="lf-code-row" data-line="80"><td class="lf-ln lf-ln-single">80</td><td>    public let path: String?</td></tr>
 <tr class="lf-code-row" data-line="81"><td class="lf-ln lf-ln-single">81</td><td>    public let patch: String</td></tr>
 <tr class="lf-code-row" data-line="82"><td class="lf-ln lf-ln-single">82</td><td>    public let binary: Bool</td></tr>
 <tr class="lf-code-row" data-line="83"><td class="lf-ln lf-ln-single">83</td><td>    public let truncated: Bool</td></tr>
-<tr class="lf-code-row" data-line="84"><td class="lf-ln lf-ln-single">84</td><td></td></tr>
-<tr class="lf-code-row" data-line="85"><td class="lf-ln lf-ln-single">85</td><td>    public init(from decoder: Decoder) throws {</td></tr>
-<tr class="lf-code-row" data-line="86"><td class="lf-ln lf-ln-single">86</td><td>        let values = try decoder.container(keyedBy: CodingKeys.self)</td></tr>
-<tr class="lf-code-row" data-line="87"><td class="lf-ln lf-ln-single">87</td><td>        baseCommit = try values.decode(String.self, forKey: .baseCommit)</td></tr>
-<tr class="lf-code-row" data-line="88"><td class="lf-ln lf-ln-single">88</td><td>        headCommit = try values.decode(String?.self, forKey: .headCommit)</td></tr>
-<tr class="lf-code-row" data-line="89"><td class="lf-ln lf-ln-single">89</td><td>        path = try values.decode(String?.self, forKey: .path)</td></tr>
-<tr class="lf-code-row" data-line="90"><td class="lf-ln lf-ln-single">90</td><td>        patch = try values.decode(String.self, forKey: .patch)</td></tr>
-<tr class="lf-code-row" data-line="91"><td class="lf-ln lf-ln-single">91</td><td>        binary = try values.decode(Bool.self, forKey: .binary)</td></tr>
-<tr class="lf-code-row" data-line="92"><td class="lf-ln lf-ln-single">92</td><td>        truncated = try values.decode(Bool.self, forKey: .truncated)</td></tr>
-<tr class="lf-code-row" data-line="93"><td class="lf-ln lf-ln-single">93</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="94"><td class="lf-ln lf-ln-single">94</td><td></td></tr>
-<tr class="lf-code-row" data-line="95"><td class="lf-ln lf-ln-single">95</td><td>    public func encode(to encoder: Encoder) throws {</td></tr>
-<tr class="lf-code-row" data-line="96"><td class="lf-ln lf-ln-single">96</td><td>        var values = encoder.container(keyedBy: CodingKeys.self)</td></tr>
-<tr class="lf-code-row" data-line="97"><td class="lf-ln lf-ln-single">97</td><td>        try values.encode(baseCommit, forKey: .baseCommit)</td></tr>
-<tr class="lf-code-row" data-line="98"><td class="lf-ln lf-ln-single">98</td><td>        try values.encode(headCommit, forKey: .headCommit)</td></tr>
-<tr class="lf-code-row" data-line="99"><td class="lf-ln lf-ln-single">99</td><td>        try values.encode(path, forKey: .path)</td></tr>
-<tr class="lf-code-row" data-line="100"><td class="lf-ln lf-ln-single">100</td><td>        try values.encode(patch, forKey: .patch)</td></tr>
-<tr class="lf-code-row" data-line="101"><td class="lf-ln lf-ln-single">101</td><td>        try values.encode(binary, forKey: .binary)</td></tr>
-<tr class="lf-code-row" data-line="102"><td class="lf-ln lf-ln-single">102</td><td>        try values.encode(truncated, forKey: .truncated)</td></tr>
-<tr class="lf-code-row" data-line="103"><td class="lf-ln lf-ln-single">103</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="104"><td class="lf-ln lf-ln-single">104</td><td></td></tr>
-<tr class="lf-code-row" data-line="105"><td class="lf-ln lf-ln-single">105</td><td>    enum CodingKeys: String, CodingKey {</td></tr>
-<tr class="lf-code-row" data-line="106"><td class="lf-ln lf-ln-single">106</td><td>        case path, patch, binary, truncated</td></tr>
-<tr class="lf-code-row" data-line="107"><td class="lf-ln lf-ln-single">107</td><td>        case baseCommit = &quot;base_commit&quot;</td></tr>
-<tr class="lf-code-row" data-line="108"><td class="lf-ln lf-ln-single">108</td><td>        case headCommit = &quot;head_commit&quot;</td></tr>
-<tr class="lf-code-row" data-line="109"><td class="lf-ln lf-ln-single">109</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="84"><td class="lf-ln lf-ln-single">84</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="85"><td class="lf-ln lf-ln-single">85</td><td></td></tr>
+<tr class="lf-code-row" data-line="86"><td class="lf-ln lf-ln-single">86</td><td>extension WorkspaceDiffSnapshot: Codable {</td></tr>
+<tr class="lf-code-row" data-line="87"><td class="lf-ln lf-ln-single">87</td><td>    public init(from decoder: Decoder) throws {</td></tr>
+<tr class="lf-code-row" data-line="88"><td class="lf-ln lf-ln-single">88</td><td>        let values = try decoder.container(keyedBy: CodingKeys.self)</td></tr>
+<tr class="lf-code-row" data-line="89"><td class="lf-ln lf-ln-single">89</td><td>        baseCommit = try values.decode(String.self, forKey: .baseCommit)</td></tr>
+<tr class="lf-code-row" data-line="90"><td class="lf-ln lf-ln-single">90</td><td>        headCommit = try values.decode(String?.self, forKey: .headCommit)</td></tr>
+<tr class="lf-code-row" data-line="91"><td class="lf-ln lf-ln-single">91</td><td>        path = try values.decode(String?.self, forKey: .path)</td></tr>
+<tr class="lf-code-row" data-line="92"><td class="lf-ln lf-ln-single">92</td><td>        patch = try values.decode(String.self, forKey: .patch)</td></tr>
+<tr class="lf-code-row" data-line="93"><td class="lf-ln lf-ln-single">93</td><td>        binary = try values.decode(Bool.self, forKey: .binary)</td></tr>
+<tr class="lf-code-row" data-line="94"><td class="lf-ln lf-ln-single">94</td><td>        truncated = try values.decode(Bool.self, forKey: .truncated)</td></tr>
+<tr class="lf-code-row" data-line="95"><td class="lf-ln lf-ln-single">95</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="96"><td class="lf-ln lf-ln-single">96</td><td></td></tr>
+<tr class="lf-code-row" data-line="97"><td class="lf-ln lf-ln-single">97</td><td>    public func encode(to encoder: Encoder) throws {</td></tr>
+<tr class="lf-code-row" data-line="98"><td class="lf-ln lf-ln-single">98</td><td>        var values = encoder.container(keyedBy: CodingKeys.self)</td></tr>
+<tr class="lf-code-row" data-line="99"><td class="lf-ln lf-ln-single">99</td><td>        try values.encode(baseCommit, forKey: .baseCommit)</td></tr>
+<tr class="lf-code-row" data-line="100"><td class="lf-ln lf-ln-single">100</td><td>        try values.encode(headCommit, forKey: .headCommit)</td></tr>
+<tr class="lf-code-row" data-line="101"><td class="lf-ln lf-ln-single">101</td><td>        try values.encode(path, forKey: .path)</td></tr>
+<tr class="lf-code-row" data-line="102"><td class="lf-ln lf-ln-single">102</td><td>        try values.encode(patch, forKey: .patch)</td></tr>
+<tr class="lf-code-row" data-line="103"><td class="lf-ln lf-ln-single">103</td><td>        try values.encode(binary, forKey: .binary)</td></tr>
+<tr class="lf-code-row" data-line="104"><td class="lf-ln lf-ln-single">104</td><td>        try values.encode(truncated, forKey: .truncated)</td></tr>
+<tr class="lf-code-row" data-line="105"><td class="lf-ln lf-ln-single">105</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="106"><td class="lf-ln lf-ln-single">106</td><td></td></tr>
+<tr class="lf-code-row" data-line="107"><td class="lf-ln lf-ln-single">107</td><td>    enum CodingKeys: String, CodingKey {</td></tr>
+<tr class="lf-code-row" data-line="108"><td class="lf-ln lf-ln-single">108</td><td>        case path, patch, binary, truncated</td></tr>
+<tr class="lf-code-row" data-line="109"><td class="lf-ln lf-ln-single">109</td><td>        case baseCommit = &quot;base_commit&quot;</td></tr>
+<tr class="lf-code-row" data-line="110"><td class="lf-ln lf-ln-single">110</td><td>        case headCommit = &quot;head_commit&quot;</td></tr>
+<tr class="lf-code-row" data-line="111"><td class="lf-ln lf-ln-single">111</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="112"><td class="lf-ln lf-ln-single">112</td><td>}</td></tr>
 </tbody></table></div></div>
     </section>
 
@@ -1410,11 +1417,11 @@ button.lf-mark-number {
         through <code>ops::workspace::live(workspace_id)</code> and compute diffs against
         <code>WorkspaceRecord.base_commit</code> (or explicit turn OIDs) in <code>ops/workspace/files/diff.rs</code>.
       </p>
-      <lf-note>
+      <p>
         <strong>Draft isolation:</strong> Unsaved drafts (capped at <code>MAX_FILE_BYTES</code>, 1 MB) are written into
         a private <code>tempfile::tempdir()</code> and diffed with pinned Git flags; the checkout's worktree and index
-        are never touched.
-      </lf-note>
+        are never touched. Launch prompt summaries share one untracked listing via <code>checkout_summary</code>.
+      </p>
       <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/workspace/files/diff.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/workspace/files/diff.rs</span><span class="lf-codeblock-range">:1-45</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="1"><td class="lf-ln lf-ln-single">1</td><td>use super::{resolve_file_base, validate_workspace_relative_path, MAX_FILE_BYTES};</td></tr>
 <tr class="lf-code-row" data-line="2"><td class="lf-ln lf-ln-single">2</td><td>use crate::ops::util::{git_output, git_output_bytes, git_paths};</td></tr>
@@ -1458,7 +1465,7 @@ button.lf-mark-number {
 <tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>}</td></tr>
 <tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td></td></tr>
 <tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>#[derive(Debug)]</td></tr>
-<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>pub(in crate::ops) struct CheckoutComparison&lt;&#39;a&gt; {</td></tr>
+<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>struct CheckoutComparison&lt;&#39;a&gt; {</td></tr>
 <tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>    worktree: &amp;&#39;a Path,</td></tr>
 <tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>    base_commit: String,</td></tr>
 </tbody></table></div></div>
@@ -1513,11 +1520,11 @@ button.lf-mark-number {
 <tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>        println!(&quot;{} has no changes from its recorded base&quot;, issue);</td></tr>
 <tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>    } else {</td></tr>
 </tbody></table></div></div>
-      <lf-note>
+      <p>
         <code>file_context</code> and <code>file_store</code> are deleted; local paging and <code>--difftool</code>
         take their working directory from the returned <code>Workspace.path</code>, while remote <code>--difftool</code>
         continues to refuse clearly.
-      </lf-note>
+      </p>
     </section>
 
     <section data-panel="node:desktop">
@@ -1577,11 +1584,11 @@ button.lf-mark-number {
 <tr class="lf-code-row" data-line="119"><td class="lf-ln lf-ln-single">119</td><td>                StateView(&quot;Select an active Workspace&quot;)</td></tr>
 <tr class="lf-code-row" data-line="120"><td class="lf-ln lf-ln-single">120</td><td>            }</td></tr>
 </tbody></table></div></div>
-      <lf-note>
+      <p>
         In Chat, <code>readPatch</code> and <code>openChanges</code> reuse the session's existing <code>files</code>
         address (own live Workspace, else the Work's sole live Workspace on that Machine), matching file completions
         and review pages.
-      </lf-note>
+      </p>
       <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkSessionDeckView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkSessionDeckView.swift</span><span class="lf-codeblock-range">:747-761</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="747"><td class="lf-ln lf-ln-single">747</td><td>            openChanges: files.map { files in</td></tr>
 <tr class="lf-code-row" data-line="748"><td class="lf-ln lf-ln-single">748</td><td>                { before, after in</td></tr>
@@ -1608,7 +1615,12 @@ button.lf-mark-number {
         so Mobile Work and Ready chats read patches from the Session's own Workspace, while Changes and file diffs
         resolve the Work's live <code>WorkspaceAddress</code> through <code>RemoteMobileClient.placement(for:)</code>.
       </p>
-      <div class="lf-codeblock" data-path="swift/LoopflowMobile/WorkPlacement.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/WorkPlacement.swift</span><span class="lf-codeblock-range">:25-52</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+      <div class="lf-codeblock" data-path="swift/LoopflowMobile/WorkPlacement.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/WorkPlacement.swift</span><span class="lf-codeblock-range">:20-51</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>    func placement(for work: WorkId) async throws -&gt; WorkPlacement {</td></tr>
+<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>        let owner = try await query.workDetail(work).work.owner?.machineId ?? machineID</td></tr>
+<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>        let workspaces = try await query.workspaces(of: work, machine: owner)</td></tr>
+<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>        return WorkPlacement(machine: owner, workspace: workspaces.first { $0.endedAt == nil }?.id)</td></tr>
+<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>    }</td></tr>
 <tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td></td></tr>
 <tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>    public func workspaceAddress(for work: WorkId, checkout: WorkspaceAddress? = nil) async throws -&gt; WorkspaceAddress {</td></tr>
 <tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>        if let checkout { return checkout }</td></tr>
@@ -1637,10 +1649,10 @@ button.lf-mark-number {
 <tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td>    }</td></tr>
 <tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td>}</td></tr>
 </tbody></table></div></div>
-      <lf-note>
+      <p>
         Throwing from <code>placement(for:)</code> when the owning Machine is unreachable preserves
         <code>"Changes unavailable"</code> with Retry rather than falsely reporting <code>"No Workspace yet"</code>.
-      </lf-note>
+      </p>
     </section>
   </div>
 </div>
@@ -1680,15 +1692,11 @@ button.lf-mark-number {
 
 <ul>
   <li>
-    <code>db4ef66177</code> — Removed the branch-only flat <code>machineId</code> + <code>workspace</code> decode
-    branch from <code>swift/Loopflow/Models/ViewAddress.swift</code> (and its test case in
-    <code>swift/LoopflowTests/WorkReviewTests.swift</code>); pre-66 <code>machineId</code>-only visits still decode
-    to <code>checkout: nil</code>. Verified with <code>WorkReviewTests</code> + <code>WorkCompanionTests</code> and
-    republished PR #2485.
-  </li>
-  <li>
-    <code>9b59fa2f6d</code> — Already updated <code>.lf/qa/iphone-simulator.md</code> from <code>work.diff</code> to
-    <code>workspace.diff</code> before this pass; removed both settled items from <code>.lf/scratch/plan.md</code>.
+    <code>c81d3c626f</code> — Reflowed the <code>workspace.diff</code> sentence in <code>.lf/qa/iphone-simulator.md</code>
+    from 151 lines back to 150 lines (the QA playbook limit), fixing the failing <code>CI/architecture-check</code> and
+    <code>CI/python-test</code> (<code>test_current_repository_passes_all_rules</code>) jobs on PR #2485. Verified
+    with <code>scripts/check_repo_rules.py</code> and <code>python/tests/test_repo_rules.py</code>, updated
+    <code>.lf/scratch/tour.yaml</code>, and republished PR #2485.
   </li>
 </ul>
 
@@ -1776,12 +1784,17 @@ button.lf-mark-number {
     <code>MobileReadyView</code> calls the innermost directly; collapsing adds no clarity.
   </li>
   <li>
+    <strong>Prompt summary borrowing <code>WorkspaceChangedFile</code>:</strong> <code>checkout_summary</code>
+    (<code>ops/workspace/files/diff.rs</code>) is <code>pub(in crate::ops)</code> with one caller reading only
+    <code>path</code> and <code>states()</code>; introduce a smaller struct only if a second caller appears.
+  </li>
+  <li>
     <strong>Structured error code for pruned turn snapshots:</strong> Git's <code>rev-parse</code> error after 64
     captures / 14 days already surfaces with <strong>Retry patch</strong>; no new error code needed.
   </li>
 </ul>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"24ab2c"},"steer":{"kind":"work","work_id":"24ab2c2a-41ba-8b53-bea2-7f326c667700"},"operations":[{"creation_id":"__LF_CREATION_ID__","flow":null,"follows":null,"kind":"work.create","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","request":null,"run":false,"session_id":null,"title":"Serve turn diffs from repository store after Workspace removal"}],"images":[{"src":"ios-preview/chat-checkout-patch-Loopflow-Dark.png","path":".lf/scratch/ios-preview/chat-checkout-patch-Loopflow-Dark.png","sha256":"79024750e4f1066a9349c657cb8bd00027e9413df50dedd176acbfc28cab5ef5","width":289,"height":650,"mime":"image/png"},{"src":"ios-preview/task-diff-Loopflow-Light.png","path":".lf/scratch/ios-preview/task-diff-Loopflow-Light.png","sha256":"cc5757f6d08a4ac836bd4efff2177abaaaad54800048c81217a1df51ec4636ef","width":300,"height":650,"mime":"image/png"},{"src":"screenshots/desktop-work-unbound-changes-wide-loopflow-light.png","path":".lf/scratch/screenshots/desktop-work-unbound-changes-wide-loopflow-light.png","sha256":"191516e0dfb4b4e7d260ed0aad739defc116350662b314f75309390f1f80c6db","width":2880,"height":1800,"mime":"image/png"},{"src":"screenshots/desktop-work-unbound-changes-wide-terracotta.png","path":".lf/scratch/screenshots/desktop-work-unbound-changes-wide-terracotta.png","sha256":"57648f3729ae25d1732473fa7aad42d3cea0f1d3153ab2ad8879b9df832edaff","width":2880,"height":1800,"mime":"image/png"},{"src":"screenshots/desktop-work-unbound-patch-wide-loopflow-dark.png","path":".lf/scratch/screenshots/desktop-work-unbound-patch-wide-loopflow-dark.png","sha256":"f2be41675756f4008d3125fcf1a379103508846632a4ffe1344fdba0ebe67db7","width":2880,"height":1800,"mime":"image/png"},{"src":"screenshots/desktop-work-unbound-turn-wide-terracotta.png","path":".lf/scratch/screenshots/desktop-work-unbound-turn-wide-terracotta.png","sha256":"1bac36ce0392c8ba58d7158137c4b85af475cce9aa21e2aaa6b4779366d86b39","width":2880,"height":1800,"mime":"image/png"}],"base":"a23d6370bfea59dd0344d8ae86e29db02a3c135c","head":"db4ef66177","path":".lf/scratch/ship-review.html","build_id":"ed03ac84f5dabba6","controls":[{"kind":"choice","id":"d1","label":"1. Wire token base: \"parent\" on workspace.changes / workspace.diff","reference":"`.lf/scratch/ship-review.html` § 1. Wire token base: \"parent\" on workspace.changes / workspace.diff: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d2","label":"2. Turn diffs after all live Workspaces of the repository are removed","reference":"`.lf/scratch/ship-review.html` § 2. Turn diffs after all live Workspaces of the repository are removed: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d3","label":"3. Unify Companion Files and Changes checkout memory","reference":"`.lf/scratch/ship-review.html` § 3. Unify Companion Files and Changes checkout memory: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":65,"min_revision":65}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"24ab2c"},"steer":{"kind":"work","work_id":"24ab2c2a-41ba-8b53-bea2-7f326c667700"},"operations":[{"creation_id":"__LF_CREATION_ID__","flow":null,"follows":null,"kind":"work.create","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","request":null,"run":false,"session_id":null,"title":"Serve turn diffs from repository store after Workspace removal"}],"images":[{"src":"screenshots/desktop-work-unbound-changes-wide-loopflow-light.png","path":".lf/scratch/screenshots/desktop-work-unbound-changes-wide-loopflow-light.png","sha256":"191516e0dfb4b4e7d260ed0aad739defc116350662b314f75309390f1f80c6db","width":2880,"height":1800,"mime":"image/png"},{"src":"screenshots/desktop-work-unbound-changes-wide-terracotta.png","path":".lf/scratch/screenshots/desktop-work-unbound-changes-wide-terracotta.png","sha256":"57648f3729ae25d1732473fa7aad42d3cea0f1d3153ab2ad8879b9df832edaff","width":2880,"height":1800,"mime":"image/png"},{"src":"screenshots/desktop-work-unbound-patch-wide-loopflow-dark.png","path":".lf/scratch/screenshots/desktop-work-unbound-patch-wide-loopflow-dark.png","sha256":"f2be41675756f4008d3125fcf1a379103508846632a4ffe1344fdba0ebe67db7","width":2880,"height":1800,"mime":"image/png"},{"src":"screenshots/desktop-work-unbound-turn-wide-terracotta.png","path":".lf/scratch/screenshots/desktop-work-unbound-turn-wide-terracotta.png","sha256":"1bac36ce0392c8ba58d7158137c4b85af475cce9aa21e2aaa6b4779366d86b39","width":2880,"height":1800,"mime":"image/png"},{"src":"screenshots/ios/chat-checkout-patch-Loopflow-Dark.png","path":".lf/scratch/screenshots/ios/chat-checkout-patch-Loopflow-Dark.png","sha256":"0ec21416cffa3f0765d8733dbc0fc0768ee2280a1bf2faba3b1261ffcb8e7eb8","width":1125,"height":2532,"mime":"image/png"},{"src":"screenshots/ios/task-diff-Loopflow-Light.png","path":".lf/scratch/screenshots/ios/task-diff-Loopflow-Light.png","sha256":"2b99d7ec9cff83b38161e3505665c6e2d5f495e94bf64b4fda4cce3db80f5ded","width":1170,"height":2532,"mime":"image/png"}],"base":"8cc1ba896a295e0f2d217682621c68998fce10db","head":"c81d3c626f","path":".lf/scratch/ship-review.html","build_id":"8d540c0148f51737","controls":[{"kind":"choice","id":"d1","label":"1. Wire token base: \"parent\" on workspace.changes / workspace.diff","reference":"`.lf/scratch/ship-review.html` § 1. Wire token base: \"parent\" on workspace.changes / workspace.diff: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d2","label":"2. Turn diffs after all live Workspaces of the repository are removed","reference":"`.lf/scratch/ship-review.html` § 2. Turn diffs after all live Workspaces of the repository are removed: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d3","label":"3. Unify Companion Files and Changes checkout memory","reference":"`.lf/scratch/ship-review.html` § 3. Unify Companion Files and Changes checkout memory: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":65,"min_revision":65}}</script>
 <script>
 (function () {
   "use strict";

@@ -1436,39 +1436,39 @@ pub(crate) fn replace_exclude(
 }
 
 fn updated_excludes(mut bytes: Vec<u8>, former: Option<&str>, entry: &str) -> Option<Vec<u8>> {
-    let lines = bytes.split_inclusive(|byte| *byte == b'\n');
-    let matches = |line: &[u8], rule: &str| {
-        let line = line.strip_suffix(b"\n").unwrap_or(line);
-        line.strip_suffix(b"\r").unwrap_or(line) == rule.as_bytes()
-    };
-    // gitignore(5) already roots patterns with a middle slash. A trailing
-    // slash alone doesn't count: target/ also matches nested directories.
+    // A middle slash already roots a Git pattern. A trailing slash alone
+    // doesn't count because target/ also matches nested directories.
     let equivalent = entry
         .strip_prefix('/')
-        .filter(|rest| !rest.starts_with(['#', '!']) && rest.trim_end_matches('/').contains('/'));
-    let same_rule =
-        |line: &[u8]| matches(line, entry) || equivalent.is_some_and(|old| matches(line, old));
-    let obsolete = |line: &[u8]| former.is_some_and(|old| matches(line, old));
+        .filter(|rest| !rest.starts_with(['#', '!']) && rest.trim_end_matches('/').contains('/'))
+        .map(str::as_bytes);
+    let former = former.map(str::as_bytes);
+    let entry = entry.as_bytes();
+    let same_rule = |rule: &[u8]| rule == entry || Some(rule) == equivalent;
+    let lines = bytes.split_inclusive(|byte| *byte == b'\n').map(|line| {
+        let rule = line.strip_suffix(b"\n").unwrap_or(line);
+        let rule = rule.strip_suffix(b"\r").unwrap_or(rule);
+        (line, rule)
+    });
+
+    // Git's last match wins. Keep its position relative to negations.
     let mut last = None;
     let mut changed = false;
-    for (index, line) in lines.clone().enumerate() {
-        if same_rule(line) {
-            changed |= last.is_some() || !matches(line, entry);
+    for (index, (_, rule)) in lines.clone().enumerate() {
+        if same_rule(rule) {
+            changed |= last.is_some() || rule != entry;
             last = Some(index);
         } else {
-            changed |= obsolete(line);
+            changed |= Some(rule) == former;
         }
     }
     if changed {
-        // Git's last match wins. Moving the rule past a negation changes it.
         let mut result = Vec::with_capacity(bytes.len() + 1);
-        for (index, line) in lines.enumerate() {
+        for (index, (line, rule)) in lines.enumerate() {
             if Some(index) == last {
-                if !matches(line, entry) {
-                    result.push(b'/');
-                }
-                result.extend_from_slice(line);
-            } else if !same_rule(line) && !obsolete(line) {
+                result.extend_from_slice(entry);
+                result.extend_from_slice(&line[rule.len()..]);
+            } else if !same_rule(rule) && Some(rule) != former {
                 result.extend_from_slice(line);
             }
         }
@@ -1480,7 +1480,7 @@ fn updated_excludes(mut bytes: Vec<u8>, former: Option<&str>, entry: &str) -> Op
         if !bytes.is_empty() && !bytes.ends_with(b"\n") {
             bytes.push(b'\n');
         }
-        bytes.extend(entry.as_bytes());
+        bytes.extend_from_slice(entry);
         bytes.push(b'\n');
     }
     Some(bytes)

@@ -237,6 +237,7 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_continuity.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_live_tail.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_turn_diffs.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_turn_changes.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_turn_patch.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_turn_fork.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_review.json"),
@@ -288,6 +289,11 @@ const RESPONSES: &[(&str, &str, &str)] = &[
         "session_turn_diffs_answer",
         "session.turn_diffs",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_turn_diffs_answer.json"),
+    ),
+    (
+        "session_turn_changes_answer",
+        "session.turn_changes",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_turn_changes_answer.json"),
     ),
     (
         "work_review_pr_answer",
@@ -863,6 +869,16 @@ mod tests {
                 &["workspace_id", "machine", "base", "head", "path", "draft"][..],
             ),
             (
+                "session_turn_changes",
+                &[
+                    "session_id",
+                    "work_id",
+                    "machine",
+                    "before_oid",
+                    "after_oid",
+                ][..],
+            ),
+            (
                 "session_turn_patch",
                 &[
                     "session_id",
@@ -870,6 +886,7 @@ mod tests {
                     "machine",
                     "before_oid",
                     "after_oid",
+                    "path",
                 ][..],
             ),
             ("checkpoint_get", &["work_id", "machine"][..]),
@@ -943,6 +960,20 @@ mod tests {
         assert_eq!(serde_json::to_value(&fork).unwrap(), result);
         result["work"] = fork.identifier.into();
         assert!(serde_json::from_value::<TurnFork>(result).is_err());
+    }
+
+    #[test]
+    fn turn_files_require_explicit_rename_and_line_fields() {
+        use loopflow_model::contract::SessionTurnFile;
+        let fixture = fixtures().remove("session_turn_changes_answer").unwrap();
+        let files: Vec<SessionTurnFile> =
+            serde_json::from_value(fixture["result"].clone()).unwrap();
+        assert_eq!(serde_json::to_value(&files).unwrap(), fixture["result"]);
+        for field in ["old_path", "lines"] {
+            let mut binary = fixture["result"][1].clone();
+            binary.as_object_mut().unwrap().remove(field);
+            assert!(serde_json::from_value::<SessionTurnFile>(binary).is_err());
+        }
     }
 
     #[test]

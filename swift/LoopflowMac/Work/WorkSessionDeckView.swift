@@ -702,8 +702,7 @@ private struct WorkSessionPane: View {
         let query = deck.query
         let key = presentation.key
         let projection = window.store.projection
-        let choices = projection.checkouts(for: address.place).filter { $0.machine == address.machine }
-        let files = choices.count == 1 ? choices.first : nil
+        let files = projection.checkout(for: address)
         let forkTurn = key.task.map { task -> SessionChatActions.ForkTurn in
             { afterOID in
                 try await query.forkTurn(session: key.sessionId, task: task, machine: key.machineId, afterOID: afterOID)
@@ -742,18 +741,16 @@ private struct WorkSessionPane: View {
                     )
                 )
             },
-            openChanges: files.map { files in
-                { before, after in
-                    window.navigate(to: .init(place: selection, target: .changes(checkout: files,
-                        turn: .init(before: before, after: after))))
-                }
+            openChanges: { before, after in
+                let turn = ViewAddress.Turn(machine: address.machine, session: address.id, before: before, after: after)
+                window.navigate(to: .init(place: selection, target: .turn(turn)))
             },
             readTurnDiffs: {
                 try await query.sessionTurnDiffs(session: key.sessionId, task: key.task, machine: key.machineId)
             },
             readPatch: { before, after in
                 try await query.sessionTurnPatch(session: key.sessionId, task: key.task, machine: key.machineId,
-                                                 before: before, after: after)
+                                                 before: before, after: after, path: nil)
             },
             completions: { trigger in
                 switch trigger.kind {

@@ -1,5 +1,10 @@
 import Foundation
 
+public struct ChangedLines: Codable, Hashable, Sendable {
+    public let added: Int
+    public let removed: Int
+}
+
 /// One path changed from a Workspace's immutable base commit.
 public struct WorkspaceChangedFile: Codable, Sendable, Identifiable, Hashable {
     public var id: String { path }
@@ -12,10 +17,6 @@ public struct WorkspaceChangedFile: Codable, Sendable, Identifiable, Hashable {
     public let untracked: Bool
     /// Runs of changed lines in the file's patch, known before its lines are read.
     public let changes: Int
-    public struct ChangedLines: Codable, Hashable, Sendable {
-        public let added: Int
-        public let removed: Int
-    }
     public let lines: ChangedLines?
 
     public init(from decoder: Decoder) throws {

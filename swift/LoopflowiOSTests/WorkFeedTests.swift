@@ -696,6 +696,7 @@ actor HeldServer: ServerCarrier {
             turnDiffReads.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
             answer(id, result: turnDiffs)
         case "request" where kind == "session.turn_patch":
+            XCTAssertTrue(operation?["path"] is NSNull)
             let base = try XCTUnwrap(operation?["before_oid"] as? String)
             let head = try XCTUnwrap(operation?["after_oid"] as? String)
             patchReads.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])

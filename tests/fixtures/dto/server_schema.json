@@ -373,6 +373,7 @@
       ]
     },
     "ChangedLines": {
+      "additionalProperties": false,
       "properties": {
         "added": {
           "format": "uint64",
@@ -6637,12 +6638,12 @@
         },
         {
           "additionalProperties": false,
-          "description": "The patch between one turn's two retained checkout captures.",
+          "description": "Source files changed between one turn's two retained checkout captures.",
           "examples": [
             {
               "after_oid": "9876543210987654321098765432109876543210",
               "before_oid": "0123456789012345678901234567890123456789",
-              "kind": "session.turn_patch",
+              "kind": "session.turn_changes",
               "machine": null,
               "session_id": "session_00000000000000000000000000000001",
               "work_id": "task_00000000000040008000000000000015"
@@ -6656,7 +6657,7 @@
               "type": "string"
             },
             "kind": {
-              "const": "session.turn_patch",
+              "const": "session.turn_changes",
               "type": "string"
             },
             "machine": {
@@ -6686,6 +6687,106 @@
             "machine",
             "before_oid",
             "after_oid"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "items": {
+              "$ref": "#/$defs/SessionTurnFile"
+            },
+            "type": "array"
+          },
+          "x-result-example": [
+            {
+              "lines": {
+                "added": 14,
+                "removed": 0
+              },
+              "old_path": null,
+              "path": "src/retry.rs"
+            },
+            {
+              "lines": null,
+              "old_path": null,
+              "path": "assets/icon.png"
+            },
+            {
+              "lines": {
+                "added": 4,
+                "removed": 2
+              },
+              "old_path": "src/delay.rs",
+              "path": "src/backoff.rs"
+            }
+          ],
+          "x-runs": "on_machine_or_work",
+          "x-subscribable": false
+        },
+        {
+          "additionalProperties": false,
+          "description": "The patch between one turn's two retained checkout captures.",
+          "examples": [
+            {
+              "after_oid": "9876543210987654321098765432109876543210",
+              "before_oid": "0123456789012345678901234567890123456789",
+              "kind": "session.turn_patch",
+              "machine": null,
+              "path": null,
+              "session_id": "session_00000000000000000000000000000001",
+              "work_id": "task_00000000000040008000000000000015"
+            }
+          ],
+          "properties": {
+            "after_oid": {
+              "type": "string"
+            },
+            "before_oid": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "session.turn_patch",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "path": {
+              "description": "Null reads the whole turn.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "session_id": {
+              "$ref": "#/$defs/LfSessionId"
+            },
+            "work_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "session_id",
+            "work_id",
+            "machine",
+            "before_oid",
+            "after_oid",
+            "path"
           ],
           "type": "object",
           "x-audience": "public",
@@ -14975,6 +15076,37 @@
       ],
       "type": "object"
     },
+    "SessionTurnFile": {
+      "additionalProperties": false,
+      "properties": {
+        "lines": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChangedLines"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Binary files have no line counts."
+        },
+        "old_path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "old_path",
+        "lines"
+      ],
+      "type": "object"
+    },
     "SessionWorkspace": {
       "properties": {
         "id": {
@@ -22572,8 +22704,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 68,
-  "x-revision": 68,
+  "x-min-revision": 69,
+  "x-revision": 69,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

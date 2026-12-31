@@ -39,3 +39,27 @@ public struct SessionTurnDiff: Codable, Hashable, Sendable {
         try fields.encode(turn, forKey: .turn)
     }
 }
+
+public struct SessionTurnFile: Codable, Hashable, Sendable {
+    public let path: String
+    public let oldPath: String?
+    public let lines: ChangedLines?
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case path, oldPath = "old_path", lines
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        path = try fields.decode(String.self, forKey: .path)
+        oldPath = try fields.decode(String?.self, forKey: .oldPath)
+        lines = try fields.decode(ChangedLines?.self, forKey: .lines)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(path, forKey: .path)
+        try fields.encode(oldPath, forKey: .oldPath)
+        try fields.encode(lines, forKey: .lines)
+    }
+}

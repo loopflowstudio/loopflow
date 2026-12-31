@@ -9,6 +9,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use isolated_lf::{isolated_lf, isolated_read as read, Server};
+use loopflow_execution::git::{git_stdout, turn_snapshots::Boundary};
+use loopflow_model::id::LfSessionId;
 use loopflow_test_support::TestRepo;
 use serde_json::Value;
 use support::{register_task_with_pr, EnvGuard};
@@ -1443,12 +1445,41 @@ fn headless_session_transcript_and_steering_follow_the_recorded_end() {
     );
 }
 
+// Publish the staged tree under a retained ref without advancing HEAD or
+// depending on the live recorder's best-effort capture deadline.
+fn publish_turn_snapshot(cwd: &Path, session: &LfSessionId, boundary: Boundary) {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap();
+    let git = |args: &[&str]| git_stdout(cwd, args).unwrap().trim().to_owned();
+    let head = git(&["rev-parse", "HEAD"]);
+    git(&["add", "."]);
+    let tree = git(&["write-tree"]);
+    let message = serde_json::json!({
+        "version": 1,
+        "session_id": session,
+        "boundary": boundary,
+        "recorded_at": now.as_secs(),
+        "head_oid": head,
+    });
+    let oid = git(&[
+        "commit-tree",
+        &tree,
+        "-p",
+        &head,
+        "-m",
+        &message.to_string(),
+    ]);
+    let reference = format!("refs/lf/turns/{session}/{:020}", now.as_nanos());
+    git(&["update-ref", &reference, &oid, ""]);
+}
+
 #[test]
 fn turn_pair_matches_chat_for_a_bound_session_in_an_unbound_checkout() {
     use loopflow::lf::commands::read::Read;
     use loopflow_execution::machine::client::Connection;
     use loopflow_execution::ops::workspace::files::WorkspaceChangesSnapshot;
-    use loopflow_model::contract::SessionTurnDiff;
+    use loopflow_model::contract::{SessionTurnDiff, SessionTurnFile};
 
     let home = tempfile::tempdir().unwrap();
     let _env = EnvGuard::with_home(&[], Some(home.path()));
@@ -1476,45 +1507,16 @@ fn turn_pair_matches_chat_for_a_bound_session_in_an_unbound_checkout() {
     let workspace = store.workspace_at(&cwd).unwrap().unwrap();
     assert!(workspace.work_id.is_none());
     drop(db);
-    // Exercise the read endpoints with published snapshots without relying
-    // on the live capture deadline under CI load.
     let base = repo.head_sha();
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap();
-    let snapshot = |boundary, sequence| {
-        repo.stage_all();
-        repo.commit(
-            &serde_json::json!({
-                "version": 1,
-                "session_id": session.id,
-                "boundary": boundary,
-                "recorded_at": now.as_secs(),
-                "head_oid": base,
-            })
-            .to_string(),
-        );
-        let reference = format!("refs/lf/turns/{}/{sequence:020}", session.id);
-        let output = std::process::Command::new("git")
-            .current_dir(&cwd)
-            .args(["update-ref", &reference, "HEAD"])
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-    };
     repo.create_file("source.txt", "before\n");
     repo.create_file(".lf/note", "old note\n");
-    snapshot("start", now.as_nanos());
+    publish_turn_snapshot(&cwd, &session.id, Boundary::Start);
     repo.create_file(".lf/note", "new note\n");
     repo.stage_all();
     repo.commit("Update the tracked Loopflow note");
     repo.create_file("source.txt", "after\n");
     repo.create_file("new.txt", "new\n");
-    snapshot("end", now.as_nanos() + 1);
+    publish_turn_snapshot(&cwd, &session.id, Boundary::End);
     repo.create_file("later.txt", "outside the interval\n");
     drop(store);
 
@@ -1524,19 +1526,25 @@ fn turn_pair_matches_chat_for_a_bound_session_in_an_unbound_checkout() {
         .set_read_timeout(Some(Duration::from_secs(10)))
         .unwrap();
     let mut query = |read: Read| client.query(read).unwrap().result;
-    let diffs: Vec<SessionTurnDiff> = serde_json::from_value(query(Read::SessionTurnDiffs {
+    let [diff]: [SessionTurnDiff; 1] = serde_json::from_value(query(Read::SessionTurnDiffs {
         session_id: session.id.clone(),
         work_id: Some(registered.task.id.clone()),
         machine: None,
     }))
     .unwrap();
-    let [diff] = diffs.as_slice() else {
-        panic!("expected one diff: {diffs:?}")
-    };
     assert_eq!((diff.files, diff.added, diff.removed), (2, 2, 1));
-    let before = diff.before_oid.clone().unwrap();
-    let after = diff.after_oid.clone().unwrap();
+    let before = diff.before_oid.unwrap();
+    let after = diff.after_oid.unwrap();
+    let files: Vec<SessionTurnFile> = serde_json::from_value(query(Read::SessionTurnChanges {
+        session_id: session.id.clone(),
+        work_id: Some(registered.task.id.clone()),
+        machine: None,
+        before_oid: before.clone(),
+        after_oid: after.clone(),
+    }))
+    .unwrap();
     let card = query(Read::SessionTurnPatch {
+        path: None,
         session_id: session.id,
         work_id: Some(registered.task.id),
         machine: None,
@@ -1552,22 +1560,8 @@ fn turn_pair_matches_chat_for_a_bound_session_in_an_unbound_checkout() {
         .filter_map(|line| line.strip_prefix("+++ b/"))
         .collect();
     assert_eq!(card_paths, ["new.txt", "source.txt"]);
-
-    let mut patch = |path| {
-        query(Read::WorkspaceDiff {
-            base: before.clone(),
-            head: Some(after.clone()),
-            workspace_id: workspace.id.clone(),
-            machine: None,
-            path,
-            draft: None,
-        })
-    };
-    assert_eq!(patch(None), card);
-    let excluded = patch(Some(".lf/note".into()));
-    assert_eq!(excluded["patch"], "");
-    assert_eq!(excluded["binary"], false);
-    assert_eq!(excluded["truncated"], false);
+    let paths: Vec<_> = files.iter().map(|file| file.path.as_str()).collect();
+    assert_eq!(paths, card_paths);
 
     let mut changes = |base, head| -> WorkspaceChangesSnapshot {
         serde_json::from_value(query(Read::WorkspaceChanges {
@@ -1578,11 +1572,6 @@ fn turn_pair_matches_chat_for_a_bound_session_in_an_unbound_checkout() {
         }))
         .unwrap()
     };
-    let turn = changes(before, Some(after));
-    let paths: Vec<_> = turn.files.iter().map(|file| file.path.as_str()).collect();
-    assert_eq!(paths.len() as u64, diff.files);
-    assert_eq!(paths, card_paths);
-
     let all = changes("parent".into(), None);
     assert_eq!(all.base_commit, base);
     assert!(all
@@ -1593,19 +1582,38 @@ fn turn_pair_matches_chat_for_a_bound_session_in_an_unbound_checkout() {
         .files
         .iter()
         .any(|file| file.path == "later.txt" && file.untracked));
+
+    // The same commits compared as a Workspace include the tracked note.
+    let fixed = changes(before.clone(), Some(after.clone()));
+    assert_eq!(
+        fixed
+            .files
+            .iter()
+            .map(|file| file.path.as_str())
+            .collect::<Vec<_>>(),
+        [".lf/note", "new.txt", "source.txt"]
+    );
+    let note = query(Read::WorkspaceDiff {
+        workspace_id: workspace.id,
+        machine: None,
+        base: before,
+        head: Some(after),
+        path: Some(".lf/note".into()),
+        draft: None,
+    });
+    assert!(note["patch"]
+        .as_str()
+        .unwrap()
+        .contains("-old note\n+new note\n"));
 }
 
 #[test]
 fn turn_patch_and_fork_survive_removing_the_last_workspace() {
     use loopflow::lf::commands::{read::Read, write::Write};
     use loopflow_execution::engine::{Error, ErrorCode};
-    use loopflow_execution::git::{
-        git_stdout,
-        turn_snapshots::{record, Boundary},
-    };
     use loopflow_execution::machine::client::Connection;
     use loopflow_execution::ops::{turn_fork::TurnFork, workspace::files::WorkspaceDiffSnapshot};
-    use loopflow_model::contract::SessionTurnDiff;
+    use loopflow_model::contract::{SessionTurnDiff, SessionTurnFile};
     use serde_json::json;
 
     let home = tempfile::tempdir().unwrap();
@@ -1613,6 +1621,7 @@ fn turn_patch_and_fork_survive_removing_the_last_workspace() {
     std::env::set_var("LF_HOME", home.path().canonicalize().unwrap());
     let root = tempfile::tempdir().unwrap();
     let repo = TestRepo::new_in(root.path());
+    repo.create_file("untouched.txt", "unchanged\n");
     repo.create_file("source.txt", "before\n");
     repo.create_file(".lf/note", "old\n");
     repo.stage_all();
@@ -1640,14 +1649,20 @@ fn turn_patch_and_fork_survive_removing_the_last_workspace() {
     )
     .unwrap();
 
-    record(&store, &cwd, session.clone(), Boundary::Start, None);
+    publish_turn_snapshot(&cwd, &session, Boundary::Start);
     // Commit the note so the two captured trees really differ inside .lf.
     fs::write(cwd.join(".lf/note"), "new note\n").unwrap();
     git_stdout(&cwd, &["commit", "-qm", "Update note", "--", ".lf/note"]).unwrap();
     let head = git_stdout(&cwd, &["rev-parse", "HEAD"]).unwrap();
     fs::write(cwd.join("source.txt"), "after\n").unwrap();
     fs::write(cwd.join("new.txt"), "new\n").unwrap();
-    record(&store, &cwd, session.clone(), Boundary::End, None);
+    publish_turn_snapshot(&cwd, &session, Boundary::End);
+
+    publish_turn_snapshot(&cwd, &session, Boundary::Start);
+    fs::rename(cwd.join("new.txt"), cwd.join("[id].txt")).unwrap();
+    fs::write(cwd.join("i.txt"), "unrelated\n").unwrap();
+    fs::write(cwd.join("binary.dat"), [0, 1, 2]).unwrap();
+    publish_turn_snapshot(&cwd, &session, Boundary::End);
     git_stdout(
         repo.path(),
         &["worktree", "remove", "--force", cwd.to_str().unwrap()],
@@ -1662,7 +1677,7 @@ fn turn_patch_and_fork_survive_removing_the_last_workspace() {
 
     let _server = Server::start(root.path(), home.path());
     let mut client = Connection::open().unwrap();
-    let [diff]: [SessionTurnDiff; 1] = serde_json::from_value(
+    let [diff, rename]: [SessionTurnDiff; 2] = serde_json::from_value(
         client
             .query(Read::SessionTurnDiffs {
                 session_id: session.clone(),
@@ -1676,47 +1691,95 @@ fn turn_patch_and_fork_survive_removing_the_last_workspace() {
     assert_eq!((diff.files, diff.added, diff.removed), (2, 2, 1));
     let before = diff.before_oid.as_deref().unwrap();
     let after = diff.after_oid.as_deref().unwrap();
-    let request = |session_id, before: &str, after: &str| Read::SessionTurnPatch {
-        session_id,
+    let changes = |before: &str, after: &str| Read::SessionTurnChanges {
+        session_id: session.clone(),
         work_id: Some(task.id.clone()),
         machine: None,
         before_oid: before.to_owned(),
         after_oid: after.to_owned(),
     };
-    let patch: WorkspaceDiffSnapshot = serde_json::from_value(
-        client
-            .query(request(session.clone(), before, after))
-            .unwrap()
-            .result,
-    )
-    .unwrap();
-    assert_eq!(patch.base_commit, before);
-    assert_eq!(patch.head_commit.as_deref(), Some(after));
-    assert_eq!(patch.path, None);
-    assert!(patch.patch.contains("-before\n+after\n"));
-    assert!(patch.patch.contains("+++ b/new.txt\n"));
-    assert!(!patch.patch.contains(".lf/"));
+    let files: Vec<SessionTurnFile> =
+        serde_json::from_value(client.query(changes(before, after)).unwrap().result).unwrap();
+    let paths: Vec<_> = files.iter().map(|file| file.path.as_str()).collect();
+    assert_eq!(paths, ["new.txt", "source.txt"]);
+    assert_eq!(files.len() as u64, diff.files);
+    let lines = files.iter().map(|file| file.lines.unwrap());
+    assert_eq!(
+        lines.clone().map(|line| line.added).sum::<u64>(),
+        diff.added
+    );
+    assert_eq!(lines.map(|line| line.removed).sum::<u64>(), diff.removed);
+
+    let from = rename.before_oid.as_deref().unwrap();
+    let to = rename.after_oid.as_deref().unwrap();
+    let renamed: Vec<SessionTurnFile> =
+        serde_json::from_value(client.query(changes(from, to)).unwrap().result).unwrap();
+    let file = |path: &str| renamed.iter().find(|file| file.path == path).unwrap();
+    assert_eq!(file("[id].txt").old_path.as_deref(), Some("new.txt"));
+    assert_eq!(file("binary.dat").lines, None);
+
+    let request =
+        |session_id, before: &str, after: &str, path: Option<&str>| Read::SessionTurnPatch {
+            path: path.map(str::to_owned),
+            session_id,
+            work_id: Some(task.id.clone()),
+            machine: None,
+            before_oid: before.to_owned(),
+            after_oid: after.to_owned(),
+        };
+    let mut patch = |before, after, path| {
+        let patch: WorkspaceDiffSnapshot = serde_json::from_value(
+            client
+                .query(request(session.clone(), before, after, path))
+                .unwrap()
+                .result,
+        )
+        .unwrap();
+        assert_eq!(patch.base_commit, before);
+        assert_eq!(patch.head_commit.as_deref(), Some(after));
+        assert_eq!(patch.path.as_deref(), path);
+        patch
+    };
+    let whole = patch(before, after, None);
+    assert!(whole.patch.contains("-before\n+after\n"));
+    assert!(whole.patch.contains("+++ b/new.txt\n"));
+    assert!(!whole.patch.contains(".lf/"));
+
+    let source = patch(before, after, Some("source.txt"));
+    assert!(source.patch.contains("-before\n+after\n"));
+    assert!(!source.patch.contains("new.txt"));
+    for path in [".lf/note", "untouched.txt", "../x", "/abs", ""] {
+        let empty = patch(before, after, Some(path));
+        assert!(empty.patch.is_empty() && !empty.binary && !empty.truncated);
+    }
+    let renamed = patch(from, to, Some("[id].txt"));
+    assert!(renamed
+        .patch
+        .contains("rename from new.txt\nrename to [id].txt"));
+    assert!(!renamed.patch.contains("i.txt"));
+    assert!(patch(from, to, Some("binary.dat")).binary);
 
     let missing = client
-        .query(request("missing".into(), before, after))
+        .query(request("missing".into(), before, after, None))
         .unwrap_err()
         .downcast::<Error>()
         .unwrap();
     assert_eq!(missing.code, ErrorCode::NotFound);
     assert_eq!(missing.data, Some(json!({"id": "missing"})));
     let unretained = |client: &mut Connection, before: &str, after: &str| {
-        let error = client
-            .query(request(session.clone(), before, after))
-            .unwrap_err()
-            .downcast::<Error>()
-            .unwrap();
-        assert_eq!(error.code, ErrorCode::NotFound);
-        assert_eq!(
-            error.data,
-            Some(json!({
-                "session_id": session, "before_oid": before, "after_oid": after,
-            }))
-        );
+        for read in [
+            request(session.clone(), before, after, None),
+            changes(before, after),
+        ] {
+            let error = client.query(read).unwrap_err().downcast::<Error>().unwrap();
+            assert_eq!(error.code, ErrorCode::NotFound);
+            assert_eq!(
+                error.data,
+                Some(json!({
+                    "session_id": session, "before_oid": before, "after_oid": after,
+                }))
+            );
+        }
     };
     unretained(&mut client, &base, after);
     unretained(&mut client, before, head.trim());
@@ -1771,7 +1834,6 @@ fn session_live_tail_tracks_canonical_flushes_on_either_side_of_a_repaint() {
     use loopflow_execution::transport::registry::{self, Registry, Start};
     use loopflow_execution::transport::wire::{self, Incoming, Request, Tag};
     use loopflow_harness::HarnessKind;
-    use loopflow_model::id::LfSessionId;
     use serde_json::json;
     use sha2::{Digest, Sha256};
 
@@ -2204,7 +2266,6 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
     use loopflow_execution::engine::{Error, ErrorCode};
     use loopflow_execution::machine::client::Connection;
     use loopflow_model::contract::{ContinuitySeat, DraftText, SteerTarget, TranscriptItemKey};
-    use loopflow_model::id::LfSessionId;
     use serde_json::json;
 
     let home = tempfile::tempdir().unwrap();
@@ -3513,6 +3574,7 @@ fn server_operations_match_their_lf_commands() {
         Read::SessionContinuity { .. }
         | Read::SessionLiveTail { .. }
         | Read::SessionTurnDiffs { .. }
+        | Read::SessionTurnChanges { .. }
         | Read::SessionTurnPatch { .. } => {
             unreachable!("ephemeral Session state is exercised over the wire")
         }

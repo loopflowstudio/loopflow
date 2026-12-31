@@ -394,23 +394,101 @@ class Catalog:
         ordered = self.ordered()
         if before is not None:
             ordered = ordered[: ordered.index(before)]
-        conn = sqlite3.connect(":memory:")
-        conn.execute(
-            "CREATE TABLE schema_migrations (version TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)"
-        )
-        for name in ordered:
-            _apply(conn, name, self.files[name].decode())
+        conn = migration_connection()
+        try:
+            for name in ordered:
+                apply_migration(conn, name, self.files[name].decode())
+        except ValueError as error:
+            _fail(str(error))
         return conn
 
 
-def _apply(conn: sqlite3.Connection, name: str, sql: str) -> None:
+def migration_connection() -> sqlite3.Connection:
+    conn = sqlite3.connect(":memory:")
+    # Apple's SQLite defaults to legacy renames, leaving references to renamed tables stale.
+    conn.execute("PRAGMA legacy_alter_table = OFF")
+    conn.execute(
+        "CREATE TABLE schema_migrations (version TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)"
+    )
+    return conn
+
+
+_DROP_NOT_NULL = re.compile(r"^ALTER TABLE (\w+) ALTER COLUMN (\w+) DROP NOT NULL;$", re.MULTILINE)
+
+
+def apply_migration(conn: sqlite3.Connection, name: str, sql: str) -> None:
+    """Only pre-3.53 SQLite needs a rebuild for the DROP NOT NULL statements in history."""
     try:
-        conn.executescript(sql)
+        start = 0
+        if sqlite3.sqlite_version_info < (3, 53, 0):
+            for match in _DROP_NOT_NULL.finditer(sql):
+                conn.executescript(sql[start : match.start()])
+                _drop_not_null(conn, match[1], match[2])
+                start = match.end()
+        conn.executescript(sql[start:])
     except sqlite3.Error as error:
-        _fail(
+        raise ValueError(
             f"{name} does not apply over the schema before it"
             f" (SQLite {sqlite3.sqlite_version}): {error}"
-        )
+        ) from error
+
+
+def _nullable(create: str, column: str) -> str:
+    # Only a column-level constraint can be removed. Leave CHECK (c IS NOT NULL) alone.
+    name = re.compile(rf"\s*{re.escape(column)}\b", re.IGNORECASE)
+    depth = 0
+    target = False
+    for token in re.finditer(r"'(?:''|[^'])*'|[(),]|(\s+NOT\s+NULL\b)", create, re.IGNORECASE):
+        if depth == 1 and target:
+            if token[1]:
+                return create[: token.start()] + create[token.end() :]
+            if token[0] in (",", ")"):
+                return create  # Already nullable.
+        if token[0] == "(":
+            depth += 1
+        elif token[0] == ")":
+            depth -= 1
+        if depth == 1 and token[0] in ("(", ","):
+            target = name.match(create, token.end()) is not None
+    raise sqlite3.OperationalError(f"no such column: {column}")
+
+
+def _drop_not_null(conn: sqlite3.Connection, table: str, column: str) -> None:
+    row = conn.execute(
+        "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = ?", (table,)
+    ).fetchone()
+    if row is None:
+        raise sqlite3.OperationalError(f"no such table: {table}")
+    create = _nullable(row[0], column)
+    if create == row[0]:
+        return
+    attached = conn.execute(
+        "SELECT sql FROM sqlite_schema WHERE tbl_name = ?"
+        " AND type IN ('index', 'trigger') AND sql IS NOT NULL",
+        (table,),
+    ).fetchall()
+    # table_info omits generated columns, which SQLite computes on insert.
+    columns = ", ".join(
+        _quote(name) for (name,) in conn.execute("SELECT name FROM pragma_table_info(?)", (table,))
+    )
+    table = _quote(table)
+    # Keep other tables' foreign keys, views and triggers pointing at the original name.
+    foreign_keys = conn.execute("PRAGMA foreign_keys").fetchone()[0]
+    legacy_alter = conn.execute("PRAGMA legacy_alter_table").fetchone()[0]
+    conn.execute("PRAGMA foreign_keys = OFF")
+    conn.execute("PRAGMA legacy_alter_table = ON")
+    try:
+        with conn:
+            conn.execute("BEGIN")
+            conn.execute(f"ALTER TABLE {table} RENAME TO __replay_old")
+            conn.execute(create)
+            conn.execute(f"INSERT INTO {table} ({columns}) SELECT {columns} FROM __replay_old")
+            conn.execute("DROP TABLE __replay_old")
+            for (sql,) in attached:
+                conn.execute(sql)
+    finally:
+        conn.execute(f"PRAGMA legacy_alter_table = {legacy_alter}")
+        conn.execute(f"PRAGMA foreign_keys = {foreign_keys}")
 
 
 def _schema(conn: sqlite3.Connection) -> Schema:
@@ -510,7 +588,7 @@ def _check_staging(local: dict[str, bytes], catalog: Catalog, unmerged: list[str
     for name in unmerged:
         sql = local[name].decode()
         before = _schema(conn)
-        _apply(conn, name, sql)
+        apply_migration(conn, name, sql)
         after = _schema(conn)
         marks = _marks(name, sql)
         for verb, mark in marks:

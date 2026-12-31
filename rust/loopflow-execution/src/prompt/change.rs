@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use crate::error::GitError;
-use crate::git::git_stdout;
+use crate::git::{git_stdout, parse_numstat};
 use crate::output::format_int;
 use crate::prompt::count_tokens;
 
@@ -71,7 +71,12 @@ impl Change {
     pub fn read(repo: &Path, range: ChangeRange) -> Result<Self, GitError> {
         let range_arg = range.git_arg();
         let numstat = git_stdout(repo, &["diff", "--numstat", "-z", &range_arg])?;
-        let mut files = parse_numstat(&numstat);
+        let mut files = parse_numstat(&numstat, |path, renamed_from, lines| ChangedFile {
+            path,
+            renamed_from,
+            lines: lines.map(|lines| (lines.added, lines.removed)),
+            untracked: false,
+        })?;
         if range == ChangeRange::Uncommitted {
             files.extend(untracked_files(repo)?);
         }
@@ -175,34 +180,6 @@ fn untracked_files(repo: &Path) -> Result<Vec<ChangedFile>, GitError> {
             untracked: true,
         })
         .collect())
-}
-
-/// `--numstat -z` writes `added\tdeleted\tpath\0`, and for a rename an empty
-/// path followed by the old and new paths as their own fields.
-fn parse_numstat(numstat: &str) -> Vec<ChangedFile> {
-    let mut fields = numstat.split('\0');
-    let mut files = Vec::new();
-    while let Some(record) = fields.next() {
-        let mut parts = record.splitn(3, '\t');
-        let (Some(added), Some(deleted), Some(path)) = (parts.next(), parts.next(), parts.next())
-        else {
-            continue;
-        };
-        let (path, renamed_from) = if path.is_empty() {
-            let old = fields.next().unwrap_or_default();
-            let new = fields.next().unwrap_or_default();
-            (new, Some(old.to_owned()))
-        } else {
-            (path, None)
-        };
-        files.push(ChangedFile {
-            path: path.to_owned(),
-            renamed_from,
-            lines: added.parse().ok().zip(deleted.parse().ok()),
-            untracked: false,
-        });
-    }
-    files
 }
 
 /// A fence longer than any backtick run in `text`, so a patch that edits

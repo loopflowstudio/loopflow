@@ -21,3 +21,21 @@ pub struct SessionTurnDiff {
     #[serde(deserialize_with = "Option::deserialize")]
     pub turn: Option<TranscriptItemKey>,
 }
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ChangedLines {
+    pub added: u64,
+    pub removed: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SessionTurnFile {
+    pub path: String,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub old_path: Option<String>,
+    /// Binary files have no line counts.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub lines: Option<ChangedLines>,
+}

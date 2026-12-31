@@ -154,20 +154,17 @@ fn inline_captures(source: &File, id: &str, page: &Path, html: &mut String, limi
 }
 
 fn inline_attributes(source: &File, image: &StampedImage, available: usize) -> Result<String> {
-    let path = files::relative_path(&image.path)?;
-    ensure!(
-        path.starts_with(scratch::DIRECTORY),
-        "capture outside scratch"
-    );
-    let (file, meta) = scratch::open_file(source, path)?;
+    let (file, meta) = scratch::open_file(source, &image.path)?;
     let mut inline = format!(
         r#"{} src="data:{};base64,"#,
         image.dimension_attributes(),
         image.mime
     );
+    // Reserve the closing quote. Each four base64 characters hold three bytes.
+    let max_bytes = available.saturating_sub(inline.len() + 1) / 4 * 3;
     let len = meta.len();
     ensure!(
-        len <= available as u64 && inline.len() + (len as usize).div_ceil(3) * 4 + 1 <= available,
+        len <= max_bytes as u64,
         "capture exceeds remaining page budget"
     );
     let mut bytes = Vec::new();
@@ -253,6 +250,17 @@ mod tests {
         );
     }
 
+    fn fill_work_budget(retained: &Path, remaining: u64) {
+        fs::create_dir_all(retained).unwrap();
+        let used = WORK_BYTES - remaining;
+        for offset in (0..used).step_by(scratch::PAGE_BYTES as usize) {
+            File::create(retained.join(format!("{offset}.html")))
+                .unwrap()
+                .set_len((used - offset).min(scratch::PAGE_BYTES))
+                .unwrap();
+        }
+    }
+
     #[test]
     fn repeated_captures_must_fit_together_and_leave_room_for_a_smaller_sibling() {
         let checkout = tempfile::tempdir().unwrap();
@@ -265,25 +273,18 @@ mod tests {
             StampedImage::from_bytes(src, Path::new(scratch::DIRECTORY).join(src), bytes).unwrap()
         });
         let html = format!("<img{}>{}", images[0].attributes(), compiled(&images));
+        // Leave room for exactly one PNG. Both uses must be skipped together.
+        let room =
+            format!(r#"src="data:image/png;base64,{PNG}""#).len() - r#"data-lf-src="a.png""#.len();
         for limit in [scratch::PAGE_BYTES, 1024] {
             let home = tempfile::tempdir().unwrap();
             let retained = work_dir(home.path(), "work")
                 .unwrap()
                 .join(scratch::DIRECTORY);
-            fs::create_dir_all(&retained).unwrap();
             if limit < scratch::PAGE_BYTES {
-                for n in 0..8 {
-                    File::create(retained.join(format!("{n}.html")))
-                        .unwrap()
-                        .set_len(if n == 0 {
-                            scratch::PAGE_BYTES - limit
-                        } else {
-                            scratch::PAGE_BYTES
-                        })
-                        .unwrap();
-                }
+                fill_work_budget(&retained, limit);
             }
-            let input = format!("{html}{}", " ".repeat(limit as usize - 120 - html.len()));
+            let input = format!("{html}{}", " ".repeat(limit as usize - room - html.len()));
             fs::write(dir.join("qa.html"), &input).unwrap();
             retain(home.path(), "work", checkout.path()).unwrap();
             let output = fs::read_to_string(retained.join("qa.html")).unwrap();
@@ -343,14 +344,8 @@ mod tests {
         let root = work_dir(home.path(), "work").unwrap();
         let retained = root.join(scratch::DIRECTORY);
         let source = checkout.path().join(scratch::DIRECTORY);
-        fs::create_dir_all(&retained).unwrap();
+        fill_work_budget(&retained, 0);
         fs::create_dir_all(&source).unwrap();
-        for index in 0..8 {
-            File::create(retained.join(format!("{index}.html")))
-                .unwrap()
-                .set_len(scratch::PAGE_BYTES)
-                .unwrap();
-        }
         fs::write(source.join("new.html"), "over budget").unwrap();
         retain(home.path(), "work", checkout.path()).unwrap();
         assert!(!retained.join("new.html").exists());

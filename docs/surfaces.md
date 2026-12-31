@@ -188,11 +188,9 @@ serves hand-written HTML unchanged. Unstamped sibling files return `404`.
 
 Passing a raw `*.page.html` source to `lf page show` exits with the
 `lf page build` command instead of serving uncompiled tags. When a Task's PR
-merges, Loopflow [retains the HTML and inlines verified stamped captures
-within the retention budgets](work.md#review-pages-and-landed-work) for
-**Companion → Review** and `lf work review`. Embed images as `data:` URIs
-in hand-written pages to keep them visible after merge. Compiled pages report
-unavailable stamped captures inline.
+merges, Loopflow [retains pages and verified captures](work.md#review-pages-and-landed-work)
+for **Companion → Review** and `lf work review`. In hand-written pages, embed
+images as `data:` URIs to keep them visible after merge.
 
 To author or customize review pages and components, see
 [Build and customize review pages](orchestration.md#build-and-customize-review-pages)
@@ -620,7 +618,7 @@ workflow alongside it.
       time, then undated Work). **Show earlier** loads more. Select a row in
       **Open merged** or **Landed** to read its summary, retained review pages,
       and verification receipts. Retained pages open read-only from their
-      source Machine with stamped and embedded screenshots intact. Choose **Back to
+      source Machine with embedded screenshots intact. Choose **Back to
       landed Work** to return. When no local PR summary exists
       (for example, on a PR merged from a rental or an offline Machine),
       Review fetches the PR body and merge commit from GitHub on demand and

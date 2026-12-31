@@ -71,6 +71,8 @@ pub fn is_review_page(path: &Path) -> bool {
 pub(crate) const PAGE_BYTES: u64 = 8 << 20;
 
 pub(crate) fn open_file(root: &fs::File, path: &Path) -> anyhow::Result<(fs::File, fs::Metadata)> {
+    relative_path(path)?;
+    ensure!(path.starts_with(DIRECTORY), "file outside scratch");
     let (parent, name) = files::parent_directory(root, path)?;
     let file = files::open_file(&parent, &name)?;
     let meta = file.metadata()?;
@@ -83,11 +85,7 @@ pub(crate) fn read_review_page(
     path: &Path,
     remaining: u64,
 ) -> anyhow::Result<(String, SystemTime)> {
-    relative_path(path)?;
-    ensure!(
-        path.starts_with(DIRECTORY) && is_review_page(path),
-        "expected a scratch review page"
-    );
+    ensure!(is_review_page(path), "expected a scratch review page");
     let (file, meta) = open_file(root, path)?;
     let limit = PAGE_BYTES.min(remaining);
     ensure!(

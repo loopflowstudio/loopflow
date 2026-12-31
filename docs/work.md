@@ -563,8 +563,18 @@ with no PR whose Flow reached `end` stands the same way and reads
 `Finished · 1 child open`; once nothing under it is open it reads
 `Finished; complete the Task`.
 
-Running bare `lf work complete` on a parent with open children refuses, writes
-nothing, and lists the open descendant tree so grandchildren are not hidden:
+If a parent still has an unmerged PR, `lf work complete` checks a published PR
+fresh from GitHub and refuses on the PR (or reports an unreachable GitHub)
+before asking for `--children`, writing nothing and queuing nothing:
+
+```text
+$ lf work complete LOO-12
+Error: Task LOO-12 cannot complete: its pull request has not merged; merge it or abandon the Task
+```
+
+Once the parent’s PR has merged (or when the parent has no PR), running bare
+`lf work complete` on a parent with open children refuses, writes nothing, and
+lists the open descendant tree so grandchildren are not hidden:
 
 ```text
 $ lf work complete LOO-12
@@ -1595,12 +1605,14 @@ once a PR merges on a Task that stays open (conducting children, or after
 the next pass and opens the next PR linked to the same issue.
 
 `lf work complete` updates status only on a leaf Task (or queues completion if
-the leaf's PR is still open). On a parent with open children, bare
-`lf work complete` refuses and writes nothing; pass `--children rehome` to move
+the leaf's PR is still open). On a parent with open children, `lf work complete`
+refuses without writing or queuing if the parent's own PR is unmerged (reading
+a published PR fresh from GitHub first); otherwise bare `lf work complete`
+refuses and lists the open descendants. Pass `--children rehome` to move
 direct open children up to the nearest open ancestor (or top level) or
 `--children abandon` to mark merged descendants `done` and abandon the rest
 (refusing without writing if any descendant it would abandon has a running
-Flow, headless run, or active turn, or if the parent's own PR is unmerged).
+Flow, headless run, or active turn).
 `lf work complete --json` carries `children`: each affected child's row, its
 `outcome` (`done`, `abandoned`, or `rehomed`), and its own `children` (`[]`
 when none or when `rehomed`). `lf work abandon <WORK>` accepts the same

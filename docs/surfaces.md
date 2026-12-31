@@ -1269,7 +1269,10 @@ settling children.
 
 In the Desktop sidebar or Review’s **Open merged** list, **Complete** checks
 the Machine for open children. If the check fails, Desktop posts a Notice,
-keeps the selection and writes nothing. If there are children outside the
+keeps the selection and writes nothing. A parent whose recorded PR has not
+merged is left out of the sheet: **Complete** checks GitHub fresh and posts a
+refusal Notice without asking about its children, or opens the sheet if the PR
+merged since the last read. If any remaining parents have children outside the
 selection, one sheet lists them by parent. Your choice applies to the batch.
 
 - **Move Children** keeps children and their subtrees open. The button names
@@ -1282,10 +1285,10 @@ selection, one sheet lists them by parent. Your choice applies to the batch.
   The Machine refuses if any descendant it would abandon has live work.
 - **Cancel** keeps the selection and writes nothing.
 
-Desktop completes selected children first. If a child fails to complete or
-a new child arrives, the Machine can refuse the affected parent. Desktop
-checks those parents again and reopens the sheet with the updated list.
-Earlier completions stand.
+Desktop completes selected children first. If a child fails to complete,
+a new child arrives, or a skipped parent’s PR merged on GitHub, the Machine
+can refuse the affected parent. Desktop checks those parents again and opens
+the sheet with the updated list. Earlier completions stand.
 
 After a successful batch, the Notice offers **Reopen** for parents whose
 children moved or ended. **⌘Z** reopens the other Tasks completed in that

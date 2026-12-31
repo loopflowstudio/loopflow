@@ -510,8 +510,12 @@ public struct SessionChatView: View {
         // Keep the binding aligned with the requested edge until the row lands.
         .scrollPosition($position, anchor: joining ? .bottom : .top)
         .onScrollTargetVisibilityChange(idType: ChatTimelineTarget.self, threshold: 0.01) {
-            if let join, !visible.targets.isEmpty, $0.contains(.row(join)) { joining = false }
             visible.targets = $0
+        }
+        // Let the overlay consume the landing frame before it reports new scrolls.
+        // A taller pane may show extra replies below the shared one.
+        .onChange(of: joining ? visible.targets : []) { previous, current in
+            if let join, !previous.isEmpty, current.contains(.row(join)) { joining = false }
         }
         .onChange(of: join) { _, row in
             if row == nil { joining = false }

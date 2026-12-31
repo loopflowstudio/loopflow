@@ -462,7 +462,7 @@ struct SessionChatViewTests {
         #expect(model.lastSeenKey == place)
     }
 
-    @Test(arguments: [1, 3])
+    @Test(arguments: [1, 3, 4])
     func secondWindowJoinsTheSharedReadingPlace(pages: Int) async throws {
         try await checkWindowJoin(pages: pages, terminalAtBottom: nil)
     }
@@ -490,6 +490,8 @@ struct SessionChatViewTests {
         else { model.hosts.set(.init(showing: .chat, covered: false), for: second) }
         let joining = host(ChatMount(mode: mode, model: model, actions: actions()).environment(\.chatHost, second))
         defer { joining.contentView = nil }
+        // At the start of the transcript a taller pane has more replies below the shared one.
+        if pages == 4 { joining.setContentSize(NSSize(width: 680, height: 800)) }
         for _ in 0..<pages {
             let previous = model.lastVisibleKey
             try #require(model.scrollTranscript(for: .pageUp, in: staying))
@@ -532,6 +534,12 @@ struct SessionChatViewTests {
         #expect(!model.isFollowingLatest)
         #expect(model.pendingRestore == nil)
         #expect(model.lastVisibleKey == place)
+
+        try #require(model.scrollTranscript(for: .pageDown, in: joining))
+        try await settle(joining, "the new reader can move the shared place") {
+            model.lastVisibleKey != nil && model.lastVisibleKey != place
+        }
+        #expect(reader.contentView.bounds.origin == origin)
     }
 
     @Test func leavingChatKeepsTheOtherWindowInPlace() async throws {

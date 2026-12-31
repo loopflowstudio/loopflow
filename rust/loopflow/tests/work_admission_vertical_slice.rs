@@ -303,7 +303,7 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
         });
     };
     assert_eq!(count_workspaces(), 0);
-    // Hold Git placement using the production lease. The carrier can commit
+    // Hold Git placement using the production lease. The Run can commit
     // its reservation, but cannot make the worktree before we kill it.
     let preview = json_cli(
         path,
@@ -377,22 +377,27 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
     message["idempotency_key"] = Value::Null;
     writeln!(peer.get_mut(), "{message}").unwrap();
     // Wait for the commit without reading the reply (or any later frame).
-    let (workspace_id, run_id, carrier): (String, String, i32) = wait_for(|| {
-        db.query_row("SELECT json_extract(r.result,'$.workspace_id'),json_extract(r.result,'$.run_id'),g.run_pid
+    let (workspace_id, run_id, graph_pid): (String, String, i32) = wait_for(|| {
+        db.query_row(
+            "SELECT json_extract(r.result,'$.workspace_id'),json_extract(r.result,'$.run_id'),a.pid
                       FROM creation_receipts r JOIN primary_runs g ON g.task_id=r.task_id
+                      JOIN run_attempts a ON a.lf_process_id=g.lf_process_id
                       WHERE r.request_id='req-1' AND r.milestone='admitted'",
-            [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).ok()
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .ok()
     });
     assert_eq!(count_workspaces(), 1);
     assert!(!checkout.exists(), "Git placement is still held");
     drop(peer);
-    // The PID is the private Machine's own admitted carrier, not the server.
-    assert!(carrier > 1);
-    // SAFETY: `carrier` is a positive child PID owned by this test's private Machine.
-    assert_eq!(unsafe { libc::kill(carrier, libc::SIGKILL) }, 0);
+    // The PID is the private Machine's own admitted Graph process.
+    assert!(graph_pid > 1);
+    // SAFETY: `graph_pid` is a positive child PID owned by this test's private Machine.
+    assert_eq!(unsafe { libc::kill(graph_pid, libc::SIGKILL) }, 0);
     wait_for(|| {
         // SAFETY: signal 0 only probes whether the child PID is still alive.
-        (unsafe { libc::kill(carrier, 0) } == -1).then_some(())
+        (unsafe { libc::kill(graph_pid, 0) } == -1).then_some(())
     });
     drop(lease);
     let cli: RunAdmitResult = serde_json::from_value(json_cli(
@@ -414,7 +419,18 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
     assert_eq!(cli.workspace.primary_run_id.as_ref(), Some(&cli.run_id));
     assert_eq!(Path::new(&cli.workspace.path), checkout);
     assert!(checkout.join(".git").is_file());
-    assert_eq!(count("run_attempts"), 1);
+    // Both processes claimed the same Run. Only the replacement starts steps.
+    assert_eq!(count("run_attempts"), 2);
+    let abandoned: bool = db
+        .query_row(
+            "SELECT ended_at IS NOT NULL AND exit_code IS NULL AND error IS NULL
+            AND NOT EXISTS(SELECT 1 FROM run_steps s WHERE s.graph_lf_process_id=a.lf_process_id)
+         FROM run_attempts a WHERE run_id=?1 ORDER BY rowid LIMIT 1",
+            [&run_id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(abandoned);
     assert_eq!(count_workspaces(), 1);
     assert_eq!(count("primary_runs"), 1);
     wait_for_breakpoint(work, "review");

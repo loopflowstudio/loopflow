@@ -94,7 +94,7 @@ fn contract(population: &Value) -> Value {
 }
 
 #[test]
-fn ordinary_task_comments_and_completion_let_the_carrier_finish() {
+fn ordinary_task_comments_and_completion_let_the_run_finish() {
     let _lock = crate::journal::test_env_lock();
     let path = std::env::var_os("PATH").unwrap();
     let mut keys: Vec<_> = std::env::vars_os()

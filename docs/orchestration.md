@@ -465,7 +465,7 @@ for an already answered checkpoint returns `already_answered` with the winning
 answer.
 
 At most one live primary Run holds a Workspace at a time — including while
-waiting at a checkpoint or recovering after a carrier exit — until it ends,
+waiting at a checkpoint or recovering after a crash — until it ends,
 fails, or is explicitly replaced. Admitting a second concurrent primary Run on
 the same Workspace fails with `conflict` naming the active `run_id`. Standalone
 Flows started with `lf flow run <flow>` (or bare `lf <flow>`) run beside any

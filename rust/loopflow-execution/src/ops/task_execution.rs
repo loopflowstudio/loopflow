@@ -30,7 +30,7 @@ pub enum TaskExecutionState {
     Running,
     Stalled,
     /// Its step is waiting out a usage limit until an account frees up, or
-    /// its run waits to be carried again after its carrier died.
+    /// its Run waits for a restart after the attempt died.
     Waiting,
     Blocked,
     Unknown,
@@ -44,13 +44,12 @@ pub struct TaskExecutionSnapshot {
     pub step: Option<String>,
     /// The Session input that step captured, when it opened one.
     pub captured: Option<i64>,
-    /// Where the run's carrier (`lf work run`) died before the run stopped;
-    /// `null` for a run that runs, stopped on its own, or never started.
+    /// Where the attempt died before recording an exit. Other Runs report `null`.
     #[serde(deserialize_with = "Option::deserialize")]
     pub died: Option<RunDied>,
 }
 
-/// A Task run's carrier died while the run was at a step.
+/// A Task run died while it was at a step.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct RunDied {
     /// The step the run reached, where it starts again.
@@ -145,7 +144,7 @@ pub fn execution_of_latest_graph(
         snapshot.state,
         TaskExecutionState::Idle | TaskExecutionState::Blocked
     ) && !held
-        && facts.tasks_with_carrier_records.contains(&task.id)
+        && facts.primary_without_exit.contains(&task.id)
     {
         if let Some(died) = crate::ops::task::run_recovery::died_run(sqlite, &task.id)? {
             let start = died.server_start(
@@ -216,8 +215,9 @@ fn open_graph_execution_from_facts(
     facts: &GraphExecutionFacts,
 ) -> Option<TaskExecutionSnapshot> {
     for open in facts.open_graphs.get(task).into_iter().flatten() {
-        let state = match crate::process::os_process::run_evidence(Some(&open.attempt), &open.steps)
-        {
+        let state = match crate::process::os_process::run_evidence(
+            std::iter::once(&open.attempt).chain(&open.steps),
+        ) {
             ProcessIdentityEvidence::Live => TaskExecutionState::Running,
             ProcessIdentityEvidence::Unknown => TaskExecutionState::Unknown,
             ProcessIdentityEvidence::Dead => continue,
@@ -470,7 +470,7 @@ fn work_evidence(store: &SqliteStore, work: &OpenWork) -> ProcessIdentityEvidenc
     match work {
         OpenWork::Session { agent, .. } => crate::process::os_process::agent_evidence(store, agent),
         OpenWork::Graph { run, steps, .. } => {
-            crate::process::os_process::run_evidence(Some(run), steps)
+            crate::process::os_process::run_evidence(std::iter::once(run).chain(steps))
         }
     }
 }

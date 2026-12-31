@@ -67,8 +67,8 @@ impl SqliteStore {
                  AND (CASE WHEN tw.planning_completed_at IS NULL THEN tw.updated_at
                      ELSE unixepoch(tw.planning_completed_at) END)+?3<=?2
                  AND {viewed}+?3<=?2
-                 AND NOT EXISTS(SELECT 1 FROM primary_runs tg
-                     WHERE tg.task_id=tw.id AND tg.run_pid IS NOT NULL)))"
+                 AND NOT EXISTS({open_graphs})))",
+                open_graphs = super::task_work::task_open_graph_pairs("tw.id"),
             )
         };
         let conn = self.conn.lock().expect("store mutex poisoned");
@@ -389,6 +389,46 @@ mod tests {
         store.test_session(session, &crate::session_record::new_artifact_key());
         store.conn.lock().unwrap().execute("UPDATE agent_sessions SET task_id=?1,interactive=1,held_terminal_id=?2 WHERE id=?3", params![task.as_str(),terminal,session]).unwrap();
         terminal
+    }
+
+    #[test]
+    fn open_attempts_and_surviving_steps_hold_only_their_own_task() {
+        use crate::execution::TaskState;
+        let (_home, store, task) = fixture();
+        let terminal = session_terminal(&store, &task, "review");
+        let claim = loopflow_model::id::LfProcessId::new();
+        let child = loopflow_model::id::LfProcessId::new();
+        let now = crate::rows::now_unix() + WORKSPACE_GRACE + 1;
+        let candidates = || store.task_close_candidates(&task, now).unwrap();
+        let write = |sql: &str| store.conn.lock().unwrap().execute_batch(sql).unwrap();
+        write(&format!(
+            "UPDATE tasks SET planning_state='started',planning_completed_at=NULL WHERE id='{task}';
+             INSERT INTO runs(run_id,task_id,graph,step,updated_at,lf_process_id,run_start)
+             VALUES('run','{task}','{{}}','start',1,'{claim}','{{}}');
+             INSERT INTO run_attempts(lf_process_id,run_id,graph,compiled,task_id,started_at,pid)
+             VALUES('{child}','run','code','{{}}','{task}',1,123);"
+        ));
+        assert_eq!(store.task_state(&task).unwrap(), TaskState::Moving);
+        assert!(matches!(store.task_open_work(&task).unwrap().as_slice(),
+            [super::super::task_work::OpenWork::Graph{run,..}] if run.id == child));
+        let primary = store.task_graph_row(&task).unwrap().unwrap();
+        assert!(primary.latest_attempt.is_none());
+        assert_eq!(primary.open_processes.len(), 1);
+        assert_eq!(primary.open_processes[0].id, child);
+        write(&format!("UPDATE tasks SET planning_state='completed',planning_completed_at='2020-01-01' WHERE id='{task}'"));
+        assert!(candidates().is_empty());
+        write(&format!("INSERT INTO run_steps(run_id,graph_lf_process_id,lf_process_id,node,iterations,started_at,pid)
+               VALUES('run','{child}','step',0,'[]',1,124);
+               UPDATE run_attempts SET ended_at=2,pid=NULL WHERE lf_process_id='{child}';"));
+        assert!(store.has_unfinished_execution().unwrap());
+        assert!(candidates().is_empty());
+        write("UPDATE run_steps SET ended_at=3,pid=NULL WHERE lf_process_id='step';");
+        assert!(!store.has_unfinished_execution().unwrap());
+        write(
+            "INSERT INTO run_attempts(lf_process_id,graph,compiled,started_at,pid)
+               VALUES('unrelated','code','{}',4,125);",
+        );
+        assert_eq!(candidates(), [(terminal, false)]);
     }
 
     fn held(store: &SqliteStore, task: &WorkId) -> Vec<(ViewerHold, bool)> {

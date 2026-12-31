@@ -2940,9 +2940,9 @@ mod tests {
             Some("failed"),
         );
         let work = WorkRef::Task(task.id.clone());
-        store.sqlite.require_task_launch(&task.id).unwrap();
+        store.sqlite.require_task_run(&task.id).unwrap();
         store.abandon(&work, "canceled").await.unwrap();
-        assert!(store.sqlite.require_task_launch(&task.id).is_err());
+        assert!(store.sqlite.require_task_run(&task.id).is_err());
         assert_eq!(store.sqlite.task_graphs(&task.id).unwrap().len(), 1);
         assert_eq!(store.task_prs(&task.id).await.unwrap(), vec![pr]);
         assert!(store

@@ -173,17 +173,25 @@ to copying. Browser loopback serves checkouts on this Machine. For peer-owned
 Tasks, open **Review** on Desktop or Mobile.
 
 Desktop and Mobile load Review pages on `about:blank` without `localStorage`.
-Hand-written `.lf/scratch/*.html` pages open without a dock. Embed images,
-styles and scripts directly because sibling files do not load. Compiled pages
-can also display captures stamped by `lf page build`.
+Hand-written pages open without a dock or access to sibling files. A tag like
+`<img src="shot.png">` can trigger **Files beside this page did not load**
+in **Companion → Review**, retained pages and Mobile Chat/Files sheets.
+Embed styles and scripts directly and use `data:` URIs for images. Reload the
+self-contained page to clear the notice. For PNG and JPEG captures under
+`.lf/scratch/`, `lf page build` can stamp them for display in live Review.
+
+Review detects failed relative image and script loads, even after the page
+opens. At `DOMContentLoaded` it also checks stylesheets, frames, objects and
+audio or video sources. CSS `url(...)` references and blocked network URLs
+(including `//`) never trigger the notice. In a browser, `lf page show`
+serves hand-written HTML unchanged. Unstamped sibling files return `404`.
 
 Passing a raw `*.page.html` source to `lf page show` exits with the
 `lf page build` command instead of serving uncompiled tags. When a Task's PR
-merges, Loopflow copies compiled `.lf/scratch/**/*.html` pages from its bound
-checkout into `~/.lf/review/<work_id>/` so they stay readable on the landed PR in
-**Companion → Review** and `lf work review`. Loopflow refreshes the copies
-before retirement or pruning removes the checkout. See [retention limits and
-embedded images](work.md#review-pages-and-landed-work).
+merges, Loopflow [retains the HTML](work.md#review-pages-and-landed-work)
+for **Companion → Review** and `lf work review`. Embed images as `data:` URIs
+to keep them visible after merge. Compiled pages report missing stamped
+captures inline.
 
 To author or customize review pages and components, see
 [Build and customize review pages](orchestration.md#build-and-customize-review-pages)

@@ -1,5 +1,4 @@
-//! Carrying a Task run again after its carrier (`lf work run`) died. Every
-//! Task run is recovered here, whatever its auto setting.
+//! Restart a primary Run after an attempt dies, whatever its auto setting.
 
 use crate::ops::error::OpsResult;
 use crate::ops::recovery::{server_start, DownConversation, ServerStart};
@@ -35,22 +34,21 @@ pub(super) fn restart_lf_in(
     Ok(())
 }
 
-/// A Task run whose carrier (`lf work run`) died before the run stopped: it
-/// was killed, or ended with no exit record, rather than exiting on its own.
+/// An attempt that died without recording an exit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DiedRun {
     /// The step the run reached.
     pub at_step: String,
-    /// When the carrier died; `None` until retention records a death nobody saw.
+    /// When retention recorded the death, if known.
     pub at: Option<i64>,
-    /// The carrier that died, which the next carrier takes the run over from.
-    pub carrier: LfProcessId,
+    /// The claim recovery must still own when counting a restart.
+    pub attempt: LfProcessId,
     /// Starts since the run last finished a step, and when the last one was.
     pub restarts: loopflow_storage::sqlite::task_work::TaskRunRestarts,
 }
 
 impl DiedRun {
-    /// Whether the server carries the run again, by the rule and schedule
+    /// Whether the server restarts the Run, by the rule and schedule
     /// that start a Task's conversation ([`server_start`]). `here`: the Task
     /// is checked out on this Machine.
     pub fn server_start(
@@ -99,50 +97,51 @@ impl DiedRun {
     }
 }
 
-/// The Task's run, when its carrier died and nothing of the run still runs.
+/// A dead attempt is recoverable only when no other execution survives.
 pub fn died_run(
     sqlite: &loopflow_storage::sqlite::SqliteStore,
     task: &loopflow_model::id::WorkId,
 ) -> crate::store::StoreResult<Option<DiedRun>> {
-    let read = || crate::store::task_work::task_graph_row(sqlite, task);
-    let died = |carrier: &loopflow_storage::graph_process::TaskCarrier| {
-        carrier.died_at.is_some()
-            || (carrier.pid.is_some() && !crate::store::task_work::carrier_may_run(carrier))
-    };
-    let Some(row) = read()? else {
+    use crate::process::os_process::observed_result;
+    use loopflow_storage::graph_process::ExecutionResult;
+
+    let Some(attempt) = sqlite
+        .task_graph_row(task)?
+        .and_then(|row| row.latest_attempt)
+    else {
         return Ok(None);
     };
-    if !row.run.as_ref().is_some_and(|(_, carrier)| died(carrier)) {
+    if observed_result(&attempt) != ExecutionResult::Unknown {
         return Ok(None);
     }
-    // A carrier clears its OS process as the last thing it does, so one that
-    // exited on its own after this read looks dead with its process still
-    // recorded. Read what it left before calling that a death.
-    let Some(row) = read()? else {
+    // A clean exit can commit between reading the pid and observing its
+    // disappearance. Confirm the same claim and exit before restarting.
+    let Some(saved) = sqlite.task_graph_row(task)? else {
         return Ok(None);
     };
-    let Some((cursor, carrier)) = row.run else {
+    let Some(current) = saved.latest_attempt.as_ref() else {
         return Ok(None);
     };
-    // A carrier that exited on its own (failed, interrupted, waiting on a
-    // limit) cleared its OS process; one that died left it behind, until
-    // retention cleared it and recorded the death.
-    if !died(&carrier) || crate::ops::task_execution::open_graph_execution(sqlite, task)?.is_some()
-    {
+    if current.id != attempt.id || observed_result(current) != ExecutionResult::Unknown {
+        return Ok(None);
+    }
+    let at = current.ended_at;
+    let row = crate::store::task_work::decode_row(saved)?;
+    let Some((cursor, attempt)) = row.run else {
+        return Ok(None);
+    };
+    if crate::ops::task_execution::open_graph_execution(sqlite, task)?.is_some() {
         return Ok(None);
     }
     Ok(Some(DiedRun {
         at_step: row.graph.step_name_of(&cursor).unwrap_or(row.step),
-        at: carrier.died_at,
-        carrier: carrier.id,
+        at,
+        attempt,
         restarts: sqlite.task_run_restarts(task)?,
     }))
 }
 
-/// Carry again each run on this Machine whose `lf work run` died, as
-/// `lf work run ISSUE`: it passes breakpoints when auto is
-/// on and parks at the next one otherwise. Unassigned, moved and finished
-/// Tasks wait. Returns when the soonest run still waiting its backoff comes due.
+/// Restart eligible Runs here and return the next backoff deadline.
 pub(crate) fn restart_runs() -> OpsResult<Option<i64>> {
     block_on_task(async {
         let store = task_store().await?;
@@ -169,14 +168,14 @@ pub(crate) fn restart_runs() -> OpsResult<Option<i64>> {
             };
             if !store
                 .sqlite
-                .count_task_run_restart(&id, &died.carrier, died.restarts.count)
+                .count_task_run_restart(&id, &died.attempt, died.restarts.count)
                 .map_err(task_error)?
             {
                 continue;
             }
             restart_lf_in(&worktree, None, &task)?;
             tracing::info!(
-                "carried {}'s run again at {} after its carrier died",
+                "restarted {}'s Run at {} after its attempt died",
                 task.identifier,
                 died.at_step
             );
@@ -224,7 +223,7 @@ mod tests {
         super::DiedRun {
             at_step: "implement".into(),
             at,
-            carrier: LfProcessId::new(),
+            attempt: LfProcessId::new(),
             restarts: TaskRunRestarts {
                 count,
                 at: restarted,

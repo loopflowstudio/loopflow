@@ -100,9 +100,8 @@ pub fn on_before_run(issue: &str) -> OpsResult<Option<bool>> {
     let primary =
         crate::store::task_work::task_graph_row(&store.sqlite, &task.id).map_err(task_error)?;
     if let Some(row) = primary {
-        // The carrier owns the Run even before its Graph registers.
-        if let Some((_, carrier)) = row.run {
-            return Ok(Some(!crate::store::task_work::carrier_may_run(&carrier)));
+        if row.evidence != crate::store::ProcessIdentityEvidence::Dead {
+            return Ok(Some(false));
         }
         if row.pause.is_none() && row.step == crate::task_graph::END {
             block_on_task(super::settle_pending_completion(&store, &mut task))?;

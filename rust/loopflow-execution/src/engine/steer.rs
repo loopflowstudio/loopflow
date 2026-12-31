@@ -798,13 +798,13 @@ mod tests {
             summary(&store).1
         };
         assert_eq!(
-            next("UPDATE runs SET run_pid=1,run_os_started_at=1"),
+            next("UPDATE run_attempts SET ended_at=NULL"),
             format!("the code Graph's next step reads it when it starts · {waits}")
         );
         // A stopped Graph: nothing runs until someone runs the Task.
         assert_eq!(
             next(
-                "UPDATE runs SET run_pid=NULL,run_os_started_at=NULL,run_start=1,
+                "UPDATE run_attempts SET ended_at=2; UPDATE runs SET run_start=1,
                    lf_process_id=(SELECT lf_process_id FROM run_attempts)"
             ),
             format!("the code Graph's next step reads it when T-1 runs · {reopens}")
@@ -832,8 +832,7 @@ mod tests {
             let conn = store.conn.lock().unwrap();
             conn.execute_batch(
                 "UPDATE agent_sessions SET cwd='/task',task_id='task_00000000000040008000000000000001',interactive=0,
-                   skill='implement',title='T-1 implement' WHERE id='worker';
-                 UPDATE runs SET run_pid=1,run_os_started_at=1;",
+                   skill='implement',title='T-1 implement' WHERE id='worker';",
             )
             .unwrap();
             test_fixture::capture_as_graph_step(&conn, "worker");
@@ -882,8 +881,7 @@ mod tests {
             .unwrap()
             .execute_batch(
                 "UPDATE agent_sessions SET interactive=1,skill='debug',title='T-1 debug'
-                 WHERE id='debugger';
-                 UPDATE runs SET run_pid=1,run_os_started_at=1;",
+                 WHERE id='debugger';",
             )
             .unwrap();
         let (sessions, text) = summary(&store);
@@ -934,14 +932,14 @@ mod tests {
     fn a_live_batch_outside_the_graph_takes_the_next_steps_copy() {
         let (_home, store) = task();
         member(&store, "batch", true);
+        store.test_graph("code", "/task", &[], None);
         store
             .conn
             .lock()
             .unwrap()
             .execute_batch(
                 "UPDATE agent_sessions SET interactive=0,skill='implement',title='T-1 implement'
-                 WHERE id='batch';
-                 UPDATE runs SET run_pid=1,run_os_started_at=1;",
+                 WHERE id='batch';",
             )
             .unwrap();
         let (sessions, text) = summary(&store);

@@ -142,7 +142,7 @@ and exits:
 | --- | --- | --- | --- |
 | **Machine server** (`lf server run`) | Machine | Client sockets (terminal, Desktop, paired phone), terminal state & replay, active sizing view, hook boundaries, steer delivery | On every `lf install`; OS supervisor keeps it up |
 | **Terminal holder** (`lf holder run`) | `lf` build with live terminals | Held PTYs, child agents, 2 MiB output ring per PTY, crash receipts. Zero database, zero async runtime | Never; exits 60 s after its last terminal ends |
-| **Graph runner** (`lf … graph run`) | Active Graph | Compiled graph, in-memory cursor, step child commands | Never; a stopped Graph is history and `lf run` launches a fresh one |
+| **Graph runner** (`lf run`) | Run attempt | Frozen Graph, cursor and child step commands | The server restarts an eligible primary Run at its saved cursor after a crash. |
 
 ### Four launch modes
 

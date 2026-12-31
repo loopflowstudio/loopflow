@@ -74,7 +74,7 @@ impl Drop for Service {
             let running: i64 = db
                 .query_row(
                     "SELECT (SELECT count(*) FROM run_attempts WHERE ended_at IS NULL)
-                        + (SELECT count(*) FROM primary_runs WHERE run_pid IS NOT NULL)",
+                        + (SELECT count(*) FROM run_steps WHERE ended_at IS NULL AND pid IS NOT NULL)",
                     [],
                     |row| row.get(0),
                 )
@@ -896,13 +896,12 @@ fn task_create_request_preserves_a_filed_task_after_start_failure() {
     assert_eq!(outcome["task"]["title"], "Fails once");
     let before = support::recorded_graphs(task.home.path());
     assert_eq!(
-        before.len(),
+        before[0].1.len(),
         3,
         "Batch creation waits for the original run's retry limit"
     );
-    assert!(before
-        .iter()
-        .all(|(outcome, _)| outcome.as_deref() == Some("failed")));
+    assert_eq!(before.len(), 1);
+    assert_eq!(before[0].0.as_deref(), Some("failed"));
     let retry = task.run(&args);
     assert!(!retry.status.success());
     let repeated = serde_json::from_slice(&retry.stdout).unwrap();
@@ -911,7 +910,7 @@ fn task_create_request_preserves_a_filed_task_after_start_failure() {
 }
 
 #[test]
-fn batch_creation_returns_the_original_runs_success_after_a_failed_attempt() {
+fn batch_creation_returns_the_original_runs_success_after_a_step_retry() {
     let task = CreationFixture::new();
     let _service = Service::start(&task);
     task.repo.push();
@@ -961,13 +960,9 @@ exec {} "$@"
         String::from_utf8_lossy(&output.stderr)
     );
     let before = support::recorded_graphs(task.home.path());
-    assert_eq!(
-        before
-            .iter()
-            .map(|(outcome, _)| outcome.as_deref())
-            .collect::<Vec<_>>(),
-        [Some("failed"), Some("succeeded")]
-    );
+    assert_eq!(before.len(), 1);
+    assert_eq!(before[0].0.as_deref(), Some("succeeded"));
+    assert_eq!(before[0].1.len(), 2);
     let retry = run();
     assert!(
         retry.status.success(),

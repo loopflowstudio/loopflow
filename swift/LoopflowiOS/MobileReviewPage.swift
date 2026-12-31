@@ -27,7 +27,7 @@ struct MobileReviewPage: View {
     var body: some View {
         Group {
             if let rules {
-                Browser(page: self, rules: rules, state: interaction?.comments.savedPageState(path: path))
+                Document(page: self, rules: rules)
                     .tint(LoopflowPalette.reviewPageSelectionTint(for: colorScheme))
                     .id(html)
             } else if unavailable {
@@ -76,9 +76,21 @@ struct MobileReviewPage: View {
         }
     }
 
+    private struct Document: View {
+        let page: MobileReviewPage
+        let rules: WKContentRuleList
+        @State private var fileNotice = ReviewPageFileNotice()
+
+        var body: some View {
+            fileNotice.above(Browser(page: page, rules: rules, fileNotice: fileNotice,
+                                     state: page.interaction?.comments.savedPageState(path: page.path)))
+        }
+    }
+
     private struct Browser: UIViewRepresentable {
         let page: MobileReviewPage
         let rules: WKContentRuleList
+        let fileNotice: ReviewPageFileNotice
         // Triggers updateUIView when the shared draft changes. The bridge reads the latest value.
         let state: JSONValue?
 
@@ -90,6 +102,7 @@ struct MobileReviewPage: View {
             configuration.websiteDataStore = .nonPersistent()
             configuration.userContentController.add(rules)
             coordinator.links.install(in: configuration.userContentController)
+            fileNotice.install(in: configuration.userContentController)
             if coordinator.bridge != nil {
                 configuration.userContentController.addScriptMessageHandler(coordinator, contentWorld: .page,
                                                                             name: ReviewPageBridge.handlerName)

@@ -149,17 +149,17 @@ final class WorkFeed {
             return
         }
         completing = nil
-        let issue = row.issue
+        let name = row.noticeName
         let action = Notice.Action(children == nil ? "Undo" : "Reopen") { [weak self] in
-            self?.change(.workReopen(work: work), issue: issue, verb: "reopened")
+            self?.change(.workReopen(work: work), name: name, verb: "reopened")
         }
-        notices.post(Notice("Completed \(row.noticeName)", key: "complete-\(work.rawValue)", action: action))
-        change(.workComplete(work: work, children: children), issue: issue, verb: "completed",
+        notices.post(Notice("Completed \(name)", key: "complete-\(work.rawValue)", action: action))
+        change(.workComplete(work: work, children: children), name: name, verb: "completed",
                show: show.map { Notice.Action("Show", perform: $0) })
     }
 
-    func change(_ write: ServedWrite, issue: String, verb: String, show: Notice.Action? = nil) {
-        pendingChanges.make(write, subject: issue, verb: verb, notices: notices, show: show, inline: ready.refusals) { [weak self] in
+    func change(_ write: ServedWrite, name: String, verb: String, show: Notice.Action? = nil) {
+        pendingChanges.make(write, subject: name, verb: verb, notices: notices, show: show, inline: ready.refusals) { [weak self] in
             try? await self?.observation?.refresh()
         }
     }
@@ -279,7 +279,6 @@ final class WorkFeed {
 }
 
 extension MobileWorkRow {
-    var issue: String { identifier ?? "Work" }
     var noticeName: String { shortName ?? identifier ?? title }
 }
 

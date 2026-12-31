@@ -70,6 +70,36 @@ final class WorkActionsTests: XCTestCase {
         }
     }
 
+    func testRefusedCompletionNamesUnticketedWorkOnWorkList() async throws {
+        let cases = [
+            ("unticketed", "Update the guide"),
+            ("real-title", "Use noticeName for iPhone write failure Notices"),
+            ("long-title", "Rewrite the pairing handshake so a second Mac reconnects cleanly"),
+        ]
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        for (name, title) in cases {
+            let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())",
+                                        leadingRepository: ("loopflow", [title]))
+            await server.refuse("There are open children.")
+            let feed = WorkFeed(client: server.client())
+            defer { try? feed.forget() }
+            await feed.start()
+            try await until { feed.loaded }
+            let row = try XCTUnwrap(feed.row(WorkId(HeldServer.task(5))))
+            feed.complete(row)
+            XCTAssertEqual(feed.notices.event?.text, "Completed \(title)")
+            try await until { feed.notices.event?.text.contains("couldn't be") == true }
+            XCTAssertEqual(feed.notices.event?.text, "\(title) couldn't be completed: There are open children.")
+            XCTAssertNil(feed.notices.event?.machine)
+
+            let root = MobileDeckView(feed: feed, machineMenu: .fixture)
+            root.deck.homePage = .work
+            for theme in [ThemeDefinition.dark, .light, terracotta] {
+                try await capture(root.scene(theme), name: "notice-\(name)-\(theme.name)")
+            }
+        }
+    }
+
     func testUnconfirmedCompletionShowsDiagnosticOnWorkList() async throws {
         let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())")
         let guidance = "Inspect the affected work before retrying."
@@ -141,6 +171,22 @@ final class WorkActionsTests: XCTestCase {
             XCTAssertEqual(counts["work.show"], 1)
             XCTAssertEqual(counts["run.show"], 1)
         }
+    }
+
+    func testUnconfirmedPauseUsesShortNameBeforeTicket() async throws {
+        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())", run: "running")
+        try await server.setShortName("sync", on: 1)
+        await server.refuse("Check the Run.", code: "outcome_unknown")
+        let feed = WorkFeed(client: server.client())
+        defer { try? feed.forget() }
+        await feed.start()
+        try await until { feed.loaded }
+        let root = MobileDeckView(feed: feed, machineMenu: .fixture)
+        let row = try XCTUnwrap(feed.row(WorkId(HeldServer.task(1))))
+        root.deck.select(MobileWork(row))
+        try root.inspect().find(WorkPanelsView.self).find(button: "Pause").tap()
+        try await until { feed.notices.event != nil }
+        XCTAssertEqual(feed.notices.event?.text, "sync may not have been paused. Check the Run.")
     }
 
     func testARunningRunIsPausedByItsID() async throws {

@@ -187,7 +187,11 @@ struct NoticePill: View {
         return VStack(alignment: .leading, spacing: Spacing.xs) {
             HStack(spacing: Spacing.md) {
                 Text(notice.text)
+                    #if os(iOS)
+                    .lineLimit(2)
+                    #else
                     .lineLimit(notice.machine == nil ? 1 : 2)
+                    #endif
                     .accessibilityIdentifier("notice")
                 if let action = notice.action {
                     Button(action.title) {

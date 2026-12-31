@@ -7,37 +7,48 @@ import SwiftUI
 struct TranscriptScroll {
     private let markers = NSHashTable<MarkerView>.weakObjects()
 
-    private final class MarkerView: NSView {
+    final class MarkerView: NSView {
+        weak var model: SessionChatModel?
         var target: ChatTimelineTarget?
+
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            // SwiftUI can dismantle rows before the stack. Keep their frames
+            // available until AppKit actually detaches them.
+            guard let markers = model?.transcriptScroll.markers else { return }
+            if window == nil { markers.remove(self) }
+            else { markers.add(self) }
+        }
     }
 
-    func marker(for target: ChatTimelineTarget? = nil) -> some View {
-        Marker(target: target, markers: markers)
-    }
-
-    private struct Marker: NSViewRepresentable {
-        let target: ChatTimelineTarget?
-        let markers: NSHashTable<MarkerView>
-
-        func makeCoordinator() -> NSHashTable<MarkerView> { markers }
+    struct Marker: NSViewRepresentable {
+        let model: SessionChatModel
+        var target: ChatTimelineTarget?
 
         func makeNSView(context: Context) -> MarkerView {
             let view = MarkerView()
-            markers.add(view)
+            view.model = model
             return view
         }
 
         func updateNSView(_ view: MarkerView, context: Context) { view.target = target }
 
-        static func dismantleNSView(_ view: MarkerView, coordinator: NSHashTable<MarkerView>) {
-            coordinator.remove(view)
+        static func dismantleNSView(_ view: MarkerView, coordinator: ()) {
+            // Only the stack marker has no row target.
+            guard view.target == nil, let scroll = view.enclosingScrollView else { return }
+            view.model?.prepareChatRestore(in: scroll)
         }
     }
 
-    var viewport: SessionChatModel.SavedViewport? {
-        guard let scroll = mountedScrollView else { return nil }
-        scroll.layoutSubtreeIfNeeded()
+    fileprivate func hasOtherWindow(excluding scroll: NSScrollView) -> Bool {
+        markers.allObjects.contains {
+            $0.window != nil && $0.window !== scroll.window && $0.enclosingScrollView != nil
+        }
+    }
+
+    func viewport(in scroll: NSScrollView) -> SessionChatModel.SavedViewport? {
         let clip = scroll.contentView
         // The topmost visible row has the largest distance from its top to the clip's top.
         return markers.allObjects.lazy.compactMap { view -> SessionChatModel.SavedViewport? in
@@ -52,17 +63,14 @@ struct TranscriptScroll {
     func scrollView(in window: NSWindow) -> NSScrollView? {
         markers.allObjects.first { $0.window === window }?.enclosingScrollView
     }
-
-    private var mountedScrollView: NSScrollView? {
-        if let window = NSApp?.keyWindow, let scroll = scrollView(in: window) { return scroll }
-        return markers.allObjects.lazy.first { $0.window != nil && $0.enclosingScrollView != nil }?.enclosingScrollView
-    }
 }
 
 extension SessionChatModel {
-    public func saveChatViewport() {
-        tuiEntry = nil
-        chatViewport = isFollowingLatest ? nil : transcriptScroll.viewport
+    // A quick switch can unmount the initial tail layout before a pending restore lands.
+    fileprivate func prepareChatRestore(in scroll: NSScrollView? = nil) {
+        guard pendingRestore == nil, let place = detachedReadingPlace else { return }
+        if let scroll, transcriptScroll.hasOtherWindow(excluding: scroll) { return }
+        pendingRestore = (place, scroll.flatMap(transcriptScroll.viewport))
     }
 
     public func terminalReadingMatch() -> ((String) -> Bool)? {
@@ -94,11 +102,11 @@ extension SessionChatModel {
             }
             if let text = viewport(), let key = itemMatchingViewport(text) {
                 setFollowingLatest(false)
-                restoringPlace = key
+                pendingRestore = (key, nil)
                 return
             }
         }
-        restoringPlace = detachedReadingPlace
+        prepareChatRestore()
     }
 
     private func itemMatchingViewport(_ text: String) -> ChatItemKey? {
@@ -164,6 +172,10 @@ extension SessionChatModel {
 import SwiftUI
 
 struct TranscriptScroll {
-    func marker(for target: ChatTimelineTarget? = nil) -> some View { EmptyView() }
+    struct Marker: View {
+        let model: SessionChatModel
+        var target: ChatTimelineTarget?
+        var body: some View { EmptyView() }
+    }
 }
 #endif

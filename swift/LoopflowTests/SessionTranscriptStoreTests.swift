@@ -1,5 +1,6 @@
 #if os(macOS)
 import Foundation
+import SwiftUI
 import Synchronization
 import Testing
 
@@ -11,6 +12,67 @@ final class SessionTranscriptStoreTests {
     private let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
 
     deinit { try? FileManager.default.removeItem(at: directory) }
+
+    @Test(arguments: [false, true])
+    func switchingWorkOrSessionRestoresTheChatOffsetAfterRestartingTheRead(switchSession: Bool) async throws {
+        // A covered window keeps fresh readings queued until it becomes visible.
+        final class VisibleWindow: NSWindow {
+            override var occlusionState: NSWindow.OcclusionState { .visible }
+        }
+
+        let session = switchSession ? "session_work_companion" : "session_work_fixture"
+        let tail = try page(items: (1...75).map { message($0, "Reading passage \($0)") }, sessionID: session)
+        let query = registry(serve: { read in
+            guard case .sessionTranscript(session, _, _, _) = read else { throw RegistryQueryError("Unexpected read") }
+            return ReadOutput(tail)
+        })
+        try await withLiveFixture(query: query) { workWindow, _ in
+            let projection = workWindow.store.projection
+            let address = try #require(projection.retainedSessions.first { $0.id == session })
+            let place = ViewAddress.Place.work(try #require(projection.work(for: address)))
+            let key = workWindow.deck.transcriptKey(for: address, in: projection)
+            let model = await workWindow.deck.transcripts.open(key, query: query).model
+            workWindow.navigate(to: .init(place: place), focus: .terminal(address))
+            let window = VisibleWindow(contentRect: CGRect(x: 0, y: 0, width: 1100, height: 720),
+                                       styleMask: .borderless, backing: .buffered, defer: false)
+            window.contentView = NSHostingView(rootView: WorkWindowView(window: workWindow))
+            defer { window.contentView = nil }
+
+            @MainActor func viewport() -> SessionChatModel.SavedViewport? {
+                model.transcriptScroll.scrollView(in: window).flatMap(model.transcriptScroll.viewport)
+            }
+            try await eventually("live Chat", timeout: .seconds(3)) {
+                window.layoutIfNeeded()
+                return model.reading.current != nil && model.lastVisibleKey == self.key(75)
+            }
+            try #require(model.scrollTranscript(for: .pageUp, in: window))
+            try await eventually("earlier passage", timeout: .seconds(3)) {
+                window.layoutIfNeeded()
+                return model.lastVisibleKey != nil && model.lastVisibleKey != model.latestKey
+            }
+            let original = try #require(viewport())
+            let panes = try #require(workWindow.deck.existingPanes(for: place))
+            if switchSession {
+                panes.show(try #require(projection.chatSessions(for: place).first { $0 != address }))
+            } else {
+                let other = try #require(projection.waiting.first?.work)
+                workWindow.navigate(to: .init(place: .work(other)))
+            }
+            try await eventually("last Chat host removed", timeout: .seconds(3)) {
+                window.layoutIfNeeded()
+                return model.reading.current == nil && viewport() == nil
+            }
+            if switchSession { panes.show(address) }
+            else { workWindow.step(.back) }
+            try await eventually("same line in refreshed Chat", timeout: .seconds(3), showing: {
+                "Expected \(original), got \(String(describing: viewport()))"
+            }) {
+                window.layoutIfNeeded()
+                guard model.reading.current != nil, let current = viewport() else { return false }
+                return current.target == original.target && abs(current.deltaY - original.deltaY) <= 0.5
+            }
+        }
+    }
 
     @Test(arguments: [false, true])
     func sessionLiveTailJoinsTheCanonicalPageInEitherOrder(previewFirst: Bool) async throws {
@@ -812,7 +874,8 @@ final class SessionTranscriptStoreTests {
 
     private func page(gen: String = "gen", thread: String = "thread", older: String? = nil,
                       source: [String: Any] = ["kind": "read"], items: [[String: Any]] = [],
-                      turnStart: Bool = true, session: TranscriptSession? = nil) throws -> Data {
+                      turnStart: Bool = true, session: TranscriptSession? = nil,
+                      sessionID: String = SessionTranscriptStoreTests.session) throws -> Data {
         var content = source
         if content["kind"] as? String == "read" {
             content["turns"] = items.isEmpty ? [] : [[
@@ -822,7 +885,7 @@ final class SessionTranscriptStoreTests {
             ]]
         }
         return try JSONSerialization.data(withJSONObject: [
-            "session_id": Self.session,
+            "session_id": sessionID,
             "session": try session.map { try JSONSerialization.jsonObject(with: JSONEncoder().encode($0)) } ?? sessionMetadata,
             "conversation": [
                 "harness": "claude", "agent_session_id": thread,

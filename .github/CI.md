@@ -19,10 +19,11 @@ the merge group's `base_sha` in the queue and `origin/main` elsewhere.
 
 Every dependency bump across Python (`uv`), Rust (`Cargo`), SwiftPM, and GitHub Actions requires a **14-day minimum release age**. `uv` (`pyproject.toml`, `website/pyproject.toml`, and `website/Dockerfile`) and Cargo 1.100+ (`.cargo/config.toml`) enforce the floor at resolution time; `scripts/check_dependency_age.py` runs in CI's `architecture-check` job to verify those configs offline and reject any added or bumped dependency younger than 14 days in the branch diff.
 
-Verify a dependency bump locally before pushing:
+The checker compares committed pins at `HEAD` with the merge base. Commit the bump before checking it locally.
 
 ```bash
 uv lock --upgrade-package ruff
+git commit -m "Update ruff" -- uv.lock
 uv run python scripts/check_dependency_age.py --base origin/main
 ```
 

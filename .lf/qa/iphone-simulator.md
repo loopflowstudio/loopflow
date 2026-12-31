@@ -37,8 +37,8 @@ uv run python scripts/diff_screenshots.py .lf/scratch/base .lf/scratch/head --wr
 Use `Self.mounted(_:in:matching:)` for view lookups and `Self.until` for state;
 both poll every 10 ms for 10 s by default, then fail at the call site and throw
 `UntilTimeout`. An active `MobileDeckView` starts its own feed (wait for
-`feed.reading` to advance); an inactive deck stops it on mount, so calling
-`feed.start()` immediately can race that stop.
+`feed.reading` to advance); an inactive deck leaves the feed alone on mount
+and stops it when leaving `.active` or unmounting.
 
 `HeldServer` starts with no snapshots; call `showTurnDiffs(joining: turnKey)` to
 attach a patch (without a key, only the skipped row appears), toggle the returned

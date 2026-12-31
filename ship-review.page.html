@@ -1,0 +1,82 @@
+<h1>Ship review: Replay <code>ALTER COLUMN ... DROP NOT NULL</code> on SQLite &lt; 3.53</h1>
+<p>Branch <code>jack-heart/bef85c-fix-scripts-check</code> at <code>3e9d40a450</code> · PR #2505. Makes <code>scripts/check_architecture.py</code> and every migration-replaying script backed by <code>scripts/check_migrations.py</code> replay the full migration history cleanly on local Python builds linking SQLite &lt; 3.53 (including cached <code>uv</code> 3.50.4 and Apple/upstream 3.51.0) while keeping native replay on SQLite &ge; 3.53 as the reference.</p>
+
+<h2>What changes for the person</h2>
+<p>Try it on a local <code>uv</code> Python with SQLite &lt; 3.53:</p>
+<pre>uv run python scripts/check_architecture.py</pre>
+<lf-component name="before-after">
+<div slot="before">
+<h4>Before (Python 3.14.2 / SQLite 3.50.4)</h4>
+<pre>$ uv run python scripts/check_architecture.py
+Unexplained architecture drift:
+- near "ALTER": syntax error</pre>
+<p>No migration name, no SQLite version. Apple's SQLite 3.51.0 failed even earlier on <code>0.13.10.001_release.sql</code> because it defaults <code>legacy_alter_table</code> to <code>ON</code>.</p>
+</div>
+<div slot="after">
+<h4>After (Python 3.14.2 / SQLite 3.50.4)</h4>
+<pre>$ uv run python scripts/check_architecture.py
+Architecture map coverage
+  PASS  SQLite owner/mirror: 142/142
+...
+Zero unexplained owners, mirrors, shims, or stale vocabulary.</pre>
+<p>Every replaying script (<code>check_architecture.py</code>, <code>check_migrations.py</code>, <code>schema_page.py</code>, <code>due_removals.py</code>, <code>model_size.py</code>) shares one connection setup and one executor. Any future SQL error names the migration file and SQLite version.</p>
+</div>
+</lf-component>
+
+<h2>How it works</h2>
+<p>Two shared helpers in <code>scripts/check_migrations.py</code> now own replay connections and per-migration execution:</p>
+<table>
+<tr><th>Helper</th><th>Contract</th><th>Callers</th></tr>
+<tr><td><code>migration_connection()</code></td><td>Opens <code>:memory:</code>, sets <code>PRAGMA legacy_alter_table = OFF</code> (overriding Apple SQLite's default), and creates <code>schema_migrations</code>.</td><td><code>Catalog.replay</code>, <code>check_architecture._discover_tables</code></td></tr>
+<tr><td><code>apply_migration(conn, name, sql)</code></td><td>Runs <code>conn.executescript(sql)</code> natively on SQLite &ge; 3.53. Below 3.53, splits on whole-line <code>ALTER TABLE &lt;t&gt; ALTER COLUMN &lt;c&gt; DROP NOT NULL;</code> and rebuilds those tables. Raises <code>ValueError</code> naming <code>name</code> and <code>sqlite3.sqlite_version</code> on any <code>sqlite3.Error</code>.</td><td><code>Catalog.replay</code>, <code>_check_staging</code>, <code>check_architecture._discover_tables</code></td></tr>
+</table>
+
+<lf-diff path="scripts/check_migrations.py" lines="406-492">
+  <lf-note line="409">Apple's SQLite 3.51.0 defaults <code>legacy_alter_table</code> to <code>ON</code>, breaking <code>RENAME COLUMN</code> in <code>0.13.10.001_release.sql</code>. Turning it off once at connection setup fixes all replaying scripts.</lf-note>
+  <lf-note line="416">Anchored to the exact statement shape present in <code>nullable_issue_identifier.sql</code>. Other <code>ALTER COLUMN</code> forms (such as <code>SET NOT NULL</code>) stay unmatched and fail loudly with the file name and SQLite version.</lf-note>
+  <lf-note line="423">Native replay on SQLite &ge; 3.53 remains the reference; <code>test_rebuilt_schema_matches_native_migration_history</code> pins fallback output to native output across all 185 migrations (verified on Python 3.13.15 / SQLite 3.53.1).</lf-note>
+  <lf-note line="441">Scans the stored <code>CREATE TABLE</code> DDL at parenthesis depth 1 so a column-level <code>NOT NULL</code> is stripped while <code>CHECK (col IS NOT NULL)</code> stays intact.</lf-note>
+  <lf-note line="483">Renames the old table away first so the original <code>CREATE TABLE</code> header and any <code>WITHOUT ROWID</code> / <code>STRICT</code> suffix are reused untouched, copies only non-generated columns, reattaches indexes/triggers, and restores both <code>legacy_alter_table</code> and <code>foreign_keys</code> in <code>finally</code>.</lf-note>
+</lf-diff>
+
+<lf-diff path="scripts/check_architecture.py" lines="496-505">
+  <lf-note line="497"><code>_discover_tables</code> now reuses <code>migration_connection()</code> and <code>apply_migration()</code> instead of opening its own connection and calling raw <code>executescript</code>.</lf-note>
+</lf-diff>
+
+<h2>Trade-offs &amp; security</h2>
+<ul>
+<li><strong>Narrow fallback vs. SQLite &ge; 3.53 floor:</strong> Requiring SQLite &ge; 3.53 with an error message is ~5 lines and avoids a second execution path, but breaks every worktree <code>.venv</code> backed by older cached <code>uv</code> Pythons (3.50.4 / 3.51.0) until the Machine upgrades <code>uv</code> and reinstalls Pythons. Keeping the narrow fallback lets local checks pass immediately; target deletion of the fallback and its tests is 2027-12-31 once local Pythons link SQLite &ge; 3.53.</li>
+<li><strong>Single statement shape vs. general <code>ALTER COLUMN</code> parser:</strong> History uses one form (three statements in <code>nullable_issue_identifier.sql</code>). Unmatched forms reach SQLite and fail with the migration name and version rather than maintaining speculative emulation.</li>
+<li><strong>Rejected mechanics:</strong> Stripping <code>DROP NOT NULL</code> fails immediately on the migration's own <code>UPDATE ... SET ... = NULL</code>; <code>PRAGMA writable_schema = ON</code> fails on defensive builds (including Apple's 3.51.0); adding <code>pysqlite3-binary</code> breaks <code>scripts/check_migrations.py</code>'s stdlib-only requirement.</li>
+<li><strong>CI workflow flags unchanged:</strong> <code>architecture-check</code> and <code>migration-check</code> still request managed Python so CI exercises native replay; comments in <code>.github/workflows/ci.yml</code> and <code>scripts/due_removals.py</code> were reworded to reflect that.</li>
+<li><strong>Security &amp; review scope:</strong> Only repository-local SQL replayed into throwaway <code>:memory:</code> SQLite connections in dev/CI scripts. No credentials, network paths, production store code, or wire schemas changed; neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed.</li>
+</ul>
+
+<h2>Fixed here</h2>
+<ul>
+<li>Restored <code>PRAGMA legacy_alter_table</code> to its prior value (instead of hardcoding <code>OFF</code>) in <code>_drop_not_null</code>'s <code>finally</code> block in <code>scripts/check_migrations.py</code>, with <code>test_drop_not_null_restores_legacy_alter_table</code>.</li>
+<li>Added <code>test_broken_unmerged_migration_reports_file_and_sqlite_version</code> in <code>python/tests/test_check_migrations.py</code> confirming that a failing unmerged migration in <code>_check_staging</code> exits 1 with a clean stderr message (no Python traceback) naming the file and SQLite version.</li>
+<li>Checked CI <code>python-test</code> logs (run 52986714743) to settle whether the native-vs-fallback parity test runs in CI: confirmed it is skipped on Ubuntu's <code>/usr/bin/python3</code> (CPython 3.14.4, SQLite &lt; 3.53).</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Run the native-vs-fallback parity test in CI" recommendation="File Task">
+<p>In CI run 52986714743, <code>python-test</code> synced against Ubuntu's <code>/usr/bin/python3</code> (CPython 3.14.4, SQLite &lt; 3.53) and skipped <code>test_rebuilt_schema_matches_native_migration_history</code>. Parity between the hand-written table rebuild and native <code>DROP NOT NULL</code> therefore runs only on local machines with SQLite &ge; 3.53 (verified here on Python 3.13.15 / SQLite 3.53.1).</p>
+<p><strong>Choices:</strong> <strong>1a (File Task)</strong> — run the parity test under managed Python in CI (e.g. a narrow managed-Python pytest step in <code>migration-check</code> or <code>python-test</code>, avoiding a runner-wide interpreter change unless desired). <strong>1b (Drop)</strong> — accept parity as a local-only check until Ubuntu's runner SQLite reaches 3.53.</p>
+<lf-file path=".github/workflows/ci.yml" lines="360-373"></lf-file>
+<p><button data-lf='{"kind":"work.create","title":"Run migration replay parity test under SQLite >= 3.53 in CI"}'>File Task for CI parity test</button></p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Unify the two migration replay loops and orderings" recommendation="File Task">
+<p><code>scripts/check_architecture.py</code> (<code>_ordered_migrations</code> + <code>_discover_tables</code>, tolerating shallow clones via <code>migration-order.txt</code>) and <code>scripts/check_migrations.py</code> (<code>Catalog.ordered</code> + <code>replay</code>, requiring full <code>origin/main</code> history) still order and loop over the same migration files separately. This PR joined connection setup and per-file execution only.</p>
+<p><strong>Choices:</strong> <strong>2a (File Task)</strong> — collapse the two ordering/replay loops behind one shared helper (~1 pass). <strong>2b (Drop)</strong> — keep the shallow-tolerant and full-history loops separate.</p>
+<p><button data-lf='{"kind":"work.create","title":"Unify migration ordering and replay loops between check_architecture and check_migrations"}'>File Task to unify replay loops</button></p>
+</lf-component>
+
+<h3>Dropped</h3>
+<ul>
+<li><strong>Require SQLite &ge; 3.53 instead of a fallback</strong> — dropped: contradicts the task requirement to pass locally on SQLite 3.50.4 / 3.51.0; revisit when retiring the fallback (target 2027-12-31).</li>
+<li><strong>SQL comments containing <code>(</code> or <code>,</code> inside <code>CREATE TABLE</code> in <code>_nullable</code></strong> — dropped: no table in history has one, and any future mismatch fails loudly as <code>no such column</code> or in the parity test.</li>
+<li><strong>Emulate additional <code>ALTER COLUMN</code> syntax proactively</strong> — dropped: intentionally fails with file name and SQLite version so the choice to extend or raise the minimum SQLite is made only if a migration actually needs it.</li>
+</ul>

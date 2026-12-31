@@ -575,7 +575,7 @@ button {
   cursor: pointer;
 }
 
-button:where(:enabled):hover { background: var(--lf-surface-muted); }
+button:hover { background: var(--lf-surface-muted); }
 
 button.is-selected,
 button[aria-pressed="true"],
@@ -585,7 +585,7 @@ button.lf-btn-accent {
   color: var(--lf-accent-text);
 }
 
-button.lf-btn-accent:where(:enabled):hover {
+button.lf-btn-accent:hover {
   background: var(--lf-accent-hover);
   border-color: var(--lf-accent-hover);
 }

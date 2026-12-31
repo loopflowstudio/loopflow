@@ -419,9 +419,9 @@ To open a result, use the landed row’s `work_id` on the same Machine. Choose
 one of these options and omit the list flags `--limit` and `--after`.
 
 - `--page <PATH>` prints the retained HTML. Use the full path from
-  `landed[].pages[].path`, including `.lf/scratch/`—for example,
-  `lf work review LOO-42 --page .lf/scratch/qa.html > /tmp/qa.html` to open
-  the saved record in a browser. With `--json` you get
+  `landed[].pages[].path`, including `.lf/scratch/`. For example,
+  `lf work review LOO-42 --page .lf/scratch/qa.html > /tmp/qa.html` saves a
+  copy you can open in a browser. With `--json` you get
   [the page and its metadata](../tests/fixtures/dto/contract_work_review_page.json).
 - `--pr` prints the PR title, merge commit and time when known, and the body
   or its status. Merge time comes from the synced PR when known, even without
@@ -434,35 +434,29 @@ At merge, Loopflow copies review pages from bound checkouts into
 `$LF_HOME/review/<work_id>/`. It skips `.page.html` sources and refreshes the
 copies before retirement or pruning removes the checkout.
 
-For pages built with `lf page build`, Loopflow marks `#lf-page` as retained
-and embeds PNG and JPEG captures as `data:` URIs in the retained HTML. Each
-capture must be a regular file under `.lf/scratch/` whose format, dimensions
-and SHA-256 match `#lf-page`. Retained compiled pages open as read-only
-records in Loopflow Desktop, Loopflow Mobile, and a browser. Panels,
-architecture maps, hash links, and inline diff-note toggles still work.
-Choices, multiselects, questions, and `data-lf` buttons stay visible and
-disabled. The reply dock, selection comment pill, Mark/Comments tools,
-code-gutter `+` buttons, and reply shortcuts (`m`, `c`, `⌘↩`) are omitted.
-Each page carries the scripts it was built with. Older pages can still show
-reply controls and rebuild prompts after merge.
+Retained copies of pages built with `lf page build` open read-only in
+Loopflow Desktop, Loopflow Mobile, and a browser. You can still switch panels,
+explore maps, follow hash links, and toggle diff notes. Reply tools and
+shortcuts disappear. Choices, questions, and action buttons stay visible
+but disabled.
+Older pages carry their original scripts and may still offer to reply or rebuild.
+
+Loopflow embeds PNG and JPEG captures as `data:` URIs. Each must be a regular
+file under `.lf/scratch/` whose format, dimensions, and SHA-256 match the
+`#lf-page` stamp. Loopflow processes captures in stamp order, counting every
+use. If a file is missing, fails verification, or cannot fit all its uses,
+Loopflow logs a warning and tries the next capture. The page names the skipped
+image and explains why, for example `QA screenshot: Its file was gone when this page was kept.`
 
 For hand-written pages, Loopflow copies only the HTML. Embed screenshots as
-`data:` URIs to keep them visible after pruning. When a sibling file fails
-to load, Desktop and Mobile show **Files beside this page were not kept.**
-above the page.
+`data:` URIs to keep them visible after pruning. If a sibling file fails to
+load, Desktop and Mobile show **Files beside this page were not kept.**
 
 Loopflow retains up to 64 MiB per Work and 8 MiB per page (about 6 MiB of raw
 captures before base64 encoding). It skips pages whose HTML alone exceeds
-either limit. Before embedding captures, Loopflow reserves room in `#lf-page`
-for the retained marker and any skip reasons. If the HTML plus that reserve
-exceeds the limit, the page is kept untouched. Otherwise it processes captures
-in stamp order, counting every use. If a capture is missing, fails
-verification, or cannot fit all its uses, Loopflow logs a warning, records the
-reason in `#lf-page`, and tries the next capture. In place of each skipped
-capture, the page names the image and explains why it was skipped. For example,
-a missing screenshot might read `QA screenshot: Its file was gone when this page was kept.`
-The other reasons are `It was too large to keep with this page.` and
-`Its file changed after this page was built.`
+either limit. If the HTML fits but leaves too little room in `#lf-page` for
+the read-only marker and possible skip reasons, Loopflow keeps the original
+HTML unchanged.
 
 [History retention](config.md#loopflow-history-retention) expires the page
 and its images together based on the page’s original modification time.

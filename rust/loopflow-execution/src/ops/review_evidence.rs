@@ -86,22 +86,9 @@ struct Stamp {
     images: Option<Vec<serde_json::Value>>,
 }
 
-#[derive(Debug)]
-enum Unkept {
-    TooLarge,
-    Missing,
-    Changed,
-}
-
-impl Unkept {
-    fn sentence(&self) -> &'static str {
-        match self {
-            Self::TooLarge => "It was too large to keep with this page.",
-            Self::Missing => "Its file was gone when this page was kept.",
-            Self::Changed => "Its file changed after this page was built.",
-        }
-    }
-}
+const TOO_LARGE: &str = "It was too large to keep with this page.";
+const MISSING: &str = "Its file was gone when this page was kept.";
+const CHANGED: &str = "Its file changed after this page was built.";
 
 fn retained_marker(unkept: &BTreeMap<&str, &str>, comma: &str) -> String {
     let reasons = serde_json::to_string(unkept)
@@ -118,8 +105,8 @@ fn retain_compiled_page(source: &File, id: &str, page: &Path, html: &mut String,
     let Some((json, _)) = tail.split_once("</script>") else {
         return;
     };
-    let stamp = match serde_json::from_str::<Stamp>(json) {
-        Ok(stamp) => stamp,
+    let images = match serde_json::from_str::<Stamp>(json) {
+        Ok(stamp) => stamp.images.unwrap_or_default(),
         Err(error) => {
             tracing::warn!(%id, path = %page.display(), %error, "invalid Review page stamp");
             return;
@@ -141,12 +128,16 @@ fn retain_compiled_page(source: &File, id: &str, page: &Path, html: &mut String,
         regex::Regex::new(r#" width="[0-9]+" height="[0-9]+" data-lf-src="[^"]*""#)
             .expect("image attributes")
     });
+    let mut uses = Vec::new();
     let mut counts = HashMap::new();
-    for m in ATTRS.find_iter(body) {
-        *counts.entry(m.as_str()).or_insert(0usize) += 1;
+    if !images.is_empty() {
+        for m in ATTRS.find_iter(body) {
+            *counts.entry(m.as_str()).or_insert(0usize) += 1;
+            uses.push(m);
+        }
     }
     let mut captures = Vec::new();
-    for entry in stamp.images.unwrap_or_default() {
+    for entry in images {
         let image = match serde_json::from_value::<StampedImage>(entry) {
             Ok(image) => image,
             Err(error) => {
@@ -155,16 +146,14 @@ fn retain_compiled_page(source: &File, id: &str, page: &Path, html: &mut String,
             }
         };
         let attrs = image.attributes();
-        let Some(count) = counts.remove(attrs.as_str()) else {
-            continue;
-        };
-        captures.push((image, attrs, count));
+        if let Some(count) = counts.remove(attrs.as_str()) {
+            captures.push((image, attrs, count));
+        }
     }
 
     // Reserve the worst case once, before spending any bytes on captures.
-    let longest = [Unkept::TooLarge, Unkept::Missing, Unkept::Changed]
-        .iter()
-        .map(Unkept::sentence)
+    let longest = [TOO_LARGE, MISSING, CHANGED]
+        .into_iter()
         .max_by_key(|s| s.len())
         .expect("at least one reason");
     let mut unkept: BTreeMap<_, _> = captures
@@ -188,14 +177,14 @@ fn retain_compiled_page(source: &File, id: &str, page: &Path, html: &mut String,
                 replacements.insert(attrs.as_str(), inline);
             }
             Err((reason, error)) => {
-                unkept.insert(image.src.as_str(), reason.sentence());
+                unkept.insert(image.src.as_str(), reason);
                 tracing::warn!(%id, path = %page.display(), capture = %image.path.display(), %error, "could not inline capture")
             }
         }
     }
     let mut output = String::with_capacity(size);
     let mut cursor = 0;
-    for m in ATTRS.find_iter(body) {
+    for m in uses {
         if let Some(inline) = replacements.get(m.as_str()) {
             output.push_str(&html[cursor..m.start()]);
             output.push_str(inline);
@@ -212,8 +201,8 @@ fn inline_attributes(
     source: &File,
     image: &StampedImage,
     available: usize,
-) -> Result<String, (Unkept, anyhow::Error)> {
-    let (file, meta) = scratch::open_file(source, &image.path).map_err(|e| (Unkept::Missing, e))?;
+) -> Result<String, (&'static str, anyhow::Error)> {
+    let (file, meta) = scratch::open_file(source, &image.path).map_err(|e| (MISSING, e))?;
     let mut inline = format!(
         r#"{} src="data:{};base64,"#,
         image.dimension_attributes(),
@@ -224,19 +213,16 @@ fn inline_attributes(
     let len = meta.len();
     if len > max_bytes as u64 {
         return Err((
-            Unkept::TooLarge,
+            TOO_LARGE,
             anyhow::anyhow!("capture exceeds remaining page budget"),
         ));
     }
     let mut bytes = Vec::new();
     file.take(len + 1)
         .read_to_end(&mut bytes)
-        .map_err(|e| (Unkept::Missing, e.into()))?;
+        .map_err(|e| (MISSING, e.into()))?;
     if bytes.len() as u64 != len || !image.matches(&bytes) {
-        return Err((
-            Unkept::Changed,
-            anyhow::anyhow!("capture does not match stamp"),
-        ));
+        return Err((CHANGED, anyhow::anyhow!("capture does not match stamp")));
     }
     BASE64_STANDARD.encode_string(bytes, &mut inline);
     inline.push('"');
@@ -408,13 +394,11 @@ mod tests {
         // Leave room for exactly one PNG. Both uses must be skipped together.
         let room =
             format!(r#"src="data:image/png;base64,{PNG}""#).len() - r#"data-lf-src="a.png""#.len();
-        let longest = Unkept::Changed.sentence();
-        let room = room
-            + retained_marker(
-                &BTreeMap::from([("a.png", longest), ("b.jpg", longest)]),
-                ",",
-            )
-            .len();
+        let reserve = retained_marker(
+            &BTreeMap::from([("a.png", CHANGED), ("b.jpg", CHANGED)]),
+            ",",
+        );
+        let room = room + reserve.len();
         for limit in [scratch::PAGE_BYTES, 1024] {
             let home = tempfile::tempdir().unwrap();
             let retained = work_dir(home.path(), "work")

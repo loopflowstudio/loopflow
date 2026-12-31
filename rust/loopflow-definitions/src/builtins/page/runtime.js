@@ -10,14 +10,6 @@
     return;
   }
 
-  const pagePath = String(stamp.path || ".lf/scratch/page.html");
-  const buildId = String(stamp.build_id || "0");
-  const work = stamp.work || { kind: "repository" };
-  const protocol =
-    stamp.protocol && typeof stamp.protocol === "object" ? stamp.protocol : null;
-  const protocolRevision = Number(protocol && protocol.revision);
-  const protocolMinRevision = Number(protocol && protocol.min_revision);
-  const storageKey = "lf-page:" + pagePath + ":" + buildId;
   const mainEl =
     document.querySelector("main.lf-page") || document.querySelector("main") || document.body;
 
@@ -26,18 +18,17 @@
   const selectPanels = wirePanels(wireMaps());
   wireNoteToggles();
 
-  // Kept pages carry everything they can display. Never open a reply channel
-  // or try to load missing captures from the reader's machine.
-  const retained = stamp.retained;
-  if (retained && typeof retained === "object") {
+  function imageError(img, suffix) {
+    return el("p", { cls: "lf-image-error", text: (img.alt || img.dataset.lfSrc) + suffix });
+  }
+
+  // A retained page never opens a reply channel or reads local captures.
+  if (stamp.retained && typeof stamp.retained === "object") {
     document.documentElement.classList.add("lf-retained");
     for (const img of mainEl.querySelectorAll("img[data-lf-src]")) {
-      const src = img.dataset.lfSrc;
-      const reason = retained.unkept?.[src];
-      img.replaceWith(el("p", {
-        cls: "lf-image-error",
-        text: (img.alt || src) + ": " + (typeof reason === "string" ? reason : "It was not kept with this page."),
-      }));
+      const reason = stamp.retained.unkept?.[img.dataset.lfSrc];
+      const message = typeof reason === "string" ? reason : "It was not kept with this page.";
+      img.replaceWith(imageError(img, ": " + message));
     }
     for (const control of mainEl.querySelectorAll(
       "[data-choice] button, [data-multiselect] button, [data-question] textarea, [data-question] input, [data-lf]"
@@ -48,6 +39,14 @@
     return;
   }
 
+  const pagePath = String(stamp.path || ".lf/scratch/page.html");
+  const buildId = String(stamp.build_id || "0");
+  const work = stamp.work || { kind: "repository" };
+  const protocol =
+    stamp.protocol && typeof stamp.protocol === "object" ? stamp.protocol : null;
+  const protocolRevision = Number(protocol && protocol.revision);
+  const protocolMinRevision = Number(protocol && protocol.min_revision);
+  const storageKey = "lf-page:" + pagePath + ":" + buildId;
   const desktopHandler =
     window.webkit &&
     window.webkit.messageHandlers &&
@@ -68,10 +67,7 @@
       img.draggable = false;
     }
     function unavailable(img) {
-      img.parentElement.replaceWith(el("p", {
-        cls: "lf-image-error",
-        text: (img.alt || img.dataset.lfSrc) + " unavailable. Rebuild with lf page build.",
-      }));
+      img.parentElement.replaceWith(imageError(img, " unavailable. Rebuild with lf page build."));
     }
     for (const {src, mime} of stamp.images || []) {
       const images = captures.get(src);

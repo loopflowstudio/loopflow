@@ -89,7 +89,7 @@ public struct LoopflowPalette: Sendable {
     public var accentInk: Color { definition.accentInk.color }
     public var accentText: Color { definition.accentText.color }
     public var emphasisInk: Color { definition.emphasisInk.color }
-    public var shadow: Color { definition.shadow.color }
+    public var shadow: Color { definition.shadow.color.opacity(isDark ? 0.22 : 0.12) }
     public var diffAdded: DiffHighlight { DiffHighlight(word: definition.diffAdded.color) }
     public var diffRemoved: DiffHighlight { DiffHighlight(word: definition.diffRemoved.color) }
     public var warning: Color { definition.warningInk.color }

@@ -24,3 +24,5 @@ Concept review (plan pass) kept 1–3 and added:
    enum. Alternative: the enum, if a later surface needs to compare origins.
 
 6. **The read closure takes the byte limit.** Keep 1,048,576 in WorkSourceView so Files and both Changes sources share it.
+
+7. Compression keeps side selection on the validated RetainedPair and exposes only a turn read from workspace files. The shared commit reader can stay private. WorkSourceView uses the snapshot's path for highlighting, which both file reads return.

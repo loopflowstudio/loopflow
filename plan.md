@@ -36,8 +36,8 @@ the Work: **Whole file** stays open instead of snapping back to the diff.
 | `TurnSide` (`before` \| `after`) | **survives (new, Rust wire only)** | Restricts `session.turn_file` to the retained pair's two endpoints so requests cannot probe arbitrary commits outside the turn. Rust has no diff-side enum to reuse. |
 | Swift `TurnSide` | **deleted (never built)** | `ReviewSelection.Side` in shared `Loopflow` already is this enum with the wire's raw values (`old = "before"`, `new = "after"`) and already tags every diff row; `sessionTurnFile(side:)` takes it and sends `side.rawValue`. |
 | `WorkspaceFileSnapshot` / `WorkspaceFileState` | **collapsed (reused)** | Existing file-snapshot wire DTO returned unchanged by `session.turn_file` (`read_only_reason: "A committed version is read-only."`). |
-| `turn_snapshots::RetainedPair` | **survives (extended)** | Already resolves the Session repo (`cwd`, else `record.repo`) and proves pair retention; gains only `repo(&self) -> &Path`. The command already holds both OIDs and picks one by `side` after `retained_pair` proves them, so `git::turn_snapshots` never learns `TurnSide`. |
-| `files::read_committed` | **collapsed (exported)** | Exports existing private `committed_file_snapshot` (`ls-tree -l -z`, `git_blob_prefix`, binary sniff, 1 MB text cap) so `workspace.file.read(at:)` and `session.turn_file` share one reader. |
+| `turn_snapshots::RetainedPair` | **survives (extended)** | Resolves the Session repo and proves retention. `side` selects a repository and commit from the validated pair. |
+| `files::read_turn` | **survives** | Takes a retained pair and side, then reuses the private `committed_file_snapshot` (`ls-tree -l -z`, `git_blob_prefix`, binary sniff, 1 MB text cap) so `workspace.file.read(at:)` and `session.turn_file` share one reader. |
 | `SourceOrigin` (`LoopflowMac`) | **deleted (never built)** | It would restate `ChangesSource` plus a side. `WorkSourceView` instead drops `files`/`query`/`revision` for one `read: (UInt64) async throws -> WorkspaceFileSnapshot` closure; each caller already knows its address and already sets `.id(…)`. No enum, no dispatch helper. |
 | `WorkChangesView.toolbar(_:canReadFile:)` `canReadFile` | **deleted** | Whole file is unconditionally shown once the selected patch loads for both `.workspace` and `.turn`. |
 | `WorkChangesView.preview(checkout:)` `checkout` param & fallback | **deleted** | Turns read via `query.sessionTurnFile` and never fall back to the diff when checkouts are 0 or >1. |
@@ -70,9 +70,9 @@ updates clients and servers together).
   - Result: `WorkspaceFileSnapshot` (reused unchanged).
 - **Affected surfaces (traced across siblings):**
   - **Rust server & model:** `loopflow-model::contract::TurnSide` (in
-    `session_turn_diffs.rs`), `turn_snapshots::RetainedPair::repo`,
-    `ops::workspace::files::read_committed`, `Read::SessionTurnFile` in
-    `commands/read.rs` (same match arm as `SessionTurnChanges`/`SessionTurnPatch`,
+    `session_turn_diffs.rs`), `turn_snapshots::RetainedPair::side`,
+    `ops::workspace::files::read_turn`, `Read::SessionTurnFile` in
+    `commands/read.rs` (shares `retained_turn` with `SessionTurnChanges`/`SessionTurnPatch`,
     `argv()` returns `None`, `directory_mut()` returns `None`, `target` macro
     routes via `(work_id, machine)`), `server/catalog.rs`, `server/schema.rs`,
     `machine/wire.rs` (`REVISION`/`MIN_REVISION` = 71), handshake fixtures,
@@ -113,7 +113,7 @@ updates clients and servers together).
 
 ## Boundaries & security
 
-- **Size & latency:** Reuses `read_committed`: `ls-tree -l -z` checks blob size
+- **Size & latency:** Reuses `committed_file_snapshot`: `ls-tree -l -z` checks blob size
   before reading; `max_bytes` short-circuits to `Truncated` without invoking
   `cat-file`; blobs > `MAX_FILE_BYTES` (1,000,000 B) sniff only
   `BINARY_SNIFF_BYTES` (8,192 B) via `git_blob_prefix` (kills child `git`
@@ -163,6 +163,8 @@ updates clients and servers together).
 ## Passes
 
 1–3 completed in `c112176ce1` with docs from `3672987729`. Protocol 71, the retained turn file read, Desktop and fixtures passed the checkout removal test, committed file test, 27 schema tests and 14 focused Swift tests. Inspected all six `.lf/scratch/screenshots/desktop-work-turn-*.png` in Dark, Light and Terracotta.
+
+Compression verified the served checkout removal and committed file tests and five focused WorkCompanion tests. The previous screenshot pass covers the same layout.
 
 ## Deferred findings
 

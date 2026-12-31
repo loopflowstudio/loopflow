@@ -1153,108 +1153,101 @@ button.lf-mark-number {
 <main class="lf-page">
 <h1>Concept review: how iPhone names a Work in a Notice</h1>
 
-<p>Area: the name Loopflow Mobile puts in the sentence it shows after a Work action is refused or left unconfirmed, on one iPhone paired with one Machine. Plan review for Task <code data-no-check>24bdcf</code>; no code exists yet. <code>.lf/scratch/plan.md</code> is updated in place.</p>
+<p>Area: the name Loopflow Mobile puts in the sentence shown after a Work action is refused or left unconfirmed, on one iPhone paired with one Machine. Built review of Task <code data-no-check>24bdcf</code> at <code>813838847e</code>. Decision: <strong>advance</strong>.</p>
 
 <h2>Domain vs code concepts</h2>
 
-<p>The domain has one idea: <em>the short thing you call this Work</em>. iPhone code has four rules for it today.</p>
+<p>The domain has one idea: <em>the short thing you call this Work</em>. iPhone had four rules for it; it now has one for sentences and one for headings.</p>
 
 <table>
-  <tr><th>Rule</th><th>Where</th><th>Says</th><th>After this Task</th></tr>
-  <tr><td><code>issue</code></td><td>10 write-failure Notices</td><td><code>identifier ?? "Work"</code></td><td>deleted</td></tr>
-  <tr><td><code>noticeName</code></td><td><code>Completed …</code>, <code>Complete …? 3 children are open</code></td><td><code>shortName ?? identifier ?? title</code></td><td>the only rule in <code>swift/LoopflowiOS/</code></td></tr>
-  <tr><td>inline</td><td><code>Abandon …?</code> dialog title</td><td><code>identifier ?? title</code></td><td>collapsed into <code>noticeName</code> (added by this review)</td></tr>
-  <tr><td><code>displayName</code></td><td>list headings, review parents; Desktop Notices</td><td><code>shortName ?? title</code></td><td>survives where the identifier is shown beside it</td></tr>
+  <tr><th>Rule</th><th>Says</th><th>At HEAD</th></tr>
+  <tr><td><code>issue</code></td><td><code>identifier ?? "Work"</code></td><td>deleted; no reader left</td></tr>
+  <tr><td>inline, <code>Abandon …?</code></td><td><code>identifier ?? title</code></td><td>collapsed into <code>noticeName</code></td></tr>
+  <tr><td><code>noticeName</code></td><td><code>shortName ?? identifier ?? title</code></td><td>every sentence about a Work: ask, confirm, refuse, unconfirmed</td></tr>
+  <tr><td><code>displayName</code></td><td><code>shortName ?? title</code></td><td>survives for list headings and review parents, where the identifier sits beside it</td></tr>
 </table>
 
-<p>The plan's swap is right and its site list checks out against the tree: 6 <code>row.issue</code> reads feed 10 <code>change</code> calls, nothing else in production reads <code>issue</code>, and deleting the property rather than keeping both is the correct collapse.</p>
+<p>The owner moved with the name. <code>WorkFeed.change</code> takes the row, so a caller can no longer hand it a subject that disagrees with the Work it writes to, and the write addresses <code>row.id</code> (the same value as <code>work.id</code>: <code>row</code> is <code>feed.row(work.id)</code>).</p>
 
-<div class="lf-codeblock" data-path="swift/LoopflowiOS/WorkListView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/WorkListView.swift</span><span class="lf-codeblock-range">:281-284</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="281"><td class="lf-ln lf-ln-single">281</td><td>extension MobileWorkRow {</td></tr>
-<tr class="lf-code-row" data-line="282"><td class="lf-ln lf-ln-single">282</td><td>    var issue: String { identifier ?? &quot;Work&quot; }</td></tr>
-<tr class="lf-code-row" data-line="283"><td class="lf-ln lf-ln-single">283</td><td>    var noticeName: String { shortName ?? identifier ?? title }</td></tr>
-<tr class="lf-code-row" data-line="284"><td class="lf-ln lf-ln-single">284</td><td>}</td></tr>
+<div class="lf-codeblock" data-path="swift/LoopflowiOS/WorkListView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/WorkListView.swift</span><span class="lf-codeblock-range">:149-166</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -149,17 +149,17 @@ final class WorkFeed {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="149" data-line="149"><td class="lf-ln lf-ln-old">149</td><td class="lf-ln lf-ln-new">149</td><td class="lf-sign"> </td><td>            return</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="150" data-line="150"><td class="lf-ln lf-ln-old">150</td><td class="lf-ln lf-ln-new">150</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="151" data-line="151"><td class="lf-ln lf-ln-old">151</td><td class="lf-ln lf-ln-new">151</td><td class="lf-sign"> </td><td>        completing = nil</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="152"><td class="lf-ln lf-ln-old">152</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        let issue = row.issue</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="153" data-line="152"><td class="lf-ln lf-ln-old">153</td><td class="lf-ln lf-ln-new">152</td><td class="lf-sign"> </td><td>        let action = Notice.Action(children == nil ? &quot;Undo&quot; : &quot;Reopen&quot;) { [weak self] in</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="154"><td class="lf-ln lf-ln-old">154</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            self?.change(.workReopen(work: work), issue: issue, verb: &quot;reopened&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="153"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">153</td><td class="lf-sign">+</td><td>            self?.change(.workReopen(work: work), for: row, verb: &quot;reopened&quot;)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="155" data-line="154"><td class="lf-ln lf-ln-old">155</td><td class="lf-ln lf-ln-new">154</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="156" data-line="155"><td class="lf-ln lf-ln-old">156</td><td class="lf-ln lf-ln-new">155</td><td class="lf-sign"> </td><td>        notices.post(Notice(&quot;Completed \(row.noticeName)&quot;, key: &quot;complete-\(work.rawValue)&quot;, action: action))</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="157"><td class="lf-ln lf-ln-old">157</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        change(.workComplete(work: work, children: children), issue: issue, verb: &quot;completed&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="156"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">156</td><td class="lf-sign">+</td><td>        change(.workComplete(work: work, children: children), for: row, verb: &quot;completed&quot;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="158" data-line="157"><td class="lf-ln lf-ln-old">158</td><td class="lf-ln lf-ln-new">157</td><td class="lf-sign"> </td><td>               show: show.map { Notice.Action(&quot;Show&quot;, perform: $0) })</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="159" data-line="158"><td class="lf-ln lf-ln-old">159</td><td class="lf-ln lf-ln-new">158</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="160" data-line="159"><td class="lf-ln lf-ln-old">160</td><td class="lf-ln lf-ln-new">159</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="161"><td class="lf-ln lf-ln-old">161</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    func change(_ write: ServedWrite, issue: String, verb: String, show: Notice.Action? = nil) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="162"><td class="lf-ln lf-ln-old">162</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        pendingChanges.make(write, subject: issue, verb: verb, notices: notices, show: show, inline: ready.refusals) { [weak self] in</td></tr>
+<tr class="lf-add lf-code-row" data-line="160"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">160</td><td class="lf-sign">+</td><td>    func change(_ write: ServedWrite, for row: MobileWorkRow, verb: String, show: Notice.Action? = nil) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="161"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">161</td><td class="lf-sign">+</td><td>        pendingChanges.make(write, subject: row.noticeName, verb: verb, notices: notices,</td></tr>
+<tr class="lf-add lf-code-row" data-line="162"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">162</td><td class="lf-sign">+</td><td>                            show: show, inline: ready.refusals) { [weak self] in</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="163" data-line="163"><td class="lf-ln lf-ln-old">163</td><td class="lf-ln lf-ln-new">163</td><td class="lf-sign"> </td><td>            try? await self?.observation?.refresh()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="164" data-line="164"><td class="lf-ln lf-ln-old">164</td><td class="lf-ln lf-ln-new">164</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="165" data-line="165"><td class="lf-ln lf-ln-old">165</td><td class="lf-ln lf-ln-new">165</td><td class="lf-sign"> </td><td>    }</td></tr>
 </tbody></table></div></div>
 
-<h2>Biggest mismatch: the "long title" is the ordinary Work</h2>
+<h2>Review targets</h2>
 
-<p>The plan treated a title-length subject as a boundary to photograph and note. A real case says otherwise. This Task, from <code>lf work show 24bdcf --json</code>:</p>
-
-<pre>"short_name": null, "title": "Use noticeName for iPhone write failure Notices", "tracker": null</pre>
-
-<p>Work filed with <code>lf work create</code> has no tracker identifier and no short name, so <code>noticeName</code> falls through to a 46-character title. The pill is one line, tail-truncated, and the subject leads the sentence:</p>
-
-<div class="lf-codeblock" data-path="swift/Loopflow/Services/Notice.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/Notice.swift</span><span class="lf-codeblock-range">:43-47</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>    public static func write(_ subject: String, _ verb: String, unconfirmed: Bool, failure: FailureText?,</td></tr>
-<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>                             key: String? = nil, action: Action? = nil) -&gt; Notice {</td></tr>
-<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>        let lead = unconfirmed ? &quot;\(subject) may not have been \(verb).&quot; : &quot;\(subject) couldn&#39;t be \(verb)&quot;</td></tr>
-<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>        return Notice(lead, failure: failure, key: key, action: action)</td></tr>
-<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>    }</td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="swift/Loopflow/Services/Notice.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/Notice.swift</span><span class="lf-codeblock-range">:184-187</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="184"><td class="lf-ln lf-ln-single">184</td><td></td></tr>
-<tr class="lf-code-row" data-line="185"><td class="lf-ln lf-ln-single">185</td><td>    private var content: some View {</td></tr>
-<tr class="lf-code-row" data-line="186"><td class="lf-ln lf-ln-single">186</td><td>        let shape = RoundedRectangle(cornerRadius: CornerRadius.row)</td></tr>
-<tr class="lf-code-row" data-line="187"><td class="lf-ln lf-ln-single">187</td><td>        return VStack(alignment: .leading, spacing: Spacing.xs) {</td></tr>
-</tbody></table></div></div>
-
-<p>Title plus <code> couldn't be completed</code> is 68 characters. Roughly 40–45 fit one line at 390 pt (an estimate; no capture exists yet). So the swap alone trades one missing fact for the other, immediately after a <code>Completed &lt;same title&gt;</code> pill:</p>
+<table>
+  <tr><th>Target</th><th>Verdict</th><th>Evidence</th></tr>
+  <tr><td>47-character title shows <code>couldn't be completed</code> in full</td><td>met</td><td><code>notice-real-title-*</code>, three themes, below</td></tr>
+  <tr><td><code>Update the guide</code> keeps its whole reason</td><td>met</td><td>title and verb on line one, <code>There are open children.</code> on line two</td></tr>
+  <tr><td><code>noticeName</code> is the only naming rule for sentences in <code>swift/LoopflowiOS/</code></td><td>met</td><td><code>grep -rnE 'identifier \?\?|\.issue\b' swift/LoopflowiOS</code> leaves only <code>Copy Work ID</code>, which copies an ID, and the QR scanner's unrelated <code>issue</code></td></tr>
+</table>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p><strong>main</strong> — what happened, not which Work</p>
-    <pre>Work couldn't be completed: There are op…</pre>
+    <p><strong>Ordinary title</strong>: nothing lost</p>
+    <img width="1170" height="2532" data-lf-src="compress-screenshots/notice-unticketed-Loopflow-Light.png"  alt="Work list with a two-line Notice: Update the guide couldn't be completed: There are open children.">
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p><strong>plan as written</strong> — which Work, not what happened (estimated)</p>
-    <pre>Use noticeName for iPhone write failure No…</pre>
+    <p><strong>This Task's own title</strong>: Work and verb whole, reason cut</p>
+    <img width="1170" height="2532" data-lf-src="compress-screenshots/notice-real-title-Loopflow-Dark.png"  alt="Work list with a two-line Notice ending in couldn't be completed: There are o…">
   
   </div>
 </div>
 
 
-<div class="lf-before-after">
-  <div class="lf-before-after-pane">
-    <div class="lf-before-after-label">Before</div>
-    
-    <p><strong>plan as written</strong></p>
-    <pre>.lineLimit(notice.machine == nil ? 1 : 2)</pre>
-    <p>Capture the long title, write down what it shows, ship either way.</p>
-  
-  </div>
-  <div class="lf-before-after-pane">
-    <div class="lf-before-after-label">After</div>
-    
-    <p><strong>plan as revised</strong> (proposed, not built)</p>
-    <pre>#if os(iOS)
-.lineLimit(2)
-#else
-.lineLimit(notice.machine == nil ? 1 : 2)
-#endif</pre>
-    <p>Capture this Task's own title as <code>notice-real-title-*</code>; <code>couldn't be completed</code> fully visible is the gate. Short Notices still render on one line.</p>
-  
-  </div>
-</div>
+<h2>Biggest remaining mismatch: the reason is the last thing to fit</h2>
 
+<p>The sentence is <em>which Work</em>, <em>what failed</em>, <em>why</em>, cut from the tail. On <code>main</code> the one-line pill read <code>Work couldn't be completed: There are op…</code>, so the reason was already cut and the Work was missing too. HEAD is strictly more informative, and no ground was lost. But for Work filed with <code>lf work create</code> (no ticket, no short name, a title near 47 characters) the part you act on is still the part you cannot read.</p>
 
-<p>Two lines is the smallest move: the pill already reaches that height with a diagnostic, no shared copy changes, Desktop is untouched. It is reversible in one expression and recorded as an assumption in <code>.lf/scratch/questions.md</code>.</p>
+<div class="lf-codeblock" data-path="swift/Loopflow/Services/Notice.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/Notice.swift</span><span class="lf-codeblock-range">:189-194</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="189"><td class="lf-ln lf-ln-single">189</td><td>                Text(notice.text)</td></tr>
+<tr class="lf-code-row" data-line="190"><td class="lf-ln lf-ln-single">190</td><td>                    #if os(iOS)</td></tr>
+<tr class="lf-code-row" data-line="191"><td class="lf-ln lf-ln-single">191</td><td>                    .lineLimit(2)</td></tr>
+<tr class="lf-code-row" data-line="192"><td class="lf-ln lf-ln-single">192</td><td>                    #else</td></tr>
+<tr class="lf-code-row" data-line="193"><td class="lf-ln lf-ln-single">193</td><td>                    .lineLimit(notice.machine == nil ? 1 : 2)</td></tr>
+<tr class="lf-code-row" data-line="194"><td class="lf-ln lf-ln-single">194</td><td>                    #endif</td></tr>
+</tbody></table></div></div>
+
+<p>Below the bar for this Task: the outcome was naming the Work, and nothing recorded asks for the reason. Carried to <code>ship-review</code> with the one-expression option (<code>.lineLimit(3)</code> on iPhone, the height the pill already reaches with a diagnostic).</p>
 
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. Title-length subject pushes the verb off a one-line pill</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">1. A 47-character title still hides why the action was refused</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>This work.</em> Applied to the plan: two-line Notice text on iPhone, a 46-character fixture as the gate, the 64-character capture kept as evidence. Changes the plan's Visual Intent from "stays a single line" to "grows only when the sentence needs it".</p>
+  <p><em>Separate outcome,</em> one expression plus recapture. Three lines on iPhone would show <code>There are open children.</code> for this Task's title. Not a regression: <code>main</code> cut the same reason at one line.</p>
 </div>
-  <div data-choice="f1" data-label="1. Title-length subject pushes the verb off a one-line pill">
+  <div data-choice="f1" data-label="1. A 47-character title still hides why the action was refused">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1264,20 +1257,20 @@ button.lf-mark-number {
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. Abandon asks under one name and fails under another</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">2. Desktop and iPhone fill the same sentence with different names</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>This work,</em> one expression. For a Work with short name <code>sync</code> and identifier <code>LOO-2</code>, the dialog would ask <code>Abandon LOO-2?</code> and the refusal would read <code>sync couldn't be abandoned</code>. The plan had excluded the title because it never said "Work"; applied to the plan as <code>current?.noticeName ?? work.title</code>. Completing already asks, confirms and fails under one name.</p>
-  <div class="lf-codeblock" data-path="swift/LoopflowiOS/WorkPanelsView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/WorkPanelsView.swift</span><span class="lf-codeblock-range">:162-166</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="162"><td class="lf-ln lf-ln-single">162</td><td>        .confirmationDialog(&quot;Abandon \(current?.identifier ?? work.title)?&quot;, isPresented: $confirmingAbandon,</td></tr>
-<tr class="lf-code-row" data-line="163"><td class="lf-ln lf-ln-single">163</td><td>                            presenting: current) { row in</td></tr>
-<tr class="lf-code-row" data-line="164"><td class="lf-ln lf-ln-single">164</td><td>            Button(&quot;Abandon Work&quot;, role: .destructive) {</td></tr>
-<tr class="lf-code-row" data-line="165"><td class="lf-ln lf-ln-single">165</td><td>                feed.change(.workAbandon(work: work.id), issue: row.issue, verb: &quot;abandoned&quot;)</td></tr>
-<tr class="lf-code-row" data-line="166"><td class="lf-ln lf-ln-single">166</td><td>            }</td></tr>
+  <p><em>Separate outcome,</em> small. <code>Notice.write</code> is shared; Desktop passes <code>displayName</code>, iPhone <code>noticeName</code>. A ticketed Work with no short name fails as <code>Session input study couldn't be paused</code> on Desktop and <code>LOO-1 couldn't be paused</code> on iPhone. Now that the pill wraps, width no longer justifies the difference; one rule in <code>swift/Loopflow/</code> could replace both.</p>
+  <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkTreeProjection.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkTreeProjection.swift</span><span class="lf-codeblock-range">:586-590</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="586"><td class="lf-ln lf-ln-single">586</td><td>    func title(for selection: ViewAddress.Place, in scope: WorkId? = nil) -&gt; String {</td></tr>
+<tr class="lf-code-row" data-line="587"><td class="lf-ln lf-ln-single">587</td><td>        switch selection {</td></tr>
+<tr class="lf-code-row" data-line="588"><td class="lf-ln lf-ln-single">588</td><td>        case .portfolio: scope == nil ? &quot;All repositories&quot; : &quot;All Work&quot;</td></tr>
+<tr class="lf-code-row" data-line="589"><td class="lf-ln lf-ln-single">589</td><td>        case .work(let id): work(id)?.displayName ?? id.rawValue</td></tr>
+<tr class="lf-code-row" data-line="590"><td class="lf-ln lf-ln-single">590</td><td>        case .workspace(_, let id): workspace(selection)?.value.branch ?? id.rawValue</td></tr>
 </tbody></table></div></div>
 </div>
-  <div data-choice="f2" data-label="2. Abandon asks under one name and fails under another">
+  <div data-choice="f2" data-label="2. Desktop and iPhone fill the same sentence with different names">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1287,36 +1280,13 @@ button.lf-mark-number {
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">3. Desktop and iPhone fill the same sentence with different names</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>Separate outcome,</em> small. <code>Notice.write</code> is shared, but Desktop passes <code>displayName</code> and iPhone passes <code>noticeName</code>: a ticketed Work with no short name fails as <code>Session input study couldn't be paused</code> on Desktop and <code>LOO-1 couldn't be paused</code> on iPhone. The identifier preference survives on pill width alone; if two lines hold, one rule in <code>swift/Loopflow/</code> could replace both. Deferred for <code>ship-review</code>.</p>
-  <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkTreeProjection.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkTreeProjection.swift</span><span class="lf-codeblock-range">:586-590</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="586"><td class="lf-ln lf-ln-single">586</td><td>    func title(for selection: ViewAddress.Place, in scope: WorkId? = nil) -&gt; String {</td></tr>
-<tr class="lf-code-row" data-line="587"><td class="lf-ln lf-ln-single">587</td><td>        switch selection {</td></tr>
-<tr class="lf-code-row" data-line="588"><td class="lf-ln lf-ln-single">588</td><td>        case .portfolio: scope == nil ? &quot;All repositories&quot; : &quot;All Work&quot;</td></tr>
-<tr class="lf-code-row" data-line="589"><td class="lf-ln lf-ln-single">589</td><td>        case .work(let id): work(id)?.displayName ?? id.rawValue</td></tr>
-<tr class="lf-code-row" data-line="590"><td class="lf-ln lf-ln-single">590</td><td>        case .workspace(_, let id): workspace(selection)?.value.branch ?? id.rawValue</td></tr>
-</tbody></table></div></div>
-</div>
-  <div data-choice="f3" data-label="3. Desktop and iPhone fill the same sentence with different names">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f4">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">4. Verb-first copy, if 64 characters still lose the verb at two lines</span>
+    <span class="lf-decision-title">3. A 64-character title clips the verb at two lines</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Separate outcome, only on evidence.</em> <code>Couldn't complete &lt;name&gt;: …</code> truncates the name instead of the verb, but is shared with Desktop, touches about 30 assertions, and needs infinitives for <code>taken off auto</code> and <code>left unattended</code>. The <code>notice-long-title-*</code> capture decides.</p>
+  <p><em>Separate outcome, only if such titles turn out common.</em> <code>notice-long-title-*</code> ends at <code>couldn't be comple…</code>. Verb-first copy fixes it but is shared with Desktop, touches about 30 assertions, and needs infinitives for <code>taken off auto</code> and <code>left unattended</code>. Finding 1's third line also covers it.</p>
 </div>
-  <div data-choice="f4" data-label="4. Verb-first copy, if 64 characters still lose the verb at two lines">
+  <div data-choice="f3" data-label="3. A 64-character title clips the verb at two lines">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1324,20 +1294,13 @@ button.lf-mark-number {
 </div>
 
 
-<p><em>Note:</em> <code>TaskChildPolicy.question(issue:)</code> now receives a name on iPhone; label rename only, shared with Desktop.</p>
+<p><em>Note:</em> <code>TaskChildPolicy.question(issue:)</code> receives a name on iPhone; label rename only, shared with Desktop.</p>
 
-<h2>Open question</h2>
-
-<div data-choice="q1" data-label="1. iPhone Notice height">
-  <p>For Work with no ticket and no short name, what should a refusal look like on iPhone?</p>
-  <button data-value="a">1a. Up to two lines, title then verb (in the plan)</button>
-  <button data-value="b">1b. One line, verb first, title cut at the end</button>
-  <button data-value="c">1c. One line, title capped so the verb always fits</button>
-</div>
+<p><em>Checks:</em> the compress pass ran 17 iOS tests with one failure (<code>testInlineReconnectWaitsForFreshTasksAndPinsTheRefusingPeer</code>, a missing row), fixed and re-run alone green; the other 16 were not re-run after the fix. The full affected suites belong to <code>gate</code> and CI.</p>
 
 <p>Nothing here is irreversible: no storage, wire shape, or migration changes.</p>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"24bdcf"},"steer":{"kind":"work","work_id":"24bdcf83-ba30-837c-b0dc-d2dd6c667700"},"operations":[],"images":[],"base":"958249203ce747613eaf72a7d45afdb12d667901","head":"958249203c","path":".lf/scratch/concept-review.html","build_id":"b302ec74bc56f580","controls":[{"kind":"choice","id":"f1","label":"1. Title-length subject pushes the verb off a one-line pill","reference":"`.lf/scratch/concept-review.html` § 1. Title-length subject pushes the verb off a one-line pill: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. Abandon asks under one name and fails under another","reference":"`.lf/scratch/concept-review.html` § 2. Abandon asks under one name and fails under another: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Desktop and iPhone fill the same sentence with different names","reference":"`.lf/scratch/concept-review.html` § 3. Desktop and iPhone fill the same sentence with different names: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. Verb-first copy, if 64 characters still lose the verb at two lines","reference":"`.lf/scratch/concept-review.html` § 4. Verb-first copy, if 64 characters still lose the verb at two lines: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"q1","label":"1. iPhone Notice height","reference":"`.lf/scratch/concept-review.html` § 1. iPhone Notice height: ","options":[{"value":"a","label":"1a. Up to two lines, title then verb (in the plan)","reply":"a"},{"value":"b","label":"1b. One line, verb first, title cut at the end","reply":"b"},{"value":"c","label":"1c. One line, title capped so the verb always fits","reply":"c"}]}],"protocol":{"revision":65,"min_revision":65}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"24bdcf"},"steer":{"kind":"work","work_id":"24bdcf83-ba30-837c-b0dc-d2dd6c667700"},"operations":[],"images":[{"src":"compress-screenshots/notice-real-title-Loopflow-Dark.png","path":".lf/scratch/compress-screenshots/notice-real-title-Loopflow-Dark.png","sha256":"ca49a872d0a7617b081f921040ee7067c738c1df483c8b828dc32519dd3bae68","width":1170,"height":2532,"mime":"image/png"},{"src":"compress-screenshots/notice-unticketed-Loopflow-Light.png","path":".lf/scratch/compress-screenshots/notice-unticketed-Loopflow-Light.png","sha256":"f4f4d32b5ea1264530cb13ea36e24420132ccdc7a663da90cea55388a648fc2b","width":1170,"height":2532,"mime":"image/png"}],"base":"958249203ce747613eaf72a7d45afdb12d667901","head":"813838847e","path":".lf/scratch/concept-review.html","build_id":"b86c2803e4794f36","controls":[{"kind":"choice","id":"f1","label":"1. A 47-character title still hides why the action was refused","reference":"`.lf/scratch/concept-review.html` § 1. A 47-character title still hides why the action was refused: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. Desktop and iPhone fill the same sentence with different names","reference":"`.lf/scratch/concept-review.html` § 2. Desktop and iPhone fill the same sentence with different names: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. A 64-character title clips the verb at two lines","reference":"`.lf/scratch/concept-review.html` § 3. A 64-character title clips the verb at two lines: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":65,"min_revision":65}}</script>
 <script>
 (function () {
   "use strict";

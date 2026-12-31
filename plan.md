@@ -41,13 +41,18 @@ Built in `88ad0913eb`. All 31 selected iOS tests and 15 design checks passed. In
 
 ## Review targets
 
-- `notice-real-title-*.png` (47-character unticketed title, 390 pt, three themes) shows `couldn't be completed` in full.
-- `notice-unticketed-*.png` (`Update the guide`) was expected to fit one line. At 390 pt the title and verb fit line one and the reason fills line two. Retain the complete reason.
-- No iPhone production code reads `identifier ?? "Work"` or `identifier ?? work.title` to name a Work; `noticeName` is the only rule in `swift/LoopflowiOS/`.
+All met at `813838847e` (concept review, built pass 1); none open.
+
+- `notice-real-title-*.png` shows `couldn't be completed` in full in three themes.
+- `notice-unticketed-*.png` keeps `There are open children.` whole on line two.
+- `grep -rnE 'identifier \?\?|\.issue\b' swift/LoopflowiOS` leaves only `Copy Work ID` and the QR scanner; `noticeName` names the Work in every sentence.
 
 ## Deferred findings
 
 For `ship-review`; none blocks this Task.
+
+- **A 47-character title still hides the reason.** `notice-real-title-*` ends `couldn't be completed: There are o…`. Not a regression (`main` read `Work couldn't be completed: There are op…` on one line), but Work filed with `lf work create` is the ordinary case. Separate outcome: `.lineLimit(3)` on iPhone in `NoticePill` (one expression plus recapture); it also shows the verb for the 64-character title.
+- **Compress-pass check coverage.** 17 iOS tests ran with one failure (`testInlineReconnectWaitsForFreshTasksAndPinsTheRefusingPeer`), fixed and re-run alone green; the other 16 were not re-run after the fix. `gate`/CI owns the suite.
 
 - **Desktop and iPhone name the same sentence differently.** `Notice.write` is shared, but Desktop's subject is `Work.displayName` (`shortName ?? title`, `WorkTreeProjection.swift:589`) and iPhone's is `noticeName` (`shortName ?? identifier ?? title`). A ticketed Work with no short name fails as `Session input study couldn't be paused` on Desktop and `LOO-1 couldn't be paused` on iPhone. The iPhone rule survives on width alone. Separate outcome: one name rule in `swift/Loopflow/` if the two-line pill makes the identifier preference unnecessary (small; touches iPhone assertions that expect `LOO-n`).
 - **The 64-character capture ends at `couldn't be comple…` in all three themes.** Consider verb-first copy in `Notice.write` (`Couldn't complete <name>: …`), which truncates the name instead of the verb. Separate outcome: shared with Desktop, ~30 assertions, infinitive forms for `taken off auto` / `left unattended`.

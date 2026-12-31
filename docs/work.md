@@ -1491,11 +1491,14 @@ keep their place in history), or `--children abandon` to settle every open
 descendant (merged descendants mark `done`, the rest abandon). Abandoning the
 repository root is always refused.
 
-In [Loopflow Desktop](surfaces.md#changes-show-at-once), select one or more
-open non-repository rows in the sidebar (**⌘-click**, **⇧-click**, or
-`Space`) and click **Abandon…** in the triage bar. In Loopflow Mobile, choose
-**Abandon Work…** in `···`. Both always ask for confirmation first and offer
-the same child choices when open children exist.
+In [Loopflow Desktop](surfaces.md#changes-show-at-once), right-click an open
+non-repository row in the sidebar or the **All Work** / **All repositories**
+table and choose **Abandon Work…**, or press **⌘K** while viewing its page and
+choose **Abandon Work…**. To abandon several at once, mark rows in the sidebar
+(**⌘-click**, **⇧-click**, or `Space`) and click **Abandon…** in the triage
+bar. In Loopflow Mobile, choose **Abandon Work…** in `···`. Both always ask
+for confirmation first and offer the same child choices when open children
+exist.
 
 ## Memory
 

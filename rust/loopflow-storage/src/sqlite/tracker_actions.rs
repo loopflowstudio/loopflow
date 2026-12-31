@@ -5,6 +5,7 @@
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde_json::Value;
 
+use super::planning_write::RecordTarget;
 use super::{work_records::PROJECT_DESTINATION, SqliteStore};
 use crate::planning::rules::{decide, Decision, Observed, ObservedProject};
 use crate::planning::{revision_nanos, StateHistory};
@@ -454,39 +455,6 @@ pub(crate) fn enqueue(
         return Ok(None);
     };
     insert(conn, owner, kind, subject, value, base, tracker).map(Some)
-}
-
-/// Resolve the owner of a released planning record.
-pub(super) fn enqueue_record_change(
-    conn: &Connection,
-    table: &str,
-    id: &str,
-    value: &WorkValue,
-) -> StoreResult<()> {
-    // Skip local-only fields before looking up their tracker owner.
-    if ActionKind::of(value).is_none() {
-        return Ok(());
-    }
-    let (owner, comment) = match table {
-        "tasks" => (ActionOwner::Task(WorkId::parse(id)?), None),
-        "projects" => {
-            let work = conn.query_row("SELECT wave_id FROM projects WHERE id=?1", [id], |row| {
-                row.get(0)
-            })?;
-            (ActionOwner::Project(work), None)
-        }
-        // A comment goes out on its Task, behind the Task's creation.
-        "task_comments" => {
-            let task = conn.query_row(
-                "SELECT task_id FROM task_comments WHERE id=?1",
-                [id],
-                |row| row.get(0),
-            )?;
-            (ActionOwner::Task(task), Some(id))
-        }
-        _ => return Ok(()),
-    };
-    enqueue_edit(conn, &owner, value, comment)
 }
 
 pub(super) fn enqueue_edit(
@@ -1226,7 +1194,7 @@ fn enqueue_creation_in(conn: &Connection, task: &WorkId, tracker: TrackerKind) -
     )?;
     // A creation opens the item; a Task already started or done
     // before the tracker was connected says so next.
-    let moved = super::planning_write::read(conn, "tasks", task.as_str())?
+    let moved = super::planning_write::read(conn, &RecordTarget::Task(task.clone()))?
         .into_iter()
         .find(|value| match value {
             WorkValue::Disposition(disposition) => {
@@ -1255,7 +1223,9 @@ fn enqueue_creation_in(conn: &Connection, task: &WorkId, tracker: TrackerKind) -
         .query_map([task.as_str()], |row| row.get::<_, String>(0))?
         .collect::<Result<Vec<_>, _>>()?;
     for comment in ids {
-        let values = super::planning_write::read(conn, "task_comments", &comment)?;
+        let id = loopflow_model::plan::CommentId::parse(&comment)
+            .map_err(|error| StoreError::InvalidData(error.to_string()))?;
+        let values = super::planning_write::read(conn, &RecordTarget::Comment(id))?;
         let Some(content) = values
             .into_iter()
             .find(|value| matches!(value, WorkValue::CommentContent(_)))
@@ -1597,6 +1567,54 @@ mod tests {
                 (ActionKind::Delete, None)
             ]
         );
+    }
+
+    #[test]
+    fn comment_creation_and_body_only_edits_queue_on_the_owning_task() {
+        use crate::sqlite::planning_write::{create, local, WriteOrigin};
+        use crate::work::edit::WorkEdit;
+        use loopflow_model::{comment::TaskCommentAuthor, plan::CommentContent};
+
+        let (_dir, store) = store();
+        let owner = task(&store, true);
+        let comment = "1204429107704617";
+        let content = |body: &str| {
+            WorkValue::CommentContent(CommentContent {
+                body: body.into(),
+                author: TaskCommentAuthor::Integration,
+                created_at: None,
+            })
+        };
+        let assert_queued = |body: &str| {
+            let actions = store
+                .tracker_actions_for(&ActionOwner::Task(owner.clone()))
+                .unwrap();
+            assert!(
+                actions
+                    .iter()
+                    .any(|action| action.kind == ActionKind::Comment
+                        && action.subject.as_deref() == Some(comment)
+                        && action.comment_body() == Some(body)),
+                "{actions:?}"
+            );
+        };
+        create(
+            &store.conn.lock().unwrap(),
+            "/repo",
+            &WorkEdit::for_target(
+                comment,
+                &[content("First"), WorkValue::CommentTask(owner.clone())],
+            ),
+            WriteOrigin::Local,
+        )
+        .unwrap();
+        assert_queued("First");
+        local(
+            &store.conn.lock().unwrap(),
+            &WorkEdit::for_target(comment, &[content("Edited")]),
+        )
+        .unwrap();
+        assert_queued("Edited");
     }
 
     #[test]

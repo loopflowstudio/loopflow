@@ -1474,7 +1474,7 @@ pub(super) fn apply_comment(
             },
         })
         .collect::<Vec<_>>();
-    planning_write::create_records(conn, repo, &planning_write::grouped(&edits), origin)?;
+    planning_write::create(conn, repo, &edits, origin)?;
     Ok(edits)
 }
 

@@ -3021,9 +3021,17 @@ mod tests {
             UPDATE waves SET current_project_id='proj_22222222222222222222222222222222' WHERE name='runtime';
             INSERT INTO steers(id,project_id,source,revision,author,text,created_at)
                 VALUES('11111111-1111-4111-8111-111111111111','proj_22222222222222222222222222222222','local','1','lf','go',1);
-            INSERT INTO tracker_actions(id,project_id,work_id,kind,value_json,phase,tracker)
-                SELECT '22222222-2222-4222-8222-222222222222',id,wave_id,'order','[]','sent','linear'
-                FROM projects WHERE external_project_id IS NOT NULL;
+            INSERT INTO tracker_actions(id,project_id,work_id,kind,subject,value_json,phase,tracker) VALUES
+                ('22222222-2222-4222-8222-222222222222','proj_22222222222222222222222222222222',
+                 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','order',NULL,'[]','sent','linear'),
+                ('66666666-6666-4666-8666-666666666666','proj_22222222222222222222222222222222',
+                 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','field','project_name',
+                 '{"field":"project_name","value":"old"}','queued','linear'),
+                ('77777777-7777-4777-8777-777777777777','proj_11111111111111111111111111111111',
+                 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','order',NULL,'[]','sent','linear'),
+                ('88888888-8888-4888-8888-888888888888','proj_11111111111111111111111111111111',
+                 NULL,'order',NULL,'[]','retired','linear');
+            UPDATE tracker_actions SET work_id=NULL WHERE id='88888888-8888-4888-8888-888888888888';
             INSERT INTO tracker_actions(id,task_id,kind,subject,value_json,phase,tracker) VALUES
                 ('33333333-3333-4333-8333-333333333333','task_11111111111111111111111111111111','create',NULL,
                  '[{"field":"task_project","value":"proj_22222222222222222222222222222222"}]','queued','linear'),
@@ -3064,10 +3072,36 @@ mod tests {
         }
         assert_eq!(
             scalar(
-                "SELECT remote_id FROM tracker_actions WHERE phase='sent'
-                    AND project_id IS NULL AND work_id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'"
+                "SELECT remote_id FROM tracker_actions WHERE id='22222222-2222-4222-8222-222222222222'
+                    AND phase='sent' AND project_id IS NULL
+                    AND work_id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'"
             ),
             "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+        );
+        assert_eq!(
+            scalar(
+                "SELECT phase || ':' || coalesce(remote_id,'') FROM tracker_actions
+                    WHERE id='66666666-6666-4666-8666-666666666666'
+                    AND project_id IS NULL AND work_id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'"
+            ),
+            "retired:cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+        );
+        assert_eq!(
+            scalar(
+                "SELECT phase || ':' || coalesce(remote_id,'') FROM tracker_actions
+                    WHERE id='77777777-7777-4777-8777-777777777777'
+                    AND project_id IS NULL AND work_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'"
+            ),
+            "retired:"
+        );
+        assert!(
+            !conn
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM tracker_actions WHERE id='88888888-8888-4888-8888-888888888888')",
+                    [],
+                    |row| row.get::<_, bool>(0),
+                )
+                .unwrap()
         );
         for sql in [
             "SELECT json_extract(value_json,'$[0].value') FROM tracker_actions WHERE kind='create'",

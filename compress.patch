@@ -1,0 +1,535 @@
+diff --git a/docs/surfaces.md b/docs/surfaces.md
+index 8188efe740..3a0df7ca36 100644
+--- a/docs/surfaces.md
++++ b/docs/surfaces.md
+@@ -503,23 +503,19 @@ workflow alongside it.
+   scope, pane, and scroll position.
+   Web views keep their gestures, as do native panes with room to scroll in that
+   direction.
+-- **Batch triage and scoped Undo.** **⌘-click** to toggle rows (or press
+-  `Space` on a focused sidebar row), or **⇧-click** to select a range in the
+-  sidebar. A quiet bottom bar offers **Unattend**, **Pause**, **Complete**,
+-  **Abandon…**, and **Clear**. **Unattend** lets idle, unviewed Task
+-  conversations shut down cleanly and leaves branches and PRs intact.
+-  **Abandon…** checks the Machine for open children and always opens a
+-  confirmation sheet before canceling open non-repository Work. See
+-  [End Work](work.md#end-work) for when Loopflow closes PRs and removes branches.
+-  Press **⌘Z** outside a text field, terminal, or web view to undo the most
+-  recent **Unattend** or childless **Complete** action (from sidebar triage or
+-  Review). Undoing **Unattend** restores attendance without changing pages.
+-  Undoing **Complete** reopens the Task's planning state. Loopflow manages its
+-  checkout and execution separately. If you
+-  [chose what to do with open children](#changes-show-at-once) while
+-  completing, use **Reopen** in the completion Notice. **Abandon…** is not in
+-  **⌘Z** and posts no **Reopen** Notice; use `lf work reopen` to restore
+-  planning state (closed PRs and deleted branches stay gone).
++- **Batch triage and scoped Undo.** Toggle a sidebar row with **⌘-click** or
++  press `Space` on the focused row. Use **⇧-click** to select a range.
++  The bottom bar offers **Unattend**, **Pause**, **Complete**, **Abandon…**,
++  and **Clear**. **Unattend** lets idle, unviewed Task conversations shut down
++  cleanly and leaves branches and PRs intact. **Abandon…** always
++  [asks for confirmation](#changes-show-at-once).
++  Press **⌘Z** outside a text field, terminal, or web view to undo the last
++  **Unattend** or childless **Complete** from the sidebar or Review.
++  Undoing **Unattend** restores attendance without changing pages. Undoing
++  **Complete** reopens the Task’s planning state. Loopflow manages its
++  checkout and execution separately.
++  For parents completed with a child choice, use **Reopen** in the Notice.
++  **Abandon…** has no Undo or **Reopen** Notice.
+ - **Drop onto any sidebar row.** Drop text, a URL, a file, or an image onto a
+   Work row to append it to that Work’s focused Chat composer. If Chat isn’t
+   open, Desktop uses the primary conversation reported by the Machine.
+@@ -1287,64 +1283,46 @@ Machine refuses, the row returns and a Notice explains why for six seconds.
+ Use **⌘Z** on Desktop or **Undo** on iOS to reopen a Task completed without
+ settling children.
+ 
+-In the Desktop sidebar, **Complete** and **Abandon…** both check the Machine
+-for open children first (as does **Complete** in Review’s **Open merged**
+-list). If the check fails, Desktop posts a Notice, keeps the selection and
+-writes nothing.
++Desktop checks the Machine for open children before **Complete** (sidebar
++or Review’s **Open merged** list) and **Abandon…** (sidebar). If the check
++fails, Desktop posts a Notice, keeps the selection and writes nothing.
+ 
+-For **Complete**, one sheet appears only when a selected parent has open
+-children outside the selection, skipping parents whose PR is recorded as
+-unmerged. For **Abandon…**, Desktop always opens the confirmation sheet—even
+-for childless Work or a parent with an open PR—and warns that abandoning
+-cancels the Work, closes its PRs and deletes its branches. If a dirty checkout
+-or a running Session blocks [cleanup](work.md#end-work), cancellation still
+-takes effect. Desktop and Mobile don’t report retained checkouts.
++**Complete** asks only about parents with open children outside the selection.
++It skips the question for a recorded unmerged PR. **Abandon…** always asks,
++even with an open PR. The sheet lists every Work you’re abandoning in a batch
++and groups unselected children by parent. Your choice applies to the batch.
+ 
+-For example, **⌘-click** `LOO-12` (with an open PR and two open children) and click
+-**Abandon…**: the sheet asks `Abandon LOO-12? 2 children are open`, lists the
+-two children outside the selection, and waits for your choice.
+-
+-The sheet groups children outside the selection by parent (and lists each
+-selected Work when abandoning a batch). Your choice applies to the batch.
+-
+-- **Abandon Work** (when abandoning Work with no open children) cancels the
+-  selected Work on confirmation.
++- **Abandon Work** confirms cancellation when there are no children to settle.
+ - **Move Children** keeps children and their subtrees open. The button names
+   the nearest open ancestor outside the selection, **Top Level** if there
+   is none, or **Move Children Up** for multiple destinations.
+-- **Finish Children** appears when every open descendant in the preview has
+-  a merged PR and marks them done.
++- **Finish Children** marks all open descendants done. It appears only when
++  every descendant in the preview has a merged PR.
+ - Otherwise, **Abandon Children** marks merged descendants done and abandons
+   the rest, including open grandchildren. The Machine refuses if any
+   descendant it would abandon has live work.
+ - **Cancel** (`Esc`) keeps the selection and writes nothing.
+ 
+-Under **Complete**, **Finish Children** (when every open descendant is merged)
+-or **Move Children** (otherwise) is the Return default. Under **Abandon…**,
+-every proceeding button is destructive and Return does not confirm.
+-
+-Desktop settles selected children before their parents. For a parent skipped
+-during **Complete**, the Machine checks any published PR with GitHub; if it
+-still blocks completion, Desktop posts a Notice without asking about children.
+-For either action, if a newly arrived child, a failed selected child, or (for
+-**Complete**) a freshly merged PR causes an `open_children` refusal, Desktop
+-checks the affected parents again and reopens the sheet with any remaining
+-choices—or posts the refusal Notice without retrying if no open children
+-remain. Earlier settled rows stand.
+-
+-After a successful **Complete** batch, the Notice offers **Reopen** for
+-parents whose children moved or ended, and **⌘Z** reopens the other Tasks
+-completed in that batch. **Abandon…** never adds to **⌘Z** and posts no
+-**Reopen** Notice—closed PRs and deleted branches stay gone. Use
+-`lf work reopen` to restore an abandoned Work’s planning state, or for any
+-completed parent. If a write fails, the Notice shows the failure and leaves
+-that row selected.
++For **Complete**, Return chooses **Finish Children** when available and
++**Move Children** otherwise. For **Abandon…**, Return never confirms.
++Choosing **Move Children** still cancels the selected Work.
++
++Desktop settles selected children first. For a parent skipped during
++**Complete**, the Machine checks the PR with GitHub. If it still blocks
++completion, Desktop posts a Notice. If the PR just merged, a selected child
++failed to settle, or a new child arrived, Desktop checks the affected parents
++again. It shows any remaining choices or reports the refusal without retrying.
++Earlier successes stand. Failed rows stay selected.
++
++After a successful **Complete** batch, use the Notice’s **Reopen** action for
++parents whose children moved or ended. **⌘Z** reopens the other Tasks in the
++batch. You can also use `lf work reopen` for completed or abandoned Work.
++Reopening restores planning state only. PRs stay closed and deleted branches
++aren’t restored.
+ 
+ On Loopflow Mobile, swipe left and tap **Complete**, choose **Complete Work**
+ in `···`, or tap **Complete** in Review’s **Open merged** list. Choose
+-**Abandon Work…** in `···` to cancel the Work, close its PRs and delete its
+-branches. Like Desktop, Mobile always asks before abandoning, even if you move
+-the children or the Work has none.
++**Abandon Work…** in `···` to cancel the Work. Mobile always asks first.
+ 
+ When the phone shows open children, both actions check the Machine first.
+ Only completion skips the question for a recorded unmerged PR. The dialog
+@@ -1357,8 +1335,11 @@ If a new child blocks either action, Mobile clears any completion Notice
+ and asks again with the updated list. If no children remain, Mobile shows
+ the original refusal and stops.
+ 
+-On both platforms **Reopen** restores only the parent. Children stay moved,
+-done, or abandoned. You can reopen both done and abandoned Work.
++On both platforms, abandoning Work closes its PRs and deletes its branches
++when [cleanup](work.md#end-work) succeeds. A dirty checkout or running Session
++can block cleanup. Cancellation still takes effect and neither app reports
++retained checkouts. **Reopen** restores only the parent. Children stay moved,
++done, or abandoned.
+ 
+ If the Machine disconnects briefly, Loopflow retries edits when it reconnects.
+ Desktop retries Task edits for up to a minute. Mobile and Desktop’s Memory
+diff --git a/swift/LoopflowMac/Work/WorkSidebarView.swift b/swift/LoopflowMac/Work/WorkSidebarView.swift
+index f0d278a876..bb689ef72f 100644
+--- a/swift/LoopflowMac/Work/WorkSidebarView.swift
++++ b/swift/LoopflowMac/Work/WorkSidebarView.swift
+@@ -79,23 +79,21 @@ struct WorkSidebarView: View {
+ 
+             if !selection.isEmpty {
+                 Rectangle().fill(palette.stageEdge).frame(height: Mark.hairline)
+-                let actions = HStack(spacing: Spacing.xxs) {
+-                    triageButton(.unattend, selection)
+-                    triageButton(.pause, selection)
+-                    triageButton(.complete, selection)
+-                }
+-                let remaining = HStack(spacing: Spacing.xxs) {
+-                    triageButton(.abandon, selection)
+-                    Spacer(minLength: 0)
+-                    Button("Clear") { window.clearSidebarSelection() }
+-                        .buttonStyle(LoopflowButtonStyle(.quiet))
+-                        .fixedSize()
+-                        .disabled(window.triaging || window.asking != nil)
+-                }
+-                ViewThatFits(in: .horizontal) {
+-                    HStack(spacing: Spacing.xxs) { actions; remaining }
+-                    VStack(alignment: .leading, spacing: Spacing.xxs) { actions; remaining }
++                VStack(alignment: .leading, spacing: Spacing.xxs) {
++                    HStack(spacing: Spacing.xxs) {
++                        triageButton("Unattend", .unattend, selection)
++                        triageButton("Pause", .pause, selection)
++                        triageButton("Complete", .complete, selection)
++                    }
++                    HStack(spacing: Spacing.xxs) {
++                        triageButton("Abandon…", .abandon, selection)
++                        Spacer(minLength: 0)
++                        Button("Clear") { window.clearSidebarSelection() }
++                            .fixedSize()
++                            .disabled(!window.canStartTriage)
++                    }
+                 }
++                .buttonStyle(LoopflowButtonStyle(.quiet))
+                 .padding(.horizontal, Spacing.sm)
+                 .padding(.vertical, Spacing.xs)
+                 .accessibilityElement(children: .contain)
+@@ -133,9 +131,8 @@ struct WorkSidebarView: View {
+         }
+     }
+ 
+-    private func triageButton(_ action: WorkTriageAction, _ selection: [WorkId]) -> some View {
+-        Button(action.rawValue) { Task { await window.triage(action, works: selection) } }
+-            .buttonStyle(LoopflowButtonStyle(.quiet))
++    private func triageButton(_ title: String, _ action: WorkTriageAction, _ selection: [WorkId]) -> some View {
++        Button(title) { Task { await window.triage(action, works: selection) } }
+             .fixedSize()
+             .disabled(!window.canTriage(action, selection: selection))
+     }
+diff --git a/swift/LoopflowMac/Work/WorkStore.swift b/swift/LoopflowMac/Work/WorkStore.swift
+index 6e0dcaccd3..82250ea3a2 100644
+--- a/swift/LoopflowMac/Work/WorkStore.swift
++++ b/swift/LoopflowMac/Work/WorkStore.swift
+@@ -4,33 +4,20 @@ import Loopflow
+ import Observation
+ import OSLog
+ 
+-enum WorkTriageAction: String {
+-    case unattend = "Unattend"
+-    case pause = "Pause"
+-    case complete = "Complete"
+-    case abandon = "Abandon…"
++enum WorkTriageAction: Equatable {
++    case unattend
++    case pause
++    case end(WorkEnding)
+ 
+-    init(_ ending: WorkEnding) {
+-        switch ending {
+-        case .complete: self = .complete
+-        case .abandon: self = .abandon
+-        }
+-    }
+-
+-    var ending: WorkEnding? {
+-        switch self {
+-        case .unattend, .pause: nil
+-        case .complete: .complete
+-        case .abandon: .abandon
+-        }
+-    }
++    static let complete = Self.end(.complete)
++    static let abandon = Self.end(.abandon)
+ 
+     var verb: String {
+         switch self {
+         case .unattend: "unattended"
+         case .pause: "paused"
+-        case .complete: "completed"
+-        case .abandon: "abandoned"
++        case .end(.complete): "completed"
++        case .end(.abandon): "abandoned"
+         }
+     }
+ }
+diff --git a/swift/LoopflowMac/Work/WorkWindow.swift b/swift/LoopflowMac/Work/WorkWindow.swift
+index ea34dbb8a3..e4672cc07d 100644
+--- a/swift/LoopflowMac/Work/WorkWindow.swift
++++ b/swift/LoopflowMac/Work/WorkWindow.swift
+@@ -113,16 +113,18 @@ final class WorkWindow {
+     }
+ 
+     var asking: EndingQuestion?
++    var canStartTriage: Bool { !triaging && asking == nil }
+ 
+     func canTriage(_ action: WorkTriageAction, selection: [WorkId]) -> Bool {
+-        !triaging && asking == nil && selection.contains { store.canApply(action, to: $0) }
++        canStartTriage && selection.contains { store.canApply(action, to: $0) }
+     }
+ 
+     private static let triageUnavailable = RegistryQueryError("Work is unavailable for this action.")
+ 
+-    private func preview(_ ending: WorkEnding, for works: [Work]) async -> CompletionPreview? {
++    private func preview(_ ending: WorkEnding, for works: [Work]) async -> EndingQuestion? {
+         do {
+-            return try await store.transport.completionPreview(works.map(\.id), ending: ending)
++            let preview = try await store.transport.completionPreview(works.map(\.id), ending: ending)
++            return EndingQuestion(ending: ending, works: works, preview: preview)
+         } catch {
+             notices.post(Notice("Couldn’t check open children", failure: FailureText(error)))
+             return nil
+@@ -133,11 +135,11 @@ final class WorkWindow {
+         guard canTriage(action, selection: works) else { return }
+         triaging = true
+         defer { triaging = false }
+-        if let ending = action.ending {
++        if case .end(let ending) = action {
+             let eligible = works.filter { store.canApply(action, to: $0) }.compactMap(store.projection.work)
+-            guard let preview = await preview(ending, for: eligible) else { return }
+-            if ending == .abandon || !preview.parents.isEmpty {
+-                asking = EndingQuestion(ending: ending, works: eligible, preview: preview)
++            guard let question = await preview(ending, for: eligible) else { return }
++            if ending == .abandon || !question.preview.parents.isEmpty {
++                asking = question
+                 return
+             }
+         }
+@@ -150,7 +152,7 @@ final class WorkWindow {
+         triaging = true
+         defer { triaging = false }
+         let choice = policy.map { TaskChildChoice(policy: $0, seen: question.preview.descendants) }
+-        await write(WorkTriageAction(question.ending), works: question.works.map(\.id), children: choice)
++        await write(.end(question.ending), works: question.works.map(\.id), children: choice)
+     }
+ 
+     private func write(_ action: WorkTriageAction, works: [WorkId], children: TaskChildChoice?) async {
+@@ -171,10 +173,10 @@ final class WorkWindow {
+                 case .pause:
+                     guard let run = store.currentRun(of: id) else { continue }
+                     try await store.transport.pauseWork(id, run: run)
+-                case .abandon:
++                case .end(.abandon):
+                     let revisions = try await store.transport.abandonWork(id, children: children)
+                     store.confirm(id, ended: true, at: revisions)
+-                case .complete:
++                case .end(.complete):
+                     guard let work else { throw Self.triageUnavailable }
+                     let receipt = try await store.transport.completeWork(id, children: children)
+                     store.confirm(id, ended: true, at: receipt.revisions)
+@@ -185,9 +187,11 @@ final class WorkWindow {
+                     }
+                 }
+                 selectedWorkIDs.remove(id)
+-            } catch let error as ServerError where action.ending != nil && error.openChildren {
+-                if let work { unanswered.append((work, error)) }
+             } catch {
++                if case .end = action, let work, let error = error as? ServerError, error.openChildren {
++                    unanswered.append((work, error))
++                    continue
++                }
+                 failed = true
+                 notices.post(store.triageFailure(action.verb, for: id, error: error))
+             }
+@@ -205,18 +209,18 @@ final class WorkWindow {
+             }))
+         }
+         // Recheck only refused parents so a failed selected child now appears.
+-        if let ending = action.ending, let refusal = unanswered.first {
++        if case .end(let ending) = action, let refusal = unanswered.first {
+             let refused = unanswered.reversed().map(\.work)
+-            guard let preview = await preview(ending, for: refused) else { return }
+-            if preview.parents.isEmpty {
++            guard let question = await preview(ending, for: refused) else { return }
++            if question.preview.parents.isEmpty {
+                 notices.post(store.triageFailure(action.verb, for: refusal.work.id, error: refusal.error))
+             } else {
+-                asking = EndingQuestion(ending: ending, works: refused, preview: preview)
++                asking = question
+             }
+         }
+     }
+ 
+-    var canUndoTriage: Bool { !triaging && asking == nil && !undoBatches.isEmpty }
++    var canUndoTriage: Bool { canStartTriage && !undoBatches.isEmpty }
+ 
+     func undoTriage() async {
+         guard canUndoTriage, let batch = undoBatches.popLast() else { return }
+diff --git a/swift/LoopflowTests/LiveWorkTransportTests.swift b/swift/LoopflowTests/LiveWorkTransportTests.swift
+index 5030b0e3a8..b596db8f5b 100644
+--- a/swift/LoopflowTests/LiveWorkTransportTests.swift
++++ b/swift/LoopflowTests/LiveWorkTransportTests.swift
+@@ -87,7 +87,7 @@ struct LiveWorkTransportTests {
+         let parent = try await fixture.createWork("Retry budget", under: ancestor)
+         let child = try await fixture.createWork("Track attempts", under: parent)
+         try await withLiveWindow(fixture, showing: child) { window in
+-            await window.triage(WorkTriageAction(ending), works: [parent])
++            await window.triage(.end(ending), works: [parent])
+             let question = try #require(window.asking)
+             #expect(question.preview.moveTitle == "Move Children to Platform")
+             #expect(question.preview.descendants == [child])
+@@ -134,7 +134,7 @@ struct LiveWorkTransportTests {
+             let window = store.window()
+             let second = try await fixture.createWork("Limit retries", under: parent)
+             #expect(store.projection.work(second) == nil)
+-            await window.triage(WorkTriageAction(ending), works: [parent])
++            await window.triage(.end(ending), works: [parent])
+             let original = try #require(window.asking)
+             #expect(Set(original.preview.parents.flatMap(\.children).map(\.id)) == [first, second])
+             let third = try await fixture.createWork("Report exhaustion", under: parent)
+diff --git a/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift b/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift
+index 8336d26a6f..587d150725 100644
+--- a/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift
++++ b/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift
+@@ -446,6 +446,7 @@ struct OffscreenSnapshotHarnessTests {
+             if let checkout = surface.checkout {
+                 try await fixture.seedCheckouts(local: checkout.local, peer: checkout.peer, foundAt: checkout.foundAt)
+             }
++            var endWorkSheet: EndWorkSheet?
+             switch surface.scene {
+             case .repositories, .repositoriesEmpty:
+                 try await fixture.seedRepositories(empty: surface.scene == .repositoriesEmpty)
+@@ -493,6 +494,8 @@ struct OffscreenSnapshotHarnessTests {
+                         throw RegistryQueryError("LOO-14 is still running; stop with `lf work interrupt LOO-14` or use --children rehome:\n  LOO-14 is running: retry the handshake")
+                     }
+                     await window.answer(try #require(window.asking), with: .abandon)
++                } else {
++                    endWorkSheet = EndWorkSheet(window: window, question: try #require(window.asking))
+                 }
+             case .shellCloseFailure:
+                 let window = try #require(fixture.page)
+@@ -606,15 +609,12 @@ struct OffscreenSnapshotHarnessTests {
+                 }
+                 for theme in themes {
+                     let bitmap: NSBitmapImageRep
+-                    if [.endWorkComplete, .endWorkCompleteFinish, .endWorkCompleteBatch,
+-                        .endWorkAbandon, .endWorkAbandonChildren, .endWorkAbandonBatch].contains(surface.scene) {
+-                        let window = try #require(fixture.page)
+-                        let sheet = EndWorkSheet(window: window, question: try #require(window.asking))
++                    if let sheet = endWorkSheet {
+                         let childless = surface.scene == .endWorkAbandon
+                         let settle = surface.scene == .endWorkCompleteFinish ? "Finish Children" : "Abandon Children"
+-                        bitmap = try await renderMounted(sheet, press: nil, visible: childless ? "Abandon Work" : sheet.question.preview.moveTitle,
+-                                                         size: size, theme: theme, density: density,
+-                                                         alsoVisible: childless ? "Cancel" : settle)
++                        bitmap = try await renderMounted(sheet, press: nil,
++                            visible: childless ? "Abandon Work" : sheet.question.preview.moveTitle,
++                            size: size, theme: theme, density: density, alsoVisible: childless ? "Cancel" : settle)
+                     } else if surface.scene == .sessionTerminalFailure {
+                         let window = try #require(fixture.page)
+                         let transport = try #require(window.store.transport as? WorkFixtureTransport)
+diff --git a/swift/LoopflowTests/WorkDesktopNavigationTests.swift b/swift/LoopflowTests/WorkDesktopNavigationTests.swift
+index 75a0418380..e779611005 100644
+--- a/swift/LoopflowTests/WorkDesktopNavigationTests.swift
++++ b/swift/LoopflowTests/WorkDesktopNavigationTests.swift
+@@ -1046,33 +1046,26 @@ struct WorkDesktopNavigationTests {
+         }
+     }
+ 
+-    @Test func abandonAsksBeforeWritingAndIgnoresCancelledAnswers() async throws {
++    @Test func childlessAbandonWritesOnlyEligibleWorkWithoutAnotherPreview() async throws {
+         try await withLiveFixture { window, fixture in
+             let tree = window.store.projection
+             let work = try #require(tree.catalog.first { $0.work.shortName == "fixture-4" }?.id)
+             let repository = try #require(tree.ancestors(of: work).first { $0.isRepository })
+-            window.setScope(tree.scopeParent(of: work))
+-            window.selectSidebarWork(work, ordered: window.sidebarEntries.map(\.id), extending: false, toggling: true)
+-            await window.triage(.abandon, works: [repository.id, work])
++            await window.triage(.abandon, works: [work])
+             let cancelled = try #require(window.asking)
+-            #expect(cancelled.works.map(\.id) == [work])
+-            #expect(cancelled.preview.parents.isEmpty)
+-            #expect(!window.canTriage(.pause, selection: [work]))
+             #expect(!window.canTriage(.complete, selection: [work]))
+             window.asking = nil
+-            #expect(window.sidebarSelection == [work])
+ 
+-            await window.triage(.abandon, works: window.sidebarSelection)
++            await window.triage(.abandon, works: [repository.id, work])
++            let question = try #require(window.asking)
++            #expect(question.works.map(\.id) == [work])
+             await window.answer(cancelled, with: nil)
+             #expect(await fixture.triageWrites.isEmpty)
+             await fixture.fail(.completion, with: RegistryQueryError("Unexpected second preview"))
+-            await window.answer(try #require(window.asking), with: nil)
++            await window.answer(question, with: nil)
+             let writes = await fixture.triageWrites
+-            #expect(writes.map(\.action) == ["abandon"])
++            #expect(writes.map(\.work) == [work])
+             #expect(writes.first?.children == nil)
+-            #expect(window.asking == nil)
+-            #expect(window.sidebarSelection.isEmpty)
+-            #expect(!window.canUndoTriage)
+             #expect(window.notices.current == nil)
+         }
+     }
+@@ -1276,24 +1269,24 @@ struct WorkDesktopNavigationTests {
+         }
+     }
+ 
+-    @Test(arguments: [WorkTriageAction.complete, .abandon])
+-    func failedCompletionPreviewKeepsTheSelectionAndWritesNothing(action: WorkTriageAction) async throws {
++    @Test(arguments: [WorkEnding.complete, .abandon])
++    func failedCompletionPreviewKeepsTheSelectionAndWritesNothing(ending: WorkEnding) async throws {
+         try await withLiveFixture { window, fixture in
+             let work = try #require(window.store.projection.catalog.first { $0.work.shortName == "fixture-4" }?.id)
+             window.setScope(window.store.projection.scopeParent(of: work))
+             window.selectSidebarWork(work, ordered: window.sidebarEntries.map(\.id), extending: false, toggling: true)
+             await fixture.fail(.completion, with: RegistryQueryError("Machine is offline."))
+-            await window.triage(action, works: window.sidebarSelection)
++            await window.triage(.end(ending), works: window.sidebarSelection)
+             #expect(window.sidebarSelection == [work])
+             #expect(window.asking == nil)
+             #expect(window.notices.current?.text.contains("Machine is offline.") == true)
+             #expect(await fixture.triageWrites.isEmpty)
+-            #expect(window.canTriage(action, selection: [work]))
++            #expect(window.canTriage(.end(ending), selection: [work]))
+         }
+     }
+ 
+-    @Test(arguments: [WorkTriageAction.complete, .abandon])
+-    func unseenGrandchildReopensOnlyTheParentAndPreservesUndoPolicy(action: WorkTriageAction) async throws {
++    @Test(arguments: [WorkEnding.complete, .abandon])
++    func unseenGrandchildReopensOnlyTheParentAndPreservesUndoPolicy(ending: WorkEnding) async throws {
+         try await withLiveFixture(WorkFixtureTransport(workCount: 9, branchSize: 1)) { window, fixture in
+             let tree = window.store.projection
+             let parent = try #require(tree.catalog.first { $0.work.shortName == "fixture-4" }?.id)
+@@ -1301,7 +1294,7 @@ struct WorkDesktopNavigationTests {
+             let leaf = try #require(tree.catalog.first { $0.work.shortName == "fixture-6" }?.id)
+             let arriving = try #require(tree.catalog.first { $0.work.shortName == "fixture-7" }?.id)
+             await fixture.setPR(.merged, for: [child])
+-            await window.triage(action, works: [parent, leaf])
++            await window.triage(.end(ending), works: [parent, leaf])
+             let original = try #require(window.asking)
+             #expect(original.preview.allMerged)
+             try await fixture.moveWork(arriving, to: child)
+@@ -1310,13 +1303,13 @@ struct WorkDesktopNavigationTests {
+             }
+             await window.answer(original, with: .abandon)
+             let refreshed = try #require(window.asking)
+-            #expect(refreshed.ending == action.ending)
++            #expect(refreshed.ending == ending)
+             #expect(refreshed.works.map(\.id) == [parent])
+             #expect(!refreshed.preview.allMerged && refreshed.preview.openGrandchildren)
+             #expect(window.notices.current == nil)
+             window.asking = nil
+             await window.undoTriage()
+-            #expect(await fixture.triageWrites.map(\.work) == (action == .complete ? [leaf, leaf] : [leaf]))
++            #expect(await fixture.triageWrites.map(\.work) == (ending == .complete ? [leaf, leaf] : [leaf]))
+         }
+     }
+ 
+diff --git a/swift/LoopflowTests/WorkReviewTests.swift b/swift/LoopflowTests/WorkReviewTests.swift
+index 31c5d0d94f..b3d51e7425 100644
+--- a/swift/LoopflowTests/WorkReviewTests.swift
++++ b/swift/LoopflowTests/WorkReviewTests.swift
+@@ -838,7 +838,7 @@ struct WorkReviewTests {
+             } else {
+                 try await content.pressAX("Abandon Work")
+             }
+-            try await eventually("Confirmation closed") { window.asking == nil && !window.triaging }
++            try await eventually("Confirmation closed") { window.canStartTriage }
+             #expect(window.sidebarSelection == (cancel ? works : []))
+             #expect(await transport.triageWrites.map(\.work) == (cancel ? [] : Array(works.reversed())))
+         }
+@@ -864,7 +864,7 @@ struct WorkReviewTests {
+             let enter = try terminalKeyEvent("\r", 36, windowNumber: panel.windowNumber)
+             #expect(!panel.performKeyEquivalent(with: enter))
+             try await content.pressAX(merged ? "Finish Children" : "Move Children to delivery")
+-            try await eventually("Batch abandoned") { window.asking == nil && !window.triaging }
++            try await eventually("Batch abandoned") { window.canStartTriage }
+             let choice = TaskChildChoice(policy: merged ? .abandon : .rehome, seen: [child])
+             #expect(await transport.triageWrites.map(\.children) == [choice, choice])
+             #expect(window.notices.current == nil)

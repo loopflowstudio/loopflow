@@ -1,0 +1,141 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/rust/loopflow-definitions)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/rust/loopflow)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/rust/loopflow-execution)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 32.52s
+[0/1] Planning build
+Building for debugging...
+[0/6] Write sources
+[1/6] Write swift-version--58304C5D6DBC2206.txt
+[3/7] Emitting module LoopflowMac
+[4/7] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1690:24: warning: no calls to throwing functions occur within 'try' expression
+1688 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1689 |             }
+1690 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1691 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1692 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/swift/LoopflowTests/TerminalFeedbackTests.swift:146:13: warning: no calls to throwing functions occur within 'try' expression
+144 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+145 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+146 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+147 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+148 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/swift/LoopflowTests/TerminalFeedbackTests.swift:151:13: warning: no calls to throwing functions occur within 'try' expression
+149 |         }
+150 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+151 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+152 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+153 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/swift/LoopflowTests/TerminalFeedbackTests.swift:239:13: warning: no calls to throwing functions occur within 'try' expression
+237 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+238 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+239 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+240 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+241 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/swift/LoopflowTests/TerminalFeedbackTests.swift:244:13: warning: no calls to throwing functions occur within 'try' expression
+242 |         }
+243 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+244 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+245 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+246 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[5/7] Compiling LoopflowTests OffscreenSnapshotHarnessTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1168:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1166 |                                alsoVisible: String? = nil,
+1167 |                                capture: (@MainActor (NSView) async throws -> NSBitmapImageRep)? = nil) async throws -> NSBitmapImageRep {
+1168 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1169 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+1170 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1658:44: warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1656 |             return nil
+1657 |         }
+1658 |         store.expandedReply = try #require(replies.first)
+     |                                            `- warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1659 |     }
+1660 | 
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[5/7] Write Objects.LinkFileList
+[6/7] Linking LoopflowSwiftPackageTests
+Build complete! (13.27s)
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-31 10:06:05.831.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-31 10:06:05.832.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-31 10:06:05.832.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-31 10:06:05.832.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite LiveWorkTransportTests started.
+◇ Test abandonLeafRequiresConfirmation() started.
+✔ Test abandonLeafRequiresConfirmation() passed after 6.493 seconds.
+◇ Test endParentWithOpenChild(ending:policy:) started.
+◇ Test case passing 2 arguments ending → .complete, policy → .rehome to endParentWithOpenChild(ending:policy:) started.
+◇ Test case passing 2 arguments ending → .complete, policy → .abandon to endParentWithOpenChild(ending:policy:) started.
+◇ Test case passing 2 arguments ending → .abandon, policy → .rehome to endParentWithOpenChild(ending:policy:) started.
+◇ Test case passing 2 arguments ending → .abandon, policy → .abandon to endParentWithOpenChild(ending:policy:) started.
+✔ Test endParentWithOpenChild(ending:policy:) with 4 test cases passed after 13.336 seconds.
+◇ Test endParentRefreshesAStaleSheetWithoutSettlingAnyChildren(ending:) started.
+◇ Test case passing 1 argument ending → .complete to endParentRefreshesAStaleSheetWithoutSettlingAnyChildren(ending:) started.
+◇ Test case passing 1 argument ending → .abandon to endParentRefreshesAStaleSheetWithoutSettlingAnyChildren(ending:) started.
+✔ Test endParentRefreshesAStaleSheetWithoutSettlingAnyChildren(ending:) with 2 test cases passed after 7.495 seconds.
+✔ Suite LiveWorkTransportTests passed after 27.325 seconds.
+◇ Suite WorkDesktopNavigationTests started.
+◇ Test batchLifecycleKeepsOnlySuccessfulCompletionsForUndo() started.
+✔ Test batchLifecycleKeepsOnlySuccessfulCompletionsForUndo() passed after 0.036 seconds.
+◇ Test childlessAbandonWritesOnlyEligibleWorkWithoutAnotherPreview() started.
+✔ Test childlessAbandonWritesOnlyEligibleWorkWithoutAnotherPreview() passed after 0.030 seconds.
+◇ Test abandonIncludesUnmergedParentsAndWritesSelectedChildrenFirst(policy:) started.
+◇ Test case passing 1 argument policy → .rehome to abandonIncludesUnmergedParentsAndWritesSelectedChildrenFirst(policy:) started.
+◇ Test case passing 1 argument policy → .abandon to abandonIncludesUnmergedParentsAndWritesSelectedChildrenFirst(policy:) started.
+✔ Test abandonIncludesUnmergedParentsAndWritesSelectedChildrenFirst(policy:) with 2 test cases passed after 0.012 seconds.
+◇ Test refusedAbandonWithoutRemainingChildrenDoesNotRetry() started.
+✔ Test refusedAbandonWithoutRemainingChildrenDoesNotRetry() passed after 0.029 seconds.
+◇ Test freshlyMergedParentOpensTheChildQuestionOnRecheck() started.
+✔ Test freshlyMergedParentOpensTheChildQuestionOnRecheck() passed after 0.004 seconds.
+◇ Test parentQuestionHoldsWholeSelectionAndOnlyLeavesAreUndoable() started.
+✔ Test parentQuestionHoldsWholeSelectionAndOnlyLeavesAreUndoable() passed after 0.006 seconds.
+◇ Test failedCompletionPreviewKeepsTheSelectionAndWritesNothing(ending:) started.
+◇ Test case passing 1 argument ending → .complete to failedCompletionPreviewKeepsTheSelectionAndWritesNothing(ending:) started.
+◇ Test case passing 1 argument ending → .abandon to failedCompletionPreviewKeepsTheSelectionAndWritesNothing(ending:) started.
+✔ Test failedCompletionPreviewKeepsTheSelectionAndWritesNothing(ending:) with 2 test cases passed after 0.052 seconds.
+◇ Test unseenGrandchildReopensOnlyTheParentAndPreservesUndoPolicy(ending:) started.
+◇ Test case passing 1 argument ending → .complete to unseenGrandchildReopensOnlyTheParentAndPreservesUndoPolicy(ending:) started.
+◇ Test case passing 1 argument ending → .abandon to unseenGrandchildReopensOnlyTheParentAndPreservesUndoPolicy(ending:) started.
+✔ Test unseenGrandchildReopensOnlyTheParentAndPreservesUndoPolicy(ending:) with 2 test cases passed after 0.011 seconds.
+✔ Suite WorkDesktopNavigationTests passed after 0.184 seconds.
+◇ Suite WorkReviewTests started.
+◇ Test inlineCompletionAsksBeforeSettlingOpenChildren(merged:) started.
+◇ Test case passing 1 argument merged → false to inlineCompletionAsksBeforeSettlingOpenChildren(merged:) started.
+◇ Test case passing 1 argument merged → true to inlineCompletionAsksBeforeSettlingOpenChildren(merged:) started.
+✔ Test inlineCompletionAsksBeforeSettlingOpenChildren(merged:) with 2 test cases passed after 0.774 seconds.
+◇ Test sidebarAbandonAsksEvenWithoutChildren(batch:cancel:) started.
+◇ Test case passing 2 arguments batch → false, cancel → false to sidebarAbandonAsksEvenWithoutChildren(batch:cancel:) started.
+◇ Test case passing 2 arguments batch → false, cancel → true to sidebarAbandonAsksEvenWithoutChildren(batch:cancel:) started.
+◇ Test case passing 2 arguments batch → true, cancel → false to sidebarAbandonAsksEvenWithoutChildren(batch:cancel:) started.
+◇ Test case passing 2 arguments batch → true, cancel → true to sidebarAbandonAsksEvenWithoutChildren(batch:cancel:) started.
+✔ Test sidebarAbandonAsksEvenWithoutChildren(batch:cancel:) with 4 test cases passed after 0.610 seconds.
+◇ Test abandonBatchNamesLeavesAndParentsAndOffersChildChoices(merged:) started.
+◇ Test case passing 1 argument merged → false to abandonBatchNamesLeavesAndParentsAndOffersChildChoices(merged:) started.
+◇ Test case passing 1 argument merged → true to abandonBatchNamesLeavesAndParentsAndOffersChildChoices(merged:) started.
+✔ Test abandonBatchNamesLeavesAndParentsAndOffersChildChoices(merged:) with 2 test cases passed after 0.182 seconds.
+✔ Suite WorkReviewTests passed after 1.567 seconds.
+✔ Test run with 14 tests in 3 suites passed after 29.077 seconds.

@@ -39,3 +39,7 @@ Implementation decisions after rendering
 - Kept the two-row text bar at both densities. The selection label originally masked individual buttons from macOS accessibility. Grouping the controls with `.accessibilityElement(children: .contain)` preserves each button’s name.
 - Kept both proceeding buttons destructive and the same consequence text as Mobile. Linked to the retained checkout exception in `docs/surfaces.md`. The served result still cannot report cleanup.
 - Scoped the local screenshot capture to the seven changed scenes in both densities. Restored the full scene list in the test harness after capture.
+
+Compression
+
+- Model the two ending actions as .end(WorkEnding). The sidebar still exposes four actions. Both supported sidebar widths already render the same two rows, so keep that layout directly.

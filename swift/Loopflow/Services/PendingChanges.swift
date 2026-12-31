@@ -9,10 +9,10 @@ private extension ServedWrite {
         }
     }
 
-    // Complete and Reopen share a delivery order, even if the tracker label changes.
+    // Complete, Abandon and Reopen share a delivery order, even if the tracker label changes.
     var completionWork: WorkId? {
         switch self {
-        case .workComplete(let work, _), .workReopen(let work): work
+        case .workComplete(let work, _), .workAbandon(let work, _), .workReopen(let work): work
         default: nil
         }
     }
@@ -83,11 +83,12 @@ public final class PendingChanges {
     /// Preview `write` on every list now and send it under its request ID,
     /// again while the link is lost. A refusal appears inline or as a Notice and rolls back
     /// immediately unless the Machine returned a planning revision to wait for.
+    /// Return true from `refused` to handle the refusal in place of its Notice.
     @discardableResult
     public func make(_ write: ServedWrite, subject: String, verb: String, notices: NoticeCenter,
                      show: Notice.Action? = nil, inline refusals: LaunchRefusals? = nil,
                      answered: @escaping @MainActor () async -> Void = {},
-                     refused: @escaping @MainActor () -> Void = {}) -> Task<Void, Never> {
+                     refused: @escaping @MainActor (any Error, Notice) -> Bool = { _, _ in false }) -> Task<Void, Never> {
         guard !invalidated else { return Task {} }
         let requestID = UUID().uuidString
         let work = write.completionWork
@@ -119,11 +120,9 @@ public final class PendingChanges {
                 let cancelled = error is CancellationError
                 let unconfirmed = error.leavesWriteUnconfirmed || cancelled
                 let shownInline = write.launchWork.flatMap { refusals?.take(error, for: $0) }
-                if shownInline != true {
-                    notices.post(.write(subject, verb, unconfirmed: unconfirmed,
-                                        failure: cancelled ? nil : describe(error), key: requestID, action: show))
-                }
-                refused()
+                let notice = Notice.write(subject, verb, unconfirmed: unconfirmed,
+                                          failure: cancelled ? nil : describe(error), key: requestID, action: show)
+                if !refused(error, notice), shownInline != true { notices.post(notice) }
                 recordAnswer(server?.revisions, for: requestID)
                 if unconfirmed || server?.revisions != nil { await answered() }
                 return

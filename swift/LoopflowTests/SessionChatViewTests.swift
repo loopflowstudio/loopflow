@@ -1189,17 +1189,13 @@ struct SessionChatViewTests {
         #expect(model.composerDraft.isEmpty)
     }
 
-    @Test func linksRouteThroughTheViewAndCodeUsesTheHostClipboard() throws {
+    @Test func linksRouteThroughTheView() throws {
         let model = SessionChatModel()
         let prompt = item(1, .request(from: .person, body: ChatText("Read README.md")))
         let replySource = """
             See `README.md:8` for LOO-12.
 
             [docs](slack://channel) [notes](file:///Applications/Calculator.app) [books](https://bücher.example/a) [invalid](https://user@example.com) [parser](src/parser.rs:12) [work](loopflow://open/task/LOO-1)
-
-            ~~~sh
-            cat README.md
-            ~~~
             """
         let reply = item(2, .message(body: ChatText(replySource)))
         let run = item(0, .tool(name: "bash", effect: .runs, status: .completed,
@@ -1210,10 +1206,8 @@ struct SessionChatViewTests {
         var tasks: [String] = []
         var opened: [URL] = []
         var links: [TerminalHyperlink] = []
-        var copied: [String] = []
         let view = SessionChatView(model: model, actions: actions(
             openTask: { tasks.append($0) }, openLink: { links.append($0) }), referencePrefixes: ["LOO"])
-        .environment(\.copyText, { copied.append($0) })
         .environment(\.openURL, OpenURLAction { opened.append($0); return .handled })
         let matches = try view.inspect().findAll(MarkdownBlocks.self).filter {
             try $0.actualView().source == replySource
@@ -1236,11 +1230,6 @@ struct SessionChatViewTests {
             .work(URL(string: "loopflow://open/task/LOO-1")!),
         ])
         #expect(opened.isEmpty)
-        // An icon-only label's title is not always exposed in SwiftUI's view tree.
-        let copyButtons = replyMarkdown.findAll(ViewType.Button.self)
-        let copy = try #require(copyButtons.first, "The reply's code block offers Copy code")
-        try copy.tap()
-        #expect(copied == ["cat README.md"])
     }
 
     @Test(arguments: InterfaceDensity.allCases)

@@ -168,12 +168,7 @@ pub enum SkillRoute {
 ## Passes
 
 1. **Done in `70e249d576`** — Inspection, CLI, source lookup, schema and both contract fixtures passed six focused tests and the four-model demo. Reuse `format_agent_order` and `ResolvedSettings::agent_source` in pass 2. Bare `agent: claude` can be pinned with multiple models.
-2. **Served `config.routes` & `config.prefer`, wire revision 74, schema**
-   - Implement `engine::config::routes(&Destination)` (layers and `Outside` resolved once across Skills) and `engine::config::prefer(destination, skill, agent)` (Rust YAML quoting, and `file_declaration` pin-clearing on `SettingEdit::SkillPreference`).
-   - Point `Matrix::read` at `engine::config::routes`, delete `matrix::Route`, share the order formatter and `ConfigLayerSource` labels with `commands/config.rs`, regenerate `config_matrix.json`, and update `config_matrix_joins_scoped_rollups_and_edits_the_same_route_in_a_terminal`.
-   - Register `Read::ConfigRoutes` (`config.routes`) and `Write::ConfigPrefer` (`config.prefer`) in `read.rs`, `write.rs`, and `server/catalog.rs`.
-   - Bump `REVISION` 73 → 74 in `wire.rs`; add server request fixtures (`config_routes.json`, `config_prefer.json`); regenerate `tests/fixtures/dto/server_schema.json`.
-   - Integration tests in `served_reads.rs` and `config_tests.rs` (including Work pin replacement, a `PersonalRepository` pin replacement through `file_declaration`, My Work without checkout, read-only `.lf/config.yaml` rejection, and `lf config --work <id> --json` `.routes` equal to served `config.routes` for the same Work).
+2. **Done in `4d4a48fdeb`** — Revision 74 serves the Skill map directly and saves preferences atomically. Nine focused tests passed including CLI/server parity, PTY, pin replacement, YAML quoting, My Work and wire fixtures. Swift should send the Work destination with an explicit nullable agent and keep minRevision 73.
 3. **Swift contract mirrors, fixtures, and transports**
    - Mirror `AgentOrder` and `SkillRoute` in `SystemContract.swift` (strict decoding, zero defaults, required-nullable `source` on `resolved`).
    - Bump `ServerProtocol.revision` 73 → 74; add `.configRoutes` to `ServedRead` (`RegistryQuery.swift`) and `.configPrefer` to `ConfigOperation` (`ServerProtocol.swift`).
@@ -212,4 +207,4 @@ For `ship-review`; none blocks the outcome.
 - **`Then` holds two kinds of thing.** A fallback list, or the word `Pinned`. Reads acceptably in screenshots or it doesn't; if `claude:fable · Pinned` reads as "then Pinned", put `Pinned` in **Set by** (`Pinned · .lf/config.yaml`) and leave **Then** blank. Judge on the rendered PNGs.
 - **`lf config` reads and writes the repository scope in different stores.** `Scope::destination` (used for `x` explain and now `routes`) is `PersonalRepository` (a file); `Scope::edit` writes the repository Work's synced settings via `work_declaration(repo, None, …)`. Existing behavior, untouched here; both resolve into the same launch, so the table stays right. Separate outcome if it ever misreports.
 - **`ConfigExplain` layers still merge pin, preference and list into one value per layer.** The sheet's layer grid cannot say which layer holds the pin; the outcome sentence above it carries that. Annotating layers stays excluded.
-- **Unregistered-checkout Source** — see the pass 2 check under consumer 2.
+- **Unregistered-checkout Source** — Confirmed in a fresh Git checkout with `default_agent: claude`. The terminal row shows `implement  claude  —` and JSON has `source: null` because the shared file has no repository Work ID. No registry was created. Registered repositories still show `.lf/config.yaml`.

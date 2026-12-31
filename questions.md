@@ -79,3 +79,10 @@ preferences instead of agent pins."
 - Keep authored entries in launcher availability diagnostics and scope previews. Both read the old `agent_order()` too. Only resolved inspection and routing use the new `AgentOrder`.
 - Preserve launch semantics for a bare `agent: claude` pin. It pins the harness, but the existing resolver can still return lower Claude models. Report the full order and `pinned: true` together. Desktop should still show `Pinned` per the plan.
 - Pin the two contract fixtures with the Rust types so pass 3 can consume the same examples. Refresh the inspection response schema from the test binary before adding pass 2's operations.
+
+## Implementation decisions — pass 2
+
+- Return the table and ignored private file diagnostic together inside the engine. Only the table goes over config.routes. This keeps the CLI notice without loading the layers twice.
+- Use Destination::Work for selected Work in the terminal matrix and its explanation. Both now use the same registered checkout and lineage as Desktop. The repository and global scopes keep their original destinations.
+- config.routes is a one-shot answer with no subscription. Cache CLI Work labels by ID for the table and wrap long terminal detail lines at the screen width.
+- In an isolated checkout a bare claude entry starts with claude. Set claude.model to fable in the served test for the explicit four-model example.

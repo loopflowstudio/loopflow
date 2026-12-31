@@ -175,6 +175,7 @@ struct OffscreenSnapshotHarnessTests {
         case shell = "LoopflowMac.WorkWindowView · Shell"
         case disambiguated = "LoopflowMac.WorkWindowView · Repositories sharing a name"
         case palette = "LoopflowMac.WorkWindowView · Command Palette"
+        case paletteAbandon = "LoopflowMac.WorkWindowView · Abandon Work command"
         case shortcuts = "LoopflowMac.KeyboardShortcutsView"
     }
 
@@ -204,7 +205,7 @@ struct OffscreenSnapshotHarnessTests {
             case .work, .endWorkComplete, .endWorkCompleteFinish, .endWorkCompleteBatch,
                  .endWorkAbandon, .endWorkAbandonChildren, .endWorkAbandonBatch, .workNoticeRefusal, .workNoticeParentPr,
                  .themeBanner, .indexAll, .repoScope, .workScope, .nestedScope, .sidebarTriage, .collapsedScope, .workArea,
-                 .live, .files, .palette, .shell, .staleShell, .endedShell, .staleTUI, .disconnectedTUI,
+                 .live, .files, .palette, .paletteAbandon, .shell, .staleShell, .endedShell, .staleTUI, .disconnectedTUI,
                  .disconnectedEndTUI, .replacedTUI, .endedTUI: .live
             case .kickoff, .clean: .kickoff
             case .changes, .workflow, .review, .reviewRevert, .staleChanges, .queuedCheckpointTUI: .review
@@ -296,6 +297,7 @@ struct OffscreenSnapshotHarnessTests {
             desktop(.reviewEmpty, "work-review-empty", .narrow),
             desktop(.reviewUnavailable, "work-review-unavailable", .narrow),
             desktop(.palette, "work-palette"),
+            desktop(.paletteAbandon, "work-palette-abandon"),
             desktop(.disambiguated, "work-palette-disambiguated"),
             desktop(.shell, "work-shell"),
             desktop(.queuedTUI, "tui-queued-notes"),
@@ -777,10 +779,14 @@ struct OffscreenSnapshotHarnessTests {
                             workWindow.showCompanion(.brief)
                             visible = stage.brief
                         case .clean: workWindow.showCompanion(.changes); visible = "No changes"
-                        case .palette:
+                        case .palette, .paletteAbandon:
                             workWindow.showCompanion(.brief)
-                            openPalette = { WorkAction.search.perform(workWindow) }
-                            visible = "Toggle Shell"
+                            let abandon = surface.scene == .paletteAbandon
+                            openPalette = {
+                                WorkAction.search.perform(workWindow)
+                                if abandon { workWindow.switcher.text = "abandon" }
+                            }
+                            visible = abandon ? "Abandon Work…, \(workWindow.store.projection.title(for: workWindow.canvas))" : "Toggle Shell"
                         case .shell:
                             try GhosttyManager.shared.applyTheme(theme)
                             workWindow.showCompanion(.brief)
@@ -801,7 +807,7 @@ struct OffscreenSnapshotHarnessTests {
                         bitmap = try await renderMounted(WorkWindowView(window: workWindow),
                             press: nil, visible: visible, size: size, theme: theme, density: density,
                             openPalette: openPalette, alsoVisible: alsoVisible)
-                        if surface.scene == .palette { workWindow.switcher.cancel() }
+                        if openPalette != nil { workWindow.switcher.cancel() }
                         if surface.scene == .shell { workWindow.toggleShell() }
                     } else {
                         bitmap = try OffscreenSnapshot.render(

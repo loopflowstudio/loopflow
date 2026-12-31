@@ -518,42 +518,30 @@ pub struct MachineSession {
     pub available_at: Option<i64>,
 }
 
-// Machine state and Review apply the same scope to each Session's owner.
-// Keep the open Task/Wave lookup separate so scoped reads can seek the
-// COALESCE expression index for both the requested Work and its NULL bucket.
-pub(super) fn listed_sessions_sql(scope: &str, active: &str, dormant: &str) -> String {
+// Split open Sessions so SQLite can push the caller's work_id filter down
+// to the Task/Wave expression index and seek unbound rows by NULL.
+pub(super) fn listed_sessions_sql(active: &str, dormant: &str) -> String {
     let identity = format!("s.id AS id, {} AS workspace_id", session_workspace_sql("s"));
     let binding = "COALESCE(s.task_id,s.wave_id)";
-    let parked_owner = "COALESCE(s.task_id,s.wave_id,r.id)";
     let repository = "LEFT JOIN repository_plans r
         ON s.primary_scope='repository' AND r.repo=s.repo AND r.selected=1";
     let open = "s.completed_at IS NULL AND s.agent_ended_at IS NULL";
-    let (bound_scope, repo_scope, parked_scope) = if scope.is_empty() {
-        ("IS NOT NULL", String::new(), String::new())
-    } else {
-        (
-            scope,
-            format!("AND r.id {scope}"),
-            format!("AND {parked_owner} {scope}"),
-        )
-    };
     format!(
         "SELECT {active}, {identity}, {binding} AS work_id
          FROM agent_sessions s INDEXED BY machine_session_candidates
-         WHERE {open} AND {binding} {bound_scope}
+         WHERE {open} AND {binding} IS NOT NULL
          UNION ALL
          SELECT {active}, {identity}, r.id AS work_id
          FROM agent_sessions s INDEXED BY machine_session_candidates
          {repository}
-         WHERE {open} AND {binding} IS NULL {repo_scope}
+         WHERE {open} AND {binding} IS NULL
          UNION ALL
-         SELECT {dormant}, {identity}, {parked_owner} AS work_id
+         SELECT {dormant}, {identity}, COALESCE(s.task_id,s.wave_id,r.id) AS work_id
          FROM agent_sessions s INDEXED BY agent_sessions_dormant
          LEFT JOIN tasks t ON t.id=s.task_id
          {repository}
          WHERE {DORMANT_SESSION} AND s.agent_ended_at IS NOT NULL
-           AND ({attended} OR {scope_kind} IS NOT 'task')
-           {parked_scope}",
+           AND ({attended} OR {scope_kind} IS NOT 'task')",
         attended = super::session_recovery::attended_task_conversation_sql("s", "t"),
         scope_kind = primary_scope_sql("s"),
     )
@@ -563,7 +551,6 @@ impl SqliteStore {
     pub fn machine_sessions(&self, work: Option<&WorkId>) -> StoreResult<Vec<MachineSession>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let listed = listed_sessions_sql(
-            if work.is_some() { "=?1" } else { "" },
             &format!(
                 "{SESSION_PROCESS_IDENTITY},s.title,s.interactive,
                  {} AS unviewed,{} AS available_at,0 AS dormant",
@@ -572,7 +559,10 @@ impl SqliteStore {
             ),
             "NULL,NULL,NULL,NULL,0,NULL,NULL,s.title,s.interactive,0,NULL,1",
         );
-        let mut query = conn.prepare_cached(&format!("{listed} ORDER BY title,id"))?;
+        let scope = work.map_or("", |_| "WHERE work_id=?1");
+        let mut query = conn.prepare_cached(&format!(
+            "SELECT * FROM ({listed}) {scope} ORDER BY title,id"
+        ))?;
         let rows = query.query_map(rusqlite::params_from_iter(work), |row| {
             Ok(MachineSession {
                 agent: session_process_identity(row)?,
@@ -2895,6 +2885,7 @@ mod metadata_tests {
         let repo = super::WorkId::from(task.repository_id);
         let earlier = loopflow_model::durable::RepositoryId::new();
         assert!(store.locate_repository("/repo", &earlier).unwrap());
+        let earlier = super::WorkId::from(earlier);
         let update = |sql: &str| store.conn.lock().unwrap().execute_batch(sql).unwrap();
         update(
             "INSERT INTO agent_sessions(id,title,title_source,created_at,cwd,repo,primary_scope,interactive,input_published)
@@ -2902,31 +2893,30 @@ mod metadata_tests {
                    ('primary','Primary','human',1,'/repo','/repo','repository',1,1),
                    ('unknown','Unknown','human',1,'/other','/other','repository',1,1)",
         );
-        for dormant in [false, true] {
-            if dormant {
-                update("UPDATE agent_sessions SET agent_ended_at=2,idle_stopped_at=2");
-            }
-            let all = store.machine_sessions(None).unwrap();
+        let listed = |work| {
+            store
+                .machine_sessions(work)
+                .unwrap()
+                .into_iter()
+                .map(|s| (s.id, s.work, s.dormant))
+                .collect::<Vec<_>>()
+        };
+        let check = |dormant| {
+            let primary = ("primary".into(), Some(repo.clone()), dormant);
             assert_eq!(
-                all.iter()
-                    .map(|s| (s.id.as_str(), s.work.as_ref(), s.dormant))
-                    .collect::<Vec<_>>(),
+                listed(None),
                 [
-                    ("plain", None, dormant),
-                    ("primary", Some(&repo), dormant),
-                    ("unknown", None, dormant)
+                    ("plain".into(), None, dormant),
+                    primary.clone(),
+                    ("unknown".into(), None, dormant),
                 ]
             );
-            let scoped = store.machine_sessions(Some(&repo)).unwrap();
-            assert_eq!(scoped.len(), 1);
-            assert_eq!(scoped[0].id.as_str(), "primary");
-            assert_eq!(scoped[0].work.as_ref(), Some(&repo));
-            assert_eq!(scoped[0].dormant, dormant);
-            assert!(store
-                .machine_sessions(Some(&super::WorkId::from(&earlier)))
-                .unwrap()
-                .is_empty());
-        }
+            assert_eq!(listed(Some(&repo)), [primary]);
+            assert!(listed(Some(&earlier)).is_empty());
+        };
+        check(false);
+        update("UPDATE agent_sessions SET agent_ended_at=2,idle_stopped_at=2");
+        check(true);
     }
 
     #[test]

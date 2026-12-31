@@ -285,7 +285,7 @@ before touching storage:
 | `work.show` | Subscribable detail for one `work_id` returning `WorkDetail` (`work`, `lineage`, `brief`, `memory`, `settings`, `comments`, `spend`, `execution`). `execution` is nullable and carries what the answering Machine observes locally (Workspaces, primary Run, Sessions, checkpoints) for locally owned or unowned repository Work, never a peer reading. |
 | `work.attend` | Sets `attended` (`true` or `false`) on the owning Machine for `{ work_id, attended, machine }` and returns `WorkAttendance` (`{ machine_id, execution }`). Records the envelope `idempotency_key` atomically with the attendance write so crash recovery or a late retry cannot undo a newer toggle. Clients fence optimistic state on `(machine_id, Response.revisions)` until that owner's live `MachineState.read_at` reaches that `planning` revision. |
 | `work.auto` | Sets Auto (`true` or `false`) on the owning Machine for `{ work_id, auto, reason, machine }`. Turning Auto on checks [ownership](#task-held-by-a-teammate) and the [checkout](#missing-or-removed-checkout) before writing `auto` or admitting a Run; turning it off needs no checkout and returns `unavailable` on an unreachable owner rather than no-oping locally. Auto (run through checkpoints and merge without waiting) is distinct from Attend (route checkpoints to you). |
-| `work.review` | Takes `{ work_id, landed_limit, landed_after, machine }` and returns [Review pages and landed work](work.md#review-pages-and-landed-work). Use `null` for the default limit, first page and local Machine. The selected Machine returns live pages from bound Workspaces and unbound Workspaces hosting Sessions listed under Task, Wave, or Repository Work, alongside synced landings and follow-ups. It includes retained pages from `<lf_home>/review/<work_id>/` once the last bound Workspace closes. Each row in `pages[]` and `landed[].pages[]` carries a required-nullable `title` read from the page’s `<title>` tag (`null` when absent, empty, or equal to the file stem). Each `landed[]` row carries `open` (`true` while the Work is still open) and `landed_at` (using the synced merge time when known). Each published PR in `follow_ups[].pull_request` includes `merged_at` (Unix seconds or `null`). Never calls GitHub. |
+| `work.review` | Takes `{ work_id, landed_limit, landed_after, machine }` and returns [Review pages and landed work](work.md#review-pages-and-landed-work). Use `null` for the default limit, first page and local Machine. The selected Machine returns live pages from bound Workspaces and unbound Workspaces hosting Sessions listed in the subtree, alongside synced landings and follow-ups. It includes retained pages from `<lf_home>/review/<work_id>/` once the last bound Workspace closes. Each row in `pages[]` and `landed[].pages[]` carries a required-nullable `title` read from the page’s `<title>` tag (`null` when absent, empty, or equal to the file stem). Each `landed[]` row carries `open` (`true` while the Work is still open) and `landed_at` (using the synced merge time when known). Each published PR in `follow_ups[].pull_request` includes `merged_at` (Unix seconds or `null`). Never calls GitHub. |
 | `work.review.page` | Takes `{ work_id, path, machine }` and returns `RetainedReviewPage` (`{ work_id, path, html, modified_at }`) from `<lf_home>/review/<work_id>/<path>` unchanged (up to 8 MiB; returns `not_found` when missing or expired). |
 | `work.review.pr` | Takes `{ work_id, machine }` and returns `LandedPr` (`{ title, merge_commit, merged_at, body }`), taking `merged_at` from the synced PR when known, checking local `pull_requests` first, and falling back on demand to cached `gh api` reads for `github.com` PR URLs. [`body.state`](../tests/fixtures/dto/contract_work_review_pr.json) is `available` with `body.text`, `empty`, or `unavailable` with `body.reason`. |
 | `work.create` | Takes `creation_id` and `follows` in the body. Send `null` for ordinary Work or `{ work_id, kind }` to link the new Work to landed Work in the same repository (synced across Machines through the hub). The kind is `follow_up` or `revert`. Returns `task`, `graph`, `session_id`, `milestone`, `session`, `parent`, `worktree`, `branch`, and `launch_error`. Every field on the answer and its Tasks must be present, including nulls. Checks the [checkout](#missing-or-removed-checkout) before filing. See [creation recovery](#recover-a-submitted-creation). |
@@ -299,7 +299,7 @@ before touching storage:
 | `workspace.files.find` | Returns `WorkspaceFileInventory` (`{ paths, truncated }`). Search includes ignored files under `.lf/scratch/`. Use `work.review` for compiled pages and `workspace.files.watch` for change stamps in `scratch_files`. |
 | `workspace.files.watch` | Subscribes to file and scratch changes for `{ workspace_id, machine }`, returning `WorkspaceFilesRevision`. Keeps the subscription open across filesystem watch refusals and absent checkouts. See [Watching Workspace files](#watching-workspace-files). |
 | `machines.state` | Returns [`FleetState`](#machine-routing). The `status` filter (`waiting`, `working`, `stopped`, `idle`) applies to execution in `machines` and leaves `set_aside` intact. `lf machine state --json` passes `status: null` and `lf ready --json` passes `status: ["waiting"]`. |
-| `machine.{state,ls,doctor}` | `machine.state` returns local `MachineState` with `observed_at`, `read_at` (the `planning` revision read in the snapshot), `works`, `unbound_workspaces`, `unbound_sessions`, `provider_limits`, `disk` (`null` when healthy, or `{ condition: "warning" | "unknown", sentence }`), and `repositories` (each registered checkout's `repository_id`, `path`, `standing` — `current`, `earlier_id`, `not_selected`, `checkout_missing`, or `temporary` — `launchable`, `found_at`, and verbatim `sentence`). Open and parked Sessions for a Task, Wave, or selected Repository Work (the repository's primary conversation) appear in `works[].sessions` (and `work.show` `execution.sessions`); plain unbound chats and repository Sessions without a selected Repository Work stay in `unbound_sessions`. A `status` filter retains matching `works`, clears both unbound lists, and passes active provider waits, `disk`, and `repositories` through. `machine.ls` lists registered Machines; `machine.doctor` runs the ledger self-audit. |
+| `machine.{state,ls,doctor}` | `machine.state` returns local `MachineState` with `observed_at`, `read_at` (the `planning` revision read in the snapshot), `works`, `unbound_workspaces`, `unbound_sessions`, `provider_limits`, `disk` (`null` when healthy, or `{ condition: "warning" | "unknown", sentence }`), and `repositories` (each registered checkout's `repository_id`, `path`, `standing` — `current`, `earlier_id`, `not_selected`, `checkout_missing`, or `temporary` — `launchable`, `found_at`, and verbatim `sentence`). See [Session ownership](#session-ownership). A `status` filter retains matching `works`, clears both unbound lists, and passes active provider waits, `disk`, and `repositories` through. `machine.ls` lists registered Machines; `machine.doctor` runs the ledger self-audit. |
 | `machine.file_access` | Returns [file access for a new holder](security.md#macos-file-access-tcc) on this Mac (`{ subject, full_disk, sentence, warning, settings_url }`) or `null` off macOS. |
 | `run.{admit,continue,ls,show,pause,answer}` | `run.continue` (`{ work_id, flow, from, agent, machine }`, what `lf run <ID> --from` does) continues the Work's primary Run or starts one; `run.admit` refuses while a primary Run stands. `run.admit` admits a primary Run (`{ creation_id, work_id, machine, flow, from, agent, approve }`) without client `directory`. Both check [ownership](#task-held-by-a-teammate), the [checkout](#missing-or-removed-checkout), and [agent selection](#missing-default-agent) before admission. `run.ls` lists Runs (for a `work_id`, an explicit `machine`, or this Machine); `run.show` (`{ run_id, work_id, machine }`) returns a Run with `status`, its named or frozen ephemeral Flow, and steps carrying `session_id`, `exit_code`, `error`, and typed `stop` (`checkpoint` or `external_wait`); `run.pause` holds or stops a Work's Run (`work_id`); `run.answer` atomically answers a waiting checkpoint (`{ work_id, machine, run_step_id, generation, value, session_id }`, where `generation` is required-nullable (`u64` or `null`; Desktop and Mobile always send the observed `UInt64`)) and checks for a live checkout before committing an answer to a waiting checkpoint. |
 | `checkpoint.get` | Read-only check for an exact `(run_step_id, generation)` with `work_id` and pinned `machine`. Returns `waiting`, `answered` (with the winning `CheckpointAnswer`), `stale`, or `not_found`. |
@@ -713,34 +713,17 @@ can receive `conflict` with `reason: "ticket_expired"` and request a fresh attac
 An unknown ticket and a ticket issued to another admission both return
 `not_found`.
 
-`WorkExecution.primary_session_id` names a Task's saved primary Session until
-it is completed (`sessions` omits a conversation whose terminal stopped, so a
-client opens this one even when no row lists it). For Wave and Repository Work,
-`primary_session_id` is `null`; their open and parked primary conversations
-appear in `sessions` on that Work. Plain chats without a Task or Wave—and
-repository primary conversations in unregistered checkouts with no selected
-Repository Work—stay in `unbound_sessions`:
+#### Session ownership
 
-```bash
-lf machine state --json | jq '
-  .machines[0].reading.value
-  | {
-      repo_sessions: [.works[] | select(.work_id | startswith("repo_")) | {work_id, sessions: [.sessions[].id]}],
-      unbound_sessions: [.unbound_sessions[].id]
-    }'
-```
+`machine.state` lists open and parked Sessions in `works[].sessions`.
+`work.show` returns the same list in `execution.sessions`. A Task or Wave
+binding takes precedence. Otherwise, the repository’s primary conversation
+appears under the checkout’s selected Repository Work. Without a selection
+it stays in `unbound_sessions`, alongside plain unbound chats.
 
-```json
-{
-  "repo_sessions": [
-    {
-      "work_id": "repo_30115cfb3a8ecb51494082029703a1fa",
-      "sessions": ["session_00000000000000000000000000000001"]
-    }
-  ],
-  "unbound_sessions": ["session_00000000000000000000000000000002"]
-}
-```
+`WorkExecution.primary_session_id` names a Task’s saved primary Session
+until completion, even when it drops out of `sessions`. Clients can still
+open it by ID. Wave and Repository Work return `null` for this field.
 
 Every `SessionStatus` includes `workspace_id` (`WorkspaceId | null`) in
 `machine.state`, `machines.state`, `work.show`, `work.attend`, and `work.auto`.
@@ -754,9 +737,12 @@ Workspaces, the value is `null`.
 ```bash
 lf machine state --json | jq '
   .machines[].reading.value? // empty
-  | (.works[].sessions[], .unbound_sessions[])
-  | {id, workspace_id}'
+  | (.works[], {work_id: null, sessions: .unbound_sessions})
+  | .work_id as $work_id
+  | .sessions[] | {$work_id, id, workspace_id}'
 ```
+
+#### Work and agent fields
 
 The server supplies `kind` on every Work in `work.ls` and `work.show`, including
 lineage entries. Clients reject missing or unknown kinds.

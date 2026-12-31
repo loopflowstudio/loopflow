@@ -4348,8 +4348,9 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
 }
 
 #[test]
-fn work_review_finds_the_repository_conversations_page_in_its_unbound_workspace() {
+fn work_review_lists_pages_from_the_repository_session() {
     use loopflow::lf::commands::read::Read;
+    use loopflow_execution::ops::session::SessionRecord;
     use loopflow_model::contract::{FleetState, WorkDetail, WorkReview};
 
     let home = tempfile::tempdir().unwrap();
@@ -4360,7 +4361,7 @@ fn work_review_finds_the_repository_conversations_page_in_its_unbound_workspace(
     repo.stage_all();
     repo.commit("Repository conversation");
     let cli = |args: &[&str]| read(repo.path(), home.path(), args, None);
-    let session: Value = serde_json::from_str(&cli(&[
+    let session: SessionRecord = serde_json::from_str(&cli(&[
         "session",
         "resume",
         "--repository",
@@ -4369,7 +4370,7 @@ fn work_review_finds_the_repository_conversations_page_in_its_unbound_workspace(
     ]))
     .unwrap();
     let repository = repository_work(home.path(), repo.path());
-    let cwd = Path::new(session["cwd"].as_str().unwrap());
+    let cwd = Path::new(&session.cwd);
     let source = ".lf/scratch/overview.page.html";
     fs::create_dir_all(cwd.join(".lf/scratch")).unwrap();
     fs::write(cwd.join(source), "<h1>Repository overview</h1>").unwrap();
@@ -4390,10 +4391,7 @@ fn work_review_finds_the_repository_conversations_page_in_its_unbound_workspace(
         .find(|w| w.work_id == repository)
         .unwrap();
     assert_eq!(execution.sessions.len(), 1);
-    assert_eq!(
-        execution.sessions[0].id.as_str(),
-        session["id"].as_str().unwrap()
-    );
+    assert_eq!(execution.sessions[0].id, session.id);
     let workspace = &machine.unbound_workspaces[0];
     assert_eq!(
         execution.sessions[0].workspace_id.as_ref(),

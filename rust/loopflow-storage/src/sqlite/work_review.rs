@@ -61,12 +61,13 @@ ORDER BY page.is_open DESC,page.rank DESC,page.id DESC"
 
 fn workspaces_sql() -> String {
     let binding = "COALESCE(s.bound_at,s.created_at) AS bound_at";
-    let hosted =
-        super::sessions::listed_sessions_sql("IN (SELECT id FROM subtree)", binding, binding);
+    let listed = super::sessions::listed_sessions_sql(binding, binding);
     // Resolve each Session's Workspace once. Only unbound Workspaces need
     // an owner, chosen from the Sessions in this review's subtree.
     format!(
-        "{SUBTREE}, hosted AS MATERIALIZED ({hosted}),
+        "{SUBTREE}, hosted AS MATERIALIZED (
+    SELECT * FROM ({listed}) WHERE work_id IN (SELECT id FROM subtree)
+),
 ranked AS (
     SELECT h.work_id,w.id,w.path,w.branch,
            row_number() OVER (PARTITION BY w.id ORDER BY h.bound_at DESC,h.id DESC) AS n

@@ -1284,12 +1284,15 @@ preview and rereads the list after a cancellation or an unconfirmed write.
 In Memory, “Note may not have been saved.” appears and your draft reopens.
 Check the list before saving again.
 
-Failure Notices name what failed and show diagnostics such as `database is
-locked` in monospace below the guidance. On Desktop, hover to keep the Notice
-open and right-click the diagnostic to **Copy** it. On iPhone, keep a finger
-on the Notice while reading or selecting the diagnostic. Lifting your finger
-restarts the six-second timer so you can tap **Copy**.
-See [Connect clients](server.md) for connection recovery.
+Hover any Notice on Desktop or keep a finger on it on iPhone to pause its
+six-second timer; moving away or lifting your finger starts a fresh six
+seconds. That gives you time to tap **Undo** or read a wrapped refusal such
+as “Release checklist couldn’t be completed: Work is unavailable for this
+action.” Long messages wrap up to three lines on both devices. Failure Notices
+also show diagnostics such as `database is locked` in monospace below the
+message: right-click the diagnostic on Desktop to **Copy** it, or select it on
+iPhone and tap **Copy** after lifting your finger. See
+[Connect clients](server.md) for connection recovery.
 
 ### Repositories
 

@@ -323,10 +323,8 @@ struct WorkCompanionTests {
             try await awaitWorkChange { window.store.projection.work(for: address) == work.workId }
             try await host.waitForAX("Whole file")
             let key = window.deck.transcriptKey(for: address, in: window.store.projection)
-            let patch = try await query.sessionTurnPatch(session: session.id, task: key.task, machine: key.machineId,
-                                                         before: "base", after: "head", path: Fixture.path)
-            let removed = try #require(CompanionPatch(patch).rows.firstIndex { $0.old != nil && $0.new == nil })
-            window.companion(for: address.place).diff.row = removed
+            let patch = CompanionPatch(Fixture.diff(path: Fixture.path, base: "base", head: "head"))
+            window.companion(for: address.place).diff.row = try #require(patch.rows.firstIndex { $0.old != nil && $0.new == nil })
             try await host.pressAX("Whole file")
             try await host.waitForAX("Back to diff")
             try await host.waitForAX("    try await machine.connect()")
@@ -728,10 +726,8 @@ struct WorkCompanionTests {
         }
     }
 
-    @Test func notedRangeSkipsRemovalsAndKeepsChangedWordsWhenPinned() async throws {
-        let snapshot = try await Fixture.query().sessionTurnPatch(session: "chat", task: nil, machine: files.machine,
-                                                              before: "abc", after: "def", path: Fixture.path)
-        let patch = CompanionPatch(snapshot)
+    @Test func notedRangeSkipsRemovalsAndKeepsChangedWordsWhenPinned() throws {
+        let patch = CompanionPatch(Fixture.diff(path: Fixture.path, base: "abc", head: "def"))
         let comments = ReviewComments()
         let removed = try #require(patch.rows.firstIndex { $0.old != nil && $0.new == nil })
         let added = removed + 1
@@ -767,8 +763,7 @@ struct WorkCompanionTests {
         comments.insert(route: .terminal) { _ in true }
         #expect(comments.items.isEmpty)
         #expect(patch.selected(by: comments) == selected.union([removed]))
-        let otherBase = try await Fixture.query().sessionTurnPatch(session: "chat", task: nil, machine: files.machine,
-                                                              before: "other", after: "def", path: Fixture.path)
+        let otherBase = Fixture.diff(path: Fixture.path, base: "other", head: "def")
         #expect(CompanionPatch(otherBase).selected(by: comments) == selected)
     }
 
@@ -888,25 +883,21 @@ struct WorkCompanionTests {
         }
     }
 
-    @Test func wholeFileFollowsTheSelectedSideAndReviewNotesReanchor() async throws {
-        let query = Fixture.query()
-        let snapshot = try await query.sessionTurnPatch(session: "chat", task: nil, machine: files.machine,
-                                                              before: "abc", after: "def", path: Fixture.path)
-        let patch = CompanionPatch(snapshot)
+    @Test func wholeFileFollowsTheSelectedSideAndReviewNotesReanchor() throws {
+        let patch = CompanionPatch(Fixture.diff(path: Fixture.path, base: "abc", head: "def"))
         #expect(patch.hunks == [0])
         #expect(!patch.rows.contains { $0.text.hasPrefix("diff --git") })
         var position = DiffPosition(path: Fixture.path)
         position.moveHunk(1, in: patch)
         #expect(position.row == 0)
         let removed = try #require(patch.rows.firstIndex { $0.old != nil && $0.new == nil })
-        #expect(patch.source(at: removed).revision == "abc")
-        #expect(patch.source(at: removed).side == .old)
+        let before = patch.source(at: removed)
+        #expect(before.side == .old && before.revision == "abc" && before.line == patch.rows[removed].old)
         let added = try #require(patch.rows.firstIndex { $0.old == nil && $0.new != nil })
         position.row = added
         position.whole = true
-        let source = patch.source(at: position.row)
-        #expect(source.revision == "def" && source.line == patch.rows[added].new)
-        #expect(source.side == .new)
+        let after = patch.source(at: position.row)
+        #expect(after.side == .new && after.revision == "def" && after.line == patch.rows[added].new)
         position.whole = false
         #expect(position.row == added)
         let comments = ReviewComments()
@@ -1049,26 +1040,31 @@ enum CompanionFixture {
         return ReadOutput(try JSONEncoder().encode(file))
     }
 
+    static func diff(path: String?, base: String, head: String?, binary: Bool = false,
+                     truncated: Bool = false) -> WorkspaceDiffSnapshot {
+        let patch = """
+            diff --git a/Sources/Transport.swift b/Sources/Transport.swift
+            --- a/Sources/Transport.swift
+            +++ b/Sources/Transport.swift
+            @@ -1,5 +1,6 @@
+             import Foundation
+            \u{20}
+             \(signature)
+            -    try await machine.connect()
+            +    let connection = try await machine.connect()
+            +    return try await connection.handshake()
+             }
+            """
+        return WorkspaceDiffSnapshot(baseCommit: base, headCommit: head, path: path,
+                                     patch: binary ? "" : patch, binary: binary, truncated: truncated)
+    }
+
     static func query(stage: WorkflowStage? = nil, turnDiffs: [SessionTurnDiff] = [], binary: Bool = false, truncated: Bool = false,
                       willRead: @escaping @Sendable (ServedRead) async throws -> Void = { _ in },
                       subscribeRead: (@Sendable (ServedRead) -> ServerWatch<ServerSubscriptionUpdate>)? = nil) -> RegistryQuery {
-        @Sendable func diff(path: String?, base: String, head: String?) throws -> ReadOutput {
-            let patch = """
-                diff --git a/Sources/Transport.swift b/Sources/Transport.swift
-                --- a/Sources/Transport.swift
-                +++ b/Sources/Transport.swift
-                @@ -1,5 +1,6 @@
-                 import Foundation
-                \u{20}
-                 \(signature)
-                -    try await machine.connect()
-                +    let connection = try await machine.connect()
-                +    return try await connection.handshake()
-                 }
-                """
-            let diff = WorkspaceDiffSnapshot(baseCommit: base, headCommit: head, path: path,
-                                             patch: binary ? "" : patch, binary: binary, truncated: truncated)
-            return ReadOutput(try JSONEncoder().encode(diff))
+        @Sendable func patch(path: String?, base: String, head: String?) throws -> ReadOutput {
+            let snapshot = diff(path: path, base: base, head: head, binary: binary, truncated: truncated)
+            return ReadOutput(try JSONEncoder().encode(snapshot))
         }
 
         return RegistryQuery(serve: { read in
@@ -1154,14 +1150,14 @@ enum CompanionFixture {
                     {"path":"README.md","old_path":null,"committed":false,"staged":false,
                     "unstaged":true,"untracked":false,"changes":1,"lines":{"added":1,"removed":0}}]}
                     """)
-            case .workspaceDiff(_, _, let path, let base, let head, _):
-                return try diff(path: path, base: base, head: head)
             case .sessionTurnChanges:
                 return ReadOutput("""
                     [{"path":"Sources/Transport.swift","old_path":null,"lines":{"added":2,"removed":1}}]
                     """)
-            case .sessionTurnPatch(_, _, _, let before, let after, let path):
-                return try diff(path: path, base: before, head: after)
+            case .workspaceDiff(_, _, let path, let base, let head, _):
+                return try patch(path: path, base: base, head: head)
+            case .sessionTurnPatch(_, _, _, let base, let head, let path):
+                return try patch(path: path, base: base, head: head)
             default:
                 throw RegistryQueryError("Unexpected read \(read)")
             }

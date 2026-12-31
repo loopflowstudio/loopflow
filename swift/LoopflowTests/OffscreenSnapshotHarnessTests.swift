@@ -610,7 +610,7 @@ struct OffscreenSnapshotHarnessTests {
                         bitmap = try await memorySave(size: size, theme: theme, density: density)
                     } else if surface.scene == .fileSource {
                         let files = WorkspaceAddress(workspace: CompanionFixture.workspace, machine: CompanionFixture.machine)
-                        let view = WorkSourceView(path: CompanionFixture.path, line: nil) { maxBytes in
+                        let view = WorkSourceView(line: nil) { maxBytes in
                             try await CompanionFixture.query().workspaceFile(files, path: CompanionFixture.path, maxBytes: maxBytes)
                         }
                         bitmap = try await renderMounted(view.padding(Spacing.md), press: nil, visible: "import Foundation",

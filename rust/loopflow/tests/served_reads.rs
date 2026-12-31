@@ -1804,31 +1804,21 @@ fn turn_patch_and_fork_survive_removing_the_last_workspace() {
             .unwrap();
         serde_json::from_value(result.result).unwrap()
     };
-    let source = read(before, after, After, "source.txt", None);
-    assert_eq!(source.content.as_deref(), Some("after\n"));
-    assert!(source.read_only_reason.is_some() && source.revision.is_some());
-    assert_eq!(
-        read(before, after, Before, "source.txt", None)
-            .content
-            .as_deref(),
-        Some("before\n")
-    );
+    for (start, end, side, path, expected) in [
+        (before, after, Before, "source.txt", "before\n"),
+        (before, after, After, "source.txt", "after\n"),
+        (before, after, After, "untouched.txt", "unchanged\n"),
+        (from, to, Before, "new.txt", "new\n"),
+        (from, to, After, "[id].txt", "new\n"),
+    ] {
+        let file = read(start, end, side, path, None);
+        assert_eq!(file.content.as_deref(), Some(expected), "{side:?} {path}");
+        assert!(file.read_only_reason.is_some() && file.revision.is_some());
+    }
     for path in ["new.txt", ":source.txt"] {
         assert_eq!(
             read(before, after, Before, path, None).state,
             WorkspaceFileState::Missing
-        );
-    }
-    assert_eq!(
-        read(before, after, After, "untouched.txt", None)
-            .content
-            .as_deref(),
-        Some("unchanged\n")
-    );
-    for (side, path) in [(Before, "new.txt"), (After, "[id].txt")] {
-        assert_eq!(
-            read(from, to, side, path, None).content.as_deref(),
-            Some("new\n")
         );
     }
     assert_eq!(

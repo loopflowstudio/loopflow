@@ -124,7 +124,7 @@ struct WorkFilesView: View {
                     }
                     Text(verbatim: path).lineLimit(1).truncationMode(.middle).font(Typography.meta)
                 }
-                WorkSourceView(path: path, line: line, generation: revision == nil ? tree.generation : 0) { maxBytes in
+                WorkSourceView(line: line, generation: revision == nil ? tree.generation : 0) { maxBytes in
                     try await query.workspaceFile(files, path: path, at: revision, maxBytes: maxBytes)
                 }
                 .id(path).id(revision)
@@ -222,7 +222,6 @@ struct WorkFilesView: View {
 }
 
 struct WorkSourceView: View {
-    let path: String
     let line: Int?
     var generation = 0
     let read: @MainActor (_ maxBytes: UInt64) async throws -> WorkspaceFileSnapshot
@@ -235,7 +234,7 @@ struct WorkSourceView: View {
                         retry: { attempt += 1 }) { snapshot in
                 if snapshot.state != .text { StateView(snapshot.state.title) }
                 else if let source = snapshot.content, !source.isEmpty {
-                    CodeSurface(source: source, path: path, line: line)
+                    CodeSurface(source: source, path: snapshot.path, line: line)
                 } else { StateView(snapshot.content == nil ? "No readable text" : "This file is empty") }
             }
         }

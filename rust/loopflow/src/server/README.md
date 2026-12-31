@@ -79,10 +79,8 @@ non-ID strings with `invalid` at decode). `RepositoryId` fields (`repository` on
 [`workspace.changes` and `workspace.diff`](../../../../docs/server.md#reading-workspace-diffs)
 run on the Machine hosting `workspace_id`. Both accept unbound Workspaces.
 [`session.turn_changes`, `session.turn_patch`, and `session.turn_file`](../../../../docs/server.md#reading-turn-changes-patches-and-files)
-are one-shot reads (`on_machine_or_work`) that serve a Session’s retained turn
-file list, whole-turn or per-file patches, and `before`/`after` whole-file
-snapshots (`WorkspaceFileSnapshot`) from the repository object store without
-requiring a live Workspace.
+are one-shot reads (`on_machine_or_work`) of retained Git snapshots. They need
+no live Workspace.
 
 `work.create` returns `CreationAnswer<CreationTask>`. If `run: true` filed
 the Task but conversation launch failed, `launch_error` explains why so the

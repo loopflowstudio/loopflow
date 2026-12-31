@@ -21,6 +21,7 @@ use super::memory;
 use crate::server::HostedSessions;
 use loopflow_execution::engine::steer::SteerDeliveryContext;
 use loopflow_execution::engine::{Error, ErrorCode};
+use loopflow_execution::git::turn_snapshots;
 use loopflow_execution::machine::client::{Connection, Response};
 use loopflow_execution::ops::workspace::files;
 use loopflow_execution::ops::{machine_state, workspace};
@@ -33,6 +34,7 @@ use loopflow_model::contract::{
 };
 use loopflow_model::durable::{Machine, MachineId, RepositoryId};
 use loopflow_model::id::{LfSessionId, RunStepId, SteerId, WorkId, WorkspaceId};
+use loopflow_storage::{session::LfSession, sqlite::SqliteStore};
 
 fn review_argv(work: &WorkId, machine: Option<&MachineId>, detail: &[&str]) -> Vec<String> {
     let mut argv = optional("--machine", machine);
@@ -1028,93 +1030,42 @@ impl Read {
                 more,
                 ..
             } => value(&super::session_transcript::chunk(id.as_str(), more)?),
-            Self::SessionTurnDiffs {
-                session_id: session,
+            Self::SessionTurnDiffs { session_id, .. } => value(&with_turn_session(
+                session_id,
+                turn_snapshots::session_turn_diffs,
+            )?),
+            Self::SessionTurnChanges {
+                session_id,
+                before_oid,
+                after_oid,
                 ..
-            }
-            | Self::SessionTurnChanges {
-                session_id: session,
-                ..
-            }
-            | Self::SessionTurnPatch {
-                session_id: session,
-                ..
-            }
-            | Self::SessionTurnFile {
-                session_id: session,
+            } => value(&retained_turn(session_id, before_oid, after_oid)?.files()?),
+            Self::SessionTurnPatch {
+                session_id,
+                before_oid,
+                after_oid,
+                path,
                 ..
             } => {
-                use loopflow_execution::{git::turn_snapshots, store::read_existing_registry};
-                let missing = || {
-                    not_found(
-                        format!("Session {session} was not found"),
-                        serde_json::json!({"id": session}),
-                    )
-                };
-                let store = read_existing_registry()?.ok_or_else(missing)?;
-                let _snapshot = store.sqlite.read_snapshot()?;
-                let record = store
-                    .sqlite
-                    .session(session.as_str())?
-                    .ok_or_else(missing)?;
-                let (Self::SessionTurnChanges {
-                    before_oid,
-                    after_oid,
-                    ..
-                }
-                | Self::SessionTurnPatch {
-                    before_oid,
-                    after_oid,
-                    ..
-                }
-                | Self::SessionTurnFile {
-                    before_oid,
-                    after_oid,
-                    ..
-                }) = self
-                else {
-                    return value(&turn_snapshots::session_turn_diffs(&store.sqlite, &record)?);
-                };
-                let unretained = || {
-                    not_found(
-                        "This turn's checkout snapshots are not kept on this Machine",
-                        serde_json::json!({
-                            "session_id": session,
-                            "before_oid": before_oid,
-                            "after_oid": after_oid,
-                        }),
-                    )
-                };
-                let pair =
-                    turn_snapshots::retained_pair(&store.sqlite, &record, before_oid, after_oid)?
-                        .ok_or_else(unretained)?;
-                if let Self::SessionTurnPatch { path, .. } = self {
-                    value(&files::WorkspaceDiffSnapshot::from_patch_bytes(
-                        before_oid.clone(),
-                        after_oid.clone(),
-                        path.clone(),
-                        &pair.patch(path.as_deref())?,
-                    ))
-                } else if let Self::SessionTurnFile {
-                    side,
-                    path,
-                    max_bytes,
-                    ..
-                } = self
-                {
-                    let commit = match side {
-                        TurnSide::Before => before_oid,
-                        TurnSide::After => after_oid,
-                    };
-                    value(&files::read_committed(
-                        pair.repo(),
-                        commit,
-                        path,
-                        *max_bytes,
-                    )?)
-                } else {
-                    value(&pair.files()?)
-                }
+                let pair = retained_turn(session_id, before_oid, after_oid)?;
+                value(&files::WorkspaceDiffSnapshot::from_patch_bytes(
+                    before_oid.clone(),
+                    after_oid.clone(),
+                    path.clone(),
+                    &pair.patch(path.as_deref())?,
+                ))
+            }
+            Self::SessionTurnFile {
+                session_id,
+                before_oid,
+                after_oid,
+                side,
+                path,
+                max_bytes,
+                ..
+            } => {
+                let pair = retained_turn(session_id, before_oid, after_oid)?;
+                value(&files::read_turn(&pair, *side, path, *max_bytes)?)
             }
             Self::WorkReview {
                 work_id,
@@ -1696,6 +1647,46 @@ impl Read {
             ..Default::default()
         })
     }
+}
+
+fn with_turn_session<T>(
+    session: &LfSessionId,
+    read: impl FnOnce(&SqliteStore, &LfSession) -> anyhow::Result<T>,
+) -> anyhow::Result<T> {
+    let missing = || {
+        not_found(
+            format!("Session {session} was not found"),
+            serde_json::json!({"id": session}),
+        )
+    };
+    let store = loopflow_execution::store::read_existing_registry()?.ok_or_else(missing)?;
+    let _snapshot = store.sqlite.read_snapshot()?;
+    let record = store
+        .sqlite
+        .session(session.as_str())?
+        .ok_or_else(missing)?;
+    read(&store.sqlite, &record)
+}
+
+fn retained_turn<'a>(
+    session: &LfSessionId,
+    before_oid: &'a str,
+    after_oid: &'a str,
+) -> anyhow::Result<turn_snapshots::RetainedPair<'a>> {
+    with_turn_session(session, |store, record| {
+        turn_snapshots::retained_pair(store, record, before_oid, after_oid)
+    })?
+    .ok_or_else(|| {
+        not_found(
+            "This turn's checkout snapshots are not kept on this Machine",
+            serde_json::json!({
+                "session_id": session,
+                "before_oid": before_oid,
+                "after_oid": after_oid,
+            }),
+        )
+        .into()
+    })
 }
 
 fn page_limit(limit: u32) -> anyhow::Result<u32> {

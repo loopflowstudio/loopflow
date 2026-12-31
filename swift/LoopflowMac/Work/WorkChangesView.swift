@@ -209,7 +209,7 @@ struct WorkChangesView: View {
                     retry: { attempt += 1 }) { value in
             if companion.diff.whole {
                 let file = value.source(at: companion.diff.row)
-                WorkSourceView(path: file.path, line: file.line, generation: attempt) { maxBytes in
+                WorkSourceView(line: file.line, generation: attempt) { maxBytes in
                     switch source {
                     case .workspace(let address):
                         return try await query.workspaceFile(address, path: file.path, at: file.revision, maxBytes: maxBytes)

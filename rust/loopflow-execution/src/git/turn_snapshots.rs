@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use anyhow::{ensure, Context, Result};
 use loopflow_model::contract::{
     SessionTurnDiff, SessionTurnFile, TranscriptContent, TranscriptItemKey, TranscriptTurn,
-    UnixSeconds,
+    TurnSide, UnixSeconds,
 };
 use loopflow_model::id::LfSessionId;
 use loopflow_storage::session::LfSession;
@@ -667,8 +667,12 @@ pub fn retained_pair<'a>(
 }
 
 impl RetainedPair<'_> {
-    pub fn repo(&self) -> &Path {
-        &self.repo
+    pub(crate) fn side(&self, side: TurnSide) -> (&Path, &str) {
+        let commit = match side {
+            TurnSide::Before => self.before,
+            TurnSide::After => self.after,
+        };
+        (&self.repo, commit)
     }
 
     pub fn files(&self) -> Result<Vec<SessionTurnFile>> {

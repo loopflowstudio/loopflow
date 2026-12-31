@@ -2,9 +2,11 @@ use super::{
     resolve_file_base, validate_workspace_relative_path, MAX_BINARY_DATA_BYTES, MAX_FILE_BYTES,
 };
 use crate::engine::{Error, ErrorCode};
+use crate::git::turn_snapshots::RetainedPair;
 use crate::ops::util::git_output_bytes;
 use crate::ops::{OpsError, OpsResult};
 use base64::Engine as _;
+use loopflow_model::contract::TurnSide;
 use sha2::{Digest, Sha256};
 use std::path::Path;
 use std::process::Command;
@@ -52,7 +54,7 @@ pub fn read(
 ) -> OpsResult<WorkspaceFileSnapshot> {
     if let Some(at) = at {
         let commit = resolve_file_base(&record.path, &record.base_commit, at)?;
-        return read_committed(&record.path, &commit, path, max_bytes);
+        return committed_file_snapshot(&record.path, &commit, path, max_bytes);
     }
     file_snapshot(&record.path, path, max_bytes)
 }
@@ -159,8 +161,17 @@ pub(super) fn file_snapshot(
     Ok(snapshot)
 }
 
-/// Read a path at a resolved commit in the repository.
-pub fn read_committed(
+pub fn read_turn(
+    pair: &RetainedPair<'_>,
+    side: TurnSide,
+    path: &str,
+    max_bytes: Option<usize>,
+) -> OpsResult<WorkspaceFileSnapshot> {
+    let (repo, commit) = pair.side(side);
+    committed_file_snapshot(repo, commit, path, max_bytes)
+}
+
+fn committed_file_snapshot(
     worktree: &Path,
     commit: &str,
     path: &str,
@@ -175,22 +186,17 @@ pub fn read_committed(
         &[
             "--literal-pathspecs",
             "ls-tree",
-            "-l",
-            "-z",
+            "-lz",
             commit,
             "--",
             &relative,
         ],
     )?;
-    let Some(entry) = listing
-        .split(|byte| *byte == 0)
-        .find(|entry| !entry.is_empty())
-    else {
+    if listing.is_empty() {
         return Ok(snapshot);
-    };
-    let header =
-        String::from_utf8_lossy(entry.split(|byte| *byte == b'\t').next().unwrap_or(entry))
-            .into_owned();
+    }
+    let header = String::from_utf8_lossy(&listing);
+    let header = header.split_once('\t').map_or("", |(header, _)| header);
     let fields = header.split_whitespace().collect::<Vec<_>>();
     let [_, "blob", object, size] = fields[..] else {
         return Err(OpsError::Message(format!(
@@ -294,7 +300,7 @@ fn git_blob_prefix(worktree: &Path, object: &str, limit: usize) -> OpsResult<Vec
 
 #[cfg(test)]
 mod tests {
-    use super::{file_snapshot, read_committed, WorkspaceFileState, MAX_FILE_BYTES};
+    use super::{committed_file_snapshot, file_snapshot, WorkspaceFileState, MAX_FILE_BYTES};
     use crate::engine::{Error, ErrorCode};
     use crate::ops::error::OpsError;
 
@@ -438,7 +444,7 @@ mod tests {
         std::fs::remove_file(repo.path().join("image.png")).unwrap();
         let worktree = repo.path();
 
-        let old = read_committed(worktree, &parent, "notes.md", None).unwrap();
+        let old = committed_file_snapshot(worktree, &parent, "notes.md", None).unwrap();
         assert_eq!(old.content.as_deref(), Some("first\n"));
         assert_eq!(old.state, WorkspaceFileState::Text);
         assert_eq!(
@@ -450,7 +456,7 @@ mod tests {
         assert!(current.read_only_reason.is_none());
 
         // A binary file past the 1 MB text limit still carries its bytes, at a commit and on disk.
-        let committed = read_committed(worktree, &parent, "image.png", None).unwrap();
+        let committed = committed_file_snapshot(worktree, &parent, "image.png", None).unwrap();
         assert_eq!(committed.state, WorkspaceFileState::Binary);
         assert_eq!(committed.size_bytes, image.len() as u64);
         let decoded = base64::engine::general_purpose::STANDARD
@@ -471,7 +477,7 @@ mod tests {
 
         for at in [None, Some(parent.as_str())] {
             let read = |path, cap| match at {
-                Some(commit) => read_committed(worktree, commit, path, cap),
+                Some(commit) => committed_file_snapshot(worktree, commit, path, cap),
                 None => file_snapshot(worktree, path, cap),
             };
             let exact = read("review.html", Some(page_cap)).unwrap();
@@ -489,9 +495,9 @@ mod tests {
             }
         }
 
-        let absent = read_committed(worktree, &parent, "new.md", None).unwrap();
+        let absent = committed_file_snapshot(worktree, &parent, "new.md", None).unwrap();
         assert_eq!(absent.state, WorkspaceFileState::Missing);
         assert!(absent.data.is_none());
-        assert!(read_committed(worktree, &parent, "../outside", None).is_err());
+        assert!(committed_file_snapshot(worktree, &parent, "../outside", None).is_err());
     }
 }

@@ -32,7 +32,7 @@ scripts/test_desktop.sh --filter 'WorkDesktopNavigationTests|OffscreenSnapshotHa
 uv run python scripts/loopflow-dev.py screenshots
 ```
 
-The Rust table test proves all five `PrPhase` variants (including `Abandoned` with and without a GitHub PR number on an open Task) produce their exact sentences and `None` for `Merged`; the Swift tests assert the exact single-framed Notice text; and the `work-notice-parent-pr` PNGs in `Loopflow Dark`, `Loopflow Light`, and `Terracotta` show `<title> couldn't be completed: PR #1979 has not merged; merge it or abandon the Task` with no doubled frame or truncation.
+The Rust phase test proves all five `PrPhase` variants (including `Abandoned` with and without a GitHub PR number on an open Task) produce their exact sentences and `None` for `Merged`; the Swift tests assert the exact single-framed Notice text; and the `work-notice-parent-pr` PNGs in `Loopflow Dark`, `Loopflow Light`, and `Terracotta` show `<title> couldn't be completed: PR #1979 has not merged; merge it or abandon the Task` with no doubled frame or truncation.
 
 ## Passes
 

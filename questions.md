@@ -21,6 +21,10 @@
 4. **`Publishing` reads `The pull request has not opened; merge it once it does, or abandon the
    Task`.** `Publishing` also covers a failed publish, so "is still being published" could be false.
 
+- **Scope of the compression pass.** Keep every sentence and completion rule. The CLI can share
+  presentation, merge request and CI facts from the open PR because both consumers read those
+  facts only for `PrPhase::Open`. Keep the full phase for pending completion and Task status.
+
 ## Resolved by code probe
 
 - **Abandoned active rows on open Tasks reach `completion_refusal` and can be republished.**

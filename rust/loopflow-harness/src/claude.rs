@@ -73,10 +73,8 @@ impl Harness for Claude {
     fn title_args(&self, name: &str) -> Vec<String> {
         vec!["--name".into(), name.into()]
     }
-    /// The models a bare `claude` step falls through to when the one it runs
-    /// hits a scoped limit, best first.
     fn model_rungs(&self) -> &'static [&'static str] {
-        &["opus", "sonnet", "haiku"]
+        &["fable", "opus", "sonnet", "haiku"]
     }
     fn provider_env(&self) -> &'static [&'static str] {
         &["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"]

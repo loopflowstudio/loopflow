@@ -602,7 +602,7 @@ impl SqliteStore {
         conn.query_row(
             "SELECT s.task_id,s.wave_id,s.current_capture,t.project_id,s.repo,
                     COALESCE(json_extract(c.payload,'$.skill'),s.skill),
-                    COALESCE(json_extract(c.payload,'$.provider'),s.provider),g.graph,
+                    COALESCE(s.provider,json_extract(c.payload,'$.provider')),g.graph,
                     (SELECT json_extract(step.value,'$.label') FROM json_each(g.compiled,'$.steps') step
                      WHERE json_extract(step.value,'$.key')=gs.node)
              FROM agent_sessions s

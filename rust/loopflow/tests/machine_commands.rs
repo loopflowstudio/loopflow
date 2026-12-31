@@ -7382,7 +7382,14 @@ printf '%s\n' '{"id":2,"result":{"data":[{"id":"gpt","displayName":"GPT","isDefa
     let [claude, codex, agy, opencode, local_pi] = local.harnesses.as_slice() else {
         panic!("expected five harnesses");
     };
-    assert_eq!(claude.models[1].id, "sonnet");
+    assert_eq!(
+        claude
+            .models
+            .iter()
+            .map(|model| model.id.as_str())
+            .collect::<Vec<_>>(),
+        ["fable", "opus", "sonnet", "haiku"]
+    );
     assert_eq!(codex.models.len(), 1);
     assert_eq!(codex.models[0].id, "gpt");
     assert!(codex.models[0].is_default);

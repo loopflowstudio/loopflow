@@ -74,8 +74,12 @@ pub(super) fn print_declaration(
         let target = target();
         match edit {
             SettingEdit::Get => println!("{target}: no {key}"),
-            SettingEdit::Set(_) => println!("{target}: {key} saved"),
-            SettingEdit::Unset => println!("{target}: {key} unset"),
+            SettingEdit::Set(_) | SettingEdit::SkillPreference(Some(_)) => {
+                println!("{target}: {key} saved")
+            }
+            SettingEdit::Unset | SettingEdit::SkillPreference(None) => {
+                println!("{target}: {key} unset")
+            }
         }
     }
     Ok(())

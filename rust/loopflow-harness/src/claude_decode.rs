@@ -92,8 +92,8 @@ impl ClaudeDecoder {
                 fact::question_failure(self.pending.pop_front(), &message),
             ]);
         }
-        if let Some(reason) = turn_rejection(&value) {
-            return Ok(vec![ProviderFact::TurnRejected { reason }.into()]);
+        if let Some(rejection) = turn_rejection(&value) {
+            return Ok(vec![rejection.into()]);
         }
         let signals = signals(&value);
         if let Some(tasks) = signals.iter().find_map(|signal| match signal {
@@ -425,7 +425,7 @@ impl ReaderState {
 
 /// Only an explicit rejection refuses the current turn. Utilization and reset
 /// snapshots do not establish whether the provider accepted its input.
-fn turn_rejection(value: &Value) -> Option<String> {
+fn turn_rejection(value: &Value) -> Option<ProviderFact> {
     let event = stream_event(value);
     if event.get("type").and_then(Value::as_str)? != "rate_limit_event" {
         return None;
@@ -439,12 +439,25 @@ fn turn_rejection(value: &Value) -> Option<String> {
     if !status.eq_ignore_ascii_case("rejected") {
         return None;
     }
-    Some(
-        info.get("rate_limit_type")
-            .or_else(|| info.get("rateLimitType"))
-            .and_then(Value::as_str)
-            .map_or_else(|| status.to_owned(), |kind| format!("{status}: {kind}")),
-    )
+    let kind = info
+        .get("rate_limit_type")
+        .or_else(|| info.get("rateLimitType"))
+        .and_then(Value::as_str);
+    let model_scoped = kind.is_some_and(|kind| {
+        let family = kind
+            .rsplit('_')
+            .next()
+            .expect("split always yields a suffix");
+        crate::HarnessKind::Claude
+            .harness()
+            .model_rungs()
+            .iter()
+            .any(|model| family.eq_ignore_ascii_case(model))
+    });
+    Some(ProviderFact::TurnRejected {
+        model_scoped,
+        reason: kind.map_or_else(|| status.to_owned(), |kind| format!("{status}: {kind}")),
+    })
 }
 
 /// Map one NDJSON line to display events. Returns `Some(status)` when the
@@ -1176,9 +1189,28 @@ mod tests {
         assert_eq!(
             facts,
             [ProviderFact::TurnRejected {
+                model_scoped: false,
                 reason: "rejected: five_hour".into()
             }]
         );
+    }
+
+    #[test]
+    fn rejected_limits_scope_only_a_model_suffix() {
+        for (kind, expected) in [
+            ("seven_day_fable", true),
+            ("five_hour_OPUS", true),
+            ("sonnet", true),
+            ("seven_day_overage_included", false),
+            ("notfable", false),
+            ("seven_day", false),
+        ] {
+            let event = serde_json::json!({"type":"rate_limit_event","rateLimitInfo":{"status":"rejected","rateLimitType":kind}});
+            assert!(
+                matches!(super::turn_rejection(&event), Some(ProviderFact::TurnRejected { model_scoped, .. }) if model_scoped == expected),
+                "{kind}"
+            );
+        }
     }
 
     #[test]

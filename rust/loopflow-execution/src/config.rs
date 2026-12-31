@@ -134,13 +134,6 @@ pub fn participant_email(repo: &Path) -> Option<String> {
     (!email.is_empty()).then(|| email.to_lowercase())
 }
 
-/// Claude model families a launch can name with `claude:<family>` and a
-/// scoped Claude limit can name in its `rate_limit_type` suffix.
-pub const CLAUDE_MODEL_FAMILIES: [&str; 4] = ["fable", "opus", "sonnet", "haiku"];
-
-/// The family Claude Code runs when a launch names no model.
-pub const CLAUDE_DEFAULT_MODEL_FAMILY: &str = "fable";
-
 /// An explicit invocation-wide choice; definitions and defaults never set it.
 pub const YOLO_OVERRIDE_ENV: &str = "LF_YOLO_OVERRIDE";
 pub const CHROME_OVERRIDE_ENV: &str = "LF_CHROME_OVERRIDE";
@@ -459,34 +452,46 @@ impl Config {
 
     /// Resolve launch choices before provider effects, including configured models.
     pub fn resolve_agents(&self) -> Result<(Agent, Vec<Agent>), LoadError> {
-        let first = Agent::parse(self.agent()?)?;
-        let mut fallback: Vec<Agent> = self
-            .fallback_agents()
-            .iter()
-            .map(|agent| Agent::parse(agent).map(|agent| agent.with_configured_model(self)))
-            .collect::<Result<_, _>>()?;
-        if fallback.is_empty() && first.model.is_none() {
-            fallback.extend(
-                first
-                    .harness
-                    .harness()
-                    .model_rungs()
-                    .iter()
-                    .map(|model| Agent {
-                        harness: first.harness,
-                        model: Some((*model).to_owned()),
-                    }),
-            );
+        let mut entries = self.agent_order();
+        if entries.is_empty() {
+            entries.push(self.agent()?.to_owned());
         }
-        let first = first.with_configured_model(self);
-        fallback.retain(|agent| agent != &first);
-        Ok((first, fallback))
-    }
-
-    /// The agents headless work may move to when a usage limit refuses its
-    /// own: the rest of [`Config::agent_order`]. An `agent` choice has none.
-    pub fn fallback_agents(&self) -> Vec<String> {
-        self.agent_order().into_iter().skip(1).collect()
+        let implicit_ladder = self.agent.is_none() && self.agents.is_empty();
+        let mut order: Vec<Agent> = Vec::new();
+        for entry in entries {
+            let mut start = Agent::parse(&entry)?;
+            let harness = start.harness;
+            let bare = start.model.is_none();
+            let ladder = if bare || implicit_ladder {
+                harness.harness().model_rungs()
+            } else {
+                &[]
+            };
+            // Bare Claude continues below the last Claude choice, even across providers.
+            if bare && !ladder.is_empty() {
+                start = match order.iter().rev().find(|a| a.harness == harness) {
+                    Some(previous) => previous.clone(),
+                    None => start.with_configured_model(self),
+                };
+            }
+            let lower = match start.model.as_deref() {
+                None => 1,
+                Some(model) => ladder
+                    .iter()
+                    .position(|&name| name == model)
+                    .map_or(ladder.len(), |index| index + 1),
+            };
+            let fallbacks = ladder.iter().skip(lower).map(|&model| Agent {
+                harness,
+                model: Some(model.to_owned()),
+            });
+            for choice in std::iter::once(start).chain(fallbacks) {
+                if !order.contains(&choice) {
+                    order.push(choice);
+                }
+            }
+        }
+        Ok((order.remove(0), order))
     }
 }
 
@@ -1498,28 +1503,106 @@ mod tests {
 
     #[test]
     fn resolved_choices_keep_configured_models_and_fallback_order() {
-        let mut config = Config {
-            agent: Some("claude".into()),
+        let fable = "claude:fable";
+        for (pin, preferred, agents, model, expected) in [
+            (
+                None,
+                Some(fable),
+                "",
+                None,
+                "claude:fable claude:opus claude:sonnet claude:haiku",
+            ),
+            (
+                None,
+                Some("claude:opus"),
+                "",
+                None,
+                "claude:opus claude:sonnet claude:haiku",
+            ),
+            (None, Some("claude:custom"), "", None, "claude:custom"),
+            (
+                None,
+                Some(fable),
+                "claude:fable agy:m codex:m",
+                None,
+                "claude:fable agy:m codex:m",
+            ),
+            (
+                None,
+                Some(fable),
+                "claude:fable claude:opus codex",
+                None,
+                "claude:fable claude:opus codex",
+            ),
+            (None, None, "claude:opus", None, "claude:opus"),
+            (
+                None,
+                None,
+                "claude codex",
+                None,
+                "claude claude:opus claude:sonnet claude:haiku codex",
+            ),
+            (
+                None,
+                Some(fable),
+                "claude codex",
+                None,
+                "claude:fable claude:opus claude:sonnet claude:haiku codex",
+            ),
+            (
+                None,
+                Some(fable),
+                "codex claude",
+                None,
+                "claude:fable codex claude:opus claude:sonnet claude:haiku",
+            ),
+            (
+                Some(fable),
+                Some("codex"),
+                "claude codex",
+                None,
+                "claude:fable",
+            ),
+            (
+                Some("claude"),
+                None,
+                "",
+                None,
+                "claude claude:opus claude:sonnet claude:haiku",
+            ),
+            (
+                Some("claude"),
+                None,
+                "",
+                Some("sonnet"),
+                "claude:sonnet claude:haiku",
+            ),
+            (
+                None,
+                None,
+                "codex claude pi:x",
+                Some("sonnet"),
+                "codex claude:sonnet claude:haiku pi:x",
+            ),
+        ] {
+            let mut config = Config {
+                agent: pin.map(str::to_owned),
+                default_agent: preferred.map(str::to_owned),
+                agents: agents.split_whitespace().map(str::to_owned).collect(),
+                ..Config::default()
+            };
+            config.claude.model = model.map(str::to_owned);
+            let (first, rest) = config.resolve_agents().unwrap();
+            let actual = std::iter::once(first)
+                .chain(rest)
+                .map(|a| a.to_string())
+                .collect::<Vec<_>>();
+            assert_eq!(actual.join(" "), expected);
+        }
+        let config = Config {
+            agent: Some("unknown:model".into()),
             ..Config::default()
         };
-        config.claude.model = Some("sonnet".into());
-        let (agent, fallback) = config.resolve_agents().unwrap();
-        assert_eq!(agent.to_string(), "claude:sonnet");
-        assert_eq!(
-            fallback.iter().map(ToString::to_string).collect::<Vec<_>>(),
-            ["claude:opus", "claude:haiku"]
-        );
-        config.agent = Some("claude:fable".into());
-        assert!(config.resolve_agents().unwrap().1.is_empty());
-        config.agent = None;
-        config.default_agent = Some("codex".into());
-        config.agents = vec!["codex".into(), "claude".into(), "pi:fixture/model".into()];
-        let (_, fallback) = config.resolve_agents().unwrap();
-        assert_eq!(
-            fallback.iter().map(ToString::to_string).collect::<Vec<_>>(),
-            ["claude:sonnet", "pi:fixture/model"]
-        );
-        config.agent = Some("unknown:model".into());
         assert!(matches!(
             config.resolve_agents(),
             Err(LoadError::InvalidAgent(_))
@@ -1680,7 +1763,6 @@ chrome: true
             serde_yaml_ng::from_str("agents: [claude, codex]\ndefault_agent: codex\nagent: pi")
                 .unwrap();
         assert_eq!(pinned.agent_order(), ["pi"]);
-        assert!(pinned.fallback_agents().is_empty());
     }
 
     #[test]

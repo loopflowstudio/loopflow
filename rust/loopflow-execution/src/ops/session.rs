@@ -978,15 +978,33 @@ fn graph_occurrence(
 /// One conversation as `list` reads it: the Session with this ID, else the
 /// open raw conversation whose provider ID it is. `None` once it is gone.
 pub fn listed(store: &SharedStore, id: &str) -> Result<Option<SessionRecord>> {
+    Ok(listed_with_fallback(store, id)?.map(|(record, _)| record))
+}
+
+pub fn listed_with_fallback(
+    store: &SharedStore,
+    id: &str,
+) -> Result<Option<(SessionRecord, Option<String>)>> {
     let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let Some(mut summary) = session_projection::session_summary(&store.sqlite, id, now)? else {
         return Ok(turns::raw(&store.sqlite, None)?
             .into_iter()
-            .find(|raw| raw.id.as_str() == id));
+            .find(|raw| raw.id.as_str() == id)
+            .map(|record| (record, None)));
     };
     switch::project_pending_agent(&store.sqlite, &mut summary)?;
     let session = summary_surface(&summary, ending_here(&store.sqlite, &summary, now));
-    finish_card(&store.sqlite, session, &summary).map(Some)
+    let record = finish_card(&store.sqlite, session, &summary)?;
+    let fallback = summary
+        .routed_agent
+        .and_then(|from| match summary.fallback_reason {
+            Some(reason) => Some(format!("from {from} ({reason})")),
+            None if record.provider.is_some() && from != record.detail => {
+                Some(format!("from {from}"))
+            }
+            None => None,
+        });
+    Ok(Some((record, fallback)))
 }
 
 fn finish_card(
@@ -1066,7 +1084,6 @@ fn summary_surface(
             (None, Vec::new())
         }
     };
-    let provider = session.provider.clone().unwrap_or_default();
     SessionRecord {
         transition: session.transition.clone(),
         preview: session.preview.clone(),
@@ -1088,10 +1105,8 @@ fn summary_surface(
             crate::session::TitleSource::Generated => SessionTitleSource::Generated,
         },
         graph_membership,
-        detail: session
-            .model
-            .as_ref()
-            .map_or(provider.clone(), |model| format!("{provider}:{model}")),
+        detail: actual_agent(session.provider.as_deref(), session.model.as_deref())
+            .unwrap_or_default(),
         provider: session.provider.clone(),
         account: session.account.clone(),
         model: session.model.clone(),
@@ -1988,8 +2003,8 @@ pub fn session_get(
         ended_at: recorded_end(&summary).map(loopflow_model::contract::UnixSeconds),
         interactive: summary.interactive,
         agent_session_id: store.session_thread(&summary.id)?,
+        actual_agent: actual_agent(summary.provider.as_deref(), summary.model.as_deref()),
         routed_agent: summary.routed_agent,
-        actual_agent: summary.provider,
         fallback_reason: summary.fallback_reason,
         viewers,
         usage: store.session_usage(&summary.id)?,
@@ -2065,7 +2080,8 @@ pub async fn surface(store: &SharedStore, session: &LfSession) -> Result<Session
             crate::session::TitleSource::Generated => SessionTitleSource::Generated,
         },
         graph_membership,
-        detail: launch_model(session),
+        detail: actual_agent(session.provider.as_deref(), session.model.as_deref())
+            .unwrap_or_default(),
         provider: session.provider.clone(),
         account: metadata.account.clone(),
         model: session.model.clone(),
@@ -2083,13 +2099,12 @@ pub async fn surface(store: &SharedStore, session: &LfSession) -> Result<Session
     finish_card(&store.sqlite, reading, &metadata)
 }
 
-/// The `provider[:model]` a captured input launched with.
-fn launch_model(session: &LfSession) -> String {
-    let provider = session.provider.clone().unwrap_or_default();
-    match &session.model {
+fn actual_agent(provider: Option<&str>, model: Option<&str>) -> Option<String> {
+    let provider = provider?;
+    Some(match model {
         Some(model) => format!("{provider}:{model}"),
-        None => provider,
-    }
+        None => provider.to_owned(),
+    })
 }
 
 async fn session_work_path(store: &SharedStore, session: &LfSession) -> Result<Option<String>> {

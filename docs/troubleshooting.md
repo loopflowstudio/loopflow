@@ -184,9 +184,8 @@ after 2, 5, 15, and 30 seconds, then move to the next configured agent.
 OpenCode and Antigravity handle their own upstream retries. If the last agent
 exhausts its transient retries, the step stops.
 
-In a Flow step, a usage limit or revoked login on any harness waits 1 minute,
-then 5 minutes, retrying the same agent in a fresh process with the Machine's
-current login (once per provider) before moving on.
+When a Flow step runs out of choices on a usage limit, it waits 5, 15, 30,
+then 60 minutes. Each retry starts at the first choice, even for a pinned model.
 
 Loopflow classifies a Codex failure as a usage limit when Codex reports an
 explicit usage or spend error, or when the turn fails without a typed cause
@@ -197,9 +196,11 @@ disconnects—never from assistant answer text.
 
 For each retry, fallback, wait, or stop, `~/.lf/logs/lf.log` records the
 classification and the provider's sanitized error. Waits and fallbacks also
-print the evidence in the step log.
+print the evidence in the step log, and `lf session show <SESSION_ID>` reports
+the actual `agent:` used beside the `fallback:` route.
 
 ```text
+claude:fable: model usage limit (claude_result: You've reached your Fable limit. Switch to another model to continue.); continuing on claude:opus
 codex: provider_usage_limit: You’ve hit your usage limit. Try again at Dec 12th, 2026 5:29 AM.
 Waiting until 8:14 AM before trying again
 codex:gpt-6.2-astra: provider usage limit after 2 retries (provider_usage_limit: You’ve hit your usage limit. Try again at Dec 12th, 2026 5:29 AM.); continuing on claude:fable
@@ -212,24 +213,26 @@ transient retries appear in the Run log and `~/.lf/logs/lf.log` without marking 
 
 | Error prefix | Meaning | Flow step behavior |
 |---|---|---|
-| `provider_usage_limit:` | Account usage or spend limit reached (replaces `provider_rate_limited:`, which may still appear in earlier records) | Waits 1, then 5 minutes and retries the same agent in a fresh process (once per provider), then moves to the next agent; if all entries are spent, waits 5, 15, 30, and 60 minutes retrying from the first entry |
-| `provider_model_unavailable:` | Model unsupported or misspelled | Moves to next `agents` entry |
+| `provider_model_usage_limit:` | Model quota reached, such as Claude `seven_day_fable` | Skips the login refresh and tries the next model or provider immediately |
+| `provider_usage_limit:` | Account usage or spend limit reached (replaces `provider_rate_limited:`, which may still appear in earlier records) | Waits 1, then 5 minutes and retries the same agent in a fresh process (once per provider), then moves to the next agent |
+| `provider_model_unavailable:` | Model unsupported, misspelled, or gated on unavailable usage credits (for example `"requires usage credits"`) | Tries the next entry or stops without waiting |
 | `provider_credential_invalidated:` | Login revoked or unrefreshable | Waits 1, then 5 minutes and retries the same agent in a fresh process (once per provider), then skips to the next provider (or stops with sign-in advice); for Pi and OpenCode, entries on a different upstream provider (for example `pi:openai/gpt-5` after `pi:anthropic/claude-sonnet-4-6`) still run; a provider already signed out before launch skips immediately without waiting |
 | `pi_signed_out:` | Pi has no API key or no configured models for the selected upstream provider | Skips immediately without waiting to the next entry on a different upstream provider or harness, or stops telling you to run `pi` and enter `/login` |
 | `provider_rate_limit:` | Transient request rate limit (e.g. HTTP 429) | Retries, then moves on |
-| `provider_capacity:` | Provider overloaded or capacity unavailable | Retries, then moves on |
+| `provider_capacity:` | Provider overloaded or temporary capacity unavailable | Retries, then moves on |
 | `provider_unavailable:` | Temporary server error (5xx) | Retries, then moves on |
 | `provider_transport:`, `codex_disconnected:`, `pi_disconnected:` | Connection dropped. Codex socket, initialize, and thread start or resume timeouts, and Pi RPC stream disconnects or startup timeouts, also count as transport failures and show their own diagnostic. | Retries, then moves on |
 | `codex_typed_error:` | Codex named a cause that does not route to another attempt (for example a bad request or HTTP 401) | Stops with Codex's error |
 | `pi_model_error:`, `pi_extension_error:`, `pi_protocol_error:` | Unrecognized or non-routable Pi model error (such as a content filter or context-length limit), extension failure, or malformed RPC output | Stops with Pi's error |
-| `codex_error:`, `opencode_error:`, `agy_error:` | Untyped provider error | Codex prose can identify a disconnect or another known failure, but never a usage limit. OpenCode's "Insufficient balance" or Antigravity's "exhausted your quota" counts as a usage limit (waits 1, then 5 minutes before moving on); an unrecognized error stops the step |
+| `codex_error:`, `opencode_error:`, `agy_error:` | Untyped provider error | Codex prose can identify a disconnect or another known failure, but never a usage limit. Antigravity's `"exhausted your quota on this model"` classifies as `provider_model_usage_limit:` (moves immediately). OpenCode's `"Insufficient balance"` and Antigravity's `"RESOURCE_EXHAUSTED"` / `"out of credits"` count as `provider_usage_limit:` (wait 1, then 5 minutes before moving on); an unrecognized error stops the step |
 
 An explicit Codex startup rejection or an unclassified Pi startup error stops
 with the client's error.
 
 ```bash
 lf set --global agents claude,codex
-lf config show --skill qa --explain
+lf config show --skill kickoff --explain     # check resolved order and whether pinned (`agent`) or preferred (`default_agent`)
+lf session show <SESSION_ID>                 # confirm actual model used and fallback reason
 ```
 
 If credentials expired or an account hit its limit, signing in again or

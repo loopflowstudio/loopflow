@@ -1,4 +1,4 @@
-def keep_claude_turn(request, answer, structured=None):
+def keep_claude_turn(request, answer, structured=None, model=None):
     """Append the turn lf sent as `request` and its answer to the transcript
     Claude keeps for the conversation, where lf reads final answers and
     usage. Claude dates each row and keeps a `--json-schema` answer as its
@@ -22,6 +22,8 @@ def keep_claude_turn(request, answer, structured=None):
                      "stop_reason": "end_turn", "content": content,
                      "usage": {"input_tokens": 20, "output_tokens": 5}}},
     ]
+    if model is not None:
+        rows[1]["message"]["model"] = model
     with open(os.path.join(project, request["session_id"] + ".jsonl"), "a") as transcript:
         for row in rows:
             transcript.write(json.dumps(row) + "\n")

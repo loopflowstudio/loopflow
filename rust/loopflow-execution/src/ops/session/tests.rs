@@ -2552,7 +2552,7 @@ async fn session_get_names_the_current_thread_and_reported_usage_and_no_guessed_
         got.agent_session_id.as_ref().map(ToString::to_string),
         Some("thread-got".to_owned())
     );
-    assert_eq!(got.actual_agent.as_deref(), Some("codex"));
+    assert_eq!(got.actual_agent.as_deref(), Some("codex:gpt-5"));
     // Sessions from before route recording retain nulls.
     assert_eq!((got.routed_agent, got.fallback_reason), (None, None));
     assert_eq!(

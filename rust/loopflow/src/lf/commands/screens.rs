@@ -270,12 +270,12 @@ pub fn task_detail(directory: &Path, issue: &str) -> Result<TaskDetail> {
     })
 }
 
-pub fn session_card(id: &str) -> Result<SessionCard> {
+pub fn session_card(id: &str) -> Result<(SessionCard, Option<String>)> {
     let session = match loopflow_execution::store::read_existing_registry()?.map(Arc::new) {
-        Some(store) => loopflow_execution::ops::session::listed(&store, id)?,
+        Some(store) => loopflow_execution::ops::session::listed_with_fallback(&store, id)?,
         None => None,
     };
-    let session = session.ok_or_else(|| {
+    let (session, fallback) = session.ok_or_else(|| {
         loopflow_execution::engine::Error::new(
             loopflow_execution::engine::ErrorCode::NotFound,
             format!(
@@ -284,7 +284,7 @@ pub fn session_card(id: &str) -> Result<SessionCard> {
         )
         .with(serde_json::json!({ "id": id }))
     })?;
-    Ok(session.into())
+    Ok((session.into(), fallback))
 }
 
 pub fn print(read: super::read::Read) -> Result<()> {

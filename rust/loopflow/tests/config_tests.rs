@@ -845,7 +845,7 @@ fn config_matrix_joins_scoped_rollups_and_edits_the_same_route_in_a_terminal() {
     let json = |args: &[&str]| serde_json::from_str::<serde_json::Value>(&read(args)).unwrap();
     repo.create_file(
         ".lf/config.yaml",
-        "# Committed fallback route\nagent: codex\n",
+        "# Committed fallback route\ndefault_agent: codex\n",
     );
     repo.create_file(".lf/skills/aaa-matrix/SKILL.md", "A routing fixture.\n");
     repo.stage_all();
@@ -990,13 +990,26 @@ fn config_matrix_joins_scoped_rollups_and_edits_the_same_route_in_a_terminal() {
         };
         beside("", "Fallbacks");
         beside("\x1b[B", "> aaa-matrix");
-        beside("\r", "Set agent for aaa-matrix");
-        beside("claude:opus\r", "Saved agent override");
+        let show = || read(&["config", "show", "--work", id, "--skill", "aaa-matrix"]);
+        beside("p", "Pin agent for aaa-matrix");
+        beside("claude:opus\r", "Pinned agent");
+        assert!(show().contains("claude:opus (pinned)"));
         let key = "skill.aaa-matrix.agent";
         let explanation = || json(&["config", "explain", "--work", id, key, "--json"]);
         assert_eq!(explanation()["value"], "claude:opus");
         beside("x", "agent = claude:opus");
         beside("\r", "> aaa-matrix");
+        beside("\r", "Prefer agent for aaa-matrix");
+        beside("claude:fable\r", "Saved agent preference");
+        let preferred = show();
+        assert!(
+            preferred.contains(
+                "claude:fable, then claude:opus, then claude:sonnet, then claude:haiku (preferred)"
+            ),
+            "{preferred}"
+        );
+        beside("p", "Pin agent for aaa-matrix");
+        beside("claude:opus\r", "Pinned agent");
         beside("u", "Cleared agent override");
         let cleared = explanation();
         assert_eq!(cleared["value"], "codex");

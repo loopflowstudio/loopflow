@@ -549,10 +549,10 @@ pub fn refresh_local_usage_rollups(store: &SqliteStore) -> anyhow::Result<()> {
     Ok(store.refresh_local_usage_rollups()?)
 }
 
-pub fn edit_settings<T>(
+pub fn edit_settings<'a, T>(
     store: &SqliteStore,
     id: &WorkId,
-    clear: Option<&str>,
+    clear: impl IntoIterator<Item = &'a str>,
     edit: impl FnOnce(&mut BTreeMap<String, serde_json::Value>) -> anyhow::Result<T>,
 ) -> anyhow::Result<T> {
     Ok(store.edit_work_settings(id, clear, |values| {

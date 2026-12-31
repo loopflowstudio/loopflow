@@ -13,7 +13,7 @@ use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use crate::agent::AgentConfig;
+use crate::agent::{AgentConfig, AgentFailure};
 use crate::harness::common::TurnInProgressGuard;
 use crate::harness::fact_writer::{FactWriter, RequestOrigins};
 use crate::harness::Recording;
@@ -281,11 +281,17 @@ impl Driver {
                                 .expect("claude provider session id lock poisoned") =
                                 Some(session_id);
                         }
-                        Decoded::Fact(ProviderFact::TurnRejected { reason })
-                            if turn_in_progress.load(Ordering::SeqCst) =>
-                        {
+                        Decoded::Fact(ProviderFact::TurnRejected {
+                            reason,
+                            model_scoped,
+                        }) if turn_in_progress.load(Ordering::SeqCst) => {
+                            let failure = if model_scoped {
+                                AgentFailure::ModelUsageLimit
+                            } else {
+                                AgentFailure::UsageLimit
+                            };
                             let _ = events.send(ConversationEvent::Error {
-                                code: "provider_usage_limit".to_string(),
+                                code: failure.route_reason().into(),
                                 message: reason,
                                 evidence: None,
                             });
@@ -1292,11 +1298,7 @@ impl super::Launcher for loopflow_harness::Claude {
             owned,
         )
     }
-    fn classify_provider_failure(
-        &self,
-        code: &str,
-        message: &str,
-    ) -> Option<crate::agent::AgentFailure> {
+    fn classify_provider_failure(&self, code: &str, message: &str) -> Option<AgentFailure> {
         crate::agent::provider_failure(code, message)
     }
     fn reach(&self, endpoints: &Endpoints) -> Option<Reach> {

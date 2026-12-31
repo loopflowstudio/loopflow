@@ -590,6 +590,8 @@ pub enum AgentFailure {
     /// The native provider refused the turn on its usage limit.
     #[error("provider usage limit")]
     UsageLimit,
+    #[error("model usage limit")]
+    ModelUsageLimit,
     /// The native provider's credential was explicitly revoked.
     #[error("provider credential invalidated")]
     CredentialInvalidated,
@@ -599,7 +601,7 @@ pub enum AgentFailure {
 }
 
 impl AgentFailure {
-    fn route_reason(self) -> &'static str {
+    pub(crate) fn route_reason(self) -> &'static str {
         match self {
             Self::Capacity => "provider_capacity",
             Self::RateLimit => "provider_rate_limit",
@@ -607,6 +609,7 @@ impl AgentFailure {
             Self::ModelUnavailable => "provider_model_unavailable",
             Self::Transport => "provider_transport",
             Self::UsageLimit => "provider_usage_limit",
+            Self::ModelUsageLimit => "provider_model_usage_limit",
             Self::CredentialInvalidated | Self::SignedOut => "provider_credential_invalidated",
         }
     }
@@ -616,6 +619,7 @@ impl AgentFailure {
     pub(crate) fn from_code(code: &str) -> Option<Self> {
         match code {
             "provider_usage_limit" => Some(Self::UsageLimit),
+            "provider_model_usage_limit" => Some(Self::ModelUsageLimit),
             "provider_rate_limit" => Some(Self::RateLimit),
             "provider_unavailable" => Some(Self::Unavailable),
             "provider_transport" => Some(Self::Transport),
@@ -633,8 +637,9 @@ impl AgentFailure {
         let rank = |failure| match failure {
             Self::CredentialInvalidated | Self::SignedOut => 0,
             Self::UsageLimit => 1,
-            Self::ModelUnavailable => 2,
-            _ => 3,
+            Self::ModelUsageLimit => 2,
+            Self::ModelUnavailable => 3,
+            _ => 4,
         };
         if rank(other) < rank(self) {
             other
@@ -837,7 +842,9 @@ fn _run_with_retries(
         };
         let error = _single_line_evidence(&result.stderr);
         let (prompt, refusal) = match failure {
-            AgentFailure::UsageLimit => (LIMIT_FAILOVER_PROMPT, true),
+            AgentFailure::UsageLimit | AgentFailure::ModelUsageLimit => {
+                (LIMIT_FAILOVER_PROMPT, true)
+            }
             AgentFailure::CredentialInvalidated | AgentFailure::SignedOut => {
                 (CREDENTIAL_FAILOVER_PROMPT, true)
             }
@@ -895,7 +902,7 @@ fn _run_with_retries(
             .skip(rung + 1)
             .find(|(_, next)| !revoked || !shares_credential(agent, next));
         if let Some((index, next)) = next {
-            let retries = if refusal { waited } else { transient_failures };
+            let retries = if waits { waited } else { transient_failures };
             tracing::warn!(%agent, %failure, %error, %next, retries, "moving to the next agent");
             eprintln!("{}", _agent_move(agent, &label, &error, retries, next));
             if refusal {
@@ -911,7 +918,7 @@ fn _run_with_retries(
             continue;
         }
 
-        if let (AgentFailure::UsageLimit, true, Some(&delay)) = (
+        if let (AgentFailure::UsageLimit | AgentFailure::ModelUsageLimit, true, Some(&delay)) = (
             failure,
             process.waits_out_refusals,
             USAGE_LIMIT_WAITS.get(usage_waits),
@@ -1097,6 +1104,8 @@ fn _failure(
 fn _routing_words(line: &str, usage_limit: bool) -> Option<AgentFailure> {
     if _credential_invalidated(line) {
         Some(AgentFailure::CredentialInvalidated)
+    } else if usage_limit && _model_usage_limit(line) {
+        Some(AgentFailure::ModelUsageLimit)
     } else if usage_limit && _subscription_limit(line) {
         Some(AgentFailure::UsageLimit)
     } else if _model_unavailable(line) {
@@ -1113,14 +1122,30 @@ fn _provider_words(line: &str) -> String {
         .replace(['\u{2018}', '\u{2019}'], "'")
 }
 
+fn _names_claude_family(text: &str) -> bool {
+    let families = loopflow_harness::HarnessKind::Claude
+        .harness()
+        .model_rungs();
+    text.split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|word| families.contains(&word))
+}
+
+fn _model_usage_limit(text: &str) -> bool {
+    text.contains("exhausted your quota on this model")
+        || (text.contains("limit")
+            && (text.contains("you've hit your")
+                || text.contains("you've reached your")
+                || text.contains("limit reached"))
+            && _names_claude_family(text))
+}
+
 fn _model_unavailable(text: &str) -> bool {
-    let names_model = text.contains("model")
-        || crate::config::CLAUDE_MODEL_FAMILIES
-            .iter()
-            .any(|model| text.contains(model));
+    let names_model = text.contains("model") || _names_claude_family(text);
     text.contains("model_not_found")
+        || text.contains("your seat type doesn't include usage credits")
         || (names_model
             && [
+                "requires usage credits",
                 "is unavailable",
                 "is currently unavailable",
                 "is not available",
@@ -1585,17 +1610,6 @@ mod tests {
     }
 
     #[test]
-    fn claude_temporary_capacity_rejection_is_capacity_not_spent_quota() {
-        assert_eq!(
-            provider_failure(
-                "claude_result",
-                "Request rejected (429) · this may be a temporary capacity issue"
-            ),
-            Some(AgentFailure::Capacity)
-        );
-    }
-
-    #[test]
     fn model_unavailable_is_a_provider_refusal_not_spent_quota() {
         for (code, message) in [
             (
@@ -1705,6 +1719,39 @@ mod tests {
     }
 
     #[test]
+    fn temporary_fable_capacity_retries_before_moving_to_opus() {
+        let launch = AgentConfig {
+            agent: Agent::parse("claude:fable").unwrap(),
+            fallbacks: AgentFallbacks::Configured(vec![Agent::parse("claude:opus").unwrap()]),
+            ..default_launch()
+        };
+        let mut waits = Vec::new();
+        let result = _run_with_retries(
+            &launch,
+            &graph_process(),
+            |attempt, _| {
+                if attempt.agent == launch.agent {
+                    let message = "Request rejected (429) · this may be a temporary capacity issue";
+                    return Ok(failed_as(
+                        message,
+                        provider_failure("claude_result", message).unwrap(),
+                    ));
+                }
+                assert_eq!(attempt.agent.to_string(), "claude:opus");
+                assert_eq!(
+                    attempt.turn_route().fallback_reason,
+                    Some("provider_capacity")
+                );
+                Ok(done())
+            },
+            |delay| waits.push(delay),
+        )
+        .unwrap();
+        assert_eq!(result.exit_code, 0);
+        assert_eq!(waits, TRANSIENT_RETRY_DELAYS);
+    }
+
+    #[test]
     fn transient_capacity_failure_resumes_and_finishes() {
         let launch = AgentConfig {
             agent: crate::config::Agent::parse("codex").unwrap(),
@@ -1797,7 +1844,6 @@ mod tests {
         for line in [
             "You've hit your session limit \u{b7} resets 3pm",
             "You've hit your weekly limit \u{b7} resets Wed 12:00",
-            "You've reached your Fable limit. Switch to another model to continue.",
             "You're out of usage credits. /model to switch models.",
         ] {
             assert_eq!(
@@ -1809,16 +1855,39 @@ mod tests {
     }
 
     #[test]
-    fn claude_lines_naming_no_spent_window_are_not_subscription_limits() {
-        for line in [
-            "API Error: Request rejected (429) \u{b7} this may be a temporary capacity issue.",
-            "API Error: Usage credits required for 1M context \u{b7} run /model to switch to standard context",
-            "Fable 5 is currently unavailable. Learn more: https://www.anthropic.com/news/",
-            "Fable 5 requires usage credits. Switch to another model to continue.",
-            "Your seat type doesn't include usage credits",
+    fn claude_model_limits_are_distinct_from_credit_gates_and_capacity() {
+        use AgentFailure::{Capacity, ModelUnavailable, ModelUsageLimit};
+        for (line, expected) in [
+            ("You’ve hit your Fable limit · resets 3pm", ModelUsageLimit),
+            (
+                "You've reached your Fable limit. Switch to another model to continue.",
+                ModelUsageLimit,
+            ),
+            ("Opus limit reached", ModelUsageLimit),
+            (
+                "Fable 5 requires usage credits. Switch to another model to continue.",
+                ModelUnavailable,
+            ),
+            (
+                "Your seat type doesn't include usage credits",
+                ModelUnavailable,
+            ),
+            ("Selected model is at capacity", Capacity),
         ] {
-            assert_ne!(provider_failure("claude_result", line), Some(AgentFailure::UsageLimit), "{line}");
+            assert_eq!(
+                provider_failure("claude_result", line),
+                Some(expected),
+                "{line}"
+            );
         }
+        assert_eq!(
+            provider_failure("claude_result", "API Error: Usage credits required for 1M context · run /model to switch to standard context"),
+            None
+        );
+        assert_eq!(
+            provider_failure("provider_model_usage_limit", "rejected: seven_day_fable"),
+            Some(ModelUsageLimit)
+        );
     }
 
     #[test]
@@ -2551,6 +2620,7 @@ mod tests {
                 };
                 for failure in [
                     AgentFailure::UsageLimit,
+                    AgentFailure::ModelUsageLimit,
                     AgentFailure::CredentialInvalidated,
                     AgentFailure::ModelUnavailable,
                 ] {
@@ -2573,14 +2643,20 @@ mod tests {
                     )
                     .unwrap();
                     assert_eq!(result.failure, Some(failure));
-                    // A usage limit or revoked login waits 1 and 5 minutes on each
+                    // An account limit or revoked login waits 1 and 5 minutes on each
                     // provider once; only a usage limit then waits 5, 15, 30
                     // and 60 minutes, each followed by the whole order again.
-                    let refused = failure != AgentFailure::ModelUnavailable;
-                    let backoff = failure == AgentFailure::UsageLimit;
+                    let login_wait = matches!(
+                        failure,
+                        AgentFailure::UsageLimit | AgentFailure::CredentialInvalidated
+                    );
+                    let backoff = matches!(
+                        failure,
+                        AgentFailure::UsageLimit | AgentFailure::ModelUsageLimit
+                    );
                     let providers = if pinned { 1 } else { 2 };
                     let mut expected = Vec::new();
-                    if refused {
+                    if login_wait {
                         for _ in 0..providers {
                             expected.extend(REFUSAL_RETRY_WAITS);
                         }
@@ -2595,7 +2671,7 @@ mod tests {
                         (true, AgentFailure::CredentialInvalidated) => 2,
                         (true, _) => 3,
                     };
-                    let spent = if refused {
+                    let spent = if login_wait {
                         1 + REFUSAL_RETRY_WAITS.len()
                     } else {
                         1
@@ -2630,7 +2706,11 @@ mod tests {
                             .map(AgentSessionId::as_str),
                         Some("native-thread")
                     );
-                    if failure == AgentFailure::ModelUnavailable && !pinned {
+                    if !login_wait && !pinned {
+                        assert_eq!(attempts[1].agent.to_string(), "claude:opus");
+                        let route = attempts[1].turn_route();
+                        assert_eq!(route.agent, "claude:fable");
+                        assert_eq!(route.fallback_reason, Some(failure.route_reason()));
                         assert_eq!(
                             attempts[1]
                                 .resume_token

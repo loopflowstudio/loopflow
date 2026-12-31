@@ -38,19 +38,23 @@ lf work show LOO-12
 #   implement is waiting to retry claude until 8:14 AM: provider_credential_invalidated: token_invalidated. It goes on by itself.
 ```
 
-When headless work moves to the next agent, it prints the provider's error.
-Switching harnesses starts the new conversation with a plain log of the work so
-far. See [Keep going when a provider runs out](config.md#keep-going-when-a-provider-runs-out).
+When headless work moves to the next agent, it prints the provider's error and
+records the actual model and fallback reason on the Session. Switching harnesses
+starts the new conversation with a plain log of the work so far. Claude
+reuses the native thread when switching models if it already started. See
+[Keep going when a provider runs out](config.md#keep-going-when-a-provider-runs-out).
 
 | Situation | What Loopflow does |
 |---|---|
 | Flow step, with or without a Task | Follows configured model/harness fallbacks |
-| Other headless work (`lf -b <skill>`, commit/PR copy, sync conflicts) | Follows fallbacks immediately and stops when the order runs out |
+| Other headless work (`lf -b <skill>`, commit/PR copy, sync conflicts) | Follows fallbacks immediately and stops when the order runs out. Commit message generation uses a default title. |
 | Interactive, with or without a Task | Keeps the thread and refusal visible; wait for your retry or `lf -a <harness> resume` |
-| Explicit agent (`-a` or `agent:`) | Keeps the harness (bare Claude still tries its other models; `claude:opus` pins the model) |
-| Transient failure handled by Loopflow (rate limit, overload, 5xx, disconnect, startup timeout) | Retries the same agent 4 times (2 s, 5 s, 15 s, 30 s), then follows fallbacks without entering the usage-limit wait |
-| Flow step refused on a usage limit or revoked login | Waits 1, then 5 minutes and retries the same agent in a fresh process with the Machine's current login (resuming the thread if started), once per provider; then follows fallbacks |
-| Flow step's order exhausted on a usage limit | Waits 5, 15, 30, then 60 minutes, retrying from the first entry after each; then stops with the error |
+| Explicit pin (`-a` or `agent:`) | Stays on the named harness or exact model. Bare `claude` can try lower Claude models. |
+| Preferred model (`default_agent:`) | Goes first. Without an `agents` list, Claude tries lower models next. |
+| Transient failure handled by Loopflow (rate limit, overload, temporary capacity, 5xx, disconnect, startup timeout) | Retries the same agent 4 times (2 s, 5 s, 15 s, 30 s), then follows fallbacks without entering the usage-limit wait |
+| Model usage limit (`provider_model_usage_limit`) or unavailable model | Moves immediately to the next model or provider without waiting for a login refresh |
+| Flow step refused on an account-wide usage limit or revoked login | Waits 1, then 5 minutes and retries the same agent in a fresh process with the Machine's current login (resuming the thread if started), once per provider; then follows fallbacks |
+| Flow step's order exhausted on an account-wide or model usage limit | Waits 5, 15, 30, then 60 minutes, retrying from the first entry after each; then stops with the error |
 | Revoked or missing login (once retries are spent, or when signed out before launch) | Skips that provider's remaining models (for Pi and OpenCode, the same upstream provider) and tries the next provider, or stops with sign-in instructions; a missing login never waits |
 | Configured harness missing or unsigned-in on this Machine | Falls back to the first usable configured fallback, then a usable installed native harness; explicit `-a` and established threads keep their harness |
 | No usable harness or login on this Machine | Reports which executables or logins are missing and stops recovery until inputs change (no backoff retry loop) |
@@ -62,7 +66,7 @@ status. Other clients handle model-specific authentication when they start.
 Every retry after a wait starts a fresh provider process using whatever native
 login is active on the Machine, so switching accounts, signing in, or renewing
 usage picks up automatically: the 1- and 5-minute refusal waits retry the same
-agent, and each 5–60 minute wait restarts at the first entry of `agents`.
+agent, and each 5–60 minute wait restarts at the first choice in the resolved order.
 `lf work show <ID>` shows the wait on the Machine running the Work.
 
 ## Sign in on any Machine

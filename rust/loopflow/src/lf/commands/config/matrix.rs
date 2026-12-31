@@ -498,7 +498,7 @@ fn interactive_matrix(
                     rows.len()
                 ));
                 lines.push(
-                "↑↓ move  Enter edit  u clear  x explain  s scope  w window  t top Work  q quit"
+                "↑↓ move  Enter prefer  p pin  u clear  x explain  s scope  w window  t top  q quit"
                     .into(),
             );
                 lines.push(safe(&message));
@@ -542,7 +542,7 @@ fn interactive_matrix(
                             }
                         }
                     }
-                    key @ (Key::Enter | Key::Byte(b'u' | b'x')) => {
+                    key @ (Key::Enter | Key::Byte(b'p' | b'u' | b'x')) => {
                         let Some(row) = rows.get(selected) else {
                             continue;
                         };
@@ -566,10 +566,12 @@ fn interactive_matrix(
                             )?;
                             continue;
                         }
-                        let value = if key == Key::Enter {
+                        let pin = key == Key::Byte(b'p');
+                        let action = if pin { "Pin" } else { "Prefer" };
+                        let value = if key != Key::Byte(b'u') {
                             let Some(value) = tty.prompt(
                                 &format!(
-                                    "Set agent for {} on {}",
+                                    "{action} agent for {} on {}",
                                     safe(row.skill),
                                     safe(&report.scope)
                                 ),
@@ -585,14 +587,20 @@ fn interactive_matrix(
                         } else {
                             None
                         };
-                        let edit = value
-                            .as_deref()
-                            .map_or(SettingEdit::Unset, SettingEdit::Set);
+                        let (setting, edit) = match (pin, value.as_deref()) {
+                            (true, Some(value)) => (setting, SettingEdit::Set(value)),
+                            (_, preference) => (
+                                format!("skill.{}.default_agent", row.skill),
+                                SettingEdit::SkillPreference(preference),
+                            ),
+                        };
                         match scope.edit(repo, &setting, edit) {
                             Ok(()) => {
                                 edited = true;
-                                message = if value.is_some() {
-                                    "Saved agent override".into()
+                                message = if pin {
+                                    "Pinned agent".into()
+                                } else if value.is_some() {
+                                    "Saved agent preference".into()
                                 } else {
                                     "Cleared agent override".into()
                                 };

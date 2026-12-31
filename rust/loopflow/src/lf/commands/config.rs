@@ -3,7 +3,7 @@ use std::path::Path;
 use serde_json::Value;
 
 use loopflow_execution::config::catalog::{definition, Category};
-use loopflow_execution::config::settings::{EffectiveSetting, SettingCandidate, SettingTarget};
+use loopflow_execution::config::settings::{SettingCandidate, SettingTarget};
 use loopflow_execution::config::ConfigSource;
 use loopflow_execution::output::{column_width, truncate, Colors};
 
@@ -201,30 +201,6 @@ fn display_value(value: &Value) -> String {
 /// Settings shown as part of the `agent` row rather than on their own.
 const FOLDED_INTO_AGENT: [&str; 2] = ["default_agent", "agents"];
 
-/// Everything a step would try: the selected agent, then the rest of `agents`
-/// unless an `agent` choice pins it.
-fn agent_order(
-    agent: &EffectiveSetting,
-    agents: Option<&EffectiveSetting>,
-) -> serde_json::Result<String> {
-    let first = setting_value(&agent.value)?;
-    let pinned = agent
-        .candidates
-        .last()
-        .is_some_and(|candidate| candidate.key == "agent");
-    let rest = agents
-        .and_then(|agents| agents.value.as_sequence())
-        .filter(|_| !pinned)
-        .into_iter()
-        .flatten()
-        .filter_map(serde_yaml_ng::Value::as_str)
-        .filter(|entry| *entry != first);
-    Ok(std::iter::once(first.as_str())
-        .chain(rest)
-        .collect::<Vec<_>>()
-        .join(", then "))
-}
-
 fn category(key: &str) -> Category {
     definition(key)
         .expect("inspected settings come from the catalogue")
@@ -294,7 +270,7 @@ fn render(
     repo: &Path,
     options: &ShowOptions,
     colors: &Colors,
-) -> serde_json::Result<String> {
+) -> anyhow::Result<String> {
     let mut out = String::new();
     for item in output {
         let skill = item.skill.as_deref().unwrap_or("Configuration");
@@ -324,7 +300,20 @@ fn render(
         for (key, setting) in &visible {
             let value = match key.as_str() {
                 "agent" if setting.value.is_null() => "Not selected".into(),
-                "agent" => agent_order(setting, settings.get("agents"))?,
+                "agent" => {
+                    let (first, rest) = item.config.resolve_agents()?;
+                    let order = std::iter::once(first)
+                        .chain(rest)
+                        .map(|agent| agent.to_string())
+                        .collect::<Vec<_>>()
+                        .join(", then ");
+                    let strength = if item.config.agent.is_some() {
+                        "pinned"
+                    } else {
+                        "preferred"
+                    };
+                    format!("{order} ({strength})")
+                }
                 _ => truncate(&setting_value(&setting.value)?, 36),
             };
             rows.push((key.as_str(), value, effective_source(&setting.candidates)));

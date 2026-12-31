@@ -404,10 +404,10 @@ impl SqliteStore {
     }
 
     /// Apply a document edit as leaf changes in the same transaction as the Hub queue.
-    pub fn edit_work_settings<T>(
+    pub fn edit_work_settings<'a, T>(
         &self,
         work: &WorkId,
-        clear: Option<&str>,
+        clear: impl IntoIterator<Item = &'a str>,
         edit: impl FnOnce(&mut BTreeMap<String, Value>) -> StoreResult<T>,
     ) -> StoreResult<T> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
@@ -432,7 +432,7 @@ impl SqliteStore {
                 save_setting(&tx, work.as_str(), key, None, WriteOrigin::Local)?;
             }
         }
-        if let Some(key) = clear.filter(|key| {
+        for key in clear.into_iter().filter(|key| {
             // Unsetting an undeclared leaf is still an edit. For a map,
             // its existing leaves (if any) were cleared above.
             let prefix = format!("{key}.");

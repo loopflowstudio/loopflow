@@ -282,13 +282,168 @@ text = 'Fable 5 is currently unavailable. Switch to another model.' if failed el
                 .unwrap()
                 .unwrap();
             assert_eq!(view.routed_agent.as_deref(), Some("claude:fable"));
-            assert_eq!(view.actual_agent.as_deref(), Some("claude"));
+            assert_eq!(view.actual_agent.as_deref(), Some("claude:opus"));
             assert_eq!(
                 view.fallback_reason.as_deref(),
                 Some("provider_model_unavailable")
             );
         }
     }
+}
+
+#[test]
+fn fable_exhaustion_falls_back_to_opus_for_preferred_skills_and_stops_for_pins() {
+    const LIMIT: &str = "You've reached your Fable limit. Switch to another model to continue.";
+    const EVENT: &str = "seven_day_fable";
+    const CREDITS: &str = "Fable 5 requires usage credits. Switch to another model to continue.";
+    let claude = support::claude_stand_in(&claude_script(
+        r#"model = sys.argv[sys.argv.index('--model') + 1]
+with open(os.path.join(os.environ['LF_HOME'], 'launches'), 'a') as launches:
+    launches.write(model + '\n')
+failed = model == 'fable'
+text = os.environ['LF_TEST_REFUSAL'] if failed else 'finished on ' + model
+if text == 'seven_day_fable':
+    print(json.dumps({'type':'rate_limit_event', 'rate_limit_info':{'status':'rejected', 'rate_limit_type':text}}), flush=True)
+    text = 'Rejected'
+if not failed:
+    keep_claude_turn(message, text, model=model)"#,
+    ));
+    let codex = support::codex_app_server_script(
+        "finished on codex",
+        r#"echo codex >> "$LF_HOME/launches""#,
+    );
+    let repo = loopflow_test_support::TestRepo::new();
+    for skill in ["kickoff", "concept-review"] {
+        repo.create_file(
+            &format!(".lf/flows/run-{skill}.yaml"),
+            &format!("- {skill}\n"),
+        );
+    }
+    repo.stage_all();
+    repo.commit("Exercise preferred skills in single-step flows");
+
+    let check = |skill: &str, args: &[&str], config: &str, refusal: &str, next: Option<&str>| {
+        let home = TempDir::new().unwrap();
+        support::seed_store(home.path());
+        let _env = EnvGuard::with_lf_home(&[("claude", &claude), ("codex", &codex)], home.path());
+        fs::write(
+            home.path().join("config.yaml"),
+            format!("skill:\n  {skill}:\n    {config}\n"),
+        )
+        .unwrap();
+        let run = |args: &[&str]| {
+            Command::new(loopflow_test_support::lf_binary())
+                .current_dir(repo.path())
+                .env("LF_TEST_REFUSAL", refusal)
+                .args(args)
+                .output()
+                .unwrap()
+        };
+        let output = run(args);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let context = format!("{args:?} {config} {refusal}\n{stdout}\n{stderr}");
+        assert_eq!(output.status.success(), next.is_some(), "{context}");
+        assert!(!stderr.contains("Waiting until"), "{context}");
+        let launches = fs::read_to_string(home.path().join("launches")).unwrap();
+        let Some(next) = next else {
+            assert_eq!(launches, "fable\n", "{context}");
+            assert!(
+                stderr.contains("Pinned to `claude:fable` with no fallback"),
+                "{context}"
+            );
+            return;
+        };
+        assert_eq!(launches, format!("fable\n{next}\n"), "{context}");
+        assert!(stdout.contains(&format!("finished on {next}")), "{context}");
+        let reason = match refusal {
+            CREDITS => "provider_model_unavailable",
+            _ => "provider_model_usage_limit",
+        };
+        let history = rusqlite::Connection::open(home.path().join("history.db")).unwrap();
+        let (session, provider, model, routed, fallback) = history
+            .query_row(
+                "SELECT session_id, provider, model, routed_agent, fallback_reason
+                 FROM turns ORDER BY id DESC LIMIT 1",
+                [],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, Option<String>>(2)?,
+                        row.get::<_, String>(3)?,
+                        row.get::<_, String>(4)?,
+                    ))
+                },
+            )
+            .unwrap();
+        assert_eq!(routed, "claude:fable", "{context}");
+        assert_eq!(fallback, reason, "{context}");
+        if next == "codex" {
+            assert_eq!(provider, "codex");
+            return;
+        }
+        assert_eq!(provider, "claude");
+        assert_eq!(model.as_deref(), Some("opus"), "{context}");
+        assert!(stderr.contains("continuing on claude:opus"), "{context}");
+        if refusal == LIMIT {
+            assert!(
+                stderr.contains(&format!("claude:fable: model usage limit (claude_result: {LIMIT}); continuing on claude:opus")),
+                "{context}"
+            );
+        }
+        let store =
+            loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
+        let view = loopflow_execution::ops::session::session_get(&store, &session, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(view.routed_agent.as_deref(), Some("claude:fable"));
+        assert_eq!(view.actual_agent.as_deref(), Some("claude:opus"));
+        assert_eq!(view.fallback_reason.as_deref(), Some(reason));
+        let shown = run(&["session", "show", &session]);
+        let text = String::from_utf8_lossy(&shown.stdout);
+        assert!(
+            shown.status.success()
+                && text.contains(&format!(
+                    "agent: claude:opus\nfallback: from claude:fable ({reason})"
+                )),
+            "{shown:?}"
+        );
+    };
+
+    let prefer = "default_agent: claude:fable";
+    for skill in ["kickoff", "concept-review"] {
+        let flow = format!("run-{skill}");
+        let batch = ["-b", skill];
+        let step = ["flow", "run", &flow, "--batch"];
+        for config in [prefer, &format!("{prefer}\nagents: [claude, codex]")] {
+            check(skill, &batch, config, LIMIT, Some("opus"));
+            check(skill, &step, config, EVENT, Some("opus"));
+        }
+    }
+    let step = ["flow", "run", "run-concept-review", "--batch"];
+    for (agents, next) in [
+        ("claude:fable, claude:opus, codex", "opus"),
+        ("claude:fable, codex", "codex"),
+    ] {
+        check(
+            "concept-review",
+            &step,
+            &format!("{prefer}\n    agents: [{agents}]"),
+            LIMIT,
+            Some(next),
+        );
+    }
+    let batch = ["-b", "kickoff"];
+    check("kickoff", &batch, prefer, CREDITS, Some("opus"));
+    check("kickoff", &batch, "agent: claude:fable", LIMIT, None);
+    check(
+        "kickoff",
+        &["-b", "-a", "claude:fable", "kickoff"],
+        prefer,
+        EVENT,
+        None,
+    );
 }
 
 const PI_RPC: &str = concat!(

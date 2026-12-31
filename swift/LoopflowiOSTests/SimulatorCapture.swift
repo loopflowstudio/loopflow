@@ -116,8 +116,8 @@ extension XCTestCase {
         }
     }
 
-    private func withWindow<Content: View, Value>(_ view: Content, width: CGFloat,
-                                                  run: (UIWindow) async throws -> Value) async throws -> Value {
+    func withWindow<Content: View, Value>(_ view: Content, width: CGFloat,
+                                          run: (UIWindow) async throws -> Value) async throws -> Value {
         let controller = UIHostingController(rootView: view)
         // The test window doesn't draw the software keyboard. Keep its safe area
         // out of the host and out of nested navigation controllers.

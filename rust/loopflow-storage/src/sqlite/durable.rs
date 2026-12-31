@@ -104,60 +104,11 @@ impl SqliteStore {
     }
 
     pub fn abandon(&self, work: &WorkRef, reason: &str) -> StoreResult<AbandonReceipt> {
-        let reason = reason.trim();
-        if reason.is_empty() {
-            return Err(StoreError::InvalidData(
-                "abandon reason cannot be empty".to_string(),
-            ));
-        }
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let now = now_unix();
-        let (table, id) = work_table(work)?;
-        if let WorkRef::Task(task_id) = work {
-            let retained: Option<(i64, Option<String>)> = tx.query_row(
-                "SELECT abandoned_at,abandon_reason FROM tasks WHERE id=?1 AND abandoned_at IS NOT NULL",
-                [task_id.as_str()], |row| Ok((row.get(0)?, row.get(1)?)),
-            ).optional()?;
-            if let Some((at, saved_reason)) = retained {
-                // Migrated cancellations can predate their state. An explicit
-                // repeat repairs it; one already saved changes nothing.
-                super::task_state::decide_in(&tx, task_id, "canceled")?;
-                tx.commit()?;
-                return Ok(AbandonReceipt {
-                    work: work.clone(),
-                    reason: saved_reason.unwrap_or_else(|| reason.to_string()),
-                    abandoned_at: OffsetDateTime::from_unix_timestamp(at)
-                        .map_err(|error| StoreError::InvalidData(error.to_string()))?,
-                });
-            }
-        }
-        let abandoned = match work {
-            WorkRef::Task(task_id) => abandon_task_in(&tx, task_id, reason, now)?,
-            _ => {
-                tx.execute(
-                    &format!(
-                        "UPDATE {table} SET work_state='abandoned', work_terminal_at=?2
-                         WHERE id=?1 AND work_state='ready'"
-                    ),
-                    params![id, now],
-                )? == 1
-            }
-        };
-        if !abandoned {
-            return Err(StoreError::InvalidAuthority(format!(
-                "{} {} is not ready",
-                work.kind(),
-                work.id()
-            )));
-        }
+        let receipt = abandon_in(&tx, work, reason)?;
         tx.commit()?;
-        Ok(AbandonReceipt {
-            work: work.clone(),
-            reason: reason.to_string(),
-            abandoned_at: OffsetDateTime::from_unix_timestamp(now)
-                .expect("current Unix timestamp must be valid"),
-        })
+        Ok(receipt)
     }
 
     pub fn work_status(&self, work: &WorkRef) -> StoreResult<WorkStatus> {
@@ -331,6 +282,54 @@ fn ended_as_done(t: &str) -> String {
         "{t}.planning_state IS 'completed' AND ({t}.short_name IS NULL
          OR {t}.external_issue_id IS NOT NULL OR {t}.planning_completed_at IS NOT NULL)"
     )
+}
+
+pub(super) fn abandon_in(
+    conn: &Connection,
+    work: &WorkRef,
+    reason: &str,
+) -> StoreResult<AbandonReceipt> {
+    let reason = reason.trim();
+    if reason.is_empty() {
+        return Err(StoreError::InvalidData(
+            "abandon reason cannot be empty".to_string(),
+        ));
+    }
+    let now = now_unix();
+    let abandoned = match work {
+        WorkRef::Task(task) => abandon_task_in(conn, task, reason, now)?,
+        _ => {
+            let (table, id) = work_table(work)?;
+            conn.execute(
+                &format!(
+                    "UPDATE {table} SET work_state='abandoned', work_terminal_at=?2
+                     WHERE id=?1 AND work_state='ready'"
+                ),
+                params![id, now],
+            )? == 1
+        }
+    };
+    let (at, reason) = if abandoned {
+        (now, reason.to_owned())
+    } else {
+        let not_ready =
+            || StoreError::InvalidAuthority(format!("{} {} is not ready", work.kind(), work.id()));
+        let WorkRef::Task(task) = work else {
+            return Err(not_ready());
+        };
+        let (at, saved): (i64, Option<String>) = conn.query_row(
+            "SELECT abandoned_at,abandon_reason FROM tasks WHERE id=?1 AND abandoned_at IS NOT NULL",
+            [task.as_str()], |row| Ok((row.get(0)?, row.get(1)?)),
+        ).optional()?.ok_or_else(not_ready)?;
+        // A repeat repairs migrated cancellations that predate their state.
+        super::task_state::decide_in(conn, task, "canceled")?;
+        (at, saved.unwrap_or_else(|| reason.to_owned()))
+    };
+    Ok(AbandonReceipt {
+        work: work.clone(),
+        reason,
+        abandoned_at: OffsetDateTime::from_unix_timestamp(at).map_err(invalid_durable)?,
+    })
 }
 
 /// Abandon an open Task at `at`. `false` when it is already done or abandoned.

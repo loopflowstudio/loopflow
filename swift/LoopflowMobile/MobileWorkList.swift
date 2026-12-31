@@ -343,7 +343,7 @@ extension PendingChanges {
             for index in rows.indices {
                 let work = rows[index].id
                 switch change.write {
-                case .workComplete(work, _), .workAbandon(work): rows[index].ended = true
+                case .workComplete(work, _), .workAbandon(work, _): rows[index].ended = true
                 case .workReopen(work): rows[index].ended = false
                 case .workClaim(work): rows[index].owned = true
                 case .workUnassign(work): rows[index].unassign()

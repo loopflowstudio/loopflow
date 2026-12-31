@@ -18,6 +18,11 @@ public struct WorkList: Codable, Equatable, Sendable {
     }
 }
 
+public enum WorkEnding: String, Codable, Sendable {
+    case complete
+    case abandon
+}
+
 public struct CompletionPreview: Codable, Equatable, Sendable {
     public let parents: [CompletionParent]
     public let descendants: [WorkId]

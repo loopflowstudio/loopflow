@@ -1109,7 +1109,10 @@ fn task_complete_refreshes_a_parent_pr_before_asking_about_children() {
     let child = store.seed_open_child(&task.task, "INF-124");
     let preview = || {
         store
-            .completion_preview(std::slice::from_ref(&task.task.id))
+            .completion_preview(
+                std::slice::from_ref(&task.task.id),
+                loopflow_model::contract::WorkEnding::Complete,
+            )
             .unwrap()
     };
     assert!(preview().parents.is_empty());

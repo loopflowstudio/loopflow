@@ -49,10 +49,17 @@ pub struct Work {
     pub owner: Option<WorkOwner>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkEnding {
+    Complete,
+    Abandon,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CompletionPreview {
-    /// Selected parents whose children need a choice, in request order. Omits parents with a recorded unmerged PR.
+    /// Selected parents whose children need a choice, in request order. Only completion skips parents with a recorded unmerged PR.
     pub parents: Vec<CompletionParent>,
     /// Unselected open descendants to echo in the completion choice.
     pub descendants: Vec<WorkId>,

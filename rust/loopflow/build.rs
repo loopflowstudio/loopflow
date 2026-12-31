@@ -8,16 +8,16 @@ fn main() {
     let manifest_dir =
         PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR not set"));
     let git_root = manifest_dir
-        .ancestors()
-        .find(|ancestor| ancestor.join(".git").exists())
-        .map(Path::to_path_buf);
+        .parent()
+        .and_then(Path::parent)
+        .filter(|root| root.join(".git").exists());
     let unmerged = env::var("DEP_LOOPFLOW_STORAGE_UNMERGED")
         .expect("storage migration catalogue metadata")
         .split(',')
         .filter(|slug| !slug.is_empty())
         .map(str::to_string)
         .collect::<Vec<_>>();
-    emit_build_provenance(&manifest_dir, git_root.as_deref(), &unmerged);
+    emit_build_provenance(&manifest_dir, git_root, &unmerged);
 }
 
 fn emit_build_provenance(manifest_dir: &Path, git_root: Option<&Path>, unmerged: &[String]) {

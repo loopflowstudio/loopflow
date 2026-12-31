@@ -12,7 +12,10 @@ mod migration_schema;
 fn main() {
     let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("Cargo manifest"));
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo output"));
-    let root = manifest.ancestors().find(|path| path.join(".git").exists());
+    let root = manifest
+        .parent()
+        .and_then(Path::parent)
+        .filter(|path| path.join(".git").exists());
     let unmerged = emit_migration_catalog(&manifest, root, &out);
     let canonical_fixture = manifest.join("tests/fixtures/migrations/canonical_ids_authority.sql");
     println!("cargo:rerun-if-changed={}", canonical_fixture.display());
@@ -36,56 +39,33 @@ fn emit_migration_catalog(
 ) -> Vec<String> {
     let directory = manifest_dir.join("src/migrations");
     println!("cargo:rerun-if-changed={}", directory.display());
-    // A source snapshot without Git history (a container build) names the
-    // order origin/main gave its migrations, one slug per line.
     println!("cargo:rerun-if-env-changed=LOOPFLOW_MIGRATION_ORDER");
-    let merged_order = match env::var_os("LOOPFLOW_MIGRATION_ORDER") {
-        Some(path) => {
-            println!("cargo:rerun-if-changed={}", Path::new(&path).display());
-            fs::read_to_string(&path)
-                .unwrap_or_else(|error| panic!("read LOOPFLOW_MIGRATION_ORDER: {error}"))
-                .lines()
-                .map(str::trim)
-                .filter(|line| !line.is_empty())
-                .map(str::to_string)
-                .collect()
-        }
-        None => match git_root {
-            Some(root) => {
-                let root = root
-                    .canonicalize()
-                    .expect("canonicalize Loopflow source root");
-                let directory = directory
-                    .canonicalize()
-                    .expect("canonicalize migrations directory");
-                let packaged_path = manifest_dir.join("migration-order.txt");
-                println!("cargo:rerun-if-changed={}", packaged_path.display());
-                let packaged: Vec<String> = fs::read_to_string(&packaged_path)
-                    .map(|text| {
-                        text.lines()
-                            .map(str::trim)
-                            .filter(|line| !line.is_empty())
-                            .map(str::to_string)
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                migration_build::merged_order_with_packaged(&root, &directory, &packaged)
-            }
-            None => {
-                let path = manifest_dir.join("migration-order.txt");
-                println!("cargo:rerun-if-changed={}", path.display());
-                fs::read_to_string(path)
-                    .expect("read packaged migration order")
-                    .lines()
-                    .map(str::to_string)
-                    .collect()
-            }
-        },
-    };
+    let override_path = env::var_os("LOOPFLOW_MIGRATION_ORDER").map(PathBuf::from);
+    let history = git_root
+        .filter(|_| override_path.is_none())
+        .and_then(|root| migration_build::merged_order(root, &directory));
+    let packaged = history.is_none() && override_path.is_none();
+    let merged_order = history.unwrap_or_else(|| {
+        let path = override_path.unwrap_or_else(|| manifest_dir.join("migration-order.txt"));
+        println!("cargo:rerun-if-changed={}", path.display());
+        let text = fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("read migration order {}: {error}", path.display()));
+        migration_build::parse_order(&text)
+    });
     let catalog = migration_build::order_catalog(&directory, &merged_order)
         .unwrap_or_else(|error| panic!("order migrations: {error}"));
+    let unmerged: Vec<_> = catalog
+        .iter()
+        .filter(|entry| !entry.merged)
+        .map(|entry| entry.version.clone())
+        .collect();
     let connection = migration_build::apply_catalog(&catalog)
-        .unwrap_or_else(|error| panic!("apply migration catalog: {error}"));
+        .unwrap_or_else(|error| {
+            if packaged && !unmerged.is_empty() {
+                panic!("apply migration catalog: {error}. Packaged migration-order.txt may trail origin/main. Unlisted: {}. Run git fetch --unshallow or set LOOPFLOW_MIGRATION_ORDER to a complete order file.", unmerged.join(", "));
+            }
+            panic!("apply migration catalog: {error}");
+        });
 
     let code = migration_build::render_catalog(&catalog)
         .unwrap_or_else(|error| panic!("render migration catalog: {error}"));
@@ -127,9 +107,5 @@ fn emit_migration_catalog(
         )
         .expect("write test store image");
 
-    catalog
-        .into_iter()
-        .filter(|entry| !entry.merged)
-        .map(|entry| entry.version)
-        .collect()
+    unmerged
 }

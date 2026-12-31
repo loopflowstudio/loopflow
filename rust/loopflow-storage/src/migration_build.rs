@@ -94,35 +94,28 @@ pub fn render_catalog(catalog: &[CatalogEntry]) -> Result<String, String> {
     Ok(source)
 }
 
-/// Slugs in the order `origin/main`'s first-parent history added them under
-/// `directory`, or an empty list when the history is unavailable (no Git, no
-/// `origin/main`, a shallow clone): every slug migration is then unmerged.
-#[allow(dead_code)] // Exercised by library unit tests; build.rs uses merged_order_with_packaged.
-pub fn merged_order(git_root: &Path, directory: &Path) -> Vec<String> {
-    merged_order_with_packaged(git_root, directory, &[])
+pub fn parse_order(text: &str) -> Vec<String> {
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_owned)
+        .collect()
 }
 
-/// Like [`merged_order`], but in a shallow clone seeds the base order from
-/// `packaged` (e.g. `migration-order.txt`) before appending slugs added by
-/// commits available in `origin/main`.
-pub fn merged_order_with_packaged(
-    git_root: &Path,
-    directory: &Path,
-    packaged: &[String],
-) -> Vec<String> {
-    let Ok(relative) = directory.strip_prefix(git_root) else {
-        return Vec::new();
-    };
+/// A shallow boundary reports every surviving file as newly added in path
+/// order. Only a complete history can establish merge order.
+pub fn merged_order(git_root: &Path, directory: &Path) -> Option<Vec<String>> {
+    let relative = directory.strip_prefix(git_root).ok()?;
     let directories = migration_directories(relative);
     let shallow = Command::new("git")
         .args(["rev-parse", "--is-shallow-repository"])
         .current_dir(git_root)
         .output()
-        .is_ok_and(|output| String::from_utf8_lossy(&output.stdout).trim() == "true");
-    if shallow && packaged.is_empty() {
-        return Vec::new();
+        .ok()?;
+    if !shallow.status.success() || shallow.stdout != b"false\n" {
+        return None;
     }
-    let Ok(output) = Command::new("git")
+    let output = Command::new("git")
         .args([
             "log",
             "origin/main",
@@ -138,17 +131,11 @@ pub fn merged_order_with_packaged(
         .args(&directories)
         .current_dir(git_root)
         .output()
-    else {
-        return Vec::new();
-    };
+        .ok()?;
     if !output.status.success() {
-        return Vec::new();
+        return None;
     }
-    let mut order: Vec<String> = if shallow {
-        packaged.to_vec()
-    } else {
-        Vec::new()
-    };
+    let mut order = Vec::new();
     for line in String::from_utf8_lossy(&output.stdout).lines() {
         let path = Path::new(line);
         if !directories
@@ -169,7 +156,7 @@ pub fn merged_order_with_packaged(
             order.push(stem.to_string());
         }
     }
-    order
+    Some(order)
 }
 
 /// The Git files whose change can move `origin/main` or its history. A
@@ -335,8 +322,54 @@ mod tests {
 
         let root = root.canonicalize().unwrap();
         assert_eq!(
-            merged_order(&root, &root.join("migrations")),
+            merged_order(&root, &root.join("migrations")).unwrap(),
             ["second", "first"]
+        );
+    }
+
+    #[test]
+    fn shallow_boundary_cannot_mark_unlisted_slugs_merged() {
+        let repo = tempfile::tempdir().unwrap();
+        let root = repo.path();
+        git(root, &["init", "--initial-branch=main"]);
+        let directory = root.join("migrations");
+        std::fs::create_dir(&directory).unwrap();
+        for slug in ["z_first", "a_later"] {
+            write(&directory, slug, "SELECT 1;");
+        }
+        git(root, &["add", "."]);
+        git(
+            root,
+            &[
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.com",
+                "commit",
+                "-m",
+                "initial",
+            ],
+        );
+        git(
+            root,
+            &[
+                "clone",
+                "--depth=1",
+                &format!("file://{}", root.display()),
+                "shallow",
+            ],
+        );
+        let clone = root.join("shallow");
+        let migrations = clone.join("migrations");
+        assert_eq!(merged_order(&clone, &migrations), None);
+        let catalog = |text| order_catalog(&migrations, &super::parse_order(text)).unwrap();
+        assert_eq!(
+            versions(&catalog(" z_first \n\n a_later\r\n")),
+            [("z_first", true), ("a_later", true)]
+        );
+        assert_eq!(
+            versions(&catalog("z_first\n")),
+            [("z_first", true), ("a_later", false)]
         );
     }
 
@@ -381,7 +414,7 @@ mod tests {
         git(&root, &["add", "."]);
         git(&root, &["commit", "-m", "initial frontier"]);
         git(&root, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
-        let before = order_catalog(&old, &merged_order(&root, &old)).unwrap();
+        let before = order_catalog(&old, &merged_order(&root, &old).unwrap()).unwrap();
         let bytes = before
             .iter()
             .map(|entry| std::fs::read(&entry.path).unwrap())
@@ -399,7 +432,7 @@ mod tests {
             ],
         );
         git(&root, &["commit", "-m", "relocate storage"]);
-        let after = order_catalog(&moved, &merged_order(&root, &moved)).unwrap();
+        let after = order_catalog(&moved, &merged_order(&root, &moved).unwrap()).unwrap();
         assert_eq!(versions(&before), versions(&after));
         assert_eq!(
             bytes,
@@ -420,7 +453,7 @@ mod tests {
         );
         git(&root, &["add", "."]);
         git(&root, &["commit", "-m", "dependent migration"]);
-        let unmerged = order_catalog(&moved, &merged_order(&root, &moved)).unwrap();
+        let unmerged = order_catalog(&moved, &merged_order(&root, &moved).unwrap()).unwrap();
         assert_eq!(
             versions(&unmerged),
             [
@@ -431,7 +464,7 @@ mod tests {
         );
         // Only the remote-tracking ref advances; the checkout and SQL stay put.
         git(&root, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
-        let order = merged_order(&root, &moved);
+        let order = merged_order(&root, &moved).unwrap();
         assert_eq!(order, ["z_first", "a_later"]);
         let merged = order_catalog(&moved, &order).unwrap();
         assert_eq!(

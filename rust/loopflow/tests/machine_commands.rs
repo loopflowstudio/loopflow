@@ -12686,7 +12686,7 @@ fn linked_workspace_holdings_protect_rental_give_back() {
             "origin/rent-holdings",
         ],
     );
-    loopflow_execution::git::exclude(&plan.remote_path, ".lf/scratch/").unwrap();
+    loopflow_execution::git::scratch::exclude(&plan.remote_path).unwrap();
     fs::create_dir_all(pod.join(".lf/scratch")).unwrap();
     fs::write(pod.join(".lf/scratch/plan.md"), "rental scratch notes\n").unwrap();
     assert_eq!(git(&plan.remote_path, &["status", "--porcelain"]), "");

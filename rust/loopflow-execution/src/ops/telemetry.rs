@@ -35,7 +35,7 @@ pub fn record_ops_metric(repo: &Path, mut event: serde_json::Value) {
     );
     let path = ops_metrics_path(repo);
     // A repository that doesn't ignore `.lf/tmp/` must not commit metrics.
-    if crate::git::exclude(repo, ".lf/tmp/").is_err() {
+    if crate::git::exclude(repo, "/.lf/tmp/").is_err() {
         return;
     }
     let Some(parent) = path.parent() else {
@@ -141,7 +141,10 @@ mod tests {
         let dir = clean_fixture();
         let repo = dir.path();
 
+        let exclude = repo.join(".git/info/exclude");
+        std::fs::write(&exclude, ".lf/tmp/\n").unwrap();
         record_ops_metric(repo, serde_json::json!({ "op": "sync", "class": "noop" }));
+        assert_eq!(std::fs::read_to_string(exclude).unwrap(), "/.lf/tmp/\n");
 
         // Telemetry is not disabled: the record lands on disk...
         let path = ops_metrics_path(repo);

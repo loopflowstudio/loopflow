@@ -2,6 +2,7 @@
 
 use super::planning_write;
 
+use loopflow_model::contract::{CompletionParent, CompletionPreview};
 use loopflow_model::plan::WorkValue as Edit;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -566,11 +567,76 @@ impl SqliteStore {
         Ok(request)
     }
 
+    /// Preview one selection in the same snapshot as its projected Work rows.
+    pub fn completion_preview(&self, work_ids: &[WorkId]) -> StoreResult<CompletionPreview> {
+        fn collect(tree: &[OpenDescendant], ids: &mut Vec<WorkId>, all_merged: &mut bool) {
+            for node in tree {
+                ids.push(node.task.id.clone());
+                *all_merged &= node.merged();
+                collect(&node.children, ids, all_merged);
+            }
+        }
+
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.savepoint()?;
+        let mut eligible = tx.prepare_cached(&format!(
+            "SELECT 1 FROM tasks t WHERE t.id=?1 AND t.id IS NOT t.sync_channel
+             AND t.id<>?2 AND {}",
+            open_task_children_where()
+        ))?;
+        let mut selected = HashSet::new();
+        let ordered: Vec<_> = work_ids
+            .iter()
+            .filter(|id| selected.insert((*id).clone()))
+            .collect();
+        let mut groups = Vec::new();
+        let mut projected = HashSet::new();
+        let mut descendants = Vec::new();
+        let mut all_merged = true;
+        let mut open_grandchildren = false;
+        for id in ordered {
+            if !eligible.exists(params![id, WorkId::PERSONAL_ROOT_ID])? {
+                continue;
+            }
+            // A selected child answers for its own subtree, even when nested
+            // under an unselected child. A failed write leaves it outside seen.
+            let tree = open_descendants_in(&tx, id, &selected)?;
+            if tree.is_empty() {
+                continue;
+            }
+            collect(&tree, &mut descendants, &mut all_merged);
+            open_grandchildren |= tree.iter().any(|node| !node.children.is_empty());
+            let children: Vec<_> = tree.into_iter().map(|node| node.task.id).collect();
+            let destination = rehome_destination_in(&tx, id, &selected)?.map(|task| task.id);
+            projected.insert(id.clone());
+            projected.extend(children.iter().chain(&destination).cloned());
+            groups.push((id, children, destination));
+        }
+        let works = super::work_detail::works_by_ids(&tx, &projected)?;
+        let work = |id: &WorkId| works.get(id).cloned().ok_or(StoreError::NotFound);
+        let parents = groups
+            .into_iter()
+            .map(|(id, children, destination)| {
+                Ok(CompletionParent {
+                    work: work(id)?,
+                    children: children.iter().map(work).collect::<StoreResult<_>>()?,
+                    destination: destination.as_ref().map(work).transpose()?,
+                })
+            })
+            .collect::<StoreResult<_>>()?;
+        Ok(CompletionPreview {
+            parents,
+            all_merged: all_merged && !descendants.is_empty(),
+            descendants,
+            open_grandchildren,
+        })
+    }
+
     /// Open Tasks under `parent`, each with its own, in filing order.
     pub fn open_descendants(&self, parent: &WorkId) -> StoreResult<Vec<OpenDescendant>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.savepoint()?;
-        let descendants = open_descendants_in(&tx, parent)?;
+        let descendants = open_descendants_in(&tx, parent, &HashSet::new())?;
         tx.commit()?;
         Ok(descendants)
     }
@@ -579,7 +645,7 @@ impl SqliteStore {
     pub fn rehome_destination(&self, parent: &WorkId) -> StoreResult<Option<Task>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.savepoint()?;
-        let destination = rehome_destination_in(&tx, parent)?;
+        let destination = rehome_destination_in(&tx, parent, &HashSet::new())?;
         tx.commit()?;
         Ok(destination)
     }
@@ -660,8 +726,9 @@ impl SqliteStore {
         parent: &WorkId,
         choice: Option<&ChildChoice>,
     ) -> StoreResult<bool> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        check_completion_children(&conn, parent, choice)
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let snapshot = conn.savepoint()?;
+        check_completion_children(&snapshot, parent, choice)
     }
 
     /// Complete the Task now and settle its open children by `children`.
@@ -2156,7 +2223,7 @@ pub(super) fn open_task_child_count(conn: &Connection, task: &WorkId) -> StoreRe
 }
 
 /// Read only IDs while holding the write lock. Moving a child keeps its
-/// subtree intact, so only abandonment needs to descend beyond the first row.
+/// subtree intact, so only abandonment needs to descend beyond direct children.
 fn check_completion_children(
     conn: &Connection,
     parent: &WorkId,
@@ -2242,7 +2309,7 @@ fn record_task_completion(conn: &Connection, task: &WorkId, note: Option<&str>) 
 
 /// The Tasks filed from `parent` that `filter` admits, in filing order.
 fn children_where(conn: &Connection, parent: &WorkId, filter: &str) -> StoreResult<Vec<Task>> {
-    let mut statement = conn.prepare(&format!(
+    let mut statement = conn.prepare_cached(&format!(
         "{cols} WHERE t.parent_task_id=?1 AND {filter} ORDER BY t.created_at,t.rowid",
         cols = *TASK_COLUMNS
     ))?;
@@ -2288,7 +2355,7 @@ fn rehome_children(conn: &Connection, parent: &WorkId) -> StoreResult<ParentComp
     if open.is_empty() {
         return Ok(ParentCompletion::default());
     }
-    let destination = rehome_destination_in(conn, parent)?;
+    let destination = rehome_destination_in(conn, parent, &HashSet::new())?;
     let parent_id = match destination.as_ref() {
         Some(task) => task.id.clone(),
         None => WorkId::from(&open[0].repository_id),
@@ -2326,7 +2393,11 @@ fn place_work_child(conn: &Connection, child: &WorkId, destination: &WorkId) -> 
 }
 
 /// Follow visible parents past closed Tasks, stopping where the tree ends.
-fn rehome_destination_in(conn: &Connection, parent: &WorkId) -> StoreResult<Option<Task>> {
+fn rehome_destination_in(
+    conn: &Connection,
+    parent: &WorkId,
+    skipping: &HashSet<WorkId>,
+) -> StoreResult<Option<Task>> {
     let mut statement = conn.prepare_cached(&format!(
         "SELECT t.id, {} FROM tasks child JOIN tasks t ON t.id=child.parent_task_id
          WHERE child.id=?1 AND t.id<>t.repository_id AND t.planning_deleted_at IS NULL",
@@ -2341,22 +2412,27 @@ fn rehome_destination_in(conn: &Connection, parent: &WorkId) -> StoreResult<Opti
         .optional()?
     {
         current = ancestor;
-        if open {
+        if open && !skipping.contains(&current) {
             return task_on(conn, &current);
         }
     }
     Ok(None)
 }
 
-fn open_descendants_in(conn: &Connection, parent: &WorkId) -> StoreResult<Vec<OpenDescendant>> {
+fn open_descendants_in(
+    conn: &Connection,
+    parent: &WorkId,
+    selected: &HashSet<WorkId>,
+) -> StoreResult<Vec<OpenDescendant>> {
     children_where(conn, parent, &open_task_children_where())?
         .into_iter()
+        .filter(|task| !selected.contains(&task.id))
         .map(|task| {
             Ok(OpenDescendant {
                 state: super::durable::task_state_in(conn, &task.id)?,
                 pr: active_task_pr_on(conn, &task.id)?,
                 step: parked_step(conn, &task.id)?,
-                children: open_descendants_in(conn, &task.id)?,
+                children: open_descendants_in(conn, &task.id, selected)?,
                 task,
             })
         })
@@ -2912,6 +2988,155 @@ mod completion_tests {
                 due_date: None,
             })
             .unwrap()
+    }
+
+    #[test]
+    fn preview_prunes_selected_subtrees_and_skips_selected_destinations() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
+        let top = file(&store, None, "Top");
+        let parent = file(&store, Some(&top), "Parent");
+        let child = file(&store, Some(&parent), "Child");
+        let grandchild = file(&store, Some(&child), "Grandchild");
+        let sibling = file(&store, Some(&parent), "Sibling");
+        let preview = store
+            .completion_preview(&[
+                child.id.clone(),
+                parent.id.clone(),
+                child.id.clone(),
+                WorkId::new(),
+                WorkId::from(&parent.repository_id),
+                WorkId::personal_root(),
+            ])
+            .unwrap();
+        assert_eq!(preview.parents.len(), 2);
+        assert_eq!(preview.parents[0].work.id, child.id);
+        assert_eq!(preview.parents[1].work.id, parent.id);
+        assert_eq!(
+            preview.descendants,
+            [grandchild.id.clone(), sibling.id.clone()]
+        );
+        for group in &preview.parents {
+            assert_eq!(group.destination.as_ref().unwrap().id, top.id);
+            assert_eq!(group.children.len(), 1);
+        }
+        assert!(!preview.open_grandchildren);
+        assert!(!preview.all_merged);
+        let moved = store
+            .complete_task_now(
+                &child,
+                None,
+                Some(&ChildChoice {
+                    policy: ChildPolicy::Rehome,
+                    seen: Some(preview.descendants.clone()),
+                }),
+            )
+            .unwrap();
+        assert_eq!(moved.rehomed_to.unwrap().id, parent.id);
+        let moved = store
+            .complete_task_now(
+                &parent,
+                None,
+                Some(&ChildChoice {
+                    policy: ChildPolicy::Rehome,
+                    seen: Some(preview.descendants),
+                }),
+            )
+            .unwrap();
+        assert_eq!(moved.children.len(), 2);
+        assert_eq!(moved.rehomed_to.unwrap().id, top.id);
+        let empty = store.completion_preview(&[parent.id, sibling.id]).unwrap();
+        assert!(empty.parents.is_empty() && empty.descendants.is_empty());
+        assert!(!empty.all_merged && !empty.open_grandchildren);
+    }
+
+    #[test]
+    fn preview_skips_ended_parents_and_uses_the_same_ancestor_as_rehome() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
+        let top = file(&store, None, "Top");
+        let ended = file(&store, Some(&top), "Ended");
+        let parent = file(&store, Some(&ended), "Parent");
+        let child = file(&store, Some(&parent), "Child");
+        store
+            .abandon(
+                &loopflow_model::durable::WorkRef::Task(ended.id.clone()),
+                "ended elsewhere",
+            )
+            .unwrap();
+        let preview = store
+            .completion_preview(&[ended.id, parent.id.clone()])
+            .unwrap();
+        assert_eq!(preview.parents.len(), 1);
+        assert_eq!(preview.parents[0].destination.as_ref().unwrap().id, top.id);
+        assert_eq!(preview.descendants, [child.id]);
+        let moved = store
+            .complete_task_now(
+                &parent,
+                None,
+                Some(&ChildChoice {
+                    policy: ChildPolicy::Rehome,
+                    seen: Some(preview.descendants),
+                }),
+            )
+            .unwrap();
+        assert_eq!(moved.rehomed_to.unwrap().id, top.id);
+    }
+
+    #[test]
+    fn finish_requires_every_unselected_descendant_to_have_merged() {
+        use crate::work::task::{GithubPr, PrPublication};
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
+        let parent = file(&store, None, "Parent");
+        let child = file(&store, Some(&parent), "Child");
+        let grandchild = file(&store, Some(&child), "Grandchild");
+        let merge = |task: &Task, number| {
+            let now = OffsetDateTime::now_utc();
+            let mut pr = crate::test_fixture::task_pr(task.id.clone(), now);
+            pr.publication = Some(PrPublication {
+                requested_at: now,
+                presentation: None,
+                github: Some(GithubPr {
+                    number,
+                    url: format!("https://example.test/{number}"),
+                    head_sha: None,
+                }),
+                merge: None,
+            });
+            pr.merge_commit = Some("deadbeef".into());
+            store.insert_task_pr(&pr).unwrap();
+        };
+        merge(&child, 1);
+        let preview = || {
+            store
+                .completion_preview(std::slice::from_ref(&parent.id))
+                .unwrap()
+        };
+        let mixed = preview();
+        assert!(!mixed.all_merged);
+        assert!(mixed.open_grandchildren);
+        assert!(mixed.parents[0].destination.is_none());
+        let pruned = store
+            .completion_preview(&[parent.id.clone(), grandchild.id.clone()])
+            .unwrap();
+        assert_eq!(pruned.descendants, [child.id.clone()]);
+        assert!(pruned.all_merged && !pruned.open_grandchildren);
+        merge(&grandchild, 2);
+        let finish = preview();
+        assert!(finish.all_merged && finish.open_grandchildren);
+        let settled = store
+            .complete_task_now(
+                &parent,
+                None,
+                Some(&ChildChoice {
+                    policy: ChildPolicy::Abandon,
+                    seen: Some(finish.descendants),
+                }),
+            )
+            .unwrap();
+        assert_eq!(settled.children[0].outcome, ChildOutcome::Done);
+        assert_eq!(settled.children[0].children[0].outcome, ChildOutcome::Done);
     }
 
     #[test]

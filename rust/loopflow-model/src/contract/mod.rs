@@ -61,9 +61,9 @@ pub use usage::{
     WorkUsage,
 };
 pub use work::{
-    ChatBinding, Comment, DocBinding, MachineSpend, MemoryNote, Repository, Setting,
-    SpendCompleteness, TrackerBinding, Work, WorkDetail, WorkEnd, WorkEndReason, WorkKind,
-    WorkList, WorkOwner, WorkSpend,
+    ChatBinding, Comment, CompletionParent, CompletionPreview, DocBinding, MachineSpend,
+    MemoryNote, Repository, Setting, SpendCompleteness, TrackerBinding, Work, WorkDetail, WorkEnd,
+    WorkEndReason, WorkKind, WorkList, WorkOwner, WorkSpend,
 };
 pub use work_proof::{ProofAvailability, ProofOutcome, ProofReceipt, WorkProof};
 pub use work_review::{

@@ -1,0 +1,158 @@
+Test Simulator: ED93E759-E1DB-4AB5-BCC4-1E8B834EBE29
+Command line invocation:
+    /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild test-without-building -project swift/LoopflowMobile.xcodeproj -scheme LoopflowiOS -destination "platform=iOS Simulator,id=ED93E759-E1DB-4AB5-BCC4-1E8B834EBE29" -derivedDataPath swift/.build/ios -skipPackagePluginValidation -parallel-testing-enabled NO -jobs 4 ARCHS=arm64 CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- "-only-testing:LoopflowiOSTests/WorkActionsTests/testSheetNoticesInsetAcrossThemes" "-only-testing:LoopflowiOSTests/WorkActionsTests/testUnconfirmedCompletionShowsDiagnosticOnWorkList" "-only-testing:LoopflowiOSTests/WorkActionsTests/testRefusedCompletionNamesUnticketedWorkOnWorkList" "-only-testing:LoopflowiOSTests/WorkActionsTests/testNoticeViewAnchorsToItsEdgeOnPhone" -resultBundlePath /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/loopflow-ios-screens-_l3hndni/screens.xcresult
+
+Build settings from command line:
+    ARCHS = arm64
+    CODE_SIGN_IDENTITY = -
+    CODE_SIGNING_ALLOWED = YES
+
+Resolve Package Graph
+
+
+Resolved source packages:
+  ViewInspector: https://github.com/nalexn/ViewInspector.git @ 0.10.5
+  Sparkle: https://github.com/sparkle-project/Sparkle @ 2.11.2
+
+Writing result bundle at path:
+	/var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/loopflow-ios-screens-_l3hndni/screens.xcresult
+
+objc[46278]: Class AKAlertImageURLProvider is implemented in both /Library/Developer/CoreSimulator/Volumes/iOS_23F73/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 26.5.simruntime/Contents/Resources/RuntimeRoot/System/Library/PrivateFrameworks/AuthKit.framework/AuthKit (0x123559dd0) and /Library/Developer/CoreSimulator/Volumes/iOS_23F73/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 26.5.simruntime/Contents/Resources/RuntimeRoot/System/Library/PrivateFrameworks/AuthKitUI.framework/AuthKitUI (0x178e29a08). This may cause spurious casting failures and mysterious crashes. One of the duplicates must be removed or renamed.
+objc[46278]: Class AKBiometricRatchetUtility is implemented in both /Library/Developer/CoreSimulator/Volumes/iOS_23F73/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 26.5.simruntime/Contents/Resources/RuntimeRoot/System/Library/PrivateFrameworks/AuthKit.framework/AuthKit (0x12355bdd8) and /Library/Developer/CoreSimulator/Volumes/iOS_23F73/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 26.5.simruntime/Contents/Resources/RuntimeRoot/System/Library/PrivateFrameworks/AuthKitUI.framework/AuthKitUI (0x178e29a80). This may cause spurious casting failures and mysterious crashes. One of the duplicates must be removed or renamed.
+Test Suite 'Selected tests' started at 2026-12-31 01:25:37.074.
+Test Suite 'LoopflowiOSTests.xctest' started at 2026-12-31 01:25:37.075.
+Test Suite 'WorkActionsTests' started at 2026-12-31 01:25:37.075.
+Test Case '-[LoopflowiOSTests.WorkActionsTests testNoticeViewAnchorsToItsEdgeOnPhone]' started.
+IOSurfaceClientSetSurfaceNotify failed e00002c7
+Test Case '-[LoopflowiOSTests.WorkActionsTests testNoticeViewAnchorsToItsEdgeOnPhone]' passed (0.070 seconds).
+Test Case '-[LoopflowiOSTests.WorkActionsTests testRefusedCompletionNamesUnticketedWorkOnWorkList]' started.
+2026-12-31 01:25:37.159732-0800 LoopflowiOS[46278:51230883] [perf] launch tasks_current ms=1920.2
+2026-12-31 01:25:37.457325-0800 LoopflowiOS[46278:51230883] [perf] launch tasks_saved ms=2217.8
+Test Case '-[LoopflowiOSTests.WorkActionsTests testRefusedCompletionNamesUnticketedWorkOnWorkList]' passed (14.481 seconds).
+Test Case '-[LoopflowiOSTests.WorkActionsTests testSheetNoticesInsetAcrossThemes]' started.
+2026-12-31 01:25:51.687378-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:51.687697-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:51.687796-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<Optional<SceneActivity>>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:51.687907-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:51.688007-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:51.688075-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:51.757494-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:51.774805-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:51.774984-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:51.775085-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<Optional<SceneActivity>>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:51.775172-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:51.775237-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:51.775312-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:51.776073-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:51.793037-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing State's value outside of being installed on a View. This will result in a constant Binding of the initial value and will not update.
+2026-12-31 01:25:51.830083-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:51.830429-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:51.849145-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:51.870171-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:51.884279-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:51.886295-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:51.942152-0800 LoopflowiOS[46278:51230883] [chat-tail-cache] Couldn't read a cached Session transcript
+2026-12-31 01:25:51.943073-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:51.943292-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:51.943572-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<OpenURLAction>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:51.943958-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:51.944033-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:51.944625-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing State's value outside of being installed on a View. This will result in a constant Binding of the initial value and will not update.
+2026-12-31 01:25:51.944753-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:55.026027-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:55.026264-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:55.026338-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<Optional<SceneActivity>>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:55.026420-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:55.026513-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:55.026615-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:55.094104-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:55.111103-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<ThemeDefinition>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:55.111308-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:55.111403-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<Optional<SceneActivity>>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:55.111488-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:55.111571-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:55.111669-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<ScenePhase>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:55.112389-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:55.157750-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:55.158096-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:55.176576-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:55.197299-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<Bool>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:55.233206-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:55.235211-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing Environment<LoopflowPalette>'s value outside of being installed on a View. This will always read the default value and will not update.
+2026-12-31 01:25:55.276694-0800 LoopflowiOS[46278:51230883] [SwiftUI] Accessing State's value outside of being installed on a View. This will result in a constant Binding of the initial value and will not update.
+Test Case '-[LoopflowiOSTests.WorkActionsTests testSheetNoticesInsetAcrossThemes]' passed (13.986 seconds).
+Test Case '-[LoopflowiOSTests.WorkActionsTests testUnconfirmedCompletionShowsDiagnosticOnWorkList]' started.
+Test Case '-[LoopflowiOSTests.WorkActionsTests testUnconfirmedCompletionShowsDiagnosticOnWorkList]' passed (9.559 seconds).
+Test Suite 'WorkActionsTests' passed at 2026-12-31 01:26:15.173.
+	 Executed 4 tests, with 0 failures (0 unexpected) in 38.096 (38.098) seconds
+Test Suite 'LoopflowiOSTests.xctest' passed at 2026-12-31 01:26:15.173.
+	 Executed 4 tests, with 0 failures (0 unexpected) in 38.096 (38.098) seconds
+Test Suite 'Selected tests' passed at 2026-12-31 01:26:15.173.
+	 Executed 4 tests, with 0 failures (0 unexpected) in 38.096 (38.099) seconds
+2026-12-31 01:26:30.645 xcodebuild[46233:51230398] [MT] IDETestOperationsObserverDebug: 56.293 elapsed -- Testing started completed.
+2026-12-31 01:26:30.645 xcodebuild[46233:51230398] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
+2026-12-31 01:26:30.645 xcodebuild[46233:51230398] [MT] IDETestOperationsObserverDebug: 56.293 sec, +56.293 sec -- end
+
+Test session results, code coverage, and logs:
+	/var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/loopflow-ios-screens-_l3hndni/screens.xcresult
+
+** TEST EXECUTE SUCCEEDED **
+
+Testing started
+Skipped export for WorkActionsTests/testNoticeViewAnchorsToItsEdgeOnPhone(): no matching attachments
+
+Exported 9 attachments for: WorkActionsTests/testRefusedCompletionNamesUnticketedWorkOnWorkList():
+File: F00629D9-5909-4EA6-8C05-073495604954.png, suggested name: "notice-long-title-Terracotta_0_40CE9883-5DD0-4A09-90C6-399B2B79001A.png"
+File: DDD4D6D4-DE7E-49F9-9DA3-D917A8893DD4.png, suggested name: "notice-long-title-Loopflow Light_0_49165519-8369-40BF-89EE-E977B3293B01.png"
+File: 527C9D65-F555-4527-B200-70BBC68299E6.png, suggested name: "notice-long-title-Loopflow Dark_0_4CA628F1-5193-4451-BA9B-3DC60E3E7ACA.png"
+File: 76A8922D-35F0-4B55-9745-BB1A3331D3E6.png, suggested name: "notice-real-title-Terracotta_0_9A1AF810-B232-48F2-BC72-EE325A2B074B.png"
+File: EF608F15-0601-49EE-8E26-520644A2228C.png, suggested name: "notice-real-title-Loopflow Light_0_1B5B8F9D-8A10-4F24-8BD6-C954A61F3DBC.png"
+File: E05484BE-09B8-46CA-BB5C-A25D62E402DB.png, suggested name: "notice-real-title-Loopflow Dark_0_0FF99BB8-419D-47D4-9172-84DF2CAC542C.png"
+File: 3FA6CE32-77EE-4542-83CE-47AF6AEEECA3.png, suggested name: "notice-unticketed-Terracotta_0_F249000E-EB61-41C6-A40F-42E04655F768.png"
+File: E68C232A-D45A-4639-985E-A29027129503.png, suggested name: "notice-unticketed-Loopflow Light_0_B8EBAE19-637F-40DC-84C6-FD2A7FA65738.png"
+File: 8392986D-AA93-4810-95C5-662730999477.png, suggested name: "notice-unticketed-Loopflow Dark_0_CA273FEA-AB55-468A-AAE5-AEC151F2C9B2.png"
+
+Exported 9 attachments for: WorkActionsTests/testSheetNoticesInsetAcrossThemes():
+File: 4449D03B-EFC2-4FD5-9A34-6C2C2B129BF4.png, suggested name: "notice-ready-sheet-Terracotta_0_5E91A873-B2ED-4844-B773-75CF70946203.png"
+File: 485553FE-F485-4956-BCCB-7C17B0010C99.png, suggested name: "notice-sheet-Terracotta_0_435F328B-E9CD-4FD1-A47B-1A077413290E.png"
+File: B3B27608-48A8-4E53-AACD-024DBF5CB83C.png, suggested name: "notice-ready-sheet-Loopflow Light_0_DADAB9D3-B9CE-4BDC-A88E-4CFAD025B714.png"
+File: AD26D3D2-581B-4E7C-9578-08FCF3E456E1.png, suggested name: "notice-sheet-Loopflow Light_0_D07A96A2-6871-4F1B-BC90-D6921A6E3BBE.png"
+File: CCE30FEE-6E0C-4D8C-999F-76E9EEE8A648.png, suggested name: "notice-ready-sheet-Loopflow Dark_0_4F0F83A8-2694-4878-B146-39191D3C1951.png"
+File: 26310340-7F4F-4B50-BF21-E60D7378D0F6.png, suggested name: "notice-sheet-Loopflow Dark_0_89DEB371-4FDD-42D3-86D1-29F3A2A3B250.png"
+File: 2329661F-2E51-4618-BE0C-BAA5ACB7CA81.png, suggested name: "notice-panel-Terracotta_0_815DC310-E0F9-4724-ACF1-E509838BD72B.png"
+File: 041F9839-0697-4CD5-A275-03CDFFCE4C5C.png, suggested name: "notice-panel-Loopflow Light_0_0E46EA29-0D93-4A5D-9834-4530FD27ECD9.png"
+File: 63D0D149-5AA9-4EAE-BE8D-2EDC3C885CC1.png, suggested name: "notice-panel-Loopflow Dark_0_36FB587B-DE99-4674-932A-85DCD97B9455.png"
+
+Exported 6 attachments for: WorkActionsTests/testUnconfirmedCompletionShowsDiagnosticOnWorkList():
+File: 3745A25E-C3F2-494F-9EB7-D39E537571D8.png, suggested name: "notice-long-diagnostic-Terracotta_0_341D91F3-CA52-45CE-A7F0-75ED9104BE5F.png"
+File: 76C651BB-3C42-4741-8193-EB25464A73F2.png, suggested name: "notice-long-diagnostic-Loopflow Light_0_520A7122-5912-4759-9A35-6F6D07B61868.png"
+File: 8353FD12-1D5E-4C24-9A04-68FD3364EF2E.png, suggested name: "notice-long-diagnostic-Loopflow Dark_0_D6B042C2-D3FE-43A6-B6BE-A684E34E848E.png"
+File: D1E027AE-A376-41D6-BF1F-53DC505A0FD7.png, suggested name: "notice-diagnostic-Terracotta_0_7ACADB69-3E8F-41DE-AB3A-DB8A25CB5547.png"
+File: 72CF8F2A-4E71-4ADC-8E85-DA7C508FF5D3.png, suggested name: "notice-diagnostic-Loopflow Light_0_C6D61105-D0DB-42E8-9861-9460F2B7589B.png"
+File: 0C66E004-EDB3-4B81-B351-E454A62D9E24.png, suggested name: "notice-diagnostic-Loopflow Dark_0_54AD9D9A-7592-4FEC-AEC5-A72DE976889B.png"
+
+Generated manifest file with attachment details: /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/loopflow-ios-screens-_l3hndni/export/manifest.json
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9c661d-add-top-air/.lf/scratch/screenshots/final/notice-diagnostic-Loopflow-Dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9c661d-add-top-air/.lf/scratch/screenshots/final/notice-diagnostic-Loopflow-Light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9c661d-add-top-air/.lf/scratch/screenshots/final/notice-diagnostic-Terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9c661d-add-top-air/.lf/scratch/screenshots/final/notice-long-diagnostic-Loopflow-Dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9c661d-add-top-air/.lf/scratch/screenshots/final/notice-long-diagnostic-Loopflow-Light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9c661d-add-top-air/.lf/scratch/screenshots/final/notice-long-diagnostic-Terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9c661d-add-top-air/.lf/scratch/screenshots/final/notice-long-title-Loopflow-Dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9c661d-add-top-air/.lf/scratch/screenshots/final/notice-long-title-Loopflow-Light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9c661d-add-top-air/.lf/scratch/screenshots/final/notice-long-title-Terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9c661d-add-top-air/.lf/scratch/screenshots/final/notice-panel-Loopflow-Dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9c661d-add-top-air/.lf/scratch/screenshots/final/notice-panel-Loopflow-Light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9c661d-add-top-air/.lf/scratch/screenshots/final/notice-panel-Terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9c661d-add-top-air/.lf/scratch/screenshots/final/notice-ready-sheet-Loopflow-Dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9c661d-add-top-air/.lf/scratch/screenshots/final/notice-ready-sheet-Loopflow-Light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9c661d-add-top-air/.lf/scratch/screenshots/final/notice-ready-sheet-Terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9c661d-add-top-air/.lf/scratch/screenshots/final/notice-real-title-Loopflow-Dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9c661d-add-top-air/.lf/scratch/screenshots/final/notice-real-title-Loopflow-Light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9c661d-add-top-air/.lf/scratch/screenshots/final/notice-real-title-Terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9c661d-add-top-air/.lf/scratch/screenshots/final/notice-sheet-Loopflow-Dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9c661d-add-top-air/.lf/scratch/screenshots/final/notice-sheet-Loopflow-Light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9c661d-add-top-air/.lf/scratch/screenshots/final/notice-sheet-Terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9c661d-add-top-air/.lf/scratch/screenshots/final/notice-unticketed-Loopflow-Dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9c661d-add-top-air/.lf/scratch/screenshots/final/notice-unticketed-Loopflow-Light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9c661d-add-top-air/.lf/scratch/screenshots/final/notice-unticketed-Terracotta.png

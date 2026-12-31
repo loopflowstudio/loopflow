@@ -13,3 +13,9 @@ Headless design and kickoff; each choice is reversible in one line.
 5. **Desktop hosts keep their inert `alignment: .bottom`.** Removing it is a no-op but touches four Desktop views from a `mobile` change; listed under Deferred findings instead.
 
 6. **A `notice-panel-<theme>` capture joins `testSheetNoticesInsetAcrossThemes`.** Without it no capture renders `MobileDeckView`'s own top overlay; `mobile-review-*` renders a hand-written copy.
+
+7. The accessibility identifier `notice` belongs to Text. ViewInspector exposes modifiers but cannot report the rendered pill frame. Measure the opaque center column with SwiftUI ImageRenderer at 1×, so a diagnostic or shadow cannot shift the measured edge.
+
+8. The shared scroll view was the UIKit hit-test result even within the SwiftUI Notice; this cannot prove gesture routing. Keep rendered placement assertions and leave actual taps and selection to mobile QA.
+
+9. In the whole-deck sheet capture, two frames visibly alike differed only at a native sheet edge (e.g. x=1169 y=316, one 8-bit level). Dark and Light failed the 4 s stability check even when the Notice animation was disabled. Mounting the sheet host alone lost the deck’s Waiting feed. Kept the full deck and hid its duplicate Notice while the Work sheet is up, preserving expiry. The unchanged pixel comparison and deadline passed twice, with the same frames in the Notice region.

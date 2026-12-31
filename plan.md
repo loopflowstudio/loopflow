@@ -135,14 +135,7 @@ Explicit exclusions (not in this change):
 
 ## Passes
 
-Single end-to-end pass (land whole in one PR):
-
-1. **Implement `NoticeView` + unit test + call sites + Simulator visual verification.**
-   - Update `NoticeView` (`swift/Loopflow/Services/Notice.swift`) with `edge: VerticalEdge = .bottom`, `air` (`Spacing.md` / `Spacing.xl`), `.compositingGroup()` before `.shadow(...)`, edge-specific `.padding(...)`, `.offset(y: edge == .top ? -air : air).combined(with: .opacity)`, and the trailing `.frame(maxHeight: .infinity, alignment:)`.
-   - Replace `testNoticeViewInsetsAndHugsContentOnPhone` with `testNoticeViewAnchorsToItsEdgeOnPhone` (`swift/LoopflowiOSTests/WorkActionsTests.swift`): both edges, all three Notices, width from `sizeThatFits`, pill frame measured inside a 390×844 host (hosted window plus the `notice` accessibility element or ViewInspector, whichever the suite already has).
-   - Drop `alignment:` and pass the edge at `WorkPanelsView.swift:147`, `MobileDeckView.swift:82-85`, `MobileReadyView.swift:104`, and `SessionChatTests.swift:685-689`.
-   - Add the `notice-panel-<theme>` capture to `testSheetNoticesInsetAcrossThemes`.
-   - Run the unit test, Desktop design/Notice checks (`DesignDisciplineTests`, `DesignRatchetTests`, `WorkPaletteTests`), and 3-theme Simulator captures + `diff_screenshots.py`, inspecting every changed PNG.
+1. Built in `d27609c131`. Seven focused iOS tests and five Desktop checks passed. Inspected all 33 affected captures in `.lf/scratch/screenshots/head` against `/private/tmp/qa549` with `.lf/scratch/diff` and `.lf/scratch/positions.txt`. Sheet and Review moved down 36 px at 3×, panel begins at y=354, bottom positions match. Hiding the covered deck copy kept expiry and the sheet captures settled twice. QA still owns live entrances/exits, passing taps to the host, and diagnostic selection/copy.
 
 ## Review targets
 
@@ -162,5 +155,5 @@ For `ship-review`. None blocks this change.
 - **`edge: .top` means nothing on Desktop.** The `NSPanel` sits at `anchor.minY + Spacing.xl` whatever the edge, so the API admits a Desktop state it cannot render. No Desktop host asks for it. Note only; closing it means teaching the panel a top position (new behavior) or making `edge` iPhone-only.
 - **Bottom air is written twice.** `Spacing.xl` in `NoticeView`'s padding and again in `NoticePresentation.swift:126` for the panel. Pre-existing; they agree today.
 - **The 44 pt header clearance is a guess about `WorkPanelsView.panelHeader`.** It lives in `MobileDeckView` and is hand-copied in the Review harness. The owner that knows the header's real height is `WorkPanelsView`; moving the Notice overlay under `panelHeader` there would delete the clearance and the taller-header exclusion together, at the cost of deciding which sliding panel carries it. Separate outcome, already excluded above.
-- **A showing Notice jumps edges when the deck leaves the list.** Complete a Work on the list, open another within the four-second lifetime: the same pill moves from bottom to top without animation, since the animation keys on Notice id. Pre-existing. Note.
+- **A showing Notice jumps edges when the deck leaves the list.** Complete a Work on the list, open another within the six-second lifetime: the same pill moves from bottom to top without animation, since the animation keys on Notice id. Pre-existing. Note.
 - **Bottom entrance shortens from full pill height to 20 pt** on the Work list, Waiting sheet, and Desktop's pre-window fallback (questions.md 2). Motion is unverified until `qa` on a booted Simulator.

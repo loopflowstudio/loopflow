@@ -1,0 +1,34 @@
+changed    mobile-review-landing-Loopflow-Dark.png  354156 px, max 193 of 255, x2-1124 y260-595
+changed    mobile-review-landing-Loopflow-Light.png  378240 px, max 211 of 255, x0-1124 y257-605
+changed    mobile-review-landing-Terracotta.png  356906 px, max 185 of 255, x1-1124 y260-595
+changed    mobile-review-page-Loopflow-Dark.png  363440 px, max 193 of 255, x2-1124 y260-605
+changed    mobile-review-page-Loopflow-Light.png  375912 px, max 211 of 255, x0-1124 y257-605
+changed    mobile-review-page-Terracotta.png  366017 px, max 186 of 255, x1-1124 y260-605
+changed    mobile-review-retained-Loopflow-Dark.png  276004 px, max 194 of 255, x25-1095 y262-541
+changed    mobile-review-retained-Loopflow-Light.png  284746 px, max 233 of 255, x25-1095 y262-541
+changed    mobile-review-retained-Terracotta.png  277304 px, max 191 of 255, x25-1095 y262-541
+changed    notice-diagnostic-Loopflow-Dark.png  344016 px, max 13 of 255, x21-1147 y2166-2521
+changed    notice-diagnostic-Loopflow-Light.png  386788 px, max 44 of 255, x10-1159 y2155-2531
+changed    notice-diagnostic-Terracotta.png  348670 px, max 15 of 255, x21-1149 y2165-2523
+changed    notice-long-diagnostic-Loopflow-Dark.png  541480 px, max 13 of 255, x0-1169 y1998-2521
+changed    notice-long-diagnostic-Loopflow-Light.png  577284 px, max 46 of 255, x0-1169 y1988-2531
+changed    notice-long-diagnostic-Terracotta.png  543638 px, max 15 of 255, x0-1169 y1998-2523
+changed    notice-long-title-Loopflow-Dark.png  355030 px, max 14 of 255, x0-1169 y2163-2521
+changed    notice-long-title-Loopflow-Light.png  393455 px, max 46 of 255, x0-1169 y2151-2531
+changed    notice-long-title-Terracotta.png  357057 px, max 15 of 255, x0-1169 y2162-2523
+only in head  notice-panel-Loopflow-Dark.png
+only in head  notice-panel-Loopflow-Light.png
+only in head  notice-panel-Terracotta.png
+changed    notice-ready-sheet-Loopflow-Dark.png  541537 px, max 13 of 255, x0-1169 y1998-2521
+changed    notice-ready-sheet-Loopflow-Light.png  577350 px, max 46 of 255, x0-1169 y1988-2531
+changed    notice-ready-sheet-Terracotta.png  543617 px, max 15 of 255, x0-1169 y259-2523
+changed    notice-real-title-Loopflow-Dark.png  347629 px, max 13 of 255, x21-1149 y2163-2521
+changed    notice-real-title-Loopflow-Light.png  390983 px, max 46 of 255, x9-1160 y2151-2531
+changed    notice-real-title-Terracotta.png  350122 px, max 15 of 255, x20-1151 y2162-2523
+changed    notice-sheet-Loopflow-Dark.png  639531 px, max 194 of 255, x0-1169 y259-827
+changed    notice-sheet-Loopflow-Light.png  662335 px, max 212 of 255, x0-1169 y259-837
+changed    notice-sheet-Terracotta.png  641021 px, max 186 of 255, x0-1169 y259-827
+changed    notice-unticketed-Loopflow-Dark.png  280955 px, max 13 of 255, x24-1146 y2228-2521
+changed    notice-unticketed-Loopflow-Light.png  315082 px, max 45 of 255, x14-1158 y2219-2531
+changed    notice-unticketed-Terracotta.png  283269 px, max 15 of 255, x23-1147 y2228-2523
+33 of 48 differ

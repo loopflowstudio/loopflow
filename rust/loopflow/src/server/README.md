@@ -202,7 +202,10 @@ ancestry before filtering by `status`.
 
 - `status: null` returns full `MachineState` (`observed_at`, `read_at`, `works`,
   `unbound_workspaces`, `unbound_sessions`, `provider_limits`, `disk`,
-  `repositories`).
+  `repositories`). A repository’s primary Session appears in
+  `works[].sessions` under the checkout’s selected Repository Work, keeping
+  the repository out of `set_aside` even while parked. See
+  [Session ownership](../../../../docs/server.md#session-ownership).
 - `status: [...]` retains matching `works`, clears `unbound_workspaces` and
   `unbound_sessions`, and passes `provider_limits`, `disk`, `repositories`, and
   the unfiltered `set_aside` through. `lf ready` passes `status: ["waiting"]`.

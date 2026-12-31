@@ -448,6 +448,8 @@ mod tests {
     use crate::store::task_work::{place_moved_task_graph, BreakpointArrival, TaskGraphRecord};
     use crate::task_graph::CapturedGraph;
     use crate::test_support::session::SessionHome;
+    use loopflow_model::contract::{MachineReading, MachineReadingValue, SetAside};
+    use loopflow_model::durable::MachineId;
     use loopflow_model::id::{
         AgentProcessId, AttachmentToken, LfProcessId, TerminalId, WorkspaceId,
     };
@@ -964,10 +966,17 @@ mod tests {
         }
     }
 
+    fn set_aside(store: &SqliteStore, value: MachineState) -> SetAside {
+        let reading = MachineReading {
+            machine: MachineId::new(),
+            label: Some("Local".into()),
+            reading: MachineReadingValue::Live { value },
+        };
+        crate::set_aside::fold(&[reading], |works| store.repository_ancestors(works)).unwrap()
+    }
+
     #[test]
     fn observed_execution_and_machine_state_protect_the_same_repositories() {
-        use loopflow_model::contract::{MachineReading, MachineReadingValue, SetAside};
-        use loopflow_model::durable::MachineId;
         use loopflow_storage::test_fixture::{open, persistent_home, repository};
 
         let _lock = crate::journal::test_env_lock();
@@ -1136,14 +1145,7 @@ mod tests {
                 assert_eq!(observed, None, "{name}");
                 vec![WorkId::from(&repo)]
             };
-            let reading = MachineReading {
-                machine: MachineId::new(),
-                label: Some("Local".into()),
-                reading: MachineReadingValue::Live { value },
-            };
-            let result =
-                crate::set_aside::fold(&[reading], |works| store.repository_ancestors(works))
-                    .unwrap();
+            let result = set_aside(&store, value);
             assert_eq!(result, SetAside::Known { repositories }, "{name}");
         }
     }
@@ -1295,6 +1297,59 @@ mod tests {
             rows(&machine.unbound_sessions),
             [("unbound".into(), SessionState::Unknown)],
         );
+    }
+
+    #[test]
+    fn repository_conversation_keeps_its_work_visible_even_when_parked() {
+        use loopflow_storage::test_fixture::{open, repository};
+
+        let home = tempfile::tempdir().unwrap();
+        let store = open(&home.path().join("loopflow.db")).unwrap();
+        let missing = home.path().join("missing");
+        let path = missing.to_str().unwrap();
+        let work = WorkId::from(repository(&store, path));
+        let db = Connection::open(store.path().unwrap()).unwrap();
+        db.execute(
+            "INSERT INTO agent_sessions(id,title,title_source,created_at,cwd,repo,primary_scope,interactive,input_published)
+             VALUES('repo','Repository','human',1,?1,?1,'repository',1,1),
+                   ('plain','Plain','human',1,?1,?1,NULL,1,1)",
+            [path],
+        ).unwrap();
+        let check = |state: Option<SessionState>| {
+            let _snapshot = store.read_snapshot().unwrap();
+            let value = machine_state(&store).unwrap();
+            let observed = observed_execution(&store, &work).unwrap();
+            assert_eq!(value.works, observed.as_slice());
+            assert_eq!(value.unbound_sessions.len(), 1);
+            assert_eq!(value.unbound_sessions[0].id.as_str(), "plain");
+            let repositories = if let Some(state) = state {
+                let row = observed.unwrap();
+                assert_eq!(row.work_id, work);
+                assert_eq!(row.status, WorkExecutionStatus::Idle);
+                assert_eq!(row.sessions.len(), 1);
+                assert_eq!(row.sessions[0].id.as_str(), "repo");
+                assert_eq!(row.sessions[0].state, state);
+                vec![]
+            } else {
+                assert!(observed.is_none());
+                vec![work.clone()]
+            };
+            let result = set_aside(&store, value);
+            assert_eq!(result, SetAside::Known { repositories });
+        };
+        check(Some(SessionState::Unknown));
+        db.execute(
+            "UPDATE agent_sessions SET agent_ended_at=2,idle_stopped_at=2 WHERE id='repo'",
+            [],
+        )
+        .unwrap();
+        check(Some(SessionState::Closed));
+        db.execute(
+            "UPDATE agent_sessions SET completed_at=3 WHERE id='repo'",
+            [],
+        )
+        .unwrap();
+        check(None);
     }
 
     #[test]

@@ -324,7 +324,7 @@ impl SqliteStore {
         }
         let row = read
             .query_row(
-                "SELECT run_id,graph,step,run_start,checkpoint,run_pid,run_died_at,restarts,ended_at
+                "SELECT run_id,graph,step,run_start,checkpoint,restarts,ended_at
                  FROM primary_runs WHERE task_id=?1",
                 [task.as_str()],
                 |row| {
@@ -334,31 +334,16 @@ impl SqliteStore {
                         row.get::<_, String>(2)?,
                         row.get::<_, Option<String>>(3)?,
                         row.get::<_, Option<String>>(4)?,
-                        row.get::<_, Option<i64>>(5)?,
+                        row.get::<_, u32>(5)?,
                         row.get::<_, Option<i64>>(6)?,
-                        row.get::<_, u32>(7)?,
-                        row.get::<_, Option<i64>>(8)?,
                     ))
                 },
             )
             .optional()?;
-        let Some((
-            run_id,
-            graph,
-            step,
-            run_start,
-            checkpoint,
-            run_pid,
-            run_died_at,
-            restarts,
-            ended_at,
-        )) = row
-        else {
+        let Some((run_id, graph, step, run_start, checkpoint, restarts, ended_at)) = row else {
             return Ok(false);
         };
-        if run_pid.is_some()
-            || run_died_at.is_some()
-            || restarts != 0
+        if restarts != 0
             || ended_at.is_some()
             || graph != record.graph
             || step != record.step
@@ -806,22 +791,20 @@ mod tests {
         assert_eq!(store.pending_task_steers(&task).unwrap().len(), 1);
 
         // `runs` has a single primary row with workspace_id populated, run_start
-        // preserved with a non-null arrival carrier ID, and NULL run_pid/run_died_at.
+        // preserved with a non-null arrival ID.
         {
             struct ArrivedRunRow {
                 count: i64,
                 ws_id: Option<String>,
                 run_start: Option<String>,
-                carrier: Option<String>,
-                run_pid: Option<i64>,
-                run_died_at: Option<i64>,
+                claim: Option<String>,
                 restarts: u32,
             }
             let conn = store.conn.lock().unwrap();
             let row = conn
                 .query_row(
                     "SELECT (SELECT count(*) FROM runs WHERE task_id=?1),
-                            workspace_id, run_start, lf_process_id, run_pid, run_died_at, restarts
+                            workspace_id, run_start, lf_process_id, restarts
                      FROM primary_runs WHERE task_id=?1",
                     [task.as_str()],
                     |row| {
@@ -829,10 +812,8 @@ mod tests {
                             count: row.get(0)?,
                             ws_id: row.get(1)?,
                             run_start: row.get(2)?,
-                            carrier: row.get(3)?,
-                            run_pid: row.get(4)?,
-                            run_died_at: row.get(5)?,
-                            restarts: row.get(6)?,
+                            claim: row.get(3)?,
+                            restarts: row.get(4)?,
                         })
                     },
                 )
@@ -844,11 +825,9 @@ mod tests {
             );
             assert_eq!(row.run_start, graph.run_start);
             assert!(
-                row.carrier.is_some(),
-                "run_start must mint an arrival carrier ID when by is None"
+                row.claim.is_some(),
+                "run_start must mint an arrival ID when by is None"
             );
-            assert_eq!(row.run_pid, None);
-            assert_eq!(row.run_died_at, None);
             assert_eq!(row.restarts, 0);
         }
         assert!(store
@@ -867,7 +846,7 @@ mod tests {
     }
 
     #[test]
-    fn atomic_arrival_clears_trigger_populated_pid_for_open_receiving_process() {
+    fn an_open_receiving_process_does_not_own_the_moved_run() {
         let (_home, store, task) = crate::test_fixture::unowned_task();
         let here = store.saved_local_machine().unwrap().id;
         let laptop = MachineId::new();
@@ -907,14 +886,9 @@ mod tests {
             .unwrap()
             .unwrap();
         let row = store.task_graph_row(&task).unwrap().unwrap();
-        let (_, carrier) = row.run.expect("run_start preserved");
-        assert_eq!(carrier.id, receiver);
-        assert_eq!(
-            carrier.pid, None,
-            "receiving process PID must not linger on runs"
-        );
-        assert_eq!(carrier.os_started_at, None);
-        assert_eq!(carrier.died_at, None);
+        let (_, claim) = row.run.expect("run_start preserved");
+        assert_eq!(claim, receiver);
+        assert!(row.latest_attempt.is_none());
         assert!(store.local_task_runs().unwrap().is_empty());
         assert!(store
             .moved_run_awaiting_continuation(&task, &move_id, &graph)
@@ -974,30 +948,6 @@ mod tests {
             .moved_run_awaiting_continuation(&task, &move_id, &graph)
             .unwrap());
 
-        // Running (run_pid set) -> false.
-        {
-            let conn = store.conn.lock().unwrap();
-            conn.execute(
-                "UPDATE runs SET run_pid=99999 WHERE task_id=?1 AND is_primary=1 AND replaced_at IS NULL",
-                [task.as_str()],
-            )
-            .unwrap();
-        }
-        assert!(!store
-            .moved_run_awaiting_continuation(&task, &move_id, &graph)
-            .unwrap());
-        {
-            let conn = store.conn.lock().unwrap();
-            conn.execute(
-                "UPDATE runs SET run_pid=NULL WHERE task_id=?1 AND is_primary=1 AND replaced_at IS NULL",
-                [task.as_str()],
-            )
-            .unwrap();
-        }
-        assert!(store
-            .moved_run_awaiting_continuation(&task, &move_id, &graph)
-            .unwrap());
-
         // Attempt recorded for primary run_id (even after exit) -> false.
         let run_id = store.task_graph_row(&task).unwrap().unwrap().run_id;
         {
@@ -1025,18 +975,11 @@ mod tests {
             .unwrap());
 
         // Parked at checkpoint -> false.
-        let carrier = store
-            .task_graph_row(&task)
-            .unwrap()
-            .unwrap()
-            .run
-            .unwrap()
-            .1
-            .id;
+        let claim = store.task_graph_row(&task).unwrap().unwrap().run.unwrap().1;
         store
             .arrive_task_graph(
                 &task,
-                &carrier,
+                &claim,
                 "review",
                 Some((
                     r#"{"id":"lfp_00000000000040008000000000000001","cursor":{"index":1}}"#,
@@ -1053,16 +996,9 @@ mod tests {
         assert!(store
             .moved_run_awaiting_continuation(&task, &move_id, &graph)
             .unwrap());
-        let carrier = store
-            .task_graph_row(&task)
-            .unwrap()
-            .unwrap()
-            .run
-            .unwrap()
-            .1
-            .id;
+        let claim = store.task_graph_row(&task).unwrap().unwrap().run.unwrap().1;
         store
-            .arrive_task_graph(&task, &carrier, crate::sqlite::task_work::END, None)
+            .arrive_task_graph(&task, &claim, crate::sqlite::task_work::END, None)
             .unwrap();
         assert!(!store
             .moved_run_awaiting_continuation(&task, &move_id, &graph)

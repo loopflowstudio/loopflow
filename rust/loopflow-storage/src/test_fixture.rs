@@ -748,3 +748,20 @@ pub fn seed_adoption_projects(conn: &rusqlite::Connection, repo: &str) {
     conn.execute_batch("INSERT INTO tasks(id,project_id,external_issue_id,issue_identifier,created_at,workspace_slug)
             SELECT 'task_33333333333333333333333333333333',id,'issue','OPS-1',4,'ops-1' FROM projects WHERE external_project_id='first';").unwrap();
 }
+
+pub fn graph_launch(
+    id: &loopflow_model::id::LfProcessId,
+    name: &str,
+) -> crate::graph_process::GraphLaunch {
+    crate::graph_process::GraphLaunch {
+        id: id.clone(),
+        compiled: crate::graph::CompiledGraph {
+            name: name.into(),
+            steps: vec![],
+        },
+        started: crate::graph_process::ExecutionStart::reserved(1),
+        repo: None,
+        cwd: None,
+        held_terminal: None,
+    }
+}

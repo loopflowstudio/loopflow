@@ -297,8 +297,7 @@ pub(super) fn map_machine_by_id(
 }
 
 /// Completion and abandonment are durable. An open Task's state follows
-/// what it is doing: its Task run's carrier still has an OS process, or a
-/// Graph run in its work has not ended. The auto setting says whether a run passes
+/// what it is doing: a Graph attempt or launched step remains open. The auto setting says whether a run passes
 /// breakpoints; state never reads it.
 /// A Task with neither a checkout nor a Graph taken up is unstarted; creation
 /// admits a Graph before setup makes the checkout.
@@ -307,8 +306,7 @@ pub(crate) fn task_state_sql(t: &str) -> String {
         "CASE WHEN {t}.abandoned_at IS NOT NULL THEN 'abandoned' \
          WHEN {done} THEN 'done' \
          WHEN EXISTS(SELECT 1 FROM work_local p WHERE p.work_id={t}.id AND p.paused_at IS NOT NULL) THEN 'idle' \
-         WHEN EXISTS(SELECT 1 FROM primary_runs tg WHERE tg.task_id={t}.id AND tg.run_pid IS NOT NULL) \
-             OR EXISTS({open_graphs}) \
+         WHEN EXISTS({open_graphs}) \
          THEN 'moving' \
          WHEN EXISTS(SELECT 1 FROM primary_runs tg WHERE tg.task_id={t}.id \
              AND tg.lf_process_id IS NULL AND tg.step NOT IN ('start','end')) THEN 'active' \

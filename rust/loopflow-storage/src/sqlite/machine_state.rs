@@ -8,10 +8,8 @@ use loopflow_model::id::{LfSessionId, RunId, RunStepId, WorkId, WorkspaceId};
 use rusqlite::{Connection, Params};
 
 use super::graph_inventory::run_columns;
-use super::runs::{
-    read_primary_position, PrimaryPosition, LATEST_PRIMARY_ATTEMPT, PRIMARY_EXTERNAL_WAIT,
-};
-use super::task_work::SAVED_GRAPH_COLUMNS;
+use super::runs::{LATEST_PRIMARY_ATTEMPT, PRIMARY_EXTERNAL_WAIT};
+use super::task_work::{read_saved_graph, SavedTaskGraphRow, SAVED_GRAPH_COLUMNS};
 use super::workspaces::WorkspaceRecord;
 use super::SqliteStore;
 use crate::pr_landing::{PrLanding, PrLandingId};
@@ -57,7 +55,7 @@ pub struct WorkFacts {
     pub held: bool,
     /// The Task's saved primary conversation, until it is completed.
     pub primary_session: Option<LfSessionId>,
-    pub primary: Option<PrimaryPosition>,
+    pub primary: Option<SavedTaskGraphRow>,
     pub primary_unended: bool,
     /// The primary Run's newest unended step.
     pub current_step: Option<CurrentStepFacts>,
@@ -297,11 +295,11 @@ fn work_facts_in(
         attempt = run_columns("g"),
     ))?;
     let mut rows = query.query(args)?;
-    let steps = super::runs::open_steps(conn)?;
+    let processes = super::runs::open_processes(conn)?;
     let mut works = Vec::new();
     while let Some(row) = rows.next()? {
         let primary = if row.get::<_, Option<String>>("run_id")?.is_some() {
-            Some(read_primary_position(&steps, row)?)
+            Some(read_saved_graph(&processes, row)?)
         } else {
             None
         };
@@ -334,8 +332,8 @@ fn work_facts_in(
         .iter()
         .filter_map(|facts| {
             let primary = facts.primary.as_ref()?;
-            primary.saved.breakpoint.as_ref()?;
-            Some(&primary.saved.run_id)
+            primary.breakpoint.as_ref()?;
+            Some(&primary.run_id)
         })
         .collect();
     if !stopped.is_empty() {
@@ -349,9 +347,7 @@ fn work_facts_in(
         }
         for facts in &mut works {
             if let Some(primary) = &facts.primary {
-                facts.checkpoints = checkpoints
-                    .remove(&primary.saved.run_id)
-                    .unwrap_or_default();
+                facts.checkpoints = checkpoints.remove(&primary.run_id).unwrap_or_default();
             }
         }
     }
@@ -371,8 +367,7 @@ mod tests {
         let store = test_fixture::open(&home.path().join("store.db")).unwrap();
         store.test_session("session_holder", &crate::session_record::new_artifact_key());
         let [running, open, ended, also, held] = [(); 5].map(|_| WorkId::new());
-        let [carrier, latest, previous, other, different_carrier, survivor] =
-            [(); 6].map(|_| LfProcessId::new());
+        let [latest, previous, other, survivor] = [(); 4].map(|_| LfProcessId::new());
         let repo = "repo_00000000000040008000000000000001";
         store
             .conn
@@ -416,15 +411,15 @@ mod tests {
                  VALUES('run_1','{running}','ws_00000000000000000000000000000001','{{}}','review',2),
                        ('run_ended','{open}',NULL,'{{}}','end',3),
                        ('run_wait','{held}',NULL,'{{}}','wait',3);
-                 UPDATE runs SET run_start=json_quote('cursor'),lf_process_id='{carrier}' WHERE run_id='run_1';
+                 UPDATE runs SET run_start=json_quote('cursor'),lf_process_id='{latest}' WHERE run_id='run_1';
                  INSERT INTO work_local(work_id,open_at) VALUES('{open}',5),('{ended}',NULL);
                  INSERT INTO run_attempts(lf_process_id,run_id,graph,compiled,started_at,ended_at)
                  VALUES('limit_attempt','run_1','review','{{}}',1,2);
                  INSERT INTO run_attempts(lf_process_id,run_id,graph,compiled,started_at,ended_at,
-                                          task_id,task_carrier_id)
-                 VALUES('{previous}','run_1','review','{{}}',1,2,'{running}','{carrier}'),
-                       ('{latest}','run_1','review','{{}}',2,3,'{running}','{carrier}'),
-                       ('{other}','run_1','review','{{}}',4,5,'{running}','{different_carrier}');
+                                          task_id)
+                 VALUES('{previous}','run_1','review','{{}}',1,2,'{running}'),
+                       ('{latest}','run_1','review','{{}}',2,3,'{running}'),
+                       ('{other}','run_1','review','{{}}',4,5,'{running}');
                  INSERT INTO run_steps(id,run_id,started_at,ended_at,graph_lf_process_id,
                                        node,iterations,lf_process_id)
                  VALUES('step_00000000000000000000000000000002','run_1',1,2,'limit_attempt',0,'[]','limit_old'),
@@ -476,7 +471,7 @@ mod tests {
         assert_eq!(works, expected, "an ended Workspace keeps no Work here");
         let watched = facts.works.iter().find(|work| work.work == open).unwrap();
         assert_eq!(
-            watched.primary.as_ref().unwrap().saved.run_id.as_str(),
+            watched.primary.as_ref().unwrap().run_id.as_str(),
             "run_ended"
         );
         assert!(watched.current_step.is_none());
@@ -488,10 +483,7 @@ mod tests {
             .iter()
             .find(|work| work.work == running)
             .unwrap();
-        assert_eq!(
-            carried.primary.as_ref().unwrap().saved.run_id.as_str(),
-            "run_1"
-        );
+        assert_eq!(carried.primary.as_ref().unwrap().run_id.as_str(), "run_1");
         let attempt = carried
             .primary
             .as_ref()
@@ -505,9 +497,12 @@ mod tests {
             panic!("expected the standing Run");
         };
         assert_eq!(position.latest_attempt.unwrap().id, latest);
-        assert_eq!(position.steps.len(), 1);
-        assert_eq!(position.steps[0].id, survivor);
-        assert_eq!(carried.primary.as_ref().unwrap().steps, position.steps);
+        assert_eq!(position.open_processes.len(), 1);
+        assert_eq!(position.open_processes[0].id, survivor);
+        assert_eq!(
+            carried.primary.as_ref().unwrap().open_processes,
+            position.open_processes
+        );
         let step = carried.current_step.as_ref().unwrap();
         assert_eq!(
             (step.id.as_str(), step.stop),

@@ -210,7 +210,7 @@ impl SqliteStore {
         Ok(())
     }
 
-    /// `-b` creation's launch reported by its carrier.
+    /// `-b` creation's launch result.
     pub fn record_creation_launch(&self, id: &str, result: &serde_json::Value) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         conn.execute("UPDATE creation_receipts SET milestone='started',launch=?2,updated_at=?3 WHERE request_id=?1 AND milestone='run_requested'",
@@ -264,7 +264,7 @@ fn recovery_in(
                 return Ok((Inspect, "Run admission is missing its recorded IDs"));
             };
             // A completed receipt names historical rows directly. A pending
-            // admission still needs the current slot to resume its carrier.
+            // admission still needs the current slot to resume startup.
             if receipt.milestone == "complete" {
                 let exists: bool = conn.query_row(
                     "SELECT EXISTS(
@@ -289,22 +289,6 @@ fn recovery_in(
                     Inspect,
                     "The admitted Workspace or Run was removed or replaced",
                 ));
-            }
-            if let Some(launch) = &receipt.launch {
-                let carrier = super::run_admission::AdmissionCarrier::deserialize(launch)?;
-                let still_carried: bool = conn.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM primary_runs WHERE task_id=?1 AND lf_process_id=?2)",
-                    params![task, carrier.carrier_id],
-                    |row| row.get(0),
-                )?;
-                if !still_carried
-                    && !super::run_admission::registered_in(conn, task, &carrier.carrier_id)?
-                {
-                    return Ok((
-                        Inspect,
-                        "The admitted carrier changed before registration could be confirmed",
-                    ));
-                }
             }
             Ok(match receipt.milestone.as_str() {
                 "admitted" | "placed" => (Continue, "Run admitted; startup pending"),

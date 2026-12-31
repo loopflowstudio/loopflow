@@ -25,9 +25,6 @@ pub enum RunOwner {
     GraphRun,
     /// `run_steps`: one step a Graph run spawned.
     GraphStep,
-    /// `runs`: the lf carrying a Task's run. It records no result of
-    /// its own; its Graph run's is the Task's.
-    TaskCarrier,
 }
 
 /// How a run ended, derived from its end, exit code and error.
@@ -94,16 +91,15 @@ impl Execution {
     }
 }
 
-/// The lf carrying a Task's run. `pid` and `os_started_at` name its OS
-/// process while it runs and are cleared at its end; the id stays, naming the
-/// run the next `lf task run` sets out from.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TaskCarrier {
+/// Launch facts captured before claiming a primary Run.
+#[derive(Debug)]
+pub struct GraphLaunch {
     pub id: LfProcessId,
-    pub pid: Option<u32>,
-    pub os_started_at: Option<i64>,
-    /// When retention found its OS process gone, having never exited itself.
-    pub died_at: Option<i64>,
+    pub started: ExecutionStart,
+    pub compiled: CompiledGraph,
+    pub repo: Option<String>,
+    pub cwd: Option<String>,
+    pub held_terminal: Option<loopflow_model::id::TerminalId>,
 }
 
 /// One step its Graph run started.
@@ -135,13 +131,6 @@ impl GraphStep {
             error: self.run.error.clone(),
         }
     }
-}
-
-/// How a new Graph attempt takes up a Run.
-#[derive(Debug, Clone, Copy)]
-pub enum GraphContinuation<'a> {
-    Standalone(&'a LfProcessId),
-    TaskCarrier(&'a LfProcessId),
 }
 
 /// One Graph run as it recorded itself.

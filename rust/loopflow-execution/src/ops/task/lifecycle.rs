@@ -67,7 +67,8 @@ async fn historical_branch_task(store: &SharedStore, branch: &str) -> OpsResult<
         .map_err(task_error)
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AbandonOutcome {
     pub label: String,
     pub cleaned: bool,
@@ -142,16 +143,19 @@ pub(super) async fn cleanup_abandoned(
     task: &Task,
     intent: Option<&TaskRetirement>,
     force: bool,
-) -> OpsResult<bool> {
+) -> OpsResult<()> {
     let cleanup = abandon_delivery(repo, store, task, intent, force).await;
     // Branch cleanup can fail after removing the checkout.
     let released = match intent {
         Some(intent) if intent.phase != "retired" => {
             super::retirement::retire_missing_checkout(&store.sqlite, intent)
         }
-        _ => Ok(false),
+        _ => Ok(true),
     };
-    cleanup.and(released)
+    if !cleanup.and(released)? {
+        return Err(task_error("Retained checkout without unmerged delivery"));
+    }
+    Ok(())
 }
 
 /// Reopening and retirement share this lock so cleanup cannot delete a reopened checkout.
@@ -164,7 +168,7 @@ pub(super) async fn finish_abandon(store: &SharedStore, task: &Task, force: bool
     let repo = repository_for_task(store, task)?;
     let intent = super::retirement::reconcile(&store.sqlite, &task.id)?;
     let cleanup = cleanup_abandoned(&repo, store, task, intent.as_ref(), force).await;
-    close.and(cleanup.map(drop))
+    close.and(cleanup)
 }
 
 async fn abandon_delivery(

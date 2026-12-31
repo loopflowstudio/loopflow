@@ -811,6 +811,40 @@ fn retirement_sweep_releases_missing_finished_checkouts_even_when_held() {
 }
 
 #[test]
+fn abandon_reports_retained_checkout_for_a_merged_pr() {
+    let _ledger = crate::journal::TestLedgerGuard::new();
+    let fixture = tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let store = crate::store::open_ephemeral_store(&StorageConfig::sqlite(
+            crate::store::default_db_path(),
+        ))
+        .await
+        .unwrap();
+        Workspace::with_store(Some(Arc::new(store))).await
+    });
+    fixture
+        .sql()
+        .execute(
+            "UPDATE tasks SET planning_state='started', planning_completed_at=NULL",
+            [],
+        )
+        .unwrap();
+    std::fs::remove_file(fixture.checkout.join("discard-me")).unwrap();
+
+    let outcome = super::super::task_abandon(
+        fixture.repo.path(),
+        fixture.task.id.as_str(),
+        false,
+        None,
+        None,
+    )
+    .unwrap();
+    assert!(!outcome.cleaned);
+    assert!(fixture.checkout.is_dir());
+    assert!(fixture.intent().abandoned);
+    assert_eq!(fixture.intent().phase, "waiting");
+}
+
+#[test]
 fn retirement_sweep_schedules_finished_checkouts_still_on_disk() {
     let _ledger = crate::journal::TestLedgerGuard::new();
     tokio::runtime::Runtime::new().unwrap().block_on(async {

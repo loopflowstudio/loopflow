@@ -1,5 +1,21 @@
 {
   "$defs": {
+    "AbandonOutcome": {
+      "additionalProperties": false,
+      "properties": {
+        "cleaned": {
+          "type": "boolean"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "cleaned"
+      ],
+      "type": "object"
+    },
     "Action": {
       "oneOf": [
         {
@@ -20995,7 +21011,7 @@
           "x-effect": "write",
           "x-replay": "idempotency_key",
           "x-result": {
-            "type": "string"
+            "$ref": "#/$defs/AbandonOutcome"
           },
           "x-runs": "here",
           "x-subscribable": false
@@ -22839,8 +22855,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 72,
-  "x-revision": 72,
+  "x-min-revision": 73,
+  "x-revision": 73,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

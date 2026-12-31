@@ -157,6 +157,7 @@ final class WorkWindow {
 
     private func write(_ action: WorkTriageAction, works: [WorkId], children: TaskChildChoice?) async {
         var undoable: [WorkId] = []
+        var retained: [String] = []
         var parents: [Work] = []
         var unanswered: [(work: Work, error: ServerError)] = []
         var failed = false
@@ -175,7 +176,8 @@ final class WorkWindow {
                     guard let run = store.currentRun(of: id) else { continue }
                     try await store.transport.pauseWork(id, run: run)
                 case .end(.abandon):
-                    let revisions = try await store.transport.abandonWork(id, children: children)
+                    let (revisions, receipt) = try await store.transport.abandonWork(id, children: children)
+                    if !receipt.cleaned { retained.append(work?.displayName ?? receipt.label) }
                     store.confirm(id, ended: true, at: revisions)
                 case .end(.complete):
                     guard let work else { throw Self.triageUnavailable }
@@ -216,14 +218,17 @@ final class WorkWindow {
             }))
         }
         // Recheck only refused parents so a failed selected child now appears.
-        if case .end(let ending) = action, let refusal = unanswered.first {
-            let refused = unanswered.reversed().map(\.work)
-            guard let question = await preview(ending, for: refused) else { return }
+        if case .end(let ending) = action, let refusal = unanswered.first,
+           let question = await preview(ending, for: unanswered.reversed().map(\.work)) {
             if question.preview.parents.isEmpty {
                 notices.post(store.triageFailure(action.verb, for: refusal.work.id, error: refusal.error))
             } else {
                 asking = question
             }
+        }
+        // Failed rows stay selected. A canceled row can already be gone from the open list.
+        if !retained.isEmpty {
+            notices.post(Notice(WorkEnding.retained(retained), key: "abandon-retained"))
         }
     }
 

@@ -201,10 +201,7 @@ async fn advance(store: &SharedStore, task: &Task) -> OpsResult<()> {
     }
     if intent.abandoned {
         let repo = super::repository_for_task(store, task)?;
-        if super::lifecycle::cleanup_abandoned(&repo, store, task, Some(&intent), false).await? {
-            return Ok(());
-        }
-        return Err(task_error("Retained checkout without unmerged delivery"));
+        return super::lifecycle::cleanup_abandoned(&repo, store, task, Some(&intent), false).await;
     }
     let checkout = Path::new(&intent.checkout);
     let _mutation = checkout

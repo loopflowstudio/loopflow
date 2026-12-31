@@ -59,13 +59,25 @@ struct LiveWorkTransportTests {
         }
     }
 
-    @Test(.timeLimit(.minutes(1)))
-    func abandonLeafRequiresConfirmation() async throws {
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    func abandonLeafRequiresConfirmation(dirty: Bool) async throws {
         let fixture = try WorkCLIFixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }
         try await fixture.prepare()
         let work = try await fixture.createWork("Drop this approach")
+        if dirty { _ = try await fixture.run(["work", "checkout", work.rawValue, "--json"]) }
         try await withLiveWindow(fixture, showing: work) { window in
+            let file: URL?
+            if dirty {
+                let tree = window.store.projection
+                let checkout = try #require(tree.checkouts(for: .work(work)).first)
+                let path = try #require(tree.workspace(checkout.place)?.value.path)
+                let unsaved = URL(fileURLWithPath: path).appendingPathComponent("unsaved")
+                try Data("keep".utf8).write(to: unsaved)
+                file = unsaved
+            } else {
+                file = nil
+            }
             await window.triage(.abandon, works: [work])
             let question = try #require(window.asking)
             #expect(question.preview.parents.isEmpty)
@@ -73,7 +85,12 @@ struct LiveWorkTransportTests {
             await window.answer(question, with: nil)
             #expect(try await window.store.detail(for: work).work.ended?.reason == .abandoned)
             #expect(window.asking == nil)
-            #expect(window.notices.current == nil)
+            if let file {
+                #expect(try Data(contentsOf: file) == Data("keep".utf8))
+                #expect(window.notices.event?.text == WorkEnding.retained(["Drop this approach"]))
+            } else {
+                #expect(window.notices.current == nil)
+            }
             #expect(!window.canUndoTriage)
         }
     }

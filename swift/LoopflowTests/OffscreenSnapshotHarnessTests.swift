@@ -127,6 +127,7 @@ struct OffscreenSnapshotHarnessTests {
         case endWorkAbandonChildren = "LoopflowMac.EndWorkSheet · Abandon with children"
         case endWorkAbandonBatch = "LoopflowMac.EndWorkSheet · Abandon batch"
         case sidebarTriage = "LoopflowMac.WorkWindowView · Sidebar triage"
+        case workNoticeAbandonRetained = "LoopflowMac.WorkWindowView · Abandoned with cleanup pending"
         case workNoticeLeafWaiting = "LoopflowMac.WorkWindowView · Leaf waiting for merge"
         case workNoticeParentPr = "LoopflowMac.WorkWindowView · Parent PR not merged"
         case workNoticeRefusal = "LoopflowMac.WorkWindowView · Refused completion"
@@ -204,7 +205,8 @@ struct OffscreenSnapshotHarnessTests {
             switch scene {
             case .fresh: .fresh
             case .work, .endWorkComplete, .endWorkCompleteFinish, .endWorkCompleteBatch,
-                 .endWorkAbandon, .endWorkAbandonChildren, .endWorkAbandonBatch, .workNoticeRefusal, .workNoticeParentPr,
+                 .endWorkAbandon, .endWorkAbandonChildren, .endWorkAbandonBatch,
+                 .workNoticeAbandonRetained, .workNoticeRefusal, .workNoticeParentPr,
                  .themeBanner, .indexAll, .repoScope, .workScope, .nestedScope, .sidebarTriage, .collapsedScope, .workArea,
                  .live, .files, .palette, .paletteAbandon, .shell, .staleShell, .endedShell, .staleTUI, .disconnectedTUI,
                  .disconnectedEndTUI, .replacedTUI, .endedTUI: .live
@@ -339,6 +341,7 @@ struct OffscreenSnapshotHarnessTests {
             Surface(group: "desktop", name: "end-work-abandon-children", scene: .endWorkAbandonChildren, viewports: [("sheet", 480, 240)]),
             Surface(group: "desktop", name: "end-work-abandon-batch", scene: .endWorkAbandonBatch, viewports: [("sheet", 480, 360)]),
             Surface(group: "desktop", name: "sidebar-triage", scene: .sidebarTriage, viewports: [("window", 840, 560)]),
+            Surface(group: "desktop", name: "work-notice-abandon-retained", scene: .workNoticeAbandonRetained, viewports: [("narrow", 840, 560)]),
             Surface(group: "desktop", name: "work-notice-leaf-waiting", scene: .workNoticeLeafWaiting, viewports: [("narrow", 840, 560)]),
             Surface(group: "desktop", name: "work-notice-parent-pr", scene: .workNoticeParentPr, viewports: [("narrow", 840, 560)]),
             Surface(group: "desktop", name: "work-notice-refusal", scene: .workNoticeRefusal, viewports: [("narrow", 840, 560)]),
@@ -513,6 +516,16 @@ struct OffscreenSnapshotHarnessTests {
                 } else {
                     endWorkSheet = EndWorkSheet(window: window, question: try #require(window.asking))
                 }
+            case .workNoticeAbandonRetained:
+                let window = try #require(fixture.page)
+                let transport = try #require(window.store.transport as? WorkFixtureTransport)
+                let siblings = window.store.projection.catalog.filter {
+                    ["Retain queued drafts", "Pair a second Mac"].contains($0.work.title)
+                }.map(\.id)
+                try #require(siblings.count == 2)
+                await transport.setRetainedAbandon(for: siblings)
+                await window.triage(.abandon, works: siblings)
+                await window.answer(try #require(window.asking), with: nil)
             case .shellCloseFailure:
                 let window = try #require(fixture.page)
                 let transport = try #require(window.store.transport as? WorkFixtureTransport)
@@ -784,7 +797,7 @@ struct OffscreenSnapshotHarnessTests {
                             if surface.scene == .shell { try? GhosttyManager.shared.applyTheme(previousTheme) }
                         }
                         switch surface.scene {
-                        case .work, .workNoticeRefusal, .workNoticeParentPr, .workNoticeLeafWaiting,
+                        case .work, .workNoticeAbandonRetained, .workNoticeRefusal, .workNoticeParentPr, .workNoticeLeafWaiting,
                              .repoScope, .workScope, .nestedScope, .sidebarTriage, .collapsedScope,
                              .fresh, .live, .kickoff, .land:
                             workWindow.showCompanion(.brief)
@@ -812,7 +825,8 @@ struct OffscreenSnapshotHarnessTests {
                         let alsoVisible: String? = switch surface.scene {
                         case .changes, .land: stage.question
                         case .sidebarTriage: "Abandon…"
-                        case .workNoticeRefusal, .workNoticeParentPr, .workNoticeLeafWaiting: try #require(workWindow.notices.event?.text)
+                        case .workNoticeAbandonRetained, .workNoticeRefusal, .workNoticeParentPr, .workNoticeLeafWaiting:
+                            try #require(workWindow.notices.event?.text)
                         default: nil
                         }
                         bitmap = try await renderMounted(WorkWindowView(window: workWindow),

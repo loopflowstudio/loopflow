@@ -37,6 +37,7 @@ actor WorkFixtureTransport: WorkTransport {
     private var setAside: SetAside = .known(repositories: [])
     private var feeds: [UUID: AsyncThrowingStream<Reading<FleetState>, any Error>.Continuation] = [:]
     private var attendWrite: (@Sendable (WorkId, Bool, String) async throws -> AttendReceipt)?
+    private var retainedAbandons: Set<WorkId> = []
     private var triageWrite: (@Sendable (String, WorkId) async throws -> Void)?
     private(set) var triageWrites: [(action: String, work: WorkId, children: TaskChildChoice?)] = []
     private(set) var sessionFeedOpens: [WorkTreeProjection.SessionAddress: Int] = [:]
@@ -361,6 +362,10 @@ actor WorkFixtureTransport: WorkTransport {
 
     private var prPhases: [WorkId: PrPhase] = [:]
 
+    func setRetainedAbandon(for ids: [WorkId]) {
+        retainedAbandons.formUnion(ids)
+    }
+
     func setPR(_ phase: PrPhase, for ids: [WorkId]) {
         for id in ids { prPhases[id] = phase }
     }
@@ -414,9 +419,12 @@ actor WorkFixtureTransport: WorkTransport {
         return (try setWorkEnded(work, reason: .completed), TaskCompletionReceipt(pending: nil, children: open.map { .string($0.id.rawValue) }))
     }
 
-    func abandonWork(_ work: WorkId, children: TaskChildChoice?) async throws -> Revisions? {
+    func abandonWork(_ work: WorkId, children: TaskChildChoice?) async throws
+        -> (revisions: Revisions?, receipt: AbandonOutcome) {
         try await recordTriage("abandon", work, children: children)
-        return try setWorkEnded(work, reason: .abandoned)
+        guard let node = works[work] else { throw FixtureError.missingWork }
+        let receipt = AbandonOutcome(label: node.displayName, cleaned: !retainedAbandons.contains(work))
+        return (try setWorkEnded(work, reason: .abandoned), receipt)
     }
 
     func reopenWork(_ work: WorkId) async throws -> Revisions? {

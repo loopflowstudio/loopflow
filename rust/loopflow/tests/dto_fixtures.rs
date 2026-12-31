@@ -3,6 +3,31 @@ use loopflow::lf::commands::waves::{Evidence, RoadmapSnapshot};
 const ROADMAP: &str = include_str!("../../../tests/fixtures/dto/roadmap_snapshot.json");
 
 #[test]
+fn abandon_outcome_requires_label_and_cleaned() {
+    use loopflow_execution::ops::task::AbandonOutcome;
+    use serde_json::{from_str, from_value, to_value, Value};
+
+    let cases: Value = from_str(include_str!(
+        "../../../tests/fixtures/dto/abandon_outcome.json"
+    ))
+    .unwrap();
+    for (case, cleaned) in [("cleaned", true), ("retained", false)] {
+        let wire = &cases[case];
+        let outcome: AbandonOutcome = from_value(wire.clone()).unwrap();
+        assert_eq!(outcome.cleaned, cleaned);
+        assert_eq!(to_value(outcome).unwrap(), *wire);
+        for field in ["label", "cleaned"] {
+            let mut missing = wire.clone();
+            missing.as_object_mut().unwrap().remove(field);
+            assert!(from_value::<AbandonOutcome>(missing).is_err(), "{field}");
+        }
+        let mut extra = wire.clone();
+        extra["reason"] = Value::Null;
+        assert!(from_value::<AbandonOutcome>(extra).is_err());
+    }
+}
+
+#[test]
 fn harness_catalog_requires_fields_and_keeps_the_discovery_error_nullable() {
     use loopflow::lf::commands::read::Read;
     use loopflow_model::contract::{HarnessCatalog, HarnessDetail};

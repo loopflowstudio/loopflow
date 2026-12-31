@@ -1190,6 +1190,45 @@ struct WorkDesktopNavigationTests {
         }
     }
 
+    @Test(arguments: [nil, ServerError(code: "conflict", failure: .sentence("Write refused"), data: .null),
+                      WorkDesktopNavigationTests.openChildren])
+    func abandonBatchReportsRetainedWorkEvenWhenAnotherWriteFails(failure: ServerError?) async throws {
+        try await withLiveFixture { window, fixture in
+            let tree = window.store.projection
+            let first = try #require(tree.catalog.first { $0.work.shortName == "fixture-4" }?.id)
+            let second = try #require(tree.catalog.first { $0.work.shortName == "fixture-5" }?.id)
+            window.setScope(tree.scopeParent(of: first))
+            let ordered = window.sidebarEntries.map(\.id)
+            for id in [first, second] {
+                window.selectSidebarWork(id, ordered: ordered, extending: false, toggling: true)
+            }
+            await fixture.setRetainedAbandon(for: [second])
+            await fixture.handleTriageWrites { _, work in
+                if work == first, let failure { throw failure }
+            }
+            await window.triage(.abandon, works: window.sidebarSelection)
+            await window.answer(try #require(window.asking), with: nil)
+            #expect(window.sidebarSelection == (failure == nil ? [] : [first]))
+            #expect(window.notices.event?.text == WorkEnding.retained(["fixture-5"]))
+            #expect(!window.canUndoTriage)
+        }
+    }
+
+    @Test func abandonBatchCountsOnlyRetainedWork() async throws {
+        try await withLiveFixture { window, fixture in
+            let works = window.store.projection.catalog.filter {
+                ["fixture-4", "fixture-5", "fixture-6"].contains($0.work.shortName)
+            }
+            let retained = Array(works.prefix(2))
+            await fixture.setRetainedAbandon(for: retained.map(\.id))
+            await window.triage(.abandon, works: works.map(\.id))
+            await window.answer(try #require(window.asking), with: nil)
+            #expect(await fixture.triageWrites.count == 3)
+            #expect(window.notices.posted == 1)
+            #expect(window.notices.event?.text == WorkEnding.retained(retained.map { $0.work.displayName }))
+        }
+    }
+
     @Test func refusedAbandonWithoutRemainingChildrenDoesNotRetry() async throws {
         try await withLiveFixture { window, fixture in
             let tree = window.store.projection

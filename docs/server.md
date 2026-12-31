@@ -596,7 +596,7 @@ The owning Machine needs a registered Git main checkout for `run.admit`,
 `run.continue`, `work.create`, turning Auto on, and answering a waiting
 checkpoint. If the saved path no longer resolves to a main Git checkout,
 cannot be read, or the registration was removed, the Machine refuses
-before launching a carrier or writing a Workspace, Run, receipt, or Auto mark.
+before starting a Run process or writing a Workspace, Run, receipt, or Auto mark.
 Admission never clones.
 
 The [refusal](../rust/loopflow-execution/tests/fixtures/dto/server/error_checkout_missing.json)

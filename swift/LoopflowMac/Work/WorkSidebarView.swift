@@ -383,8 +383,13 @@ private struct WorkSidebarRow: View {
     var body: some View {
         row
             .contextMenu {
-                ForEach(window.windowActions(for: .work(entry.id)), id: \.title) { action in
-                    Button(action.title, action: action.perform)
+                let sections = window.rowMenu(for: .work(entry.id))
+                ForEach(sections.indices, id: \.self) { index in
+                    if index > 0 { Divider() }
+                    ForEach(sections[index], id: \.title) { action in
+                        Button(action.title, action: action.perform)
+                            .disabled(!action.enabled)
+                    }
                 }
             }
             .onDrop(of: WorkDrop.types, isTargeted: $dropTargeted) { providers in

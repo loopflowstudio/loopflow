@@ -1046,6 +1046,58 @@ struct WorkDesktopNavigationTests {
         }
     }
 
+    @Test func rowAbandonAsksOnlyAboutTheClickedWorkAndKeepsMarksOnCancel() async throws {
+        try await withLiveFixture(WorkFixtureTransport(workCount: 7)) { window, fixture in
+            let tree = window.store.projection
+            let clicked = try #require(tree.catalog.first { $0.work.shortName == "fixture-4" }?.id)
+            window.setScope(tree.scopeParent(of: clicked))
+            let ordered = window.sidebarEntries.map(\.id)
+            let marked = Array(ordered.filter { $0 != clicked }.prefix(2))
+            try #require(marked.count == 2)
+            for id in marked {
+                window.selectSidebarWork(id, ordered: ordered, extending: false, toggling: true)
+            }
+
+            let menu = window.rowMenu(for: .work(clicked))
+            #expect(menu.last?.map(\.title) == ["Abandon Work…"])
+            let abandon = try #require(menu.last?.first)
+            try #require(abandon.enabled)
+            abandon.perform()
+            try await awaitWorkChange { window.asking != nil }
+            let question = try #require(window.asking)
+            #expect(question.ending == .abandon)
+            #expect(question.works.map(\.id) == [clicked])
+            #expect(window.rowMenu(for: .work(clicked)).last?.first?.enabled == false)
+            try EndWorkSheet(window: window, question: question).inspect().find(button: "Cancel").tap()
+            #expect(window.asking == nil)
+            #expect(window.sidebarSelection == marked)
+            #expect(await fixture.triageWrites.isEmpty)
+        }
+    }
+
+    @Test func rowAbandonRequiresOpenWorkInARepositoryAndDisablesOffline() async throws {
+        let sample = try PortfolioFixture(largeCatalog: false) { records in
+            records[3]["ended"] = ["at": 1, "reason": "completed"] as [String: Any]
+        }
+        try await withPalette(sample.snapshot) { window, _ in
+            let places: [ViewAddress.Place] = [
+                .work(sample.list.works[1].id), .work(sample.list.works[3].id), .work(WorkId("outside")),
+                .workspace(machineId: "desk", id: WorkspaceId(rawValue: "ws_unbound")),
+                .session(machineId: "desk", id: "session_unbound"),
+            ]
+            for place in places {
+                #expect(window.rowMenu(for: place).count == 1)
+            }
+            let offline = try #require(window.rowMenu(for: .work(WorkId("stale"))).last?.first)
+            #expect(offline.title == "Abandon Work…" && !offline.enabled)
+
+            let id = WorkId("working")
+            window.store.confirm(id, ended: true, at: Revisions(["planning": .max]))
+            #expect(window.rowMenu(for: .work(id)).count == 1)
+            #expect(!window.canTriage(.abandon, selection: [id]))
+        }
+    }
+
     @Test func childlessAbandonWritesOnlyEligibleWorkWithoutAnotherPreview() async throws {
         try await withLiveFixture { window, fixture in
             let tree = window.store.projection
@@ -1062,6 +1114,10 @@ struct WorkDesktopNavigationTests {
             await window.answer(cancelled, with: nil)
             #expect(await fixture.triageWrites.isEmpty)
             await fixture.fail(.completion, with: RegistryQueryError("Unexpected second preview"))
+            await fixture.handleTriageWrites { [weak window] _, id in
+                let enabled = await window?.rowMenu(for: .work(id)).last?.first?.enabled
+                #expect(enabled == false)
+            }
             await window.answer(question, with: nil)
             let writes = await fixture.triageWrites
             #expect(writes.map(\.work) == [work])

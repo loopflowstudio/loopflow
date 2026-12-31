@@ -309,10 +309,15 @@ final class WorkStore {
         if let remaining { pendingEnded = remaining }
     }
 
+    func triageSubject(_ id: WorkId) -> Work? {
+        guard let work = projection.work(id), ended(id) == false, !work.isRepository,
+              projection.ancestors(of: id).contains(where: \.isRepository) else { return nil }
+        return work
+    }
+
     func canApply(_ action: WorkTriageAction, to id: WorkId) -> Bool {
         if action == .unattend { return isAttended(id) && canSetAttended(id) }
-        guard let work = projection.work(id), work.ended == nil, !work.isRepository,
-              projection.ancestors(of: id).contains(where: \.isRepository) else { return false }
+        guard let work = triageSubject(id) else { return false }
         if action == .pause && currentRun(of: id) == nil { return false }
         if let owner = work.owner?.machineId { return isLive(owner) }
         let reports = projection.states[id] ?? []

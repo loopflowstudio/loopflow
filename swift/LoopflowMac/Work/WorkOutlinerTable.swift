@@ -290,17 +290,20 @@ struct WorkOutlinerTable: NSViewRepresentable {
                 item.toolTip = window.store.attendanceHelp(id)
                 item.representedObject = (id, !attended)
                 item.isEnabled = !window.triaging && window.store.canSetAttended(id)
-                menu.addItem(.separator())
             }
-            for action in window.windowActions(for: place) {
-                let item = menu.addItem(withTitle: action.title, action: #selector(windowAction(_:)), keyEquivalent: "")
-                item.target = self
-                item.representedObject = action.perform
+            for section in window.rowMenu(for: place) {
+                if menu.numberOfItems > 0 { menu.addItem(.separator()) }
+                for action in section {
+                    let item = menu.addItem(withTitle: action.title, action: #selector(rowAction(_:)), keyEquivalent: "")
+                    item.target = self
+                    item.isEnabled = action.enabled
+                    item.representedObject = action.perform
+                }
             }
             return menu
         }
 
-        @objc private func windowAction(_ sender: NSMenuItem) {
+        @objc private func rowAction(_ sender: NSMenuItem) {
             (sender.representedObject as? @MainActor () -> Void)?()
         }
 

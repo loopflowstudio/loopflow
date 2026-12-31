@@ -1254,7 +1254,7 @@ extension WorkStore {
 }
 
 @MainActor
-func failedRouting(_ window: WorkWindow, _ transport: WorkFixtureTransport) async throws -> some View {
+func failedRouting(_ window: WorkWindow, _ transport: WorkFixtureTransport) async throws -> WorkRoutingMatrixView {
     let task = try #require(window.store.projection.catalog(matching: "record-run").last?.id)
     let root = try #require(window.store.projection.ancestors(of: task).last)
     await transport.fail(.routing, with: .init("Check the routing file.", machine: "yaml: line 8: invalid key"))

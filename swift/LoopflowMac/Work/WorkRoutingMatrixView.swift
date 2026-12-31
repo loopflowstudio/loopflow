@@ -117,8 +117,8 @@ struct WorkRoutingTable: View {
                         GridRow {
                             Text(skill).font(Typography.textStrong)
                             Text(cells?.agent ?? "").font(Typography.mono)
-                            Text(cells?.then ?? "").font(Typography.meta).foregroundStyle(palette.textSecondary)
-                            Text(cells?.source ?? "").font(Typography.meta).foregroundStyle(palette.textSecondary)
+                            MetaText(cells?.then)
+                            MetaText(cells?.source)
                             Text(stats?.turns.formatted() ?? "—")
                             Text(tokens?.formatted() ?? "—")
                             Text(spend).accessibilityLabel("Spend: \(spend)")

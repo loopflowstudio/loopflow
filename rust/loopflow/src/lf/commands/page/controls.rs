@@ -53,31 +53,29 @@ pub(super) fn extract(document: &Html, source: &Source, path: &str) -> Result<Ve
             let Some(id) = element.attr(attribute) else {
                 continue;
             };
+            let binding = Binding(element, attribute, id);
+            // The runtime shares a pick by kind and ID. Replies lose both.
+            if let Some(first) = picks.insert((attribute, id), binding) {
+                let [first, second] = describe(source, [first, binding]);
+                bail!(
+                    "{second} repeats the control on {first}. A pick in one selects both. Give each control a distinct id"
+                );
+            }
+
             let label = element
                 .attr("data-label")
                 .filter(|s| !s.is_empty())
                 .unwrap_or(id);
             let reply = one_line(label);
-
-            // The runtime shares a pick by kind and ID. Replies lose both.
-            if let Some(first) = picks.insert((attribute, id), element) {
-                let repeated_tag =
-                    first.value().name() == element.value().name() && !in_example(first);
-                bail!(
-                    "{} repeats the control on {}. A pick in one selects both. Give each control a distinct id",
-                    describe(source, element, attribute, id, usize::from(repeated_tag)),
-                    describe(source, first, attribute, id, 0),
-                );
-            }
             let reference = format!("`{path}` § {reply}: ");
-            if let Some((first, attr, key)) = replies.insert(reply, (element, attribute, id)) {
+            if let Some(first) = replies.insert(reply, binding) {
+                let [first, second] = describe(source, [first, binding]);
                 bail!(
-                    "{} and {} both reply as {:?}. Give each control a distinct data-label",
-                    describe(source, element, attribute, id, 0),
-                    describe(source, first, attr, key, 0),
-                    one_line(label),
+                    "{second} and {first} both reply as {:?}. Give each control a distinct data-label",
+                    one_line(label)
                 );
             }
+
             let options = match kind {
                 Kind::Question => Vec::new(),
                 Kind::Choice | Kind::Multiselect => element
@@ -98,38 +96,36 @@ pub(super) fn extract(document: &Html, source: &Source, path: &str) -> Result<Ve
     Ok(controls)
 }
 
-// The compiler scanner skips examples in pre/code. A missing line must
-// never suppress a collision found in the rendered DOM.
-fn in_example(element: ElementRef<'_>) -> bool {
-    element
-        .ancestors()
-        .filter_map(ElementRef::wrap)
-        .any(|ancestor| matches!(ancestor.value().name(), "pre" | "code"))
-}
+#[derive(Clone, Copy)]
+struct Binding<'a>(ElementRef<'a>, &'static str, &'a str);
 
-fn describe(
-    source: &Source,
-    control: ElementRef<'_>,
-    attribute: &str,
-    id: &str,
-    occurrence: usize,
-) -> String {
-    let tag = control.value().name();
-    let element = format!("<{tag} {attribute}={id:?}>");
-    if in_example(control) {
-        return element;
-    }
-    let site = html::tags(source)
-        .filter(|t| !t.closing && t.site.name.eq_ignore_ascii_case(tag))
-        .filter(|t| {
-            t.attribute(attribute)
-                .is_some_and(|(_, value)| html::unescape_html_attr(value) == id)
-        })
-        .nth(occurrence);
-    match site {
-        Some(t) => format!("line {}: {element}", t.site.line),
-        None => element,
-    }
+fn describe(source: &Source, pair: [Binding<'_>; 2]) -> [String; 2] {
+    // Match each source attribute once, even when both are on the same tag.
+    let mut used_offset = None;
+    pair.map(|Binding(element, attribute, id)| {
+        let name = element.value().name();
+        let tag = format!("<{name} {attribute}={id:?}>");
+        // The scanner skips examples even when the browser renders a control.
+        if element
+            .ancestors()
+            .filter_map(ElementRef::wrap)
+            .any(|ancestor| matches!(ancestor.value().name(), "pre" | "code"))
+        {
+            return tag;
+        }
+        for candidate in
+            html::tags(source).filter(|t| !t.closing && t.site.name.eq_ignore_ascii_case(name))
+        {
+            let Some((range, value)) = candidate.attribute(attribute) else {
+                continue;
+            };
+            if used_offset != Some(range.start) && html::unescape_html_attr(value) == id {
+                used_offset = Some(range.start);
+                return format!("line {}: {tag}", candidate.site.line);
+            }
+        }
+        tag
+    })
 }
 
 fn option(button: ElementRef<'_>) -> OptionRow {

@@ -1264,21 +1264,38 @@ Machine refuses, the row returns and a Notice explains why for six seconds.
 To reopen a Task completed without a child choice, press **⌘Z** on Desktop
 or choose **Undo** on iOS.
 
-In the Desktop sidebar or Review’s **Open merged** list, **Complete** asks
-what to do with open children before writing. One sheet lists them by parent.
-Your choice applies to the whole selection.
+In the Desktop sidebar or Review’s **Open merged** list, **Complete** checks
+the Machine first (`work.completion`) before writing anything—even when
+Desktop’s local tree is stale because a child was filed from another terminal.
+If the Machine is unreachable for that check, Desktop posts a Notice, writes
+nothing, and keeps the selection. If no selected Work has unselected open
+children, Desktop completes the selection immediately.
 
-- The default action moves children and their subtrees to the nearest open
-  ancestor and keeps them open. The button names the destination, such as
-  **Move Children to Platform** or **Move Children to Top Level**. For
-  multiple destinations it reads **Move Children Up**.
-- **Abandon Children** marks descendants with merged PRs done and abandons
-  the rest, including open grandchildren. The Machine refuses to complete a
-  parent if any descendant it would abandon has live work.
+Otherwise, one sheet lists the open children by parent, and your choice applies
+to the whole selection:
+
+- **When any open descendant is unmerged or unstarted:** the default action
+  moves direct children and their subtrees to the nearest open ancestor and
+  keeps them open (**Move Children to Platform**, **Move Children to Top
+  Level**, or **Move Children Up** when parents move to different places).
+  **Abandon Children** marks descendants with merged PRs done and abandons
+  the rest, including open grandchildren (noted inline when present). The
+  Machine refuses to complete a parent if any descendant it would abandon has
+  live work.
+- **When every open descendant’s PR has merged:** **Finish Children** becomes
+  the default action with no destructive button, marking every shown descendant
+  done (“Every open child’s PR has merged. Finishing marks them done.”).
+  **Move Children to …** sits beside it as a neutral option.
 - **Cancel** keeps the selection and writes nothing.
 
-Desktop completes selected children first. If one fails or Desktop sees a new
-child, it asks about the remaining children before completing the parent.
+Desktop completes selected children first and sends the descendants shown in
+the sheet with each parent write. For example, if a new child is filed from
+another terminal while the sheet is open—or a selected child fails to
+complete—the Machine writes nothing for that parent and refuses with
+`open_children`. Desktop fetches a fresh preview for the unanswered parents and
+reopens the sheet listing the updated children instead of posting a refusal
+Notice. Leaves completed earlier in the batch stay completed and remain **⌘Z**
+undoable.
 
 After a successful batch, the Notice offers **Reopen** for parents that
 needed a child choice. **⌘Z** still reopens other Tasks completed in that

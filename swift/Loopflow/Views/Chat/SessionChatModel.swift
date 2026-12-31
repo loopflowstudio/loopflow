@@ -165,7 +165,9 @@ public final class SessionChatModel {
     var lastVisibleKey: ChatItemKey? {
         didSet { if oldValue != lastVisibleKey { reportReadingPlace() } }
     }
-    var restoringPlace: ChatItemKey?
+    var restoringPlace: ChatItemKey? {
+        didSet { if restoringPlace != oldValue { chatViewport = nil } }
+    }
     @ObservationIgnored var chatViewport: SavedViewport?
     @ObservationIgnored var tuiEntry: (offset: Int, atBottom: Bool)?
     @ObservationIgnored private var localReadingSavedAt: Date?
@@ -412,6 +414,14 @@ public final class SessionChatModel {
     var detachedReadingPlace: ChatItemKey? {
         guard !isFollowingLatest else { return nil }
         return restoringPlace ?? lastVisibleKey ?? lastReportedPlace ?? lastSeenKey
+    }
+
+    func chatUnmounted(at viewport: SavedViewport?) {
+        // Rapid navigation can unmount the initial tail layout before the
+        // restore runs. An intentional scroll would have cleared restoringPlace.
+        guard restoringPlace == nil, let place = detachedReadingPlace else { return }
+        restoringPlace = place
+        chatViewport = viewport
     }
 
     private func reportReadingPlace() {
@@ -756,7 +766,6 @@ public final class SessionChatModel {
 
     public func setFollowingLatest(_ following: Bool) {
         restoringPlace = nil
-        chatViewport = nil
         isFollowingLatest = following
         if following { lastSeenKey = latestKey }
         reportReadingPlace()

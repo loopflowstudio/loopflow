@@ -103,7 +103,7 @@ final class SessionTranscriptStore {
 
     @ObservationIgnored private var window = SessionTranscriptWindow()
     // SwiftUI can mount a replacement before dismantling the previous host
-    // of the same Session, for example when zooming a pane.
+    // of the same Session.
     @ObservationIgnored private var hosts: [UUID: Presentation] = [:]
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var pendingTail: Tail?

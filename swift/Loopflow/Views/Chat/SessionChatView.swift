@@ -490,7 +490,7 @@ public struct SessionChatView: View {
             .scrollTargetLayout()
             .padding(.vertical, Spacing.md)
             .readingColumn(density)
-            .background { model.transcriptScroll.marker() }
+            .background { model.transcriptScroll.marker(unmounting: model.chatUnmounted) }
             .coordinateSpace(name: Space.transcript)
         }
         .chatTranscriptInteraction {
@@ -513,7 +513,6 @@ public struct SessionChatView: View {
             }
             model.followContinuity(to: target)
             if case .item = target {
-                model.chatViewport = nil
                 restoredViewport = saved
                 if saved == nil {
                     position.scrollTo(id: ChatTimelineTarget.row(target), anchor: .bottom)

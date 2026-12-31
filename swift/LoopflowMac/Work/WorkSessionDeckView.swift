@@ -51,10 +51,7 @@ final class WorkSessionDeckStore {
         switch mode {
         case .tui:
             terminalModes.insert(address)
-            if let model {
-                model.saveChatViewport()
-                surfaces.enterTerminal(address.terminal, from: model)
-            }
+            if let model { surfaces.enterTerminal(address.terminal, from: model) }
         case .chat:
             terminalModes.remove(address)
             if let model { surfaces.returnToChat(address.terminal, model: model) }

@@ -38,10 +38,14 @@ The Rust phase test proves all five `PrPhase` variants (including `Abandoned` wi
 
 Pass 1 complete in `2dfc9b0a46` with the doc example in `c467054d97`. All 12 focused Rust tests, 3 Desktop navigation tests and 97 screenshot cases passed. Inspected all three `.lf/scratch/screenshots/desktop-work-notice-parent-pr-narrow-*.png` images at 840×560. The fixture uses “Resume after sleep” and the pause/resume CLI test opens PR #42.
 
+Built concept review at `0bb41ecfca`: outcome holds, no review targets raised. Reran `commands::waves::tests` (19 pass) after the compress commit.
+
 ## Deferred findings
 
 For `ship-review`; none blocks this change. Detail in `.lf/scratch/concept-review.html`.
 
+- **Pending line hides a failed GitHub read while the PR row blocks.** `task_complete` and `settle_completion` store the read error (`ops/task.rs:2446`, `:2842`), but `completion_pending_text` prints the PR sentence whenever the row is unmerged. The failing command still prints the real error; `lf work show` afterwards does not. Showing both needs a typed stored reason, not a string. Note, not a fix.
+- **Notice fixture names PR #1979 on a scene whose Workspace still offers Publish.** It tests framing, not phases. Note.
 - **Two recoveries for a closed PR.** The row action (`ops/task_actions.rs:167`) says `reopen the same PR or abandon the Task`; the refusal says `publish again or abandon the Task`. Both are true; only `publish again` works for a closed row with no GitHub number. Aligning the row action is about five lines plus pinned test strings.
 - **Queued leaf completion reads as a failure** (question 5): `Error:`, `couldn't be completed`, and `Retry: lf task complete …` for a request that settles on merge. Also the retry names `lf task complete` where docs say `lf work complete`.
 - **At the end with a Workspace and no diff.** A held Task reads ``Task is at the end. `lf task complete X` finishes it.`` and the command then refuses on its `Working` row (`task_graph_launch_tests.rs:205-215`). Whether an unpublished row with nothing to deliver should block completion is a rule change.

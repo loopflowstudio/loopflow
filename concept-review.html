@@ -1153,207 +1153,154 @@ button.lf-mark-number {
 <main class="lf-page">
 <h1>Concept review: completion refusal wording (20d976)</h1>
 
-<p>Area: what a person reads when <code>lf work complete</code> or Desktop's Complete meets a Task whose pull request has not merged, on one Machine with Desktop attached. This is a plan review: <code>HEAD</code> is the base commit and no code exists yet. Three fixes went straight into <code>.lf/scratch/plan.md</code>; nothing here blocks implementation.</p>
+<p>Area: what a person reads when <code>lf work complete</code> or Desktop's Complete meets a Task whose pull request has not merged, on one Machine with Desktop attached. This is a built review of <code>0bb41ecfca</code> (four commits over <code>main</code>). The outcome in <code>.lf/scratch/plan.md</code> holds; nothing found here blocks it. Decision: <strong>advance</strong>.</p>
 
 <section data-region="concepts">
 <h2>Domain vs code concepts</h2>
 <table>
-<thead><tr><th>Domain</th><th>Code</th><th>Verdict</th></tr></thead>
+<thead><tr><th>Domain</th><th>Code at HEAD</th><th>Verdict</th></tr></thead>
 <tbody>
-<tr><td>A Task has zero or one pull request</td><td>A <code>TaskPr</code> row exists from Workspace creation; <code>PrPhase::Working</code> means "zero pull requests, one Workspace"</td><td><strong>Plan matches.</strong> "No pull request has been published" says what the row is. The old "its pull request has not merged" named a PR that does not exist.</td></tr>
-<tr><td>The reader already knows which Task</td><td><code>completion_refusal(pr, identifier)</code> opens with <code>Task {id} cannot complete:</code>; one caller passes <code>work_label</code>, three pass <code>task.identifier</code></td><td><strong>Plan matches.</strong> Dropping the parameter also removes that label disagreement.</td></tr>
-<tr><td>The sentence is something a person reads</td><td><code>TaskActionEvidence.completion_refusal: Option&lt;&amp;str&gt;</code> carries it to a branch that cannot run</td><td><strong>Mismatch, fixed in plan.</strong> See below.</td></tr>
-<tr><td>A pending completion says why it is pending now</td><td><code>work_local.completion_error</code> stores the sentence as of the request</td><td><strong>Mismatch, fixed in plan.</strong> Phase-specific wording makes the stored copy able to lie.</td></tr>
-<tr><td>Rust owns state sentences</td><td>Plan had <code>WorkFixtureTransport</code> switch on <code>prPhases</code> to mirror every Rust phase sentence</td><td><strong>Mismatch, fixed in plan.</strong> Tests only set <code>.open</code>; the fixture throws one literal.</td></tr>
-<tr><td>"Completion requested, waiting for the merge" vs "completion refused"</td><td>One sentence and one error serve both: a leaf queues the request, a parent with children queues nothing</td><td><strong>Open product question</strong>, already recorded as question 5. Not this work.</td></tr>
+<tr><td>A Task has zero or one pull request, and the refusal says which state it is in</td><td><code>completion_refusal(pr)</code> matches on <code>PrPhase</code>; the PR is the subject and carries its number when GitHub has one</td><td><strong>Aligned.</strong> A <code>Working</code> row reads "No pull request has been published" instead of naming a PR that does not exist.</td></tr>
+<tr><td>The reader already knows which Task</td><td>The <code>identifier</code> parameter and the <code>Task {id} cannot complete:</code> wrapper are gone; the function is private to <code>ops::task</code></td><td><strong>Aligned.</strong> The CLI prints the sentence after <code>Error:</code>; the Notice puts the title in front once.</td></tr>
+<tr><td>One owner for "does this PR block completion"</td><td><code>TaskPr::blocks_completion()</code> (<code>phase != Merged</code>); the phase test asserts <code>refusal.is_some() == pr.blocks_completion()</code> for every row it builds</td><td><strong>Aligned.</strong> The sentence and the storage predicate cannot disagree silently.</td></tr>
+<tr><td>The sentence is something a person reads</td><td><code>TaskActionEvidence.completion_refusal</code> and <code>finished_action</code> are deleted; <code>derive_task_condition</code> reads <code>latest_pr_phase</code></td><td><strong>Aligned.</strong> The sentence no longer travels as a boolean in disguise.</td></tr>
+<tr><td>A pending completion says why it is pending now</td><td><code>completion_pending_text(task, pr, stored)</code> prints the current PR sentence while the PR blocks, else the stored reason</td><td><strong>Aligned, with one narrowing</strong> (finding 1): a stored non-PR reason is hidden while the PR row still blocks.</td></tr>
+<tr><td>Rust owns state sentences</td><td><code>WorkFixtureTransport</code> throws one literal; Swift asserts whole Notice strings</td><td><strong>Aligned.</strong></td></tr>
+<tr><td>"Completion requested, waiting for the merge" vs "completion refused"</td><td>One sentence and one error serve both</td><td><strong>Open product question</strong> (question 5). Not this work.</td></tr>
 </tbody>
 </table>
 </section>
 
+<section data-region="targets">
+<h2>Review targets</h2>
+<p><code>plan.md</code> carried no <code>## Review targets</code> into this pass. Against its outcome table and acceptance check:</p>
+<table>
+<thead><tr><th>Claim</th><th>Evidence</th><th></th></tr></thead>
+<tbody>
+<tr><td>Six sentences plus <code>None</code> for <code>Merged</code></td><td><code>completion_refusal_tracks_the_blocking_pr_phase</code> asserts each exact string (<code>.lf/scratch/rust-unit.log</code>)</td><td>Met</td></tr>
+<tr><td>CLI prints <code>Error: PR #N has not merged; …</code> and nothing else</td><td><code>session_cli_tests</code>, <code>pr_tests</code>, <code>task_graph_launch_tests</code> now compare the whole trimmed stderr</td><td>Met</td></tr>
+<tr><td>Pending line follows the PR row after publication</td><td><code>completion_pending_follows_publication_without_a_retry</code>: request on <code>Working</code>, publish, snapshot reads the <code>Open</code> sentence</td><td>Met</td></tr>
+<tr><td>Notice names the Task once</td><td>Three <code>WorkDesktopNavigationTests</code> compare the whole Notice; capture below</td><td>Met</td></tr>
+<tr><td>Compress commit kept task detail behavior</td><td>Every reader of merge request, CI, and presentation is gated on <code>PrPhase::Open</code> (<code>phase_action</code>, <code>next_move_for_task</code>); 19 <code>waves::tests</code> pass at <code>HEAD</code>, rerun in this review</td><td>Met</td></tr>
+</tbody>
+</table>
+<img width="1680" height="1120" data-lf-src="screenshots/desktop-work-notice-parent-pr-narrow-loopflow-light.png"  alt="Desktop Notice reading: Resume after sleep couldn't be completed: PR #1979 has not merged; merge it or abandon the Task">
+<p>Full CLI and Swift suites are left to gate and CI.</p>
+</section>
+
 <section data-region="biggest">
-<h2>Biggest mismatch: the sentence travels to a row that cannot show it, and misses the line that does</h2>
-
-<p>The plan listed <code>finished_action</code> as a consumer ("on the Task's own row"). It is not one. <code>Finished::of</code> yields a value only for a merged PR or for no PR at the end of the Graph. <code>completion_refusal</code> yields a sentence only for a PR that is present and unmerged. The two never hold together, so the refusal branch is dead and the field's one live reader asks only <code>.is_some()</code>.</p>
-
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task_actions.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task_actions.rs</span><span class="lf-codeblock-range">:184-205</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="184"><td class="lf-ln lf-ln-single">184</td><td>    AtEnd,</td></tr>
-<tr class="lf-code-row" data-line="185"><td class="lf-ln lf-ln-single">185</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="186"><td class="lf-ln lf-ln-single">186</td><td></td></tr>
-<tr class="lf-code-row" data-line="187"><td class="lf-ln lf-ln-single">187</td><td>impl Finished {</td></tr>
-<tr class="lf-code-row" data-line="188"><td class="lf-ln lf-ln-single">188</td><td>    /// `None` while the Task still has work of its own (including a parked</td></tr>
-<tr class="lf-code-row" data-line="189"><td class="lf-ln lf-ln-single">189</td><td>    /// breakpoint), or is closed.</td></tr>
-<tr class="lf-code-row" data-line="190"><td class="lf-ln lf-ln-single">190</td><td>    pub fn of(</td></tr>
-<tr class="lf-code-row" data-line="191"><td class="lf-ln lf-ln-single">191</td><td>        status: TaskState,</td></tr>
-<tr class="lf-code-row" data-line="192"><td class="lf-ln lf-ln-single">192</td><td>        pr: Option&lt;PrPhase&gt;,</td></tr>
-<tr class="lf-code-row" data-line="193"><td class="lf-ln lf-ln-single">193</td><td>        at_end: bool,</td></tr>
-<tr class="lf-code-row" data-line="194"><td class="lf-ln lf-ln-single">194</td><td>        at_breakpoint: bool,</td></tr>
-<tr class="lf-code-row" data-line="195"><td class="lf-ln lf-ln-single">195</td><td>    ) -&gt; Option&lt;Self&gt; {</td></tr>
-<tr class="lf-code-row" data-line="196"><td class="lf-ln lf-ln-single">196</td><td>        if status.is_terminal() || at_breakpoint {</td></tr>
-<tr class="lf-code-row" data-line="197"><td class="lf-ln lf-ln-single">197</td><td>            return None;</td></tr>
-<tr class="lf-code-row" data-line="198"><td class="lf-ln lf-ln-single">198</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="199"><td class="lf-ln lf-ln-single">199</td><td>        match pr {</td></tr>
-<tr class="lf-code-row" data-line="200"><td class="lf-ln lf-ln-single">200</td><td>            Some(PrPhase::Merged) =&gt; Some(Self::Merged),</td></tr>
-<tr class="lf-code-row" data-line="201"><td class="lf-ln lf-ln-single">201</td><td>            None if at_end =&gt; Some(Self::AtEnd),</td></tr>
-<tr class="lf-code-row" data-line="202"><td class="lf-ln lf-ln-single">202</td><td>            _ =&gt; None,</td></tr>
-<tr class="lf-code-row" data-line="203"><td class="lf-ln lf-ln-single">203</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="204"><td class="lf-ln lf-ln-single">204</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="205"><td class="lf-ln lf-ln-single">205</td><td></td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task_actions.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task_actions.rs</span><span class="lf-codeblock-range">:221-231</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="221"><td class="lf-ln lf-ln-single">221</td><td>fn finished_action(finished: Finished, evidence: &amp;TaskActionEvidence) -&gt; TaskActionModel {</td></tr>
-<tr class="lf-code-row" data-line="222"><td class="lf-ln lf-ln-single">222</td><td>    if evidence.open_children == 0 {</td></tr>
-<tr class="lf-code-row" data-line="223"><td class="lf-ln lf-ln-single">223</td><td>        if let Some(refusal) = evidence.completion_refusal {</td></tr>
-<tr class="lf-code-row" data-line="224"><td class="lf-ln lf-ln-single">224</td><td>            return action(TaskAction::NoAction, refusal);</td></tr>
-<tr class="lf-code-row" data-line="225"><td class="lf-ln lf-ln-single">225</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="226"><td class="lf-ln lf-ln-single">226</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="227"><td class="lf-ln lf-ln-single">227</td><td>    action(</td></tr>
-<tr class="lf-code-row" data-line="228"><td class="lf-ln lf-ln-single">228</td><td>        TaskAction::NoAction,</td></tr>
-<tr class="lf-code-row" data-line="229"><td class="lf-ln lf-ln-single">229</td><td>        finished.reason(evidence.open_children),</td></tr>
-<tr class="lf-code-row" data-line="230"><td class="lf-ln lf-ln-single">230</td><td>    )</td></tr>
-<tr class="lf-code-row" data-line="231"><td class="lf-ln lf-ln-single">231</td><td>}</td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/waves.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/waves.rs</span><span class="lf-codeblock-range">:2329-2332</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="2329"><td class="lf-ln lf-ln-single">2329</td><td>    let unresolved_execution = runtime.is_some_and(|runtime| {</td></tr>
-<tr class="lf-code-row" data-line="2330"><td class="lf-ln lf-ln-single">2330</td><td>        (runtime.owner.is_some() &amp;&amp; !runtime.status.is_terminal())</td></tr>
-<tr class="lf-code-row" data-line="2331"><td class="lf-ln lf-ln-single">2331</td><td>            || action_evidence.is_some_and(|evidence| evidence.completion_refusal.is_some())</td></tr>
-<tr class="lf-code-row" data-line="2332"><td class="lf-ln lf-ln-single">2332</td><td>            || execution.is_some_and(|execution| {</td></tr>
-</tbody></table></div></div>
-
-<p>Meanwhile the line a person does read, <code>Completion pending: …</code> in <code>lf work show</code>, prints a stored copy. Request completion on a leaf before publishing, then publish: the row moves <code>Working → Open</code> through <code>RESERVE_WORKSPACE_PR</code>, which does not touch the stored reason, and the screen keeps saying no pull request has been published. Before this change the sentence was phase-blind, so it could not go stale.</p>
+<h2>Biggest mismatch, now closed: the sentence went to a row that could not show it</h2>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p><strong>Plan as written</strong></p>
-    <ul>
-      <li><code>snapshot.rs:151</code> and <code>waves.rs:2088</code> keep calling <code>completion_refusal</code> to fill <code>TaskActionEvidence.completion_refusal</code>, which no row can display.</li>
-      <li><code>completion_pending_text(task, stored)</code> prints the sentence from request time.</li>
-      <li>Stores upgraded mid-wait keep <code>Completion pending: Task LOO-12 cannot complete: its pull request has not merged; …</code> until the merge.</li>
-    </ul>
-    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task/snapshot.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task/snapshot.rs</span><span class="lf-codeblock-range">:150-151</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="150"><td class="lf-ln lf-ln-single">150</td><td>        let predecessor_phase = parent_pr.as_ref().map(TaskPr::phase);</td></tr>
-<tr class="lf-code-row" data-line="151"><td class="lf-ln lf-ln-single">151</td><td>        let completion_refusal = completion_refusal(pr.as_ref(), &amp;task.identifier);</td></tr>
+    <p><strong>Base</strong>: one phase-blind sentence, wrapped with the Task's name, also threaded through action evidence where no row could display it.</p>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task.rs</span><span class="lf-codeblock-range">:2876-2880 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="2876"><td class="lf-ln lf-ln-single">2876</td><td>pub fn completion_refusal(pr: Option&lt;&amp;TaskPr&gt;, identifier: &amp;str) -&gt; Option&lt;String&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="2877"><td class="lf-ln lf-ln-single">2877</td><td>    pr.filter(|pr| pr.blocks_completion()).map(|_| {</td></tr>
+<tr class="lf-code-row" data-old-line="2878"><td class="lf-ln lf-ln-single">2878</td><td>        format!(&quot;Task {identifier} cannot complete: its pull request has not merged; merge it or abandon the Task&quot;)</td></tr>
+<tr class="lf-code-row" data-old-line="2879"><td class="lf-ln lf-ln-single">2879</td><td>    })</td></tr>
+<tr class="lf-code-row" data-old-line="2880"><td class="lf-ln lf-ln-single">2880</td><td>}</td></tr>
 </tbody></table></div></div>
-    <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/waves.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/waves.rs</span><span class="lf-codeblock-range">:1883-1888</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1883"><td class="lf-ln lf-ln-single">1883</td><td>        &amp;reads.execution,</td></tr>
-<tr class="lf-code-row" data-line="1884"><td class="lf-ln lf-ln-single">1884</td><td>    )?;</td></tr>
-<tr class="lf-code-row" data-line="1885"><td class="lf-ln lf-ln-single">1885</td><td>    let pending = facts</td></tr>
-<tr class="lf-code-row" data-line="1886"><td class="lf-ln lf-ln-single">1886</td><td>        .completion_pending</td></tr>
-<tr class="lf-code-row" data-line="1887"><td class="lf-ln lf-ln-single">1887</td><td>        .get(&amp;task.id)</td></tr>
-<tr class="lf-code-row" data-line="1888"><td class="lf-ln lf-ln-single">1888</td><td>        .map(|reason| loopflow_execution::ops::task::completion_pending_text(task, reason));</td></tr>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task_actions.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task_actions.rs</span><span class="lf-codeblock-range">:221-231 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="221"><td class="lf-ln lf-ln-single">221</td><td>fn finished_action(finished: Finished, evidence: &amp;TaskActionEvidence) -&gt; TaskActionModel {</td></tr>
+<tr class="lf-code-row" data-old-line="222"><td class="lf-ln lf-ln-single">222</td><td>    if evidence.open_children == 0 {</td></tr>
+<tr class="lf-code-row" data-old-line="223"><td class="lf-ln lf-ln-single">223</td><td>        if let Some(refusal) = evidence.completion_refusal {</td></tr>
+<tr class="lf-code-row" data-old-line="224"><td class="lf-ln lf-ln-single">224</td><td>            return action(TaskAction::NoAction, refusal);</td></tr>
+<tr class="lf-code-row" data-old-line="225"><td class="lf-ln lf-ln-single">225</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="226"><td class="lf-ln lf-ln-single">226</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="227"><td class="lf-ln lf-ln-single">227</td><td>    action(</td></tr>
+<tr class="lf-code-row" data-old-line="228"><td class="lf-ln lf-ln-single">228</td><td>        TaskAction::NoAction,</td></tr>
+<tr class="lf-code-row" data-old-line="229"><td class="lf-ln lf-ln-single">229</td><td>        finished.reason(evidence.open_children),</td></tr>
+<tr class="lf-code-row" data-old-line="230"><td class="lf-ln lf-ln-single">230</td><td>    )</td></tr>
+<tr class="lf-code-row" data-old-line="231"><td class="lf-ln lf-ln-single">231</td><td>}</td></tr>
 </tbody></table></div></div>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p><strong>Plan as revised (proposed, not built)</strong></p>
-    <ul>
-      <li><code>TaskActionEvidence.completion_refusal</code> and the dead branch in <code>finished_action</code> are deleted. <code>derive_task_condition</code> reads <code>latest_pr_phase</code>, already in the same evidence.</li>
-      <li>The same two call sites feed the pending line instead: current PR sentence when the PR still blocks, stored reason otherwise (GitHub unreachable, superseded).</li>
-      <li>Upgraded stores read <code>Completion pending: PR #1979 has not merged; …</code> at once. The "old text stays, no migration" caveat is gone.</li>
-    </ul>
-<pre><code>let reason = completion_refusal(pr.as_ref()).unwrap_or(stored);
-completion_pending_text(task, &amp;reason)</code></pre>
+    <p><strong>HEAD</strong>: one private function, read by the refusal and by the pending line.</p>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task.rs</span><span class="lf-codeblock-range">:2797-2805</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="2797"><td class="lf-ln lf-ln-single">2797</td><td>/// A request can outlive publication. Describe the current PR while it blocks.</td></tr>
+<tr class="lf-code-row" data-line="2798"><td class="lf-ln lf-ln-single">2798</td><td>pub fn completion_pending_text(task: &amp;Task, pr: Option&lt;&amp;TaskPr&gt;, stored: &amp;str) -&gt; String {</td></tr>
+<tr class="lf-code-row" data-line="2799"><td class="lf-ln lf-ln-single">2799</td><td>    let refusal = completion_refusal(pr);</td></tr>
+<tr class="lf-code-row" data-line="2800"><td class="lf-ln lf-ln-single">2800</td><td>    let reason = refusal.as_deref().unwrap_or(stored);</td></tr>
+<tr class="lf-code-row" data-line="2801"><td class="lf-ln lf-ln-single">2801</td><td>    format!(</td></tr>
+<tr class="lf-code-row" data-line="2802"><td class="lf-ln lf-ln-single">2802</td><td>        &quot;Completion pending: {reason}. Retry: lf task complete {}&quot;,</td></tr>
+<tr class="lf-code-row" data-line="2803"><td class="lf-ln lf-ln-single">2803</td><td>        task.identifier</td></tr>
+<tr class="lf-code-row" data-line="2804"><td class="lf-ln lf-ln-single">2804</td><td>    )</td></tr>
+<tr class="lf-code-row" data-line="2805"><td class="lf-ln lf-ln-single">2805</td><td>}</td></tr>
+</tbody></table></div></div>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task.rs</span><span class="lf-codeblock-range">:2870-2889</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="2870"><td class="lf-ln lf-ln-single">2870</td><td>fn completion_refusal(pr: Option&lt;&amp;TaskPr&gt;) -&gt; Option&lt;String&gt; {</td></tr>
+<tr class="lf-code-row" data-line="2871"><td class="lf-ln lf-ln-single">2871</td><td>    let pr = pr?;</td></tr>
+<tr class="lf-code-row" data-line="2872"><td class="lf-ln lf-ln-single">2872</td><td>    let describe = |reason: &amp;str| match pr.github() {</td></tr>
+<tr class="lf-code-row" data-line="2873"><td class="lf-ln lf-ln-single">2873</td><td>        Some(github) =&gt; format!(&quot;PR #{} {reason}&quot;, github.number),</td></tr>
+<tr class="lf-code-row" data-line="2874"><td class="lf-ln lf-ln-single">2874</td><td>        None =&gt; format!(&quot;The pull request {reason}&quot;),</td></tr>
+<tr class="lf-code-row" data-line="2875"><td class="lf-ln lf-ln-single">2875</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="2876"><td class="lf-ln lf-ln-single">2876</td><td>    Some(match pr.phase() {</td></tr>
+<tr class="lf-code-row" data-line="2877"><td class="lf-ln lf-ln-single">2877</td><td>        PrPhase::Merged =&gt; return None,</td></tr>
+<tr class="lf-code-row" data-line="2878"><td class="lf-ln lf-ln-single">2878</td><td>        PrPhase::Working =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="2879"><td class="lf-ln lf-ln-single">2879</td><td>            &quot;No pull request has been published; publish and merge one, or abandon the Task&quot;.into()</td></tr>
+<tr class="lf-code-row" data-line="2880"><td class="lf-ln lf-ln-single">2880</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="2881"><td class="lf-ln lf-ln-single">2881</td><td>        PrPhase::Publishing =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="2882"><td class="lf-ln lf-ln-single">2882</td><td>            &quot;The pull request has not opened; merge it once it does, or abandon the Task&quot;.into()</td></tr>
+<tr class="lf-code-row" data-line="2883"><td class="lf-ln lf-ln-single">2883</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="2884"><td class="lf-ln lf-ln-single">2884</td><td>        PrPhase::Abandoned =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="2885"><td class="lf-ln lf-ln-single">2885</td><td>            describe(&quot;was closed without merging; publish again or abandon the Task&quot;)</td></tr>
+<tr class="lf-code-row" data-line="2886"><td class="lf-ln lf-ln-single">2886</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="2887"><td class="lf-ln lf-ln-single">2887</td><td>        _ =&gt; describe(&quot;has not merged; merge it or abandon the Task&quot;),</td></tr>
+<tr class="lf-code-row" data-line="2888"><td class="lf-ln lf-ln-single">2888</td><td>    })</td></tr>
+<tr class="lf-code-row" data-line="2889"><td class="lf-ln lf-ln-single">2889</td><td>}</td></tr>
+</tbody></table></div></div>
   
   </div>
 </div>
 
-<p>Both readers already hold the PR row (<code>snapshot.rs:151</code>, <code>waves.rs:1868</code>), so this adds no query. Net effect on the change is fewer lines than the plan it replaces.</p>
+
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/waves.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/waves.rs</span><span class="lf-codeblock-range">:2317-2323</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -2325,10 +2314,12 @@ fn derive_task_condition(</td></tr>
+<tr class="lf-add lf-code-row" data-line="2317"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2317</td><td class="lf-sign">+</td><td>    let pr_phase = action_evidence.and_then(|evidence| evidence.latest_pr_phase);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2328" data-line="2318"><td class="lf-ln lf-ln-old">2328</td><td class="lf-ln lf-ln-new">2318</td><td class="lf-sign"> </td><td>    // A removed historical checkout does not reopen settled work.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2329" data-line="2319"><td class="lf-ln lf-ln-old">2329</td><td class="lf-ln lf-ln-new">2319</td><td class="lf-sign"> </td><td>    let unresolved_execution = runtime.is_some_and(|runtime| {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2330" data-line="2320"><td class="lf-ln lf-ln-old">2330</td><td class="lf-ln lf-ln-new">2320</td><td class="lf-sign"> </td><td>        (runtime.owner.is_some() &amp;&amp; !runtime.status.is_terminal())</td></tr>
+<tr class="lf-add lf-code-row" data-line="2321"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2321</td><td class="lf-sign">+</td><td>            || (runtime.status != TaskState::Abandoned</td></tr>
+<tr class="lf-add lf-code-row" data-line="2322"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2322</td><td class="lf-sign">+</td><td>                &amp;&amp; pr_phase.is_some_and(|phase| phase != PrPhase::Merged))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2332" data-line="2323"><td class="lf-ln lf-ln-old">2332</td><td class="lf-ln lf-ln-new">2323</td><td class="lf-sign"> </td><td>            || execution.is_some_and(|execution| {</td></tr>
+</tbody></table></div></div>
 </section>
 
 <section data-region="findings">
 <h2>Findings</h2>
+<p>None meets the bar for another implement pass. All sit under <code>## Deferred findings</code> for <code>ship-review</code>.</p>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Delete the refusal sentence from action evidence; derive the pending line from the current PR</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">The pending line hides a failed GitHub read while the PR row still blocks</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>This work.</em> Applied to the plan as described above. Reversible: wording and one derived read, no schema or wire change. <code>work_local.completion_error</code> keeps being written; it still carries the non-PR reasons.</p>
-</div>
-  <div data-choice="f1" data-label="Delete the refusal sentence from action evidence; derive the pending line from the current PR">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f2">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Swift fixture throws one literal sentence, not a second phase table</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>This work.</em> Every Swift test and the <code>work-notice-parent-pr</code> scene set <code>.open</code>. The fixture throws <code>PR #1979 has not merged; merge it or abandon the Task</code>. Rust's table test owns the other phases; a Swift copy could only drift.</p>
-  <div class="lf-codeblock" data-path="swift/LoopflowTests/WorkFixtureTransport.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowTests/WorkFixtureTransport.swift</span><span class="lf-codeblock-range">:436-442</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="436"><td class="lf-ln lf-ln-single">436</td><td>    private func recordTriage(_ action: String, _ work: WorkId, children: TaskChildChoice? = nil) async throws {</td></tr>
-<tr class="lf-code-row" data-line="437"><td class="lf-ln lf-ln-single">437</td><td>        try await triageWrite?(action, work)</td></tr>
-<tr class="lf-code-row" data-line="438"><td class="lf-ln lf-ln-single">438</td><td>        if action == &quot;complete&quot;, hasUnmergedPR(work), let parent = works[work] {</td></tr>
-<tr class="lf-code-row" data-line="439"><td class="lf-ln lf-ln-single">439</td><td>            let sentence = &quot;Task \(parent.displayName) cannot complete: its pull request has not merged; merge it or abandon the Task&quot;</td></tr>
-<tr class="lf-code-row" data-line="440"><td class="lf-ln lf-ln-single">440</td><td>            throw ServerError(code: &quot;conflict&quot;, failure: .sentence(sentence), data: .null)</td></tr>
-<tr class="lf-code-row" data-line="441"><td class="lf-ln lf-ln-single">441</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="442"><td class="lf-ln lf-ln-single">442</td><td>        triageWrites.append((action, work, children))</td></tr>
-</tbody></table></div></div>
-</div>
-  <div data-choice="f2" data-label="Swift fixture throws one literal sentence, not a second phase table">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f3">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Publishing sentence should not claim publication is in flight</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>This work.</em> <code>Publishing</code> means publication was requested and no GitHub number is recorded. That covers a publish that failed, which is why the row's own action reads <code>retry publication</code>. "Is still being published" is false then. Plan now says: <code>The pull request has not opened; merge it once it does, or abandon the Task</code>.</p>
-  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task_actions.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task_actions.rs</span><span class="lf-codeblock-range">:166-169</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="166"><td class="lf-ln lf-ln-single">166</td><td>        Some(PrPhase::Publishing) =&gt; action(TaskAction::Run, &quot;retry publication&quot;),</td></tr>
-<tr class="lf-code-row" data-line="167"><td class="lf-ln lf-ln-single">167</td><td>        Some(PrPhase::Abandoned) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="168"><td class="lf-ln lf-ln-single">168</td><td>            action(TaskAction::NoAction, &quot;PR closed without merge; reopen the same PR or abandon the Task&quot;)</td></tr>
-<tr class="lf-code-row" data-line="169"><td class="lf-ln lf-ln-single">169</td><td>        }</td></tr>
-</tbody></table></div></div>
-</div>
-  <div data-choice="f3" data-label="Publishing sentence should not claim publication is in flight">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f4">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">A closed PR gets two different recoveries on two surfaces</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>Separate outcome, about five lines plus pinned test strings.</em> The row action says <code>PR closed without merge; reopen the same PR or abandon the Task</code>; the new refusal says <code>publish again or abandon the Task</code>. Both are true (reopening clears <code>abandoned_at</code>; publishing archives the row and reserves a new one), and "publish again" is the only one that works for a closed row with no GitHub number, so the plan's wording stands. Aligning the row action is deferred to <code>ship-review</code>.</p>
-</div>
-  <div data-choice="f4" data-label="A closed PR gets two different recoveries on two surfaces">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f5">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">A queued leaf completion reads as a failure and asks for a retry it does not need</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>Separate outcome; product decision.</em> For a leaf, <code>task_complete</code> records the request and the Task completes when the merge is observed, yet the CLI prints <code>Error:</code>, Desktop says <code>couldn't be completed</code>, and the pending line ends <code>Retry: lf task complete LOO-12</code>. A parent with open children gets the same sentence and nothing queued. Question 5 in <code>questions.md</code> holds this; the new sentences are true under either answer.</p>
-  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task.rs</span><span class="lf-codeblock-range">:2450-2464</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="2450"><td class="lf-ln lf-ln-single">2450</td><td>        if let Some(refusal) = refusal.or_else(|| completion_refusal(pr.as_ref(), &amp;label)) {</td></tr>
+  <p><em>Note; reversible.</em> <code>task_complete</code> stores the degraded-observation reason when the fresh read fails, and <code>settle_completion</code> stores any reconcile error. With the PR row still <code>Open</code>, the pending line now prints <code>PR #N has not merged; …</code> instead. That is true of the row, and the command that failed still prints the real error. What is lost: <code>lf work show</code> a minute later no longer says the read failed, on that line. The stored reason reappears only when the row stops blocking. Keeping both would mean telling PR sentences apart from other stored text, which needs a typed reason rather than a string. Cost if wanted: a column or enum, its own Task.</p>
+  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task.rs</span><span class="lf-codeblock-range">:2434-2462</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="2434"><td class="lf-ln lf-ln-single">2434</td><td>        let mut pr = store.active_task_pr(&amp;task.id).await.map_err(task_error)?;</td></tr>
+<tr class="lf-code-row" data-line="2435"><td class="lf-ln lf-ln-single">2435</td><td>        let mut refusal = None;</td></tr>
+<tr class="lf-code-row" data-line="2436"><td class="lf-ln lf-ln-single">2436</td><td>        if pr</td></tr>
+<tr class="lf-code-row" data-line="2437"><td class="lf-ln lf-ln-single">2437</td><td>            .as_ref()</td></tr>
+<tr class="lf-code-row" data-line="2438"><td class="lf-ln lf-ln-single">2438</td><td>            .is_some_and(|pr| pr.publication.is_some() &amp;&amp; pr.blocks_completion())</td></tr>
+<tr class="lf-code-row" data-line="2439"><td class="lf-ln lf-ln-single">2439</td><td>        {</td></tr>
+<tr class="lf-code-row" data-line="2440"><td class="lf-ln lf-ln-single">2440</td><td>            pr = reconcile_task_pr_observation(</td></tr>
+<tr class="lf-code-row" data-line="2441"><td class="lf-ln lf-ln-single">2441</td><td>                &amp;store,</td></tr>
+<tr class="lf-code-row" data-line="2442"><td class="lf-ln lf-ln-single">2442</td><td>                &amp;mut task,</td></tr>
+<tr class="lf-code-row" data-line="2443"><td class="lf-ln lf-ln-single">2443</td><td>                crate::ops::pr::PrReadFreshness::Fresh,</td></tr>
+<tr class="lf-code-row" data-line="2444"><td class="lf-ln lf-ln-single">2444</td><td>            )</td></tr>
+<tr class="lf-code-row" data-line="2445"><td class="lf-ln lf-ln-single">2445</td><td>            .await?;</td></tr>
+<tr class="lf-code-row" data-line="2446"><td class="lf-ln lf-ln-single">2446</td><td>            if let Observation::Degraded { reason, .. } = &amp;task.observation {</td></tr>
+<tr class="lf-code-row" data-line="2447"><td class="lf-ln lf-ln-single">2447</td><td>                refusal = Some(reason.clone());</td></tr>
+<tr class="lf-code-row" data-line="2448"><td class="lf-ln lf-ln-single">2448</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="2449"><td class="lf-ln lf-ln-single">2449</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="2450"><td class="lf-ln lf-ln-single">2450</td><td>        if let Some(refusal) = refusal.or_else(|| completion_refusal(pr.as_ref())) {</td></tr>
 <tr class="lf-code-row" data-line="2451"><td class="lf-ln lf-ln-single">2451</td><td>            // Only a leaf can wait for its merge.</td></tr>
 <tr class="lf-code-row" data-line="2452"><td class="lf-ln lf-ln-single">2452</td><td>            let Some(request) = store</td></tr>
 <tr class="lf-code-row" data-line="2453"><td class="lf-ln lf-ln-single">2453</td><td>                .sqlite</td></tr>
@@ -1366,11 +1313,9 @@ completion_pending_text(task, &amp;reason)</code></pre>
 <tr class="lf-code-row" data-line="2460"><td class="lf-ln lf-ln-single">2460</td><td>                .sqlite</td></tr>
 <tr class="lf-code-row" data-line="2461"><td class="lf-ln lf-ln-single">2461</td><td>                .fail_task_completion(&amp;task.id, request, &amp;refusal)</td></tr>
 <tr class="lf-code-row" data-line="2462"><td class="lf-ln lf-ln-single">2462</td><td>                .map_err(task_error)?;</td></tr>
-<tr class="lf-code-row" data-line="2463"><td class="lf-ln lf-ln-single">2463</td><td>            return Err(task_error(refusal));</td></tr>
-<tr class="lf-code-row" data-line="2464"><td class="lf-ln lf-ln-single">2464</td><td>        }</td></tr>
 </tbody></table></div></div>
 </div>
-  <div data-choice="f5" data-label="A queued leaf completion reads as a failure and asks for a retry it does not need">
+  <div data-choice="f1" data-label="The pending line hides a failed GitHub read while the PR row still blocks">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1378,15 +1323,69 @@ completion_pending_text(task, &amp;reason)</code></pre>
 </div>
 
 
-<div class="lf-decision" data-decision-id="f6">
+<div class="lf-decision" data-decision-id="f2">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">A closed PR gets two different recoveries on two surfaces</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
+  </div>
+  <div class="lf-decision-body">
+  <p><em>Separate outcome, about five lines plus pinned test strings.</em> The row action says <code>reopen the same PR or abandon the Task</code>; the refusal says <code>publish again or abandon the Task</code>. Both work. Only "publish again" works for a closed row with no GitHub number.</p>
+  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task_actions.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task_actions.rs</span><span class="lf-codeblock-range">:168-171</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="168"><td class="lf-ln lf-ln-single">168</td><td>        Some(PrPhase::Publishing) =&gt; action(TaskAction::Run, &quot;retry publication&quot;),</td></tr>
+<tr class="lf-code-row" data-line="169"><td class="lf-ln lf-ln-single">169</td><td>        Some(PrPhase::Abandoned) =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="170"><td class="lf-ln lf-ln-single">170</td><td>            action(TaskAction::NoAction, &quot;PR closed without merge; reopen the same PR or abandon the Task&quot;)</td></tr>
+<tr class="lf-code-row" data-line="171"><td class="lf-ln lf-ln-single">171</td><td>        }</td></tr>
+</tbody></table></div></div>
+</div>
+  <div data-choice="f2" data-label="A closed PR gets two different recoveries on two surfaces">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="f3">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">A queued leaf completion reads as a failure and asks for a retry it does not need</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
+  </div>
+  <div class="lf-decision-body">
+  <p><em>Separate outcome; product decision (question 5).</em> A leaf's request is recorded and settles on merge, yet the CLI prints <code>Error:</code>, Desktop says <code>couldn't be completed</code>, and the pending line ends <code>Retry: lf task complete LOO-12</code> where the docs say <code>lf work complete</code>. The new sentences are true under either answer.</p>
+</div>
+  <div data-choice="f3" data-label="A queued leaf completion reads as a failure and asks for a retry it does not need">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
     <span class="lf-decision-title">A Task at the end with a Workspace and no changes is told to complete, then refused</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Separate outcome; note.</em> A held Task at <code>end</code> reads <code>Task is at the end. `lf task complete X` finishes it.</code> With a <code>Working</code> row that command refuses (<code>task_graph_launch_tests.rs:205-215</code> walks exactly this). The new sentence offers "publish and merge one, or abandon"; a Task that produced no diff has neither, and its only other exit is unassigning, which releases the Workspace. Whether an unpublished row with nothing to deliver should block completion is a rule change, not wording.</p>
+  <p><em>Separate outcome; rule change, not wording.</em> A held Task at <code>end</code> reads <code>Task is at the end. `lf task complete X` finishes it.</code> and the command then refuses on its <code>Working</code> row with "publish and merge one, or abandon the Task" (<code>task_graph_launch_tests.rs</code> walks this). A Task with no diff has nothing to publish.</p>
 </div>
-  <div data-choice="f6" data-label="A Task at the end with a Workspace and no changes is told to complete, then refused">
+  <div data-choice="f4" data-label="A Task at the end with a Workspace and no changes is told to complete, then refused">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="f5">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">The Notice fixture names PR #1979 on a Task whose Workspace still offers Publish</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+  <p><em>Note.</em> Visible in the capture above: the fixture throws the <code>Open</code> sentence for a scene with no published PR. It tests Notice framing, not the phase table, so the literal stands.</p>
+</div>
+  <div data-choice="f5" data-label="The Notice fixture names PR #1979 on a Task whose Workspace still offers Publish">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1404,7 +1403,7 @@ completion_pending_text(task, &amp;reason)</code></pre>
 </div>
 </section>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"20d976"},"steer":{"kind":"work","work_id":"20d97613-c7f3-8ade-9883-85c76c667700"},"operations":[],"images":[],"base":"47d13816c0c29046b72daaa296b988f3305e5051","head":"47d13816c0","path":".lf/scratch/concept-review.html","build_id":"7acc05f0fe3b87b0","controls":[{"kind":"choice","id":"f1","label":"Delete the refusal sentence from action evidence; derive the pending line from the current PR","reference":"`.lf/scratch/concept-review.html` § Delete the refusal sentence from action evidence; derive the pending line from the current PR: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Swift fixture throws one literal sentence, not a second phase table","reference":"`.lf/scratch/concept-review.html` § Swift fixture throws one literal sentence, not a second phase table: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Publishing sentence should not claim publication is in flight","reference":"`.lf/scratch/concept-review.html` § Publishing sentence should not claim publication is in flight: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"A closed PR gets two different recoveries on two surfaces","reference":"`.lf/scratch/concept-review.html` § A closed PR gets two different recoveries on two surfaces: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"A queued leaf completion reads as a failure and asks for a retry it does not need","reference":"`.lf/scratch/concept-review.html` § A queued leaf completion reads as a failure and asks for a retry it does not need: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"A Task at the end with a Workspace and no changes is told to complete, then refused","reference":"`.lf/scratch/concept-review.html` § A Task at the end with a Workspace and no changes is told to complete, then refused: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"q1","label":"Queued leaf completion","reference":"`.lf/scratch/concept-review.html` § Queued leaf completion: ","options":[{"value":"a","label":"a. Keep today: \"couldn't be completed: PR #1979 has not merged; …\"","reply":"a"},{"value":"b","label":"b. A plain Notice: \"Will complete when PR #1979 merges\" (recommended, own Task)","reply":"b"}]}],"protocol":{"revision":67,"min_revision":67}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"20d976"},"steer":{"kind":"work","work_id":"20d97613-c7f3-8ade-9883-85c76c667700"},"operations":[],"images":[{"src":"screenshots/desktop-work-notice-parent-pr-narrow-loopflow-light.png","path":".lf/scratch/screenshots/desktop-work-notice-parent-pr-narrow-loopflow-light.png","sha256":"c3c086a9dca7e84f3b81549996d314a39021228f549648dcfa31d38506aaa0c3","width":1680,"height":1120,"mime":"image/png"}],"base":"main","head":"0bb41ecfca","path":".lf/scratch/concept-review.html","build_id":"abffbe12e2c3d977","controls":[{"kind":"choice","id":"f1","label":"The pending line hides a failed GitHub read while the PR row still blocks","reference":"`.lf/scratch/concept-review.html` § The pending line hides a failed GitHub read while the PR row still blocks: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"A closed PR gets two different recoveries on two surfaces","reference":"`.lf/scratch/concept-review.html` § A closed PR gets two different recoveries on two surfaces: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"A queued leaf completion reads as a failure and asks for a retry it does not need","reference":"`.lf/scratch/concept-review.html` § A queued leaf completion reads as a failure and asks for a retry it does not need: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"A Task at the end with a Workspace and no changes is told to complete, then refused","reference":"`.lf/scratch/concept-review.html` § A Task at the end with a Workspace and no changes is told to complete, then refused: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"The Notice fixture names PR #1979 on a Task whose Workspace still offers Publish","reference":"`.lf/scratch/concept-review.html` § The Notice fixture names PR #1979 on a Task whose Workspace still offers Publish: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"q1","label":"Queued leaf completion","reference":"`.lf/scratch/concept-review.html` § Queued leaf completion: ","options":[{"value":"a","label":"a. Keep today: \"couldn't be completed: PR #1979 has not merged; …\"","reply":"a"},{"value":"b","label":"b. A plain Notice: \"Will complete when PR #1979 merges\" (recommended, own Task)","reply":"b"}]}],"protocol":{"revision":67,"min_revision":67}}</script>
 <script>
 (function () {
   "use strict";

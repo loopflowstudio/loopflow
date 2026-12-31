@@ -1,86 +1,83 @@
 <h1>Concept review: completion refusal wording (20d976)</h1>
 
-<p>Area: what a person reads when <code>lf work complete</code> or Desktop's Complete meets a Task whose pull request has not merged, on one Machine with Desktop attached. This is a plan review: <code>HEAD</code> is the base commit and no code exists yet. Three fixes went straight into <code>.lf/scratch/plan.md</code>; nothing here blocks implementation.</p>
+<p>Area: what a person reads when <code>lf work complete</code> or Desktop's Complete meets a Task whose pull request has not merged, on one Machine with Desktop attached. This is a built review of <code>0bb41ecfca</code> (four commits over <code>main</code>). The outcome in <code>.lf/scratch/plan.md</code> holds; nothing found here blocks it. Decision: <strong>advance</strong>.</p>
 
 <section data-region="concepts">
 <h2>Domain vs code concepts</h2>
 <table>
-<thead><tr><th>Domain</th><th>Code</th><th>Verdict</th></tr></thead>
+<thead><tr><th>Domain</th><th>Code at HEAD</th><th>Verdict</th></tr></thead>
 <tbody>
-<tr><td>A Task has zero or one pull request</td><td>A <code>TaskPr</code> row exists from Workspace creation; <code>PrPhase::Working</code> means "zero pull requests, one Workspace"</td><td><strong>Plan matches.</strong> "No pull request has been published" says what the row is. The old "its pull request has not merged" named a PR that does not exist.</td></tr>
-<tr><td>The reader already knows which Task</td><td><code>completion_refusal(pr, identifier)</code> opens with <code>Task {id} cannot complete:</code>; one caller passes <code>work_label</code>, three pass <code>task.identifier</code></td><td><strong>Plan matches.</strong> Dropping the parameter also removes that label disagreement.</td></tr>
-<tr><td>The sentence is something a person reads</td><td><code>TaskActionEvidence.completion_refusal: Option&lt;&amp;str&gt;</code> carries it to a branch that cannot run</td><td><strong>Mismatch, fixed in plan.</strong> See below.</td></tr>
-<tr><td>A pending completion says why it is pending now</td><td><code>work_local.completion_error</code> stores the sentence as of the request</td><td><strong>Mismatch, fixed in plan.</strong> Phase-specific wording makes the stored copy able to lie.</td></tr>
-<tr><td>Rust owns state sentences</td><td>Plan had <code>WorkFixtureTransport</code> switch on <code>prPhases</code> to mirror every Rust phase sentence</td><td><strong>Mismatch, fixed in plan.</strong> Tests only set <code>.open</code>; the fixture throws one literal.</td></tr>
-<tr><td>"Completion requested, waiting for the merge" vs "completion refused"</td><td>One sentence and one error serve both: a leaf queues the request, a parent with children queues nothing</td><td><strong>Open product question</strong>, already recorded as question 5. Not this work.</td></tr>
+<tr><td>A Task has zero or one pull request, and the refusal says which state it is in</td><td><code>completion_refusal(pr)</code> matches on <code>PrPhase</code>; the PR is the subject and carries its number when GitHub has one</td><td><strong>Aligned.</strong> A <code>Working</code> row reads "No pull request has been published" instead of naming a PR that does not exist.</td></tr>
+<tr><td>The reader already knows which Task</td><td>The <code>identifier</code> parameter and the <code>Task {id} cannot complete:</code> wrapper are gone; the function is private to <code>ops::task</code></td><td><strong>Aligned.</strong> The CLI prints the sentence after <code>Error:</code>; the Notice puts the title in front once.</td></tr>
+<tr><td>One owner for "does this PR block completion"</td><td><code>TaskPr::blocks_completion()</code> (<code>phase != Merged</code>); the phase test asserts <code>refusal.is_some() == pr.blocks_completion()</code> for every row it builds</td><td><strong>Aligned.</strong> The sentence and the storage predicate cannot disagree silently.</td></tr>
+<tr><td>The sentence is something a person reads</td><td><code>TaskActionEvidence.completion_refusal</code> and <code>finished_action</code> are deleted; <code>derive_task_condition</code> reads <code>latest_pr_phase</code></td><td><strong>Aligned.</strong> The sentence no longer travels as a boolean in disguise.</td></tr>
+<tr><td>A pending completion says why it is pending now</td><td><code>completion_pending_text(task, pr, stored)</code> prints the current PR sentence while the PR blocks, else the stored reason</td><td><strong>Aligned, with one narrowing</strong> (finding 1): a stored non-PR reason is hidden while the PR row still blocks.</td></tr>
+<tr><td>Rust owns state sentences</td><td><code>WorkFixtureTransport</code> throws one literal; Swift asserts whole Notice strings</td><td><strong>Aligned.</strong></td></tr>
+<tr><td>"Completion requested, waiting for the merge" vs "completion refused"</td><td>One sentence and one error serve both</td><td><strong>Open product question</strong> (question 5). Not this work.</td></tr>
 </tbody>
 </table>
 </section>
 
+<section data-region="targets">
+<h2>Review targets</h2>
+<p><code>plan.md</code> carried no <code>## Review targets</code> into this pass. Against its outcome table and acceptance check:</p>
+<table>
+<thead><tr><th>Claim</th><th>Evidence</th><th></th></tr></thead>
+<tbody>
+<tr><td>Six sentences plus <code>None</code> for <code>Merged</code></td><td><code>completion_refusal_tracks_the_blocking_pr_phase</code> asserts each exact string (<code>.lf/scratch/rust-unit.log</code>)</td><td>Met</td></tr>
+<tr><td>CLI prints <code>Error: PR #N has not merged; …</code> and nothing else</td><td><code>session_cli_tests</code>, <code>pr_tests</code>, <code>task_graph_launch_tests</code> now compare the whole trimmed stderr</td><td>Met</td></tr>
+<tr><td>Pending line follows the PR row after publication</td><td><code>completion_pending_follows_publication_without_a_retry</code>: request on <code>Working</code>, publish, snapshot reads the <code>Open</code> sentence</td><td>Met</td></tr>
+<tr><td>Notice names the Task once</td><td>Three <code>WorkDesktopNavigationTests</code> compare the whole Notice; capture below</td><td>Met</td></tr>
+<tr><td>Compress commit kept task detail behavior</td><td>Every reader of merge request, CI, and presentation is gated on <code>PrPhase::Open</code> (<code>phase_action</code>, <code>next_move_for_task</code>); 19 <code>waves::tests</code> pass at <code>HEAD</code>, rerun in this review</td><td>Met</td></tr>
+</tbody>
+</table>
+<img src="screenshots/desktop-work-notice-parent-pr-narrow-loopflow-light.png" alt="Desktop Notice reading: Resume after sleep couldn't be completed: PR #1979 has not merged; merge it or abandon the Task">
+<p>Full CLI and Swift suites are left to gate and CI.</p>
+</section>
+
 <section data-region="biggest">
-<h2>Biggest mismatch: the sentence travels to a row that cannot show it, and misses the line that does</h2>
-
-<p>The plan listed <code>finished_action</code> as a consumer ("on the Task's own row"). It is not one. <code>Finished::of</code> yields a value only for a merged PR or for no PR at the end of the Graph. <code>completion_refusal</code> yields a sentence only for a PR that is present and unmerged. The two never hold together, so the refusal branch is dead and the field's one live reader asks only <code>.is_some()</code>.</p>
-
-<lf-file path="rust/loopflow-execution/src/ops/task_actions.rs" lines="184-205"></lf-file>
-<lf-file path="rust/loopflow-execution/src/ops/task_actions.rs" lines="221-231"></lf-file>
-<lf-file path="rust/loopflow/src/lf/commands/waves.rs" lines="2329-2332"></lf-file>
-
-<p>Meanwhile the line a person does read, <code>Completion pending: …</code> in <code>lf work show</code>, prints a stored copy. Request completion on a leaf before publishing, then publish: the row moves <code>Working → Open</code> through <code>RESERVE_WORKSPACE_PR</code>, which does not touch the stored reason, and the screen keeps saying no pull request has been published. Before this change the sentence was phase-blind, so it could not go stale.</p>
+<h2>Biggest mismatch, now closed: the sentence went to a row that could not show it</h2>
 
 <lf-component name="before-after">
   <div slot="before">
-    <p><strong>Plan as written</strong></p>
-    <ul>
-      <li><code>snapshot.rs:151</code> and <code>waves.rs:2088</code> keep calling <code>completion_refusal</code> to fill <code>TaskActionEvidence.completion_refusal</code>, which no row can display.</li>
-      <li><code>completion_pending_text(task, stored)</code> prints the sentence from request time.</li>
-      <li>Stores upgraded mid-wait keep <code>Completion pending: Task LOO-12 cannot complete: its pull request has not merged; …</code> until the merge.</li>
-    </ul>
-    <lf-file path="rust/loopflow-execution/src/ops/task/snapshot.rs" lines="150-151"></lf-file>
-    <lf-file path="rust/loopflow/src/lf/commands/waves.rs" lines="1883-1888"></lf-file>
+    <p><strong>Base</strong>: one phase-blind sentence, wrapped with the Task's name, also threaded through action evidence where no row could display it.</p>
+    <lf-file path="rust/loopflow-execution/src/ops/task.rs" lines="2876-2880" rev="base"></lf-file>
+    <lf-file path="rust/loopflow-execution/src/ops/task_actions.rs" lines="221-231" rev="base"></lf-file>
   </div>
   <div slot="after">
-    <p><strong>Plan as revised (proposed, not built)</strong></p>
-    <ul>
-      <li><code>TaskActionEvidence.completion_refusal</code> and the dead branch in <code>finished_action</code> are deleted. <code>derive_task_condition</code> reads <code>latest_pr_phase</code>, already in the same evidence.</li>
-      <li>The same two call sites feed the pending line instead: current PR sentence when the PR still blocks, stored reason otherwise (GitHub unreachable, superseded).</li>
-      <li>Upgraded stores read <code>Completion pending: PR #1979 has not merged; …</code> at once. The "old text stays, no migration" caveat is gone.</li>
-    </ul>
-<pre><code>let reason = completion_refusal(pr.as_ref()).unwrap_or(stored);
-completion_pending_text(task, &amp;reason)</code></pre>
+    <p><strong>HEAD</strong>: one private function, read by the refusal and by the pending line.</p>
+    <lf-file path="rust/loopflow-execution/src/ops/task.rs" lines="2797-2805"></lf-file>
+    <lf-file path="rust/loopflow-execution/src/ops/task.rs" lines="2870-2889"></lf-file>
   </div>
 </lf-component>
-<p>Both readers already hold the PR row (<code>snapshot.rs:151</code>, <code>waves.rs:1868</code>), so this adds no query. Net effect on the change is fewer lines than the plan it replaces.</p>
+
+<lf-diff path="rust/loopflow/src/lf/commands/waves.rs" lines="2317-2323"></lf-diff>
 </section>
 
 <section data-region="findings">
 <h2>Findings</h2>
+<p>None meets the bar for another implement pass. All sit under <code>## Deferred findings</code> for <code>ship-review</code>.</p>
 
-<lf-component name="decision" id="f1" title="Delete the refusal sentence from action evidence; derive the pending line from the current PR" recommendation="Fix here">
-  <p><em>This work.</em> Applied to the plan as described above. Reversible: wording and one derived read, no schema or wire change. <code>work_local.completion_error</code> keeps being written; it still carries the non-PR reasons.</p>
+<lf-component name="decision" id="f1" title="The pending line hides a failed GitHub read while the PR row still blocks" recommendation="Drop">
+  <p><em>Note; reversible.</em> <code>task_complete</code> stores the degraded-observation reason when the fresh read fails, and <code>settle_completion</code> stores any reconcile error. With the PR row still <code>Open</code>, the pending line now prints <code>PR #N has not merged; …</code> instead. That is true of the row, and the command that failed still prints the real error. What is lost: <code>lf work show</code> a minute later no longer says the read failed, on that line. The stored reason reappears only when the row stops blocking. Keeping both would mean telling PR sentences apart from other stored text, which needs a typed reason rather than a string. Cost if wanted: a column or enum, its own Task.</p>
+  <lf-file path="rust/loopflow-execution/src/ops/task.rs" lines="2434-2462"></lf-file>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="Swift fixture throws one literal sentence, not a second phase table" recommendation="Fix here">
-  <p><em>This work.</em> Every Swift test and the <code>work-notice-parent-pr</code> scene set <code>.open</code>. The fixture throws <code>PR #1979 has not merged; merge it or abandon the Task</code>. Rust's table test owns the other phases; a Swift copy could only drift.</p>
-  <lf-file path="swift/LoopflowTests/WorkFixtureTransport.swift" lines="436-442"></lf-file>
+<lf-component name="decision" id="f2" title="A closed PR gets two different recoveries on two surfaces" recommendation="File Task">
+  <p><em>Separate outcome, about five lines plus pinned test strings.</em> The row action says <code>reopen the same PR or abandon the Task</code>; the refusal says <code>publish again or abandon the Task</code>. Both work. Only "publish again" works for a closed row with no GitHub number.</p>
+  <lf-file path="rust/loopflow-execution/src/ops/task_actions.rs" lines="168-171"></lf-file>
 </lf-component>
 
-<lf-component name="decision" id="f3" title="Publishing sentence should not claim publication is in flight" recommendation="Fix here">
-  <p><em>This work.</em> <code>Publishing</code> means publication was requested and no GitHub number is recorded. That covers a publish that failed, which is why the row's own action reads <code>retry publication</code>. "Is still being published" is false then. Plan now says: <code>The pull request has not opened; merge it once it does, or abandon the Task</code>.</p>
-  <lf-file path="rust/loopflow-execution/src/ops/task_actions.rs" lines="166-169"></lf-file>
+<lf-component name="decision" id="f3" title="A queued leaf completion reads as a failure and asks for a retry it does not need" recommendation="File Task">
+  <p><em>Separate outcome; product decision (question 5).</em> A leaf's request is recorded and settles on merge, yet the CLI prints <code>Error:</code>, Desktop says <code>couldn't be completed</code>, and the pending line ends <code>Retry: lf task complete LOO-12</code> where the docs say <code>lf work complete</code>. The new sentences are true under either answer.</p>
 </lf-component>
 
-<lf-component name="decision" id="f4" title="A closed PR gets two different recoveries on two surfaces" recommendation="File Task">
-  <p><em>Separate outcome, about five lines plus pinned test strings.</em> The row action says <code>PR closed without merge; reopen the same PR or abandon the Task</code>; the new refusal says <code>publish again or abandon the Task</code>. Both are true (reopening clears <code>abandoned_at</code>; publishing archives the row and reserves a new one), and "publish again" is the only one that works for a closed row with no GitHub number, so the plan's wording stands. Aligning the row action is deferred to <code>ship-review</code>.</p>
+<lf-component name="decision" id="f4" title="A Task at the end with a Workspace and no changes is told to complete, then refused" recommendation="File Task">
+  <p><em>Separate outcome; rule change, not wording.</em> A held Task at <code>end</code> reads <code>Task is at the end. `lf task complete X` finishes it.</code> and the command then refuses on its <code>Working</code> row with "publish and merge one, or abandon the Task" (<code>task_graph_launch_tests.rs</code> walks this). A Task with no diff has nothing to publish.</p>
 </lf-component>
 
-<lf-component name="decision" id="f5" title="A queued leaf completion reads as a failure and asks for a retry it does not need" recommendation="File Task">
-  <p><em>Separate outcome; product decision.</em> For a leaf, <code>task_complete</code> records the request and the Task completes when the merge is observed, yet the CLI prints <code>Error:</code>, Desktop says <code>couldn't be completed</code>, and the pending line ends <code>Retry: lf task complete LOO-12</code>. A parent with open children gets the same sentence and nothing queued. Question 5 in <code>questions.md</code> holds this; the new sentences are true under either answer.</p>
-  <lf-file path="rust/loopflow-execution/src/ops/task.rs" lines="2450-2464"></lf-file>
-</lf-component>
-
-<lf-component name="decision" id="f6" title="A Task at the end with a Workspace and no changes is told to complete, then refused" recommendation="File Task">
-  <p><em>Separate outcome; note.</em> A held Task at <code>end</code> reads <code>Task is at the end. `lf task complete X` finishes it.</code> With a <code>Working</code> row that command refuses (<code>task_graph_launch_tests.rs:205-215</code> walks exactly this). The new sentence offers "publish and merge one, or abandon"; a Task that produced no diff has neither, and its only other exit is unassigning, which releases the Workspace. Whether an unpublished row with nothing to deliver should block completion is a rule change, not wording.</p>
+<lf-component name="decision" id="f5" title="The Notice fixture names PR #1979 on a Task whose Workspace still offers Publish" recommendation="Drop">
+  <p><em>Note.</em> Visible in the capture above: the fixture throws the <code>Open</code> sentence for a scene with no published PR. It tests Notice framing, not the phase table, so the literal stands.</p>
 </lf-component>
 </section>
 

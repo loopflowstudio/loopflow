@@ -1,15 +1,31 @@
 at: 48d2af05d65b1aab38c50d47fcaafb2a161be12c
 first:
   - path: docs/server.md
-    why: session.turn_file contract
+    why: session.turn_file contract and protocol 71
+  - path: release/unreleased/protocol-71-turn-file.md
+    why: exact-match protocol 71 upgrade note
   - path: rust/loopflow-model/src/contract/session_turn_diffs.rs
-    why: wire DTO
+    why: TurnSide wire enum
+  - path: rust/loopflow-execution/src/git/turn_snapshots.rs
+    why: RetainedPair::side endpoint selection
+  - path: rust/loopflow-execution/src/ops/workspace/files/read.rs
+    why: shared committed_file_snapshot with --literal-pathspecs
   - path: rust/loopflow/src/lf/commands/read.rs
-    why: served read implementation
+    why: Read::SessionTurnFile handler and routing
+  - path: swift/Loopflow/Services/RegistryQuery.swift
+    why: ServedRead.sessionTurnFile wire encoding
   - path: swift/LoopflowMac/Work/WorkChangesView.swift
-    why: Whole file now reads via the Session
+    why: pinned turns read Whole file through Session
+  - path: swift/LoopflowMac/Work/WorkFilesView.swift
+    why: WorkSourceView takes one read closure
 hide:
-  - path: tests/fixtures/dto/
-    why: regenerated schema and protocol fixtures
-  - path: rust/loopflow/tests/fixtures/dto/
-    why: protocol revision fixtures
+  - path: tests/fixtures/dto/server_schema.json
+    why: regenerated protocol 71 schema snapshot
+  - path: rust/loopflow-execution/tests/fixtures/dto/server/hello.json
+    why: protocol revision bump 70 to 71
+  - path: rust/loopflow-execution/tests/fixtures/dto/server/readiness.json
+    why: protocol revision bump 70 to 71
+  - path: rust/loopflow-execution/tests/fixtures/dto/server/status.json
+    why: protocol revision bump 70 to 71
+  - path: rust/loopflow-execution/tests/fixtures/dto/server/welcome.json
+    why: protocol revision bump 70 to 71

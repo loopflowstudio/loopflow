@@ -1,0 +1,160 @@
+<h1>Ship review: Whole file for pinned turns without a checkout</h1>
+<p>Task <code>a7521b</code> · PR <a href="https://github.com/loopflowstudio/loopflow/pull/2514">#2514</a> · protocol revision <code>70 → 71</code> (exact match, no SQLite migration). Follow-up to <code>9fdcad</code> (PR #2506).</p>
+
+<h2>What changes for the person</h2>
+<p>In Desktop Companion <strong>Changes</strong>, a pinned Chat turn now always offers <strong>Whole file</strong> once its patch loads — even after <code>lf ws rm</code> removes the checkout or when several live Workspaces exist for the same Work. Pressing <strong>Whole file</strong> opens the turn’s after-side file (or the before side on a removed line or deleted file) directly from the Session’s retained Git capture commits (<code>refs/lf/turns/&lt;session_id&gt;/*</code>) via <code>session.turn_file</code>. Workspace changes and <strong>Files</strong> are unchanged.</p>
+
+<p>Try it from a terminal against a running protocol 71 server, or interactively by pinning a Chat turn in <strong>Changes</strong>, removing its Workspace with <code>lf ws rm</code>, and pressing <strong>Whole file</strong>:</p>
+<pre><code>lf server describe --json | jq '.operations[] | select(.kind == "session.turn_file")'</code></pre>
+
+<h3>Rendered Desktop QA captures (zero checkouts)</h3>
+<p>Verified across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and <strong>Terracotta</strong> (non-default bundled theme): three-pane alignment and 6pt gutters hold cleanly; toolbar controls use <code>LoopflowButtonStyle(.quiet)</code> and <code>RexIconButton</code> from <code>LoopflowDesign</code> with no accent bars, eyebrow pills, or layout shift between <strong>Whole file</strong> and <strong>Back to diff</strong>; the diff and full source (lines 1–11, including <code>enum ConnectionError</code> outside the hunk) dominate over the receding <code>before → after</code> meta line; and no internal IDs or raw filesystem paths appear.</p>
+
+<p>
+  <button data-show="theme:dark">Loopflow Dark</button>
+  <button data-show="theme:light">Loopflow Light</button>
+  <button data-show="theme:terracotta">Terracotta</button>
+</p>
+
+<section data-panel="theme:dark">
+  <lf-component name="before-after">
+    <div slot="before">
+      <p><strong>Diff (no checkout)</strong> — <strong>Whole file</strong> enabled in toolbar.</p>
+      <img src="screenshots/desktop-work-turn-changes-wide-loopflow-dark.png" alt="Pinned turn diff with Whole file enabled in Loopflow Dark" />
+    </div>
+    <div slot="after">
+      <p><strong>Whole file (no checkout)</strong> — lines 1–11 rendered, <strong>Back to diff</strong> in toolbar.</p>
+      <img src="screenshots/desktop-work-turn-whole-file-wide-loopflow-dark.png" alt="Pinned turn Whole file rendered in Loopflow Dark" />
+    </div>
+  </lf-component>
+</section>
+
+<section data-panel="theme:light">
+  <lf-component name="before-after">
+    <div slot="before">
+      <p><strong>Diff (no checkout)</strong> — <strong>Whole file</strong> enabled in toolbar.</p>
+      <img src="screenshots/desktop-work-turn-changes-wide-loopflow-light.png" alt="Pinned turn diff with Whole file enabled in Loopflow Light" />
+    </div>
+    <div slot="after">
+      <p><strong>Whole file (no checkout)</strong> — lines 1–11 rendered, <strong>Back to diff</strong> in toolbar.</p>
+      <img src="screenshots/desktop-work-turn-whole-file-wide-loopflow-light.png" alt="Pinned turn Whole file rendered in Loopflow Light" />
+    </div>
+  </lf-component>
+</section>
+
+<section data-panel="theme:terracotta">
+  <lf-component name="before-after">
+    <div slot="before">
+      <p><strong>Diff (no checkout)</strong> — <strong>Whole file</strong> enabled in toolbar.</p>
+      <img src="screenshots/desktop-work-turn-changes-wide-terracotta.png" alt="Pinned turn diff with Whole file enabled in Terracotta" />
+    </div>
+    <div slot="after">
+      <p><strong>Whole file (no checkout)</strong> — lines 1–11 rendered, <strong>Back to diff</strong> in toolbar.</p>
+      <img src="screenshots/desktop-work-turn-whole-file-wide-terracotta.png" alt="Pinned turn Whole file rendered in Terracotta" />
+    </div>
+  </lf-component>
+</section>
+
+<h2>How it works</h2>
+<p><code>session.turn_file</code> joins <code>session.turn_changes</code> and <code>session.turn_patch</code> on the same retention boundary (<code>retained_turn</code> → <code>turn_snapshots::retained_pair</code>), and shares one committed-file reader with <code>workspace.file.read(at:)</code>. Click a node to inspect its diff.</p>
+
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map group="flow">
+      <lf-node key="desktop" title="Desktop Changes" kicker="LoopflowMac" delta="Whole file uses Session" diff="changed">WorkChangesView + WorkSourceView</lf-node>
+      <lf-node key="wire" title="session.turn_file" kicker="Protocol 71" delta="new read op" diff="added">TurnSide + RegistryQuery + Read</lf-node>
+      <lf-node key="pair" title="RetainedPair::side" kicker="turn_snapshots" delta="endpoint lookup" diff="changed">Proves capture pair, picks OID</lf-node>
+      <lf-node key="reader" title="committed_file_snapshot" kicker="ops::workspace::files" delta="shared + literal pathspecs" diff="changed">ls-tree -lz, prefix sniff, 1 MB cap</lf-node>
+      <lf-tier label="Client">desktop</lf-tier>
+      <lf-tier label="Protocol">wire</lf-tier>
+      <lf-tier label="Server">pair reader</lf-tier>
+      <lf-edge from="desktop" to="wire" diff="added"/>
+      <lf-edge from="wire" to="pair" diff="added"/>
+      <lf-edge from="pair" to="reader" diff="added"/>
+    </lf-map>
+  </div>
+
+  <div>
+    <section data-panel="flow:desktop">
+      <h3>Desktop Changes &amp; Source View</h3>
+      <p><code>WorkChangesView</code> drops <code>canReadFile</code> and the <code>checkout</code> fallback. <code>WorkSourceView</code> replaces <code>files</code>/<code>query</code>/<code>revision</code> with a single <code>read</code> closure so Workspace and turn reads share the same byte limit (<code>1_048_576</code>) and rendering path.</p>
+      <lf-diff path="swift/LoopflowMac/Work/WorkChangesView.swift" lines="198-226">
+        <lf-note line="200">Toolbar always renders Whole file / Back to diff once selectedPatch loads.</lf-note>
+        <lf-note line="216">Pinned turns read through sessionTurnFile with side from CompanionPatch.source(at:).</lf-note>
+      </lf-diff>
+      <lf-diff path="swift/LoopflowMac/Work/WorkFilesView.swift" lines="223-246">
+        <lf-note line="227">One read closure replaces address/query/revision plumbing; CodeSurface highlights from snapshot.path.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="flow:wire">
+      <h3>Wire contract (Protocol 71)</h3>
+      <p>One-shot read registered as <code>answer("session.turn_file").runs(OnMachineOrWork)</code>. Reuses <code>WorkspaceFileSnapshot</code> unchanged. Update Desktop, Mobile, CLI, and Machine servers together (<code>x-revision: 71</code>, <code>x-min-revision: 71</code>; see <code>release/unreleased/protocol-71-turn-file.md</code>).</p>
+      <lf-file path="rust/loopflow-execution/tests/fixtures/dto/server/session_turn_file.json"></lf-file>
+      <lf-diff path="rust/loopflow-model/src/contract/session_turn_diffs.rs" lines="41-48">
+        <lf-note line="44">Rust wire enum keeps requests constrained to the pair's two endpoints; Swift reuses ReviewSelection.Side.</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow/src/lf/commands/read.rs" lines="1056-1071">
+        <lf-note line="1066">Shares retained_turn with SessionTurnChanges and SessionTurnPatch.</lf-note>
+      </lf-diff>
+      <lf-diff path="swift/Loopflow/Services/RegistryQuery.swift" lines="529-540"></lf-diff>
+    </section>
+
+    <section data-panel="flow:pair">
+      <h3>Retention gate</h3>
+      <p><code>turn_snapshots::retained_pair</code> verifies the Session exists and <code>(before_oid, after_oid)</code> is a retained capture pair on this Machine. Unknown Sessions return <code>not_found</code> with <code>{"id"}</code>; unretained pairs (older than 14 days, pruned past 64 captures, swapped OIDs, or another Machine) return <code>not_found</code> with <code>{"session_id", "before_oid", "after_oid"}</code>.</p>
+      <lf-diff path="rust/loopflow-execution/src/git/turn_snapshots.rs" lines="668-679">
+        <lf-note line="670">Only exposes the repository and commit from an already-validated RetainedPair.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="flow:reader">
+      <h3>Shared committed-file reader</h3>
+      <p><code>files::read_turn</code> delegates to the private <code>committed_file_snapshot</code> already used by <code>workspace.file.read(at:)</code>: validates relative paths, checks blob size via <code>ls-tree -lz</code> before reading, short-circuits <code>max_bytes</code> to <code>Truncated</code>, sniffs 8 KiB for oversize blobs, and caps text at 1 MB.</p>
+      <lf-diff path="rust/loopflow-execution/src/ops/workspace/files/read.rs" lines="162-198">
+        <lf-note line="183">--literal-pathspecs prevents Git pathspec magic (e.g. :source.txt) on both turn and Workspace committed reads.</lf-note>
+      </lf-diff>
+    </section>
+  </div>
+</div>
+
+<h2>Trade-offs &amp; security</h2>
+<ul>
+  <li><strong><code>side</code> instead of <code>at_oid</code>:</strong> <code>TurnSide</code> (<code>"before"</code> | <code>"after"</code>) makes it impossible to request an arbitrary commit outside the validated capture pair, whereas an <code>at_oid</code> field would need an extra equality check against <code>(before_oid, after_oid)</code>.</li>
+  <li><strong>Full capture tree vs. changed files only:</strong> Any path present in the retained capture commit (tracked plus non-ignored untracked) is readable, matching <code>workspace.file.read(at:)</code> and avoiding an artificial filter if later views open neighboring files from the same turn.</li>
+  <li><strong>Single Session path even with a live checkout:</strong> Zero, one, and many checkouts follow the exact same code path. A turn whose captures are no longer retained loses Whole file with the same "not kept" error as its diff (which could not open either).</li>
+  <li><strong>Pathspec and size safety:</strong> <code>validate_workspace_relative_path</code> rejects absolute paths and <code>..</code>; <code>--literal-pathspecs</code> blocks Git pathspec magic (hardening <code>workspace.file.read(at:)</code> as well); <code>ls-tree -lz</code> avoids reading oversize blobs into memory.</li>
+  <li><strong>Mobile untouched:</strong> Mobile only renders turn diffs inline in Chat cards and never pins turns into Changes; it inherits protocol 71 from shared <code>Loopflow</code>.</li>
+  <li><strong>Review tools:</strong> <code>lf security-review</code> is not required (no auth, credentials, telemetry, outbound data, Tailscale auth, or release publishing touched). <code>lf tech-review</code> is optional — protocol 71 adds one read operation reusing <code>WorkspaceFileSnapshot</code> with no storage schema changes.</li>
+</ul>
+
+<h2>Fixed here</h2>
+<ul>
+  <li>Updated <code>.lf/scratch/tour.yaml</code> to hide the four protocol-71 revision bump fixtures under <code>rust/loopflow-execution/tests/fixtures/dto/server/</code> (replacing a nonexistent <code>rust/loopflow/tests/fixtures/dto/</code> path) and list the key Rust and Swift files in reading order. No code fixes were needed.</li>
+</ul>
+
+<h2>Outside findings</h2>
+<p>Two protocol choices are worth confirming before protocol 71 ships (both implemented cleanly with the recommended option):</p>
+
+<lf-component name="decision" id="f1" title="1. Wire parameter: side (&quot;before&quot; | &quot;after&quot;) vs at_oid" recommendation="Drop">
+  <p>Protocol 71 is an exact-match revision, so this parameter hardens once released. Currently <code>session.turn_file</code> takes <code>side: "before" | "after"</code> so a request cannot name a commit outside the retained pair. Switching to <code>at_oid</code> would mirror <code>workspace.file.read</code>’s <code>at</code> parameter at the cost of checking OID membership.</p>
+  <div data-choice="q1" data-label="session.turn_file commit selector">
+    <button data-value="1a">1a. Keep side ("before" | "after") — recommended</button>
+    <button data-value="1b">1b. Switch to at_oid before merging</button>
+  </div>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Readable paths: full capture tree vs turn-changed files only" recommendation="Drop">
+  <p>Currently <code>session.turn_file</code> reads any path present in the retained capture commit (tracked + non-ignored untracked), matching <code>workspace.file.read(at:)</code>. Restricting it to <code>pair.files()</code> would limit reads strictly to paths modified in the turn.</p>
+  <div data-choice="q2" data-label="session.turn_file path scope">
+    <button data-value="2a">2a. Keep full capture tree — recommended</button>
+    <button data-value="2b">2b. Restrict to files changed in the turn</button>
+  </div>
+</lf-component>
+
+<h3>Dropped notes</h3>
+<ul>
+  <li><strong><code>read_only_reason</code> wording (<code>"A committed version is read-only."</code>):</strong> dropped — no Desktop or Mobile view on the turn path renders it; revisit only if a surface displays it.</li>
+  <li><strong><code>CompanionPatch.source(at:)</code> returning both <code>revision</code> and <code>side</code>:</strong> dropped — Workspace reads need the commit, turn reads need the side, and <code>.id(file.revision)</code> keys the view; deriving one from the other adds caller lookups for one fewer tuple field.</li>
+  <li><strong>Fallback to live checkout for unretained turns:</strong> dropped — turns outside the 14-day / 64-capture window already cannot open their diff.</li>
+</ul>

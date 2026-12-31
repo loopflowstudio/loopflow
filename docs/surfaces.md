@@ -874,8 +874,9 @@ Checkpoint · ship-review                         Steer instead
   because the checkout is shared). Expand the card to see changed words
   highlighted in each hunk. Chat shortens lines over 1,000 UTF-16 units
   with ` …` and skips word highlights on those lines. Pinned notes still
-  quote the full lines. On Mac, **Open in Changes** pins **Companion → Changes**
-  to that turn's snapshots so you can scroll and copy full lines.
+  quote the full lines. When a live checkout stands on Mac, **Open in Changes**
+  pins **Companion → Changes** to that turn's snapshots so you can scroll and
+  copy full lines.
   In a Session bound to Work, select a line, then Shift-click a second line
   on Mac or touch and hold it on iPhone and choose **Extend range**.
   Write a note and choose **Pin note**. It joins the pending notes from
@@ -884,10 +885,11 @@ Checkpoint · ship-review                         Steer instead
   **Steer** message, or **Inserted HH:MM** when a terminal accepts a paste.
   If a snapshot was skipped (non-Git directory, missing checkout,
   or untracked budget exceeded), the card reads **Snapshot skipped: \<reason\>**.
-  Desktop looks for the Session’s own live Workspace, even if it’s unbound.
-  If there’s none, Desktop can use the sole live Workspace of the Session’s
-  Work on that Machine. Without a unique checkout, the card shows only the
-  summary.
+  Cards read patches from the repository’s retained turn snapshots (newest 64
+  captures per Session, up to 14 days), so they expand whether the Session’s
+  worktree still stands, was removed after landing, or shares a Work with
+  multiple live Workspaces. If the snapshots are no longer kept on that
+  Machine, the card shows the refusal inline with a **Retry patch** button.
 - **Insert queued notes in TUI.** Mark a screenshot in **Companion → Review**
   and pin a line in **Changes**. The terminal footer counts both notes across
   the Work.
@@ -914,7 +916,9 @@ Checkpoint · ship-review                         Steer instead
   uncommitted changes, with no new commit in the child's history. The child's
   brief names the source Work, Session, capture time, snapshot, and starting
   HEAD. The card then reads **Forked into \<id\>**; select it to open the
-  child. The source Session and checkout are untouched. The child checkout must
+  child. The source Session and checkout are untouched, and **Fork** continues
+  to work after the source worktree is removed for as long as the turn snapshot
+  is retained on that Machine. The child checkout must
   be clean, so a restore that finds changes fails and the card shows why. In the
   primary Desktop window, **Fork** appears only for local, bound Sessions.
   It uses the Session’s Work and Machine even from another Work’s Workspace.
@@ -1756,9 +1760,9 @@ steering and switching Work preserve the terminal grid on your Machine.
   Session. Tap a live option or press `1`–`9` with a hardware keyboard.
   **Steer instead** keeps your draft. Chat also renders inline `lf page` cards
   with **Open full page** opening **Companion → Review**, collapsed per-turn **Checkout changes
-  observed between snapshots** diff cards (reading patches from the Session’s
-  own live Workspace when present) with intraline highlights and
-  line-range notes, and collapsed provenance disclosures (**Continued
+  observed between snapshots** diff cards (expandable while the Machine
+  retains the turn’s snapshots, even after worktree cleanup) with intraline
+  highlights and line-range notes, and collapsed provenance disclosures (**Continued
   automatically**, **Retried after step failed**). **Brief** and **Changes**
   show the collapsible **Proof-of-work receipts** strip with exact verification
   commands and **Stale — edited since** markers when edits follow a passing

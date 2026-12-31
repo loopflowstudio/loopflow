@@ -79,7 +79,7 @@ Migration-only pieces: none (in-memory Swift UI types only; no storage or wire s
 
 ## Boundaries & security
 
-- **Latency / scale:** `rowMenu(for:)` runs only when building a single row's context menu on demand (`O(ancestors + reports)` per clicked row, microseconds). Zero background work or extra subscriptions.
+- **Latency / scale:** `rowMenu(for:)` is `O(ancestors + reports)` per row. The table builds it on right-click. The sidebar builds it whenever a visible row's body runs, because SwiftUI evaluates the `.contextMenu` builder with the body (already so for Abandon since #2518). No background work.
 - **Recovery:** Menu clicks re-check live state (`!window.triaging && store.canSetAttended(id)` for Attend; `window.triage` checks `canTriage` for Abandon), so stale open menus across fleet refreshes cannot double-toggle or write while ineligible.
 - **Security and privacy:** No auth, secrets, storage, network transport, or untrusted input handling changes. `lf security-review` is not required.
 
@@ -105,12 +105,18 @@ Migration-only pieces: none (in-memory Swift UI types only; no storage or wire s
 
 Pass 1 complete in `11be93c24f` (docs `a74f7249ac`). All 95 targeted tests passed, including rendered menu parity in `WorkOutlinerRegressionTests.swift`. The added stale Unattend check also passed after disconnect. Inspected portfolio and scoped sidebar captures in all three themes under `.lf/scratch/screenshots/`. Disabled Attend keeps the shared checkpoint explanation for review.
 
+## Review targets
+
+None open. Built concept review of `80c1e5a110` (decision pass 1): every behavior in the headless acceptance check holds, with evidence in `.lf/scratch/concept-review.page.html`. Left to CI: `DesignDisciplineTests` and `DesignRatchetTests` last ran at `11be93c24f`, before the compress commit swapped two `.disabled` expressions for `canChangeAttendance`. Not reached: a real right-click in a running app (headless).
+
 ## Deferred findings
 
-Plan-stage concept review (no code yet, so no `## Review targets`). None of these block Pass 1.
+For `ship-review`. None blocks the outcome.
 
 1. **Disabled Attend does not say why; disabled Abandon, one section below, does.** With the owner offline, the same menu hovers `Attend · Its checkpoints come to you on Away…` on one greyed item and `Away is offline.` on the other. Recorded constraint (questions.md 1) keeps `attendanceHelp` unchanged; challenge for `ship-review`: lead `attendanceHelp(_:)` with the cause when `!canSetAttended(id)`. That fixes the row menu, the sidebar hover bell and the Brief bell in one place. Separate outcome, about 40 lines with tests.
 2. **Two rules answer "is the Machine that takes this write live".** `triageAvailability(for:)` and `canSetAttended(_:)` differ for Work nobody reports (this Mac live vs any Machine live) and neither names the route. Finding 1 would need the second rule to name its Machine too; a shared route (`Machine id?` plus liveness) would feed both sentences. Separate outcome, about 60 lines; first confirm the no-reports difference is intended.
 3. **Note: `Another triage action is in progress.` is nearly unreachable by hand.** `asking` is per window and its sheet is modal, so a row menu can open only during the in-flight write. Keep the sentence (one line); the model tests cover it.
 4. **Note: prose inside `TriageAvailability.offline(String)`.** The enum is compared by equality in three places and only `.available` / `.ineligible` are matched, so the payload is harmless. If finding 2 lands, the payload becomes the Machine id and the sentence moves to its one reader.
 5. **Note: the batch bar's disabled `Abandon…` / `Pause` / `Complete` and ⌘K's omitted Abandon still explain nothing.** Multi-row reasons need a different sentence; no real request yet.
+6. **Note: the sidebar builds each visible row's menu on every render**, not on right-click (see Boundaries). This work adds one `attendanceHelp` ancestor walk per row to what #2518 already did. The thousand-row outliner test passes and nothing slow was observed. If a profile ever shows it, build the sidebar menu in AppKit `menu(for:)` as the table does.
+7. **Note: an ended Work still gets an attendance section** from `rowMenu(for:)` (the table did this before). Ended rows are not listed, so nobody sees it.

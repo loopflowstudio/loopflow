@@ -1,0 +1,9 @@
+<h1>QA — unified Desktop row menu (1b240e)</h1>
+<h2>Ran</h2>
+<p><code>scripts/test_desktop.sh --filter 'WorkOutlinerRegressionTests|WorkDesktopNavigationTests|WorkScopeTests'</code> — 80 tests, 3 suites, all passed (log: <code>.lf/scratch/qa-tests.log</code>). Includes rendered sidebar vs table comparison, Attend/Unattend through the real menu, offline-write guard, and each disabled Abandon reason.</p>
+<h2>Screenshots</h2>
+<p>Dark/Light/Terracotta captures of the scoped Work window (the row menu is an AppKit context menu and does not appear in offscreen PNGs; its items and tooltips are asserted via <code>NSHostingView.menu(for:)</code>).</p>
+<img src="row-preview/desktop-scope-work-wide-loopflow-dark.png" width="600">
+<h2>Not reached</h2>
+<p>Live right-click in a running Dev app (headless run, no GUI session).</p>
+<h2>Broken</h2><p>Nothing found. Open copy question: disabled Attend still shows the attendance sentence (questions.md #1, #6).</p>

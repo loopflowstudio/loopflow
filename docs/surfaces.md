@@ -1359,19 +1359,13 @@ If a new child blocks either action, Mobile clears any completion Notice and
 asks again with the updated list. If no children remain, Mobile shows the
 original refusal and stops.
 
-On both platforms, abandoning Work closes its PRs and deletes its branches
-when [cleanup](work.md#end-work) succeeds. A dirty checkout, running Session,
-unreadable or already-merged PR, or moved branch can stop cleanup without
-undoing cancellation. When cleanup doesn’t finish for the selected Work,
-Desktop and Mobile post a Notice such as
-`LOO-19 is canceled, but cleanup didn’t finish. Its checkout, branch or PR may remain.`
-(or `Canceled, but cleanup didn’t finish for 2 Work. Checkouts, branches or PRs may remain.`
-when a Desktop batch retains more than one). In a Desktop batch where another
-row fails to cancel, the failed row stays open and selected and the retained
-Notice still appears. Clean abandons stay silent, and the Notice doesn’t cover
-retained cleanup on abandoned descendants. Run `lf abandon <WORK>` (or
-`--force` for uncommitted changes) to retry cleanup, or let the background
-sweep retry once the blocker clears.
+Abandoning Work cancels it even if [cleanup](work.md#end-work) can’t finish.
+Desktop and Mobile post a Notice only when cleanup is incomplete for selected
+Work. The Notice excludes descendants abandoned through the parent.
+
+Desktop counts multiple affected rows in one Notice, for example
+`Canceled, but cleanup didn’t finish for 2 Work. Checkouts, branches or PRs may remain.`
+Rows that failed to cancel stay open and selected.
 
 **Reopen** restores only the parent. Children stay moved, done, or abandoned.
 

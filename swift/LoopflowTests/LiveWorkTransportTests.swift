@@ -65,19 +65,15 @@ struct LiveWorkTransportTests {
         defer { try? FileManager.default.removeItem(at: fixture.root) }
         try await fixture.prepare()
         let work = try await fixture.createWork("Drop this approach")
-        if dirty { _ = try await fixture.run(["work", "checkout", work.rawValue, "--json"]) }
+        var file: URL?
+        if dirty {
+            let checkout = try await fixture.json(["work", "checkout", work.rawValue, "--json"])
+            let path = try #require(checkout["worktree"] as? String)
+            let unsaved = URL(fileURLWithPath: path).appendingPathComponent("unsaved")
+            try Data("keep".utf8).write(to: unsaved)
+            file = unsaved
+        }
         try await withLiveWindow(fixture, showing: work) { window in
-            let file: URL?
-            if dirty {
-                let tree = window.store.projection
-                let checkout = try #require(tree.checkouts(for: .work(work)).first)
-                let path = try #require(tree.workspace(checkout.place)?.value.path)
-                let unsaved = URL(fileURLWithPath: path).appendingPathComponent("unsaved")
-                try Data("keep".utf8).write(to: unsaved)
-                file = unsaved
-            } else {
-                file = nil
-            }
             await window.triage(.abandon, works: [work])
             let question = try #require(window.asking)
             #expect(question.preview.parents.isEmpty)

@@ -23,7 +23,7 @@ public enum WorkEnding: String, Codable, Sendable {
     case abandon
 }
 
-public struct AbandonOutcome: Codable, Equatable, Sendable {
+public struct AbandonOutcome: Codable, Sendable {
     public let label: String
     public let cleaned: Bool
 

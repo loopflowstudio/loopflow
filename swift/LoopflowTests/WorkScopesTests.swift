@@ -5,11 +5,6 @@ import Loopflow
 @testable import LoopflowMobile
 
 struct WorkScopesTests {
-    @Test func retainedCleanupNamesOneWorkOrCountsTheBatch() {
-        #expect(WorkEnding.retained(["LOO-19"]) == "LOO-19 is canceled, but cleanup didn’t finish. Its checkout, branch or PR may remain.")
-        #expect(WorkEnding.retained(["LOO-19", "LOO-20"]) == "Canceled, but cleanup didn’t finish for 2 Work. Checkouts, branches or PRs may remain.")
-    }
-
     @Test func onlyPersonalRootIsReplacedByItsChildren() throws {
         let works = try PortfolioFixture(largeCatalog: false) { records in
             records[2]["parent_id"] = NSNull()

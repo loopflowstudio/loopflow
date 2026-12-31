@@ -840,8 +840,9 @@ fn abandon_reports_retained_checkout_for_a_merged_pr() {
     .unwrap();
     assert!(!outcome.cleaned);
     assert!(fixture.checkout.is_dir());
-    assert!(fixture.intent().abandoned);
-    assert_eq!(fixture.intent().phase, "waiting");
+    let intent = fixture.intent();
+    assert!(intent.abandoned);
+    assert_eq!(intent.phase, "waiting");
 }
 
 #[test]

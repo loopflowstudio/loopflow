@@ -359,21 +359,13 @@ actor HeldServer: ServerCarrier {
     }
 
     func queueCompletion(_ pending: String) throws {
-        let id = try XCTUnwrap(heldWrites.first)
-        heldWrites.removeFirst()
-        answer(id, result: ["pending": pending, "children": [Any]()] as [String: Any])
+        try acceptNextWrite(result: ["pending": pending, "children": [String]()] as [String: any Sendable])
     }
 
-    func finishAbandon(label: String, cleaned: Bool) throws {
+    func acceptNextWrite(result: any Sendable = NSNull()) throws {
         let id = try XCTUnwrap(heldWrites.first)
         heldWrites.removeFirst()
-        answer(id, result: ["label": label, "cleaned": cleaned] as [String: Any])
-    }
-
-    func acceptNextWrite() throws {
-        let id = try XCTUnwrap(heldWrites.first)
-        heldWrites.removeFirst()
-        answer(id, result: NSNull())
+        answer(id, result: result)
     }
     func showTheme(_ answer: RawJSON) { theme = answer }
     func removeChatWorkspace() { executions[0]["workspaces"] = [Any]() }
@@ -1640,7 +1632,7 @@ final class WorkFeedTests: XCTestCase {
             feed.answer(try XCTUnwrap(feed.asking), with: nil)
             try await Self.until { await server.heldWrites.count == 1 }
             XCTAssertNil(feed.notices.current)
-            try await server.finishAbandon(label: "server-label", cleaned: cleaned)
+            try await server.acceptNextWrite(result: ["label": "server-label", "cleaned": cleaned] as [String: any Sendable])
             try await Self.until { feed.pendingChanges.changes.isEmpty }
             if cleaned {
                 XCTAssertNil(feed.notices.current)

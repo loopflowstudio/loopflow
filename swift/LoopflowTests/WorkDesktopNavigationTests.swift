@@ -1209,7 +1209,7 @@ struct WorkDesktopNavigationTests {
             await window.triage(.abandon, works: window.sidebarSelection)
             await window.answer(try #require(window.asking), with: nil)
             #expect(window.sidebarSelection == (failure == nil ? [] : [first]))
-            #expect(window.notices.event?.text == WorkEnding.retained(["fixture-5"]))
+            #expect(window.notices.event?.text == "fixture-5 is canceled, but cleanup didn’t finish. Its checkout, branch or PR may remain.")
             #expect(!window.canUndoTriage)
         }
     }
@@ -1219,13 +1219,12 @@ struct WorkDesktopNavigationTests {
             let works = window.store.projection.catalog.filter {
                 ["fixture-4", "fixture-5", "fixture-6"].contains($0.work.shortName)
             }
-            let retained = Array(works.prefix(2))
-            await fixture.setRetainedAbandon(for: retained.map(\.id))
+            await fixture.setRetainedAbandon(for: works.prefix(2).map(\.id))
             await window.triage(.abandon, works: works.map(\.id))
             await window.answer(try #require(window.asking), with: nil)
             #expect(await fixture.triageWrites.count == 3)
             #expect(window.notices.posted == 1)
-            #expect(window.notices.event?.text == WorkEnding.retained(retained.map { $0.work.displayName }))
+            #expect(window.notices.event?.text == "Canceled, but cleanup didn’t finish for 2 Work. Checkouts, branches or PRs may remain.")
         }
     }
 

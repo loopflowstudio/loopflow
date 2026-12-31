@@ -67,7 +67,7 @@ async fn historical_branch_task(store: &SharedStore, branch: &str) -> OpsResult<
         .map_err(task_error)
 }
 
-#[derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[derive(Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AbandonOutcome {
     pub label: String,
@@ -145,14 +145,13 @@ pub(super) async fn cleanup_abandoned(
     force: bool,
 ) -> OpsResult<()> {
     let cleanup = abandon_delivery(repo, store, task, intent, force).await;
-    // Branch cleanup can fail after removing the checkout.
-    let released = match intent {
-        Some(intent) if intent.phase != "retired" => {
-            super::retirement::retire_missing_checkout(&store.sqlite, intent)
-        }
-        _ => Ok(true),
+    let Some(intent) = intent.filter(|intent| intent.phase != "retired") else {
+        return cleanup;
     };
-    if !cleanup.and(released)? {
+    // Record a removed checkout even if branch deletion failed.
+    let released = super::retirement::retire_missing_checkout(&store.sqlite, intent);
+    cleanup?;
+    if !released? {
         return Err(task_error("Retained checkout without unmerged delivery"));
     }
     Ok(())

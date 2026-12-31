@@ -5,7 +5,7 @@ const ROADMAP: &str = include_str!("../../../tests/fixtures/dto/roadmap_snapshot
 #[test]
 fn abandon_outcome_requires_label_and_cleaned() {
     use loopflow_execution::ops::task::AbandonOutcome;
-    use serde_json::{from_str, from_value, to_value, Value};
+    use serde_json::{from_str, from_value, json, to_value, Value};
 
     let cases: Value = from_str(include_str!(
         "../../../tests/fixtures/dto/abandon_outcome.json"
@@ -16,14 +16,13 @@ fn abandon_outcome_requires_label_and_cleaned() {
         let outcome: AbandonOutcome = from_value(wire.clone()).unwrap();
         assert_eq!(outcome.cleaned, cleaned);
         assert_eq!(to_value(outcome).unwrap(), *wire);
-        for field in ["label", "cleaned"] {
-            let mut missing = wire.clone();
-            missing.as_object_mut().unwrap().remove(field);
-            assert!(from_value::<AbandonOutcome>(missing).is_err(), "{field}");
-        }
-        let mut extra = wire.clone();
-        extra["reason"] = Value::Null;
-        assert!(from_value::<AbandonOutcome>(extra).is_err());
+    }
+    for invalid in [
+        json!({"label": "LOO-19"}),
+        json!({"cleaned": false}),
+        json!({"label": "LOO-19", "cleaned": false, "reason": null}),
+    ] {
+        assert!(from_value::<AbandonOutcome>(invalid).is_err());
     }
 }
 

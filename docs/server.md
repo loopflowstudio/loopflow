@@ -687,13 +687,11 @@ queues completion and leaves the leaf open. The
 the Task fields, `children`, and `pending`. While queued, `children` is empty
 and `pending` holds the waiting sentence. Once completed, `pending` is `null`.
 
-`work.abandon` commits cancellation and returns an
-[`AbandonOutcome`](../tests/fixtures/dto/abandon_outcome.json) (`{ label, cleaned }`)
-with both fields required and unknown fields rejected—for example,
-`{ "label": "LOO-19", "cleaned": false }` when a dirty checkout, running
-Session, unreadable PR, moved branch, or already-merged PR keeps cleanup from
-finishing. `cleaned` is `true` when cleanup finishes or the Work had nothing to
-retire, and describes only the named Work (not abandoned descendants).
+`work.abandon` returns an [`AbandonOutcome`](../tests/fixtures/dto/abandon_outcome.json)
+after cancellation, for example `{ "label": "LOO-19", "cleaned": false }`.
+Both fields are required and extra fields are rejected. `cleaned` is true
+when [cleanup](work.md#end-work) finished or there was nothing to retire.
+It covers only the named Work, even when the choice abandons descendants.
 
 The Machine checks the choice inside the transaction that settles the
 parent and its children. Completion also rechecks the PR. A missing choice

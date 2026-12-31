@@ -30,3 +30,5 @@ Assumptions taken headless during design and kickoff. Each is reversible; the al
 
 14. The sidebar assembles mixed drop confirmations before calling Notice(text). Preserve the last successful Open action, give the failed item a lead, and keep app-authored WorkDrop and file-open guidance as structured sentences.
 15. PendingChanges.describe returns FailureText directly. Its only custom caller can pass machineConnectionMessage without flattening and rebuilding the result. The default now keeps unstructured file errors as diagnostics.
+
+16. During compress, keep posting each successful sidebar drop immediately. Return its confirmation directly from staging so a mixed batch carries that drop’s Open action without reading the window’s current event. Keep cancellation handling specific to PendingChanges.

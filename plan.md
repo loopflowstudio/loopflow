@@ -110,8 +110,7 @@ No SQLite migration and no migration-only nouns.
 
 1–3. **Built in 4efbeed5f9.** Protocol 68 (including Swift constants), retained Session patch and Fork passed the zero-live-Workspace socket demo, live Changes, pair validation, truncation, fixture and schema checks. The Swift request fixture is `rust/loopflow-execution/tests/fixtures/dto/server/session_turn_patch.json` (id `tp-1`, Machine null).
 
-4. **Swift clients, deletions, tests & visual verification (`swift/`).**
-   Add `ServedRead.sessionTurnPatch` and `RegistryQuery.sessionTurnPatch`, wire `WorkSessionDeckView` (Desktop) and `SessionTranscriptStream` / `SessionChatContainerView` (Mobile), delete Mobile's `turnCheckout` / `SessionChatContainerView.checkout` / `TaskSession.checkout`, update `ServerProtocolTests`, `ChatTurnDiffTests`, `WorkCompanionTests`, `WorkScopesTests`, `DTOFixtureTests`, `WorkFeedTests`, and `SessionChatTests` (including no-checkout expansion), and capture + inspect Desktop and Mobile screenshots across `Loopflow Dark`, `Loopflow Light`, and `Terracotta`.
+4. **Built in 8978d0c786.** Desktop and Mobile read `session.turn_patch` without checkout resolution. Seven focused Swift tests, two iOS Simulator tests and three Desktop snapshot cases passed. Inspected all 15 PNGs under `.lf/scratch/screenshots/{desktop,ios}/` across Loopflow Dark, Loopflow Light and Terracotta. No checkout shows an expandable patch, and only the live Desktop case offers Open in Changes. Live landed-Task interaction remains for review.
 
 ## Deferred findings
 

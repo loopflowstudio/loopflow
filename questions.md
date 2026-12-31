@@ -53,3 +53,8 @@ Assumptions taken headless; each is reversible.
     selecting an end could reject a second interval sharing that end commit.
     Fork still supplies just the end. The socket test covers both operations
     against the same removed checkout so they cannot diverge on the fixture.
+
+11. **Reuse the Desktop unbound patch scene for a Session with no checkout.**
+    The adjacent Changes scene still exercises a live unbound Workspace. Mobile
+    removes the fixture Work’s checkout before expanding. These screens use
+    fixture data, with real Git removal and Fork covered by the socket demo.

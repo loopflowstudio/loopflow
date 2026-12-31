@@ -259,7 +259,8 @@ struct WorkScopeTests {
             #expect(tree.windowTitle(for: window.scope) == "studio › delivery › Sprint")
             let choices = tree.scopeChoices(attended: [], including: window.scope)
             #expect(choices[2].id == sprint && choices[2].depth == 2)
-            #expect(window.windowActions(for: .work(sprint)).map(\.title) == ["Open in New Window"])
+            let sections = window.rowMenu(for: .work(sprint)).map { $0.map(\.title) }
+            #expect(sections == [["Open in New Window"], ["Abandon Work…"]])
             #expect(window.store.route(.init(place: .work(sprint))) === window)
             #expect(window.scope == sprint && window.canvas == .work(sprint))
         }

@@ -309,14 +309,21 @@ final class WorkStore {
         if let remaining { pendingEnded = remaining }
     }
 
+    enum TriageAvailability { case ineligible, offline, available }
+
+    func triageAvailability(for id: WorkId) -> TriageAvailability {
+        guard let work = projection.work(id), ended(id) == false, !work.isRepository,
+              projection.ancestors(of: id).contains(where: \.isRepository) else { return .ineligible }
+        if let owner = work.owner?.machineId { return isLive(owner) ? .available : .offline }
+        let reports = projection.states[id] ?? []
+        let live = reports.isEmpty ? localMachineId.map(isLive) == true : reports.contains { $0.cachedAt == nil }
+        return live ? .available : .offline
+    }
+
     func canApply(_ action: WorkTriageAction, to id: WorkId) -> Bool {
         if action == .unattend { return isAttended(id) && canSetAttended(id) }
-        guard let work = projection.work(id), work.ended == nil, !work.isRepository,
-              projection.ancestors(of: id).contains(where: \.isRepository) else { return false }
         if action == .pause && currentRun(of: id) == nil { return false }
-        if let owner = work.owner?.machineId { return isLive(owner) }
-        let reports = projection.states[id] ?? []
-        return reports.isEmpty ? localMachineId.map(isLive) == true : reports.contains { $0.cachedAt == nil }
+        return triageAvailability(for: id) == .available
     }
 
     /// The Run a live Machine reports as the Work's current one.

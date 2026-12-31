@@ -173,7 +173,9 @@ struct WorkOutlinerRegressionTests {
             let sprint = WorkId("intermediate")
             #expect(try menu(for: sprint).item(withTitle: "Scope Window to “Sprint”") != nil)
             let taskMenu = try menu(for: task)
-            try #require(taskMenu.items.compactMap { $0.isSeparatorItem ? nil : $0.title } == ["Attend", "Open in New Window"])
+            let titles = taskMenu.items.map { $0.isSeparatorItem ? "-" : $0.title }
+            try #require(titles == ["Attend", "-", "Open in New Window", "-", "Abandon Work…"])
+            #expect(taskMenu.items.last?.isEnabled == true)
             source.toggleBranch(wave)
             flushLayout(window)
             taskMenu.performActionForItem(at: taskMenu.indexOfItem(withTitle: "Open in New Window"))
@@ -181,10 +183,14 @@ struct WorkOutlinerRegressionTests {
             #expect(selected.scope == sprint && selected.canvas == .work(task))
             #expect(selected.sidebarEntries.contains { $0.id == task })
             #expect(source.scope == nil && source.canvas == .portfolio)
+            taskMenu.performActionForItem(at: taskMenu.indexOfItem(withTitle: "Abandon Work…"))
+            try await awaitWorkChange { source.asking != nil }
+            #expect(source.asking?.works.map(\.id) == [task])
+            source.asking = nil
 
             let waveMenu = try menu(for: wave)
             try #require(waveMenu.items.compactMap { $0.isSeparatorItem ? nil : $0.title } ==
-                ["Attend", "Open in New Window", "Scope Window to “delivery”"])
+                ["Attend", "Open in New Window", "Scope Window to “delivery”", "Abandon Work…"])
             waveMenu.performActionForItem(at: waveMenu.indexOfItem(withTitle: "Open in New Window"))
             try #require(opened.count == 2)
             let popped = store.sceneAppeared(opened[1]) { _ in }

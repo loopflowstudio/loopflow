@@ -12,8 +12,10 @@ with `{ policy, seen }`. Send the preview’s `descendants` as `seen` to guard
 the choice or `null` to accept whatever is open. Keep sending `children: null`
 for no choice.
 
-`work.complete` reconciles a published unmerged PR before checking `children`,
-returning a plain `conflict` for a parent with open children instead of asking
-about them. `work.complete` and `work.abandon` now identify unhandled open
-children with `conflict` and `data.reason = "open_children"`. Preview the
-refused Works again before retrying.
+`work.complete` checks a published unmerged PR with GitHub before checking
+`children`. If the PR still blocks completion, a parent with open children
+returns a plain `conflict`. Show the refusal.
+
+For unhandled open children, `work.complete` and `work.abandon` return
+`conflict` with `data.reason = "open_children"`. Preview those Works again
+before retrying.

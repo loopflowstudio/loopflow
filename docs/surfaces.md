@@ -1270,10 +1270,13 @@ settling children.
 In the Desktop sidebar or Review’s **Open merged** list, **Complete** checks
 the Machine for open children. If the check fails, Desktop posts a Notice,
 keeps the selection and writes nothing. A parent whose recorded PR has not
-merged is left out of the sheet: **Complete** checks GitHub fresh and posts a
-refusal Notice without asking about its children, or opens the sheet if the PR
-merged since the last read. If any remaining parents have children outside the
+merged is left out of the sheet. If other parents have children outside the
 selection, one sheet lists them by parent. Your choice applies to the batch.
+
+When Desktop tries to complete a skipped parent, the Machine checks any
+published PR with GitHub. If the PR is still unmerged, Desktop posts a Notice
+without asking about that parent’s children. If it merged since the last read,
+Desktop opens the sheet for any remaining open children.
 
 - **Move Children** keeps children and their subtrees open. The button names
   the nearest open ancestor outside the selection, **Top Level** if there

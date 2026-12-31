@@ -674,18 +674,22 @@ policy completes merged descendants and abandons the rest. The CLI and iOS
 send `seen: null` to accept whatever is open. A leaf ignores the choice and
 can still queue completion while waiting for a merge.
 
-For `work.complete`, the Machine checks the active PR first—reconciling a
-published unmerged PR fresh from GitHub—before checking `children`, then
-re-verifies both inside the write transaction. If the PR is still unmerged or
-GitHub is unreachable, a parent with open children fails with a plain `conflict`
-(`data: null`) without writing or queuing completion. Otherwise, missing a
-choice or omitting an affected ID from `seen` returns
+For `work.complete`, the Machine checks the active PR before `children`.
+It refreshes a published unmerged PR from GitHub and records the result.
+If the PR is still unmerged or GitHub is unreachable, a parent with open
+children fails with a plain `conflict` (`data: null`). The Machine leaves the
+children alone and queues no completion.
+
+The Machine rechecks both the PR and the choice inside the write transaction.
+A missing choice or an affected ID omitted from `seen` returns
 [`conflict` with `data.reason = "open_children"`](../rust/loopflow-execution/tests/fixtures/dto/server/error_open_children.json)
 without settling that Work. Only direct children need to be covered for
-`rehome`. For `abandon`, every open descendant must be covered. Preview just
-the refused Works again so a parent whose PR just merged, or a failed selected
-child, appears in the updated list. `work.abandon` returns the same
-`open_children` conflict for unhandled open children.
+`rehome`. For `abandon`, every open descendant must be covered.
+
+Repeat the preview only for Works that returned `open_children`. The updated
+list can include a parent whose PR just merged or a selected child that
+failed to complete. `work.abandon` returns the same `open_children` conflict
+for unhandled open children.
 
 ### Machine routing
 

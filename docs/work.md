@@ -552,9 +552,9 @@ lf work reopen LOO-15                  # reopen a done or abandoned Task
 At `end`, a named primary Flow requests Work completion if it includes
 `land` or ends at a checkpoint. Completion waits for any PR to merge.
 Other Flows, including `pursue` and `redesign`, leave the Work open.
-`lf work complete` checks any PR fresh from GitHub and marks the Task done
-(failing closed if GitHub is unreachable). See [Pull requests](ops.md#pull-requests)
-for publishing, submitting, and CI repair.
+`lf work complete` checks a published PR with GitHub if the merge hasn’t
+been recorded yet. If GitHub is unreachable, the Task stays open. See
+[Pull requests](ops.md#pull-requests) for publishing, submitting, and CI repair.
 
 A Task with open children stays open after its PR merges. It reads
 `Merged · 3 children open`, nothing asks you to complete it, and auto
@@ -563,18 +563,18 @@ with no PR whose Flow reached `end` stands the same way and reads
 `Finished · 1 child open`; once nothing under it is open it reads
 `Finished; complete the Task`.
 
-If a parent still has an unmerged PR, `lf work complete` checks a published PR
-fresh from GitHub and refuses on the PR (or reports an unreachable GitHub)
-before asking for `--children`, writing nothing and queuing nothing:
+If the parent’s PR is still unmerged, `lf work complete` reports the blocker
+before asking about open children. It leaves the children in place and queues
+no completion.
 
 ```text
 $ lf work complete LOO-12
 Error: Task LOO-12 cannot complete: its pull request has not merged; merge it or abandon the Task
 ```
 
-Once the parent’s PR has merged (or when the parent has no PR), running bare
-`lf work complete` on a parent with open children refuses, writes nothing, and
-lists the open descendant tree so grandchildren are not hidden:
+Once the parent’s PR has merged, or if it has no PR, bare `lf work complete`
+lists the open descendant tree and both choices, then exits. The parent
+and its children stay open.
 
 ```text
 $ lf work complete LOO-12
@@ -619,8 +619,9 @@ writing, names each blocker, and suggests `lf run pause <run-id> --stop` or
 `--children rehome`. Idle Task conversations waiting at a checkpoint are closed
 cleanly and do not block.
 
-In Loopflow Desktop and on iOS, completing a parent with open children opens a
-confirmation dialog with the same choices ([Surfaces](surfaces.md#changes-show-at-once)).
+Loopflow Desktop [asks about open children](surfaces.md#changes-show-at-once)
+once the parent’s PR allows completion. On iOS the same choices appear
+before the PR check.
 
 Completing or abandoning a Task closes any waiting stop, ends its live primary
 Run, clears `attended` on its Machine, and removes its waiting checkpoints from
@@ -1606,9 +1607,9 @@ the next pass and opens the next PR linked to the same issue.
 
 `lf work complete` updates status only on a leaf Task (or queues completion if
 the leaf's PR is still open). On a parent with open children, `lf work complete`
-refuses without writing or queuing if the parent's own PR is unmerged (reading
-a published PR fresh from GitHub first); otherwise bare `lf work complete`
-refuses and lists the open descendants. Pass `--children rehome` to move
+checks the parent’s PR first. If it remains unmerged, the command refuses
+without queuing completion. Otherwise bare `lf work complete` lists the open
+descendants. Pass `--children rehome` to move
 direct open children up to the nearest open ancestor (or top level) or
 `--children abandon` to mark merged descendants `done` and abandon the rest
 (refusing without writing if any descendant it would abandon has a running

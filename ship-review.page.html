@@ -1,0 +1,172 @@
+<h1>Ship review: Build source packages with the complete migration order (LOO-1026)</h1>
+
+<p>Source packages and shallow checkouts now learn slug migration order from one of two places: full <code>origin/main</code> first-parent history, or <code>rust/loopflow-storage/migration-order.txt</code> (refreshed from 29 to 90 slugs). PR CI checks prefix integrity, release planning requires exact completeness at the cut commit, and container installation proofs write the order to its real path instead of passing <code>LOOPFLOW_MIGRATION_ORDER</code>. PR <a href="https://github.com/loopflowstudio/loopflow/pull/2486">#2486</a> at <code>e329216b6</code>.</p>
+
+<h2>What changes for the person</h2>
+
+<ul>
+  <li><strong>Git-free source archives and depth-1 clones build with zero override.</strong> Unpacking <code>git archive HEAD</code> and compiling with <code>LOOPFLOW_MIGRATION_ORDER</code> unset builds a release-stamped <code>lf</code> with zero unmerged migrations.</li>
+  <li><strong>Stale shallow checkouts stop inventing alphabetical merge order.</strong> Any slug missing from <code>migration-order.txt</code> is marked unmerged; if it fails to apply by name, the build error names the unlisted slugs and prints the two remedies (<code>git fetch --unshallow</code> or <code>LOOPFLOW_MIGRATION_ORDER</code>).</li>
+  <li><strong>Release cuts cannot ship a lagging snapshot.</strong> <code>candidate</code>, <code>promote</code>, and <code>final</code> all check <code>migration-order.txt</code> at the cut commit and fail in the <code>plan</code> job with the exact refresh command when a migration merged since the last refresh.</li>
+  <li><strong>Migration PRs still never touch <code>migration-order.txt</code>.</strong> Ordinary CI only requires the file to exist and stay a prefix of <code>origin/main</code>'s first-parent order.</li>
+</ul>
+
+<p>Observed QA output on a Git-free archive of <code>HEAD</code> (with <code>LOOPFLOW_MIGRATION_ORDER</code> unset) and a depth-1 clone with the last slug stripped:</p>
+
+<pre>$ lf --version
+lf 0.0.1
+
+$ lf doctor --json  # .store
+{'build_provenance': 'release', 'unmerged_migrations': [],
+ 'latest_known_migration': 'drop_cached_error_answers', ...}
+
+$ sed -i '' '$d' rust/loopflow-storage/migration-order.txt &amp;&amp; cargo build -p loopflow-storage -vv
+[loopflow-storage 0.0.0] cargo:unmerged=drop_cached_error_answers</pre>
+
+<p>Observed release-plan completeness check across three commits in this checkout:</p>
+
+<pre>HEAD         ok
+origin/main  FAIL: rust/loopflow-storage/migration-order.txt at origin/main must match the complete migration order — run uv run python scripts/check_migrations.py --write-package-order
+v0.16.1      FAIL: rust/loopflow-storage/migration-order.txt at v0.16.1 must match the complete migration order — run uv run python scripts/check_migrations.py --write-package-order</pre>
+
+<p>Try the prefix check or preview a snapshot refresh locally:</p>
+
+<pre>uv run python scripts/check_migrations.py
+uv run python scripts/check_migrations.py --write-package-order &amp;&amp; git diff --exit-code rust/loopflow-storage/migration-order.txt</pre>
+
+<h2>How it works</h2>
+
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map>
+      <lf-node key="history" title="origin/main history" kicker="Source of truth">First-parent additions across both migration directories</lf-node>
+      <lf-node key="snapshot" title="migration-order.txt" kicker="Snapshot" delta="29 → 90 slugs" diff="changed">Checked-in slug order for Git-free and shallow trees</lf-node>
+      <lf-node key="checks" title="CI &amp; release planning" kicker="Python" diff="changed">Prefix check on PRs; exact match at release cut</lf-node>
+      <lf-node key="tarball" title="Container source tarball" kicker="Python" diff="changed">Writes real path; drops override env var</lf-node>
+      <lf-node key="build" title="Rust build scripts" kicker="Rust" diff="changed">Fixed root .git check; history or file, never blended</lf-node>
+
+      <lf-tier label="Source of truth">history</lf-tier>
+      <lf-tier label="Packaging &amp; gates">snapshot checks tarball</lf-tier>
+      <lf-tier label="Build">build</lf-tier>
+
+      <lf-edge from="history" to="snapshot" />
+      <lf-edge from="history" to="checks" />
+      <lf-edge from="history" to="tarball" />
+      <lf-edge from="snapshot" to="build" />
+      <lf-edge from="tarball" to="build" />
+    </lf-map>
+  </div>
+
+  <div>
+    <section data-panel="node:history">
+      <h3>Canonical order: first-parent history on <code>origin/main</code></h3>
+      <p>Both Rust (<code>migration_build::merged_order</code>) and Python (<code>check_migrations._first_additions</code>) read first-parent <code>--diff-filter=A --no-renames --reverse</code> over both historical (<code>rust/loopflow/src/store/migrations</code>) and current (<code>rust/loopflow-storage/src/migrations</code>) paths, and both reject shallow repositories rather than reading boundary commits.</p>
+      <lf-diff path="rust/loopflow-storage/src/migration_build.rs" lines="95-162">
+        <lf-note line="107"><code>merged_order_with_packaged</code> is deleted; <code>merged_order</code> returns <code>Option</code> and yields <code>None</code> unless <code>git rev-parse --is-shallow-repository</code> outputs <code>false</code>.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:snapshot">
+      <h3>Checked-in snapshot: <code>rust/loopflow-storage/migration-order.txt</code></h3>
+      <p>Refreshed from 29 to 90 slugs via <code>scripts/check_migrations.py --write-package-order</code>, which now refuses a shallow checkout instead of rewriting from a boundary commit. Between release cuts, new migrations merge without editing this file; CI only enforces that it exists and stays a prefix of <code>origin/main</code>.</p>
+      <lf-file path="release/README.md" lines="102-122"></lf-file>
+    </section>
+
+    <section data-panel="node:checks">
+      <h3>CI prefix gate and release-cut completeness gate</h3>
+      <p>Ordinary CI (<code>scripts/check_migrations.py</code>) fails if <code>migration-order.txt</code> is missing, contains blanks/duplicates, or diverges from the prefix of <code>origin/main</code>. Release planning (<code>scripts/ci_release.py::plan_release</code>) calls <code>check_package_order_at(commit, root)</code> on <code>candidate</code>, <code>promote</code>, and <code>final</code>, reading the file from Git at the selected commit rather than the dispatch working tree.</p>
+      <lf-diff path="scripts/ci_release.py" lines="175-190">
+        <lf-note line="184">Runs after <code>--is-ancestor origin/main</code> so the selected commit's first-parent history is <code>origin/main</code>'s order.</lf-note>
+      </lf-diff>
+      <lf-diff path="scripts/check_migrations.py" lines="585-652">
+        <lf-note line="600">Inspects <code>commit</code> directly via <code>git ls-tree</code>, <code>git log</code>, and <code>git show</code> (~50 ms); no-ops on repos with no slug migrations.</lf-note>
+        <lf-note line="643">Single prefix check catches missing file, blanks, duplicates, and reordering without blocking migration PRs.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:tarball">
+      <h3>Installation proof tarball uses the real packaged path</h3>
+      <p><code>scripts/test_task_installation.py</code> skips the checkout's <code>migration-order.txt</code> and writes <code>checkout_package_order(repo)</code> directly to <code>source/rust/loopflow-storage/migration-order.txt</code> inside the container tarball, dropping both <code>LOOPFLOW_MIGRATION_ORDER=/source/migration-order.txt</code> overrides so every CI installation run exercises the packaged-file build branch.</p>
+      <lf-diff path="scripts/test_task_installation.py" lines="110-128">
+        <lf-note line="122"><code>checkout_package_order</code> shares <code>_first_additions</code> and appends unmerged branch slugs by name so container proofs compile branches with new migrations.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:build">
+      <h3>Build scripts: fixed repository root and two order sources</h3>
+      <p>Both <code>rust/loopflow-storage/build.rs</code> and <code>rust/loopflow/build.rs</code> now check only <code>manifest/../..</code> for <code>.git</code> instead of walking all ancestors, so a Git-free source archive extracted under an unrelated checkout reads its own packaged file. All three order paths share <code>migration_build::parse_order</code>.</p>
+      <lf-diff path="rust/loopflow-storage/build.rs" lines="12-72">
+        <lf-note line="15">Fixed workspace root prevents an extracted archive from inheriting an outer checkout's <code>.git</code>.</lf-note>
+        <lf-note line="65">When packaged fallback hits an apply failure with unlisted slugs, panic names them and prints both remedies.</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow/build.rs" lines="8-22"></lf-diff>
+    </section>
+  </div>
+</div>
+
+<h3>Contracts future work builds on</h3>
+
+<table>
+  <thead>
+    <tr><th>Surface</th><th>Contract</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><code>rust/loopflow-storage/migration-order.txt</code></td><td>One slug per line, exact prefix of <code>origin/main</code> first-parent order on every PR; exact match at every release cut commit.</td></tr>
+    <tr><td><code>LOOPFLOW_MIGRATION_ORDER</code></td><td>Explicit build-time file override; bypasses both Git history and the checked-in snapshot (kept for ad-hoc container/branch builds).</td></tr>
+    <tr><td><code>migration_build::merged_order</code></td><td>Returns <code>Option&lt;Vec&lt;String&gt;&gt;</code>; <code>None</code> when shallow, missing <code>origin/main</code>, or Git fails.</td></tr>
+    <tr><td><code>check_migrations.check_package_order_at(commit, root)</code></td><td>Raises <code>ValueError</code> with the refresh command if <code>migration-order.txt</code> at <code>commit</code> does not equal that commit's complete first-parent slug order.</td></tr>
+    <tr><td><code>check_migrations.checkout_package_order(root)</code></td><td>Formats <code>origin/main</code>'s first-parent order plus unmerged checkout slugs by name for installation tarballs and <code>.lf/qa/installer.md</code>.</td></tr>
+  </tbody>
+</table>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Prefix on PRs vs. exact match on PRs:</strong> 42 slugs merged in the last 30 days. Requiring exact freshness on every PR would force migration PRs to contend on one file in the merge queue and break <code>Packages (main)</code> the instant a migration merges. Instead, ordinary CI checks prefix integrity and <code>plan_release</code> requires exact completeness at the cut commit (a quick refresh PR before cutting).</li>
+  <li><strong>Pure file fallback vs. shallow seed-then-append:</strong> A depth-1 clone reports every surviving file in its boundary commit as added alphabetically. Blending that boundary tail onto a stale file forged merge order and let stale trees pass release stamps. Dropping <code>merged_order_with_packaged</code> makes shallow checkouts honest: unlisted slugs are unmerged and fail loudly when order matters.</li>
+  <li><strong>No <code>--check-package-order</code> flag:</strong> <code>ci_release.py plan</code> is the only automated caller; locally, <code>--write-package-order</code> plus <code>git diff --exit-code</code> previews drift without a second CLI entry point.</li>
+  <li><strong>Security &amp; review boundary:</strong> <code>scripts/ci_release.py plan</code> stays strictly read-only (<code>contents: read</code>, <code>actions: read</code>) over local Git objects with no new secrets, workflow permissions, or release assets. Scoping <code>.git</code> lookup to <code>manifest/../..</code> prevents an outer Git repository from influencing an extracted package's migration order or build provenance. Because this touches release planning and container installation packaging, run <code>lf security-review</code> if you want a dedicated review of that boundary; no schema, wire DTO, or public <code>lf</code> CLI surface changed, so <code>lf tech-review</code> is not needed.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<p>No findings met the bar for fixing in this step or looping back. Two follow-up calls sit below; reply with a choice like <code>1a</code> or <code>2b</code>.</p>
+
+<lf-component name="decision" id="f1" title="1. Unify Python migration-order fallback (check_architecture.py + checkout_package_order)" recommendation="File Task">
+  <p>Two small Python cleanups (~1.5 hours bundled):</p>
+  <ul>
+    <li><code>scripts/check_architecture.py</code> still keeps a fourth copy of the migration-order reader with the old shallow seed-then-append. Its effective order matches <code>build.rs</code> (file, then remaining slugs by name) and CI runs with full history, so it is duplication rather than a wrong replay.</li>
+    <li><code>scripts/check_migrations.py::checkout_package_order</code> falls back to alphabetical order when <code>origin/main</code> is absent, whereas <code>build.rs</code> reads <code>migration-order.txt</code>. No real CI or lf Workspace lacks <code>origin/main</code>; raising (matching the shallow case) or reading the packaged file aligns the two.</li>
+  </ul>
+  <lf-file path="scripts/check_architecture.py" lines="469-482"></lf-file>
+  <lf-file path="scripts/check_migrations.py" lines="593-597"></lf-file>
+  <div data-choice="f1" data-label="1. Unify Python migration-order readers">
+    <button data-value="1a">1a · File one bundled Task (recommended)</button>
+    <button data-value="1b">1b · Drop — leave as-is</button>
+  </div>
+  <p><button data-lf='{"kind":"work.create","title":"Unify Python migration-order readers in check_architecture and check_migrations"}'>File bundled Task</button></p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Auto-refresh migration-order.txt between tags" recommendation="Drop">
+  <p>By design, <code>migration-order.txt</code> trails <code>origin/main</code> between release cuts, so cutting a release after any migration merge requires a quick refresh PR first, and mid-cycle shallow clones need <code>git fetch --unshallow</code> or <code>LOOPFLOW_MIGRATION_ORDER</code>. Keeping it continuously current requires a new GitHub Actions workflow with PR-write permission (~1 day) to open a refresh PR after each migration merge. Recommendation: drop until the pre-cut refresh PR or mid-cycle shallow builds actually pinch.</p>
+  <div data-choice="f2" data-label="2. Auto-refresh migration-order.txt between tags">
+    <button data-value="2a">2a · Drop for now — manual refresh PR before release cuts (recommended)</button>
+    <button data-value="2b">2b · File Task to add an automated refresh-PR workflow</button>
+  </div>
+  <p><button data-lf='{"kind":"work.create","title":"Auto-refresh migration-order.txt after migration merges"}'>File auto-refresh Task</button></p>
+</lf-component>
+
+<h3>Clear drops</h3>
+
+<ul>
+  <li><strong>Panic wording for full clones missing <code>origin/main</code>:</strong> <code>rust/loopflow-storage/build.rs</code> names <code>git fetch --unshallow</code> and <code>LOOPFLOW_MIGRATION_ORDER</code> without branching for <code>git fetch origin main</code>; real checkouts have <code>origin/main</code>.</li>
+  <li><strong>Merge-queue race on a pre-release refresh PR:</strong> If another migration lands ahead of the refresh PR, <code>plan_release</code> rejects the commit and prints the refresh command; documented in <code>release/README.md</code>.</li>
+  <li><strong>Retiring <code>migration-order.txt</code> altogether:</strong> Only applies if GitHub tag source archives stop being published; kept constraint, no action.</li>
+</ul>
+
+<h3>Deferred to CI &amp; first release</h3>
+
+<ul>
+  <li>Docker <code>task-installation</code> proof on PR #2486 (in progress on CI — exercises the archived <code>rust/loopflow-storage/migration-order.txt</code> path without <code>LOOPFLOW_MIGRATION_ORDER</code>).</li>
+  <li>First real release cut after merge to observe <code>plan_release</code> passing on a fresh commit or refusing a trailing commit in Actions.</li>
+</ul>

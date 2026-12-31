@@ -389,6 +389,8 @@ impl super::Launcher for loopflow_harness::Antigravity {
         // quota phrases are the binary's own strings, not a refusal seen live.
         if says(&["authentication required", "authentication failed"]) {
             Some(AgentFailure::CredentialInvalidated)
+        } else if words.contains("exhausted your quota on this model") {
+            Some(AgentFailure::ModelUsageLimit)
         } else if says(&[
             "exhausted your quota",
             "quota reached",

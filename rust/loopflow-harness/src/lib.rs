@@ -146,6 +146,7 @@ pub trait Harness: Sync + std::fmt::Debug {
     fn title_args(&self, _name: &str) -> Vec<String> {
         Vec::new()
     }
+    /// Model families in descending order, starting with the native default.
     fn model_rungs(&self) -> &'static [&'static str] {
         &[]
     }

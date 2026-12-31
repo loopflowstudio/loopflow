@@ -78,6 +78,7 @@ pub enum ProviderFact {
     },
     /// Claude explicitly rejected a turn; snapshots alone never refuse work.
     TurnRejected {
+        model_scoped: bool,
         reason: String,
     },
     /// One main-conversation model request and the input it carried, counted
@@ -205,7 +206,7 @@ pub fn fact_lines(decoded: &[Decoded]) -> Vec<String> {
                 "TurnCompleted {} {status:?}",
                 t.as_ref().map_or("-".to_owned(), turn)
             ),
-            ProviderFact::TurnRejected { reason } => format!("TurnRejected {reason}"),
+            ProviderFact::TurnRejected { reason, .. } => format!("TurnRejected {reason}"),
             ProviderFact::Request { input_tokens } => format!("Request {input_tokens}"),
             ProviderFact::Compacted { pre_tokens } => format!("Compacted {pre_tokens:?}"),
         })

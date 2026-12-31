@@ -1,0 +1,11 @@
+at: 232b3cdfb402510e86e5a8cdd47a9231e94bcff7
+first:
+  - path: docs/surfaces.md
+    why: Desktop Abandon behavior and wording
+  - path: swift/LoopflowMac/Work/EndWorkSheet.swift
+    why: One confirm sheet for Complete and Abandon
+  - path: swift/LoopflowMac/Work/WorkWindow.swift
+    why: Ending flow and selection recheck
+  - path: swift/LoopflowMac/Work/WorkSidebarView.swift
+    why: Triage bar gains Abandon
+hide: []

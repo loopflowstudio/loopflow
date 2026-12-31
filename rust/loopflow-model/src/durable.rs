@@ -22,6 +22,12 @@ prefixed_uuid_id!(
     DurableDataError::InvalidId
 );
 
+impl std::borrow::Borrow<str> for RepositoryId {
+    fn borrow(&self) -> &str {
+        self.as_str()
+    }
+}
+
 /// One selected plan and its retained Machine-local locators, read together.
 /// Locators prove explicit association, not portable Work or execution authority.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,28 +46,23 @@ prefixed_uuid_id!(
     MachineId,
     "home_",
     DurableDataError,
-    DurableDataError::InvalidId
+    DurableDataError::InvalidId,
+    lenient
 );
 
 impl ProjectId {
-    /// A Wave's one Project shares the Wave's UUID, so every Machine that
-    /// makes it makes the same record. A historical Wave ID that is no UUID
-    /// names one through UUIDv5.
+    /// Every Machine uses the Wave's UUID for its Project.
     pub fn for_wave(wave: &WaveId) -> Self {
-        let uuid = uuid::Uuid::parse_str(wave.as_str()).unwrap_or_else(|_| {
-            uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_OID, wave.as_str().as_bytes())
-        });
+        let uuid = uuid::Uuid::parse_str(wave.as_str()).expect("WaveId is a UUID");
         Self(format!("proj_{}", uuid.simple()))
     }
 
     /// Whether `external` is the tracker id this Project's own `create` made:
     /// Loopflow sends the Project's UUID with it.
     pub fn made_as(&self, external: &str) -> bool {
-        let own = self
-            .0
-            .strip_prefix("proj_")
-            .and_then(|id| uuid::Uuid::parse_str(id).ok());
-        own.is_some() && own == uuid::Uuid::parse_str(external).ok()
+        let own =
+            uuid::Uuid::parse_str(&self.0["proj_".len()..]).expect("ProjectId contains a UUID");
+        uuid::Uuid::parse_str(external) == Ok(own)
     }
 }
 
@@ -69,7 +70,8 @@ prefixed_uuid_id!(
     MemoryId,
     "mem_",
     DurableDataError,
-    DurableDataError::InvalidId
+    DurableDataError::InvalidId,
+    lenient
 );
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
@@ -151,14 +153,16 @@ prefixed_uuid_id!(
     OwnershipEntryId,
     "own_",
     DurableDataError,
-    DurableDataError::InvalidId
+    DurableDataError::InvalidId,
+    lenient
 );
 
 prefixed_uuid_id!(
     MoveId,
     "move_",
     DurableDataError,
-    DurableDataError::InvalidId
+    DurableDataError::InvalidId,
+    lenient
 );
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]

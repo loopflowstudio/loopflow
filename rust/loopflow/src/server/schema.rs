@@ -876,6 +876,17 @@ mod tests {
     }
 
     #[test]
+    fn repo_path_requires_a_repository_id() {
+        use crate::server::wire::ClientMessage;
+
+        let mut fixture = fixtures().remove("repo_path").unwrap();
+        let request: ClientMessage = serde_json::from_value(fixture.clone()).unwrap();
+        assert_eq!(serde_json::to_value(request).unwrap(), fixture);
+        fixture["operation"]["id"] = "github.com/acme/app".into();
+        assert!(serde_json::from_value::<ClientMessage>(fixture).is_err());
+    }
+
+    #[test]
     fn tracker_claim_and_rental_place_require_work_ids() {
         use crate::server::wire::ClientMessage;
 

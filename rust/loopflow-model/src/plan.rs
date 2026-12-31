@@ -20,7 +20,7 @@ impl SyncScope {
 
     pub fn repository(repository_id: RepositoryId) -> Self {
         Self::Repository {
-            work_id: WorkId::parse(repository_id.as_str()).expect("repository plans have Work IDs"),
+            work_id: WorkId::from(repository_id),
         }
     }
 

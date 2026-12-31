@@ -74,7 +74,7 @@ impl Pair {
             store.save_work(
                 &canonical,
                 &[
-                    PlanField::Parent(Some(target.as_str().parse()?)),
+                    PlanField::Parent(Some(WorkId::from(&target))),
                     PlanField::Title(Some("Canonical".into())),
                 ],
                 None,
@@ -88,7 +88,7 @@ impl Pair {
             store.save_work(
                 &wave,
                 &[
-                    PlanField::Parent(Some(root.as_str().parse()?)),
+                    PlanField::Parent(Some(WorkId::from(root))),
                     PlanField::ShortName(Some("shared".into())),
                     PlanField::Title(Some("Shared wave".into())),
                 ],

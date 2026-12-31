@@ -16,16 +16,16 @@ pub async fn ambient_owner(
             return Ok(task.id);
         }
         if let Some(wave) = selected.wave {
-            return Ok(WorkId::parse(wave.id().as_str())?);
+            return Ok(WorkId::from(wave.id()));
         }
     }
     if let Some(wave) = crate::work::wave::context::resolve_ambient_wave_name() {
         let locator = crate::work::wave::discover(cwd, &wave)?;
         if let Some(wave) = store.sqlite.get_wave_at(&locator)? {
-            return Ok(WorkId::parse(wave.id().as_str())?);
+            return Ok(WorkId::from(wave.id()));
         }
     }
-    Ok(WorkId::parse(repository.as_str())?)
+    Ok(WorkId::from(repository))
 }
 
 pub fn source() -> String {

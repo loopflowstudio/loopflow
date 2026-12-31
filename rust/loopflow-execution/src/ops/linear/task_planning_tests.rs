@@ -1775,7 +1775,7 @@ fn a_work_project_recovers_its_create_and_admits_a_direct_issue_without_a_projec
                 .save_work(
                     &id,
                     &[
-                        PlanField::Parent(Some(root.as_str().parse().unwrap())),
+                        PlanField::Parent(Some(WorkId::from(&root))),
                         PlanField::ShortName(Some("delivery".into())),
                         PlanField::Title(Some("Deliver reliably".into())),
                     ],

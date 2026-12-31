@@ -990,7 +990,7 @@ mod tests {
             .save_work(
                 &work,
                 &[
-                    PlanField::Parent(Some(identity.as_str().parse().unwrap())),
+                    PlanField::Parent(Some(WorkId::from(&identity))),
                     PlanField::ShortName(Some("migration".into())),
                 ],
                 None,

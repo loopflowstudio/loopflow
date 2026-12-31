@@ -2167,7 +2167,7 @@ fn work_context_walk_unifies_config_prompt_memory_and_workspace_scratch() {
         loopflow_execution::repository::location::ensure_repository(&store, repo_path).unwrap();
     let root = WorkId::personal_root();
     let org = WorkId::new();
-    let repository = WorkId::parse(repo_id.as_str()).unwrap();
+    let repository = WorkId::from(&repo_id);
     let platform = WorkId::new();
     let sync = WorkId::new();
     let retired = WorkId::new();

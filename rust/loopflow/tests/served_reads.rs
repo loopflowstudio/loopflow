@@ -482,7 +482,7 @@ fn machines_state_filters_after_protecting_attended_work() {
     let store = loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
     let missing = home.path().join("missing");
     let id = loopflow_storage::test_fixture::repository(&store, missing.to_str().unwrap());
-    let repository = WorkId::parse(id.as_str()).unwrap();
+    let repository = WorkId::from(&id);
     let work = WorkId::new();
     store
         .save_work(&work, &[PlanField::Parent(Some(repository.clone()))], None)
@@ -2257,7 +2257,7 @@ fn definitions_memory_budget_and_work_settings_are_served_by_id() {
     )
     .unwrap();
     drop(store);
-    let work_id = loopflow_model::id::WorkId::parse(&wave.to_string()).unwrap();
+    let work_id = loopflow_model::id::WorkId::from(&wave);
     let _server = Server::start(repo.path(), home.path());
 
     for query in [
@@ -2508,7 +2508,7 @@ fn repository_work(home: &Path, repo: &Path) -> loopflow_model::id::WorkId {
         repo.canonicalize().unwrap().to_str().unwrap(),
     )
     .unwrap();
-    loopflow_model::id::WorkId::parse(repository.as_str()).unwrap()
+    loopflow_model::id::WorkId::from(&repository)
 }
 
 #[test]
@@ -4372,7 +4372,7 @@ fn work_review_joins_live_pages_synced_landings_and_filed_follow_ups() {
     let repo = TestRepo::new();
     let fixture = register_task_with_pr(home.path(), repo.path(), "main", &repo.head_sha());
     let root = served_task(home.path());
-    let repository = WorkId::parse(fixture.task.repository_id.as_str()).unwrap();
+    let repository = WorkId::from(&fixture.task.repository_id);
     let store = loopflow_execution::store::open_sqlite(&fixture.database).unwrap();
     let db = rusqlite::Connection::open(&fixture.database).unwrap();
     let child = || {
@@ -4707,6 +4707,36 @@ echo "{\"number\":$n,\"html_url\":\"https://github.com/loopflowstudio/loopflow/p
     assert_eq!(page["html"], html);
     let args = ["work", "review", root.as_str(), "--page", path];
     assert_eq!(read(repo.path(), home.path(), &args, None), html);
+
+    // A Session can host new pages without replacing the pruned checkout's evidence.
+    let probe = repo.path().canonicalize().unwrap();
+    let workspace = store
+        .reserve_workspace(
+            &fixture.task.repository_id,
+            &probe,
+            "probe",
+            &repo.head_sha(),
+            "probe",
+            None,
+        )
+        .unwrap();
+    repo.create_file(".lf/scratch/probe.html", "<title>Session review</title>");
+    db.execute(
+        "INSERT INTO agent_sessions(id,title,title_source,created_at,cwd,task_id,interactive,input_published)
+         VALUES('probe','Probe','human',1,?1,?2,1,1)",
+        rusqlite::params![probe.to_str().unwrap(), &root],
+    )
+    .unwrap();
+    let hosted = compare(list(&root));
+    assert_eq!(hosted["landed"], landed["landed"]);
+    assert_eq!(hosted["pages"].as_array().unwrap().len(), 1, "{hosted}");
+    let page = &hosted["pages"][0];
+    assert_eq!(page["work_id"], root.as_str());
+    assert_eq!(page["work_title"], fixture.task.title);
+    assert_eq!(page["workspace_id"], workspace.id.as_str());
+    assert_eq!(page["workspace_branch"], "probe");
+    assert_eq!(page["path"], ".lf/scratch/probe.html");
+    assert_eq!(page["title"], "Session review");
 
     let remote = store
         .create_task(&loopflow_execution::work::task::NewTask {

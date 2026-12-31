@@ -230,7 +230,7 @@ fn checkout_session_membership_follows_work_reparenting_without_binding() {
             &task_id,
             task.revision,
             &TaskUpdate {
-                parent: Some(Some(WorkId::parse(other.as_str()).unwrap())),
+                parent: Some(Some(WorkId::from(&other))),
                 ..TaskUpdate::default()
             },
         )

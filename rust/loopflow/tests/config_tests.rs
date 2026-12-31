@@ -398,7 +398,7 @@ fn work_step2_single_writer_acceptance() {
     let repo_str = repo_path.to_str().unwrap();
     let store = loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
     let repository_id = store.repository_id(repo_str).unwrap().unwrap();
-    let repo_work: WorkId = repository_id.as_str().parse().unwrap();
+    let repo_work: WorkId = WorkId::from(&repository_id);
     let personal = PERSONAL_CHANNEL;
     let root = WorkId::personal_root();
     assert_eq!(root.to_string(), "6a270ff8-8482-5c54-9ba6-23d2786d9769");
@@ -776,8 +776,7 @@ fn work_step2_single_writer_acceptance() {
             },
             ConfigLayerSource::WorkSetting { work_id: repo_work },
             ConfigLayerSource::RepoFile {
-                work_id: WorkId::parse(repository_id.as_str())
-                    .expect("repository plans have Work IDs")
+                work_id: WorkId::from(&repository_id)
             },
             ConfigLayerSource::WorkSetting { work_id: org },
             ConfigLayerSource::PersonalRoot,
@@ -1217,7 +1216,7 @@ fn config_explains_the_selected_work_even_outside_its_repository() {
         .unwrap();
     work::update(
         &store,
-        &WorkId::parse(repository.as_str()).unwrap(),
+        &WorkId::from(&repository),
         &[PlanField::Parent(Some(org.clone()))],
         None,
         None,
@@ -1252,7 +1251,7 @@ fn config_explains_the_selected_work_even_outside_its_repository() {
         assert_eq!(explained.value, Some("claude:foreign".into()));
         assert!(explained.layers.iter().any(|layer| layer.source
             == ConfigLayerSource::RepoFile {
-                work_id: WorkId::parse(repository.as_str()).unwrap()
+                work_id: WorkId::from(&repository)
             }));
     }
     assert_eq!(

@@ -518,6 +518,28 @@ pub struct MachineSession {
     pub available_at: Option<i64>,
 }
 
+// Machine state and Review share the same open and parked Sessions.
+pub(super) fn listed_sessions_sql(scope: &str, active: &str, dormant: &str) -> String {
+    let identity = format!(
+        "s.id AS id, COALESCE(s.task_id,s.wave_id) AS work_id, {} AS workspace_id",
+        session_workspace_sql("s")
+    );
+    format!(
+        "SELECT {active}, {identity}
+         FROM agent_sessions s INDEXED BY machine_session_candidates
+         WHERE s.completed_at IS NULL AND s.agent_ended_at IS NULL {scope}
+         UNION ALL
+         SELECT {dormant}, {identity}
+         FROM agent_sessions s INDEXED BY agent_sessions_dormant
+         LEFT JOIN tasks t ON t.id=s.task_id
+         WHERE {DORMANT_SESSION} AND s.agent_ended_at IS NOT NULL
+           AND ({attended} OR {scope_kind} IS NOT 'task')
+           {scope}",
+        attended = super::session_recovery::attended_task_conversation_sql("s", "t"),
+        scope_kind = primary_scope_sql("s"),
+    )
+}
+
 impl SqliteStore {
     pub fn machine_sessions(&self, work: Option<&WorkId>) -> StoreResult<Vec<MachineSession>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
@@ -526,37 +548,30 @@ impl SqliteStore {
         } else {
             ""
         };
-        let mut query = conn.prepare_cached(&format!(
-            "SELECT {SESSION_PROCESS_IDENTITY},s.id AS id,s.title AS title,
-                    COALESCE(s.task_id,s.wave_id),s.interactive,{unviewed},{available_at},0,{workspace}
-             FROM agent_sessions s INDEXED BY machine_session_candidates
-             WHERE s.completed_at IS NULL AND s.agent_ended_at IS NULL {scope}
-             UNION ALL
-             SELECT NULL,NULL,NULL,NULL,0,NULL,NULL,s.id,s.title,
-                    COALESCE(s.task_id,s.wave_id),s.interactive,0,NULL,1,{workspace}
-             FROM agent_sessions s INDEXED BY agent_sessions_dormant
-             LEFT JOIN tasks t ON t.id=s.task_id
-             WHERE {DORMANT_SESSION} AND s.agent_ended_at IS NOT NULL
-               AND ({attended} OR {scope_kind} IS NOT 'task')
-               {scope}
-             ORDER BY title,id",
-            unviewed = unviewed_sql("s"),
-            available_at = availability_at_sql("s"),
-            workspace = session_workspace_sql("s"),
-            attended = super::session_recovery::attended_task_conversation_sql("s", "t"),
-            scope_kind = primary_scope_sql("s"),
-        ))?;
+        let listed = listed_sessions_sql(
+            scope,
+            &format!(
+                "{SESSION_PROCESS_IDENTITY},s.title,s.interactive,
+                 {} AS unviewed,{} AS available_at,0 AS dormant",
+                unviewed_sql("s"),
+                availability_at_sql("s"),
+            ),
+            "NULL,NULL,NULL,NULL,0,NULL,NULL,s.title,s.interactive,0,NULL,1",
+        );
+        let mut query = conn.prepare_cached(&format!("{listed} ORDER BY title,id"))?;
         let rows = query.query_map(rusqlite::params_from_iter(work), |row| {
             Ok(MachineSession {
                 agent: session_process_identity(row)?,
-                id: row.get(7)?,
-                title: row.get(8)?,
-                work: row.get(9)?,
-                interactive: row.get(10)?,
-                unviewed: row.get(11)?,
-                available_at: row.get(12)?,
-                dormant: row.get(13)?,
-                workspace: row.get::<_, Option<String>>(14)?.map(WorkspaceId::from_raw),
+                id: row.get("id")?,
+                title: row.get("title")?,
+                interactive: row.get("interactive")?,
+                unviewed: row.get("unviewed")?,
+                available_at: row.get("available_at")?,
+                dormant: row.get("dormant")?,
+                work: row.get("work_id")?,
+                workspace: row
+                    .get::<_, Option<String>>("workspace_id")?
+                    .map(WorkspaceId::from_raw),
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)

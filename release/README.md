@@ -23,7 +23,9 @@ gh run watch RUN_ID --exit-status
 
 Take each `RUN_ID` from the end of the dispatch URL (or `gh run list --workflow release.yml --branch main --event workflow_dispatch`).
 The candidate dispatch cuts the next `v0.17.0-rc.N` from the newest successful
-`Packages (main)` run, the build selected by `lf install --dev`. Run
+`Packages (main)` run, the build selected by `lf install --dev`. If migrations
+merged since the last refresh, land a [packaged migration order](#packaged-migration-order)
+refresh PR first so release planning accepts the commit. Run
 `gh run view RUN_ID` to see the planned tag and commit in the annotations.
 To draft notes during the build, pass that commit to `lf release-notes`. Use
 the published candidate tag for promotion, which rebuilds its exact commit as
@@ -96,6 +98,27 @@ pass a published release tag on `main`.
 ```bash
 gh workflow run website-deploy.yml --ref main -f tag=v0.16.0
 ```
+
+### Packaged migration order
+
+GitHub tag archives rely on `rust/loopflow-storage/migration-order.txt` for
+migration order. PR CI allows the file to trail `origin/main` as long as it
+remains a prefix of the first-parent order. Release planning checks the full
+order at the selected commit before building a candidate, promotion or final.
+
+To check or refresh the snapshot from a full clone, run
+
+```bash
+git fetch origin main
+git switch -c refresh-migration-order origin/main
+uv run python scripts/check_migrations.py --write-package-order
+git diff --exit-code rust/loopflow-storage/migration-order.txt
+```
+
+If the file changed, land it in a separate PR. Cut from the landed commit
+with `-f ref=SHA` or wait for its `Packages (main)` run to succeed. If another
+migration merged ahead of the refresh, repeat on updated `origin/main`.
+Promotion keeps the candidate commit, so a stale candidate needs a new cut.
 
 ### Failure and retry
 

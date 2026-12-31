@@ -109,6 +109,15 @@ def test_initial_lower_crate_edit_refreshes_clean_application_provenance(provena
     assert dirty.endswith(f"|{tmp_path.resolve()}|2")
 
 
+def test_source_package_ignores_outer_git_checkout(provenance_workspace):
+    root, _, _, build = provenance_workspace
+    package = root / "package"
+    shutil.copytree(root / "rust", package / "rust")
+    shutil.copyfile(root / "Cargo.toml", package / "Cargo.toml")
+    _, identity = build(package, LOOPFLOW_BUILD_PROVENANCE="release", LOOPFLOW_RELEASE_TAG="v0.0.1")
+    assert identity == "0.0.1|release|1"
+
+
 def test_candidate_and_promotion_stamp_the_same_checkout(provenance_workspace):
     _, _, run, build = provenance_workspace
     for tag in ("v0.17.0-rc.1", "v0.17.0"):

@@ -6,15 +6,18 @@ See generated `rust/loopflow-storage/SCHEMA.md` for live tables and leaving memb
 ## Commands
 
 ```bash
-uv run python scripts/new_migration.py <name>   # one migration per Task; edit in place until merge
-uv run python scripts/check_migrations.py       # immutability, staging window, SQL hygiene
-uv run python scripts/due_removals.py           # leaving members ready for contract drop
-uv run python scripts/schema_page.py            # regenerate SCHEMA.md
+uv run python scripts/new_migration.py <name>                   # one migration per Task; edit in place until merge
+uv run python scripts/check_migrations.py                       # immutability, staging window, SQL hygiene, order prefix
+uv run python scripts/check_migrations.py --write-package-order # refresh migration-order.txt from origin/main
+uv run python scripts/due_removals.py                           # leaving members ready for contract drop
+uv run python scripts/schema_page.py                            # regenerate SCHEMA.md
 ```
 
 ## Model & safety rules
 
-- `build.rs` orders slug migrations by `origin/main` first-parent history (falling back to `migration-order.txt` + available `origin/main` commits in shallow clones). Once on `origin/main`, a migration is immutable: fix forward.
+- `build.rs` orders slugs by full `origin/main` first-parent history. Without that history it reads `migration-order.txt` and applies unlisted slugs last, by name, as unmerged. If replay fails in a shallow clone, run `git fetch --unshallow` or set `LOOPFLOW_MIGRATION_ORDER` to a complete order file.
+- Leave the snapshot alone in migration PRs to avoid merge conflicts. CI checks that it remains a prefix of the merged order. [Release planning](../../../release/README.md#packaged-migration-order) requires the complete order at the cut commit.
+- Once on `origin/main`, a migration is immutable: fix forward.
 - Destructive changes are staged: mark retired members `-- leaving: <table>[.<column>] <Task ID>` in the Task that stops using them, wait `STAGING_DAYS`, then export and drop in a contract migration (`-- expand: <migration>`, `-- exports: <where>`).
 - Keep backups of `~/.lf/loopflow.db` while older `lf` processes may still run during upgrades; avoid `INSERT OR REPLACE` on tables with foreign-key children or extended columns.
 

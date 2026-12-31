@@ -38,6 +38,7 @@ def repo(tmp_path: Path) -> Path:
         "-- draft: initial\nCREATE TABLE waves (id TEXT);\n"
     )
     (tmp_path / MIGRATIONS / "task_graphs.sql").write_text("CREATE TABLE graphs (id TEXT);\n")
+    (tmp_path / "rust/loopflow-storage/migration-order.txt").write_text("task_graphs\n")
     _git(tmp_path, "init", "-q", "-b", "main")
     _git(tmp_path, "add", ".")
     _git(tmp_path, "commit", "-qm", "main")
@@ -72,8 +73,24 @@ def test_merged_history_left_alone_passes(repo: Path):
     assert "no unmerged migration" in result.stdout
 
 
+@pytest.mark.parametrize(
+    "contents", [None, "task_graphs\ntask_graphs\n", "task_graphs\n\n", "a_later\ntask_graphs\n"]
+)
+def test_package_order_requires_a_prefix(repo: Path, contents: str | None):
+    merge(repo, "a_later.sql", "SELECT 1;", days_ago=0)
+    snapshot = repo / "rust/loopflow-storage/migration-order.txt"
+    if contents is None:
+        snapshot.unlink()
+    else:
+        snapshot.write_text(contents)
+    result = check(repo)
+    assert result.returncode != 0
+    assert "prefix" in result.stderr and "--write-package-order" in result.stderr
+
+
 def test_package_order_records_merge_order_without_unmerged_slugs(repo: Path):
     merge(repo, "a_later_migration.sql", "CREATE TABLE later (id TEXT);", days_ago=0)
+    assert check(repo).returncode == 0
     command = [sys.executable, "scripts/check_migrations.py", "--write-package-order"]
     result = subprocess.run(command, cwd=repo, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
@@ -84,6 +101,21 @@ def test_package_order_records_merge_order_without_unmerged_slugs(repo: Path):
     result = subprocess.run(command, cwd=repo, capture_output=True, text=True)
     assert result.returncode != 0
     assert snapshot.read_text() == "task_graphs\na_later_migration\n"
+
+
+def test_shallow_boundary_cannot_rewrite_package_order(repo: Path):
+    merge(repo, "a_later.sql", "SELECT 1;", days_ago=0)
+    shallow = repo / "shallow"
+    _git(repo, "clone", "--depth=1", repo.as_uri(), str(shallow))
+    result = subprocess.run(
+        [sys.executable, "scripts/check_migrations.py", "--write-package-order"],
+        cwd=shallow,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode != 0
+    assert "git fetch --unshallow" in result.stderr
+    assert (shallow / "rust/loopflow-storage/migration-order.txt").read_text() == "task_graphs\n"
 
 
 def test_new_slugs_pass_and_are_named(repo: Path):

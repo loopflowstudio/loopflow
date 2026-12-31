@@ -296,6 +296,35 @@ def test_release_ref_must_be_on_main(release_checkout, operation):
         ci_release.plan_release(**{operation: "0.17.0"}, ref="unmerged")
 
 
+@pytest.mark.parametrize("operation", ["candidate", "final", "promote"])
+def test_release_checks_migration_order_at_selected_commit(publisher, operation):
+    services, _ = publisher
+    git = services.git
+    storage = ci_release.ROOT / "rust/loopflow-storage"
+    migrations = storage / "src/migrations"
+    migrations.mkdir(parents=True)
+    order = storage / "migration-order.txt"
+    (migrations / "z_first.sql").write_text("SELECT 1;")
+    order.write_text("z_first\n")
+    git("add", "rust")
+    git("commit", "-qm", "complete snapshot")
+    complete = git("rev-parse", "HEAD")
+    (migrations / "a_second.sql").write_text("SELECT 2;")
+    git("add", "rust")
+    git("commit", "-qm", "new migration")
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+    order.write_text("z_first\na_second\n")
+    inputs = {operation: "0.17.0", "ref": "HEAD"}
+    if operation == "promote":
+        tag = "v0.17.0-rc.1"
+        git("tag", tag)
+        services.releases.append({"tag_name": tag, "prerelease": True, "draft": False})
+        inputs = {"promote": tag}
+    with pytest.raises(ValueError, match="check_migrations.py --write-package-order"):
+        ci_release.plan_release(**inputs)
+    assert ci_release.plan_release(candidate="0.17.0", ref=complete).commit == complete
+
+
 def test_promotion_ref_is_an_input_error():
     with pytest.raises(ValueError, match="not with promote"):
         ci_release.plan_release(promote="v0.17.0-rc.1", ref="origin/main")

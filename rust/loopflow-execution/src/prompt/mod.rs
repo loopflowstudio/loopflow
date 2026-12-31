@@ -59,6 +59,8 @@ pub struct Document {
     pub source: DocumentSource,
 }
 
+pub(crate) const PROMPTS_EXCLUDE_ENTRY: &str = "/.lf/prompts/";
+
 const MAX_EXPLICIT_DOC_FILES: usize = 100;
 static BPE: Lazy<Option<CoreBPE>> = Lazy::new(|| tiktoken_rs::cl100k_base().ok());
 static CL100K_PIECES: Lazy<Option<fancy_regex::Regex>> = Lazy::new(|| {
@@ -1663,7 +1665,7 @@ pub fn write_prompt_log(
 ) -> Result<PathBuf, CoreError> {
     let prompts_dir = repo_root.join(".lf/prompts");
     fs::create_dir_all(&prompts_dir)?;
-    crate::git::exclude(repo_root, ".lf/prompts/")?;
+    crate::git::exclude(repo_root, PROMPTS_EXCLUDE_ENTRY)?;
 
     let timestamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
     // Replace / with . so namespaced skills (e.g., garden/scan) don't create subdirectories.
@@ -2699,13 +2701,14 @@ mod tests {
     #[test]
     fn write_prompt_log_stays_out_of_git_without_editing_gitignore() {
         let repo = init_git_repo();
+        let exclude = repo.path().join(".git/info/exclude");
+        fs::write(&exclude, ".lf/prompts/\n").unwrap();
         write_prompt_log(repo.path(), "test", "skill", None).unwrap();
         write_prompt_log(repo.path(), "again", "skill", None).unwrap();
 
         assert!(!repo.path().join(".gitignore").exists());
         assert!(crate::git::is_clean(repo.path()).unwrap());
-        let exclude = fs::read_to_string(repo.path().join(".git/info/exclude")).unwrap();
-        assert_eq!(exclude.matches(".lf/prompts/").count(), 1);
+        assert_eq!(fs::read_to_string(exclude).unwrap(), "/.lf/prompts/\n");
     }
 
     #[test]

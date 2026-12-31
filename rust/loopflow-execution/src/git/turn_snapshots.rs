@@ -969,7 +969,7 @@ mod tests {
         fs::write(cwd.join(".lf/committed"), "staged note\n").unwrap();
         fs::write(cwd.join(".lf/new"), "new flow\n").unwrap();
         git_mutation(cwd, &["add", "tracked", ".lf"]).unwrap();
-        crate::git::exclude(cwd, ".lf/prompts/").unwrap();
+        crate::git::exclude(cwd, crate::prompt::PROMPTS_EXCLUDE_ENTRY).unwrap();
         fs::create_dir(cwd.join(".lf/prompts")).unwrap();
         fs::write(cwd.join(".lf/prompts/input"), "local").unwrap();
         fs::write(cwd.join("tracked"), "after\n").unwrap();

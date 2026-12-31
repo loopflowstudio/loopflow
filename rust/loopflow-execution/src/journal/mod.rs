@@ -22,7 +22,7 @@ use loopflow_storage::graph_process::RunOwner;
 use loopflow_storage::sqlite::SqliteStore;
 
 const JOURNAL_ROOT: &str = ".lf/journal/traces";
-const JOURNAL_EXCLUDE_ENTRY: &str = ".lf/journal/";
+const JOURNAL_EXCLUDE_ENTRY: &str = "/.lf/journal/";
 pub const LF_TRACE_ID_ENV: &str = "LF_TRACE_ID";
 /// The tracing target of a Start's timings: the server's creation steps and the
 /// conversation's setup steps. `logs/lf.log` keeps it at INFO for the report.
@@ -1454,12 +1454,15 @@ mod tests {
         let worktree = repo.create_named_worktree("runtime");
         let command = vec!["lf".to_string(), "build".to_string()];
 
+        let exclude = repo.path().join(".git/info/exclude");
+        std::fs::write(&exclude, ".lf/journal/\n").unwrap();
         emit(
             &worktree,
             LfNode::Process,
             LfEventType::Started,
             started_fields(&command, &worktree, "runtime"),
         );
+        assert_eq!(std::fs::read_to_string(exclude).unwrap(), "/.lf/journal/\n");
 
         assert!(is_clean(&worktree).expect("worktree should stay clean"));
     }

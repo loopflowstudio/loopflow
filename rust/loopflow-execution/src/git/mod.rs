@@ -1436,26 +1436,51 @@ pub(crate) fn replace_exclude(
 }
 
 fn updated_excludes(mut bytes: Vec<u8>, former: Option<&str>, entry: &str) -> Option<Vec<u8>> {
-    let lines = bytes.split_inclusive(|byte| *byte == b'\n');
-    let matches = |line: &[u8], rule: &str| {
-        let line = line.strip_suffix(b"\n").unwrap_or(line);
-        line.strip_suffix(b"\r").unwrap_or(line) == rule.as_bytes()
-    };
-    let present = lines.clone().any(|line| matches(line, entry));
-    if let Some(old) = former.filter(|old| lines.clone().any(|line| matches(line, old))) {
-        bytes = lines
-            .filter(|line| !matches(line, old))
-            .flatten()
-            .copied()
-            .collect();
-    } else if present {
+    // A middle slash already roots a Git pattern. A trailing slash alone
+    // doesn't count because target/ also matches nested directories.
+    let equivalent = entry
+        .strip_prefix('/')
+        .filter(|rest| !rest.starts_with(['#', '!']) && rest.trim_end_matches('/').contains('/'))
+        .map(str::as_bytes);
+    let former = former.map(str::as_bytes);
+    let entry = entry.as_bytes();
+    let same_rule = |rule: &[u8]| rule == entry || Some(rule) == equivalent;
+    let lines = bytes.split_inclusive(|byte| *byte == b'\n').map(|line| {
+        let rule = line.strip_suffix(b"\n").unwrap_or(line);
+        let rule = rule.strip_suffix(b"\r").unwrap_or(rule);
+        (line, rule)
+    });
+
+    // Git's last match wins. Keep its position relative to negations.
+    let mut last = None;
+    let mut changed = false;
+    for (index, (_, rule)) in lines.clone().enumerate() {
+        if same_rule(rule) {
+            changed |= last.is_some() || rule != entry;
+            last = Some(index);
+        } else {
+            changed |= Some(rule) == former;
+        }
+    }
+    if changed {
+        let mut result = Vec::with_capacity(bytes.len() + 1);
+        for (index, (line, rule)) in lines.enumerate() {
+            if Some(index) == last {
+                result.extend_from_slice(entry);
+                result.extend_from_slice(&line[rule.len()..]);
+            } else if !same_rule(rule) && Some(rule) != former {
+                result.extend_from_slice(line);
+            }
+        }
+        bytes = result;
+    } else if last.is_some() {
         return None;
     }
-    if !present {
+    if last.is_none() {
         if !bytes.is_empty() && !bytes.ends_with(b"\n") {
             bytes.push(b'\n');
         }
-        bytes.extend(entry.as_bytes());
+        bytes.extend_from_slice(entry);
         bytes.push(b'\n');
     }
     Some(bytes)
@@ -1466,6 +1491,50 @@ mod tests {
     use super::*;
     use std::fs;
     use tempfile::TempDir;
+
+    #[test]
+    fn exclude_keeps_the_last_equivalent_rule_in_place() {
+        let entry = "/.lf/prompts/";
+        for first in ["", "/.lf/prompts/\n", ".lf/prompts/\n"] {
+            let input = format!("{first}# keep\r\n.lf/prompts/\r\n!.lf/prompts/");
+            let updated = updated_excludes(input.into_bytes(), None, entry).unwrap();
+            assert_eq!(updated, b"# keep\r\n/.lf/prompts/\r\n!.lf/prompts/");
+            assert_eq!(updated_excludes(updated, None, entry), None);
+        }
+    }
+
+    #[test]
+    fn exclude_preserves_rules_that_match_at_any_depth() {
+        let updated = updated_excludes(b"target/".to_vec(), None, "/target/").unwrap();
+        assert_eq!(updated, b"target/\n/target/\n");
+    }
+
+    #[test]
+    fn exclude_preserves_comments_and_negations() {
+        for rule in ["#local/logs", "!local/logs"] {
+            let entry = format!("/{rule}");
+            let updated = updated_excludes(rule.as_bytes().to_vec(), None, &entry).unwrap();
+            assert_eq!(updated, format!("{rule}\n{entry}\n").as_bytes());
+        }
+    }
+
+    #[test]
+    fn exclude_both_prompt_spellings_leave_nested_files_visible() {
+        for rule in [".lf/prompts/", crate::prompt::PROMPTS_EXCLUDE_ENTRY] {
+            let repo = init_repo();
+            let root = repo.path();
+            fs::write(root.join(".git/info/exclude"), rule).unwrap();
+            for dir in [".lf/prompts", "sub/.lf/prompts"] {
+                fs::create_dir_all(root.join(dir)).unwrap();
+                fs::write(root.join(dir).join("x"), "prompt").unwrap();
+            }
+            git_stdout(root, &["add", "-A"]).unwrap();
+            assert_eq!(
+                git_stdout(root, &["ls-files"]).unwrap().trim(),
+                "sub/.lf/prompts/x"
+            );
+        }
+    }
 
     #[test]
     fn numstat_preserves_path_separators_and_binary_renames() {

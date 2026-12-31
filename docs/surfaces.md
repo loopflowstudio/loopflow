@@ -175,7 +175,32 @@ Tasks, open **Review** on Desktop or Mobile.
 Desktop and Mobile load Review pages on `about:blank` without `localStorage`.
 Hand-written `.lf/scratch/*.html` pages open without a dock. Embed images,
 styles and scripts directly because sibling files do not load. Compiled pages
-can also display captures stamped by `lf page build`.
+can also display PNG and JPEG captures under `.lf/scratch/` stamped by
+`lf page build`.
+
+If a hand-written page such as `.lf/scratch/preview.html` references a sibling
+file like `<img src="shot.png">` or `<link rel="stylesheet" href="page.css">`,
+Desktop and Mobile show a notice above the page (in **Companion → Review**,
+retained landed-Work pages, and Mobile Chat/Files sheets): **Files beside this
+page did not load** (`Review shows only what a page embeds: use data: URIs, or
+lf page build for PNG and JPEG under .lf/scratch/.`). A page whose assets all
+load shows nothing, and rewriting a live page to embed its files clears the
+notice on reload.
+
+Detection covers relative `<img>`, `<script src>`, `<link rel="stylesheet">`,
+`<iframe>`, `<object>`, `<video>`, `<audio>`, and `<source>` references
+(including `<img>` and `<script>` added after load), with these limits:
+
+- CSS `url(...)` fonts or backgrounds, and `<link>`, `<video>`, `<audio>`,
+  `<iframe>`, or `<object>` elements inserted after `DOMContentLoaded`, show no
+  notice.
+- Remote `http:`, `https:`, and protocol-relative `//` URLs fail under the
+  offline network block and do not raise this notice.
+- Retained compiled pages report missing stamped captures inline rather than
+  through this notice; hand-written retained pages with relative files still
+  show it.
+- Browser loopback (`lf page show`) serves unstamped HTML verbatim with no
+  notice; unstamped sibling files return `404`.
 
 Passing a raw `*.page.html` source to `lf page show` exits with the
 `lf page build` command instead of serving uncompiled tags. When a Task's PR

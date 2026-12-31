@@ -1,0 +1,12 @@
+at: 76fbd65afc390573039e35f88454d3262f149a19
+first:
+  - path: docs/surfaces.md
+    why: User-facing behavior of the notice
+  - path: swift/Loopflow/Views/ReviewPageRules.swift
+    why: ReviewPageFileNotice detector and callout
+  - path: swift/LoopflowMac/Views/TaskHTMLView.swift
+    why: Desktop wiring
+  - path: swift/LoopflowiOS/MobileReviewPage.swift
+    why: Mobile wiring
+  - path: swift/LoopflowTests/WorkReviewTests.swift
+    why: Tests

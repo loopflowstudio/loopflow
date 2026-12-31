@@ -658,13 +658,19 @@ struct WorkStoreTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let snapshot = try PortfolioFixture(largeCatalog: false).snapshot
         let work = WorkId("intermediate")
-        for local in ["desk", "away", nil] {
+        let cases: [(String?, String?)] = [
+            ("desk", nil),
+            ("away", "This Mac is offline."),
+            (nil, "No live Machine reports this Work."),
+        ]
+        for (local, reason) in cases {
             let store = WorkStore(transport: try WorkFixtureTransport(), directory: directory,
                                   snapshot: snapshot, localMachineId: local)
             try #require(store.isLive("travel"))
             try #require(store.projection.states[work] == nil)
-            #expect(store.canSetAttended(work) == (local == "desk"))
-            #expect(store.canApply(.abandon, to: work) == (local == "desk"))
+            #expect(store.canSetAttended(work) == (reason == nil))
+            #expect(store.canApply(.abandon, to: work) == (reason == nil))
+            if let reason { #expect(store.attendanceHelp(work) == "Attend · \(reason)") }
         }
     }
 

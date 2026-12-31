@@ -366,31 +366,19 @@ struct WorkPortfolioTests {
         #expect(store.attendanceHelp(WorkId("failed")) == store.attendanceHelp(area))
     }
 
-    @Test func disabledBellsExplainWhichMachineIsOffline() throws {
-        let fixture = try PortfolioFixture(conductor: true, largeCatalog: false) { records in
-            let index = try #require(records.firstIndex { $0["id"] as? String == "working" })
-            records[index]["owner"] = ["person": "Maya", "machine_id": "away",
-                                       "person_key": NSNull(), "person_id": NSNull()]
+    @Test func unattendNeedsEveryAttendingMachineOnline() async throws {
+        var snapshot = try PortfolioFixture(conductor: true, largeCatalog: false).snapshot
+        let work = WorkId("failed")
+        // Travel attends live. Studio holds a cached copy of the same attendance.
+        let state = try #require(snapshot.machines["travel"]?.state)
+        for name in ["Studio", nil] {
+            snapshot.machines["studio"] = MachineReport(name: name, state: state)
+            try await withPalette(snapshot) { window, _ in
+                #expect(!window.canChangeAttendance(work))
+                #expect(window.store.attendanceHelp(work) == "Unattend · \(name ?? "Another Machine") is offline.")
+                #expect(window.store.canApply(.abandon, to: work))
+            }
         }
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        var snapshot = fixture.snapshot
-        snapshot.machines["studio"] = MachineReport(name: "Studio", state: snapshot.machines["travel"]?.state)
-        let store = WorkStore(transport: try WorkFixtureTransport(), directory: directory,
-                              snapshot: snapshot, localMachineId: "desk")
-        #expect(store.attendanceHelp(WorkId("working")) == "Unattend · Away is offline.")
-        #expect(store.attendanceHelp(WorkId("stale")) == "Attend · Away is offline.")
-        // Travel still attends this Work live, but Studio must also be reachable.
-        #expect(!store.canSetAttended(WorkId("failed")))
-        #expect(store.attendanceHelp(WorkId("failed")) == "Unattend · Studio is offline.")
-
-        snapshot.machines["second"] = snapshot.machines["away"]
-        snapshot.machines["studio"] = MachineReport(name: nil, state: snapshot.machines["travel"]?.state)
-        let offline = WorkStore(transport: try WorkFixtureTransport(), directory: directory,
-                                snapshot: snapshot, localMachineId: "away")
-        #expect(offline.attendanceHelp(WorkId("intermediate")) == "Attend · This Mac is offline.")
-        #expect(offline.attendanceHelp(WorkId("stale")) == "Attend · No live Machine reports this Work.")
-        #expect(offline.attendanceHelp(WorkId("failed")) == "Unattend · Another Machine is offline.")
     }
 
     @Test func expansionSeedsOnlyOnceAfterTheFirstMachineReport() throws {

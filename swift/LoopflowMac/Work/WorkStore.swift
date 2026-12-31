@@ -321,13 +321,13 @@ final class WorkStore {
 
     private func writeRoute(for id: WorkId, through pinned: Set<String>) -> WriteRoute {
         if !pinned.isEmpty {
-            if let down = pinned.lazy.filter({ !self.isLive($0) }).min() { return .offline(down) }
-            return .live
+            let offline = pinned.lazy.filter { !self.isLive($0) }.min()
+            return offline.map(WriteRoute.offline) ?? .live
         }
         let reports = projection.states[id] ?? []
         guard let first = reports.first else {
-            guard let localMachineId else { return .offline(nil) }
-            return isLive(localMachineId) ? .live : .offline(localMachineId)
+            if let localMachineId, isLive(localMachineId) { return .live }
+            return .offline(localMachineId)
         }
         if reports.contains(where: { $0.cachedAt == nil }) { return .live }
         return .offline(reports.allSatisfy { $0.machine == first.machine } ? first.machine : nil)
@@ -458,7 +458,7 @@ final class WorkStore {
             return "\(verb) · \(offlineReason(machine, for: id))"
         }
         // Only conversations on the Machine handling attendance can answer.
-        let machine = owners.isEmpty ? localMachineId : owners.count == 1 ? owners.first : nil
+        let machine = owners.count > 1 ? nil : owners.first ?? localMachineId
         let place = machine.map(machineLocation) ?? "the owning Machine"
         if !isAttended(id) {
             return "Attend · Its checkpoints come to you on \(place). Its conversation can answer for unattended Work beneath it."

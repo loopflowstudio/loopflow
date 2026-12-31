@@ -1,27 +1,21 @@
-# Open questions — 24bdcf
+# 24bdcf — Simulator findings
 
-## Does a long title push the verb out of the one-line pill?
+Inspected all 12 PNGs in `.lf/scratch/screenshots/` at 390 pt. Loopflow Dark,
+Loopflow Light and Terracotta showed the same line breaks.
 
-`NoticePill` is one line on iPhone (`lineLimit(1)`, or `2` when a `machine`
-diagnostic is attached), tail-truncated, and the subject leads `Notice.write`.
-An unticketed Work with a long title and no `shortName` could render as
-`Rewrite the pairing handshake so a second Ma…` with no verb and no reason.
-Before this change the subject was an identifier or `"Work"`, so this never
-came up on iPhone.
-
-The plan captures this case deliberately (`notice-long-title-*.png` via
-`HeldServer`'s existing `leadingRepository` parameter on `task(5)`) and does
-not pre-emptively change `NoticePill` or `Notice.write`. If the capture shows
-the verb lost, the options seen so far:
-
-- verb-first copy in `Notice.write` (`Couldn't complete <name>: …`), matching
-  `Completed <name>`; shared with Desktop, ~30 assertions, needs infinitive verbs
-- middle-truncate or cap the subject only
-- allow two lines for write failures on iPhone
-
-Concept review chose the third for this Task (see assumptions). The first stays
-open for the 64-character case; the `notice-long-title-*` capture decides
-whether it becomes its own Task.
+- `notice-unticketed-*` shows “Update the guide couldn't be completed:” on
+  line one and “There are open children.” on line two. The one-line estimate
+  missed the length of the reason. Keep both lines so the reason stays intact.
+- `notice-real-title-*` shows the whole title and verb. Line two reads
+  “Notices couldn't be completed: There are o…”. The exact Task title has
+  47 characters including spaces.
+- `notice-long-title-*` reads “Rewrite the pairing handshake so a second” then
+  “Mac reconnects cleanly couldn't be comple…”. The verb is clipped and the
+  reason is hidden. For ship-review, consider putting the verb first as a
+  separate change to shared `Notice.write` copy.
+- `notice-diagnostic-*` keeps the LOO-2 guidance and the database diagnostic
+  visible in full. The completion captures use `feed.complete(row)`, without
+  the swipe action's Show button.
 
 ## Assumptions taken (reversible)
 
@@ -37,11 +31,9 @@ whether it becomes its own Task.
   alone: it now uses `current?.noticeName ?? work.title`. With `identifier ??
   title` a Work with a short name was asked about as `Abandon LOO-2?` and then
   failed as `sync couldn't be abandoned`. To undo, restore the one expression.
-- Concept review made iPhone Notice text two lines (`lineLimit(2)` on iOS)
-  rather than waiting for the capture to decide. Evidence: this Task is itself
-  unticketed with no short name and a 46-character title, so the title-length
-  subject is the ordinary case; at one line the pill would show the title and
-  lose `couldn't be …`. Width figures are estimates until the
-  `notice-real-title-*` captures exist. To undo, restore
-  `notice.machine == nil ? 1 : 2`; the brief's swap stands either way, but then
-  the verb question below is live for most Work filed with `lf work create`.
+- iOS allows up to two lines for all Notices. macOS retains its previous rule.
+- The capture test gives each title its own `leadingRepository` with the same
+  first unticketed row, `HeldServer.task(5)`. This keeps the list and Machine
+  setup constant across all three lengths and avoids mixing the two fixture
+  builders that both allocate task 6. Spaces in theme names become
+  hyphens during export in `scripts/test_ios.py`.

@@ -1074,8 +1074,6 @@ mod tests {
                     crate::graph::ConcreteSkill {
                         skill: crate::graph::Skill::named("review"),
                         id: None,
-                        interactive: true,
-                        interactive_name: None,
                         returns: None,
                         sources: Vec::new(),
                     },

@@ -99,3 +99,10 @@ pub fn migration_section_sql(name: &str) -> String {
     let section = section(name);
     section.sql[section.body].to_string()
 }
+
+/// Replay one section against seeded data without changing the migration ledger.
+pub fn apply_migration_section(conn: &rusqlite::Connection, name: &str) {
+    let sql = migration_section_sql(name);
+    conn.execute_batch(&sql).unwrap();
+    super::convert_released_data(conn, &sql).unwrap();
+}

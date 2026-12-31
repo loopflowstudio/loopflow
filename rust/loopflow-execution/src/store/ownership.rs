@@ -330,8 +330,8 @@ pub fn task_detail_facts(
     use loopflow_storage::sqlite::GraphDetailInput;
     let mut cached = crate::task_graph::cached_merges(merges);
     let mut graph_detail = |input: GraphDetailInput<'_>| -> StoreResult<bool> {
-        let (graph, cursor) =
-            crate::task_graph::CapturedGraph::read_saved(input.graph, input.cursor)?;
+        let graph: crate::task_graph::CapturedGraph = serde_json::from_str(input.graph)?;
+        let cursor = input.cursor.map(serde_json::from_str).transpose()?;
         Ok(graph.ships_before_review(input.step, cursor.as_ref(), input.auto, &mut cached))
     };
     let (local, mut facts) = store.saved_task_detail_facts(tasks, &mut graph_detail)?;

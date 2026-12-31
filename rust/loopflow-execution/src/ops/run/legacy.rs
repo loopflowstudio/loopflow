@@ -45,13 +45,11 @@ pub(in crate::ops) async fn continue_run(
         row,
         (!mode.runs_through()).then(|| loopflow_storage::sqlite::runs::party(by.clone())),
     )?;
-    let (take_up, converted, arrival) = match &selection.graph {
-        SelectedGraph::TakeUp(..) => (true, false, None),
-        SelectedGraph::Continue(row) => (
-            false,
-            row.converted,
-            row.breakpoint.as_ref().map(|stop| stop.id.clone()),
-        ),
+    let (take_up, arrival) = match &selection.graph {
+        SelectedGraph::TakeUp(..) => (true, None),
+        SelectedGraph::Continue(row) => {
+            (false, row.breakpoint.as_ref().map(|stop| stop.id.clone()))
+        }
     };
     let saved_auto = sqlite.task_auto(&task.id).map_err(task::task_error)?;
     let mark = selection.graph.configured_auto();
@@ -85,7 +83,6 @@ pub(in crate::ops) async fn continue_run(
             primary: PrimaryRun::Continue {
                 expected: expected.as_ref(),
                 replace: take_up && expected.is_some(),
-                converted,
                 arrival: arrival.as_ref(),
                 answer,
             },

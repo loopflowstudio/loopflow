@@ -1,7 +1,5 @@
 //! A Task runs its captured workers and reviews their results at Graph breakpoints.
 
-mod legacy;
-
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -98,24 +96,11 @@ fn body<'a>(steps: &'a [ConcreteStep], path: &[(usize, String)]) -> &'a [Concret
 
 fn navigation_name(step: &ConcreteStep) -> &str {
     match step {
-        ConcreteStep::Skill(skill) => skill.navigation_name(),
+        ConcreteStep::Skill(skill) => skill.id.as_deref().unwrap_or(&skill.skill.name),
         ConcreteStep::Breakpoint(stop) => &stop.name,
         ConcreteStep::Command(command) => &command.item.command,
         ConcreteStep::Xor(branch) => &branch.router.name,
     }
-}
-
-/// A skill can also be addressed by its original name or id, and a
-/// composed step by the Graph it came from.
-fn names(step: &ConcreteStep) -> impl Iterator<Item = &str> {
-    let (skill_name, id) = match step {
-        ConcreteStep::Skill(skill) => (Some(skill.skill.name.as_str()), skill.id.as_deref()),
-        _ => (None, None),
-    };
-    std::iter::once(navigation_name(step))
-        .chain(skill_name)
-        .chain(id)
-        .chain(step.sources().get(1).map(String::as_str))
 }
 
 /// The name a Task waits at before a command that merges, such as `lf land`.
@@ -238,18 +223,11 @@ impl CapturedGraph {
             return (!self.steps.is_empty()).then(Place::default);
         }
         find_place(&self.steps, &mut |step| {
-            // A Graph records an operation under its display name.
-            matches!(step, ConcreteStep::Command(command) if command.item.display_name() == name)
-                || names(step).any(|alias| alias == name)
+            navigation_name(step) == name
+                || step.sources().get(1).is_some_and(|source| source == name)
+                || matches!(step, ConcreteStep::Skill(skill) if skill.skill.name == name)
+                || matches!(step, ConcreteStep::Command(command) if command.item.display_name() == name)
         })
-    }
-
-    /// LOO-1100: the unconverted interactive step named `step` on a released capture.
-    pub(crate) fn interactive_step(&self, step: &str) -> Option<Place> {
-        find_place(
-            &self.steps,
-            &mut |node| matches!(node, ConcreteStep::Skill(skill) if skill.interactive_step() == Some(step)),
-        )
     }
 
     /// The step that merges named `step`, where a Task someone turned auto off waits.
@@ -939,8 +917,7 @@ impl TaskGraph {
         self.position.step()
     }
 
-    /// The breakpoint where a person takes part now (or a released capture's
-    /// interactive wait before conversion).
+    /// The breakpoint where a person takes part now.
     pub fn waiting_step(&self) -> Option<&str> {
         match &self.position {
             TaskGraphPosition::Breakpoint { step, .. } => Some(step.as_str()),
@@ -955,7 +932,7 @@ impl TaskGraph {
 
     /// The merging step the Task waits at and the off that stopped it there,
     /// when it stands at a step that is neither `start`, `end` nor
-    /// interactive: it stopped before merging, which only an off does.
+    /// a checkpoint: it stopped before merging, which only an off does.
     pub fn landing_stop<'a>(&'a self, auto: Option<&'a Auto>) -> Option<(&'a str, &'a Auto)> {
         let off = auto.filter(|mark| mark.state == AutoState::Off)?;
         let TaskGraphPosition::At { step } = &self.position else {
@@ -1100,7 +1077,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn an_interactive_step_inside_an_xor_path_is_found_there() {
+    fn navigation_returns_to_the_parent_after_an_xor_checkpoint() {
         let repo = tempfile::tempdir().unwrap();
         write(
             repo.path(),

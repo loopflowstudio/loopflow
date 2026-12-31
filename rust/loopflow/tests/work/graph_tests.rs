@@ -2292,10 +2292,42 @@ fn breakpoint_runs_the_released_pending_worker_once() {
             .unwrap();
         store.set_task_graph_step(&task.task.id, "explore").unwrap();
 
+        // Replay just the data migration on the review server's populated store.
+        let mut db = rusqlite::Connection::open(home.join("loopflow.db")).unwrap();
+        let tx = db.transaction().unwrap();
+        loopflow_storage::migration_runner::fixtures::apply_migration_section(
+            &tx,
+            "retire_legacy_interactive_graphs",
+        );
+        tx.commit().unwrap();
+        let graph = loopflow_execution::store::task_work::task_graph(store, &task.task.id)
+            .unwrap()
+            .unwrap();
+        assert!(
+            graph.sentence.starts_with("Stopped at explore."),
+            "{}",
+            graph.sentence
+        );
+        assert_eq!(
+            graph.control.action,
+            loopflow_execution::task_graph::WorkflowAction::Run
+        );
+        let ready = run_lf(checkout, home, &["ready", "--json"], None);
+        assert!(
+            ready.status.success(),
+            "{}",
+            String::from_utf8_lossy(&ready.stderr)
+        );
+        let queue: serde_json::Value = serde_json::from_slice(&ready.stdout).unwrap();
+        assert_eq!(
+            queue["machines"][0]["reading"]["value"]["works"],
+            serde_json::json!([])
+        );
+
         let result = "Compare the two layouts in scratch/explore.html.";
         let (_bin, path) = scripted_provider(home, &[result]);
         let resume = || {
-            let output = run_lf(checkout, home, &["task", "run", "INF-123"], Some(&path));
+            let output = run_lf(checkout, home, &["run", "INF-123"], Some(&path));
             assert!(
                 output.status.success(),
                 "{}",

@@ -1220,12 +1220,15 @@ fn task_run_explain_explicit_and_checkout_inferred_actions_preserve_all_state() 
         &repo.head_sha(),
     );
     // A captured graph wins over the Project's feature selection.
-    let graph = serde_json::json!({"name": "captured", "steps": [{"Skill":{"skill":{"name":"demo"},"id":"review","interactive":true,"returns":null,"sources":[]}}]});
+    let graph = serde_json::json!({"name": "captured", "steps": [
+        {"Skill":{"skill":{"name":"demo"},"id":"review","sources":[]}},
+        {"Breakpoint":{"name":"after-review","sources":[]}}
+    ]});
     let path = home.path().join(".lf/loopflow.db");
     let db = rusqlite::Connection::open(&path).unwrap();
     db.execute(
-        "INSERT INTO runs(task_id,graph,step,updated_at) VALUES(?1,?2,'review',1)",
-        rusqlite::params![registered.task.id.as_str(), graph.to_string()],
+        "INSERT INTO runs(task_id,graph,step,run_start,lf_process_id,updated_at) VALUES(?1,?2,'review','{\"index\":0}',?3,1)",
+        rusqlite::params![registered.task.id.as_str(), graph.to_string(), loopflow_model::id::LfProcessId::new()],
     )
     .unwrap();
     support::record_graph(

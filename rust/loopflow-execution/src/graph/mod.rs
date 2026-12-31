@@ -103,7 +103,7 @@ pub struct Step {
     pub target: Target,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
-    /// LOO-1100: the released `interactive: <skill>` spelling, which compiles as
+    /// The released `interactive: <skill>` spelling, which compiles as
     /// `<skill>` followed by a breakpoint.
     #[serde(default, alias = "human", skip_serializing_if = "std::ops::Not::not")]
     pub interactive: bool,
@@ -256,30 +256,9 @@ pub struct GraphDefinition {
 pub struct ConcreteSkill {
     pub skill: Skill,
     pub id: Option<String>,
-    /// LOO-1100: an unconverted released interactive occurrence; its id is `id`, else the skill name.
-    #[serde(alias = "human")]
-    pub interactive: bool,
-    /// Unique navigation name when composition repeats a released interactive occurrence.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub interactive_name: Option<String>,
     /// A deciding occurrence returns this many steps back in its own body.
     pub returns: Option<usize>,
     pub sources: Vec<String>,
-}
-
-impl ConcreteSkill {
-    /// LOO-1100: where a released occurrence waited before conversion.
-    pub fn interactive_step(&self) -> Option<&str> {
-        self.interactive.then(|| self.navigation_name())
-    }
-
-    /// Released captures may carry an occurrence alias for navigation.
-    pub(crate) fn navigation_name(&self) -> &str {
-        self.interactive_name
-            .as_deref()
-            .or(self.id.as_deref())
-            .unwrap_or(&self.skill.name)
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -781,7 +760,7 @@ fn name_breakpoints(items: &mut [ResolvedGraphItem]) -> Result<(), LoadError> {
     Ok(())
 }
 
-pub(crate) fn breakpoint_name(previous: Option<&str>, used: &mut HashSet<String>) -> String {
+fn breakpoint_name(previous: Option<&str>, used: &mut HashSet<String>) -> String {
     // A command label ("land --wait-and-fix") becomes one shell word.
     let base = previous.map_or_else(
         || "breakpoint".into(),
@@ -1475,12 +1454,10 @@ fn compile_steps(
                         resolved
                     },
                     id: step.id.clone(),
-                    interactive: false,
-                    interactive_name: None,
                     returns: None,
                     sources: sources.to_vec(),
                 }));
-                // LOO-1100: expand after capturing settings at their original YAML indices.
+                // Expand after capturing settings at their original YAML indices.
                 if step.interactive {
                     items.push(ResolvedGraphItem::Breakpoint(Breakpoint {
                         name: String::new(),
@@ -1528,6 +1505,19 @@ mod tests {
     use crate::definition::Target;
     use crate::error::LoadError;
     use tempfile::TempDir;
+
+    #[test]
+    fn canonical_worker_ignores_the_retired_false_flag() {
+        let worker: super::ConcreteSkill = serde_json::from_value(serde_json::json!({
+            "skill":{"name":"demo"}, "interactive":false, "sources":[]
+        }))
+        .unwrap();
+        assert_eq!(worker.skill.name, "demo");
+        assert!(serde_json::to_value(worker)
+            .unwrap()
+            .get("interactive")
+            .is_none());
+    }
 
     fn parse_graph_items(value: &Value) -> Result<Vec<Step>, LoadError> {
         let tmp = TempDir::new().unwrap();
@@ -1896,7 +1886,6 @@ mod tests {
             panic!("nested review node must compile to a skill")
         };
         assert_eq!(step.id.as_deref(), Some("review_kickoff"));
-        assert!(!step.interactive);
         assert_eq!(step.sources, vec!["outer", "inner"]);
     }
 
@@ -2237,7 +2226,6 @@ Design the feature.
                     panic!("VSM should contain only its five skills");
                 };
                 assert_eq!(step.sources, ["vsm-operate"]);
-                assert!(!step.interactive);
                 assert!(step.returns.is_none());
                 let content = step.skill.content.as_ref().unwrap();
                 assert!(content.contains("lf work list --named --json"));

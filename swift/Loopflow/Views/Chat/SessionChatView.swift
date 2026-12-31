@@ -433,7 +433,7 @@ public struct SessionChatView: View {
         let target = waitingForLayout ? nil : (model.continuityScrollTarget ?? join)
         let saved = restore?.viewport.flatMap { targets.contains($0.target) ? $0 : nil }
         let anchor: UnitPoint = restore != nil && saved == nil ? .bottom : .top
-        let materialize = restore == nil ? nil : visible.scrollTarget(for: target, viewport: saved, first: targets.first)
+        let materialize = restore == nil ? nil : visible.scrollTarget(for: target, viewport: saved, in: targets)
         return ScrollView {
             let commands = actions.commands()
             let copyShortcut = commands.first { $0.id == "chat-copy-turn" }?.keys
@@ -740,12 +740,16 @@ private final class ChatVisibleRows {
     private var workItems: Set<ChatItemKey> = []
 
     func scrollTarget(for target: ChatTimelineProjection.Row.ID?, viewport: SessionChatModel.SavedViewport?,
-                      first: ChatTimelineTarget?) -> ChatTimelineTarget? {
+                      in timelineOrder: [ChatTimelineTarget]) -> ChatTimelineTarget? {
         guard let target, case .item = target else { return nil }
         if let viewport { return targets.contains(viewport.target) ? nil : viewport.target }
         // A passage peeking out at the top still needs bottom alignment unless history runs out.
         let row = ChatTimelineTarget.row(target)
-        if targets.last == row || (targets.first == first && targets.contains(row)) { return nil }
+        let visible = Set(targets)
+        guard visible.contains(row) else { return row }
+        // Use the timeline's order to locate the viewport edges.
+        if let first = timelineOrder.first, visible.contains(first) { return nil }
+        if timelineOrder.last(where: visible.contains) == row { return nil }
         return row
     }
 

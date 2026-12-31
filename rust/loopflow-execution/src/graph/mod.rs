@@ -261,12 +261,6 @@ pub struct ConcreteSkill {
     pub sources: Vec<String>,
 }
 
-impl ConcreteSkill {
-    pub(crate) fn navigation_name(&self) -> &str {
-        self.id.as_deref().unwrap_or(&self.skill.name)
-    }
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ConcreteXor {
     pub router: Skill,
@@ -766,7 +760,7 @@ fn name_breakpoints(items: &mut [ResolvedGraphItem]) -> Result<(), LoadError> {
     Ok(())
 }
 
-pub(crate) fn breakpoint_name(previous: Option<&str>, used: &mut HashSet<String>) -> String {
+fn breakpoint_name(previous: Option<&str>, used: &mut HashSet<String>) -> String {
     // A command label ("land --wait-and-fix") becomes one shell word.
     let base = previous.map_or_else(
         || "breakpoint".into(),
@@ -1518,7 +1512,7 @@ mod tests {
             "skill":{"name":"demo"}, "interactive":false, "sources":[]
         }))
         .unwrap();
-        assert_eq!(worker.navigation_name(), "demo");
+        assert_eq!(worker.skill.name, "demo");
         assert!(serde_json::to_value(worker)
             .unwrap()
             .get("interactive")

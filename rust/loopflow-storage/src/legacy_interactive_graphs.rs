@@ -31,7 +31,7 @@ pub(super) fn upgrade(conn: &Connection) -> StoreResult<()> {
         let stop: Option<(String, String)> = conn
             .query_row(
                 "SELECT stop_kind,stop_payload FROM run_steps
-             WHERE run_id=? AND stop_kind IS NOT NULL AND ended_at IS NULL",
+                 WHERE run_id=? AND stop_kind IS NOT NULL AND ended_at IS NULL",
                 [&id],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
@@ -43,33 +43,25 @@ pub(super) fn upgrade(conn: &Connection) -> StoreResult<()> {
         }
         if let Some((kind, payload)) = &stop {
             if kind == "checkpoint" {
-                let mut arrival: Value = serde_json::from_str(payload)?;
-                body.translate(&mut arrival["cursor"])?;
-                // The enclosing migration transaction restores this on error.
-                let trigger: String = conn.query_row(
-                    "SELECT sql FROM sqlite_master WHERE name='run_steps_launch_is_immutable' AND type='trigger'",
-                    [], |row| row.get(0),
-                )?;
-                conn.execute_batch("DROP TRIGGER run_steps_launch_is_immutable")?;
-                conn.execute("UPDATE run_steps SET stop_payload=? WHERE run_id=? AND stop_kind='checkpoint' AND ended_at IS NULL",
-                    params![arrival.to_string(),id])?;
-                conn.execute_batch(&trigger)?;
+                body.translate_checkpoint(conn, &id, payload)?;
             }
         }
-        let mut carrier = None;
+        let graph = graph.to_string();
         if let Some((name, pending)) = body.pending {
             step = name;
             if cursor.is_none() && stop.is_none() {
-                cursor = Some(pending);
-                carrier = Some(LfProcessId::new());
+                // A pending worker resumes like a moved Run with no live carrier.
+                conn.execute(
+                    "UPDATE runs SET graph=?,step=?,run_start=?,lf_process_id=?,
+                     run_pid=NULL,run_os_started_at=NULL,run_died_at=NULL WHERE run_id=?",
+                    params![graph, step, pending.to_string(), LfProcessId::new(), id],
+                )?;
+                continue;
             }
         }
         conn.execute(
-            "UPDATE runs SET graph=?1,step=?2,run_start=?3,lf_process_id=coalesce(?4,lf_process_id),
-             run_pid=CASE WHEN ?4 IS NULL THEN run_pid END,
-             run_os_started_at=CASE WHEN ?4 IS NULL THEN run_os_started_at END,
-             run_died_at=CASE WHEN ?4 IS NULL THEN run_died_at END WHERE run_id=?5",
-            params![graph.to_string(), step, cursor.map(|c|c.to_string()), carrier, id],
+            "UPDATE runs SET graph=?,step=?,run_start=? WHERE run_id=?",
+            params![graph, step, cursor.map(|c| c.to_string()), id],
         )?;
     }
     Ok(())
@@ -213,6 +205,26 @@ impl Body {
         })
     }
 
+    fn translate_checkpoint(&self, conn: &Connection, id: &str, payload: &str) -> StoreResult<()> {
+        let mut arrival: Value = serde_json::from_str(payload)?;
+        self.translate(&mut arrival["cursor"])?;
+
+        // Only the migration may change a launch. Rollback restores the trigger on error.
+        let trigger: String = conn.query_row(
+            "SELECT sql FROM sqlite_master WHERE name='run_steps_launch_is_immutable' AND type='trigger'",
+            [],
+            |row| row.get(0),
+        )?;
+        conn.execute_batch("DROP TRIGGER run_steps_launch_is_immutable")?;
+        conn.execute(
+            "UPDATE run_steps SET stop_payload=?
+             WHERE run_id=? AND stop_kind='checkpoint' AND ended_at IS NULL",
+            params![arrival.to_string(), id],
+        )?;
+        conn.execute_batch(&trigger)?;
+        Ok(())
+    }
+
     fn translate(&self, cursor: &mut Value) -> StoreResult<()> {
         let old = cursor["index"].as_u64().ok_or_else(invalid)? as usize;
         cursor["index"] = json!(self.starts.get(old).ok_or_else(invalid)?);
@@ -315,7 +327,19 @@ mod tests {
                 {"Command":{"item":{"command":"land","args":[]},"extra":8}}]),
             );
         }
+        seed(
+            conn,
+            "external",
+            "explore",
+            json!([worker("explore", true)]),
+        );
+        conn.execute_batch(
+            "INSERT INTO run_steps(run_id,started_at,stop_kind,stop_generation,stop_payload)
+             VALUES('external',1,'external_wait',1,'{}')",
+        )
+        .unwrap();
         apply_migration_section(conn, MIGRATION);
+        assert!(read(conn, "external")["carrier"].is_null());
         for wait in ["explore", "explore#2"] {
             let row = read(conn, wait);
             assert_eq!(row["step"], "explore");

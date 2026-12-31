@@ -96,24 +96,11 @@ fn body<'a>(steps: &'a [ConcreteStep], path: &[(usize, String)]) -> &'a [Concret
 
 fn navigation_name(step: &ConcreteStep) -> &str {
     match step {
-        ConcreteStep::Skill(skill) => skill.navigation_name(),
+        ConcreteStep::Skill(skill) => skill.id.as_deref().unwrap_or(&skill.skill.name),
         ConcreteStep::Breakpoint(stop) => &stop.name,
         ConcreteStep::Command(command) => &command.item.command,
         ConcreteStep::Xor(branch) => &branch.router.name,
     }
-}
-
-/// A skill can also be addressed by its original name or id, and a
-/// composed step by the Graph it came from.
-fn names(step: &ConcreteStep) -> impl Iterator<Item = &str> {
-    let (skill_name, id) = match step {
-        ConcreteStep::Skill(skill) => (Some(skill.skill.name.as_str()), skill.id.as_deref()),
-        _ => (None, None),
-    };
-    std::iter::once(navigation_name(step))
-        .chain(skill_name)
-        .chain(id)
-        .chain(step.sources().get(1).map(String::as_str))
 }
 
 /// The name a Task waits at before a command that merges, such as `lf land`.
@@ -236,9 +223,10 @@ impl CapturedGraph {
             return (!self.steps.is_empty()).then(Place::default);
         }
         find_place(&self.steps, &mut |step| {
-            // A Graph records an operation under its display name.
-            matches!(step, ConcreteStep::Command(command) if command.item.display_name() == name)
-                || names(step).any(|alias| alias == name)
+            navigation_name(step) == name
+                || step.sources().get(1).is_some_and(|source| source == name)
+                || matches!(step, ConcreteStep::Skill(skill) if skill.skill.name == name)
+                || matches!(step, ConcreteStep::Command(command) if command.item.display_name() == name)
         })
     }
 

@@ -1,0 +1,17 @@
+at: 2be9882279475e9d772a9246298dfe810d4baa83
+first:
+  - path: release/unreleased/protocol-73-abandon-result.md
+    why: what changes on the wire
+  - path: rust/loopflow-execution/src/ops/task/lifecycle.rs
+    why: cleanup result decided under the lock
+  - path: rust/loopflow/src/server/schema.rs
+    why: AbandonOutcome wire shape
+  - path: swift/Loopflow/Models/
+    why: Swift mirror and shared retained sentence
+  - path: swift/LoopflowMac/Work/
+    why: Desktop notice
+  - path: swift/LoopflowiOS/
+    why: Mobile notice
+hide:
+  - path: rust/loopflow-execution/tests/fixtures/dto/server/
+    why: protocol version bump fallout

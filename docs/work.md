@@ -1506,7 +1506,9 @@ In [Loopflow Desktop](surfaces.md#changes-show-at-once), select one or more
 open non-repository rows in the sidebar (**⌘-click**, **⇧-click**, or
 `Space`) and click **Abandon…** in the triage bar. In Loopflow Mobile, choose
 **Abandon Work…** in `···`. Both always ask for confirmation first and offer
-the same child choices when open children exist.
+the same child choices when open children exist. When cleanup doesn’t finish
+for the selected Work, both apps post a Notice such as
+`LOO-19 is canceled, but cleanup didn’t finish. Its checkout, branch or PR may remain.`
 
 ## Memory
 

@@ -1351,10 +1351,20 @@ asks again with the updated list. If no children remain, Mobile shows the
 original refusal and stops.
 
 On both platforms, abandoning Work closes its PRs and deletes its branches
-when [cleanup](work.md#end-work) succeeds. A dirty checkout or running Session
-can block cleanup. Cancellation still takes effect and neither app reports
-retained checkouts. **Reopen** restores only the parent. Children stay moved,
-done, or abandoned.
+when [cleanup](work.md#end-work) succeeds. A dirty checkout, running Session,
+unreadable or already-merged PR, or moved branch can stop cleanup without
+undoing cancellation. When cleanup doesn’t finish for the selected Work,
+Desktop and Mobile post a Notice such as
+`LOO-19 is canceled, but cleanup didn’t finish. Its checkout, branch or PR may remain.`
+(or `Canceled, but cleanup didn’t finish for 2 Work. Checkouts, branches or PRs may remain.`
+when a Desktop batch retains more than one). In a Desktop batch where another
+row fails to cancel, the failed row stays open and selected and the retained
+Notice still appears. Clean abandons stay silent, and the Notice doesn’t cover
+retained cleanup on abandoned descendants. Run `lf abandon <WORK>` (or
+`--force` for uncommitted changes) to retry cleanup, or let the background
+sweep retry once the blocker clears.
+
+**Reopen** restores only the parent. Children stay moved, done, or abandoned.
 
 If the Machine disconnects briefly, Loopflow retries edits when it reconnects.
 Desktop retries Task edits for up to a minute. Mobile and Desktop’s Memory

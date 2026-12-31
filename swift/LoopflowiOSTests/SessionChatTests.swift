@@ -683,8 +683,8 @@ final class SessionChatTests: XCTestCase {
                                               connectionRetry: 0, openWork: { _ in }, showChat: {}, links: links)
                 feed.notices.clear(key: "link")
                 let view = review.ground(.stage)
-                    .overlay(alignment: .top) {
-                        NoticeView(center: feed.notices)
+                    .overlay {
+                        NoticeView(center: feed.notices, edge: .top)
                             .padding(.top, HitTarget.touch)
                     }
                     .transaction { $0.disablesAnimations = true }

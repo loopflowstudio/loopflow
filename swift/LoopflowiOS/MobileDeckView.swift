@@ -79,9 +79,12 @@ struct MobileDeckView: View {
                 track(size: viewport.size)
             }
             // Float below the Work header, clear of the composer and bottom tabs.
-            .overlay(alignment: deck.resting == .list ? .bottom : .top) {
-                NoticeView(center: feed.notices)
-                    .padding(.top, deck.resting == .list ? 0 : HitTarget.touch)
+            .overlay {
+                let onList = deck.resting == .list
+                NoticeView(center: feed.notices, edge: onList ? .bottom : .top)
+                    .padding(.top, onList ? 0 : HitTarget.touch)
+                    // Keep the expiry timer running without painting a second Notice behind the sheet.
+                    .opacity(sheet.top == nil ? 1 : 0)
             }
             if let work = deck.work {
                 if deck.resting == .companion {

@@ -1,0 +1,187 @@
+<h1>Concept review: Desktop Work row menus</h1>
+
+<p>
+  Area: the right-click menu on a Work row in the Desktop sidebar and the
+  <strong>All repositories</strong> / <strong>All Work</strong> table, on one Mac that may also
+  see Work owned by an always-on Machine that is sometimes offline. Task <code>1b240e</code>.
+  This is a plan review: <code>HEAD</code> equals the base and no implementation exists yet.
+</p>
+
+<p>
+  <strong>Verdict: the plan's model is right; build Pass 1.</strong> Three small fixes went
+  straight into <code>.lf/scratch/plan.md</code>. One mismatch is left for <code>ship-review</code>:
+  a greyed <strong>Attend</strong> still will not say why it is greyed.
+</p>
+
+<section data-region="concepts">
+  <h2>Domain vs code concepts</h2>
+  <table>
+    <thead><tr><th>Domain concept</th><th>Code today</th><th>After the plan</th><th>Aligned?</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>What I can do to this row</td>
+        <td><code>rowMenu(for:)</code> plus a table-only Attend item with its own selector and payload</td>
+        <td><code>rowMenu(for:)</code> alone: attendance, navigation, abandon</td>
+        <td>Yes. The sidebar gains Attend / Unattend; the table loses its special case.</td>
+      </tr>
+      <tr>
+        <td>What hovering an item tells me</td>
+        <td>Table Attend sets <code>toolTip</code> by hand; nothing else has one</td>
+        <td><code>WorkRowAction.help</code></td>
+        <td>Half. On Abandon it is the disabled reason; on Attend it describes the action even when disabled.</td>
+      </tr>
+      <tr>
+        <td>Can the Machine that takes this write hear me</td>
+        <td><code>triageAvailability(for:)</code> and <code>canSetAttended(_:)</code>, two rules</td>
+        <td>Unchanged; the first one now also names its Machine</td>
+        <td>No, and it predates this Task. Deferred finding 2.</td>
+      </tr>
+      <tr>
+        <td>Something else is already being triaged</td>
+        <td><code>canStartTriage</code></td>
+        <td>Same, plus one sentence</td>
+        <td>Yes.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <p>The table's special case, which the plan deletes:</p>
+  <lf-file path="swift/LoopflowMac/Work/WorkOutlinerTable.swift" lines="280-316">
+    <lf-note line="285">Attendance lives outside the shared model, so the sidebar menu never gets it.</lf-note>
+    <lf-note line="310">Second click handler for one item. The captured <code>attend</code> intent moves into the action's <code>perform</code> closure.</lf-note>
+  </lf-file>
+
+  <p>The shared model it collapses into:</p>
+  <lf-file path="swift/LoopflowMac/Work/WorkActions.swift" lines="100-130">
+    <lf-note line="125">Offline and busy both land here as a bare <code>enabled: false</code>. The plan adds the sentence.</lf-note>
+  </lf-file>
+</section>
+
+<section data-region="targets">
+  <h2>Review targets</h2>
+  <p>
+    <code>plan.md</code> has no <code>## Review targets</code> section, and none was added: nothing
+    is built, so nothing can fail a target yet. The plan's headless acceptance check stands as written.
+  </p>
+</section>
+
+<section data-region="mismatch">
+  <h2>Biggest mismatch: one menu, one cause, two answers</h2>
+  <p>
+    Take Work owned by <em>Away</em> while Away is offline. Both the attendance item and the
+    abandon item are greyed for the same reason. After Pass 1 a person hovering them reads:
+  </p>
+  <lf-component name="before-after">
+    <div slot="before">
+      <p><strong>Pass 1 as planned</strong></p>
+      <pre>Attend          (greyed)
+  hover: Attend · Its checkpoints come to you on
+         Away. Its conversation can answer for
+         unattended Work beneath it.
+────────
+Open in New Window
+────────
+Abandon Work…   (greyed)
+  hover: Away is offline.</pre>
+    </div>
+    <div slot="after">
+      <p><strong>Recommended follow-up (not this Task)</strong></p>
+      <pre>Attend          (greyed)
+  hover: Away is offline.
+────────
+Open in New Window
+────────
+Abandon Work…   (greyed)
+  hover: Away is offline.</pre>
+      <p>The Brief bell and the sidebar hover bell change with it, because all three read
+      <code>attendanceHelp(_:)</code>.</p>
+    </div>
+  </lf-component>
+
+  <p>The sentence comes from here and never looks at whether the write can be sent:</p>
+  <lf-file path="swift/LoopflowMac/Work/WorkStore.swift" lines="431-470">
+    <lf-note line="436">Returned unchanged when <code>canSetAttended</code> is false.</lf-note>
+    <lf-note line="461">A second liveness rule. With no reports it accepts any live Machine; <code>triageAvailability</code> requires this Mac.</lf-note>
+  </lf-file>
+  <lf-file path="swift/LoopflowMac/Work/WorkStore.swift" lines="312-327"></lf-file>
+
+  <p>
+    <strong>Recommendation:</strong> ship Pass 1 as scoped. The Task brief asks for disabled
+    <em>Abandon</em> to explain itself, and <code>questions.md</code> 1 records leaving
+    <code>attendanceHelp</code> alone so three surfaces stay consistent. The better fix is in the
+    store, not the menu: lead <code>attendanceHelp</code> with the cause when the write cannot be
+    sent, which corrects all three surfaces at once. That needs <code>canSetAttended</code> to name
+    its Machine, which is where the two liveness rules should become one.
+  </p>
+</section>
+
+<section data-region="findings">
+  <h2>Findings</h2>
+
+  <h3>Applied to the plan (this work)</h3>
+  <ul>
+    <li>
+      <strong><code>attendanceAction(for:)</code> is not added.</strong> It had one caller.
+      <code>rowMenu(for:)</code> builds the Attend / Unattend action inline; table and sidebar already
+      share it through <code>rowMenu</code>. <code>abandonAction(for:)</code> stays separate because ⌘K calls it.
+    </li>
+    <li>
+      <strong>Single unnamed cached reporter.</strong> The plan's rule interpolated an optional label.
+      It now reads: one reporter with a name gives <code>&lt;Name&gt; is offline.</code>; several
+      reporters or one unnamed give <code>No live Machine reports this Work.</code>
+    </li>
+    <li>
+      <strong>Docs:</strong> the Attend sentence says the menu acts on the clicked row only, even when
+      other rows are marked, matching what the docs already say for Abandon.
+    </li>
+    <li>
+      <strong><code>WorkRowAction.help</code> states its rule</strong> in the noun inventory: a disabled
+      item's <code>help</code> is its reason, with Attend named as the known exception.
+    </li>
+  </ul>
+
+  <h3>Deferred to ship-review</h3>
+  <lf-component name="decision" id="f1" title="Disabled Attend should say why, in attendanceHelp" recommendation="File Task">
+    <p>
+      Separate outcome, about 40 lines with tests. Changes hover copy on the row menu, the sidebar
+      bell and the Brief bell. Challenges the recorded constraint in <code>questions.md</code> 1.
+      Reversible.
+    </p>
+  </lf-component>
+  <lf-component name="decision" id="f2" title="One rule for 'the Machine that takes this write is live'" recommendation="File Task">
+    <p>
+      Separate outcome, about 60 lines. <code>triageAvailability</code> and <code>canSetAttended</code>
+      disagree for Work nobody reports: abandon needs this Mac live, attend accepts any live Machine.
+      First confirm that difference is intended; if it is, the two rules stay and only share the naming.
+      Best done together with f1.
+    </p>
+  </lf-component>
+
+  <h3>Notes (speculative, no action)</h3>
+  <ul>
+    <li>
+      <code>Another triage action is in progress.</code> is nearly unreachable by hand:
+      <code>asking</code> is per window and its sheet is modal, so a row menu opens only during the
+      in-flight write. One line of copy; keep it.
+    </li>
+    <li>
+      <code>TriageAvailability.offline(String)</code> puts prose in a predicate. Its three readers match
+      only <code>.available</code> and <code>.ineligible</code>, so it is harmless. If f2 lands the payload
+      becomes a Machine id.
+    </li>
+    <li>
+      The batch bar's greyed <strong>Abandon…</strong>, <strong>Pause</strong> and
+      <strong>Complete</strong>, and ⌘K's omitted Abandon, still explain nothing. No request for it yet.
+    </li>
+  </ul>
+</section>
+
+<section data-region="questions">
+  <h2>Open question</h2>
+  <div data-choice="q1" data-label="Disabled Attend hover">
+    <p>1. When Attend is greyed because its Machine is offline, what should hovering it say?</p>
+    <button data-value="a">1a. Keep the attendance sentence for now; file f1 (recommended, Pass 1 as planned)</button>
+    <button data-value="b">1b. Say "Away is offline." in this Task, on all three surfaces</button>
+    <button data-value="c">1c. Keep the attendance sentence for good</button>
+  </div>
+</section>

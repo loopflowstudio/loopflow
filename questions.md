@@ -96,3 +96,7 @@ preferences instead of agent pins."
 
 - The record-run Task shows no usage, so the expanded table capture uses its parent Delivery. Delivery keeps the same repository pin and Studio preference and adds spend, a usage-only Skill and an unpriced row. The sheet stays on record-run. Keep Pinned in Then since it reads clearly beside the deciding source in all three themes.
 - Locally limited the screenshot harness to the three routing scenes for the focused render. The committed harness keeps the full set of scenes.
+
+## Compress
+
+- Keep the launch API, wire shapes, terminal layout and Desktop presentation. Borrow authored entries until the actual launch choices are built. Keep inheritance checks on live transport so the fixture doesn't need to resolve settings like the server.

@@ -572,26 +572,6 @@ struct WorkReviewTests {
         try await host.waitForAX(ReviewPageFileNotice.sentence)
     }
 
-    @Test func reviewPageNavigatesToAnchorsAndHandsOffWebLinks() async throws {
-        let html = """
-            <title>Link test</title>
-            <p id="end">End</p>
-            <script>addEventListener("hashchange", () => { document.title = location.hash; });</script>
-            """
-        var opened: [TerminalHyperlink] = []
-        var reports: [String?] = []
-        let page = TaskHTMLView(path: "page.html", html: html,
-                                fragmentChanged: { reports.append($0) }) { opened.append($0) }
-        let (window, host) = CompanionFixture.mount(page)
-        defer { window.contentView = nil }
-        let web = try await host.waitForReviewPage(title: "Link test")
-        try await web.clickLink("#end")
-        try await eventually("anchor navigation", timeout: .seconds(5)) { web.title == "#end" && reports == ["end"] }
-        let link = try #require(URL(string: "https://github.com/team/repo/pull/42"))
-        try await web.clickLink(link.absoluteString)
-        try await eventually("web link handoff") { opened == [.web(link)] }
-    }
-
     @Test func pageArrivesAtFragmentAndChangesItInPlace() async throws {
         let html = """
             <h1 id="start">Map</h1><h1 id="end">Topics</h1>

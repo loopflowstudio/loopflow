@@ -1610,17 +1610,6 @@ mod tests {
     }
 
     #[test]
-    fn claude_temporary_capacity_rejection_is_capacity_not_spent_quota() {
-        assert_eq!(
-            provider_failure(
-                "claude_result",
-                "Request rejected (429) · this may be a temporary capacity issue"
-            ),
-            Some(AgentFailure::Capacity)
-        );
-    }
-
-    #[test]
     fn model_unavailable_is_a_provider_refusal_not_spent_quota() {
         for (code, message) in [
             (
@@ -1727,6 +1716,39 @@ mod tests {
         assert_eq!(attempts[2].resume_token, None);
         assert!(attempts[2].task_prompt.ends_with("finish the operation"));
         assert!(!attempts[2].task_prompt.contains("usage limit"));
+    }
+
+    #[test]
+    fn temporary_fable_capacity_retries_before_moving_to_opus() {
+        let launch = AgentConfig {
+            agent: Agent::parse("claude:fable").unwrap(),
+            fallbacks: AgentFallbacks::Configured(vec![Agent::parse("claude:opus").unwrap()]),
+            ..default_launch()
+        };
+        let mut waits = Vec::new();
+        let result = _run_with_retries(
+            &launch,
+            &graph_process(),
+            |attempt, _| {
+                if attempt.agent == launch.agent {
+                    let message = "Request rejected (429) · this may be a temporary capacity issue";
+                    return Ok(failed_as(
+                        message,
+                        provider_failure("claude_result", message).unwrap(),
+                    ));
+                }
+                assert_eq!(attempt.agent.to_string(), "claude:opus");
+                assert_eq!(
+                    attempt.turn_route().fallback_reason,
+                    Some("provider_capacity")
+                );
+                Ok(done())
+            },
+            |delay| waits.push(delay),
+        )
+        .unwrap();
+        assert_eq!(result.exit_code, 0);
+        assert_eq!(waits, TRANSIENT_RETRY_DELAYS);
     }
 
     #[test]
@@ -1849,10 +1871,6 @@ mod tests {
             (
                 "Your seat type doesn't include usage credits",
                 ModelUnavailable,
-            ),
-            (
-                "Request rejected (429) · this may be a temporary capacity issue",
-                Capacity,
             ),
             ("Selected model is at capacity", Capacity),
         ] {

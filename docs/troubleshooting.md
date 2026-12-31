@@ -204,7 +204,7 @@ print the evidence in the step log, and `lf session show <SESSION_ID>` reports
 the actual `agent:` used beside the `fallback:` route.
 
 ```text
-claude:fable: model usage limit (provider_model_usage_limit: You've reached your Fable limit. Switch to another model to continue.); continuing on claude:opus
+claude:fable: model usage limit (claude_result: You've reached your Fable limit. Switch to another model to continue.); continuing on claude:opus
 codex: provider_usage_limit: You’ve hit your usage limit. Try again at Dec 12th, 2026 5:29 AM.
 Waiting until 8:14 AM before trying again
 codex:gpt-6.2-astra: provider usage limit after 2 retries (provider_usage_limit: You’ve hit your usage limit. Try again at Dec 12th, 2026 5:29 AM.); continuing on claude:fable

@@ -108,7 +108,7 @@ Fable capacity runs out:
 lf set --global skill.kickoff.default_agent claude:fable
 lf set --global skill.concept-review.default_agent claude:fable
 lf -b kickoff
-# claude:fable: model usage limit (provider_model_usage_limit: You've reached your Fable limit. Switch to another model to continue.); continuing on claude:opus
+# claude:fable: model usage limit (claude_result: You've reached your Fable limit. Switch to another model to continue.); continuing on claude:opus
 
 lf session show <session-id>
 # agent: claude:opus

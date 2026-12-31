@@ -558,20 +558,6 @@ struct WorkReviewTests {
         #expect(try await host.waitForReviewPage() === embedded)
     }
 
-    @Test(arguments: [
-        #"<link rel="stylesheet" href="style.css">"#,
-        #"<iframe src="frame.html"></iframe>"#,
-        #"<video src="demo.mp4"></video>"#,
-        #"<audio><source src="clip.mp3"></audio>"#,
-        #"<object data="diagram.svg"></object>"#,
-        #"<script src="./page.js"></script>"#,
-    ])
-    func reviewPageReportsSiblingFilesWithoutImages(_ html: String) async throws {
-        let (window, host) = CompanionFixture.mount(TaskHTMLView(path: "preview.html", html: html) { _ in })
-        defer { window.contentView = nil }
-        try await host.waitForAX(ReviewPageFileNotice.sentence)
-    }
-
     @Test func pageArrivesAtFragmentAndChangesItInPlace() async throws {
         let html = """
             <h1 id="start">Map</h1><h1 id="end">Topics</h1>

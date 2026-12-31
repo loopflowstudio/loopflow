@@ -243,7 +243,7 @@ async fn read_context(
             "explicit"
         } else if session_task.is_some() || session_wave.is_some() {
             "session_membership"
-        } else if selected.source == crate::session::WorkSource::Declared {
+        } else if !selected.from_checkout {
             "inherited_declaration"
         } else {
             source

@@ -22,7 +22,7 @@ use crate::ops::session::{provider_conversation, session_by_id, session_not_foun
 use crate::process::Departure;
 use crate::provider_auth::Provider;
 use crate::repository::CanonicalRepo;
-use crate::session::{LfSession, PrimaryScope, TitleSource, WorkSource};
+use crate::session::{LfSession, PrimaryScope, TitleSource};
 use crate::store::task_work::TaskGraphRecord;
 use crate::store::ProcessIdentityEvidence;
 use crate::store::SharedStore;
@@ -1145,13 +1145,8 @@ async fn admit(
         node: None,
         iterations: None,
         task_id: task.map(|task| task.id.clone()),
-        wave_id: match (&moved.primary, task) {
-            (_, Some(task)) => task.wave_id.clone(),
-            _ => None,
-        },
+        wave_id: task.and_then(|task| task.wave_id.clone()),
         graph_lf_process_id: None,
-        // Task, Wave and repository conversations are managed wherever they move.
-        work_source: (task.is_some() || moved.primary.is_some()).then_some(WorkSource::Declared),
         bound_at: None,
         interactive: true,
         repo: Some(repo.to_string()),

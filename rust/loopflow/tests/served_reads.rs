@@ -2932,7 +2932,6 @@ fn screen_reads_are_compact_passive_and_match_cli() {
             task_id: None,
             wave_id: None,
             graph_lf_process_id: None,
-            work_source: None,
             bound_at: None,
             interactive: true,
             repo: Some(directory.display().to_string()),

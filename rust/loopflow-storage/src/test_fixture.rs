@@ -13,7 +13,7 @@ use super::sqlite::tracker_actions::{unconfirmed_for_in, ActionKind, ActionOwner
 use super::sqlite::SqliteStore;
 use super::{ProcessIdentityEvidence, StoreResult};
 use crate::planning::{LinearIssueId, LinearProjectId};
-use crate::session::{LfSession, TitleSource, WorkSource};
+use crate::session::{LfSession, TitleSource};
 use crate::steer::SteerAdapter;
 use crate::work::project::Project;
 use crate::work::task::{LinearWritebackState, Task, TaskPr, TaskPrId};
@@ -443,7 +443,6 @@ pub fn unpublished_conversation(
         task_id,
         wave_id,
         graph_lf_process_id: None,
-        work_source: Some(WorkSource::Declared),
         bound_at: None,
         interactive: false,
         repo: None,
@@ -570,7 +569,6 @@ pub fn conversation(
         task_id,
         wave_id,
         graph_lf_process_id,
-        work_source: Some(WorkSource::Declared),
         bound_at: None,
         interactive: false,
         repo: None,

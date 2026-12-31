@@ -337,7 +337,7 @@ def test_writer_load_leaves_no_chat_pane_on_the_native_composer_work(tmp_path):
     with closing(sqlite3.connect(machine.database)) as db:
         db.execute(
             "CREATE TABLE agent_sessions(id TEXT PRIMARY KEY, title, title_source, created_at, "
-            "cwd, input_published, task_id, work_source)"
+            "cwd, input_published, task_id)"
         )
         db.execute("INSERT INTO agent_sessions(id) VALUES ('existing')")
         db.commit()

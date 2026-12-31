@@ -1163,6 +1163,38 @@ mod tests {
     use super::OpenWork;
 
     #[test]
+    fn repository_primary_does_not_inherit_the_checkout_task() {
+        let (_dir, store, task) = crate::test_fixture::store_with_task();
+        let root = store.task(&task).unwrap().unwrap().worktree.unwrap();
+        let scope = crate::session::PrimaryScope::Repository(
+            crate::address::CanonicalRepo::from_canonical_path(root.clone()),
+        );
+        let conversation = || {
+            let mut session = crate::test_fixture::unpublished_conversation(None, None, 1);
+            session.cwd = root.clone();
+            session.repo = Some(root.display().to_string());
+            session.interactive = true;
+            session
+        };
+        assert_eq!(
+            store
+                .create_session_prepared(conversation(), None)
+                .unwrap()
+                .task_id,
+            Some(task)
+        );
+        let primary = store
+            .ensure_primary_session(&scope, conversation(), None)
+            .unwrap();
+        assert_eq!(primary.task_id, None);
+        assert_eq!(primary.wave_id, None);
+        assert_eq!(
+            store.primary_session(&scope).unwrap().unwrap().id,
+            primary.id
+        );
+    }
+
+    #[test]
     fn work_keeps_its_task_when_its_repository_moves_and_its_path_is_reused() {
         let dir = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
@@ -1202,7 +1234,6 @@ mod tests {
         // Neither names a Task: each belongs to the checkout it starts in.
         let conversation = |cwd: &str| {
             let mut session = crate::test_fixture::unpublished_conversation(None, None, 1);
-            session.work_source = None;
             session.interactive = true;
             session.cwd = cwd.into();
             store.create_session_prepared(session, None).unwrap().id
@@ -1337,7 +1368,6 @@ mod tests {
         let shared_src = shared.join("src");
         let session = |cwd: &std::path::Path| {
             let mut session = crate::test_fixture::unpublished_conversation(None, None, 1);
-            session.work_source = None;
             session.cwd = cwd.into();
             store
                 .create_session_prepared(session, None)

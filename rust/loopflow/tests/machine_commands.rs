@@ -12881,11 +12881,23 @@ fn interactive_transcript_usage_includes_open_sessions_in_repo_and_task_reports(
     ];
     let transcript_text: String = rows.iter().map(|row| format!("{row}\n")).collect();
     fs::write(&transcript, transcript_text).unwrap();
-    store.conn.lock().unwrap().execute(
-        "UPDATE agent_sessions SET provider='pi',provider_thread=?2,cwd=?3,repo=?3,
-            task_id=?4,bound_at=?5,work_source='bound',input_published=0,agent_started_at=?6 WHERE id=?1",
-        rusqlite::params![session.id, transcript.to_str().unwrap(), checkout.to_str().unwrap(), task.as_str(), now-120, now-200],
-    ).unwrap();
+    store
+        .conn
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE agent_sessions SET provider='pi',provider_thread=?2,cwd=?3,repo=?3,
+            task_id=?4,bound_at=?5,input_published=0,agent_started_at=?6 WHERE id=?1",
+            rusqlite::params![
+                session.id,
+                transcript.to_str().unwrap(),
+                checkout.to_str().unwrap(),
+                task.as_str(),
+                now - 120,
+                now - 200
+            ],
+        )
+        .unwrap();
 
     let usage = |flags: &[&str], weekly: bool| {
         let mut command = fixture.command(&["usage", "--json"]);

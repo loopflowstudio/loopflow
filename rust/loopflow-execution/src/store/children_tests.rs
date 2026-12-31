@@ -151,7 +151,7 @@ fn task_identifier_repairs_all_generated_titles_from_a_replaced_editor_with_fore
 
 #[test]
 fn task_labels_and_generated_names_follow_local_identity_and_linear_mapping() {
-    use crate::session::{SessionFilter, TitleSource, WorkSource};
+    use crate::session::{SessionFilter, TitleSource};
     let home = tempfile::tempdir().unwrap();
     let store = crate::store::opening::open_ephemeral(&home.path().join("db")).unwrap();
     let task = store
@@ -177,7 +177,6 @@ fn task_labels_and_generated_names_follow_local_identity_and_linear_mapping() {
         session.captured = None;
         session.task_id = Some(task.id.clone());
         session.wave_id = Some(task.wave_id.clone().unwrap());
-        session.work_source = Some(WorkSource::Declared);
         session.title = title.into();
         session.title_source = source;
         let saved = crate::store::sessions::create_session(&store, session, None).unwrap();

@@ -592,7 +592,6 @@ fn a_session_anywhere_inside_a_task_checkout_gets_its_steers() {
     // A Session that names no Task opens in the checkout holding its directory.
     let pending = |cwd: &str| {
         let mut session = crate::test_fixture::unpublished_conversation(None, None, 1);
-        session.work_source = None;
         session.cwd = work.join(cwd);
         let session = store.create_session_prepared(session, None).unwrap();
         store

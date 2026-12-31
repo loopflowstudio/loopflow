@@ -2022,7 +2022,6 @@ async fn creation_record(
         None => {
             let mut session = crate::session::LfSession {
                 task_id: Some(id.clone()),
-                work_source: Some(crate::session::WorkSource::Declared),
                 request: admit.request,
                 ..crate::session::conversation(main, "task/session", title.to_string(), wave)?
             };

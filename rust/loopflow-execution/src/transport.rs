@@ -1729,7 +1729,6 @@ mod launch_mode_tests {
 
     #[test]
     fn reopening_keeps_bare_attribution_and_managed_conversations() {
-        use crate::session::WorkSource;
         use crate::session_record::{SessionCaptureSpec, SessionGraphMembership, SessionRecorder};
 
         let ledger = crate::journal::TestLedgerGuard::new();
@@ -1737,37 +1736,11 @@ mod launch_mode_tests {
             let store = crate::journal::process_ledger().unwrap();
             // Attribution selects a launch kind independently of the stored
             // surface. Resume eligibility is checked before delegation.
-            for (surface, source, bound, primary, expected) in [
-                ("headless", None, false, false, LaunchKind::Chat),
-                ("interactive", None, false, false, LaunchKind::Chat),
-                (
-                    "interactive",
-                    Some(WorkSource::Checkout),
-                    false,
-                    false,
-                    LaunchKind::Chat,
-                ),
-                (
-                    "interactive",
-                    Some(WorkSource::Declared),
-                    false,
-                    false,
-                    LaunchKind::Chat,
-                ),
-                (
-                    "interactive",
-                    Some(WorkSource::Bound),
-                    true,
-                    false,
-                    LaunchKind::WorkSession,
-                ),
-                (
-                    "interactive",
-                    Some(WorkSource::Declared),
-                    false,
-                    true,
-                    LaunchKind::WorkSession,
-                ),
+            for (surface, bound, primary, expected) in [
+                ("headless", false, false, LaunchKind::Chat),
+                ("interactive", false, false, LaunchKind::Chat),
+                ("interactive", true, false, LaunchKind::WorkSession),
+                ("interactive", false, true, LaunchKind::WorkSession),
             ] {
                 let capture = SessionRecorder::begin_at(
                     ledger.home(),
@@ -1792,15 +1765,10 @@ mod launch_mode_tests {
                 rusqlite::Connection::open(ledger.home().join("loopflow.db"))
                     .unwrap()
                     .execute(
-                        "UPDATE agent_sessions SET work_source=?2,bound_at=?3,
-                         primary_scope=CASE WHEN ?4 THEN 'repository' END,repo=?5 WHERE id=?1",
+                        "UPDATE agent_sessions SET bound_at=?2,
+                         primary_scope=CASE WHEN ?3 THEN 'repository' END,repo=?4 WHERE id=?1",
                         rusqlite::params![
                             session.id,
-                            source.map(|value| serde_json::to_value(value)
-                                .unwrap()
-                                .as_str()
-                                .unwrap()
-                                .to_owned()),
                             bound.then_some(1),
                             primary,
                             ledger.home().to_str().unwrap(),
@@ -1810,7 +1778,7 @@ mod launch_mode_tests {
                 assert_eq!(
                     super::session_kind(&session.id),
                     expected,
-                    "surface={surface}, source={source:?}, bound={bound}, primary={primary}",
+                    "surface={surface}, bound={bound}, primary={primary}",
                 );
                 // A Desktop pane or framed remote viewer has no terminal for
                 // a chat to own; the holder keeps every Session it opens.
@@ -1818,7 +1786,7 @@ mod launch_mode_tests {
                     std::env::set_var(relay, "1");
                     let kind = super::session_kind(&session.id);
                     std::env::remove_var(relay);
-                    assert_eq!(kind, LaunchKind::WorkSession, "{relay}: source={source:?}");
+                    assert_eq!(kind, LaunchKind::WorkSession, "{relay}");
                 }
             }
             Ok(())

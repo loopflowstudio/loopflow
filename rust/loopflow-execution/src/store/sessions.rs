@@ -429,7 +429,6 @@ mod tests {
             task_id: None,
             wave_id: None,
             graph_lf_process_id: None,
-            work_source: None,
             bound_at: None,
             interactive: true,
             repo: None,

@@ -506,7 +506,7 @@ def _writers(machine: Machine, work: str, facts: dict[str, int]):
     with closing(sqlite3.connect(machine.database, timeout=15)) as db, db:
         db.executemany(
             "INSERT INTO agent_sessions(id, title, title_source, created_at, cwd, input_published,"
-            " task_id, work_source) VALUES (?, '', 'human', ?, ?, 0, ?, 'declared')",
+            " task_id) VALUES (?, '', 'human', ?, ?, 0, ?)",
             [(session, int(time.time()), str(machine.home), work) for session in sessions],
         )
 

@@ -39,7 +39,6 @@ async fn codex_live_one_turn_smoke() {
             task_id: None,
             wave_id: None,
             graph_lf_process_id: None,
-            work_source: None,
             bound_at: None,
             id: "smoke".into(),
             artifact_key: Some(uuid::Uuid::new_v4().simple().to_string()),

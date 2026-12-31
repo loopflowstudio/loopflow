@@ -1,0 +1,87 @@
+<h1>Concept review: slug migration order outside a full checkout (LOO-1026)</h1>
+
+<p>Area: how a build learns the order <code>origin/main</code> merged its slug migrations, for the three trees that have no full history: a GitHub tag archive, the CI container tarball, and a shallow clone on a QA Machine. This is a plan review; the branch has no code yet. The fixes below are already applied to <code>.lf/scratch/plan.md</code>.</p>
+
+<h2>Domain vs code</h2>
+
+<table>
+<thead><tr><th>Domain concept</th><th>Code today</th><th>Verdict</th></tr></thead>
+<tbody>
+<tr><td>Merge order: the first-parent order <code>origin/main</code> added each slug</td><td>Computed four times: <code>migration_build.rs</code>, <code>check_migrations.py::Catalog</code>, <code>test_task_installation.py::_migration_order</code>, <code>check_architecture.py</code></td><td>Mismatch. Plan now folds the three in its path into <code>Catalog</code>; <code>check_architecture.py</code> is deferred.</td></tr>
+<tr><td>Packaged snapshot of that order</td><td><code>rust/loopflow-storage/migration-order.txt</code>, 29 of 90 slugs; <code>v0.16.1</code> shipped with 29 of 52</td><td>Matches the domain, has no owner. Plan gives it one: release planning refuses a lagging tag.</td></tr>
+<tr><td>A build has history, or it has the snapshot</td><td>Three sources: full history, file, and a shallow blend of both</td><td><strong>Biggest mismatch</strong>, below.</td></tr>
+<tr><td>Unmerged slug: one <code>origin/main</code> has not added</td><td><code>merged: false</code> when absent from the order, sorted by name, refuses a release stamp</td><td>Matches, except where the shallow blend marks unlisted slugs merged.</td></tr>
+<tr><td>Container source package</td><td>Tarball writes <code>source/migration-order.txt</code> and points <code>LOOPFLOW_MIGRATION_ORDER</code> at it</td><td>Mismatch the plan already fixes: write the real path, drop the override, so CI exercises the packaged branch on every run.</td></tr>
+</tbody>
+</table>
+
+<h2>Biggest mismatch: a shallow clone invents merge order</h2>
+
+<p>In a shallow repository <code>git log --diff-filter=A</code> reports every file in the boundary commit as added, in path order. Probe on a depth-1 clone of <code>main</code>:</p>
+
+<pre>$ git clone --depth=1 --branch main file://…/loopflow s &amp;&amp; cd s
+$ git log origin/main --first-parent --diff-filter=A --reverse --name-only --format= -- …/migrations | grep -v '/[0-9]' | wc -l
+90
+$ … | sort -c &amp;&amp; echo ALPHABETICAL
+ALPHABETICAL</pre>
+
+<p>The original plan kept <code>merged_order_with_packaged</code>, which seeds from the file and appends that list. Every slug the file lacks lands after the seed in alphabetical order and is then marked <code>merged: true</code>. With the file 61 slugs behind, that either fails to apply (what QA hit on <code>graph_process_task</code>) or applies in a made-up order that passes the <code>LOOPFLOW_RELEASE_TAG</code> unmerged check. When <code>origin/main</code> is absent the same function returns an empty order and ignores the file.</p>
+
+<lf-component name="before-after">
+<div slot="before">
+<p><strong>Today: three sources, one of them a blend</strong></p>
+<lf-file path="rust/loopflow-storage/src/migration_build.rs" lines="108-125"></lf-file>
+<lf-file path="rust/loopflow-storage/src/migration_build.rs" lines="147-151"></lf-file>
+</div>
+<div slot="after">
+<p><strong>Proposed (not written yet): two sources</strong></p>
+<pre>let merged_order = match env::var_os("LOOPFLOW_MIGRATION_ORDER") {
+    Some(path) =&gt; parse_order(&amp;read(path)),
+    None =&gt; match full_history_root {
+        // .git at manifest/../.. and not shallow
+        Some(root) =&gt; merged_order(&amp;root, &amp;directory),
+        // Git-free tree or shallow clone
+        None =&gt; parse_order(&amp;read(manifest.join("migration-order.txt"))),
+    },
+};</pre>
+<p>Slugs the file does not list are unmerged, by name. If the catalog then fails to apply, the panic names them and gives <code>git fetch --unshallow</code> or <code>LOOPFLOW_MIGRATION_ORDER</code>. <code>merged_order_with_packaged</code> is deleted.</p>
+</div>
+</lf-component>
+
+<p>What a person sees after the change: a depth-1 clone of a tag builds in merge order. A depth-1 clone of <code>main</code> a week after a tag reports the newer slugs as unmerged (<code>lf --version</code> says "schema work"), and if they do not apply by name the build error says which slugs and how to get real history.</p>
+
+<lf-file path="rust/loopflow-storage/build.rs" lines="42-84"></lf-file>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Shallow checkouts read the file only" recommendation="Fix here">
+<p><em>This work.</em> Applied to the plan: two order sources, <code>merged_order_with_packaged</code> deleted, a named failure for unlisted slugs, and a depth-1 test where a file missing its last slug reports that slug unmerged. Reversible; a deepened-but-shallow clone loses recent real additions until <code>git fetch --unshallow</code>. Recorded in <code>questions.md</code>.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. The outcome sentence promised more than the mechanism" recommendation="Fix here">
+<p><em>This work.</em> The plan said shallow checkouts build with the complete order, while its own ordinary check allows the file to trail. 42 slugs merged in the last 30 days, so the file is behind within a day of any refresh. The outcome now says: complete at tags and in the container tarball; between tags, unlisted slugs are unmerged and fail by name.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. One Python owner for the order" recommendation="Fix here">
+<p><em>This work.</em> <code>_migration_order</code> in <code>test_task_installation.py</code> computes the slug part of <code>Catalog.ordered()</code>. The plan now gives <code>Catalog</code> a root and ref and has the tarball, <code>--write-package-order</code> and <code>check_package_order_at</code> read it. <code>.lf/qa/installer.md</code>'s one-liner follows.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. No --check-package-order flag" recommendation="Fix here">
+<p><em>This work.</em> The flag was a second entrance to a check only <code>ci_release.py plan</code> needs. Previewing is <code>--write-package-order</code> then <code>git diff --exit-code rust/loopflow-storage/migration-order.txt</code>. The ordinary rule also shrinks to one sentence: the file exists and is a prefix.</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="5. The file stays stale between tags" recommendation="File Task">
+<p><em>Separate outcome, about a day.</em> Keeping it current needs migration PRs to append their own slug (the plan rejects this: merge-queue conflicts at about 1.4 migration PRs a day) or a job that opens a refresh PR after each migration merge. Worth doing only if mid-cycle shallow builds of <code>main</code> matter; QA can deepen today.</p>
+</lf-component>
+
+<lf-component name="decision" id="f6" title="6. check_architecture.py repeats the shallow blend" recommendation="File Task">
+<p><em>Separate outcome, about an hour.</em> <code>scripts/check_architecture.py</code> lines 440–475 seed from the file and append the same fabricated additions for its schema replay.</p>
+<lf-file path="scripts/check_architecture.py" lines="469-480"></lf-file>
+</lf-component>
+
+<h2>Notes</h2>
+<ul>
+<li>A refresh PR can lose a merge-queue race to a migration PR; the cut then needs one more refresh. Cost is one extra PR; the plan records it for <code>release/README.md</code>.</li>
+<li>Tag archives are the only published source package. If they stop mattering, the file and the release-plan check could both go, leaving the container tarball as sole writer. A challenge to a kept constraint, not a recommendation.</li>
+<li>Nothing here is irreversible: no schema, wire shape or published artifact changes.</li>
+</ul>

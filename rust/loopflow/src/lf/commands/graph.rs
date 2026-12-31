@@ -997,6 +997,14 @@ impl RunningGraph<'_> {
         let mut command =
             tokio::process::Command::new(loopflow_execution::os_process::resolve_lf_binary()?);
         command.current_dir(self.cwd);
+        if let Some(task) = self.task.as_ref().filter(|_| self.primary) {
+            // A Run can be started from another Task's conversation.
+            command.env(
+                loopflow_execution::ops::WORK_DECLARATION_ENV,
+                format!("task:{task}"),
+            );
+            command.env_remove(loopflow_execution::ops::task::TASK_SOURCE_ENV);
+        }
         command.env(graph_process::GRAPH_ID_ENV, self.process.as_str());
         // The step runs as the id this Graph mints and records for it.
         let run = LfProcessId::default();

@@ -23,7 +23,6 @@ struct WorkPanelsView: View {
     @Environment(\.theme) private var theme
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
-    @State private var confirmingAbandon = false
     @State private var retryDetails = 0
     @State private var brief = Loaded<WorkDetail>.loading
     @State private var workflow = Loaded<Run>.loading
@@ -156,14 +155,6 @@ struct WorkPanelsView: View {
             Button("Cancel", role: .cancel, action: terminal.close)
         } message: { _ in
             Text("Opening the terminal takes over the held terminal’s grid size while active.")
-        }
-        .confirmationDialog("Abandon \(current?.noticeName ?? work.title)?", isPresented: $confirmingAbandon,
-                            presenting: current) { row in
-            Button("Abandon Work", role: .destructive) {
-                feed.change(.workAbandon(work: row.id), for: row, verb: "abandoned")
-            }
-        } message: { _ in
-            Text("Cancels the Work, closes its PRs and deletes its branches.")
         }
         .onChange(of: [session, sheet.shownSession?.id, previewSession], initial: true) {
             feed.sessionChats.show(deck: sessionStream, sheet: sheetStream, previewSessionID: previewSession)
@@ -370,7 +361,7 @@ struct WorkPanelsView: View {
                     }
                 }
                 if !row.isRepository {
-                    Button("Abandon Work…", role: .destructive) { confirmingAbandon = true }
+                    Button("Abandon Work…", role: .destructive) { feed.end(row, .abandon) }
                 }
             }
             Divider()
@@ -417,7 +408,7 @@ struct WorkPanelsView: View {
         }
         .accessibilityIdentifier("task-attend")
         if !row.isRepository {
-            Button("Complete Work") { feed.complete(row) }
+            Button("Complete Work") { feed.end(row, .complete) }
                 .accessibilityIdentifier("task-complete")
         }
         Divider()

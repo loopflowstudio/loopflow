@@ -114,19 +114,24 @@ struct MobileDeckView: View {
             if let connectionLine { connectionStatus(connectionLine) }
         }
         .confirmationDialog(
-            feed.completing.map { TaskChildPolicy.question(issue: $0.noticeName, openChildren: $0.openChildren) }
-                ?? "Complete Work?",
-            isPresented: Binding(get: { feed.completing != nil }, set: { if !$0 { feed.completing = nil } }),
+            feed.asking?.title ?? "",
+            isPresented: Binding(get: { feed.asking != nil }, set: { if !$0 { feed.asking = nil } }),
             titleVisibility: .visible,
-            presenting: feed.completing
-        ) { work in
-            Button("Move Children Up") { feed.complete(work, children: .rehome) { open(MobileWork(work)) } }
-            Button("Abandon Children", role: .destructive) {
-                feed.complete(work, children: .abandon) { open(MobileWork(work)) }
+            presenting: feed.asking
+        ) { question in
+            if let children = question.children {
+                let role: ButtonRole? = question.ending == .abandon ? .destructive : nil
+                Button(children.moveTitle, role: role) { feed.answer(question, with: .rehome) }
+                Button(children.allMerged ? "Finish Children" : "Abandon Children",
+                       role: children.allMerged ? role : .destructive) {
+                    feed.answer(question, with: .abandon)
+                }
+            } else {
+                Button("Abandon Work", role: .destructive) { feed.answer(question, with: nil) }
             }
             Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("Move children up to keep them open, or abandon open children (merged ones are marked done).")
+        } message: { question in
+            Text(question.message)
         }
         .background { shortcuts }
         .onChange(of: activity?.workLink, initial: true) { _, url in

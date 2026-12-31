@@ -61,7 +61,7 @@ actor LiveWorkTransport: WorkTransport {
     }
 
     func completionPreview(_ works: [WorkId]) async throws -> CompletionPreview {
-        try await read(.workCompletion(works: works))
+        try await read(.workCompletion(works: works, ending: .complete))
     }
 
     func completeWork(_ work: WorkId, children: TaskChildChoice?) async throws

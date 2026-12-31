@@ -362,6 +362,7 @@ mod tests {
             Ok(WriteResult::WorkLinkSync(Box::default()))
         });
         let other = Operation::Write(Write::WorkAbandon {
+            children: None,
             work_id: WorkId::parse("task_00000000000040008000000000000000").unwrap(),
         });
         let refused = write(

@@ -70,7 +70,7 @@ struct LiveWorkTransportTests {
         try await withLiveWindow(fixture, showing: child) { window in
             await window.triage(.complete, works: [parent])
             let question = try #require(window.completing)
-            #expect(question.moveButtonTitle == "Move Children to Platform")
+            #expect(question.preview.moveTitle == "Move Children to Platform")
             #expect(question.preview.descendants == [child])
             await window.answer(question, with: policy)
             let reopen = try #require(window.notices.current?.action, "\(window.notices.current?.text ?? "No notice")")

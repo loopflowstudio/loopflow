@@ -195,6 +195,9 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_auto.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_ls.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_abandon.json"),
+    include_str!(
+        "../../../loopflow-execution/tests/fixtures/dto/server/work_abandon_children.json"
+    ),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_claim.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_complete.json"),
     include_str!(
@@ -992,23 +995,34 @@ mod tests {
     }
 
     #[test]
-    fn work_complete_requires_seen_even_for_an_unrestricted_choice() {
+    fn both_endings_require_children_and_each_choice_requires_seen() {
         use crate::server::wire::ClientMessage;
 
-        let mut request = fixtures().remove("work_complete_children").unwrap();
-        for seen in [
-            request["operation"]["children"]["seen"].clone(),
-            Value::Null,
-        ] {
-            request["operation"]["children"]["seen"] = seen;
+        let examples = fixtures();
+        for name in ["work_complete_children", "work_abandon_children"] {
+            let mut request = examples[name].clone();
+            for seen in [
+                request["operation"]["children"]["seen"].clone(),
+                Value::Null,
+            ] {
+                request["operation"]["children"]["seen"] = seen;
+                let message: ClientMessage = serde_json::from_value(request.clone()).unwrap();
+                assert_eq!(serde_json::to_value(message).unwrap(), request);
+            }
+            request["operation"]["children"]
+                .as_object_mut()
+                .unwrap()
+                .remove("seen");
+            assert!(serde_json::from_value::<ClientMessage>(request.clone()).is_err());
+            request["operation"]["children"] = Value::Null;
             let message: ClientMessage = serde_json::from_value(request.clone()).unwrap();
             assert_eq!(serde_json::to_value(message).unwrap(), request);
+            request["operation"]
+                .as_object_mut()
+                .unwrap()
+                .remove("children");
+            assert!(serde_json::from_value::<ClientMessage>(request).is_err());
         }
-        request["operation"]["children"]
-            .as_object_mut()
-            .unwrap()
-            .remove("seen");
-        assert!(serde_json::from_value::<ClientMessage>(request).is_err());
     }
 
     #[test]
@@ -1023,6 +1037,12 @@ mod tests {
             serde_json::to_value(request).unwrap(),
             examples["work_completion"]
         );
+        let mut missing = examples["work_completion"].clone();
+        missing["operation"]
+            .as_object_mut()
+            .unwrap()
+            .remove("ending");
+        assert!(serde_json::from_value::<ClientMessage>(missing).is_err());
         let mut result = examples["work_completion_answer"]["result"].clone();
         let preview: CompletionPreview = serde_json::from_value(result.clone()).unwrap();
         assert_eq!(serde_json::to_value(preview).unwrap(), result);

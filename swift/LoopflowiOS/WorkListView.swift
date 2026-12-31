@@ -138,31 +138,113 @@ final class WorkFeed {
         tree?.rows[id].flatMap { pendingChanges.apply(to: [$0], readAt: works.readAt).first }
     }
 
-    /// The parent awaiting a decision about its open children.
-    var completing: MobileWorkRow?
+    struct EndingQuestion {
+        let row: MobileWorkRow
+        let ending: WorkEnding
+        let children: CompletionPreview?
+        let show: Notice.Action?
 
-    func complete(_ row: MobileWorkRow, children: TaskChildPolicy? = nil, show: (@MainActor () -> Void)? = nil) {
-        let work = row.id
-        let parent = row.openChildren > 0 ? row : tree?.rows[work]
-        if children == nil, let parent, parent.openChildren > 0 {
-            completing = parent
-            return
+        // Mobile previews a single Work at a time.
+        private var direct: [Work] { children?.parents.first?.children ?? [] }
+
+        var title: String { ending.question(issue: row.noticeName, openChildren: direct.count) }
+
+        var message: String {
+            var lines: [String] = []
+            if ending == .abandon {
+                lines.append("Cancels the Work, closes its PRs and deletes its branches.")
+            }
+            if let children {
+                var names = direct.prefix(5).map(\.displayName)
+                if direct.count > names.count { names.append("and \(direct.count - names.count) more") }
+                lines.append(names.joined(separator: "\n"))
+                if children.allMerged {
+                    lines.append("Every open child’s PR has merged.")
+                } else if children.openGrandchildren {
+                    lines.append("Abandoning also ends their open children.")
+                }
+            }
+            return lines.joined(separator: "\n\n")
         }
-        completing = nil
-        let action = Notice.Action(children == nil ? "Undo" : "Reopen") { [weak self] in
-            self?.change(.workReopen(work: work), for: row, verb: "reopened")
-        }
-        notices.post(Notice("Completed \(row.noticeName)", key: "complete-\(work.rawValue)", action: action))
-        let choice = children.map { TaskChildChoice(policy: $0, seen: nil) }
-        change(.workComplete(work: work, children: choice), for: row, verb: "completed",
-               show: show.map { Notice.Action("Show", perform: $0) })
     }
 
-    func change(_ write: ServedWrite, for row: MobileWorkRow, verb: String, show: Notice.Action? = nil) {
-        pendingChanges.make(write, subject: row.noticeName, verb: verb, notices: notices,
-                            show: show, inline: ready.refusals) { [weak self] in
-            try? await self?.observation?.refresh()
+    var asking: EndingQuestion?
+    @ObservationIgnored private var previewTask: Task<Void, Never>?
+
+    func end(_ row: MobileWorkRow, _ ending: WorkEnding, after refusal: Notice? = nil,
+             show: (@MainActor () -> Void)? = nil) {
+        previewTask?.cancel()
+        asking = nil
+
+        func present(_ children: CompletionPreview?) {
+            let action = refusal?.action ?? show.map { Notice.Action("Show", perform: $0) }
+            let question = EndingQuestion(row: row, ending: ending, children: children, show: action)
+            if children == nil && ending == .complete {
+                answer(question, with: nil)
+            } else {
+                asking = question
+            }
         }
+
+        guard refusal != nil || row.openChildren > 0 || (tree?.rows[row.id]?.openChildren ?? 0) > 0 else {
+            present(nil)
+            return
+        }
+        previewTask = Task {
+            do {
+                let preview = try await client.query.workCompletion([row.id], ending: ending)
+                guard !Task.isCancelled else { return }
+                if !preview.parents.isEmpty {
+                    present(preview)
+                } else if let refusal {
+                    // Nothing left to ask. Never retry a refused write on our own.
+                    notices.post(refusal)
+                } else {
+                    present(nil)
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                notices.post(Notice("Couldn’t check open children", failure: machineConnectionMessage(error)))
+            }
+        }
+    }
+
+    func answer(_ question: EndingQuestion, with policy: TaskChildPolicy?) {
+        asking = nil
+        let row = question.row
+        let ending = question.ending
+        let key = "complete-\(row.id.rawValue)"
+        let choice = question.children.flatMap { preview in
+            policy.map { TaskChildChoice(policy: $0, seen: preview.descendants) }
+        }
+        let write: ServedWrite
+        let verb: String
+        switch ending {
+        case .complete:
+            let action = Notice.Action(choice == nil ? "Undo" : "Reopen") { [weak self] in
+                self?.change(.workReopen(work: row.id), for: row, verb: "reopened")
+            }
+            notices.post(Notice("Completed \(row.noticeName)", key: key, action: action))
+            write = .workComplete(work: row.id, children: choice)
+            verb = "completed"
+        case .abandon:
+            write = .workAbandon(work: row.id, children: choice)
+            verb = "abandoned"
+        }
+        change(write, for: row, verb: verb, show: question.show) { [weak self] error, refusal in
+            guard let self, (error as? ServerError)?.openChildren == true else { return false }
+            notices.clear(key: key)
+            end(row, ending, after: refusal)
+            return true
+        }
+    }
+
+    func change(_ write: ServedWrite, for row: MobileWorkRow, verb: String, show: Notice.Action? = nil,
+                refused: @escaping @MainActor (any Error, Notice) -> Bool = { _, _ in false }) {
+        pendingChanges.make(write, subject: row.noticeName, verb: verb, notices: notices,
+                            show: show, inline: ready.refusals, answered: { [weak self] in
+            try? await self?.observation?.refresh()
+        }, refused: refused)
     }
 
     func start() async {
@@ -257,7 +339,8 @@ final class WorkFeed {
         submissions.invalidate()
         sessionChats.invalidate()
         client.invalidate()
-        completing = nil
+        previewTask?.cancel()
+        asking = nil
         works = .loading
         receivedAt = nil
     }
@@ -538,7 +621,7 @@ struct WorkListView: View {
         .buttonStyle(.plain)
         .swipeActions(edge: .trailing) {
             if !row.isRepository && !row.ended {
-                Button("Complete", systemImage: "checkmark") { feed.complete(row) { open(MobileWork(row)) } }
+                Button("Complete", systemImage: "checkmark") { feed.end(row, .complete) { open(MobileWork(row)) } }
                     .tint(theme.palette.success)
                     .disabled(!feed.pendingChanges.acceptsChanges)
             }

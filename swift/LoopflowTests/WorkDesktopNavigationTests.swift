@@ -1098,7 +1098,7 @@ struct WorkDesktopNavigationTests {
             let question = try #require(window.completing)
             #expect(question.preview.parents.map(\.work.displayName) == ["fixture-4"])
             #expect(question.preview.parents.first?.children.map(\.displayName) == ["fixture-5", "fixture-6"])
-            #expect(question.moveButtonTitle == "Move Children to delivery")
+            #expect(question.preview.moveTitle == "Move Children to delivery")
             #expect(!window.canTriage(.pause, selection: [parent]))
             window.completing = nil
             #expect(window.sidebarSelection == [parent, leaf])
@@ -1132,7 +1132,7 @@ struct WorkDesktopNavigationTests {
             let question = try #require(window.completing)
             #expect(question.preview.parents.first?.children.first?.id == grandchild)
             #expect(question.preview.openGrandchildren)
-            #expect(question.moveButtonTitle == "Move Children to delivery")
+            #expect(question.preview.moveTitle == "Move Children to delivery")
             await fixture.handleTriageWrites { [weak fixture] action, id in
                 if action == "complete", id == child { try await fixture?.moveWork(grandchild, to: parent) }
             }
@@ -1189,11 +1189,11 @@ struct WorkDesktopNavigationTests {
             try await fixture.moveWork(second, to: repository.id)
             try await awaitWorkChange { window.store.projection.work(second)?.parentId == repository.id }
             await window.triage(.complete, works: [second])
-            #expect(window.completing?.moveButtonTitle == "Move Children to Top Level")
+            #expect(window.completing?.preview.moveTitle == "Move Children to Top Level")
             window.completing = nil
             await window.triage(.complete, works: [first, second])
             #expect(window.completing?.preview.parents.map(\.work.id) == [first, second])
-            #expect(window.completing?.moveButtonTitle == "Move Children Up")
+            #expect(window.completing?.preview.moveTitle == "Move Children Up")
             await fixture.handleTriageWrites { _, work in
                 if work == second { throw RegistryQueryError("Child is still running.") }
             }

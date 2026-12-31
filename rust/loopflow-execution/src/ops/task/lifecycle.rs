@@ -4,7 +4,9 @@ use std::path::Path;
 use crate::git::worktrees::main_repo_root;
 use crate::ops::{NullProgress, OpsResult, Progress};
 use crate::store::SharedStore;
+use loopflow_model::contract::WorkEnding;
 use loopflow_model::durable::{WorkRef, WorkStatus};
+use loopflow_storage::sqlite::children::ChildChoice;
 use loopflow_storage::sqlite::TaskRetirement;
 use loopflow_storage::work::task::{Task, TaskPr};
 
@@ -75,7 +77,7 @@ pub fn task_abandon(
     repo: &Path,
     selector: &str,
     force: bool,
-    children: Option<loopflow_storage::sqlite::children::ChildPolicy>,
+    children: Option<&ChildChoice>,
     reason: Option<&str>,
 ) -> OpsResult<AbandonOutcome> {
     let repo = task_repository(repo, Some(selector))?;
@@ -94,11 +96,9 @@ async fn abandon(
     repo: &Path,
     selector: &str,
     force: bool,
-    children: Option<loopflow_storage::sqlite::children::ChildPolicy>,
+    children: Option<&ChildChoice>,
     reason: Option<&str>,
 ) -> OpsResult<AbandonOutcome> {
-    use loopflow_storage::sqlite::children::ChildPolicy;
-
     let store = task_store().await?;
     let task = match resolve_task(&store, Some(&repo.to_string_lossy()), selector).await? {
         Some(task) => task,
@@ -110,39 +110,16 @@ async fn abandon(
     };
     // Read before ending: an ended Work's name is free, so its path falls back to the ID.
     let label = store.sqlite.work_label(&task.id).map_err(task_error)?;
-    let open = store
+    super::check_child_choice(&store, &task, WorkEnding::Abandon, children)?;
+    let settled = store
         .sqlite
-        .open_task_child_count(&task.id)
-        .map_err(task_error)?;
-    if open > 0 && children.is_none() {
-        return Err(super::open_children_error(super::open_children_refusal(
-            &store, &task,
-        )?));
-    }
-    if open > 0 && children == Some(ChildPolicy::Abandon) {
-        if let Some(refusal) = super::live_abandon_refusal(&store, &task)? {
-            return Err(super::refused(refusal));
-        }
-    }
-    store
-        .abandon(
-            &WorkRef::Task(task.id.clone()),
+        .abandon_task_now(
+            &task.id,
             reason.unwrap_or("explicit Task abandonment"),
+            children,
         )
-        .await
-        .map_err(task_error)?;
-    let settled = match children.filter(|_| open > 0) {
-        Some(policy) => Some(
-            store
-                .sqlite
-                .settle_open_children(&task.id, policy)
-                .map_err(task_error)?,
-        ),
-        None => None,
-    };
-    if let Some(settled) = &settled {
-        super::settle_children(&store, &settled.children).await;
-    }
+        .map_err(super::completion_error)?;
+    super::settle_children(&store, &settled.children).await;
     if let Err(error) = super::sync_completion(&store, &task).await {
         tracing::warn!(%error, "could not sync abandoned Task");
     }

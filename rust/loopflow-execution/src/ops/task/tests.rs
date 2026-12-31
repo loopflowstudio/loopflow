@@ -3316,6 +3316,13 @@ fn abandoning_children_waits_for_live_work_but_not_an_idle_conversation() {
         .test_graph("code", &worktree, &[("implement", None)], None);
     assert!(refusal(None).contains("#101 open, running"));
     let blocked = refusal(abandon);
+    let error =
+        super::task_abandon(repo.path(), parent.id.as_str(), false, abandon, None).unwrap_err();
+    let error = crate::engine::Error::written(&error.into());
+    assert_eq!(error.code, crate::engine::ErrorCode::Conflict);
+    assert_eq!(error.data, None);
+    assert_eq!(error.to_string(), blocked);
+    assert!(!store.sqlite.task_state(&parent.id).unwrap().is_terminal());
     assert!(
         blocked.contains("lf work interrupt WORK-2") && blocked.contains(live.as_str()),
         "{blocked}"

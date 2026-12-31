@@ -227,7 +227,7 @@ macro_rules! writes {
                     | Self::WorkAuto { work_id: work, .. }
                     | Self::WorkComplete { work_id: work, .. }
                     | Self::WorkReopen { work_id: work }
-                    | Self::WorkAbandon { work_id: work }
+                    | Self::WorkAbandon { work_id: work, .. }
                     | Self::WorkUpdate { work_id: work, .. }
                     | Self::WorkClaim { work_id: work }
                     | Self::WorkUnassign { work_id: work }
@@ -433,9 +433,13 @@ writes! {
 
     /// `lf work abandon`: cancels the Work and attempts checkout and PR cleanup.
     #[serde(rename = "work.abandon")]
-    WorkAbandon { work_id: WorkId } => String;
-    { work_id } => loopflow_execution::ops::task::task_abandon(
-        &work_repository(work_id)?, work_id.as_str(), false, None, None,
+    WorkAbandon {
+        work_id: WorkId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        children: Option<loopflow_storage::sqlite::children::ChildChoice>,
+    } => String;
+    { work_id, children } => loopflow_execution::ops::task::task_abandon(
+        &work_repository(work_id)?, work_id.as_str(), false, children.as_ref(), None,
     )?.label,
 
     /// `lf work edit`: a new brief, a new position in its Project, or both.

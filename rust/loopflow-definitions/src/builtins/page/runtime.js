@@ -30,27 +30,7 @@
       const message = typeof reason === "string" ? reason : "It was not kept with this page.";
       img.replaceWith(imageError(img, ": " + message));
     }
-    const answers = stamp.retained.answers;
-    if (Array.isArray(answers)) {
-      for (const kind of ["choice", "multiselect", "question"]) {
-        const attr = "data-" + kind;
-        const byId = new Map(answers.filter(a => a?.kind === kind).map(a => [a.id, a.values]));
-        for (const group of mainEl.querySelectorAll("[" + attr + "]")) {
-          const values = byId.get(group.getAttribute(attr));
-          if (!Array.isArray(values) || !values.length) continue;
-          if (kind === "question") {
-            const answer = el("p", { cls: "lf-answer", text: values[0] });
-            const input = group.querySelector("textarea, input");
-            if (input) input.replaceWith(answer);
-            else group.append(answer);
-          } else {
-            for (const btn of group.querySelectorAll("button")) {
-              setPressed(btn, values.includes(buttonValue(btn)));
-            }
-          }
-        }
-      }
-    }
+    showRetainedAnswers(stamp.retained.answers);
     for (const control of mainEl.querySelectorAll(
       "[data-choice] button, [data-multiselect] button, [data-question] textarea, [data-question] input, [data-lf]"
     )) {
@@ -192,6 +172,37 @@
   function setPressed(btn, active) {
     btn.classList.toggle("is-selected", active);
     btn.setAttribute("aria-pressed", active ? "true" : "false");
+  }
+
+  function selectButtons(group, values) {
+    for (const btn of group.querySelectorAll("button")) {
+      setPressed(btn, values.includes(buttonValue(btn)));
+    }
+  }
+
+  function showRetainedAnswers(answers) {
+    if (!Array.isArray(answers) || !answers.length) return;
+    const kinds = ["choice", "multiselect", "question"];
+    const selected = new Map();
+    for (const answer of answers) {
+      if (!kinds.includes(answer?.kind) || typeof answer.id !== "string") continue;
+      selected.set(answer.kind + ":" + answer.id, answer.values);
+    }
+    for (const kind of kinds) {
+      const attr = "data-" + kind;
+      for (const group of mainEl.querySelectorAll("[" + attr + "]")) {
+        const values = selected.get(kind + ":" + group.getAttribute(attr));
+        if (!Array.isArray(values) || !values.length) continue;
+        if (kind !== "question") {
+          selectButtons(group, values);
+          continue;
+        }
+        const answer = el("p", { cls: "lf-answer", text: values[0] });
+        const input = group.querySelector("textarea, input");
+        if (input) input.replaceWith(answer);
+        else group.append(answer);
+      }
+    }
   }
 
   function authoredBindings(attr) {
@@ -1040,15 +1051,12 @@
   function syncControlsFromState() {
     syncActionsFromState();
     document.querySelectorAll("[data-choice]").forEach((groupEl) => {
-      const selected =
-        state.choices[groupEl.getAttribute("data-choice")] &&
-        state.choices[groupEl.getAttribute("data-choice")].value;
-      groupEl.querySelectorAll("button").forEach((btn) => setPressed(btn, selected === buttonValue(btn)));
+      const entry = state.choices[groupEl.getAttribute("data-choice")];
+      selectButtons(groupEl, [entry?.value]);
     });
     document.querySelectorAll("[data-multiselect]").forEach((groupEl) => {
       const entry = state.multiselects[groupEl.getAttribute("data-multiselect")];
-      const values = (entry && entry.values) || [];
-      groupEl.querySelectorAll("button").forEach((btn) => setPressed(btn, values.includes(buttonValue(btn))));
+      selectButtons(groupEl, entry?.values || []);
     });
     document.querySelectorAll("[data-question]").forEach((box) => {
       let input = box.querySelector("textarea, input");

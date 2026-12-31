@@ -1,4 +1,4 @@
-//! Retain Review HTML with verified captures inlined and the original page mtime.
+//! Retain Review pages with recorded answers, verified captures and the original mtime.
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::io::{self, Read};
@@ -9,7 +9,7 @@ use anyhow::{ensure, Result};
 use base64::prelude::*;
 use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::read_work_replies_at;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::git::scratch::{self, images::StampedImage};
 use crate::machine::files;
@@ -30,30 +30,27 @@ pub(super) fn work_dir(home: &Path, id: &str) -> Result<PathBuf> {
 }
 
 pub(super) fn retain_from_checkout(id: &WorkId, checkout: &Path) {
-    let replies = read_work_replies_at(&crate::store::default_db_path(), id)
-        .inspect_err(|error| tracing::warn!(%id, %error, "could not read Review replies"))
-        .ok();
-    if let Err(error) = retain(
-        &crate::store::lf_home_dir(),
-        id.as_str(),
-        checkout,
-        replies.as_deref(),
-    ) {
+    if let Err(error) = retain(&crate::store::lf_home_dir(), id, checkout) {
         tracing::warn!(%id, %error, "could not retain Review pages");
     }
 }
 
-fn retain(home: &Path, id: &str, checkout: &Path, replies: Option<&[String]>) -> Result<()> {
+fn retain(home: &Path, work: &WorkId, checkout: &Path) -> Result<()> {
     let pages = scratch::review_page_paths(checkout)?;
     if pages.is_empty() {
         return Ok(());
     }
     let source = files::open_directory(checkout)?;
+    let id = work.as_str();
     let root = work_dir(home, id)?;
     std::fs::create_dir_all(&root)?;
     // Merge and pruning can overlap. Include earlier pages absent from this checkout.
     let destination = files::open_directory(&root)?;
     destination.lock()?;
+    let replies = read_work_replies_at(&home.join("loopflow.db"), work)
+        .inspect_err(|error| tracing::warn!(%id, %error, "could not read Review replies"))
+        .ok();
+    let replies = replies.as_deref();
     let (existing, truncated) = scratch::paths(&root)?;
     ensure!(!truncated, "retained page index exceeds scratch scan limit");
     let mut total = 0;
@@ -91,13 +88,13 @@ fn retain(home: &Path, id: &str, checkout: &Path, replies: Option<&[String]>) ->
     Ok(())
 }
 
-#[derive(serde::Deserialize)]
+#[derive(Deserialize)]
 struct Stamp {
     images: Option<Vec<serde_json::Value>>,
     controls: Option<Vec<serde_json::Value>>,
 }
 
-#[derive(serde::Deserialize)]
+#[derive(Deserialize)]
 struct Control<'a> {
     kind: &'a str,
     id: &'a str,
@@ -106,13 +103,13 @@ struct Control<'a> {
     options: Vec<ControlOption<'a>>,
 }
 
-#[derive(serde::Deserialize)]
+#[derive(Deserialize)]
 struct ControlOption<'a> {
     value: &'a str,
     reply: &'a str,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Serialize)]
 struct Answer<'a> {
     kind: &'a str,
     id: &'a str,
@@ -123,39 +120,42 @@ fn recorded_answers<'a>(
     controls: &'a [serde_json::Value],
     replies: &'a [String],
 ) -> Vec<Answer<'a>> {
-    // Replies carry the reference, not the control ID. A repeated label
-    // cannot tell us which of its controls was answered.
+    if replies.is_empty() {
+        return Vec::new();
+    }
+    // Replies identify controls by reference. Even a malformed sibling can make it ambiguous.
     let mut counts = HashMap::new();
     for reference in controls.iter().filter_map(|c| c.get("reference")?.as_str()) {
         *counts.entry(reference).or_insert(0) += 1;
     }
     controls
         .iter()
-        .filter_map(|entry| {
-            let control = Control::deserialize(entry).ok()?;
-            let reference = control.reference;
-            if reference.is_empty() || counts.get(reference) != Some(&1) {
-                return None;
-            }
-            let values = replies.iter().rev().find_map(|reply| {
-                reply.rmatch_indices(reference).find_map(|(offset, _)| {
-                    if offset > 0 && !reply[..offset].ends_with(char::is_whitespace) {
-                        return None;
-                    }
-                    control.answer(&reply[offset + reference.len()..])
-                })
-            })?;
-            Some(Answer {
-                kind: control.kind,
-                id: control.id,
-                values,
-            })
-        })
+        .filter_map(|entry| Control::deserialize(entry).ok())
+        .filter(|c| !c.reference.is_empty() && counts.get(c.reference) == Some(&1))
+        .filter_map(|c| c.latest_answer(replies))
         .collect()
 }
 
 impl<'a> Control<'a> {
-    fn answer(&self, mut text: &'a str) -> Option<Vec<&'a str>> {
+    fn latest_answer(&self, replies: &'a [String]) -> Option<Answer<'a>> {
+        for reply in replies.iter().rev() {
+            for (offset, reference) in reply.rmatch_indices(self.reference) {
+                if offset != 0 && !reply[..offset].ends_with(char::is_whitespace) {
+                    continue;
+                }
+                if let Some(values) = self.values(&reply[offset + reference.len()..]) {
+                    return Some(Answer {
+                        kind: self.kind,
+                        id: self.id,
+                        values,
+                    });
+                }
+            }
+        }
+        None
+    }
+
+    fn values(&self, mut text: &'a str) -> Option<Vec<&'a str>> {
         match self.kind {
             "question" => {
                 // A queue is one line, optionally followed by action receipts
@@ -175,22 +175,21 @@ impl<'a> Control<'a> {
         // reply and require a valid option after every list separator.
         let mut values = Vec::new();
         loop {
-            let option = self
+            let (option, rest) = self
                 .options
                 .iter()
-                .filter(|option| {
-                    !option.reply.is_empty()
-                        && text.strip_prefix(option.reply).is_some_and(|rest| {
-                            rest.is_empty()
-                                || rest.starts_with(", ")
-                                || rest.starts_with(char::is_whitespace)
-                        })
+                .filter_map(|option| {
+                    let rest = text.strip_prefix(option.reply)?;
+                    let whole = rest.is_empty()
+                        || rest.starts_with(", ")
+                        || rest.starts_with(char::is_whitespace);
+                    (whole && !option.reply.is_empty()).then_some((option, rest))
                 })
-                .max_by_key(|option| option.reply.len())?;
+                .max_by_key(|(option, _)| option.reply.len())?;
             if !values.contains(&option.value) {
                 values.push(option.value);
             }
-            let Some(rest) = text[option.reply.len()..].strip_prefix(", ") else {
+            let Some(rest) = rest.strip_prefix(", ") else {
                 break;
             };
             text = rest;
@@ -203,21 +202,20 @@ const TOO_LARGE: &str = "It was too large to keep with this page.";
 const MISSING: &str = "Its file was gone when this page was kept.";
 const CHANGED: &str = "Its file changed after this page was built.";
 
-fn retained_marker(
-    unkept: &BTreeMap<&str, &str>,
-    answers: Option<&[Answer<'_>]>,
-    comma: &str,
-) -> String {
-    #[derive(serde::Serialize)]
-    struct Retained<'a> {
-        unkept: &'a BTreeMap<&'a str, &'a str>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        answers: Option<&'a [Answer<'a>]>,
+#[derive(Serialize)]
+struct Retained<'a> {
+    unkept: BTreeMap<&'a str, &'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    answers: Option<Vec<Answer<'a>>>,
+}
+
+impl Retained<'_> {
+    fn marker(&self, comma: &str) -> String {
+        let record = serde_json::to_string(self)
+            .expect("Review evidence serializes")
+            .replace('<', "\\u003c");
+        format!(r#""retained":{record}{comma}"#)
     }
-    let record = serde_json::to_string(&Retained { unkept, answers })
-        .expect("Review evidence serializes")
-        .replace('<', "\\u003c");
-    format!(r#""retained":{record}{comma}"#)
 }
 
 fn retain_compiled_page(
@@ -287,21 +285,29 @@ fn retain_compiled_page(
         .into_iter()
         .max_by_key(|s| s.len())
         .expect("at least one reason");
-    let mut unkept: BTreeMap<_, _> = captures
+    let unkept = captures
         .iter()
         .map(|(image, _, _)| (image.src.as_str(), longest))
         .collect();
-    let answers =
-        replies.map(|r| recorded_answers(stamp.controls.as_deref().unwrap_or_default(), r));
-    let mut answers = answers.as_deref();
-    let mut size = html.len() + retained_marker(&unkept, answers, comma).len();
-    if size > limit as usize && answers.is_some() {
+    let controls = stamp.controls.as_deref().unwrap_or_default();
+    let mut retained = Retained {
+        unkept,
+        answers: replies.map(|texts| recorded_answers(controls, texts)),
+    };
+    let mut marker = retained.marker(comma);
+    if html.len() + marker.len() > limit as usize && retained.answers.is_some() {
         tracing::warn!(%id, path = %page.display(), "no room for retained Review answers");
-        answers = None;
-        size = html.len() + retained_marker(&unkept, answers, comma).len();
+        retained.answers = None;
+        marker = retained.marker(comma);
     }
+    let mut size = html.len() + marker.len();
     if size > limit as usize {
         tracing::warn!(%id, path = %page.display(), "no room for retained Review stamp");
+        return;
+    }
+
+    if captures.is_empty() {
+        html.insert_str(insert, &marker);
         return;
     }
 
@@ -311,11 +317,11 @@ fn retain_compiled_page(
         match inline_attributes(source, image, available) {
             Ok(inline) => {
                 size = size - attrs.len() * count + inline.len() * count;
-                unkept.remove(image.src.as_str());
+                retained.unkept.remove(image.src.as_str());
                 replacements.insert(attrs.as_str(), inline);
             }
             Err((reason, error)) => {
-                unkept.insert(image.src.as_str(), reason);
+                retained.unkept.insert(image.src.as_str(), reason);
                 tracing::warn!(%id, path = %page.display(), capture = %image.path.display(), %error, "could not inline capture")
             }
         }
@@ -330,7 +336,7 @@ fn retain_compiled_page(
         }
     }
     output.push_str(&html[cursor..insert]);
-    output.push_str(&retained_marker(&unkept, answers, comma));
+    output.push_str(&retained.marker(comma));
     output.push_str(&html[insert..]);
     *html = output;
 }
@@ -521,24 +527,11 @@ mod tests {
         let input = format!("<img{}>{}", image.attributes(), compiled(&[image]));
         let reserve = r#""retained":{"unkept":{"a\u003c/script>\".png":"Its file changed after this page was built."}},"#.len();
         let limit = (input.len() + reserve) as u64;
+        let page = Path::new("qa.html");
         let mut html = input.clone();
-        retain_compiled_page(
-            &source,
-            "work",
-            Path::new("qa.html"),
-            &mut html,
-            limit - 1,
-            Some(&[]),
-        );
+        retain_compiled_page(&source, "work", page, &mut html, limit - 1, Some(&[]));
         assert_eq!(html, input);
-        retain_compiled_page(
-            &source,
-            "work",
-            Path::new("qa.html"),
-            &mut html,
-            limit,
-            Some(&[]),
-        );
+        retain_compiled_page(&source, "work", page, &mut html, limit, Some(&[]));
         assert!(html.len() as u64 <= limit);
         assert_eq!(html.matches("</script>").count(), 1);
         assert_eq!(
@@ -549,6 +542,7 @@ mod tests {
 
     #[test]
     fn only_verified_scratch_captures_survive_checkout_removal() {
+        let id = WorkId::new();
         let home = tempfile::tempdir().unwrap();
         let checkout = tempfile::tempdir().unwrap();
         let dir = checkout.path().join(scratch::DIRECTORY);
@@ -587,14 +581,14 @@ mod tests {
         let page = dir.join("qa.html");
         fs::write(&page, &html).unwrap();
         let modified = page.metadata().unwrap().modified().unwrap();
-        retain(home.path(), "work", checkout.path(), None).unwrap();
-        let root = File::open(work_dir(home.path(), "work").unwrap()).unwrap();
+        retain(home.path(), &id, checkout.path()).unwrap();
+        let root = File::open(work_dir(home.path(), id.as_str()).unwrap()).unwrap();
         let read = || {
             scratch::read_review_page(&root, Path::new(".lf/scratch/qa.html"), scratch::PAGE_BYTES)
                 .unwrap()
         };
         let output = read();
-        retain(home.path(), "work", checkout.path(), None).unwrap();
+        retain(home.path(), &id, checkout.path()).unwrap();
         drop(checkout);
         assert_eq!(read(), output);
         let (html, kept_modified) = output;
@@ -630,6 +624,7 @@ mod tests {
 
     #[test]
     fn repeated_captures_must_fit_together_and_leave_room_for_a_smaller_sibling() {
+        let id = WorkId::new();
         let checkout = tempfile::tempdir().unwrap();
         let dir = checkout.path().join(scratch::DIRECTORY);
         fs::create_dir_all(&dir).unwrap();
@@ -643,15 +638,15 @@ mod tests {
         // Leave room for exactly one PNG. Both uses must be skipped together.
         let room =
             format!(r#"src="data:image/png;base64,{PNG}""#).len() - r#"data-lf-src="a.png""#.len();
-        let reserve = retained_marker(
-            &BTreeMap::from([("a.png", CHANGED), ("b.jpg", CHANGED)]),
-            None,
-            ",",
-        );
+        let reserve = Retained {
+            unkept: BTreeMap::from([("a.png", CHANGED), ("b.jpg", CHANGED)]),
+            answers: Some(vec![]),
+        }
+        .marker(",");
         let room = room + reserve.len();
         for limit in [scratch::PAGE_BYTES, 1024] {
             let home = tempfile::tempdir().unwrap();
-            let retained = work_dir(home.path(), "work")
+            let retained = work_dir(home.path(), id.as_str())
                 .unwrap()
                 .join(scratch::DIRECTORY);
             if limit < scratch::PAGE_BYTES {
@@ -659,7 +654,7 @@ mod tests {
             }
             let input = format!("{html}{}", " ".repeat(limit as usize - room - html.len()));
             fs::write(dir.join("qa.html"), &input).unwrap();
-            retain(home.path(), "work", checkout.path(), None).unwrap();
+            retain(home.path(), &id, checkout.path()).unwrap();
             let output = fs::read_to_string(retained.join("qa.html")).unwrap();
             assert_eq!(output.matches("data-lf-src=").count(), 2);
             assert_eq!(
@@ -676,6 +671,7 @@ mod tests {
 
     #[test]
     fn review_evidence_survives_checkout_removal_and_refreshes_atomically() {
+        let id = WorkId::new();
         let home = tempfile::tempdir().unwrap();
         let checkout = tempfile::tempdir().unwrap();
         let path = ".lf/scratch/demo/qa.html";
@@ -688,9 +684,9 @@ mod tests {
             .unwrap()
             .set_len(scratch::PAGE_BYTES + 1)
             .unwrap();
-        let refresh = || retain(home.path(), "work-1", checkout.path(), None).unwrap();
+        let refresh = || retain(home.path(), &id, checkout.path()).unwrap();
         refresh();
-        let root = work_dir(home.path(), "work-1").unwrap();
+        let root = work_dir(home.path(), id.as_str()).unwrap();
         let first = File::open(root.join(path)).unwrap();
         let html = "<img src=\"data:image/png;base64,AAAA\">";
         fs::write(&page, html).unwrap();
@@ -716,18 +712,19 @@ mod tests {
 
     #[test]
     fn review_evidence_counts_earlier_pages_against_the_work_limit() {
+        let id = WorkId::new();
         let home = tempfile::tempdir().unwrap();
         let checkout = tempfile::tempdir().unwrap();
-        let root = work_dir(home.path(), "work").unwrap();
+        let root = work_dir(home.path(), id.as_str()).unwrap();
         let retained = root.join(scratch::DIRECTORY);
         let source = checkout.path().join(scratch::DIRECTORY);
         fill_work_budget(&retained, 0);
         fs::create_dir_all(&source).unwrap();
         fs::write(source.join("new.html"), "over budget").unwrap();
-        retain(home.path(), "work", checkout.path(), None).unwrap();
+        retain(home.path(), &id, checkout.path()).unwrap();
         assert!(!retained.join("new.html").exists());
         fs::write(source.join("0.html"), "replacement").unwrap();
-        retain(home.path(), "work", checkout.path(), None).unwrap();
+        retain(home.path(), &id, checkout.path()).unwrap();
         assert_eq!(
             fs::read_to_string(retained.join("new.html")).unwrap(),
             "over budget"

@@ -581,13 +581,9 @@ pub fn read_work_replies_at(database: &Path, work: &WorkId) -> StoreResult<Vec<S
     }
     let mut conn = super::open_unmigrated(database)?;
     let snapshot = conn.savepoint()?;
-    let available: bool = snapshot.query_row(
-        "SELECT count(*)=2 FROM sqlite_schema
-         WHERE type='table' AND name IN ('steers','agent_sessions')",
-        [],
-        |row| row.get(0),
-    )?;
-    if !available {
+    if !snapshot.table_exists(Some("main"), "steers")?
+        || !snapshot.table_exists(Some("main"), "agent_sessions")?
+    {
         return Ok(Vec::new());
     }
     // Unary + keeps SQLite on agent_sessions_wave instead of scanning every

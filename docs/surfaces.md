@@ -192,14 +192,15 @@ Passing a raw `*.page.html` source to `lf page show` exits with the
 `lf page build` command instead of serving uncompiled tags. When a Task's PR
 merges, Loopflow [retains pages and verified captures](work.md#review-pages-and-landed-work)
 for **Companion → Review** and `lf work review`. Retained copies of newly
-compiled pages open read-only: you can still explore panels and maps, follow
-hash links, and toggle diff notes, and a short explanation replaces each skipped
-capture. Controls show the latest answer sent from the page's own controls—for
-example, a **File Task** choice stays accent-filled and disabled, and a question
-shows its reply as plain text under its label. Only answers sent from the page's
-controls through the browser dock, **Chat**, or **Steer** are kept; a decision
-written as a prose comment or pasted into **TUI** with **Insert** leaves the
-card unanswered.
+compiled pages open read-only. You can still explore panels and maps, follow
+hash links, and toggle diff notes. A short explanation replaces each skipped
+capture.
+
+Only answers sent from page controls through the browser dock, **Chat**, or
+**Steer** appear on the retained page. For example, **File Task** stays
+highlighted and disabled after you select it and send your reply. A prose
+comment or a reply pasted into **TUI** with **Insert** leaves the card
+unanswered.
 
 To author or customize review pages and components, see
 [Build and customize review pages](orchestration.md#build-and-customize-review-pages)
@@ -638,8 +639,8 @@ workflow alongside it.
       time, then undated Work). **Show earlier** loads more. Select a row in
       **Open merged** or **Landed** to read its summary, retained review pages,
       and verification receipts. Retained pages open read-only from their
-      source Machine with embedded screenshots and recorded control answers
-      intact. Choose **Back to landed Work** to return. When no local PR summary exists
+      source Machine with embedded screenshots and recorded answers.
+      Choose **Back to landed Work** to return. When no local PR summary exists
       (for example, on a PR merged from a rental or an offline Machine),
       Review fetches the PR body and merge commit from GitHub on demand and
       supplies that merge commit to **Revert…**. If GitHub has no body, Review

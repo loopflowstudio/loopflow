@@ -45,18 +45,13 @@ function load(retained, desktop, answers) {
   const missing = Object.assign(new Element(), { alt: "Before", dataset: { lfSrc: "gone.png" } });
   const unknown = Object.assign(new Element(), { dataset: { lfSrc: "other.png" } });
   const kept = { src: "data:image/png;base64,AAAA" };
-  const controls = {
-    "[data-choice] button": new Element(),
-    "[data-question] textarea": new Element(),
-    "[data-question] input": new Element(),
-    "[data-lf]": new Element(),
-  };
-  const choice = controls["[data-choice] button"];
-  choice.attrs["data-value"] = "Accept";
-  choice.textContent = "Keep";
-  const other = Object.assign(new Element(), { textContent: "Revise" });
-  const options = ["UI", "API", "Store"].map(textContent => Object.assign(new Element(), { textContent }));
-  const question = controls["[data-question] textarea"];
+  const button = textContent => Object.assign(new Element(), { textContent });
+  const choices = [button("Keep"), button("Revise")];
+  choices[0].attrs["data-value"] = "Accept";
+  const options = ["UI", "API", "Store"].map(button);
+  const question = new Element();
+  const unanswered = new Element();
+  const action = new Element();
   function group(kind, id, buttons = [], input = null) {
     const box = new Element();
     box.attrs["data-" + kind] = id;
@@ -87,15 +82,16 @@ function load(retained, desktop, answers) {
     ".lf-codeblock[data-path]": [block],
     "img[data-lf-src]": [missing, unknown],
     "img": [missing, unknown, kept],
-    "[data-choice] button": [choice, other],
+    "[data-choice] button": choices,
     "[data-multiselect] button": options,
-    "[data-choice]": [group("choice", "result", [choice, other])],
+    "[data-question] textarea": [question],
+    "[data-question] input": [unanswered],
+    "[data-lf]": [action],
+    "[data-choice]": [group("choice", "result", choices)],
     "[data-multiselect]": [group("multiselect", "areas", options)],
-    "[data-question]": [why, emptyBox,
-      group("question", "open", [], controls["[data-question] input"])],
+    "[data-question]": [why, emptyBox, group("question", "result", [], unanswered)],
   };
-  main.querySelectorAll = selector => selector.split(/,\s*/).flatMap(key =>
-    matches[key] ?? (controls[key] ? [controls[key]] : []));
+  main.querySelectorAll = selector => selector.split(/,\s*/).flatMap(key => matches[key] ?? []);
   const stamp = {
     path: ".lf/scratch/qa.html",
     images: [{ src: "gone.png" }],
@@ -125,14 +121,14 @@ function load(retained, desktop, answers) {
     ResizeObserver: class { observe() {} disconnect() {} },
     requestAnimationFrame(fn) { fn(); },
   });
-  return { document, main, body, toggle, block, gutter, svg, missing, unknown, kept, controls, window, calls,
-    choice, other, options, question, emptyBox };
+  return { document, main, body, toggle, block, gutter, svg, missing, unknown, kept, window, calls,
+    choices, options, question, emptyBox, unanswered, action };
 }
 
 // The merge fixture records the browser's actual Preview as a Task comment.
 if (process.argv[3] === "preview") {
-  const { body, choice, options, question } = load(false, false);
-  choice.click();
+  const { body, choices, options, question } = load(false, false);
+  choices[0].click();
   options[0].click();
   options[2].click();
   question.value = "No duplicate replies.";
@@ -146,7 +142,7 @@ if (process.argv[3] === "preview") {
 
 for (const answers of [undefined, []]) {
   const page = load(true, false, answers);
-  assert.equal(page.choice.attrs["aria-pressed"], undefined);
+  assert.equal(page.choices[0].attrs["aria-pressed"], undefined);
   assert.equal(page.question.replacement, undefined);
   assert.equal(page.question.disabled, true);
 }
@@ -158,13 +154,12 @@ for (const desktop of [false, true]) {
     { kind: "question", id: "why", values: ["</script><b>plain</b>"] },
     { kind: "question", id: 'ex"tra', values: ["Appended"] },
   ]);
-  const buttons = [page.choice, page.other, ...page.options];
+  const buttons = [...page.choices, ...page.options];
   assert.deepEqual(buttons.map(btn => btn.attrs["aria-pressed"]), ["true", "false", "true", "false", "true"]);
-  assert(buttons.every(btn => btn.disabled));
   assert.equal(page.question.replacement.className, "lf-answer");
   assert.equal(page.question.replacement.textContent, "</script><b>plain</b>");
   assert.equal(page.emptyBox.children[0].textContent, "Appended");
-  assert.equal(page.controls["[data-question] input"].replacement, undefined);
+  assert.equal(page.unanswered.replacement, undefined);
   assert(page.body.classList.has("lf-retained"));
   assert.deepEqual(page.calls, []);
   assert.equal(page.window.__lfDesktopApplyState, undefined);
@@ -174,9 +169,9 @@ for (const desktop of [false, true]) {
   assert.equal(page.main.pointerdown, undefined);
   assert.equal(page.block.click, undefined);
   assert.deepEqual(page.gutter.children, []);
-  for (const [selector, control] of Object.entries(page.controls)) {
-    assert.equal(control.disabled, true, selector);
-    assert.equal(control.attrs["aria-disabled"], "true", selector);
+  for (const control of [...buttons, page.unanswered, page.action]) {
+    assert.equal(control.disabled, true);
+    assert.equal(control.attrs["aria-disabled"], "true");
     assert.equal(control.click ?? control.input, undefined);
   }
   assert.equal(page.kept.src, "data:image/png;base64,AAAA");
@@ -196,7 +191,7 @@ assert(live.body.children.some(el => el.className === "lf-dock"));
 assert(live.body.children.some(el => el.className === "lf-review-tools"));
 assert.equal(typeof live.document.keydown, "function");
 assert.equal(live.gutter.children[0].className, "lf-gutter-plus");
-assert.equal(typeof live.controls["[data-lf]"].click, "function");
+assert.equal(typeof live.action.click, "function");
 assert.deepEqual(live.calls, ["storage"]);
 assert.equal(live.missing.src, "gone.png");
 live.missing.error();

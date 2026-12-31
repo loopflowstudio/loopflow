@@ -1,7 +1,5 @@
 //! A Task runs its captured workers and reviews their results at Graph breakpoints.
 
-mod legacy;
-
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -242,14 +240,6 @@ impl CapturedGraph {
             matches!(step, ConcreteStep::Command(command) if command.item.display_name() == name)
                 || names(step).any(|alias| alias == name)
         })
-    }
-
-    /// LOO-1100: the unconverted interactive step named `step` on a released capture.
-    pub(crate) fn interactive_step(&self, step: &str) -> Option<Place> {
-        find_place(
-            &self.steps,
-            &mut |node| matches!(node, ConcreteStep::Skill(skill) if skill.interactive_step() == Some(step)),
-        )
     }
 
     /// The step that merges named `step`, where a Task someone turned auto off waits.
@@ -939,8 +929,7 @@ impl TaskGraph {
         self.position.step()
     }
 
-    /// The breakpoint where a person takes part now (or a released capture's
-    /// interactive wait before conversion).
+    /// The breakpoint where a person takes part now.
     pub fn waiting_step(&self) -> Option<&str> {
         match &self.position {
             TaskGraphPosition::Breakpoint { step, .. } => Some(step.as_str()),
@@ -955,7 +944,7 @@ impl TaskGraph {
 
     /// The merging step the Task waits at and the off that stopped it there,
     /// when it stands at a step that is neither `start`, `end` nor
-    /// interactive: it stopped before merging, which only an off does.
+    /// a checkpoint: it stopped before merging, which only an off does.
     pub fn landing_stop<'a>(&'a self, auto: Option<&'a Auto>) -> Option<(&'a str, &'a Auto)> {
         let off = auto.filter(|mark| mark.state == AutoState::Off)?;
         let TaskGraphPosition::At { step } = &self.position else {
@@ -1100,7 +1089,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn an_interactive_step_inside_an_xor_path_is_found_there() {
+    fn navigation_returns_to_the_parent_after_an_xor_checkpoint() {
         let repo = tempfile::tempdir().unwrap();
         write(
             repo.path(),

@@ -276,19 +276,6 @@ pub(super) fn start_run_in(
     Ok(left > 0)
 }
 
-/// Apply the released interactive-step conversion without minting a new Run.
-pub(super) fn rewrite_capture_in(
-    tx: &rusqlite::Transaction<'_>,
-    task: &WorkId,
-    graph: &str,
-) -> StoreResult<()> {
-    tx.execute(
-        "UPDATE runs SET graph=?2 WHERE task_id=?1 AND is_primary=1 AND replaced_at IS NULL AND graph IS NOT ?2",
-        rusqlite::params![task.as_str(), graph],
-    )?;
-    Ok(())
-}
-
 /// How many times a Task's run was carried again after its carrier died, since
 /// it last finished a step, and when it last was.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -918,7 +905,7 @@ impl SqliteStore {
         &self,
         task: &WorkId,
         from: TaskGraphClaim<'_>,
-        (cursor, converted): (&str, Option<&str>),
+        cursor: &str,
         carrier: (&LfProcessId, &ExecutionStart),
     ) -> StoreResult<bool> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
@@ -926,9 +913,6 @@ impl SqliteStore {
         let started = start_run_in(&tx, task, from, cursor, carrier)?;
         if started {
             super::task_pause::clear_in(&tx, task)?;
-        }
-        if let Some(graph) = converted.filter(|_| started) {
-            rewrite_capture_in(&tx, task, graph)?;
         }
         tx.commit()?;
         Ok(started)

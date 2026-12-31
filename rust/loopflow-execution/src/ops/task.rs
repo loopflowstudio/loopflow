@@ -956,9 +956,7 @@ pub(super) fn select_task_run_at<'a>(
             )))
         }
         (None, None, None) => {
-            let pending = row.and_then(|row| row.released_wait.as_ref());
-            let place = pending.and_then(|cursor| graph.place_of(cursor))
-                .or_else(|| graph.landing_step(step, merges)).ok_or_else(|| task_error(format!(
+            let place = graph.landing_step(step, merges).ok_or_else(|| task_error(format!(
                     "Task {issue} is at {step:?}, which graph {} no longer names; `lf run {issue} --from <step>` chooses where to go on. Steps: {}",
                     graph.name, graph.describe_steps()
                 )))?;

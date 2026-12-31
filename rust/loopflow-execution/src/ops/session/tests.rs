@@ -1195,8 +1195,6 @@ fn membership_wire_ids_are_derived_from_their_captures() {
     fn skill(name: &str) -> ConcreteStep {
         ConcreteStep::Skill(ConcreteSkill {
             skill: Skill::named(name),
-            interactive: false,
-            interactive_name: None,
             id: None,
             returns: None,
             sources: Vec::new(),

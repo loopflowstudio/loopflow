@@ -7,7 +7,7 @@ use crate::graph::ConcreteStep;
 use crate::graph::Skill;
 use loopflow_definitions::text::split_frontmatter;
 
-/// Export compiles the authored Graph first, so even a released
+/// Export compiles the authored Flow first, so an
 /// `interactive:` item reaches the recipe as a worker followed by a breakpoint.
 pub fn render_graph_instructions(
     name: &str,

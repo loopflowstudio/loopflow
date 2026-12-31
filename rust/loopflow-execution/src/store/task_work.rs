@@ -122,44 +122,12 @@ fn read_task_graph(row: TaskGraphRow, merges: impl FnMut(&[String]) -> bool) -> 
 /// it began, then the step after the last one it finished.
 #[derive(Debug)]
 pub struct TaskGraphRow {
-    #[cfg(test)]
-    stored_graph: String,
-    pub(crate) converted: bool,
-    /// LOO-1100: where a released interactive wait resumes, as its worker.
-    pub released_wait: Option<ExecutionCursor>,
     pub breakpoint: Option<BreakpointArrival>,
     pub graph: CapturedGraph,
     pub step: String,
     pub run: Option<(ExecutionCursor, TaskCarrier)>,
     pub auto: Option<loopflow_storage::sqlite::Auto>,
     pub pause: Option<loopflow_storage::sqlite::task_work::PauseStage>,
-}
-
-impl TaskGraphRow {
-    /// LOO-1100: resolve a released wait in its original coordinates, then
-    /// expand the capture and every saved cursor together. Every reader sees
-    /// the worker and its breakpoint; only a run's claim writes the result.
-    fn expand_released(&mut self) {
-        let mut pending = if self.run.is_none() && self.breakpoint.is_none() {
-            self.graph
-                .interactive_step(&self.step)
-                .map(|place| place.cursor())
-        } else {
-            None
-        };
-        self.converted |= self.graph.expand_interactive(
-            self.run
-                .iter_mut()
-                .map(|(cursor, _)| cursor)
-                .chain(
-                    self.breakpoint
-                        .iter_mut()
-                        .map(|arrival| &mut arrival.cursor),
-                )
-                .chain(pending.iter_mut()),
-        );
-        self.released_wait = pending;
-    }
 }
 
 /// One visit to a breakpoint. A carrier can park only once. Its globally
@@ -193,28 +161,21 @@ pub struct TaskGraphRecord {
 }
 
 pub(crate) fn decode_row(row: SavedTaskGraphRow) -> StoreResult<TaskGraphRow> {
-    let mut row = TaskGraphRow {
+    Ok(TaskGraphRow {
         breakpoint: row
             .breakpoint
             .as_deref()
             .map(serde_json::from_str)
             .transpose()?,
         graph: serde_json::from_str(&row.graph)?,
-        #[cfg(test)]
-        stored_graph: row.graph,
-        converted: false,
-        released_wait: None,
         step: row.step,
         run: row
             .run
             .map(|(cursor, process)| serde_json::from_str(&cursor).map(|cursor| (cursor, process)))
-            .transpose()
-            .map_err(crate::store::StoreError::from)?,
+            .transpose()?,
         auto: row.auto,
         pause: row.pause,
-    };
-    row.expand_released();
-    Ok(row)
+    })
 }
 pub fn task_graph_row(store: &SqliteStore, task: &WorkId) -> StoreResult<Option<TaskGraphRow>> {
     store.task_graph_row(task)?.map(decode_row).transpose()
@@ -290,18 +251,12 @@ pub fn start_task_graph_run(
     store.start_task_graph_run(
         task,
         loopflow_storage::sqlite::task_work::TaskGraphClaim {
-            graph: &row.stored_graph,
+            graph: &serde_json::to_string(&row.graph)?,
             step: &row.step,
             stopped: row.run.as_ref().map(|(_, carrier)| &carrier.id),
             arrival: row.breakpoint.as_ref().map(|stop| &stop.id),
         },
-        (
-            &serde_json::to_string(cursor)?,
-            row.converted
-                .then(|| serde_json::to_string(&row.graph))
-                .transpose()?
-                .as_deref(),
-        ),
+        &serde_json::to_string(cursor)?,
         carrier,
     )
 }
@@ -323,9 +278,6 @@ mod tests {
     #[test]
     fn a_run_reads_running_while_its_carrier_lives() {
         let row = |pid: Option<u32>| TaskGraphRow {
-            stored_graph: String::new(),
-            converted: false,
-            released_wait: None,
             breakpoint: None,
             graph: CapturedGraph {
                 name: "proof".into(),
@@ -369,35 +321,6 @@ mod tests {
         // Its end cleared the carrier's OS process: the run stopped.
         assert!(!running(row(None)));
     }
-    #[test]
-    fn a_released_wait_reads_as_the_worker_its_next_run_starts() {
-        let skill = |name, human| {
-            serde_json::json!({"Skill":{"skill":{"name":name}, "id":null, "human":human,
-                "returns":null, "sources":["legacy"]}})
-        };
-        let graph =
-            serde_json::json!({"name":"legacy","steps":[skill("note",true), skill("echo",false)]});
-        let row = super::decode_row(loopflow_storage::sqlite::task_work::SavedTaskGraphRow {
-            run_id: loopflow_model::id::RunId::new(),
-            breakpoint: None,
-            graph: graph.to_string(),
-            step: "note".into(),
-            run: None,
-            auto: None,
-            pause: None,
-        })
-        .unwrap();
-        assert_eq!(
-            row.released_wait.as_ref().map(|cursor| cursor.index),
-            Some(0)
-        );
-        let read = read_task_graph(row, |_| false);
-        assert_eq!(read.sentence, "Waiting at note.");
-        assert_eq!(read.control.label, "Run: note");
-        let track: Vec<_> = read.steps.iter().map(|step| step.name.as_str()).collect();
-        assert_eq!(track, ["note", "after-note", "echo"]);
-    }
-
     #[test]
     fn moved_task_graph_json_keeps_nested_values_and_stored_bytes() {
         let home = tempfile::tempdir().unwrap();

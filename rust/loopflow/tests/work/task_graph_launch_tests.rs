@@ -2839,7 +2839,7 @@ fn landing_carrier(start: ExecutionStart) -> GraphTask {
                 stopped: None,
                 arrival: None,
             },
-            (&serde_json::to_string(&cursor).unwrap(), None),
+            &serde_json::to_string(&cursor).unwrap(),
             (&carrier, &start),
         )
         .unwrap());

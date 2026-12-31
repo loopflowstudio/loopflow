@@ -538,7 +538,7 @@ fn dual_kind_clients_share_selection_and_explicit_skill_steps_keep_review_metada
     assert!(matches!(&expanded[0], ConcreteStep::Skill(step) if step.skill.name == "solo"));
     assert!(matches!(&expanded[1], ConcreteStep::Skill(step) if step.skill.name == "solo"));
     assert!(
-        matches!(&expanded[2], ConcreteStep::Skill(step) if step.skill.name == "paired" && !step.interactive)
+        matches!(&expanded[2], ConcreteStep::Skill(step) if step.skill.name == "paired" && step.id.as_deref() == Some("review"))
     );
     fs::write(repo.path().join(".lf/graphs/paired.yaml"), "malformed: [").unwrap();
     assert!(resolve_definition(repo.path(), "paired", None)

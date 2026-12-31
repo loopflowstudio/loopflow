@@ -261,7 +261,7 @@ impl Body {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::migration_runner::fixtures::{apply_before_migration, migration_section_sql};
+    use crate::migration_runner::fixtures::{apply_before_migration, apply_migration_section};
     use crate::test_fixture::{build, observers};
 
     const MIGRATION: &str = "retire_legacy_interactive_graphs";
@@ -276,12 +276,6 @@ mod tests {
         idle_wait_keeps_the_pending_occurrence_without_an_alias(&conn);
         nested_restarts_keep_routes_loop_counts_and_verdicts(&conn);
         open_checkpoint_moves_but_history_and_launch_protection_stay_intact(&conn);
-    }
-
-    fn migrate(conn: &Connection) {
-        let sql = migration_section_sql(MIGRATION);
-        conn.execute_batch(&sql).unwrap();
-        crate::migration_runner::convert_released_data(conn, &sql).unwrap();
     }
 
     fn seed(conn: &Connection, id: &str, step: &str, steps: Value) {
@@ -321,7 +315,7 @@ mod tests {
                 {"Command":{"item":{"command":"land","args":[]},"extra":8}}]),
             );
         }
-        migrate(conn);
+        apply_migration_section(conn, MIGRATION);
         for wait in ["explore", "explore#2"] {
             let row = read(conn, wait);
             assert_eq!(row["step"], "explore");
@@ -340,7 +334,7 @@ mod tests {
             assert!(row["start"].is_null() && row["carrier"].is_null());
         }
         let changes = conn.total_changes();
-        migrate(conn);
+        apply_migration_section(conn, MIGRATION);
         assert_eq!(changes, conn.total_changes());
     }
 
@@ -365,7 +359,7 @@ mod tests {
             [start.to_string()],
         )
         .unwrap();
-        migrate(conn);
+        apply_migration_section(conn, MIGRATION);
         assert_eq!(read(conn, "finished")["start"]["index"], 4);
         let row = read(conn, "restart");
         assert_eq!(row["carrier"], "old");
@@ -411,7 +405,7 @@ mod tests {
             .unwrap()
         };
         let before = trigger();
-        migrate(conn);
+        apply_migration_section(conn, MIGRATION);
         assert_eq!(trigger(), before);
         let row = read(conn, "open");
         assert_eq!(
@@ -439,7 +433,7 @@ mod tests {
         )
         .unwrap();
         let changes = conn.total_changes();
-        migrate(conn);
+        apply_migration_section(conn, MIGRATION);
         assert_eq!(changes, conn.total_changes());
     }
 }

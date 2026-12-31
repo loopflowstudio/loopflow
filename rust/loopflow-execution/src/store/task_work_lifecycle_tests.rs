@@ -67,8 +67,6 @@ fn defer_holds_the_lifecycle_and_a_run_is_moving_whatever_its_auto_setting() {
             crate::graph::ConcreteSkill {
                 skill: crate::graph::Skill::named("pursue"),
                 id: None,
-                interactive: false,
-                interactive_name: None,
                 returns: None,
                 sources: Vec::new(),
             },

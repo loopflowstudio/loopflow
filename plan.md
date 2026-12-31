@@ -1,142 +1,247 @@
-# Hold every Notice while it is being read; three lines on Desktop too
+# Hold non-diagnostic Notices and unify Desktop refusal line limit
 
-Follow-up to PR #2479 (519cb4), which raised iPhone Notice text to three lines.
-Indivisible change, one PR, `desktop` flow.
+Follow-up to PR #2479 (`519cb4`), which raised iPhone Notice text to three lines.
+Earlier PRs (`#2468`, `#2472`, `#2476`, `#2479`) introduced and adjusted two
+diagnostic-only forks (`if notice.machine != nil` in `NoticeHold`, and
+`notice.machine == nil ? 1 : 2` on macOS). This change deletes both forks so
+Desktop and iPhone share one Notice behavior. One PR on the `desktop` flow.
 
-## Problem
+## Outcome & demo
 
-A refusal Notice lives six seconds. Two things still cut the reading short:
+- **Outcome:**
+  1. Every event Notice pauses its 6-second expiry while hovered (Desktop) or
+     touched (iPhone) and restarts a fresh 6 seconds on release — whether or
+     not it carries a machine diagnostic.
+  2. Desktop `NoticePill` wraps text up to 3 lines (`.lineLimit(3)`), matching
+     iPhone, so refusal reasons at the end of
+     `<Work title> couldn't be <verb>: <reason>` are not clipped at narrow
+     window widths (840 pt Work window, 550 pt Work Memory window).
+  3. Desktop's inline fallback (used before the floating child panel attaches
+     and in offscreen captures) keeps `Spacing.xl` horizontal margins. The
+     macOS `NoticePresentation` owns that inset beside `NoticeWindowHost`'s
+     `bounds.width - Spacing.xl * 2` budget; `Notice.swift` gains no `#if`.
+     Also, `NoticePill`'s action button shares `.layoutPriority(1)` on
+     both platforms so 2–3 line Notices with actions ("Undo", "Open") wrap the
+     message rather than truncating the button.
+  4. `docs/surfaces.md` (the "Changes show at once" Notice paragraph) says any
+     Notice stays while hovered on Desktop or touched on iPhone, wraps long
+     messages up to three lines on both devices, and keeps Copy with the
+     diagnostic.
 
-1. **The pause only works when there is a diagnostic.** Hovering (Desktop) or
-   touching (iPhone) a Notice pauses its expiry only if it carries machine
-   text. The pause was built so the diagnostic could be copied; a three-line
-   refusal with no diagnostic is just as long to read and vanishes under the
-   finger.
-2. **Desktop shows one line.** A Notice without a diagnostic is capped at one
-   line on macOS (two with one). The refusal sentence is
-   `<Work title> couldn't be <verb>: <reason>` — the reason comes last, so it is
-   what gets truncated.
+### Updated docs
 
-## Observations
+- `docs/surfaces.md` (updated in `write-docs`)
+- **Interactive demo:** In a Desktop Work window at its 840 pt minimum width,
+  complete an unticketed long-titled Task whose refusal exceeds 772 pt (for
+  example, a parent with open children: `"<title> couldn't be completed: <id>
+  has open children; pass --children rehome or --children abandon"`). The
+  Notice wraps to 2 lines and shows the whole reason inside the 20 pt window
+  margins. Rest the pointer on it: it stays past 6 seconds; move away: it
+  leaves 6 seconds later. On iPhone, the same refusal stays up while touched.
+- **Headless acceptance check:**
+  - `scripts/test_desktop.sh --filter 'WorkPaletteTests|PendingChangesTests|DesignDisciplineTests|DesignRatchetTests'`
+  - `uv run python scripts/test_ios.py --screenshots -only-testing:LoopflowiOSTests/WorkActionsTests`
+  - `uv run python scripts/loopflow-dev.py screenshots` and `--catalog`, then
+    inspect `desktop-work-notice-refusal-narrow-*.png`,
+    `desktop-memory-save-sheet-*.png`, catalog `NoticePill`, and iOS
+    `notice-*.png` in Loopflow Dark, Loopflow Light, and Terracotta.
 
-- Measured (CoreText, Atkinson Hyperlegible Next 13 pt, the Notice font): at the
-  Work window's minimum width of 840 pt the text gets 840 − 2·20 (margins) −
-  16 − 12 (pill padding) = **772 pt**. Real sentences that exceed it:
-  - this Task's title + "This file needs an active Workspace on Studio Mac." → 793 pt
-  - its parent's title + "Work is unavailable for this action." → 779 pt
-  - a 64-character title + "There are open children." → 659 pt (fits)
-  So one line clips for ordinary long titles with a medium reason, at minimum
-  width. The Work Memory window (min 550 pt → 482 pt of text) clips far sooner.
-  This is arithmetic, not a render; the capture below confirms it.
-- `NoticeLayout` claims only the width the text uses, so short Notices do not
-  change size when the cap rises.
-- `NoticeCenter.setHeld` already ignores anything but the current event, so
-  standing conditions are unaffected by a wider hold.
-- The iPhone recognizer already recognises simultaneously and does not cancel
-  touches, so the action button ("Undo", "Open") keeps working on Notices that
-  newly get the hold — it already does on diagnostic ones.
-- The existing iOS hold test calls `NoticeHold.changed` directly, so it passes
-  whether or not the gesture is attached. It does not protect this change.
+## Probes & verified facts
 
-## What to build
+1. **`NoticeView.inline` margin mismatch on macOS (`Notice.swift:163-172` vs
+   `NoticePresentation.swift:117`).** In a live macOS window, `NoticeWindowHost`
+   sets `pill.widthLimit = bounds.width - Spacing.xl * 2` (800 pt at an 840 pt
+   window → 772 pt text room after `Spacing.lg` + `Spacing.md` pill padding).
+   `NoticeView.inline` (rendered when `!hasWindow`, including every
+   `OffscreenSnapshot` capture) only applied `.padding(.bottom, Spacing.xl)`
+   with no horizontal padding (812 pt text room, flush against edges). Padding
+   the fallback in the macOS `NoticePresentation.body`
+   (`if !hasWindow { content.padding(.horizontal, Spacing.xl) }`) makes
+   offscreen captures reproduce the live panel's 772 pt text budget and 20 pt
+   side margins, with the inset owned in one file. A capture never renders the
+   panel itself; `WorkPaletteTests.noticeSize` is the panel-path proof.
+2. **Fixture Work naming (`WorkScopes.swift:6`, `WorkStore.swift:327`).**
+   `WorkStore.triageFailure` calls `projection.title(for: .work(id))`, which
+   returns `Work.displayName` (`shortName ?? title`). Every Work in
+   `contract_work.json` / `WorkFixtureTransport` sets a short `short_name`, so
+   the new Desktop refusal scene must clear `short_name` and set a realistic
+   long `title` (64 chars) on the fixture Work, then fail `completeWork` via
+   `WorkFixtureTransport.handleTriageWrites`.
+3. **Refusal sentence length (`rust/loopflow-storage/src/sqlite/children.rs:659`).**
+   CoreText measurement (Atkinson Hyperlegible Next 13 pt) against 772 pt text
+   room at 840 pt width: a 64-char title + `"There are open children."` is
+   659 pt (fits on 1 line), whereas the real Rust open-children refusal
+   `"<id> has open children; pass --children rehome or --children abandon"` or
+   `"Work is unavailable for this action."` (779 pt) / `"This file needs an
+   active Workspace on Studio Mac."` (793 pt) clips on 1 line. Use a realistic
+   > 772 pt refusal in the capture.
+4. **Capture placement.** `writesDetailedTwoTimesPNGInEachTheme` checks PNG
+   size and per-theme backgrounds on every run and cannot see a clipped
+   sentence, so the new surface goes in `Surface.all` (rendered only by
+   `loopflow-dev.py screenshots`), not `Surface.detailed`.
+5. **Testability of `NoticeHold` without test-only production hooks.**
+   - `ViewInspector 0.10.5` (`InteractionModifiers.swift:117`) has `callOnHover`
+     commented out (`/* Not supported */`), so macOS cannot drive `.onHover`
+     via ViewInspector. Deleting `if notice.machine != nil` leaves macOS
+     `NoticeHold.body` as a single branchless line
+     `content.onHover { center.setHeld($0, for: notice.id) }`; `PendingChangesTests`
+     covers `NoticeCenter.setHeld` / `expire` for both plain and diagnostic
+     Notices.
+   - On iOS, `SimulatorCapture.swift` already mounts views into a real
+     `UIWindow` (`withWindow` / `capture(..., interact:)`) and walks subviews
+     with `firstView`. `WorkActionsTests` can host a plain `NoticePill`
+     (`machine: nil`) in a `UIWindow` and assert a `NoticeTouchHoldRecognizer`
+     is attached in the hosted view tree (and run
+     `testHoldRestartsExpiryOnReleaseOrCancellation` over both `machine: nil`
+     and `machine: "database is locked"`).
 
-**Hold.** `NoticeHold` in `swift/Loopflow/Services/NoticePresentation.swift`
-loses both `notice.machine != nil` checks:
+## Noun inventory
 
-```swift
-// macOS
-content.onHover { center.setHeld($0, for: notice.id) }
-// iOS
-content.gesture(self)
-```
+| Noun | Location | Fate | Distinct behavior / notes |
+|---|---|---|---|
+| `Notice` | `swift/Loopflow/Services/Notice.swift` | survives | Event/condition payload (`text`, optional `machine`, optional `action`); unchanged. |
+| `NoticeCenter` | `swift/Loopflow/Services/Notice.swift` | survives | Owns single active `event`, `conditions`, `held`, `posted`, `setHeld(_:for:)`, `expire(_:)`. `setHeld` already ignores standing conditions (`guard event?.id == id`). |
+| `NoticeView` | `swift/Loopflow/Services/Notice.swift` | survives | Hosts `NoticePresentation` and `inline` fallback; unchanged. |
+| `NoticePill` | `swift/Loopflow/Services/Notice.swift` | survives | Shared floating pill; collapses line-limit fork to `.lineLimit(3)` and shares `.layoutPriority(1)` on the action button. |
+| `NoticeLayout` | `swift/Loopflow/Services/Notice.swift` | survives | Proposes `widthLimit ?? proposal.width` and claims only intrinsic text size so short Notices stay compact. |
+| `NoticeHold` | `swift/Loopflow/Services/NoticePresentation.swift` | survives | Holds active event Notice on hover (macOS) or touch (iOS); loses both `notice.machine != nil` guards. |
+| `NoticeTouchHoldRecognizer` | `swift/Loopflow/Services/NoticePresentation.swift` | survives | 0-duration simultaneous iOS gesture recognizer that never cancels/delays Copy or action taps. |
+| `NoticePresentation` / `NoticeWindowHost` | `swift/Loopflow/Services/NoticePresentation.swift` | survives | macOS non-activating child `NSPanel` sized from `hosting.intrinsicContentSize` (`widthLimit = bounds.width - Spacing.xl * 2`). Sole owner of the Desktop 20 pt inset: also pads the inline fallback. |
+| `notice.machine != nil` hold guard | `swift/Loopflow/Services/NoticePresentation.swift` | deleted | Prevented plain 3-line refusals from pausing while hovered or touched. |
+| `#if os(iOS)` / `notice.machine == nil ? 1 : 2` fork | `swift/Loopflow/Services/Notice.swift` | collapsed | Collapsed into one shared `.lineLimit(3)`. |
+| `WorkStore.triageFailure(_:for:error:)` | `swift/LoopflowMac/Work/WorkStore.swift` | survives | Canonical Desktop refusal builder exercised by the new snapshot surface. |
+| `desktop-work-notice-refusal` snapshot surface | `swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift` | survives (new test fixture, in `Surface.all`) | Narrow `840 × 560` Work window surface showing Desktop refusal wrapping across Dark, Light, and Terracotta; captured on request. |
 
-No new predicate replaces the guard: every event Notice pauses while hovered or
-touched and gets a fresh six seconds on release.
+No migration-only pieces. No SQL, storage, or wire DTO changes.
 
-**Line limit.** In `NoticePill` (`swift/Loopflow/Services/Notice.swift`) the
-`#if os(iOS)` around the text collapses to one shared `.lineLimit(3)`. The
-macOS-only `notice.machine == nil ? 1 : 2` goes. The diagnostic keeps its own
-three-line cap.
+## Source of truth & affected surfaces
 
-No data structure, wire, or token changes.
+- **Canonical source:** `NoticeCenter` (`Notice.swift`) owns expiry and hold
+  state; `NoticePill` (`Notice.swift`) owns text wrapping and action layout;
+  `NoticeHold` (`NoticePresentation.swift`) owns hover/touch hold binding.
+- **Consumers (all pick up the change automatically):**
+  - Desktop: `WorkWindowView` (min 840 pt), `SettingsWindow` (min 760 pt),
+    `RepositoriesWindowView` (min 720 pt), `WorkMemoryView` (min 550 pt),
+    `DesignCatalogView`.
+  - Mobile (iOS): `MobileDeckView`, `WorkPanelsView` (sheet),
+    `MobileReadyView` (detail sheet).
+- **Absent / edge states:**
+  - `notice.machine == nil`: holds on hover/touch and wraps up to 3 lines;
+    omits `MachineDiagnostic`.
+  - `notice.kind == .condition`: `NoticeCenter.setHeld` ignores non-event IDs,
+    so standing conditions are unaffected.
+  - Dismissed/replaced while held: `.onDisappear` calls
+    `center.setHeld(false, for: notice.id)`; `setHeld` ignores stale IDs.
+  - Text longer than 3 lines: tail-truncated at line 3 (not expanded elsewhere).
 
 ## Visual Intent
 
-- **Chrome budget.** None added or removed. The Notice stays one floating pill
-  20 pt above the window's bottom edge; it grows upward by at most two text
-  lines (≈ 34 pt) and only when the sentence needs them.
-- **Hierarchy.** Unchanged: the pill is the single transient element over the
-  stage. With three lines the reason (the part after the colon) is what becomes
-  readable; the action button stays vertically centred beside the text.
-- **Surfaces and themes.** Reuses `NoticePill` as is — `.surfaceElement` ground,
-  1 pt border, `CornerRadius.row`, `Typography.text`. No colour, no new
-  primitive.
-- **Visual verification.** New Desktop capture of a Work window at 840 pt width
-  showing a refused completion whose sentence exceeds 772 pt, in Loopflow Dark,
-  Loopflow Light and Terracotta; plus the catalog `NoticePill` specimen.
-  Inspect: reason fully visible, pill inside the window margins, nothing
-  truncated before line three. iPhone `notice-*` captures from #2479 re-run
-  unchanged.
+- **Chrome budget.** None added or removed. `WindowHeader` and `PaneHeader` are
+  untouched. `NoticePill` stays one floating pill 20 pt (`Spacing.xl`) above the
+  window's bottom edge and inset 20 pt from the left/right edges on Desktop; it
+  grows upward by at most two text lines (≈ 34 pt) and only when the sentence
+  wraps.
+- **Hierarchy.** Unchanged: the pill is the single transient float over the
+  stage, and `Heading > Content > Control/Metadata` plus
+  `sidebarFirstControl.minY == topRowStage.minY` stay untouched. With three
+  lines the refusal reason (after the colon) stays readable instead of clipping;
+  the action button stays vertically centered beside the text with
+  `.layoutPriority(1)`.
+- **Surfaces and themes.** Reuses `NoticePill` unchanged — `.surfaceElement`
+  ground, `1 pt` `palette.border`, `CornerRadius.row`, `Typography.text`
+  (Atkinson 13 pt), and `MachineDiagnostic` (Spline Sans Mono 12 pt, 3-line
+  cap). No new colors, tokens, or primitives across all 24 bundled themes.
+- **Visual verification.** Render real screenshots via
+  `uv run python scripts/loopflow-dev.py screenshots`, `--catalog`, and
+  `uv run python scripts/test_ios.py --screenshots -only-testing:LoopflowiOSTests/WorkActionsTests`.
+  Inspect the new `desktop-work-notice-refusal-narrow-*.png` (`840 × 560` Work
+  window with a > 772 pt `triageFailure` sentence), `desktop-memory-save-sheet-*.png`,
+  the catalog `NoticePill` specimen, and iOS `notice-*.png` directly in
+  `Loopflow Dark`, `Loopflow Light`, and `Terracotta`: confirm the refusal
+  reason is fully visible, the pill stays inside the 20 pt margins, nothing
+  truncates before line 3, and short Notices keep their compact size.
 
-## Demo
+## Boundaries & security
 
-Desktop: in a Work window at minimum width, complete a long-titled Task that
-has open children. The Notice wraps to two lines and shows the whole reason.
-Rest the pointer on it: it stays past six seconds. Move away: it leaves six
-seconds later. iPhone: same refusal, finger down on the Notice keeps it.
+- **Bounds:** `NoticeCenter.eventLifetime` stays 6 seconds; both body text and
+  `MachineDiagnostic` stay capped at 3 lines so a Notice cannot cover panes;
+  `NoticeWindowHost` hides the panel when `bounds.width <= Spacing.xl * 2`,
+  miniaturized, or when a sheet is attached.
+- **Security:** Pure local UI presentation change. No auth, secrets, network,
+  outbound data, or untrusted input handling changes; `lf security-review` is
+  not needed.
 
-## Verify
+## What goes
 
-- `scripts/test_desktop.sh --filter WorkPaletteTests` — `noticeSize` rewritten:
-  a long plain Notice at `widthLimit: 520` is taller than a short one; four
-  lines are no taller than three, with and without a diagnostic. (Today's
-  `wrapped.height == full.height` uses a two-line `full` and fails once text
-  can reach three; `full` becomes three lines.)
-- `scripts/test_desktop.sh --filter PendingChangesTests` —
-  `diagnosticHoverRestartsExpiryOnlyForTheCurrentEvent` renamed and run over
-  Notices with and without a diagnostic.
-- iOS `WorkActionsTests`: rename the two `testDiagnosticHold…` tests; add one
-  that hosts a `NoticePill` for a plain Notice and finds a
-  `NoticeTouchHoldRecognizer` in the hosted view tree. This is the test that
-  fails if the guard returns.
-- `uv run python scripts/loopflow-dev.py screenshots` and `--catalog`; read the
-  PNGs named in Visual Intent.
-
-## Slices (riskiest first)
-
-1. **Desktop capture of the clip.** Add a harness surface (group `desktop`,
-   Work window, viewport 840 × 560) that posts
-   `store.triageFailure("completed", …)` for a long-titled fixture Work. Capture
-   before the limit change to see the truncation, after to see the wrap.
-2. **Line limit** + `noticeSize`.
-3. **Hold** + the three tests.
-4. Screenshots across the three themes.
-
-## Risks
-
-- **Finding the recognizer in a test.** Where SwiftUI attaches a
-  `UIGestureRecognizerRepresentable` in the UIKit tree is not something this
-  design verified. If it is not reachable from the hosting view, fall back to a
-  Simulator touch on the plain Notice; do not reintroduce a testable predicate
-  just to have something to assert.
-- **Desktop hover on the child panel.** Hover already reaches diagnostic
-  Notices through the non-activating panel; the plain path uses the same view,
-  but confirm once in a running app since offscreen captures render inline, not
-  in the panel.
-- **Panel height.** The panel sizes from `intrinsicContentSize`; a taller pill
-  should need nothing, and the capture will show if it does.
-
-## Delete — do not maintain
-
-- Both `notice.machine != nil` branches in `NoticeHold`, including the iOS
+- Both `if notice.machine != nil` guards in `NoticeHold`
+  (`swift/Loopflow/Services/NoticePresentation.swift`), including the iOS
   `if/else` body.
-- The `#if os(iOS)` / `#else` line-limit fork in `NoticePill`.
-- "diagnostic" in the hold tests' names and the two-line `full` fixture in
-  `noticeSize`.
+- The `#if os(iOS)` / `#else` line-limit fork (`notice.machine == nil ? 1 : 2`)
+  and the iOS-only `#if` around `.layoutPriority(1)` in `NoticePill`
+  (`swift/Loopflow/Services/Notice.swift`).
+- `"diagnostic"` from hold test names in `PendingChangesTests` and
+  `WorkActionsTests`, and the stale 2-line `full` fixture in
+  `WorkPaletteTests.noticeSize`.
+- **Exclusions:** Reasons longer than 3 lines still truncate; no expansion UI
+  is added. iOS `NoticeView` padding stays untouched.
 
-Survives: `NoticeTouchHoldRecognizer` and its touch-sharing settings, the
-diagnostic's own three-line cap and Copy, `setHeld`'s current-event check.
+## Passes
 
-## Not in this change
+1. **Desktop narrow refusal capture & inline margin alignment (riskiest first).**
+   - In the macOS `NoticePresentation.body`
+     (`swift/Loopflow/Services/NoticePresentation.swift`), pad the fallback:
+     `if !hasWindow { content.padding(.horizontal, Spacing.xl) }`.
+   - Add a `workNoticeRefusal` scene (`desktop-work-notice-refusal`, viewport
+     `("narrow", 840, 560)`) to `Surface.all` in
+     `swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift` that clears
+     `short_name` and sets a realistic 64-char title on a fixture Work, fails
+     `completeWork` via `handleTriageWrites` with a real refusal sentence
+     exceeding 772 pt, invokes `WorkWindow.triage(.complete, works:)` (hitting
+     `WorkStore.triageFailure`), and waits for the Notice AX text.
+   - Capture before changing `lineLimit` to visually verify the 1-line clip at
+     840 pt.
+2. **Unify line limit and drop `NoticeHold` guards + tests.**
+   - In `NoticePill` (`Notice.swift`): collapse `#if os(iOS)` to shared
+     `.lineLimit(3)` and move `.layoutPriority(1)` out of `#if os(iOS)`.
+   - In `NoticeHold` (`NoticePresentation.swift`): remove `if notice.machine != nil`
+     on both macOS (`content.onHover { center.setHeld($0, for: notice.id) }`)
+     and iOS (`content.gesture(self)`).
+   - Update `WorkPaletteTests.noticeSize`: verify a long plain Notice at
+     `widthLimit: 520` is taller than a short one, and 4 lines are no taller
+     than 3 lines both with and without a diagnostic (updating `full` to 3 lines).
+   - Rename `PendingChangesTests.diagnosticHoverRestartsExpiryOnlyForTheCurrentEvent`
+     to `noticeHoldRestartsExpiryOnlyForTheCurrentEvent` and run it over both
+     plain (`machine: nil`) and diagnostic Notices.
+   - In `swift/LoopflowiOSTests/WorkActionsTests.swift`: rename the two
+     `testDiagnosticHold…` tests, cover both plain and diagnostic Notices in
+     release/cancellation, and add a test hosting a plain `NoticePill` in a
+     `UIWindow` to assert a `NoticeTouchHoldRecognizer` is present in the view
+     tree (failing if the `machine != nil` guard returns; if SwiftUI's
+     `UIGestureRecognizerRepresentable` hides the recognizer from
+     `UIView.gestureRecognizers`, verify via a live touch sequence in the test
+     window rather than adding a test-only production hook).
+   - Confirm the updated hold/wrapping paragraph in `docs/surfaces.md` (outcome 4) still matches what shipped.
+3. **Full verification and screenshot inspection.**
+   - Run `scripts/test_desktop.sh --filter 'WorkPaletteTests|PendingChangesTests|DesignDisciplineTests|DesignRatchetTests|OffscreenSnapshotHarnessTests'`.
+   - Run `uv run python scripts/test_ios.py --screenshots -only-testing:LoopflowiOSTests/WorkActionsTests`.
+   - Run `uv run python scripts/loopflow-dev.py screenshots` and `--catalog`;
+     read and inspect every affected PNG across Loopflow Dark, Loopflow Light,
+     and Terracotta.
 
-A reason longer than three lines is still truncated and shown nowhere else.
+## Deferred findings
+
+From the plan-stage concept review (`.lf/scratch/concept-review.html`), for
+`ship-review`:
+
+- **Desktop shows a CLI-shaped refusal (separate outcome, small).**
+  `LiveWorkTransport.completeWork` always sends `children: nil`, so completing
+  a parent with open children from Desktop returns storage's
+  `"<id> has open children; pass --children rehome or --children abandon"`.
+  iPhone asks `TaskChildPolicy.question` first; nothing under
+  `swift/LoopflowMac` does. This Task makes the sentence readable, not
+  actionable. Read from code, not run.
+- **`NoticeCenter.posted` also counts hold releases (note).** The name says
+  less than the doc comment. No rename proposed.
+- **Notice appearing under a resting pointer (note, for `qa`).** Any event now
+  holds once the pointer moves inside the pill, including "Completed X · Undo".
+  Try once in the Work window; no change proposed.

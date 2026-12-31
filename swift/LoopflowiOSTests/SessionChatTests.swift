@@ -331,6 +331,30 @@ final class SessionChatTests: XCTestCase {
             """, arguments: ["href": href], in: nil, contentWorld: .page)
     }
 
+    func testMobileReviewPageShowsMissedSiblingFilesNotice() async throws {
+        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())")
+        let html = """
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <style>html {color-scheme:light dark} body {margin:20px;font:16px/1.5 system-ui}</style>
+            <h2>Reconnect review</h2>
+            <p>The draft stays in the composer until the laptop reconnects.</p>
+            <img alt="Composer while offline">
+            """
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        for theme in [ThemeDefinition.light, .dark, terracotta] {
+            let view = MobileReviewPage(html: html, path: ".lf/scratch/preview.html", client: server.client(),
+                                        interaction: nil, openLink: { _ in XCTFail() })
+                .padding(Spacing.sm).ground(.stage).scene(theme)
+            try await capture(view, name: "review-missed-files-\(theme.name)", width: 375) { window in
+                let page = try await Self.reviewPage(in: window)
+                let top = page.convert(page.bounds, to: window).minY
+                _ = try await page.evaluateJavaScript("document.images[0].src = 'composer.png'")
+                try await Self.until { page.convert(page.bounds, to: window).minY > top + Spacing.sm }
+                XCTAssertTrue(window.firstView(WKWebView.self) === page)
+            }
+        }
+    }
+
     func testMobileReviewPageLinkRouting() throws {
         let sheet = MobileSheetStack()
         let notices = NoticeCenter()

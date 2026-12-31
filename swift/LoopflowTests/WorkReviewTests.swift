@@ -532,24 +532,30 @@ struct WorkReviewTests {
         }
     }
 
-    @Test func reviewPageNavigatesToAnchorsAndHandsOffWebLinks() async throws {
-        let html = """
-            <title>Link test</title>
-            <p id="end">End</p>
-            <script>addEventListener("hashchange", () => { document.title = location.hash; });</script>
-            """
-        var opened: [TerminalHyperlink] = []
-        var reports: [String?] = []
-        let page = TaskHTMLView(path: "page.html", html: html,
-                                fragmentChanged: { reports.append($0) }) { opened.append($0) }
-        let (window, host) = CompanionFixture.mount(page)
+    @Test func reviewPageReportsMissingSiblingFilesAndClearsOnEmbed() async throws {
+        func page(_ html: String) -> TaskHTMLView {
+            TaskHTMLView(path: ".lf/scratch/preview.html", html: html) { _ in }
+        }
+        let (window, host) = CompanionFixture.mount(page(#"<title>Preview</title><img src="shot.png">"#))
         defer { window.contentView = nil }
-        let web = try await host.waitForReviewPage(title: "Link test")
-        try await web.clickLink("#end")
-        try await eventually("anchor navigation", timeout: .seconds(5)) { web.title == "#end" && reports == ["end"] }
-        let link = try #require(URL(string: "https://github.com/team/repo/pull/42"))
-        try await web.clickLink(link.absoluteString)
-        try await eventually("web link handoff") { opened == [.web(link)] }
+        let web = try await host.waitForReviewPage(title: "Preview")
+        try await host.waitForAX(ReviewPageFileNotice.sentence)
+        #expect(try await web.evaluateJavaScript("document.images[0].naturalWidth") as? Int == 0)
+
+        host.rootView = page("""
+            <img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==">
+            <img src="https://example.org/remote.png"><img src="//example.org/other.png">
+            <img src="#anchor"><img src=" "><img src="capture.png" data-lf-src="capture.png">
+            <iframe src="unused.html" srcdoc="Inline"></iframe>
+            <script>addEventListener("load", () => document.title = "Embedded")</script>
+            """)
+        let embedded = try await host.waitForReviewPage(title: "Embedded")
+        #expect(try await embedded.evaluateJavaScript("document.images[0].naturalWidth") as? Int == 1)
+        #expect(host.axElement(ReviewPageFileNotice.sentence) == nil)
+
+        _ = try await embedded.evaluateJavaScript("document.body.appendChild(new Image()).src = 'late.png'")
+        try await host.waitForAX(ReviewPageFileNotice.sentence)
+        #expect(try await host.waitForReviewPage() === embedded)
     }
 
     @Test func pageArrivesAtFragmentAndChangesItInPlace() async throws {

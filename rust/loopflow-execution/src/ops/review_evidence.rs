@@ -1,4 +1,4 @@
-//! A compiled page contains its images. Keep its original bytes and compilation time.
+//! Retain only the original HTML and its modification time. Stamped captures stay in the checkout.
 use std::io;
 use std::path::{Path, PathBuf};
 

@@ -85,6 +85,65 @@ final class WorkActionsTests: XCTestCase {
     }
 
     private let longTitle = "Rewrite the pairing handshake so a second Mac reconnects cleanly"
+    private let diagnostic = "connection closed while waiting for the Machine to confirm the result of work.complete"
+
+    private func noticeThemes() throws -> [ThemeDefinition] {
+        [.dark, .light, try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })]
+    }
+
+    func testNoticeViewInsetsAndHugsContentOnPhone() {
+        let phone = CGSize(width: 390, height: 844)
+        let horizontalPadding = 2 * Spacing.md
+        let available = CGSize(width: phone.width - horizontalPadding, height: phone.height)
+        let message = "\(longTitle) couldn't be completed: There are open children."
+        for notice in [Notice("Saved"), Notice(message), Notice(message, machine: diagnostic)] {
+            let center = NoticeCenter()
+            center.post(notice)
+            let pill = NoticePill(notice: notice, center: center, palette: .light)
+            let content = UIHostingController(rootView: pill.dynamicTypeSize(.large)).sizeThatFits(in: available)
+            let view = NoticeView(center: center).scene(.light).dynamicTypeSize(.large)
+            let size = UIHostingController(rootView: view).sizeThatFits(in: phone)
+            XCTAssertEqual(size.width, content.width + horizontalPadding, accuracy: 0.5)
+            XCTAssertLessThanOrEqual(size.width, phone.width)
+            XCTAssertEqual(size.height, content.height + Spacing.xl, accuracy: 0.5)
+            XCTAssertLessThan(size.height, phone.height)
+        }
+    }
+
+    func testSheetNoticesInsetAcrossThemes() async throws {
+        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())", run: "waiting")
+        let feed = WorkFeed(client: server.client())
+        defer { try? feed.forget() }
+        await feed.start()
+        try await Self.until { feed.loaded }
+        let row = try XCTUnwrap(feed.row(WorkId(HeldServer.task(1))))
+        let panels = MobileDeckView(feed: feed, machineMenu: .fixture)
+        panels.deck.select(MobileWork(row))
+        let workspace = try panels.inspect().find(WorkPanelsView.self).actualView()
+        workspace.sheet.present(.headlessSessions)
+
+        let home = MobileDeckView(feed: feed, machineMenu: .fixture)
+        let waiting = try home.inspect().find(MobileReadyView.self).actualView()
+        let placement = try XCTUnwrap(row.placements.first)
+        let entry = MobileReadyView.Entry(machine: placement.machine, title: row.title, work: placement.execution)
+        let detail = home.sheet(item: .constant(entry), content: waiting.detailSheet)
+
+        func postNotice(in window: UIWindow) async throws {
+            try await Self.until {
+                guard let sheet = window.rootViewController?.presentedViewController else { return false }
+                return sheet.transitionCoordinator == nil && feed.ready.readyTarget(for: row.id) != nil
+            }
+            feed.notices.post(Notice("\(longTitle) may not have been completed. Check the Work before retrying.",
+                                     machine: diagnostic))
+        }
+
+        for theme in try noticeThemes() {
+            try await capture(panels.scene(theme), name: "notice-sheet-\(theme.name)", interact: postNotice)
+            feed.notices.dismiss()
+            try await capture(detail.scene(theme), name: "notice-ready-sheet-\(theme.name)", interact: postNotice)
+            feed.notices.dismiss()
+        }
+    }
 
     func testRefusedCompletionNamesUnticketedWorkOnWorkList() async throws {
         let reason = "There are open children."
@@ -106,8 +165,7 @@ final class WorkActionsTests: XCTestCase {
         XCTAssertEqual(short, "LOO-2 may not have been completed. \(guidance)")
 
         let long = try await completionFailure(
-            "long-diagnostic", title: longTitle, code: "outcome_unknown", reason: guidance,
-            machine: "connection closed while waiting for the Machine to confirm the result of work.complete")
+            "long-diagnostic", title: longTitle, code: "outcome_unknown", reason: guidance, machine: diagnostic)
         XCTAssertEqual(long, "\(longTitle) may not have been completed. \(guidance)")
     }
 
@@ -130,8 +188,7 @@ final class WorkActionsTests: XCTestCase {
 
         let root = MobileDeckView(feed: feed, machineMenu: .fixture)
         root.deck.homePage = .work
-        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
-        for theme in [ThemeDefinition.dark, .light, terracotta] {
+        for theme in try noticeThemes() {
             try await capture(root.scene(theme), name: "notice-\(name)-\(theme.name)")
         }
         return failure.text

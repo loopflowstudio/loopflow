@@ -184,12 +184,8 @@ after 2, 5, 15, and 30 seconds, then move to the next configured agent.
 OpenCode and Antigravity handle their own upstream retries. If the last agent
 exhausts its transient retries, the step stops.
 
-In a Flow step, an account-wide usage limit or revoked login on any harness
-waits 1 minute, then 5 minutes, retrying the same agent in a fresh process with
-the Machine's current login (once per provider) before moving on. A model-scoped
-usage limit (`provider_model_usage_limit`, such as Claude's Fable limit or
-Antigravity's per-model quota) skips that login-refresh wait and moves
-immediately to the next configured model or provider.
+When a Flow step runs out of choices on a usage limit, it waits 5, 15, 30,
+then 60 minutes. Each retry starts at the first choice, even for a pinned model.
 
 Loopflow classifies a Codex failure as a usage limit when Codex reports an
 explicit usage or spend error, or when the turn fails without a typed cause
@@ -217,9 +213,9 @@ transient retries appear in the Run log and `~/.lf/logs/lf.log` without marking 
 
 | Error prefix | Meaning | Flow step behavior |
 |---|---|---|
-| `provider_model_usage_limit:` | Model-scoped quota limit reached (for example Claude `seven_day_fable` / `"You've reached your Fable limit"`, or Antigravity `"exhausted your quota on this model"`) | Skips the 1m/5m login-refresh wait and moves immediately to the next model or provider; if pinned or all entries are spent, waits 5, 15, 30, and 60 minutes retrying from the first entry before stopping with pin or order advice |
-| `provider_usage_limit:` | Account usage or spend limit reached (replaces `provider_rate_limited:`, which may still appear in earlier records) | Waits 1, then 5 minutes and retries the same agent in a fresh process (once per provider), then moves to the next agent; if all entries are spent, waits 5, 15, 30, and 60 minutes retrying from the first entry |
-| `provider_model_unavailable:` | Model unsupported, misspelled, or gated on unavailable usage credits (for example `"requires usage credits"`) | Moves immediately to next entry; stops immediately with no wait when pinned or exhausted |
+| `provider_model_usage_limit:` | Model quota reached, such as Claude `seven_day_fable` | Skips the login refresh and tries the next model or provider immediately |
+| `provider_usage_limit:` | Account usage or spend limit reached (replaces `provider_rate_limited:`, which may still appear in earlier records) | Waits 1, then 5 minutes and retries the same agent in a fresh process (once per provider), then moves to the next agent |
+| `provider_model_unavailable:` | Model unsupported, misspelled, or gated on unavailable usage credits (for example `"requires usage credits"`) | Tries the next entry or stops without waiting |
 | `provider_credential_invalidated:` | Login revoked or unrefreshable | Waits 1, then 5 minutes and retries the same agent in a fresh process (once per provider), then skips to the next provider (or stops with sign-in advice); for Pi and OpenCode, entries on a different upstream provider (for example `pi:openai/gpt-5` after `pi:anthropic/claude-sonnet-4-6`) still run; a provider already signed out before launch skips immediately without waiting |
 | `pi_signed_out:` | Pi has no API key or no configured models for the selected upstream provider | Skips immediately without waiting to the next entry on a different upstream provider or harness, or stops telling you to run `pi` and enter `/login` |
 | `provider_rate_limit:` | Transient request rate limit (e.g. HTTP 429) | Retries, then moves on |

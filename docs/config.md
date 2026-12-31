@@ -87,109 +87,54 @@ skill:
     agent: codex
 ```
 
-- `agent` (`skill.<name>.agent`, `-a`, `LF_AGENT_OVERRIDE`) is a required pin:
-  it wins over `default_agent` across positions and drops `agents`. A named
-  model (`agent: claude:fable`) pins that exact model with no fallback; a bare
-  provider (`agent: claude`) stays on that provider and walks its lower model
-  rungs.
-- `default_agent` sets the preferred starting choice: it leads `agents` while
-  keeping fallback intact, yields to any applicable `agent` pin, and never pins
-  a model just by naming one.
-- `agents` is the exact ordered list of providers/models Loopflow falls back
-  through: a named model (`claude:opus`) is that one model, and bare `claude`
-  walks Claude's model ladder downward.
+- `agent`, `-a` and `LF_AGENT_OVERRIDE` pin a choice and override both
+  `default_agent` and `agents`. Pinning `claude:fable` allows only Fable.
+  Pinning `claude` allows other Claude models.
+- `default_agent` puts a preference first and keeps the rest of `agents` in order.
+- `agents` lists the choices to try. Each named model counts as one choice.
 
 ### Keep going when a provider runs out
 
-Prefer Claude Fable for a Skill while falling back immediately to Opus when
-Fable capacity runs out:
+To start with Fable and switch to Opus as soon as Fable hits its model limit,
+set a preference for each Skill. Clear any existing pins first.
 
 ```bash
 lf set --global skill.kickoff.default_agent claude:fable
 lf set --global skill.concept-review.default_agent claude:fable
+lf config show --skill kickoff
 lf -b kickoff
-# claude:fable: model usage limit (claude_result: You've reached your Fable limit. Switch to another model to continue.); continuing on claude:opus
-
 lf session show <session-id>
 # agent: claude:opus
 # fallback: from claude:fable (provider_model_usage_limit)
 ```
 
-Or combine a Skill preference with a fallback list in `~/.lf/config.yaml`:
+Check the order and pin status in `lf config show`. With no `agents` list,
+a Claude preference includes the models below it in the order Fable → Opus →
+Sonnet → Haiku. Custom model IDs have no implied fallbacks.
 
-```yaml
-# ~/.lf/config.yaml
-agents: [claude, codex]                # bare `claude` walks Claude's ladder downward, then Codex
-skill:
-  concept-review:
-    default_agent: claude:fable        # tries Fable, then Opus → Sonnet → Haiku, then Codex
-  compress:
-    default_agent: codex               # tries Codex first, then Claude's ladder
-```
+**If you already have an `agents` list**, include Opus explicitly or use bare
+`claude`. Here is what follows `default_agent: claude:fable` in each case.
 
-The key (`default_agent` vs. `agent` / `-a`), never the model name, controls
-whether Loopflow may fall back:
+| `agents` | Order after Fable |
+|---|---|
+| `[claude:fable, claude:opus, codex]` | Opus → Codex |
+| `[claude:fable, codex]` | Codex |
+| `[claude, codex]` | Opus → Sonnet → Haiku → Codex |
+| `[codex, claude]` | Codex → Opus → Sonnet → Haiku |
 
-- **Claude's model ladder** is `fable → opus → sonnet → haiku` (down-only; it
-  never climbs to a higher rung or repeats an earlier one).
-- **Bare `claude`** resolves to its starting model (`claude.model` if set,
-  otherwise Claude's default) followed by the rungs below it, whether bare
-  `claude` stands alone, inside `agents`, or under an `agent` pin.
-- **No `agents` list in effect:** a `default_agent` preference on Claude's
-  ladder implies the rungs below it (`default_agent: claude:fable` →
-  `claude:fable`, `claude:opus`, `claude:sonnet`, `claude:haiku`). Custom model
-  IDs outside the ladder imply nothing.
-- **An explicit `agents` list is exact:** each `claude:<model>` entry tries
-  only that model. With `default_agent: claude:fable` and
-  `agents: [claude:fable, claude:opus, codex]`, Loopflow tries Fable, Opus,
-  then Codex. With `agents: [claude:fable, codex]` (Opus omitted), it moves
-  straight from Fable to Codex and never launches Opus. A bare `claude`
-  following a named Claude model starts below that earlier model
-  (`default_agent: claude:fable` + `agents: [codex, claude]` →
-  `claude:fable`, `codex`, `claude:opus`, `claude:sonnet`, `claude:haiku`).
-- **Required pins stay strict:** `skill.kickoff.agent: claude:fable` or
-  `-a claude:fable` dispatches only Fable and stops with
-  `Pinned to \`claude:fable\` with no fallback` instead of moving to Opus.
+Bare `claude` starts at `claude.model` or Claude's native default. After a
+named Claude model it continues below that model, skipping earlier choices.
 
-Headless work follows the resolved order. Run `lf config show --skill kickoff`
-to see the exact order a launch will walk and whether it is pinned or
-preferred. Each move prints the provider's error and the next agent, and
-`lf session show <id>`, `lf work show <ID>`, `session.show` (`actual_agent`,
-`routed_agent`, `fallback_reason`), and `lf config` (Fallbacks column) report
-the model actually used. See
-[Rate limits and usage refusals](troubleshooting.md#rate-limits-and-usage-refusals).
+A new Session or worker checks the launcher and, for Claude and Codex, the
+native login on its execution Machine. If no configured entry is usable,
+Loopflow checks other installed harnesses unless the choice is pinned.
 
-- A new Session or worker walks the Skill’s model order on its execution Machine.
-  It checks the launcher and, for Claude and Codex, the native login. The first
-  usable entry keeps its configured model. If the whole list is unavailable,
-  Loopflow checks the other installed harnesses.
-- **Model-scoped usage limits (`provider_model_usage_limit`)** — such as
-  Claude's Fable limit (`seven_day_fable`) or Antigravity's per-model quota —
-  skip the 1- and 5-minute login-refresh wait and move immediately to the next
-  entry (reusing the Claude thread if it already started). If pinned or the
-  whole order runs out, Flow steps wait 5, 15, 30, then 60 minutes (retrying
-  from the first entry after each wait) before stopping; other headless
-  commands stop immediately.
-- **Unavailable or credit-gated models (`provider_model_unavailable`)** —
-  including `"requires usage credits"` refusals — move immediately when another
-  entry exists, and stop immediately with no wait when pinned or exhausted.
-- **Account-wide usage limits (`provider_usage_limit`) and revoked logins** in
-  **Flow steps** wait 1 minute, then 5 minutes, retrying the same agent in a
-  fresh process with the Machine's current login (resuming the thread if
-  started), once per provider per step, before moving to the next entry. If the
-  whole order is exhausted on a usage limit, the step then waits 5, 15, 30,
-  then 60 minutes, retrying from the first entry after each wait before
-  stopping. A revoked or missing login skips remaining entries on that provider
-  (or upstream provider for `pi:provider/model` and `opencode:provider/model`).
-- **Transient failures** handled by Loopflow (rate limits, overload, temporary
-  capacity, 5xx, disconnects) retry the same agent after 2, 5, 15, and 30
-  seconds before moving on; if the last agent exhausts its retries, the step
-  stops.
-- **Other headless commands** (`lf -b <skill>`, commit/PR copy) move
-  immediately on usage limits and revoked logins and stop once the list is
-  exhausted (commit message generation falls back to a default title).
-- **Interactive Sessions** keep refusals visible and wait for you to retry or
-  switch with `lf restart <session> -a codex` (or `lf -b restart <session> -a codex`).
+Headless work moves immediately on model limits and unavailable models.
+Flow steps give an account limit or revoked login time to recover before
+moving on. See [retry timing](subscriptions.md#when-a-provider-refuses-work)
+and [refusal messages](troubleshooting.md#rate-limits-and-usage-refusals).
+Interactive Sessions keep the refusal visible until you retry or switch
+with `lf restart <session> -a codex` or `lf -b restart <session> -a codex`.
 
 Scope `agents` per repository, Work, or Skill. A narrower `agents` replaces the
 wider one as a unit:

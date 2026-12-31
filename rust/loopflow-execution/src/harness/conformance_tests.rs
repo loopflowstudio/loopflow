@@ -440,7 +440,9 @@ fn a_question_never_routes_to_another_attempt() {
 #[test]
 fn each_harness_classifies_its_own_refusals() {
     use super::HarnessKind::{Antigravity, Claude, Codex, OpenCode, Pi};
-    use crate::agent::AgentFailure::{CredentialInvalidated, ModelUnavailable, UsageLimit};
+    use crate::agent::AgentFailure::{
+        CredentialInvalidated, ModelUnavailable, ModelUsageLimit, UsageLimit,
+    };
     for harness in HarnessKind::ALL {
         let cases: &[(&str, &str, crate::agent::AgentFailure)] = match harness {
             Claude | Codex => &[
@@ -464,7 +466,7 @@ fn each_harness_classifies_its_own_refusals() {
                 ("agy_error", "authentication failed or timed out", CredentialInvalidated),
                 ("agy_error", "Error: authentication required. Run 'agy' to log in, then retry.", CredentialInvalidated),
                 ("agy_error", "invalid model selection (--model \"no-such-model-xyz\" --effort \"\"): model no-such-model-xyz is not recognized as a known model or custom model in settings", ModelUnavailable),
-                ("agy_error", "You have exhausted your quota on this model.", crate::agent::AgentFailure::ModelUsageLimit),
+                ("agy_error", "You have exhausted your quota on this model.", ModelUsageLimit),
                 ("agy_error", "RESOURCE_EXHAUSTED", UsageLimit),
             ],
         };

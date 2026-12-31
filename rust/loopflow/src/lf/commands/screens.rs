@@ -10,7 +10,7 @@ use super::waves::{
     Evidence, NextMove, PrSnapshot, RoadmapSnapshot, RoadmapTask, TaskConditionState, TaskSummary,
 };
 use loopflow_execution::durable::{GraphProcessDetail, TaskSection, TaskState};
-use loopflow_execution::ops::session::{SessionFallback, SessionRecord, SessionState};
+use loopflow_execution::ops::session::{SessionRecord, SessionState};
 use loopflow_model::comment::TaskComments;
 use loopflow_model::id::WorkId;
 use loopflow_storage::work::task::{CiCheck, CiState, Task};
@@ -270,7 +270,7 @@ pub fn task_detail(directory: &Path, issue: &str) -> Result<TaskDetail> {
     })
 }
 
-pub fn session_card(id: &str) -> Result<(SessionCard, Option<SessionFallback>)> {
+pub fn session_card(id: &str) -> Result<(SessionCard, Option<String>)> {
     let session = match loopflow_execution::store::read_existing_registry()?.map(Arc::new) {
         Some(store) => loopflow_execution::ops::session::listed_with_fallback(&store, id)?,
         None => None,

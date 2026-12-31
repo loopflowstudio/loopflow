@@ -459,39 +459,35 @@ impl Config {
         let implicit_ladder = self.agent.is_none() && self.agents.is_empty();
         let mut order: Vec<Agent> = Vec::new();
         for entry in entries {
-            let agent = Agent::parse(&entry)?;
-            let bare = agent.model.is_none();
-            let harness = agent.harness;
-            let ladder = harness.harness().model_rungs();
-            // A bare entry continues below an earlier choice of this harness,
-            // even if another provider intervenes.
-            let previous = order.iter().rev().find(|a| a.harness == harness);
-            let start = if bare && !ladder.is_empty() {
-                previous
-                    .cloned()
-                    .unwrap_or_else(|| agent.with_configured_model(self))
+            let mut start = Agent::parse(&entry)?;
+            let harness = start.harness;
+            let bare = start.model.is_none();
+            let ladder = if bare || implicit_ladder {
+                harness.harness().model_rungs()
             } else {
-                agent
+                &[]
             };
-            let below = match start.model.as_deref() {
+            // Bare Claude continues below the last Claude choice, even across providers.
+            if bare && !ladder.is_empty() {
+                start = match order.iter().rev().find(|a| a.harness == harness) {
+                    Some(previous) => previous.clone(),
+                    None => start.with_configured_model(self),
+                };
+            }
+            let lower = match start.model.as_deref() {
                 None => 1,
                 Some(model) => ladder
                     .iter()
-                    .position(|&rung| rung == model)
+                    .position(|&name| name == model)
                     .map_or(ladder.len(), |index| index + 1),
             };
-            if !order.contains(&start) {
-                order.push(start);
-            }
-            if bare || implicit_ladder {
-                for model in ladder.iter().skip(below) {
-                    let rung = Agent {
-                        harness,
-                        model: Some((*model).to_owned()),
-                    };
-                    if !order.contains(&rung) {
-                        order.push(rung);
-                    }
+            let fallbacks = ladder.iter().skip(lower).map(|&model| Agent {
+                harness,
+                model: Some(model.to_owned()),
+            });
+            for choice in std::iter::once(start).chain(fallbacks) {
+                if !order.contains(&choice) {
+                    order.push(choice);
                 }
             }
         }

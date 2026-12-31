@@ -71,11 +71,7 @@ fn show(id: &str, json: bool) -> anyhow::Result<()> {
         }
     }
     if let Some(fallback) = fallback {
-        let reason = fallback
-            .reason
-            .map(|reason| format!(" ({reason})"))
-            .unwrap_or_default();
-        println!("fallback: from {}{reason}", fallback.from);
+        println!("fallback: {fallback}");
     }
     if let Some(work) = &session.work {
         println!(

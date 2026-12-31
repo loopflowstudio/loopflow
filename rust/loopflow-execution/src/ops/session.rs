@@ -981,16 +981,10 @@ pub fn listed(store: &SharedStore, id: &str) -> Result<Option<SessionRecord>> {
     Ok(listed_with_fallback(store, id)?.map(|(record, _)| record))
 }
 
-#[derive(Debug)]
-pub struct SessionFallback {
-    pub from: String,
-    pub reason: Option<String>,
-}
-
 pub fn listed_with_fallback(
     store: &SharedStore,
     id: &str,
-) -> Result<Option<(SessionRecord, Option<SessionFallback>)>> {
+) -> Result<Option<(SessionRecord, Option<String>)>> {
     let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let Some(mut summary) = session_projection::session_summary(&store.sqlite, id, now)? else {
         return Ok(turns::raw(&store.sqlite, None)?
@@ -1003,23 +997,14 @@ pub fn listed_with_fallback(
     let record = finish_card(&store.sqlite, session, &summary)?;
     let fallback = summary
         .routed_agent
-        .filter(|from| {
-            summary.fallback_reason.is_some()
-                || (record.provider.is_some() && *from != record.detail)
-        })
-        .map(|from| SessionFallback {
-            from,
-            reason: summary.fallback_reason,
+        .and_then(|from| match summary.fallback_reason {
+            Some(reason) => Some(format!("from {from} ({reason})")),
+            None if record.provider.is_some() && from != record.detail => {
+                Some(format!("from {from}"))
+            }
+            None => None,
         });
     Ok(Some((record, fallback)))
-}
-
-fn actual_agent(summary: &crate::session::SessionSummary) -> Option<String> {
-    let provider = summary.provider.as_ref()?;
-    Some(match &summary.model {
-        Some(model) => format!("{provider}:{model}"),
-        None => provider.clone(),
-    })
 }
 
 fn finish_card(
@@ -1120,7 +1105,8 @@ fn summary_surface(
             crate::session::TitleSource::Generated => SessionTitleSource::Generated,
         },
         graph_membership,
-        detail: actual_agent(session).unwrap_or_default(),
+        detail: actual_agent(session.provider.as_deref(), session.model.as_deref())
+            .unwrap_or_default(),
         provider: session.provider.clone(),
         account: session.account.clone(),
         model: session.model.clone(),
@@ -2017,7 +2003,7 @@ pub fn session_get(
         ended_at: recorded_end(&summary).map(loopflow_model::contract::UnixSeconds),
         interactive: summary.interactive,
         agent_session_id: store.session_thread(&summary.id)?,
-        actual_agent: actual_agent(&summary),
+        actual_agent: actual_agent(summary.provider.as_deref(), summary.model.as_deref()),
         routed_agent: summary.routed_agent,
         fallback_reason: summary.fallback_reason,
         viewers,
@@ -2094,7 +2080,8 @@ pub async fn surface(store: &SharedStore, session: &LfSession) -> Result<Session
             crate::session::TitleSource::Generated => SessionTitleSource::Generated,
         },
         graph_membership,
-        detail: launch_model(session),
+        detail: actual_agent(session.provider.as_deref(), session.model.as_deref())
+            .unwrap_or_default(),
         provider: session.provider.clone(),
         account: metadata.account.clone(),
         model: session.model.clone(),
@@ -2112,13 +2099,12 @@ pub async fn surface(store: &SharedStore, session: &LfSession) -> Result<Session
     finish_card(&store.sqlite, reading, &metadata)
 }
 
-/// The `provider[:model]` a captured input launched with.
-fn launch_model(session: &LfSession) -> String {
-    let provider = session.provider.clone().unwrap_or_default();
-    match &session.model {
+fn actual_agent(provider: Option<&str>, model: Option<&str>) -> Option<String> {
+    let provider = provider?;
+    Some(match model {
         Some(model) => format!("{provider}:{model}"),
-        None => provider,
-    }
+        None => provider.to_owned(),
+    })
 }
 
 async fn session_work_path(store: &SharedStore, session: &LfSession) -> Result<Option<String>> {

@@ -309,15 +309,29 @@ final class WorkStore {
         if let remaining { pendingEnded = remaining }
     }
 
-    enum TriageAvailability { case ineligible, offline, available }
+    enum TriageAvailability: Equatable { case ineligible, offline(String), available }
 
     func triageAvailability(for id: WorkId) -> TriageAvailability {
         guard let work = projection.work(id), ended(id) == false, !work.isRepository,
               projection.ancestors(of: id).contains(where: \.isRepository) else { return .ineligible }
-        if let owner = work.owner?.machineId { return isLive(owner) ? .available : .offline }
+        if let owner = work.owner?.machineId {
+            if isLive(owner) { return .available }
+            return .offline("\(offlineMachineLabel(owner) ?? "The owning Machine") is offline.")
+        }
         let reports = projection.states[id] ?? []
-        let live = reports.isEmpty ? localMachineId.map(isLive) == true : reports.contains { $0.cachedAt == nil }
-        return live ? .available : .offline
+        if reports.isEmpty, let localMachineId {
+            return isLive(localMachineId) ? .available : .offline("This Mac is offline.")
+        }
+        if reports.contains(where: { $0.cachedAt == nil }) { return .available }
+        if let machine = reports.first?.machine, reports.allSatisfy({ $0.machine == machine }),
+           let label = offlineMachineLabel(machine) {
+            return .offline("\(label) is offline.")
+        }
+        return .offline("No live Machine reports this Work.")
+    }
+
+    private func offlineMachineLabel(_ id: String) -> String? {
+        id == localMachineId ? "This Mac" : machines[id]?.name
     }
 
     func canApply(_ action: WorkTriageAction, to id: WorkId) -> Bool {

@@ -429,11 +429,12 @@ workflow alongside it.
   collapsed and stays available with the sidebar hidden (**⌘\\**). With
   **Open beside**, only the active Session shows **Agents**. When the drawer
   is absent, find children in **Brief**.
-- **Attend and Unattend.** Attendance controls who receives checkpoints and
-  which conversations wake automatically. Click the bell in the **Brief**
-  header (**Attend** / **Attended**) or on a hovered or focused sidebar row.
-  You can also right-click a row in **All repositories** or **All Work**.
-  Changing attendance keeps the current Work open. Closing the window leaves
+- **Attend and Unattend.** Click the bell in the **Brief** header or on a
+  hovered or focused sidebar row. You can also right-click a Work row in the
+  sidebar, **All repositories**, or **All Work** and choose **Attend** or
+  **Unattend**. The menu affects only that row, even when others are marked.
+  Hover the bell or menu item to see who receives checkpoints. Changing
+  attendance keeps the current Work open. Closing the window leaves
   attendance unchanged.
 
   - **Attending** a Work routes its checkpoints to you on the owning Machine.
@@ -524,9 +525,11 @@ workflow alongside it.
   To abandon one open Work inside a repository, right-click its sidebar or
   table row and choose **Abandon Work…**. This targets only that row, even
   when others are marked. On the Work page, press **⌘K** and type `abandon`.
-  The command shows the Work’s name. While the owning Machine is offline or
-  another triage action is pending, the row menu disables the command and
-  **⌘K** omits it. Abandon always [asks for confirmation](#changes-show-at-once).
+  The command shows the Work’s name. If **Abandon Work…** is disabled in the
+  row menu, **⌘K** omits it. Hover over the disabled item to see why. The
+  owning Machine may be offline, the Work may have only cached reports, or
+  another triage action may be in progress.
+  Abandon always [asks for confirmation](#changes-show-at-once).
   Press `Esc` to keep your selection and write nothing.
 
   Press **⌘Z** outside a text field, terminal, or web view to undo the last

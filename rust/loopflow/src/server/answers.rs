@@ -144,10 +144,7 @@ impl Remembered {
 }
 
 fn unconfirmed() -> Error {
-    Error::new(
-        ErrorCode::OutcomeUnknown,
-        "cannot confirm the steer receipt",
-    )
+    Error::unconfirmed("Cannot confirm the steer receipt")
 }
 
 fn conflict() -> Error {
@@ -699,6 +696,28 @@ mod gap {
     }
 
     #[test]
+    fn missing_steer_receipt_warns_before_retrying() {
+        let (_ledger, store) = session_store();
+        let request = Remembered::new("lost".into(), &operation(), None);
+        let answer = write(Some(&request), false, |context| {
+            let sent = send(context)?;
+            store
+                .conn
+                .lock()
+                .unwrap()
+                .execute("DELETE FROM creation_receipts WHERE kind='steer.send'", [])
+                .unwrap();
+            Ok(sent)
+        });
+        let error = answer.result.unwrap_err();
+        assert_eq!(error.code, ErrorCode::OutcomeUnknown);
+        assert_eq!(
+            error.to_string(),
+            "Cannot confirm the steer receipt. Inspect the affected work before retrying."
+        );
+    }
+
+    #[test]
     fn steer_retry_after_answer_loss() {
         let (_ledger, store) = session_store();
         let count = || store.session_steers(SESSION, 0, 10).unwrap().items.len();
@@ -734,10 +753,7 @@ mod gap {
         let mut committed = None;
         let lost = write(Some(&early), false, |context| {
             committed = Some(serde_json::json!(send(context)?));
-            Err(Error::new(
-                ErrorCode::OutcomeUnknown,
-                "interrupted after save",
-            ))
+            Err(Error::unconfirmed("interrupted after save"))
         });
         assert_eq!(lost.result.unwrap_err().code, ErrorCode::OutcomeUnknown);
         assert!(store.command_answer("early").unwrap().is_none());

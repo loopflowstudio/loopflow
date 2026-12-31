@@ -157,6 +157,7 @@ public final class SessionChatModel {
     private(set) var timelineRevision = UUID()
     private(set) var disclosureRevision = UUID()
     private(set) var expandedKeys: Set<ChatItemKey> = []
+    private var expandedDiffs: Set<SessionTurnDiff.ID> = []
     private var expandedWorkKeys: Set<ChatItemKey> = []
     @ObservationIgnored private var presentKeys: Set<ChatItemKey> = []
 
@@ -465,6 +466,16 @@ public final class SessionChatModel {
         disclose {
             if expandedKeys.remove(key) == nil { expandedKeys.insert(key) }
         }
+    }
+
+    func toggleExpanded(_ id: SessionTurnDiff.ID) {
+        disclose {
+            if expandedDiffs.remove(id) == nil { expandedDiffs.insert(id) }
+        }
+    }
+
+    func isExpanded(_ id: SessionTurnDiff.ID) -> Bool {
+        expandedDiffs.contains(id)
     }
 
     func isExpanded(_ burst: ChatTimelineProjection.WorkBurst) -> Bool {

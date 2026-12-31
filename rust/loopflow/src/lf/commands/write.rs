@@ -49,13 +49,8 @@ impl WriteContext<'_> {
     }
 
     fn steer_receipt(&mut self, response: Response) -> anyhow::Result<SteerReceipt> {
-        let mut receipt: SteerReceipt =
-            serde_json::from_value(self.received(response)).map_err(|_| {
-                Error::new(
-                    ErrorCode::OutcomeUnknown,
-                    "cannot decode the owner's steer receipt",
-                )
-            })?;
+        let mut receipt: SteerReceipt = serde_json::from_value(self.received(response))
+            .map_err(|_| Error::unconfirmed("Cannot decode the owner's steer receipt"))?;
         if let Some(SteerDispatch {
             destination,
             task: Some(task),
@@ -109,11 +104,7 @@ impl WriteContext<'_> {
             )
             .map_err(|error| match error {
                 RequestError::Refused(error) => error.into(),
-                _ => Error::new(
-                    ErrorCode::OutcomeUnknown,
-                    "cannot confirm the owner's steer receipt",
-                )
-                .into(),
+                _ => Error::unconfirmed("Cannot confirm the owner's steer receipt").into(),
             })
     }
 
@@ -1928,7 +1919,7 @@ mod tests {
         let refused = |error: anyhow::Error| error.downcast::<Error>().unwrap().code;
 
         place("origin");
-        let lost = Error::new(ErrorCode::OutcomeUnknown, "reply dropped");
+        let lost = Error::unconfirmed("reply dropped");
         assert_eq!(
             refused(run(&announce, Err(lost.into())).unwrap_err()),
             ErrorCode::OutcomeUnknown

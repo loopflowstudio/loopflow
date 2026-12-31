@@ -170,6 +170,45 @@ struct SessionChatViewTests {
         }
     }
 
+    @Test func joiningAnOpenDiffKeepsItsLoadedPatch() async throws {
+        let model = SessionChatModel()
+        let first = turn([item(1, .message(body: ChatText("First change")))])
+        let next = turn([item(2, .message(body: ChatText("Next change")))])
+        let unjoined = try turnDiffInterval(at: 10)
+        let joined = try turnDiffInterval(at: 10, turn: first.key)
+        let skipped = try turnDiffInterval(at: 20, turn: next.key, reason: "Missing checkout")
+        var patchReads = 0
+        let actions = actions(readTurnDiffs: {
+            model.latestKey == next.key ? [joined, skipped] : [unjoined]
+        }, readPatch: { _, _ in
+            patchReads += 1
+            return try self.checkoutPatch(lines: 1)
+        })
+        model.apply(.available(ChatTranscript(source: .read, turns: [first])))
+        let window = host(SessionChatView(model: model, actions: actions, session: endedSession))
+        defer { window.contentView = nil }
+        let label = ChatTurnDiffCard.summary(unjoined)
+        try await settle(window, "unjoined checkout changes") { element(label, in: window) != nil }
+        try press(label, in: window)
+        try await settle(window, "loaded patch") { element("main.swift", in: window) != nil }
+
+        model.apply(.available(ChatTranscript(source: .read, turns: [first, next])))
+        try await settle(window, "joined patch and next snapshot") {
+            element(ChatTurnDiffCard.summary(skipped), in: window) != nil && element("main.swift", in: window) != nil
+        }
+        #expect(patchReads == 1)
+    }
+
+    private func checkoutPatch(lines: Int) throws -> TaskDiffSnapshot {
+        let patch = "diff --git a/main.swift b/main.swift\n--- a/main.swift\n+++ b/main.swift\n@@ -0,0 +1,\(lines) @@\n"
+            + (1...lines).map { "+let value\($0) = \($0)\n" }.joined()
+        let data = try JSONSerialization.data(withJSONObject: [
+            "base_commit": "base", "head_commit": "head", "identifier": "LOO-1", "work_id": "task_1",
+            "path": "main.swift", "patch": patch, "binary": false, "truncated": false,
+        ])
+        return try JSONDecoder().decode(TaskDiffSnapshot.self, from: data)
+    }
+
     @Test func findAndFocusReturnFromInsideAnExpandedDiff() async throws {
         let model = SessionChatModel()
         var saved: ChatItemKey?
@@ -182,13 +221,7 @@ struct SessionChatViewTests {
         let interval = try turnDiffInterval(at: 10, turn: rows[10].key)
         model.apply(.available(ChatTranscript(source: .read, turns: rows.map { turn([$0]) })))
         let actions = actions(readTurnDiffs: { [interval] }, readPatch: { _, _ in
-            let patch = "diff --git a/main.swift b/main.swift\n--- a/main.swift\n+++ b/main.swift\n@@ -0,0 +1,80 @@\n"
-                + (1...80).map { "+let value\($0) = \($0)\n" }.joined()
-            let data = try JSONSerialization.data(withJSONObject: [
-                "base_commit": "base", "head_commit": "head", "identifier": "LOO-1", "work_id": "task_1",
-                "path": "main.swift", "patch": patch, "binary": false, "truncated": false,
-            ])
-            return try JSONDecoder().decode(TaskDiffSnapshot.self, from: data)
+            try self.checkoutPatch(lines: 80)
         })
         let window = host(SessionChatView(model: model, actions: actions, session: endedSession))
         defer { window.contentView = nil }
@@ -235,9 +268,12 @@ struct SessionChatViewTests {
         model.returnToChat(offset: 12, atBottom: false) { nil }
         let restored = host(SessionChatView(model: model, actions: actions, session: endedSession))
         defer { restored.contentView = nil }
-        try await settle(restored, "reading passage after the expanded patch collapses") {
+        try await settle(restored, "reading passage while checkout snapshots reload") {
             guard let reader = model.transcriptScroll.scrollView(in: restored) else { return false }
             return messageIsVisible(passage, in: reader) && model.lastSeenKey == rows[10].key
+        }
+        try await settle(restored, "the patch reopens without another press") {
+            element("main.swift", in: restored) != nil
         }
     }
 

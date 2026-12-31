@@ -120,6 +120,7 @@ struct OffscreenSnapshotHarnessTests {
         case themeBanner = "LoopflowMac.WorkWindowView · Theme problems"
         case fileAccess = "LoopflowMac.SettingsWindow · Machines"
         case files = "LoopflowMac.WorkWindowView · Files"
+        case memorySave = "LoopflowMac.WorkMemoryView · Unconfirmed save"
         case fileRecovery = "LoopflowMac.WorkSourceView · Incomplete save"
         case fresh = "LoopflowMac.WorkWindowView · Fresh repository"
         case live = "LoopflowMac.WorkWindowView · Live workspace"
@@ -254,6 +255,7 @@ struct OffscreenSnapshotHarnessTests {
             desktop(.changes, WorkflowStage.review.rawValue),
             desktop(.land, WorkflowStage.land.rawValue),
             desktop(.files, "work-files"),
+            Surface(group: "desktop", name: "memory-save", scene: .memorySave, viewports: [("sheet", 620, 560)]),
             Surface(group: "desktop", name: "file-recovery", scene: .fileRecovery, viewports: [("narrow", 560, 520)]),
             desktop(.workflow, "work-workflow", .narrow),
             desktop(.overview, "work-overview"),
@@ -540,6 +542,8 @@ struct OffscreenSnapshotHarnessTests {
                         bitmap = try await renderMounted(refusal.view.padding(Spacing.md), press: nil,
                                                          visible: refusal.visible, size: size, theme: theme,
                                                          density: density, alsoVisible: "Dismiss")
+                    } else if surface.scene == .memorySave {
+                        bitmap = try await memorySave(size: size, theme: theme, density: density)
                     } else if surface.scene == .fileRecovery {
                         let message = "Incomplete save. Inspect retained files before continuing."
                         let files = WorkspaceAddress(workspace: CompanionFixture.workspace, machine: CompanionFixture.machine)
@@ -997,6 +1001,42 @@ struct OffscreenSnapshotHarnessTests {
             return false
         }
         return NSImage(cgImage: try #require(rendered), size: view.bounds.size)
+    }
+
+    private func memorySave(size: NSSize, theme: ThemeDefinition, density: InterfaceDensity) async throws -> NSBitmapImageRep {
+        let guidance = "The request may have gone through. Inspect the affected work before retrying."
+        let diagnostic = "database is locked"
+        let note = "Check the deployment log before restarting the service."
+        let query = RegistryQuery(change: { _, _ in
+            throw ServerError(code: "outcome_unknown", failure: .sentence(guidance, machine: diagnostic), data: .null)
+        }, subscribeRead: { _ in
+            let feed = AsyncThrowingStream<ServerSubscriptionUpdate, any Error>.makeStream()
+            @Sendable func publish(_ entries: String) {
+                feed.continuation.yield(.reading(ReadOutput("""
+                    {"answers":null,"unavailable":null,"read_at":null,
+                     "body":{"selected":"task_probe","entries":[\(entries)],"hub":null,"plan_error":null}}
+                    """)))
+            }
+            publish("")
+            return ServerWatch(updates: feed.stream, checkpoint: { _ in
+                publish("""
+                    {"id":"note","owner":"task_probe","owner_name":"Release checklist","body":"\(note)",
+                     "source":"manual","created_at":1,"updated_at":1,"retired_at":null}
+                    """)
+            }, cancel: { feed.continuation.finish() })
+        })
+        let view = WorkMemoryView(repository: WorkId("repo_demo"), work: WorkId("task_probe"),
+                                  name: "Release checklist", query: query)
+            .transaction { $0.disablesAnimations = true }
+        return try await renderMounted(view, press: nil, visible: "Add note",
+                                       size: size, theme: theme, density: density, capture: { host in
+            try await host.submitMemoryNote(note)
+            try await host.waitForAX("Note may not have been saved. \(guidance)")
+            try await host.waitForAX(diagnostic)
+            try await host.waitForAX("Local · Release checklist")
+            #expect(host.memoryEditor?.string == note)
+            return try OffscreenSnapshot.bitmap(of: host)
+        })
     }
 
     private func renderMounted(_ view: some View, press: String?, visible label: String, size: NSSize, theme: ThemeDefinition,

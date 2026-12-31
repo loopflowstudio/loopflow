@@ -1,5 +1,19 @@
 import SwiftUI
 
+/// Verbatim output shared by failure surfaces. The host supplies selection or Copy.
+public struct MachineDiagnostic: View {
+    private let text: String
+    @Environment(\.palette) private var palette
+
+    public init(_ text: String) { self.text = text }
+
+    public var body: some View {
+        Text(verbatim: text)
+            .font(Typography.mono)
+            .foregroundStyle(palette.textSecondary)
+    }
+}
+
 public enum CalloutTone: Sendable {
     case failure, warning, neutral
 
@@ -40,8 +54,7 @@ public struct InlineCallout<Actions: View>: View {
                     .textSelection(.enabled)
             }
             if let machine {
-                Text(verbatim: machine).font(Typography.mono)
-                    .foregroundStyle(palette.textSecondary)
+                MachineDiagnostic(machine)
                     .textSelection(.enabled)
             }
             actions.buttonStyle(LoopflowButtonStyle())

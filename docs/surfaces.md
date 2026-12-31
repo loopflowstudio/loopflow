@@ -1273,7 +1273,17 @@ If the Machine pauses briefly, edits still show immediately and flush once it
 reconnects. On Mobile and Desktop's Work memory editor, mutation controls
 disable after ~10 seconds offline until the connection returns; Desktop Task
 edits retry lost links up to a 60-second wall-clock cap before surfacing
-`outcome_unknown`. See [Connect clients](server.md) for connection recovery.
+`outcome_unknown`.
+
+In Desktop’s Memory editor and the iPhone Work list, a cancelled write or
+`outcome_unknown` means the change may have taken effect. The app rolls back
+the preview and rereads from the Machine. In Memory, “Note may not have been
+saved” appears and your draft reopens. Check the list before saving again.
+
+Notices for these edits show diagnostics like `database is locked` in monospace
+below the guidance. On Desktop, hover to keep the Notice open and right-click
+the diagnostic to **Copy** it. On iPhone, select the diagnostic directly.
+See [Connect clients](server.md) for connection recovery.
 
 ### Repositories
 

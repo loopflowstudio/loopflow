@@ -387,27 +387,6 @@ final class MachineThemeTests: XCTestCase {
         try checkColor(image, fill: fill, theme: theme)
     }
 
-    private func checkColor(_ image: UIImage, fill: ThemeRGB, theme: ThemeDefinition) throws {
-        let width = Int(image.size.width), height = Int(image.size.height)
-        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
-        let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
-            bytesPerRow: width * 4, space: space,
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        context.draw(try XCTUnwrap(image.cgImage), in: CGRect(origin: .zero, size: image.size))
-        let bytes = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
-        let rgb = fill.channels.map { Int(($0 * 255).rounded()) }
-        // A word-sized patch excludes stray antialiased glyph pixels.
-        var count = 0
-        for i in stride(from: 0, to: width * height * 4, by: 4) {
-            if abs(Int(bytes[i]) - rgb[0]) <= 1 && abs(Int(bytes[i + 1]) - rgb[1]) <= 1
-                && abs(Int(bytes[i + 2]) - rgb[2]) <= 1 {
-                count += 1
-                if count > 300 { return }
-            }
-        }
-        XCTFail("Expected a patch of \(fill.css) for \(theme.name)")
-    }
-
     func testCountTypographyUsesEqualDigitWidths() {
         func width(_ digits: String, tabular: Bool) -> CGFloat {
             let font = tabular ? Typography.meta.monospacedDigit() : Typography.meta

@@ -1,0 +1,144 @@
+<h1>Ship review — Save Chat viewport across panel switches and unmounts</h1>
+
+<p>Task <code>eb3867</code> · PR <a href="https://github.com/loopflowstudio/loopflow/pull/2490">#2490</a> · Commit <code>dbc7a48725</code> (tour at <a href="tour.yaml"><code>.lf/scratch/tour.yaml</code></a>). Desktop-only change, 8 files (<code>+235 / -112</code>). Concept review passed with no open review targets, QA passed headlessly and rendered Desktop screenshots across all three required themes, and no code fixes were needed here.</p>
+
+<h2>What changes</h2>
+
+<ul>
+  <li><strong>Exact line and pixel height survive in-window unmounts:</strong> switching Works (sidebar, <code>⌘K</code>, or rapid <code>⌘[</code> / <code>⌘]</code>), switching Sessions in a pane header, displacing a pane with <strong>Open beside</strong>, or flipping to TUI with <code>⌘⇧G</code> returns to the exact same line and offset—including inside an expanded checkout diff.</li>
+  <li><strong>Tail-following and missing rows stay predictable:</strong> leaving while following the latest reply still lands on the tail; if a saved row or checkout snapshot disappears, Chat falls back to the last visible message.</li>
+  <li><strong>Multi-window isolation on leave:</strong> switching away in one window skips capture when another window still shows the same Session, leaving the other window undisturbed.</li>
+  <li><strong>Docs updated:</strong> <code>docs/surfaces.md</code> documents the in-memory session lifetime, multi-window behavior, and zoom reflow caveat.</li>
+</ul>
+
+<p><strong>Try it locally:</strong> open a long Chat in Desktop, expand a checkout diff and scroll into its middle, then switch Works via <code>⌘K</code> and press <code>⌘[</code> (or switch Sessions in the pane header, or toggle <code>⌘⇧G</code> twice). The same diff line returns at the same height. For the headless verification covering unmount/remount, read restart, and two-window isolation:</p>
+
+<pre><code>scripts/test_desktop.sh --filter 'SessionChatViewTests|SessionTranscriptStoreTests.switchingWorkOrSession'</code></pre>
+
+<h3>Rendered QA screenshots</h3>
+
+<p>Inspected <code>desktop-chat-wide</code> and <code>desktop-chat-narrow</code> renders in <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and <strong>Terracotta</strong>:</p>
+<ul>
+  <li><strong>Pane alignment:</strong> prompt banners, collapsed activity summary, markdown heading, body copy, code block, command output, live tail, and resting composer share the same aligned reading column in wide and narrow widths across all three themes.</li>
+  <li><strong>Control styling from <code>Design/</code>:</strong> composer frame, <code>+</code> attach button, model picker, <code>Steer</code>/<code>Queue</code> control, and send arrow use <code>LoopflowDesign</code> tokens cleanly with zero added chrome, accent bars, or eyebrow pills.</li>
+  <li><strong>Hierarchy &amp; privacy:</strong> clear <code>Heading &gt; Content &gt; Metadata</code> hierarchy and no leaked internal IDs, session UUIDs, or absolute filesystem paths.</li>
+</ul>
+
+<div data-region="qa-screenshots">
+  <p>
+    <button data-show="theme:dark">Loopflow Dark</button>
+    <button data-show="theme:light">Loopflow Light</button>
+    <button data-show="theme:terracotta">Terracotta</button>
+  </p>
+
+  <section data-panel="theme:dark">
+    <figure>
+      <img src="screenshots/desktop-chat-wide-loopflow-dark.png" alt="Desktop Chat wide layout in Loopflow Dark">
+      <figcaption>Loopflow Dark — wide</figcaption>
+    </figure>
+    <figure>
+      <img src="screenshots/desktop-chat-narrow-loopflow-dark.png" alt="Desktop Chat narrow layout in Loopflow Dark">
+      <figcaption>Loopflow Dark — narrow</figcaption>
+    </figure>
+  </section>
+
+  <section data-panel="theme:light">
+    <figure>
+      <img src="screenshots/desktop-chat-wide-loopflow-light.png" alt="Desktop Chat wide layout in Loopflow Light">
+      <figcaption>Loopflow Light — wide</figcaption>
+    </figure>
+    <figure>
+      <img src="screenshots/desktop-chat-narrow-loopflow-light.png" alt="Desktop Chat narrow layout in Loopflow Light">
+      <figcaption>Loopflow Light — narrow</figcaption>
+    </figure>
+  </section>
+
+  <section data-panel="theme:terracotta">
+    <figure>
+      <img src="screenshots/desktop-chat-wide-terracotta.png" alt="Desktop Chat wide layout in Terracotta">
+      <figcaption>Terracotta — wide</figcaption>
+    </figure>
+    <figure>
+      <img src="screenshots/desktop-chat-narrow-terracotta.png" alt="Desktop Chat narrow layout in Terracotta">
+      <figcaption>Terracotta — narrow</figcaption>
+    </figure>
+  </section>
+</div>
+
+<h2>How it works</h2>
+
+<p>Previously, only <code>WorkSessionDeckStore.setMode(.tui)</code> saved the viewport via a key-window guess, and the restore target lived in two separate fields (<code>restoringPlace</code> and <code>chatViewport</code>). Now the scroll bridge captures the outgoing <code>NSScrollView</code> directly during view teardown, and <code>SessionChatModel</code> holds one atomic <code>pendingRestore: (place: ChatItemKey, viewport: SavedViewport?)?</code> pair. No SQLite tables, migrations, or wire DTOs changed.</p>
+
+<lf-diff path="swift/Loopflow/Views/Chat/TranscriptScroll.swift" lines="10-50">
+  <lf-note line="18">Row markers leave the weak table in <code>viewDidMoveToWindow()</code> rather than <code>dismantleNSView</code>, so row frames stay readable even when SwiftUI dismantles children before the enclosing stack.</lf-note>
+  <lf-note line="40">Only the stack background marker carries <code>target == nil</code>; its <code>enclosingScrollView</code> uniquely identifies the outgoing scroll view even during <code>.id</code> replacement.</lf-note>
+  <lf-note line="46">Window-scoped check avoids treating an incoming <code>.id</code> replacement scroll view in the same window as &ldquo;mounted elsewhere&rdquo;.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/Loopflow/Views/Chat/TranscriptScroll.swift" lines="68-75">
+  <lf-note line="71">Every user scroll path clears <code>pendingRestore</code> via <code>setFollowingLatest</code>, so a non-nil pending restore at teardown means rapid navigation left before the previous restore landed; keeping it preserves the true reading place.</lf-note>
+</lf-diff>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <p><strong>Base</strong> — two fields with separate lifetimes; a newer handoff could keep an older pixel offset</p>
+    <lf-file path="swift/Loopflow/Views/Chat/SessionChatModel.swift" lines="165-171" rev="base"></lf-file>
+  </div>
+  <div slot="after">
+    <p><strong>HEAD</strong> — single optional pair; changing the item drops the pixel offset by construction</p>
+    <lf-file path="swift/Loopflow/Views/Chat/SessionChatModel.swift" lines="165-170"></lf-file>
+  </div>
+</lf-component>
+
+<lf-diff path="swift/Loopflow/Views/Chat/SessionChatModel.swift" lines="424-432">
+  <lf-note line="428">A newer Mac&ndash;iPhone handoff naming a different item clears the saved pixel offset; naming the same item keeps it.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/Loopflow/Views/Chat/SessionChatView.swift" lines="419-426">
+  <lf-note line="422">Waits for initial bottom layout (<code>visible.targets</code> non-empty) before asking the lazy stack to materialize and align the saved viewport target.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="51-57">
+  <lf-note line="54">TUI switching no longer needs a bespoke <code>saveChatViewport()</code> call; unmounting Chat handles it through the same path as Work and Session switches.</lf-note>
+</lf-diff>
+
+<h3>Contracts future work builds on</h3>
+<ul>
+  <li><code>SessionChatModel.pendingRestore: (place: ChatItemKey, viewport: SavedViewport?)?</code> — single in-memory source of truth for an unlanded restore.</li>
+  <li><code>TranscriptScroll.Marker(model:target:)</code> — AppKit scroll-bridge representable on macOS (empty view on iOS); <code>target == nil</code> designates the stack-level unmount hook.</li>
+  <li><code>SessionChatView.restoredViewport</code> (<code>@State</code>) — distinct post-landing state that keeps the scroll offset anchored while <code>LazyVStack</code> refines row origins after restore.</li>
+</ul>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Marker teardown hook vs. per-host save calls:</strong> wiring every host exit (sidebar, history, <code>⌘K</code>, Session switcher, <strong>Open beside</strong>, <code>⌘⇧G</code>) duplicates scroll ownership across callers. Letting the stack marker capture from <code>dismantleNSView</code> keeps zero host call sites and stays accurate across future hosts.</li>
+  <li><strong>Teardown capture vs. scroll-idle capture:</strong> saving at scroll idle + paging keys would also cover <code>⌘W</code> window close, but drifts when layout shifts (disclosures, diffs, streaming growth) move the clip without a scroll event.</li>
+  <li><strong>Shared model across two windows:</strong> skipping capture when another window still mounts the Session avoids yanking the open window via shared <code>@Observable</code> state. The alternative (per-window saved viewports) splits a reading place the model treats as one.</li>
+  <li><strong>Hide and zoom left untouched:</strong> <code>WorkCanvasHost</code> keeps hidden and zoomed panes mounted at <code>opacity(0)</code> with <code>lastSize</code>, so no unmount occurs; text reflow on pane zoom remains a resize concern outside this Task.</li>
+  <li><strong>Verification boundary:</strong> headless SwiftUI tests exercise real <code>WorkWindowView</code> navigation, read restarts, expanded diffs, TUI return, and two-window isolation, while a live native walkthrough in Desktop remains for review.</li>
+  <li><strong>Security &amp; review scope:</strong> strictly in-memory macOS scroll state with no auth, credential forwarding, telemetry, outbound data, schema, or wire changes. Neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<p><strong>Dropped:</strong> <em>Teardown capture depends on undocumented SwiftUI dismantle ordering</em> — rows remain attached to the outgoing <code>NSScrollView</code> during <code>dismantleNSView</code>; if a future macOS release changes that, failure degrades gracefully to passage-level restore and <code>unmountingChatRestoresTheExactOffset</code> (<code>if</code> / <code>.id</code>) fails immediately as a tripwire.</p>
+
+<lf-component name="decision" id="f1" title="1. Unify “mounted elsewhere” ownership and scope TUI return across two windows" recommendation="File Task">
+  <p><code>TranscriptScroll.hasOtherWindow(excluding:)</code> inspects AppKit marker windows while <code>SessionTranscriptStore.hosts</code> separately counts mounted hosts. Related pre-existing behavior: returning from TUI (<code>returnToChat</code>) in one window while a second window shows the same Chat arms the shared <code>pendingRestore</code> with no window check, jumping the second window to the Session&rsquo;s last reported row. Unifying &ldquo;mounted elsewhere&rdquo; under one owner and scoping multi-window TUI return is a separate ~1-day outcome.</p>
+  <p><strong>1a</strong> File Task (recommended) &middot; <strong>1b</strong> Drop</p>
+  <p><button data-lf='{"kind":"work.create","title":"Unify mounted-elsewhere host tracking and stop TUI return from jumping a second Chat window"}'>File Task for 1</button></p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Restore detached Chat reading place after closing and reopening a Work window (⌘W)" recommendation="File Task">
+  <p>Closing a Work window detaches the hosting view before <code>dismantleNSView</code> runs, so teardown capture skips and reopening the Session lands on the tail even when detached. Arming the restore on mount (leaving unmount to record only pixel offsets) would give passage-level restore after <code>⌘W</code> and make any failed teardown capture harmless. Because <code>SessionChatView</code> is shared with iOS, the mobile mount path needs its own check. <code>docs/surfaces.md</code> does not currently promise this case.</p>
+  <p><strong>2a</strong> File Task (recommended) &middot; <strong>2b</strong> Drop</p>
+  <p><button data-lf='{"kind":"work.create","title":"Restore detached Chat reading place after closing and reopening a Work window"}'>File Task for 2</button></p>
+</lf-component>
+
+<h3>Open question</h3>
+<div data-choice="q1" data-label="3. Multi-window reading place model">
+  <p><strong>3.</strong> When two Desktop windows show the same Session and one switches away, this change skips saving so the remaining window is not moved. Should two windows on one Session keep sharing one reading place (<strong>3a</strong>), or should each window eventually track its own viewport independently (<strong>3b</strong>, bundled with finding 1)?</p>
+  <button data-value="3a">3a — Keep one shared reading place (skip save while mounted elsewhere)</button>
+  <button data-value="3b">3b — Move to per-window viewports in follow-up 1</button>
+</div>

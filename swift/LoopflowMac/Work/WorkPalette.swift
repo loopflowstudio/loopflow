@@ -9,11 +9,9 @@ final class WorkPaletteController {
 
     enum Destination {
         case visit(ViewAddress)
-        case command(WorkAction)
+        case command(@MainActor (WorkWindow) -> Void)
         case shell(WorkspaceAddress)
         case setAsideRecords(search: String)
-        case repositories
-        case abandon(WorkId)
     }
 
     struct Result {
@@ -195,17 +193,17 @@ final class WorkPaletteController {
             let mode = action.companionMode
             let row = PaletteShell.Row(title, symbol: mode?.symbol ?? "command", detail: action.key.display)
             let prefix = mode == nil ? "Command" : "Companion"
-            catalog.append(.keywords(Result(row: row, destination: .command(action)), "\(prefix) \(title)"))
+            catalog.append(.keywords(Result(row: row, destination: .command(action.choose)), "\(prefix) \(title)"))
         }
         if workWindow.store.openRepositoriesWindow != nil {
             let title = "Open Repositories"
             let row = PaletteShell.Row(title, symbol: "folder")
-            catalog.append(.keywords(Result(row: row, destination: .repositories), "Command \(title)"))
+            let result = Result(row: row, destination: .command { $0.store.openRepositoriesWindow?() })
+            catalog.append(.keywords(result, "Command \(title)"))
         }
-        if case .work(let id) = place, workWindow.canTriage(.abandon, selection: [id]) {
-            let title = "Abandon Work…"
-            let row = PaletteShell.Row(title, note: projection.title(for: place), symbol: "command")
-            catalog.append(.keywords(Result(row: row, destination: .abandon(id)), "Command \(title)"))
+        if case .work(let id) = place, let action = workWindow.abandonAction(for: id), action.enabled {
+            let row = PaletteShell.Row(action.title, note: projection.title(for: place), symbol: "command")
+            catalog.append(.keywords(Result(row: row, destination: .command(action.perform)), "Command \(action.title)"))
         }
         for visit in visits.dropFirst(5) { catalog.append(visit) }
         let visited = Set(recent)
@@ -270,9 +268,7 @@ final class WorkPaletteController {
             else { workWindow.navigate(to: address) }
         case .shell(let checkout):
             if place == workWindow.canvas { workWindow.openShell(in: checkout) }
-        case .command(let action): action.choose(in: workWindow)
-        case .repositories: workWindow.store.openRepositoriesWindow?()
-        case .abandon(let id): Task { await workWindow.triage(.abandon, works: [id]) }
+        case .command(let perform): perform(workWindow)
         case .setAsideRecords(let search): workWindow.store.showAllRecords(from: workWindow, search: search)
         }
     }

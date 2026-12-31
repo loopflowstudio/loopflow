@@ -78,27 +78,6 @@ struct WorkPaletteShellTests {
         }
     }
 
-    @Test func abandonCommandRequiresAnEligibleWorkPage() async throws {
-        let sample = try PortfolioFixture(largeCatalog: false) { records in
-            records[3]["ended"] = ["at": 1, "reason": "completed"] as [String: Any]
-        }
-        try await withPalette(sample.snapshot) { window, palette in
-            let places: [ViewAddress.Place] = [
-                .portfolio, .work(sample.list.works[1].id), .work(sample.list.works[3].id), .work(WorkId("stale")),
-                .workspace(machineId: "desk", id: WorkspaceId(rawValue: "ws_unbound")),
-                .session(machineId: "desk", id: "session_unbound"),
-            ]
-            for place in places {
-                window.navigate(to: .init(place: place))
-                #expect(window.canvas == place)
-                WorkAction.search.perform(window)
-                palette.text = "abandon"
-                #expect(!palette.rows.contains { $0.title == "Abandon Work…" })
-                palette.cancel()
-            }
-        }
-    }
-
     @Test func repositoryOffersOverviewAndReviewWithTheirOriginalShortcuts() async throws {
         try await WorkWindowSnapshotFixture.use { fixture in
             let window = try #require(fixture.page)

@@ -100,25 +100,32 @@ struct WorkAction: Identifiable {
 struct WorkRowAction {
     let title: String
     var enabled = true
-    let perform: @MainActor () -> Void
+    let perform: @MainActor (WorkWindow) -> Void
 }
 
 extension WorkWindow {
     func rowMenu(for place: ViewAddress.Place) -> [[WorkRowAction]] {
         var navigation = [
-            WorkRowAction(title: "Open in New Window") { [store] in
+            WorkRowAction(title: "Open in New Window") { window in
+                let store = window.store
                 store.newWindow(scope: store.projection.nearestScope(for: place), selecting: place)
             }
         ]
         guard case .work(let id) = place else { return [navigation] }
         if let work = store.projection.work(id), store.projection.canScope(id) {
-            navigation.append(WorkRowAction(title: "Scope Window to “\(work.displayName)”") { self.setScope(id) })
+            navigation.append(WorkRowAction(title: "Scope Window to “\(work.displayName)”") { $0.setScope(id) })
         }
-        guard store.triageSubject(id) != nil else { return [navigation] }
-        let abandon = WorkRowAction(title: "Abandon Work…", enabled: canTriage(.abandon, selection: [id])) {
-            Task { await self.triage(.abandon, works: [id]) }
-        }
+        guard let abandon = abandonAction(for: id) else { return [navigation] }
         return [navigation, [abandon]]
+    }
+
+    func abandonAction(for id: WorkId) -> WorkRowAction? {
+        let availability = store.triageAvailability(for: id)
+        guard availability != .ineligible else { return nil }
+        let enabled = canStartTriage && availability == .available
+        return WorkRowAction(title: "Abandon Work…", enabled: enabled) { window in
+            Task { await window.triage(.abandon, works: [id]) }
+        }
     }
 }
 

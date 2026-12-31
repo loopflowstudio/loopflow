@@ -297,14 +297,14 @@ struct WorkOutlinerTable: NSViewRepresentable {
                     let item = menu.addItem(withTitle: action.title, action: #selector(rowAction(_:)), keyEquivalent: "")
                     item.target = self
                     item.isEnabled = action.enabled
-                    item.representedObject = action.perform
+                    item.representedObject = action
                 }
             }
             return menu
         }
 
         @objc private func rowAction(_ sender: NSMenuItem) {
-            (sender.representedObject as? @MainActor () -> Void)?()
+            (sender.representedObject as? WorkRowAction)?.perform(window)
         }
 
         @objc private func changeAttendance(_ sender: NSMenuItem) {

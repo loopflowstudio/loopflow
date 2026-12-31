@@ -1062,12 +1062,12 @@ struct WorkDesktopNavigationTests {
             #expect(menu.last?.map(\.title) == ["Abandon Work…"])
             let abandon = try #require(menu.last?.first)
             try #require(abandon.enabled)
-            abandon.perform()
+            abandon.perform(window)
             try await awaitWorkChange { window.asking != nil }
             let question = try #require(window.asking)
             #expect(question.ending == .abandon)
             #expect(question.works.map(\.id) == [clicked])
-            #expect(window.rowMenu(for: .work(clicked)).last?.first?.enabled == false)
+            #expect(window.abandonAction(for: clicked)?.enabled == false)
             try EndWorkSheet(window: window, question: question).inspect().find(button: "Cancel").tap()
             #expect(window.asking == nil)
             #expect(window.sidebarSelection == marked)
@@ -1075,21 +1075,33 @@ struct WorkDesktopNavigationTests {
         }
     }
 
-    @Test func rowAbandonRequiresOpenWorkInARepositoryAndDisablesOffline() async throws {
+    @Test func abandonIsHiddenForIneligibleWorkAndDisabledOnlyInMenusWhenOffline() async throws {
         let sample = try PortfolioFixture(largeCatalog: false) { records in
             records[3]["ended"] = ["at": 1, "reason": "completed"] as [String: Any]
         }
-        try await withPalette(sample.snapshot) { window, _ in
+        try await withPalette(sample.snapshot) { window, palette in
+            let offline = ViewAddress.Place.work(WorkId("stale"))
             let places: [ViewAddress.Place] = [
-                .work(sample.list.works[1].id), .work(sample.list.works[3].id), .work(WorkId("outside")),
+                .portfolio, .work(sample.list.works[1].id), .work(sample.list.works[3].id),
+                .work(WorkId("outside")), offline,
                 .workspace(machineId: "desk", id: WorkspaceId(rawValue: "ws_unbound")),
                 .session(machineId: "desk", id: "session_unbound"),
             ]
             for place in places {
-                #expect(window.rowMenu(for: place).count == 1)
+                let menu = window.rowMenu(for: place)
+                if place == offline {
+                    let abandon = try #require(menu.last?.first)
+                    #expect(abandon.title == "Abandon Work…" && !abandon.enabled)
+                } else {
+                    #expect(menu.count == 1)
+                }
+                window.navigate(to: .init(place: place))
+                #expect(window.canvas == place)
+                WorkAction.search.perform(window)
+                palette.text = "abandon"
+                #expect(!palette.rows.contains { $0.title == "Abandon Work…" })
+                palette.cancel()
             }
-            let offline = try #require(window.rowMenu(for: .work(WorkId("stale"))).last?.first)
-            #expect(offline.title == "Abandon Work…" && !offline.enabled)
 
             let id = WorkId("working")
             window.store.confirm(id, ended: true, at: Revisions(["planning": .max]))
@@ -1115,7 +1127,7 @@ struct WorkDesktopNavigationTests {
             #expect(await fixture.triageWrites.isEmpty)
             await fixture.fail(.completion, with: RegistryQueryError("Unexpected second preview"))
             await fixture.handleTriageWrites { [weak window] _, id in
-                let enabled = await window?.rowMenu(for: .work(id)).last?.first?.enabled
+                let enabled = await window?.abandonAction(for: id)?.enabled
                 #expect(enabled == false)
             }
             await window.answer(question, with: nil)

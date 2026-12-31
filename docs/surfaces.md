@@ -327,8 +327,8 @@ workflow alongside it.
     Press **⌘[** (Back) to return to the table with your scroll position and
     cursor restored. Right-click a Work row to **Attend** or **Unattend**,
     **Open in New Window**, **Scope Window to “\<name\>”** (on a repository or
-    any Work with open children), or **Abandon Work…** (on any open
-    non-repository Work).
+    any Work with open children), or **Abandon Work…** (on open Work
+    inside a repository).
     At **All repositories**, unbound Workspaces and Sessions appear at the
     bottom under **All**, where a local unbound Session can be bound to Work
     from its Page. Provider limits
@@ -517,21 +517,13 @@ workflow alongside it.
   **Clear**. **Unattend** lets idle, unviewed Task conversations shut down
   cleanly and leaves branches and PRs intact.
 
-  To abandon one open non-repository Work without entering multi-select,
-  right-click its row in the sidebar or the **All Work** / **All repositories**
-  table and choose **Abandon Work…**, or press **⌘K** while viewing its page
-  and choose **Abandon Work…** (which shows the Work’s name beside it). For
-  example, while viewing `Wire server`, press **⌘K**, type `abandon`, and
-  choose **Abandon Work…** to open the confirmation sheet naming `Wire server`
-  and any open children; confirm **Abandon Work** (or choose how to settle
-  children) to cancel it, or press `Esc` to write nothing and keep any marked
-  sidebar selection intact. Right-clicking a row acts on that row alone, even
-  when rows are marked in the sidebar. Repository rows, ended Work, and unbound
-  Workspaces or Sessions omit **Abandon Work…**; in row menus it stays visible
-  and disabled while the owning Machine is offline or another triage action is
-  open, while **⌘K** lists it only when ready. Every Abandon path
-  [asks for confirmation](#changes-show-at-once) and has no Undo or **Reopen**
-  Notice.
+  To abandon one open Work inside a repository, right-click its sidebar or
+  table row and choose **Abandon Work…**. This targets only that row, even
+  when others are marked. On the Work page, press **⌘K** and type `abandon`.
+  The command shows the Work’s name. While the owning Machine is offline or
+  another triage action is pending, the row menu disables the command and
+  **⌘K** omits it. Abandon always [asks for confirmation](#changes-show-at-once).
+  Press `Esc` to keep your selection and write nothing.
 
   Press **⌘Z** outside a text field, terminal, or web view to undo the last
   **Unattend** or childless **Complete** from the sidebar or Review.
@@ -539,6 +531,7 @@ workflow alongside it.
   **Complete** reopens the Task’s planning state. Loopflow manages its
   checkout and execution separately.
   For parents completed with a child choice, use **Reopen** in the Notice.
+  **Abandon** has no Undo or **Reopen** Notice.
 - **Drop onto any sidebar row.** Drop text, a URL, a file, or an image onto a
   Work row to append it to that Work’s focused Chat composer. If Chat isn’t
   open, Desktop uses the primary conversation reported by the Machine.
@@ -1306,16 +1299,13 @@ Use **⌘Z** on Desktop or **Undo** on iOS to reopen a Task completed without
 settling children.
 
 Desktop checks the Machine for open children before **Complete** (sidebar
-or Review’s **Open merged** list) and **Abandon** (sidebar triage bar,
-sidebar or table row context menu, or **⌘K** → **Abandon Work…** on an open
-Work page). If the check fails, Desktop posts a Notice, keeps any selection
-and writes nothing.
+or Review’s **Open merged** list) and **Abandon**. If the check fails,
+Desktop posts a Notice, keeps the selection and writes nothing.
 
 **Complete** asks only about parents with open children outside the selection.
 It skips the question for a recorded unmerged PR. **Abandon** always asks,
-even with an open PR. The sheet names the Work you’re abandoning (or every
-Work in a batch) and groups unselected open children by parent. Your choice
-applies to every listed Work.
+even with an open PR. The sheet names each Work you’re abandoning and groups
+unselected open children by parent. Your choice applies to the whole list.
 
 - **Abandon Work** confirms cancellation when there are no children to settle.
 - **Move Children** keeps children and their subtrees open. The button names

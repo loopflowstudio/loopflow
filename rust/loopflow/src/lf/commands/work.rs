@@ -234,7 +234,8 @@ pub fn show(directory: &Path, address: &str, json: bool, subscribe: bool) -> Res
     if personal {
         return Ok(());
     }
-    let auto = work::auto(&detail.work.id)?
+    let (auto, pending) = work::local_status(&detail.work.id)?;
+    let auto = auto
         .map(|auto| super::task_row::auto_phrase(&auto))
         .unwrap_or_default();
     if let Some(state) = detail.execution {
@@ -273,6 +274,9 @@ pub fn show(directory: &Path, address: &str, json: bool, subscribe: bool) -> Res
         );
     } else {
         println!("No live execution recorded here.{auto}");
+    }
+    if let Some(pending) = pending {
+        println!("  completion: {pending}");
     }
     Ok(())
 }

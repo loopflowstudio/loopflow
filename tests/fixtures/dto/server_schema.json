@@ -16485,7 +16485,7 @@
       ]
     },
     "TaskCompleted": {
-      "description": "`lf task complete --json`: the completed Task and what its completion did\nwith each child. Wire type; no defaults.",
+      "description": "`lf work complete --json`: the Task, any wait, and what happened to its children. Wire type; no defaults.",
       "properties": {
         "assignee": {
           "type": [
@@ -16546,6 +16546,13 @@
             }
           ],
           "description": "The Task this one was filed from; its children are the Tasks naming it.\nNot the stack: `parent_pr_id` says which branch it starts from."
+        },
+        "pending": {
+          "description": "Waiting sentence for a queued request, null once completed.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "project_id": {
           "type": [
@@ -16646,6 +16653,7 @@
         "parent_pr_id",
         "created_at",
         "updated_at",
+        "pending",
         "children"
       ],
       "type": "object"
@@ -22739,8 +22747,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 70,
-  "x-revision": 70,
+  "x-min-revision": 71,
+  "x-revision": 71,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

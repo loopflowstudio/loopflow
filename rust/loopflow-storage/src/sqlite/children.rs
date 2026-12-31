@@ -671,11 +671,19 @@ impl SqliteStore {
         open_task_child_count(&conn, task)
     }
 
-    pub fn task_completion_pending(&self, task: &WorkId) -> StoreResult<Option<(i64, String)>> {
+    pub fn task_completion_pending(
+        &self,
+        task: &WorkId,
+    ) -> StoreResult<Option<(i64, Option<String>)>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        Ok(conn.query_row(
-            "SELECT completion_request,COALESCE(completion_error,'Completion requested') FROM work_local WHERE work_id=?1 AND completion_request IS NOT NULL",
-            [task.as_str()], |row| Ok((row.get(0)?,row.get(1)?))).optional()?)
+        Ok(conn
+            .query_row(
+                "SELECT completion_request,completion_error FROM work_local
+                 WHERE work_id=?1 AND completion_request IS NOT NULL",
+                [task.as_str()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?)
     }
 
     /// Whether the Task completed at or after `since` (Unix seconds), even if
@@ -690,14 +698,14 @@ impl SqliteStore {
         )?)
     }
 
-    pub fn fail_task_completion(
+    pub fn set_completion_error(
         &self,
         task: &WorkId,
         request: i64,
-        error: &str,
+        error: Option<&str>,
     ) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        super::work_local::fail_completion_in(&conn, task, request, error)
+        super::work_local::set_completion_error_in(&conn, task, request, error)
     }
 
     /// Settle one completion request, keeping the Run's cursor and history.
@@ -2307,7 +2315,8 @@ pub(super) fn request_completion_in(
     if completed || open_task_child_count(conn, task)? > 0 {
         return Ok(None);
     }
-    if pending.is_some() {
+    if let Some(request) = pending {
+        super::work_local::set_completion_error_in(conn, task, request, None)?;
         return Ok(pending);
     }
     let event = TaskEventKind::CompletionRequested {

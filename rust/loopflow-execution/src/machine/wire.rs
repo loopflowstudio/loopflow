@@ -19,9 +19,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 70 previews and settles open children on abandonment.
-pub const REVISION: u32 = 70;
-pub const MIN_REVISION: u32 = 70;
+/// Revision 71 distinguishes queued completion from completed Work.
+pub const REVISION: u32 = 71;
+pub const MIN_REVISION: u32 = 71;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);

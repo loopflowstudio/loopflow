@@ -2385,13 +2385,19 @@ pub fn task_copied_sessions(
 }
 
 #[derive(Debug)]
-pub struct TaskCompletion {
-    pub task: Task,
-    /// The address it had while open; ending frees its name.
-    pub label: String,
-    pub children: Vec<ChildCompletion>,
-    /// Where rehomed children moved; `None` when they became top-level.
-    pub rehomed_to: Option<Task>,
+pub enum TaskCompletion {
+    Done {
+        task: Task,
+        /// The address it had while open; ending frees its name.
+        label: String,
+        children: Vec<ChildCompletion>,
+        /// Where rehomed children moved; `None` when they became top-level.
+        rehomed_to: Option<Box<Task>>,
+    },
+    Waiting {
+        task: Task,
+        wait: String,
+    },
 }
 
 /// Check the Task's PR before asking how to settle open children. Only a
@@ -2405,7 +2411,7 @@ pub fn task_complete(
     block_on_task(async {
         let (store, mut task) = resolve_saved_task(repo, None, issue).await?;
         let label = store.sqlite.work_label(&task.id).map_err(task_error)?;
-        let done = |task| TaskCompletion {
+        let done = |task| TaskCompletion::Done {
             task,
             label: label.clone(),
             children: Vec::new(),
@@ -2422,7 +2428,6 @@ pub fn task_complete(
         }
         // A manual merge may have landed since the last status read.
         let mut pr = store.active_task_pr(&task.id).await.map_err(task_error)?;
-        let mut refusal = None;
         if pr
             .as_ref()
             .is_some_and(|pr| pr.publication.is_some() && pr.blocks_completion())
@@ -2434,7 +2439,7 @@ pub fn task_complete(
             )
             .await?;
             if let Observation::Degraded { reason, .. } = &task.observation {
-                refusal = Some(reason.clone());
+                return Err(refused(reason.clone()));
             }
         }
         if let Some(reason) = store
@@ -2444,20 +2449,15 @@ pub fn task_complete(
         {
             return Err(refused(reason));
         }
-        if let Some(refusal) = refusal.or_else(|| completion_refusal(pr.as_ref())) {
-            // Only a leaf can wait for its merge.
-            let Some(request) = store
+        if let Some(hold) = pr.as_ref().and_then(TaskPr::completion_hold) {
+            let wait = hold.wait(&label).ok_or_else(|| refused(hold.refusal()))?;
+            // The write checks for open children even when a choice was supplied.
+            store
                 .sqlite
                 .request_task_completion(&task.id, note)
                 .map_err(task_error)?
-            else {
-                return Err(refused(refusal));
-            };
-            store
-                .sqlite
-                .fail_task_completion(&task.id, request, &refusal)
-                .map_err(task_error)?;
-            return Err(task_error(refusal));
+                .ok_or_else(|| refused(hold.refusal()))?;
+            return Ok(TaskCompletion::Waiting { task, wait });
         }
         check_child_choice(&store, &task, WorkEnding::Complete, children)?;
         let completion = store
@@ -2471,11 +2471,11 @@ pub fn task_complete(
             .ok_or_else(|| task_error("completed Task is missing"))?;
         settle_children(&store, &completion.children).await;
         finish_completion(&store, &task).await?;
-        Ok(TaskCompletion {
+        Ok(TaskCompletion::Done {
             task,
             label,
             children: completion.children,
-            rehomed_to: completion.rehomed_to,
+            rehomed_to: completion.rehomed_to.map(Box::new),
         })
     })
 }
@@ -2809,13 +2809,21 @@ fn carrier_status(store: &Store, repo: &str) -> OpsResult<String> {
 }
 
 /// A request can outlive publication. Describe the current PR while it blocks.
-pub fn completion_pending_text(task: &Task, pr: Option<&TaskPr>, stored: &str) -> String {
-    let refusal = completion_refusal(pr);
-    let reason = refusal.as_deref().unwrap_or(stored);
-    format!(
-        "Completion pending: {reason}. Retry: lf task complete {}",
-        task.identifier
-    )
+pub fn completion_pending_text(label: &str, pr: Option<&TaskPr>, error: Option<&str>) -> String {
+    if let Some(hold) = pr.and_then(TaskPr::completion_hold) {
+        return match hold.wait(label) {
+            Some(wait) => {
+                format!("{wait}. After a merge outside Loopflow, run lf work complete {label}")
+            }
+            None => hold.refusal(),
+        };
+    }
+    match error {
+        Some(reason) => {
+            format!("{label} could not complete: {reason}. Retry: lf work complete {label}")
+        }
+        None => format!("{label} is ready to complete; run lf work complete {label}"),
+    }
 }
 
 async fn settle_completion(store: &SharedStore, task: &mut Task, request: i64) -> OpsResult<()> {
@@ -2825,9 +2833,24 @@ async fn settle_completion(store: &SharedStore, task: &mut Task, request: i64) -
         if task_work_status(store, task).await? == WorkStatus::Abandoned {
             return Err(task_error("An abandoned Task cannot be completed"));
         }
-        reconcile_task_pr_observation(store, task, crate::ops::pr::PrReadFreshness::Cached).await?;
-        if let Some(refusal) = task_completion_refusal(store, task).await? {
-            return Err(task_error(refusal));
+        let pr =
+            reconcile_task_pr_observation(store, task, crate::ops::pr::PrReadFreshness::Cached)
+                .await?;
+        if let Some(reason) = store
+            .sqlite
+            .stacked_completion_refusal(pr.as_ref())
+            .map_err(task_error)?
+        {
+            return Err(task_error(reason));
+        }
+        if let Some(hold) = pr.as_ref().and_then(TaskPr::completion_hold) {
+            if matches!(hold, loopflow_model::delivery::CompletionHold::Closed(_)) {
+                return Err(task_error(hold.refusal()));
+            }
+            return store
+                .sqlite
+                .set_completion_error(&task.id, request, None)
+                .map_err(task_error);
         }
         match store
             .complete_task(task, request)
@@ -2853,7 +2876,7 @@ async fn settle_completion(store: &SharedStore, task: &mut Task, request: i64) -
     if let Err(error) = &result {
         store
             .sqlite
-            .fail_task_completion(&task.id, request, &error.to_string())
+            .set_completion_error(&task.id, request, Some(&error.to_string()))
             .map_err(task_error)?;
     }
     result
@@ -2882,29 +2905,7 @@ async fn finish_completion(store: &SharedStore, task: &Task) -> OpsResult<()> {
 // ---------------------------------------------------------------------------
 
 fn completion_refusal(pr: Option<&TaskPr>) -> Option<String> {
-    let pr = pr?;
-    let describe = |reason: &str| match pr.github() {
-        Some(github) => format!("PR #{} {reason}", github.number),
-        None => format!("The pull request {reason}"),
-    };
-    Some(match pr.phase() {
-        PrPhase::Merged | PrPhase::Working => return None,
-        PrPhase::Publishing => {
-            "The pull request has not opened; merge it once it does, or abandon the Task".into()
-        }
-        PrPhase::Abandoned => {
-            describe("was closed without merging; publish again or abandon the Task")
-        }
-        _ => describe("has not merged; merge it or abandon the Task"),
-    })
-}
-
-pub(crate) async fn task_completion_refusal(
-    store: &SharedStore,
-    task: &Task,
-) -> OpsResult<Option<String>> {
-    let pr = store.active_task_pr(&task.id).await.map_err(task_error)?;
-    recorded_completion_refusal(store, pr.as_ref())
+    pr?.completion_hold().map(|hold| hold.refusal())
 }
 
 pub fn recorded_completion_refusal(

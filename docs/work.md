@@ -567,6 +567,7 @@ $ lf work complete LOO-12
 LOO-12 will complete when PR #1979 merges
 ```
 
+`lf work show LOO-12` shows the queued request under `completion:`.
 The Task completes automatically when `lf land` or `auto` merges the PR. After
 a merge outside Loopflow, run `lf work complete LOO-12` again to settle it; to
 cancel a queued request, run `lf work reopen LOO-12`. If the PR closed without

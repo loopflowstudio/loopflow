@@ -156,6 +156,7 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
             children,
             reason,
         } => {
+            use loopflow_execution::ops::task::TaskCompletion;
             let completion = loopflow_execution::ops::task::task_complete(
                 repo,
                 issue,
@@ -168,18 +169,20 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
                 let completed = super::waves::task_completed(completion)?;
                 writeln!(io.output, "{}", serde_json::to_string_pretty(&completed)?)?;
             } else {
-                writeln!(io.output, "{} done", completion.label)?;
-                let destination = completion
-                    .rehomed_to
-                    .as_ref()
-                    .map(super::work::label)
-                    .transpose()?;
-                write_child_completions(
-                    io.output,
-                    &completion.children,
-                    destination.as_deref(),
-                    1,
-                )?;
+                match completion {
+                    TaskCompletion::Waiting { wait, .. } => writeln!(io.output, "{wait}")?,
+                    TaskCompletion::Done {
+                        label,
+                        children,
+                        rehomed_to,
+                        ..
+                    } => {
+                        writeln!(io.output, "{label} done")?;
+                        let destination =
+                            rehomed_to.as_deref().map(super::work::label).transpose()?;
+                        write_child_completions(io.output, &children, destination.as_deref(), 1)?;
+                    }
+                }
             }
             Ok(())
         }

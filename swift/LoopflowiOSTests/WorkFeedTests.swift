@@ -82,7 +82,7 @@ actor HeldServer: ServerCarrier {
     private(set) var transcriptSubscriptions: [JSONValue] = []
     /// Each write's `children`, `"null"` when it sent none.
     private(set) var children: [String] = []
-    private var refusal: String?
+    private var refusal: (sentence: String, code: String, machine: String?)?
     private var missingCheckout: String?
     private var unconfirmed: UUID?
 
@@ -326,7 +326,9 @@ actor HeldServer: ServerCarrier {
         return true
     }
 
-    func refuse(_ message: String) { refusal = message }
+    func refuse(_ message: String, code: String = "conflict", machine: String? = nil) {
+        refusal = (message, code, machine)
+    }
     func acceptNextWrite() throws {
         let id = try XCTUnwrap(heldWrites.first)
         heldWrites.removeFirst()
@@ -538,7 +540,8 @@ actor HeldServer: ServerCarrier {
             children.append(operation?["children"] as? String ?? "null")
             if refuseMissingCheckout(id) { return }
             if let refusal {
-                deliver(["type": "error", "id": id as Any, "code": "conflict", "machine": NSNull(), "sentence": refusal,
+                deliver(["type": "error", "id": id as Any, "code": refusal.code, "machine": refusal.machine as Any,
+                         "sentence": refusal.sentence,
                          "data": NSNull(), "revisions": NSNull()])
             } else {
                 heldWrites.append(try XCTUnwrap(id))

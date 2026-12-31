@@ -458,7 +458,7 @@ struct WorkDesktopTests {
             await composer.submit(to: workWindow, target: target)
             #expect(composer.draft == "Keep this draft" && composer.draftTarget == target)
             #expect(!composer.busy && composer.receipt == nil)
-            #expect(workWindow.notices.current?.text == "No live Sessions match this Steer target.")
+            #expect(workWindow.notices.current?.text == "Steer couldn’t be sent: No live Sessions match this Steer target.")
         }
     }
 

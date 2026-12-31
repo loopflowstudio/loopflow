@@ -407,7 +407,8 @@ struct WorkStoreTests {
             #expect(window.sidebarEntries.contains { $0.id == work })
             #expect(window.canvas == (navigateToPortfolio ? .portfolio : page))
             #expect(store.canSetAttended(work))
-            #expect(window.notices.current?.text == "Unattend · Owner refused the change")
+            let title = store.projection.title(for: .work(work))
+            #expect(window.notices.current?.text == "\(title) couldn't be unattended: Owner refused the change")
         }
     }
 
@@ -437,7 +438,11 @@ struct WorkStoreTests {
 
         #expect(!store.attendedWork.contains(work))
         #expect(window.state.visits == previousVisits)
-        #expect(window.notices.current?.text == "Attend · \(failure.localizedDescription)")
+        let title = store.projection.title(for: .work(work))
+        let expected = code == .outcomeUnknown
+            ? "\(title) may not have been attended. Owner did not confirm Open"
+            : "\(title) couldn't be attended: Owner did not confirm Open"
+        #expect(window.notices.current?.text == expected)
         #expect(await fixture.callCount == 1)
     }
 
@@ -564,8 +569,8 @@ struct WorkStoreTests {
         #expect(report.unavailability == .sentence("unreachable", machine: "offline"))
     }
 
-    @Test(.timeLimit(.minutes(1)))
-    func unconfirmedUnattendKeepsTheGuessUntilTheOwnerReports() async throws {
+    @Test(.timeLimit(.minutes(1)), arguments: [true, false])
+    func unconfirmedUnattendKeepsTheGuessUntilTheOwnerReports(local: Bool) async throws {
         let fixture = try WorkFixtureTransport()
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -576,7 +581,9 @@ struct WorkStoreTests {
         let opened = try state(initial, attended: true, at: initial.observedAt)
         let fresh = try state(opened, attended: true, at: UnixSeconds(rawValue: opened.observedAt.rawValue + 1))
         await fixture.publishState(.live(value: opened), to: owner)
-        let unconfirmed = ServerError(code: "outcome_unknown", failure: .sentence("Owner did not confirm Close"), data: .null)
+        let unconfirmed: any Error = local
+            ? UnconfirmedWrite("The link was lost.")
+            : ServerError(code: "outcome_unknown", failure: .sentence("Owner did not confirm Close"), data: .null)
         await fixture.handleAttendWrites { _, _, _ in throw unconfirmed }
         let store = WorkStore(transport: fixture, directory: directory)
         let window = store.window()
@@ -591,7 +598,8 @@ struct WorkStoreTests {
             #expect(!(await closing.value))
             #expect(!store.attendedWork.contains(work))
             #expect(window.canvas == .work(work))
-            #expect(window.notices.current?.text == "Unattend · \(FailureText(unconfirmed).line)")
+            let title = store.projection.title(for: .work(work))
+            #expect(window.notices.current?.text == "\(title) may not have been unattended. \(unconfirmed.localizedDescription)")
 
             await fixture.publishState(.cached(at: fresh.observedAt, value: fresh), to: owner)
             try await awaitWorkChange { store.machines[owner]?.state == fresh }

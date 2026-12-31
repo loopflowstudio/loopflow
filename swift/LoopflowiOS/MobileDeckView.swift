@@ -322,7 +322,7 @@ struct MobileDeckView: View {
         } catch is CancellationError {
         } catch {
             if !Task.isCancelled {
-                feed.notices.post(Notice(error.localizedDescription, key: "work-link"))
+                feed.notices.post(Notice("Link couldn’t be opened", failure: machineConnectionMessage(error), key: "work-link"))
             }
         }
     }

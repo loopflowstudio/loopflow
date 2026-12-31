@@ -953,8 +953,7 @@ fn project_for_work(
     if created || changed.contains(&"parent_id") {
         conn.prepare_cached(
             "UPDATE tasks AS w SET project_id=COALESCE(
-                (SELECT p.id FROM projects p WHERE p.wave_id=parent.id
-                 ORDER BY p.id='proj_' || replace(p.wave_id,'-','') DESC,p.created_at,p.id LIMIT 1),
+                (SELECT p.id FROM projects p WHERE p.wave_id=parent.id),
                 parent.project_id)
              FROM tasks parent WHERE w.id=?1 AND parent.id=w.parent_task_id AND w.short_name IS NULL",
         )?.execute([id])?;
@@ -1290,14 +1289,6 @@ pub(super) fn read_project(
     conn.prepare_cached("UPDATE work_links SET synced_at=?2 WHERE id=?1 AND synced_at IS NOT ?2")?
         .execute(params![link, observed_at])?;
     Ok(())
-}
-
-/// The released Project handle for readers that still use projects.id.
-pub(super) fn project_handle(work: &str) -> String {
-    format!(
-        "(SELECT p.id FROM projects p WHERE p.wave_id={work}
-          ORDER BY p.id='proj_' || replace(p.wave_id,'-','') DESC,p.created_at,p.id LIMIT 1)"
-    )
 }
 
 pub(super) fn inherited_project_in(

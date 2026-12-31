@@ -434,20 +434,16 @@ fn write_record(
     let mut current = changes.iter().rev().copied().chain(before.iter());
     let send = matches!(origin, WriteOrigin::Local | WriteOrigin::Spoke(Some(_)));
     let (owner, comment) = match target {
-        RecordTarget::Project(project) => {
+        RecordTarget::Project(_) => {
             let work = current
                 .find_map(|value| match value {
                     WorkValue::ProjectWave(work) => Some(work),
                     _ => None,
                 })
                 .ok_or_else(missing_identity)?;
-            // Only the held Project writes through to the Work. Released
-            // Projects still send edits to their trackers.
             let wave = WaveId::parse(work.as_str())?;
-            if super::children::held_wave_project_in(conn, &wave)?.as_ref() == Some(project) {
-                save_project_work(conn, id, &wave, &before, &columns, origin)?;
-                record_change(conn, "tasks", work.as_str(), &changes, origin, false)?;
-            }
+            save_project_work(conn, id, &wave, &before, &columns, origin)?;
+            record_change(conn, "tasks", work.as_str(), &changes, origin, false)?;
             if !send || created {
                 return Ok(changed);
             }

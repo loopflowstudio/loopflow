@@ -690,10 +690,10 @@ fn accept_project(
             edits,
         )
     };
-    let handle = super::work_records::project_handle("?1");
     let id: Option<String> = tx
-        .prepare_cached(&format!("SELECT {handle}"))?
-        .query_row([&work], |row| row.get(0))?;
+        .prepare_cached(super::children::PROJECT_BY_WAVE)?
+        .query_row([&work], |row| row.get(0))
+        .optional()?;
     let retired = tracker_actions::reconcile_in(
         tx,
         &tracker_actions::ActionOwner::Project(work.clone()),
@@ -793,8 +793,7 @@ fn apply_items(
         })?
         .collect::<Result<Vec<_>, _>>()?;
     drop(query);
-    let handle = super::work_records::project_handle("?1");
-    let mut project_handle = tx.prepare_cached(&format!("SELECT {handle}"))?;
+    let mut project_handle = tx.prepare_cached(super::children::PROJECT_BY_WAVE)?;
     let state_history = match &read {
         IssueRead::StateHistory(id, history) => Some((id.as_str(), *history)),
         _ => None,
@@ -820,7 +819,9 @@ fn apply_items(
         let Some(Edit::TaskProject(project)) = edits.last_mut() else {
             unreachable!("membership reconciliation preserves the field");
         };
-        *project = project_handle.query_row([project.as_ref()], |row| row.get(0))?;
+        *project = project_handle
+            .query_row([project.as_ref()], |row| row.get(0))
+            .optional()?;
         if updating {
             edits.retain(|edit| !matches!(edit, Edit::TaskRank(_)));
         }
@@ -2084,80 +2085,6 @@ mod tests {
                 .unwrap(),
             Some(replacement.id)
         );
-    }
-
-    #[test]
-    fn a_second_project_a_released_writer_adds_never_becomes_the_waves() {
-        use crate::planning_sync::TrackerKind::Linear;
-
-        let dir = tempfile::tempdir().unwrap();
-        let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
-        let own = crate::test_fixture::project(&store, "/repo", "billing");
-        // A released build makes a Project per chapter; this one is older.
-        let chapter = loopflow_model::durable::ProjectId::new();
-        store
-            .conn
-            .lock()
-            .unwrap()
-            .execute(
-                "INSERT INTO projects(id,wave_id,created_at,updated_at,description,project_name,project_slug)
-                 VALUES(?1,?2,0,0,'','billing — Chapter 2','billing-2')",
-                params![chapter.as_str(), own.wave_id],
-            )
-            .unwrap();
-
-        let wave_project = || store.project_of_wave(&own.wave_id).unwrap().unwrap().id;
-        assert_eq!(wave_project(), own.id);
-        assert_eq!(store.wave_project(&own.wave_id).unwrap(), own.id);
-        let task = loopflow_model::id::WorkId::new();
-        let repository = crate::test_fixture::repository(&store, "/repo");
-        {
-            let mut conn = store.conn.lock().unwrap();
-            let tx = conn.transaction().unwrap();
-            crate::sqlite::children::create_task_in(
-                &tx,
-                &crate::work::task::NewTask {
-                    parent_task_id: None,
-                    repository_id: repository,
-                    id: task.clone(),
-                    project_id: None,
-                    title: "Local".into(),
-                    description: String::new(),
-                    due_date: None,
-                },
-                Some(&own.wave_id),
-            )
-            .unwrap();
-            tx.commit().unwrap();
-        }
-        assert_eq!(
-            store.task(&task).unwrap().unwrap().project_id,
-            Some(own.id.clone())
-        );
-
-        let snapshot = inventory();
-        super::link_wave_project_in(&store, &own.wave_id, &snapshot.project, 1, Linear).unwrap();
-        assert_eq!(
-            store
-                .project_by_tracker_id(&snapshot.project.id)
-                .unwrap()
-                .unwrap()
-                .id,
-            own.id
-        );
-        let issue = &snapshot.items[0];
-        super::accept_linear_issue_in(&store, "/repo", issue, Some(&snapshot.project), 2, Linear)
-            .unwrap();
-        assert_eq!(
-            store.task_by_issue(&issue.id).unwrap().unwrap().project_id,
-            Some(own.id.clone())
-        );
-        assert!(store
-            .project(&chapter)
-            .unwrap()
-            .unwrap()
-            .tracker_id
-            .is_none());
     }
 
     #[test]

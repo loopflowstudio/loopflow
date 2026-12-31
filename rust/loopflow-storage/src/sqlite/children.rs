@@ -1295,11 +1295,10 @@ impl SqliteStore {
 
     pub fn project_by_tracker_id(&self, external: &str) -> StoreResult<Option<Project>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        let handle = super::work_records::project_handle("l.work_id");
         let project = conn
             .prepare_cached(&format!(
-                "{PROJECT_COLUMNS} WHERE p.id=(
-                     SELECT {handle} FROM repository_plans r
+                "{PROJECT_COLUMNS} WHERE p.wave_id=(
+                     SELECT l.work_id FROM repository_plans r
                      CROSS JOIN work_links l ON l.repo_id=r.id JOIN tasks w ON w.id=l.work_id
                      WHERE l.external_id=?1 AND l.domain='tracker' AND l.external_kind='project'
                        AND l.unlinked_at IS NULL AND w.abandoned_at IS NULL AND r.selected=1
@@ -1353,16 +1352,13 @@ impl SqliteStore {
     /// The Wave's Project record, once one has been made.
     pub fn project_of_wave(&self, wave: &WaveId) -> StoreResult<Option<Project>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        match held_wave_project_in(&conn, wave)? {
-            Some(id) => Ok(Some(project_in(&conn, &id)?)),
-            None => Ok(None),
-        }
+        let mut query = conn.prepare_cached(&format!("{PROJECT_COLUMNS} WHERE wave_id=?1"))?;
+        Ok(query.query_row([wave], map_project_row).optional()?)
     }
 
     pub fn list_projects(&self) -> StoreResult<Vec<Project>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        let mut statement =
-            conn.prepare(&format!("{PROJECT_COLUMNS} ORDER BY wave_id,created_at,id"))?;
+        let mut statement = conn.prepare(&format!("{PROJECT_COLUMNS} ORDER BY wave_id"))?;
         let projects = statement
             .query_map([], map_project_row)?
             .collect::<Result<Vec<_>, _>>()?;
@@ -2120,19 +2116,15 @@ pub(crate) fn wave_project_in(conn: &Connection, wave: &WaveId) -> StoreResult<P
     Ok(id)
 }
 
-/// The Wave's Project, once one is made. A released writer can still add a
-/// second Project to a Wave until the unique index on `projects.wave_id`
-/// ships; the Wave's own record (`ProjectId::for_wave`) wins, else the oldest.
+pub(super) const PROJECT_BY_WAVE: &str = "SELECT id FROM projects WHERE wave_id=?1";
+
 pub(crate) fn held_wave_project_in(
     conn: &Connection,
     wave: &WaveId,
 ) -> StoreResult<Option<ProjectId>> {
     Ok(conn
-        .prepare_cached(
-            "SELECT id FROM projects WHERE wave_id=?1
-             ORDER BY id=?2 DESC, created_at, id LIMIT 1",
-        )?
-        .query_row(params![wave, ProjectId::for_wave(wave)], |row| row.get(0))
+        .prepare_cached(PROJECT_BY_WAVE)?
+        .query_row([wave], |row| row.get(0))
         .optional()?)
 }
 

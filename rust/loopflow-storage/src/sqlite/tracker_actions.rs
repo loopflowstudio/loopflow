@@ -695,20 +695,15 @@ fn field_baseline(
     let mut query = conn.prepare_cached(&format!(
         "SELECT {revision},{column} FROM {source} AND {presence}"
     ))?;
-    let baseline = query
-        .query_and_then(
-            params![owner.id(), tracker],
-            |row| -> StoreResult<PlanningBaseline> {
-                let value = Value::from(row.get::<_, Option<String>>(1)?);
-                Ok(PlanningBaseline {
-                    revision: row.get(0)?,
-                    value: serde_json::json!({"field": edit.field(), "value": value}),
-                })
-            },
-        )?
-        .next()
-        .transpose();
-    baseline
+    Ok(query
+        .query_row(params![owner.id(), tracker], |row| {
+            let value: Option<String> = row.get(1)?;
+            Ok(PlanningBaseline {
+                revision: row.get(0)?,
+                value: serde_json::json!({"field": edit.field(), "value": value}),
+            })
+        })
+        .optional()?)
 }
 
 fn action_baseline(

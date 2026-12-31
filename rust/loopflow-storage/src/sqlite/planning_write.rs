@@ -6,8 +6,7 @@ use crate::work::edit::WorkEdit;
 use crate::{StoreError, StoreResult};
 use loopflow_model::durable::{DurableDataError, MemoryId, ProjectId};
 use loopflow_model::id::{WaveId, WorkId};
-use loopflow_model::plan::CommentId;
-use loopflow_model::plan::{CommentContent, Disposition, WorkValue};
+use loopflow_model::plan::{CommentContent, CommentId, Disposition, WorkValue};
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -414,13 +413,15 @@ fn write_record(
     if changed && (table == "waves" || mirrored_disposition) {
         save_released_wave(conn, id)?;
     }
-    if table == "projects" && (changed || created || origin == WriteOrigin::Tracker) {
-        save_project_work(conn, id, &before, &columns, origin)?;
-    }
     if let Some((task, previous)) = previous_identifier {
         super::sessions::repair_task_titles_in(conn, task, previous.as_deref())?;
     }
-    if changed || created {
+    let refresh_project =
+        matches!(target, RecordTarget::Project(_)) && origin == WriteOrigin::Tracker;
+    if !changed && !created && !refresh_project {
+        return Ok(false);
+    }
+    if !matches!(target, RecordTarget::Project(_)) {
         if table == "work_memories" && !created {
             conn.prepare_cached(
                 "UPDATE work_memories SET updated_at=MAX(created_at,unixepoch()) WHERE id=?1",
@@ -429,53 +430,63 @@ fn write_record(
         }
         record_change(conn, table, id, &changes, origin, created)?;
     }
-    if matches!(origin, WriteOrigin::Local | WriteOrigin::Spoke(Some(_))) {
-        // A new comment is sent on its Task even though the insert already
-        // stored its content. Other new records travel in a creation action.
-        if created && matches!(target, RecordTarget::Comment(_)) {
-            changes = fields.iter().collect();
+
+    let mut current = changes.iter().rev().copied().chain(before.iter());
+    let send = matches!(origin, WriteOrigin::Local | WriteOrigin::Spoke(Some(_)));
+    let (owner, comment) = match target {
+        RecordTarget::Project(project) => {
+            let work = current
+                .find_map(|value| match value {
+                    WorkValue::ProjectWave(work) => Some(work),
+                    _ => None,
+                })
+                .ok_or_else(missing_identity)?;
+            // Only the held Project writes through to the Work. Released
+            // Projects still send edits to their trackers.
+            let wave = WaveId::parse(work.as_str())?;
+            if super::children::held_wave_project_in(conn, &wave)?.as_ref() == Some(project) {
+                save_project_work(conn, id, &wave, &before, &columns, origin)?;
+                record_change(conn, "tasks", work.as_str(), &changes, origin, false)?;
+            }
+            if !send || created {
+                return Ok(changed);
+            }
+            (ActionOwner::Project(work.clone()), None)
         }
-        let mut current = changes.iter().rev().copied().chain(before.iter());
-        let (owner, comment) = match target {
-            RecordTarget::Task(task) => (ActionOwner::Task(task.clone()), None),
-            RecordTarget::Project(_) if !created => {
-                let work = current
-                    .find_map(|value| match value {
-                        WorkValue::ProjectWave(work) => Some(work),
-                        _ => None,
-                    })
-                    .ok_or_else(missing_identity)?;
-                (ActionOwner::Project(work.clone()), None)
+        _ if !send => return Ok(changed),
+        RecordTarget::Task(task) => (ActionOwner::Task(task.clone()), None),
+        RecordTarget::Comment(comment) => {
+            let task = current
+                .find_map(|value| match value {
+                    WorkValue::CommentTask(task) => Some(task),
+                    _ => None,
+                })
+                .ok_or_else(missing_identity)?;
+            // The insert already stored the new comment's content.
+            if created {
+                changes = fields.iter().collect();
             }
-            RecordTarget::Comment(comment) => {
-                let task = current
-                    .find_map(|value| match value {
-                        WorkValue::CommentTask(task) => Some(task),
-                        _ => None,
-                    })
-                    .ok_or_else(missing_identity)?;
-                (ActionOwner::Task(task.clone()), Some(comment.as_str()))
+            (ActionOwner::Task(task.clone()), Some(comment.as_str()))
+        }
+        _ => return Ok(changed),
+    };
+    for change in changes {
+        match (&owner, change) {
+            (ActionOwner::Task(task), WorkValue::TaskPullRequest(pr))
+                if origin == WriteOrigin::Local
+                    || pr.phase == loopflow_model::plan::PublishedPrPhase::Open
+                    || publication.is_some_and(|old| old.url == pr.url) =>
+            {
+                let tracker = match origin {
+                    WriteOrigin::Spoke(tracker) => tracker,
+                    _ => None,
+                };
+                tracker_actions::queue_pr_link(conn, task, pr, publication, tracker)?;
             }
-            _ => return Ok(changed),
-        };
-        for change in changes {
-            match (&owner, change) {
-                (ActionOwner::Task(task), WorkValue::TaskPullRequest(pr))
-                    if origin == WriteOrigin::Local
-                        || pr.phase == loopflow_model::plan::PublishedPrPhase::Open
-                        || publication.is_some_and(|old| old.url == pr.url) =>
-                {
-                    let tracker = match origin {
-                        WriteOrigin::Spoke(tracker) => tracker,
-                        _ => None,
-                    };
-                    tracker_actions::queue_pr_link(conn, task, pr, publication, tracker)?;
-                }
-                _ if !created || comment.is_some() => {
-                    tracker_actions::enqueue_edit(conn, &owner, change, comment)?;
-                }
-                _ => {}
+            _ if !created || comment.is_some() => {
+                tracker_actions::enqueue_edit(conn, &owner, change, comment)?;
             }
+            _ => {}
         }
     }
     Ok(changed)
@@ -490,23 +501,6 @@ fn record_change(
     created: bool,
 ) -> StoreResult<()> {
     use WorkValue::*;
-    let owner: Option<String> = match table {
-        "projects" => conn
-            .prepare_cached("SELECT wave_id FROM projects WHERE id=?1")?
-            .query_row([id], |row| row.get(0))
-            .optional()?,
-        _ => Some(id.to_owned()),
-    };
-    let Some(owner) = owner else { return Ok(()) };
-    if table == "projects" {
-        let wave = loopflow_model::id::WaveId::parse(&owner)
-            .map_err(|error| StoreError::InvalidData(error.to_string()))?;
-        if !super::children::held_wave_project_in(conn, &wave)?
-            .is_some_and(|held| held.as_str() == id)
-        {
-            return Ok(());
-        }
-    }
     if table == "tasks"
         && (created
             || values.iter().any(|value| {
@@ -535,58 +529,32 @@ fn record_change(
             TaskPullRequest(_) => &["pull_request"],
             Disposition(_) => &["status", "ended_at"],
             ProjectStatus(_) => &["status"],
-            CommentTask(_) | CommentContent(_) | MemoryOwner(_) | MemoryText(_)
-            | MemoryCreatedAt(_) | MemorySource(_) | MemoryRetiredAt(_) => {
-                std::slice::from_ref(match value {
-                    MemoryOwner(_) => &"memory_owner",
-                    MemoryText(_) => &"memory_text",
-                    MemoryCreatedAt(_) => &"memory_created_at",
-                    MemorySource(_) => &"memory_source",
-                    MemoryRetiredAt(_) => &"memory_retired_at",
-                    CommentTask(_) => &"comment_task",
-                    _ => &"comment_content",
-                })
-            }
+            CommentTask(_) => &["comment_task"],
+            CommentContent(_) => &["comment_content"],
+            MemoryOwner(_) => &["memory_owner"],
+            MemoryText(_) => &["memory_text"],
+            MemoryCreatedAt(_) => &["memory_created_at"],
+            MemorySource(_) => &["memory_source"],
+            MemoryRetiredAt(_) => &["memory_retired_at"],
             _ => &[],
         })
         .copied()
         .collect::<Vec<_>>();
-    if (created && table != "projects") || !fields.is_empty() {
-        let target = if matches!(table, "waves" | "projects") {
-            "tasks"
-        } else {
-            table
-        };
-        super::plan_carriers::record_change(
-            conn,
-            target,
-            &owner,
-            &fields,
-            origin,
-            created && table != "projects",
-        )?;
+    if created || !fields.is_empty() {
+        let target = if table == "waves" { "tasks" } else { table };
+        super::plan_carriers::record_change(conn, target, id, &fields, origin, created)?;
     }
     Ok(())
 }
 
-/// The held Project supplies prose to its named Work and tracker identity to
-/// its link. Released Project rows still carry tracker actions.
 fn save_project_work(
     conn: &Connection,
     id: &str,
+    wave: &WaveId,
     before: &[WorkValue],
     columns: &BTreeMap<String, serde_json::Value>,
     origin: WriteOrigin,
 ) -> StoreResult<()> {
-    use loopflow_model::id::WaveId;
-    let wave: WaveId = conn
-        .prepare_cached("SELECT wave_id FROM projects WHERE id=?1")?
-        .query_row([id], |row| row.get(0))?;
-    if !super::children::held_wave_project_in(conn, &wave)?.is_some_and(|held| held.as_str() == id)
-    {
-        return Ok(());
-    }
-
     let mut work = BTreeMap::new();
     for (project_field, work_field) in [
         ("project_summary", "issue_title"),
@@ -626,7 +594,7 @@ fn save_project_work(
             unlink_project_work(conn, wave.as_str(), previous, origin)?;
         }
     }
-    save_project_link(conn, id, &wave, origin)
+    save_project_link(conn, id, wave, origin)
 }
 
 pub(super) fn unlink_project_work(

@@ -5,7 +5,7 @@ use std::path::Path;
 use loopflow_model::id::WorkId;
 use loopflow_storage::execution::TaskState;
 use loopflow_storage::pr_landing::PrLandingState;
-use loopflow_storage::session::{SessionWork, WorkSource};
+use loopflow_storage::session::SessionWork;
 use loopflow_storage::sqlite::{
     machine_state::{WorkspaceFacts, WorkspacePr},
     OpenWork, SqliteStore,
@@ -249,7 +249,6 @@ fn attempt(
         let work = SessionWork {
             task_id: Some(work.clone()),
             wave_id: task.wave_id.clone(),
-            source: WorkSource::Checkout,
         };
         super::sync_execution::resolve_sync_conflict(
             repo,

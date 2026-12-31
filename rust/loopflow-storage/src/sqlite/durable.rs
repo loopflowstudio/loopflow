@@ -475,10 +475,7 @@ mod durable_store_tests {
 
     use super::super::sessions::{reserve_session_in, session_in};
 
-    use loopflow_model::id::WorkId;
-
-    use crate::session::WorkSource;
-    use loopflow_model::id::WaveId;
+    use loopflow_model::id::{WaveId, WorkId};
 
     use crate::work::task::TaskEventKind;
     use crate::work::wave::Wave;
@@ -641,8 +638,7 @@ mod durable_store_tests {
             )
         });
         barrier.wait();
-        let mut input = unpublished_conversation(Some(task_id), None, 100);
-        input.work_source = Some(WorkSource::Checkout);
+        let input = unpublished_conversation(Some(task_id), None, 100);
         let saved = reserve_session_in(&tx, input, None).unwrap();
         tx.commit().unwrap();
         assert_eq!(writer.join().unwrap().unwrap(), 1);
@@ -715,7 +711,7 @@ mod durable_store_tests {
             .unwrap()
         };
         conn.execute(
-            "UPDATE agent_sessions SET task_id=?2,wave_id=?3,work_source='bound' WHERE id=?1",
+            "UPDATE agent_sessions SET task_id=?2,wave_id=?3,bound_at=100 WHERE id=?1",
             rusqlite::params![
                 orphan.id.as_str(),
                 bound_task.as_str(),
@@ -724,7 +720,7 @@ mod durable_store_tests {
         )
         .unwrap();
         conn.execute(
-            "UPDATE agent_sessions SET task_id=?2,work_source='bound' WHERE id=?1",
+            "UPDATE agent_sessions SET task_id=?2,bound_at=100 WHERE id=?1",
             rusqlite::params![wave_only.id.as_str(), bound_task.as_str()],
         )
         .unwrap();

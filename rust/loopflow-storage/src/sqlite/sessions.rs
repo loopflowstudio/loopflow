@@ -6,7 +6,7 @@ use std::path::Path;
 
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 
-use crate::session::{LfSession, PrimaryScope, TitleSource, WorkSource};
+use crate::session::{LfSession, PrimaryScope, TitleSource};
 use crate::{StoreError, StoreResult};
 
 use super::{graph_inventory::WAITING_AT_BREAKPOINT, SqliteStore};
@@ -379,15 +379,15 @@ const REPOSITORY_OWNER: &str = "(SELECT r.id FROM repository_plans r
 
 const SESSION_SELECT: &str = concat!("SELECT s.id,c.receipt_key AS artifact_key,s.title,s.title_source,
     s.completed_at,s.created_at,s.request,s.interactive,s.repo,
-    s.task_id,s.wave_id,", session_graph!(), " AS graph_lf_process_id,s.work_source,s.bound_at,
+    s.task_id,s.wave_id,", session_graph!(), " AS graph_lf_process_id,s.bound_at,
     s.input_published,s.cwd,s.skill,s.provider,s.model,", session_step!("node"), " AS node,", session_step!("iterations"), " AS iterations,json_extract(c.payload,'$.caller_key') AS caller_artifact_key,s.current_capture,s.opened_at FROM agent_sessions s LEFT JOIN session_inputs c ON c.seq=s.current_capture");
 
 fn read_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoreResult<LfSession>> {
     Ok((|| {
         Ok(LfSession {
-            captured: row.get(22)?,
+            captured: row.get(21)?,
             caller_artifact_key: row
-                .get::<_, Option<String>>(21)?
+                .get::<_, Option<String>>(20)?
                 .map(|id| crate::session_record::parse_artifact_key(&id))
                 .transpose()
                 .map_err(invalid)?,
@@ -411,19 +411,15 @@ fn read_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoreResult<LfSessi
                 .transpose()
                 .map_err(invalid)?,
             graph_lf_process_id: row.get(11)?,
-            work_source: row
-                .get::<_, Option<String>>(12)?
-                .map(|source| serde_json::from_value(serde_json::Value::String(source)))
-                .transpose()?,
-            bound_at: row.get(13)?,
-            input_published: row.get(14)?,
-            cwd: row.get::<_, String>(15)?.into(),
-            skill: row.get(16)?,
-            provider: row.get(17)?,
-            model: row.get(18)?,
-            node: row.get(19)?,
+            bound_at: row.get(12)?,
+            input_published: row.get(13)?,
+            cwd: row.get::<_, String>(14)?.into(),
+            skill: row.get(15)?,
+            provider: row.get(16)?,
+            model: row.get(17)?,
+            node: row.get(18)?,
             iterations: row
-                .get::<_, Option<String>>(20)?
+                .get::<_, Option<String>>(19)?
                 .map(|value| serde_json::from_str(&value))
                 .transpose()?,
         })
@@ -1058,35 +1054,33 @@ fn ensure_primary_session_in(
         return Ok(current);
     }
     let mut session = session;
-    if let PrimaryScope::Named(work) = scope {
-        // Released Wave primaries still reference waves. Other named Work
-        // already has a durable owner in tasks and needs no Wave row.
-        let released = conn
-            .prepare_cached("SELECT 1 FROM waves WHERE id=?1")?
-            .exists([work])?;
-        session.task_id = (!released).then(|| work.clone());
-        session.wave_id = if released {
-            Some(loopflow_model::id::WaveId::parse(work.as_str()).map_err(invalid)?)
-        } else {
-            None
-        };
-        insert_session_in(conn, &mut session, caller_process, Some("wave"))?;
-    } else {
-        session = reserve_session_in(conn, session, caller_process)?;
-    }
-    let marked = match scope {
-        PrimaryScope::Named(_) => return Ok(session),
-        PrimaryScope::Repository(_) => conn.execute(
-            "UPDATE agent_sessions SET primary_scope='repository' WHERE id=?1",
-            [&session.id],
-        )?,
-        PrimaryScope::Task(task) => mark_task_primary_in(conn, task, &session.id, "")?,
-    };
-    if marked != 1 {
-        return Err(StoreError::InvalidData(format!(
-            "Session {} did not become its scope's primary",
-            session.id
-        )));
+    match scope {
+        PrimaryScope::Named(work) => {
+            // Released Wave primaries still reference waves. Other named Work
+            // already has a durable owner in tasks and needs no Wave row.
+            let released = conn
+                .prepare_cached("SELECT 1 FROM waves WHERE id=?1")?
+                .exists([work])?;
+            session.task_id = (!released).then(|| work.clone());
+            session.wave_id = if released {
+                Some(loopflow_model::id::WaveId::parse(work.as_str()).map_err(invalid)?)
+            } else {
+                None
+            };
+            insert_session_in(conn, &mut session, caller_process, Some("wave"))?;
+        }
+        PrimaryScope::Repository(_) => {
+            insert_session_in(conn, &mut session, caller_process, Some("repository"))?;
+        }
+        PrimaryScope::Task(task) => {
+            session = reserve_session_in(conn, session, caller_process)?;
+            if mark_task_primary_in(conn, task, &session.id, "")? != 1 {
+                return Err(StoreError::InvalidData(format!(
+                    "Session {} did not become its scope's primary",
+                    session.id
+                )));
+            }
+        }
     }
     Ok(session)
 }
@@ -1154,7 +1148,6 @@ pub struct PendingInput {
     model: Option<String>,
     interactive: bool,
     truncated: bool,
-    work_source: Option<String>,
     captured: Option<i64>,
     thread: Option<AgentSessionId>,
     turn: Option<String>,
@@ -1207,9 +1200,14 @@ pub(super) fn bind_session_in(
             )));
         }
         conn.execute(
-                "UPDATE agent_sessions SET task_id=?2,wave_id=?3,work_source='bound',bound_at=?4 WHERE id=?1",
-                params![id, task.as_str(), wave.as_ref().map(loopflow_model::id::WaveId::as_str), crate::rows::now_unix()],
-            )?;
+            "UPDATE agent_sessions SET task_id=?2,wave_id=?3,bound_at=?4 WHERE id=?1",
+            params![
+                id,
+                task.as_str(),
+                wave.as_ref().map(loopflow_model::id::WaveId::as_str),
+                crate::rows::now_unix()
+            ],
+        )?;
     }
     repair_session_title_in(conn, id, None)
 }
@@ -1858,11 +1856,7 @@ impl SqliteStore {
                     coalesce(s.cwd,json_extract(cs.row,'$.cwd'),''),coalesce(s.repo,json_extract(cs.row,'$.repo')),
                     coalesce(s.skill,json_extract(cs.row,'$.skill')),coalesce(s.provider,json_extract(cs.row,'$.provider')),
                     coalesce(s.model,json_extract(cs.row,'$.model')),coalesce(s.interactive,json_extract(cs.row,'$.interactive'),0),
-                    total > MAX(?8,unfinished),CASE WHEN copy.rowid IS NULL THEN COALESCE((SELECT json_extract(payload,'$.work_source') FROM session_inputs WHERE seq=eligible.captured),
-                        CASE WHEN eligible.captured=s.current_capture AND s.bound_at IS NULL THEN s.work_source END)
-                    WHEN copy.kind='session_event' THEN COALESCE(json_extract(json_extract(copy.row,'$.payload'),'$.work_source'),
-                        CASE WHEN eligible.captured=json_extract(cs.row,'$.current_capture') AND json_extract(cs.row,'$.bound_at') IS NULL
-                        THEN json_extract(cs.row,'$.work_source') END) END,
+                    total > MAX(?8,unfinished),
                     eligible.captured,eligible.thread,eligible.turn,eligible.latest,
                     CASE WHEN eligible.captured=coalesce(s.current_capture,json_extract(cs.row,'$.current_capture'))
                         THEN coalesce(s.skill_version,json_extract(cs.row,'$.skill_version')) END,
@@ -1901,11 +1895,11 @@ impl SqliteStore {
                     .flatten();
                 inputs.push(PendingInput {
                     copy: row
-                        .get::<_, Option<String>>(21)?
+                        .get::<_, Option<String>>(20)?
                         .map(|origin| -> rusqlite::Result<_> {
                             Ok((
                                 loopflow_model::durable::MachineId::from_raw(origin),
-                                row.get(22)?,
+                                row.get(21)?,
                             ))
                         })
                         .transpose()?,
@@ -1924,12 +1918,11 @@ impl SqliteStore {
                     model: row.get(12)?,
                     interactive: row.get(13)?,
                     truncated: row.get::<_, Option<bool>>(14)?.unwrap_or(false),
-                    work_source: row.get(15)?,
-                    captured: row.get(16)?,
-                    thread: row.get(17)?,
-                    turn: row.get(18)?,
-                    latest: row.get(19)?,
-                    skill_version: row.get(20)?,
+                    captured: row.get(15)?,
+                    thread: row.get(16)?,
+                    turn: row.get(17)?,
+                    latest: row.get(18)?,
+                    skill_version: row.get(19)?,
                 });
             }
             inputs
@@ -1973,7 +1966,6 @@ impl SqliteStore {
             model,
             interactive,
             truncated: _,
-            work_source,
             captured,
             thread,
             turn,
@@ -2009,9 +2001,6 @@ impl SqliteStore {
             provider,
             model,
             interactive,
-            work_source: work_source
-                .map(|source| serde_json::from_value(serde_json::Value::String(source)))
-                .transpose()?,
         };
         let origin = copy.as_ref().map(|(origin, _)| origin);
         let history = match input.as_deref() {
@@ -2604,20 +2593,11 @@ pub(super) fn reserve_session_in(
     Ok(session)
 }
 
-/// A Session that names no Task or Wave takes its Task by the rule a Graph run
-/// does ([`super::task_work::starting_task_in`]), recorded now so a later move
-/// or a reused path changes nothing; the Task of the Session that started it
-/// arrives named, as declared. A primary for a repository or Wave declares
-/// its scope.
+/// Sessions without a Task or Wave inherit the checkout's Task at admission.
+/// Repository and Wave primaries bypass this lookup and keep their explicit scope.
 fn resolve_ancestry_in(conn: &Connection, session: &mut LfSession) -> StoreResult<()> {
-    if session.task_id.is_none()
-        && session.wave_id.is_none()
-        && matches!(session.work_source, None | Some(WorkSource::Checkout))
-    {
+    if session.task_id.is_none() && session.wave_id.is_none() {
         session.task_id = super::task_work::starting_task_in(conn, None, Some(&session.cwd), None)?;
-        if session.task_id.is_some() {
-            session.work_source = Some(WorkSource::Checkout);
-        }
     }
     if let Some(task) = &session.task_id {
         let wave = super::durable::task_wave_in(conn, task)?;
@@ -2726,7 +2706,7 @@ fn capture_in(
     };
     let payload = serde_json::json!({"artifact_key":session.artifact_key,
         "caller_key":session.caller_artifact_key,"cwd":session.cwd,"skill":session.skill,
-        "provider":session.provider,"model":session.model,"work_source":session.work_source});
+        "provider":session.provider,"model":session.model});
     conn.execute("INSERT INTO session_inputs(session_id,receipt_key,lf_process_id,task_id,wave_id,observed_at,payload)
         VALUES(?1,?2,?3,?4,?5,?6,?7)",
         params![session.id,session.artifact_key,process,session.task_id.as_ref().map(WorkId::as_str),
@@ -2746,9 +2726,9 @@ fn insert_session_in(
     }
     conn.execute(
         "INSERT INTO agent_sessions(id,title,title_source,completed_at,
-        created_at,request,interactive,repo,task_id,wave_id,work_source,bound_at,
+        created_at,request,interactive,repo,task_id,wave_id,bound_at,
         input_published,cwd,skill,provider,model,primary_scope)
-        VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)",
+        VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)",
         params![
             session.id,
             session.title,
@@ -2763,12 +2743,6 @@ fn insert_session_in(
                 .wave_id
                 .as_ref()
                 .map(loopflow_model::id::WaveId::as_str),
-            session
-                .work_source
-                .map(serde_json::to_value)
-                .transpose()?
-                .as_ref()
-                .and_then(serde_json::Value::as_str),
             session.bound_at,
             session.input_published,
             session.cwd.to_string_lossy(),
@@ -2864,7 +2838,6 @@ impl SqliteStore {
                 task_id: None,
                 wave_id: None,
                 graph_lf_process_id: None,
-                work_source: None,
                 bound_at: None,
                 interactive: true,
                 repo: None,

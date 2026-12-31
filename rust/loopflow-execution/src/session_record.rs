@@ -1057,7 +1057,6 @@ pub(crate) fn project_input_history(
         task_id: session.task_id.clone(),
         wave_id: session.wave_id.clone(),
         task_identifier: names.1,
-        work_source: session.work_source,
         wave_name: names.0,
         providers,
         task_pr_id: manifest

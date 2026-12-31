@@ -10,7 +10,7 @@ use super::{
     lock_session_process, publish_prepared_input, session_not_found, surface, SessionRecord,
 };
 use crate::repository::location;
-use crate::session::{conversation, LfSession, PrimaryScope, WorkSource};
+use crate::session::{conversation, LfSession, PrimaryScope};
 use crate::store::SharedStore;
 use loopflow_model::durable::WorkStatus;
 use loopflow_model::id::WorkId;
@@ -61,7 +61,6 @@ pub async fn ensure(
     let session = match &work {
         Some(work) => LfSession {
             repo: Some(repo.to_string()),
-            work_source: Some(WorkSource::Declared),
             ..conversation(
                 repo.as_path(),
                 "wave/session",
@@ -144,7 +143,6 @@ async fn record_task_primary(
     let candidate = LfSession {
         task_id: Some(task.id.clone()),
         wave_id: task.wave_id.clone(),
-        work_source: Some(WorkSource::Declared),
         request,
         ..conversation(cwd, "task/session", task.title.clone(), wave)?
     };
@@ -394,7 +392,6 @@ fn repository_session(repo: &crate::repository::CanonicalRepo) -> Result<LfSessi
         .unwrap_or_else(|| repo.to_string());
     Ok(LfSession {
         repo: Some(repo.to_string()),
-        work_source: Some(WorkSource::Declared),
         ..conversation(repo.as_path(), "repo/session", title, None)?
     })
 }
@@ -508,11 +505,6 @@ mod tests {
             let session = store.session(&first.id).await.unwrap().unwrap();
             assert_eq!(session.skill.as_deref(), Some("repo-session"));
             assert_eq!((session.wave_id, session.task_id), (None, None));
-            // Managed like Task and Wave conversations: held, with hooks.
-            assert_eq!(
-                session.work_source,
-                Some(crate::session::WorkSource::Declared)
-            );
 
             // A Wave's conversation in the same repository is a separate scope.
             let ambient_wave = wave(&store, &repo).await;

@@ -270,23 +270,12 @@ impl Fixture {
     }
 
     /// Original input attribution, independent of a later conversation binding.
-    fn run_parents(&self, run_id: &str) -> (Option<String>, Option<String>, Option<String>) {
+    fn run_parents(&self, run_id: &str) -> (Option<String>, Option<String>) {
         self.db()
             .query_row(
-                "SELECT CASE WHEN m.seq IS NOT NULL THEN m.task_id ELSE s.task_id END,
-                    CASE WHEN m.seq IS NOT NULL THEN m.wave_id ELSE s.wave_id END,
-                    CASE WHEN m.seq IS NULL OR (s.bound_at IS NULL
-                              AND m.task_id IS s.task_id AND m.wave_id IS s.wave_id)
-                         THEN s.work_source
-                         ELSE coalesce(json_extract(m.payload,'$.evidence.subjects[0].source'),
-                            CASE WHEN m.task_id IS s.task_id AND m.wave_id IS s.wave_id THEN s.work_source END)
-                    END
-                 FROM agent_sessions s JOIN session_inputs i ON i.session_id=s.id
-                 LEFT JOIN history.session_history m ON m.session_id=s.id
-                    AND m.receipt_key=i.receipt_key||':manifest.json'
-                 WHERE i.receipt_key=?1",
+                "SELECT task_id,wave_id FROM session_inputs WHERE receipt_key=?1",
                 [run_id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .unwrap_or_else(|error| panic!("Capture {run_id} has no attribution: {error}"))
     }
@@ -801,7 +790,7 @@ fn conversation_keeps_its_name_and_identity_until_completed() {
     );
     assert_eq!((source.as_str(), completed), ("generated", false));
     assert_eq!(title, "Review parser");
-    assert_eq!(fixture.run_parents(&first_run), (None, None, None));
+    assert_eq!(fixture.run_parents(&first_run), (None, None));
 
     let listed = fixture.sessions();
     assert_eq!(listed.len(), 1, "{listed:?}");
@@ -912,8 +901,6 @@ fn inventory_scopes_before_paging_and_keeps_worktree_repository_identity() {
             task_id: (index >= 110).then(|| task.task.id.clone()),
             wave_id: None,
             graph_lf_process_id: None,
-            work_source: (index >= 110)
-                .then_some(loopflow_execution::session::WorkSource::Declared),
             bound_at: None,
             id: id.clone().into(),
             artifact_key: Some(uuid::Uuid::new_v4().simple().to_string()),
@@ -1539,34 +1526,30 @@ fn provider_parentage_does_not_assign_work_outside_its_checkout() {
     .unwrap();
     // Synthetic provider provenance crosses real public CLI admission. The
     // same causal parent may issue taskless, checkout-bound or explicitly selected work.
-    for (cwd, args, expected, source, declaration) in [
-        (fixture.repo.path(), LAUNCH.to_vec(), None, None, false),
+    for (cwd, args, expected, declaration) in [
+        (fixture.repo.path(), LAUNCH.to_vec(), None, false),
         (
             fixture.repo.path(),
             LAUNCH.to_vec(),
             Some(task.task.id.to_string()),
-            Some("declared"),
             true,
         ),
         (
             task_path.as_path(),
             LAUNCH.to_vec(),
             Some(task.task.id.to_string()),
-            Some("checkout"),
             true,
         ),
         (
             sibling_path.as_path(),
             LAUNCH.to_vec(),
             Some(sibling.id.to_string()),
-            Some("checkout"),
             true,
         ),
         (
             fixture.repo.path(),
             BOUND_LAUNCH.to_vec(),
             Some(task.task.id.to_string()),
-            Some("declared"),
             true,
         ),
     ] {
@@ -1583,7 +1566,6 @@ fn provider_parentage_does_not_assign_work_outside_its_checkout() {
         let capture = fixture.launches().last().unwrap().clone();
         let work = fixture.run_parents(&capture);
         assert_eq!(work.0, expected);
-        assert_eq!(work.2.as_deref(), source);
     }
     // A stale provider keeps its original causal parent and grants no Work.
     attachment::claim_session_attachment(&store, &session, Some(&attachment), &origin).unwrap();
@@ -1597,7 +1579,7 @@ fn provider_parentage_does_not_assign_work_outside_its_checkout() {
     assert_eq!(fixture.launches().len(), before + 1);
     assert_eq!(
         fixture.run_parents(fixture.launches().last().unwrap()),
-        (None, None, None)
+        (None, None)
     );
 }
 

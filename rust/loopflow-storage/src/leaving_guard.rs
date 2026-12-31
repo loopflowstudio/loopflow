@@ -19,7 +19,6 @@ use rusqlite::Connection;
 /// Marked leaving while production still reads them, each until its Task
 /// removes the last read.
 const STILL_READ: &[(&str, &str)] = &[
-    ("agent_sessions.work_source", "LOO-836"),
     // Fixtures write the rows a released lf does; the bridge triggers read them.
     ("processes", "LOO-965"),
     // Released peers still exchange a Project's Initiatives in plan records.
@@ -199,6 +198,8 @@ mod tests {
         let conn = store.conn.lock().unwrap();
         for sql in [
             "SELECT issue_title, branch FROM tasks",
+            "SELECT work_source FROM agent_sessions",
+            "UPDATE agent_sessions SET work_source='bound'",
             "SELECT * FROM work_pane_layouts",
             "SELECT * FROM dashboards",
             "SELECT * FROM dashboard_arrangements",

@@ -1329,7 +1329,6 @@ fn connection_session(home: &Path, cwd: &Path) -> loopflow_execution::session::L
             task_id: None,
             wave_id: None,
             graph_lf_process_id: None,
-            work_source: None,
             bound_at: None,
             id: "connection-proof".into(),
             artifact_key: Some(uuid::Uuid::new_v4().simple().to_string()),

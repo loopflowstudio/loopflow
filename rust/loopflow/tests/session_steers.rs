@@ -202,15 +202,14 @@ fn a_bare_skill_in_a_task_checkout_takes_a_steer_and_asks_no_server() {
     let output = launch_startup_proof(&repo, home.path(), None);
     assert_launched(&output, home.path());
     let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
-    let (counted, source): (String, String) = db
+    let counted: String = db
         .query_row(
-            "SELECT task_id,work_source FROM agent_sessions WHERE provider_thread='startup-native'",
+            "SELECT task_id FROM agent_sessions WHERE provider_thread='startup-native'",
             [],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| r.get(0),
         )
         .unwrap();
     assert_eq!(counted, task.task.id.to_string());
-    assert_eq!(source, "checkout");
     let delivered: Option<i64> = db
         .query_row("SELECT delivered_at FROM steer_delivered", [], |r| r.get(0))
         .unwrap();

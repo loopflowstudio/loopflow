@@ -893,7 +893,6 @@ mod tests {
     use serde_json::json;
 
     use super::TranscriptTurn;
-    use crate::session::WorkSource::{Bound, Checkout, Declared};
     use crate::sqlite::sessions::HistorySelection;
     use crate::sqlite::SqliteStore;
 
@@ -932,35 +931,20 @@ mod tests {
         };
         let task_wave = task.wave_id.as_ref();
         let task_owner = Some(&task.id);
-        for (source, session_task, wave, bound_at, turns) in [
+        for (session_task, wave, bound_at, turns) in [
+            (task_owner, task_wave, None, &[("launch", 100)][..]),
             (
-                Some(Declared),
-                task_owner,
-                task_wave,
-                None,
-                &[("declared", 100)][..],
-            ),
-            (
-                Some(Checkout),
-                task_owner,
-                task_wave,
-                None,
-                &[("checkout", 100)][..],
-            ),
-            (
-                Some(Bound),
                 task_owner,
                 task_wave,
                 Some(101),
                 &[("before", 100), ("at", 101)][..],
             ),
-            (None, None, task_wave, None, &[("wave", 100)][..]),
-            (None, None, None, None, &[("repo", 100)][..]),
+            (None, task_wave, None, &[("wave", 100)][..]),
+            (None, None, None, &[("repo", 100)][..]),
         ] {
             let mut session =
                 crate::test_fixture::conversation(None, session_task.cloned(), wave.cloned());
             session.repo = Some("/repo".into());
-            session.work_source = source;
             session.bound_at = bound_at;
             let session = store.create_session_prepared(session, None).unwrap();
             for &(id, started_at) in turns {
@@ -1005,13 +989,10 @@ mod tests {
             turns.sort();
             turns
         };
-        assert_eq!(
-            list(HistorySelection::LocalWork(&work)),
-            ["at", "checkout", "declared"]
-        );
+        assert_eq!(list(HistorySelection::LocalWork(&work)), ["at", "launch"]);
         assert_eq!(
             list(HistorySelection::LocalWork(&repo)),
-            ["at", "before", "checkout", "declared", "repo", "wave"]
+            ["at", "before", "launch", "repo", "wave"]
         );
     }
 

@@ -383,6 +383,19 @@ struct WorkPaletteTests {
         #expect(observed == LoopflowPalette.light.definition.stage)
     }
 
+    @Test("Floating shadows keep the theme tint at light and dark opacities")
+    func floatingShadow() {
+        let environment = EnvironmentValues()
+        #expect(LoopflowPalette.light.shadow.resolve(in: environment).opacity == 0.12)
+        #expect(LoopflowPalette.dark.shadow.resolve(in: environment).opacity == 0.22)
+
+        var colors = LoopflowPalette.light.definition
+        colors.shadow = ThemeRGB(0x34291F)
+        var expected = colors.shadow.color.resolve(in: environment)
+        expected.opacity = 0.12
+        #expect(LoopflowPalette(colors).shadow.resolve(in: environment) == expected)
+    }
+
     @Test("The Notice panel wraps messages and diagnostics to three lines within its window")
     @MainActor
     func noticeSize() {

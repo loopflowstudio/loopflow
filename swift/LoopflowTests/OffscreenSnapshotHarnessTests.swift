@@ -120,6 +120,7 @@ struct OffscreenSnapshotHarnessTests {
         case themeBanner = "LoopflowMac.WorkWindowView · Theme problems"
         case fileAccess = "LoopflowMac.SettingsWindow · Machines"
         case files = "LoopflowMac.WorkWindowView · Files"
+        case workNoticeRefusal = "LoopflowMac.WorkWindowView · Refused completion"
         case memorySave = "LoopflowMac.WorkMemoryView · Unconfirmed save"
         case fileSource = "LoopflowMac.WorkSourceView"
         case fresh = "LoopflowMac.WorkWindowView · Fresh repository"
@@ -189,7 +190,7 @@ struct OffscreenSnapshotHarnessTests {
         var stage: WorkflowStage? {
             switch scene {
             case .fresh: .fresh
-            case .work, .themeBanner, .indexAll, .repoScope, .workScope, .nestedScope, .collapsedScope, .workArea,
+            case .work, .workNoticeRefusal, .themeBanner, .indexAll, .repoScope, .workScope, .nestedScope, .collapsedScope, .workArea,
                  .live, .files, .palette, .shell, .staleShell, .endedShell, .staleTUI, .disconnectedTUI,
                  .disconnectedEndTUI, .replacedTUI, .endedTUI: .live
             case .kickoff, .clean: .kickoff
@@ -312,6 +313,7 @@ struct OffscreenSnapshotHarnessTests {
         ] + portfolio + repositories + refusals + cards + companion
         static let all = detailed + [
             workArea,
+            Surface(group: "desktop", name: "work-notice-refusal", scene: .workNoticeRefusal, viewports: [("narrow", 840, 560)]),
             Surface(group: "desktop", name: "routing-failure", scene: .routingFailure, viewports: [("pane", 440, 380)]),
             Surface(group: "desktop", name: "pane-failures", scene: .paneFailures, viewports: [("pane", 440, 560)]),
             Surface(group: "desktop", name: "session-terminal-failure", scene: .sessionTerminalFailure, viewports: [("pane", 640, 620)]),
@@ -437,6 +439,14 @@ struct OffscreenSnapshotHarnessTests {
                 fixture.page?.navigate(to: .init(place: .portfolio))
             case .changes, .queuedTUI, .queuedCheckpointTUI:
                 try await fixture.seedNotes(surface.scene)
+            case .workNoticeRefusal:
+                let window = try #require(fixture.page)
+                let transport = try #require(window.store.transport as? WorkFixtureTransport)
+                let id = try #require(window.store.projection.workID(for: window.canvas))
+                await transport.handleTriageWrites { _, work in
+                    throw RegistryQueryError("\(work.rawValue) has open children; pass --children rehome or --children abandon")
+                }
+                await window.triage(.complete, works: [id])
             case .shellCloseFailure:
                 let window = try #require(fixture.page)
                 let transport = try #require(window.store.transport as? WorkFixtureTransport)
@@ -678,7 +688,8 @@ struct OffscreenSnapshotHarnessTests {
                             if surface.scene == .shell { try? GhosttyManager.shared.applyTheme(previousTheme) }
                         }
                         switch surface.scene {
-                        case .work, .repoScope, .workScope, .nestedScope, .collapsedScope, .fresh, .live, .kickoff, .land:
+                        case .work, .workNoticeRefusal, .repoScope, .workScope, .nestedScope, .collapsedScope,
+                             .fresh, .live, .kickoff, .land:
                             workWindow.showCompanion(.brief)
                             visible = stage.brief
                         case .clean: workWindow.showCompanion(.changes); visible = "No changes"
@@ -697,10 +708,14 @@ struct OffscreenSnapshotHarnessTests {
                         case .workflow: workWindow.showCompanion(.workflow); visible = "Earlier workflows"
                         default: throw RegistryQueryError("Unknown Companion scene")
                         }
+                        let alsoVisible: String? = switch surface.scene {
+                        case .changes, .land: stage.question
+                        case .workNoticeRefusal: try #require(workWindow.notices.event?.text)
+                        default: nil
+                        }
                         bitmap = try await renderMounted(WorkWindowView(window: workWindow),
                             press: nil, visible: visible, size: size, theme: theme, density: density,
-                            openPalette: openPalette,
-                            alsoVisible: surface.scene == .changes || surface.scene == .land ? stage.question : nil)
+                            openPalette: openPalette, alsoVisible: alsoVisible)
                         if surface.scene == .palette { workWindow.switcher.cancel() }
                         if surface.scene == .shell { workWindow.toggleShell() }
                     } else {

@@ -2869,26 +2869,22 @@ async fn finish_completion(store: &SharedStore, task: &Task) -> OpsResult<()> {
 
 fn completion_refusal(pr: Option<&TaskPr>) -> Option<String> {
     let pr = pr?;
-    let reason = match pr.phase() {
-        PrPhase::Merged => return None,
-        PrPhase::Working => {
-            return Some(
-                "No pull request has been published; publish and merge one, or abandon the Task"
-                    .into(),
-            );
-        }
-        PrPhase::Publishing => {
-            return Some(
-                "The pull request has not opened; merge it once it does, or abandon the Task"
-                    .into(),
-            );
-        }
-        PrPhase::Abandoned => "was closed without merging; publish again or abandon the Task",
-        _ => "has not merged; merge it or abandon the Task",
-    };
-    Some(match pr.github() {
+    let describe = |reason: &str| match pr.github() {
         Some(github) => format!("PR #{} {reason}", github.number),
         None => format!("The pull request {reason}"),
+    };
+    Some(match pr.phase() {
+        PrPhase::Merged => return None,
+        PrPhase::Working => {
+            "No pull request has been published; publish and merge one, or abandon the Task".into()
+        }
+        PrPhase::Publishing => {
+            "The pull request has not opened; merge it once it does, or abandon the Task".into()
+        }
+        PrPhase::Abandoned => {
+            describe("was closed without merging; publish again or abandon the Task")
+        }
+        _ => describe("has not merged; merge it or abandon the Task"),
     })
 }
 

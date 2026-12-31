@@ -3074,47 +3074,45 @@ fn publication(number: Option<u32>) -> PrPublication {
 
 #[tokio::test]
 async fn completion_refusal_tracks_the_blocking_pr_phase() {
-    let repo = loopflow_test_support::TestRepo::new();
-    let fx = task_fixture_at("WORK-1", repo.path().into()).await;
+    let fx = task_fixture("WORK-1").await;
     let mut pr = fx.store.active_task_pr(&fx.task.id).await.unwrap().unwrap();
-    assert_eq!(super::completion_refusal(None), None);
-    let published = Some(publication(Some(1979)));
-    let closed = Some(time::OffsetDateTime::now_utc());
-    for (publication, abandoned_at, merge_commit, expected) in [
-        (None, None, None, Some(UNPUBLISHED)),
-        (
-            Some(publication(None)),
-            None,
-            None,
-            Some("The pull request has not opened; merge it once it does, or abandon the Task"),
-        ),
-        (
-            published.clone(),
-            None,
-            None,
-            Some("PR #1979 has not merged; merge it or abandon the Task"),
-        ),
-        (
-            published.clone(),
-            closed,
-            None,
-            Some("PR #1979 was closed without merging; publish again or abandon the Task"),
-        ),
-        (
-            None,
-            closed,
-            None,
-            Some("The pull request was closed without merging; publish again or abandon the Task"),
-        ),
-        (published, None, Some("merged".into()), None),
-    ] {
-        pr.publication = publication;
-        pr.abandoned_at = abandoned_at;
-        pr.merge_commit = merge_commit;
-        let refusal = super::completion_refusal(Some(&pr));
+    let check = |pr: &TaskPr, expected: Option<&str>| {
+        let refusal = super::completion_refusal(Some(pr));
         assert_eq!(refusal.as_deref(), expected, "{:?}", pr.phase());
         assert_eq!(refusal.is_some(), pr.blocks_completion());
-    }
+    };
+
+    assert_eq!(super::completion_refusal(None), None);
+    check(&pr, Some(UNPUBLISHED));
+
+    pr.abandoned_at = Some(pr.created_at);
+    check(
+        &pr,
+        Some("The pull request was closed without merging; publish again or abandon the Task"),
+    );
+
+    pr.abandoned_at = None;
+    pr.publication = Some(publication(None));
+    check(
+        &pr,
+        Some("The pull request has not opened; merge it once it does, or abandon the Task"),
+    );
+
+    pr.publication = Some(publication(Some(1979)));
+    check(
+        &pr,
+        Some("PR #1979 has not merged; merge it or abandon the Task"),
+    );
+
+    pr.abandoned_at = Some(pr.created_at);
+    check(
+        &pr,
+        Some("PR #1979 was closed without merging; publish again or abandon the Task"),
+    );
+
+    pr.abandoned_at = None;
+    pr.merge_commit = Some("merged".into());
+    check(&pr, None);
 }
 
 #[test]
@@ -3132,12 +3130,12 @@ fn completion_pending_follows_publication_without_a_retry() {
         let mut pr = fx.store.active_task_pr(&fx.task.id).await.unwrap().unwrap();
         pr.publication = Some(publication(Some(1979)));
         fx.store.update_task_pr(&pr).await.unwrap();
-        let snapshot = super::snapshot::read_task_snapshot(&fx.store, fx.task.clone(), |_| false).await.unwrap();
-        assert_eq!(
-            snapshot.completion_pending.as_deref(),
-            Some("Completion pending: PR #1979 has not merged; merge it or abandon the Task. Retry: lf task complete WORK-1")
-        );
     });
+    let snapshot = super::task_snapshot(&fx.task, |_| false).unwrap();
+    assert_eq!(
+        snapshot.completion_pending.as_deref(),
+        Some("Completion pending: PR #1979 has not merged; merge it or abandon the Task. Retry: lf task complete WORK-1")
+    );
 }
 
 #[test]

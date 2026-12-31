@@ -1,0 +1,48 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling serde v1.0.229
+   Compiling tokio-util v0.7.19
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a2db7a-surface-parent-pr/rust/loopflow-storage)
+   Compiling tower v0.5.3
+   Compiling tokio-rustls v0.26.4
+   Compiling schemars v1.2.2
+   Compiling ahash v0.8.12
+   Compiling h2 v0.4.13
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a2db7a-surface-parent-pr/rust/loopflow-definitions)
+   Compiling fluent-uri v0.4.1
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a2db7a-surface-parent-pr/rust/loopflow-model)
+   Compiling serde_yaml_ng v0.10.0
+   Compiling tower-http v0.6.11
+   Compiling serde_urlencoded v0.7.1
+   Compiling hyper v1.8.1
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a2db7a-surface-parent-pr/rust/loopflow-execution)
+   Compiling jsonschema-value v0.60.2
+   Compiling hyper-util v0.1.20
+   Compiling referencing v0.60.2
+   Compiling chrono v0.4.45
+   Compiling hyper-rustls v0.27.7
+   Compiling axum v0.8.9
+   Compiling tokio-tungstenite v0.30.0
+   Compiling reqwest v0.13.5
+   Compiling secrecy v0.8.0
+   Compiling email_address v0.2.9
+   Compiling loopflow-test-support v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a2db7a-surface-parent-pr/rust/loopflow-test-support)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a2db7a-surface-parent-pr/rust/loopflow)
+   Compiling jsonschema v0.60.2
+   Compiling loopflow-terminal v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a2db7a-surface-parent-pr/rust/loopflow-terminal)
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a2db7a-surface-parent-pr/rust/loopflow-harness)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 23s
+     Running unittests src/lib.rs (target/debug/deps/loopflow-2a256d5762033838)
+
+running 4 tests
+test pr_tests::task_complete_observes_a_manual_merge_despite_a_warm_open_pr_cache ... ok
+test pr_tests::task_complete_refreshes_a_parent_pr_before_asking_about_children ... ok
+test pr_tests::task_complete_keeps_parent_and_children_open_when_github_is_unavailable ... ok
+test pr_tests::task_complete_reports_the_open_pr_before_asking_about_children ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 790 filtered out; finished in 2.68s
+

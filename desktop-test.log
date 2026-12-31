@@ -1,0 +1,29 @@
+Another instance of SwiftPM (PID: 26025) is already running using '/Users/jack/.lf/workspaces/loopflow-306e2db2/a2db7a-surface-parent-pr/swift/.build', waiting until that process has finished execution...[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-31 03:23:14.763.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-31 03:23:14.764.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-31 03:23:14.764.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-31 03:23:14.764.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite WorkDesktopNavigationTests started.
+◇ Test unmergedParentKeepsSelectionAndShowsTheRefusalWithoutAQuestion() started.
+✔ Test unmergedParentKeepsSelectionAndShowsTheRefusalWithoutAQuestion() passed after 0.012 seconds.
+◇ Test freshlyMergedParentOpensTheChildQuestionOnRecheck() started.
+✔ Test freshlyMergedParentOpensTheChildQuestionOnRecheck() passed after 0.005 seconds.
+◇ Test mixedBatchAsksOnlyAboutTheParentThatCanComplete() started.
+✔ Test mixedBatchAsksOnlyAboutTheParentThatCanComplete() passed after 0.005 seconds.
+◇ Test parentQuestionHoldsWholeSelectionAndOnlyLeavesAreUndoable() started.
+✔ Test parentQuestionHoldsWholeSelectionAndOnlyLeavesAreUndoable() passed after 0.005 seconds.
+◇ Test selectedChildCompletesFirstOrPromptsOnFailure(fail:) started.
+◇ Test case passing 1 argument fail → false to selectedChildCompletesFirstOrPromptsOnFailure(fail:) started.
+◇ Test case passing 1 argument fail → true to selectedChildCompletesFirstOrPromptsOnFailure(fail:) started.
+✔ Test selectedChildCompletesFirstOrPromptsOnFailure(fail:) with 2 test cases passed after 0.009 seconds.
+◇ Test mixedDestinationsShareOneChoiceAndKeepTheFailureNotice() started.
+✔ Test mixedDestinationsShareOneChoiceAndKeepTheFailureNotice() passed after 0.005 seconds.
+◇ Test unseenGrandchildReopensOnlyTheParentAndKeepsLeafUndo() started.
+✔ Test unseenGrandchildReopensOnlyTheParentAndKeepsLeafUndo() passed after 0.005 seconds.
+✔ Suite WorkDesktopNavigationTests passed after 0.048 seconds.
+✔ Test run with 7 tests in 1 suite passed after 0.048 seconds.

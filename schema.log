@@ -1,0 +1,92 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling syn v3.0.3
+   Compiling stable_deref_trait v1.2.1
+   Compiling siphasher v1.0.4
+   Compiling fastrand v2.3.0
+   Compiling tokio v1.50.0
+   Compiling tracing v0.1.44
+   Compiling phf_shared v0.14.0
+   Compiling yoke v0.8.1
+   Compiling phf_generator v0.14.0
+   Compiling serde_derive v1.0.229
+   Compiling zerovec v0.11.5
+   Compiling futures-macro v0.3.34
+   Compiling zerotrie v0.2.3
+   Compiling tinystr v0.8.2
+   Compiling potential_utf v0.1.4
+   Compiling thiserror-impl v2.0.21
+   Compiling icu_collections v2.1.1
+   Compiling icu_locale_core v2.1.1
+   Compiling futures-util v0.3.34
+   Compiling serde_json v1.0.151
+   Compiling icu_provider v2.1.1
+   Compiling phf_macros v0.14.0
+   Compiling ref-cast-impl v1.0.27
+   Compiling thiserror v2.0.21
+   Compiling serde_derive_internals v0.30.0
+   Compiling new_debug_unreachable v1.0.6
+   Compiling rustls v0.23.37
+   Compiling serde v1.0.229
+   Compiling rusqlite v0.40.2
+   Compiling schemars_derive v1.2.2
+   Compiling tokio-util v0.7.19
+   Compiling phf v0.14.0
+   Compiling ref-cast v1.0.27
+   Compiling icu_properties v2.1.2
+   Compiling icu_normalizer v2.1.1
+   Compiling phf_codegen v0.14.0
+   Compiling string_cache_codegen v0.11.2
+   Compiling precomputed-hash v0.1.1
+   Compiling h2 v0.4.13
+   Compiling web_atoms v0.3.0
+   Compiling schemars v1.2.2
+   Compiling idna_adapter v1.2.1
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a2db7a-surface-parent-pr/rust/loopflow-storage)
+   Compiling idna v1.1.0
+   Compiling hyper v1.8.1
+   Compiling num-traits v0.2.19
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a2db7a-surface-parent-pr/rust/loopflow-model)
+   Compiling string_cache v0.11.0
+   Compiling dtoa v1.0.11
+   Compiling clap_derive v4.6.7
+   Compiling dtoa-short v0.3.5
+   Compiling tower v0.5.3
+   Compiling hyper-util v0.1.20
+   Compiling tokio-rustls v0.26.4
+   Compiling url v2.5.8
+   Compiling tendril v0.5.1
+   Compiling cssparser-macros v0.7.1
+   Compiling derive_more-impl v2.1.1
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a2db7a-surface-parent-pr/rust/loopflow-definitions)
+   Compiling derive_more v2.1.1
+   Compiling serde_yaml_ng v0.10.0
+   Compiling tungstenite v0.30.0
+   Compiling cssparser v0.38.0
+   Compiling markup5ever v0.40.0
+   Compiling tower-http v0.6.11
+   Compiling hyper-rustls v0.27.7
+   Compiling clap v4.6.7
+   Compiling rustls-platform-verifier v0.6.2
+   Compiling servo_arc v0.5.0
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a2db7a-surface-parent-pr/rust/loopflow-execution)
+   Compiling reqwest v0.13.5
+   Compiling tracing-subscriber v0.3.23
+   Compiling selectors v0.41.0
+   Compiling chrono v0.4.45
+   Compiling html5ever v0.40.1
+   Compiling tokio-tungstenite v0.30.0
+   Compiling serde_urlencoded v0.7.1
+   Compiling secrecy v0.8.0
+   Compiling async-trait v0.1.92
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a2db7a-surface-parent-pr/rust/loopflow)
+   Compiling ego-tree v0.11.1
+   Compiling scraper v0.29.0
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a2db7a-surface-parent-pr/rust/loopflow-harness)
+   Compiling loopflow-terminal v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a2db7a-surface-parent-pr/rust/loopflow-terminal)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 09s
+     Running `target/debug/lf server describe --json`

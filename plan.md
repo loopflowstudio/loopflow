@@ -117,10 +117,13 @@ Probed directly on both `WebPage` and `WKWebView` with the offline `WKContentRul
 1. Built in `965c5d2a09` — isolated, per-document notice on Desktop and Mobile. All 50 Desktop Review and Design tests, the Simulator test and the Swift boundary check passed.
 2. Built in `965c5d2a09` — guide and retention comment aligned. Inspected all nine PNGs in `.lf/scratch/screenshots/{desktop,ios}/` across Dark, Light and Terracotta. Desktop capture was scoped to the new scene, then the full fixture list was restored and rebuilt.
 
+3. Built concept review at `76fbd65afc` — advance. Code matches the noun inventory; every item in the headless acceptance list has a passing test in `.lf/scratch/compress-desktop.log` / `compress-mobile.log`. Full affected suites left to `gate` and CI.
+
 ## Deferred findings
 
 For `ship-review`. None blocks this work.
 
 - **"Compiled page" means two things.** `scratch::is_compiled_page` accepts every `.html` that is not `.page.html`, so retention and `lf work review` carry hand-written pages despite the name. Separate outcome, about an hour: rename `is_compiled_page` / `compiled_page_paths` / `CompiledPage` toward "review page".
 - **Unfollowable remedy on landed pages.** A retained page of merged Work has no checkout to rewrite, yet shows "use data: URIs, or lf page build…". Telling live from retained needs a new parameter on both hosts (`bridge: nil` also describes a live hand-written page). The real fix is retention copying captures (`questions.md` #4). Real case: the 37 retained catalogs.
+- **Note (speculative): image forms the filter does not read.** The script reads `src`, `href` or `data`. An `<img>` with only `srcset`, a `<picture>` source, `<embed>` and SVG `<image href>` fail silently; a page whose `onerror` swaps in a `data:` fallback still raises the notice. No page on this Machine does either.
 - **Note (speculative): the author is an agent, the reader is a person.** A static detector in `lf page show` would reach the author but duplicates the DOM as source of truth. Wait for a real page that it would have fixed.

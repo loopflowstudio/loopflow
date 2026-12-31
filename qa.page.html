@@ -1,0 +1,14 @@
+
+<h1>QA: sibling-file notice in Review</h1>
+<h2>Walked</h2>
+<ul>
+<li>Desktop WebKit (<code>WorkReviewTests/reviewPageReports</code>, 2 tests / 7 cases pass): relative <code>&lt;img&gt;</code> shows the notice, reload with a <code>data:</code> URI clears it; stylesheet, iframe, video, audio source, object and script siblings each show it.</li>
+<li>Rendered PNGs inspected (Desktop wide/narrow and iPhone Simulator) across Dark, Light and Terracotta: neutral callout above the page, no stripe or icon, no leaked paths or IDs.</li>
+</ul>
+<h2>Fixes</h2><p>None needed.</p>
+<h2>Not reached</h2>
+<ul><li>A real hand-written page from a live checkout in a running Desktop app; covered by the WebKit tests instead.</li>
+<li>Late-inserted <code>&lt;link&gt;</code>/<code>&lt;video&gt;</code> and CSS <code>url()</code> show no notice (documented limit).</li></ul>
+<h2>Still rough</h2>
+<p>Retained pages of landed Work show a remedy that cannot be followed (deferred finding).</p>
+

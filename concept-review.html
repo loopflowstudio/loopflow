@@ -1153,160 +1153,222 @@ button.lf-mark-number {
 <main class="lf-page">
 <h1>Concept review: sibling files in hand-written Review pages</h1>
 
-<p><strong>Area:</strong> how bytes get into a Review page, across Desktop Review, Mobile Review, retained pages of landed Work, and browser loopback. <strong>Setup it serves:</strong> one laptop running Desktop with agents writing <code>.lf/scratch/**/*.html</code>, read again on an iPhone. This is a plan review: <code>HEAD</code> equals the base, no code exists yet. <code>plan.md</code> has no <code>## Review targets</code> section, so there is nothing to mark met or unmet.</p>
+<p><strong>Area:</strong> how bytes get into a Review page, across Desktop Review, Mobile Review, retained pages of landed Work, and browser loopback. <strong>Setup it serves:</strong> one laptop running Desktop with agents writing <code>.lf/scratch/**/*.html</code>, read again on an iPhone. This is a built review of <code>HEAD</code> (<code>76fbd65afc</code>) against base <code>1521878558</code>. <code>plan.md</code> has no <code>## Review targets</code> section, so there is nothing to mark met or unmet; the plan's headless acceptance list is checked instead.</p>
 
-<p><strong>Verdict:</strong> the direction holds — hint, no bridge. The plan's shape for the hint carried more state than the fact needs. Three changes are applied to <code>plan.md</code>; nothing here is irreversible (no wire shape, schema, or stored data).</p>
+<p><strong>Verdict: advance.</strong> The code now matches the domain in the area touched. The three fixes from the plan review (fact not count, one per-document type, sweep kept as yes/no) are all in the code. Nothing shipped here is irreversible: no wire shape, schema or stored data.</p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
-  <thead><tr><th>Domain concept</th><th>Code</th><th>Aligned?</th></tr></thead>
+  <thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Aligned?</th></tr></thead>
   <tbody>
     <tr>
       <td>A Review page shows only what it embeds, plus captures stamped by <code>lf page build</code>.</td>
-      <td><code>about:blank</code> + <code>ReviewPageRules.offline()</code>; <code>ReviewPageBridge</code> returns only stamped paths after SHA-256.</td>
-      <td>Yes. One rule, already stated in <code>docs/security.md</code> and <code>docs/surfaces.md</code>. The plan keeps it.</td>
+      <td><code>about:blank</code> + <code>ReviewPageRules.offline()</code>; <code>ReviewPageBridge</code> returns only stamped paths after SHA-256. Untouched by this branch.</td>
+      <td>Yes. No bridge was added; <code>docs/security.md</code> still holds as written.</td>
     </tr>
     <tr>
       <td>A page that breaks that rule says so.</td>
-      <td>Nothing today: broken-image glyphs, unstyled text, no explanation.</td>
-      <td>No. This is the gap the Task closes.</td>
+      <td><code>ReviewPageFileNotice</code> renders one neutral <code>InlineCallout</code> above the page on both hosts.</td>
+      <td>Yes.</td>
     </tr>
     <tr>
-      <td>"Did files beside this document fail to load" is a fact about <em>one loaded document</em>.</td>
-      <td>Plan stored it on <code>ReviewPageLinks</code>, which Desktop keeps alive across rewrites.</td>
-      <td>No. Biggest mismatch, below.</td>
+      <td>"Files beside this document failed to load" is a fact about <em>one loaded document</em>.</td>
+      <td>Desktop: <code>TaskHTMLView.Document</code> holds page, bridge and notice together, replaced as one value per rewrite. Mobile: <code>MobileReviewPage.Document</code> holds the notice in <code>@State</code> under <code>.id(html)</code>.</td>
+      <td>Yes. No reset, identity check or uninstall exists anywhere.</td>
     </tr>
     <tr>
-      <td>The fact is yes or no. No sibling ever loads.</td>
-      <td>Plan modeled a deduplicated count with a cap of 201 and four sentences.</td>
-      <td>No. The count is a lower bound by the plan's own documented limits.</td>
+      <td>The fact is yes or no.</td>
+      <td><code>private var isVisible = false</code>; the script posts <code>true</code> once and aborts both listeners.</td>
+      <td>Yes.</td>
     </tr>
     <tr>
       <td>Compiled page: built by <code>lf page build</code>, carries an <code>#lf-page</code> stamp.</td>
       <td><code>is_compiled_page</code>: any <code>.html</code> that is not <code>.page.html</code>.</td>
-      <td>No. Separate outcome, finding 4.</td>
+      <td>No, in Rust names only. The guides now say "Review pages" and "hand-written and compiled pages". Separate outcome, finding 1.</td>
     </tr>
   </tbody>
 </table>
 
-<h2>Biggest mismatch: a per-document fact on a per-view object</h2>
+<h2>What someone sees</h2>
 
-<p>Desktop creates <code>ReviewPageLinks</code> once and reuses it for every rewrite, because the link target and fragment belong to the view. The same function already creates a fresh bridge handler per rewrite, with a comment saying why:</p>
-
-<div class="lf-codeblock" data-path="swift/LoopflowMac/Views/TaskHTMLView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Views/TaskHTMLView.swift</span><span class="lf-codeblock-range">:135-150</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="135"><td class="lf-ln lf-ln-single">135</td><td>    private func show(_ html: String) async {</td></tr>
-<tr class="lf-code-row" data-line="136"><td class="lf-ln lf-ln-single">136</td><td>        let links = links ?? ReviewPageLinks(path: path, fragment: fragment, openLink: openLink)</td></tr>
-<tr class="lf-code-row" data-line="137"><td class="lf-ln lf-ln-single">137</td><td>        self.links = links</td></tr>
-<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td>        links.openLink = openLink</td></tr>
-<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>        // A rewritten document gets its own handler and image manifest.</td></tr>
-<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>        guard let rules = await ReviewPageRules.offline() else {</td></tr>
-<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>            rulesUnavailable = true</td></tr>
-<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>            return</td></tr>
-<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>        guard !Task.isCancelled else { return }</td></tr>
-<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>        let configuration = WebPage.Configuration()</td></tr>
-<tr class="lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td>        configuration.userContentController.add(rules)</td></tr>
-<tr class="lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td>        configuration.userContentController.keepEmbeddedPageFocusLocal()</td></tr>
-<tr class="lf-code-row" data-line="148"><td class="lf-ln lf-ln-single">148</td><td>        links.install(in: configuration.userContentController)</td></tr>
-<tr class="lf-code-row" data-line="149"><td class="lf-ln lf-ln-single">149</td><td>        let handler = bridge.map { LoopflowScriptMessageHandler(bridge: $0, path: path, html: html) }</td></tr>
-<tr class="lf-code-row" data-line="150"><td class="lf-ln lf-ln-single">150</td><td>        if let handler {</td></tr>
-</tbody></table></div></div>
-
-<p>The plan put missed files on the long-lived object. Everything it then added to <code>ReviewPageLinks</code> exists to make a view-lifetime object behave like a document-lifetime one. And none of it is about links.</p>
+<p>Captured by the <code>compress</code> pass at <code>HEAD</code>. The page content stays put when the notice appears; the same web view is kept (both tests assert identity).</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p><strong>Plan as written</strong> — <code>ReviewPageLinks</code> gains:</p>
-    <ul>
-      <li><code>reviewMissedFile</code> handler</li>
-      <li><code>activeController</code> identity check to drop late messages from the previous document</li>
-      <li><code>missedFiles: Set&lt;String&gt;</code>, capped at 201 in JS and Swift</li>
-      <li><code>missedFilesChanged</code> callback into view <code>@State</code></li>
-      <li>count reset in <code>show(_:)</code> and on <code>html</code> change</li>
-      <li><code>uninstall(from:)</code> called from <code>dismantleUIView</code></li>
-      <li><code>missedFilesNotice(count:)</code> with four branches</li>
-    </ul>
+    <p><strong>Desktop, Loopflow Light, 520 pt</strong></p>
+    <img width="1040" height="1440" data-lf-src="compress-desktop/desktop-work-review-missed-files-narrow-loopflow-light.png"  alt="Desktop Review with the notice Files beside this page did not load above a page whose image shows only its alt text">
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p><strong>Proposed (not yet code)</strong> — one new type beside it:</p>
-    <pre><code>@MainActor @Observable
-public final class ReviewPageMissedFiles: NSObject, WKScriptMessageHandler {
-    public private(set) var found = false
-    public static let sentence = "Files beside this page did not load"
-    public static let detail = "Review shows only what a page embeds: …"
-    public func install(in controller: WKUserContentController)
-}</code></pre>
-    <p>Hosts create one where they create the document. A rewrite gets a new one, so the notice starts absent with no reset. A late message from the old document flips an object nobody reads, so there is no identity check and no uninstall. The script posts once and removes its listener, so there is nothing to cap.</p>
+    <p><strong>Mobile, Loopflow Dark, 375 pt</strong></p>
+    <img width="1125" height="2532" data-lf-src="compress-ios/review-missed-files-Loopflow-Dark.png"  alt="Mobile Review with the same notice above the same page">
   
   </div>
 </div>
 
 
-<p><strong>What someone sees.</strong> Before: <em>14 files beside this page did not load</em>, where 14 leaves out CSS <code>url()</code> fonts and anything inserted late. After: <em>Files beside this page did not load</em>, which is true of every sibling on every host. The page itself already shows how much is broken.</p>
+<h2>Biggest mismatch, now closed: a per-document fact needed a per-document owner</h2>
+
+<p>At the base, Desktop kept the page and its bridge in two separate <code>@State</code> slots. The plan's first draft would have added a third fact to <code>ReviewPageLinks</code>, which lives across rewrites. The built code instead names the thing that was already there: one document.</p>
+
+<div class="lf-before-after">
+  <div class="lf-before-after-pane">
+    <div class="lf-before-after-label">Before</div>
+    
+    <p><strong>Base</strong> — page and bridge assigned separately</p>
+    <div class="lf-codeblock" data-path="swift/LoopflowMac/Views/TaskHTMLView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Views/TaskHTMLView.swift</span><span class="lf-codeblock-range">:95-104 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="95"><td class="lf-ln lf-ln-single">95</td><td>    @State private var displayedHTML: String?</td></tr>
+<tr class="lf-code-row" data-old-line="96"><td class="lf-ln lf-ln-single">96</td><td>    @State private var page: WebPage?</td></tr>
+<tr class="lf-code-row" data-old-line="97"><td class="lf-ln lf-ln-single">97</td><td>    @State private var document: ReviewPageBridge?</td></tr>
+<tr class="lf-code-row" data-old-line="98"><td class="lf-ln lf-ln-single">98</td><td>    @State private var links: ReviewPageLinks?</td></tr>
+<tr class="lf-code-row" data-old-line="99"><td class="lf-ln lf-ln-single">99</td><td>    @State private var rulesUnavailable = false</td></tr>
+<tr class="lf-code-row" data-old-line="100"><td class="lf-ln lf-ln-single">100</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="101"><td class="lf-ln lf-ln-single">101</td><td>    var body: some View {</td></tr>
+<tr class="lf-code-row" data-old-line="102"><td class="lf-ln lf-ln-single">102</td><td>        Group {</td></tr>
+<tr class="lf-code-row" data-old-line="103"><td class="lf-ln lf-ln-single">103</td><td>            if let page {</td></tr>
+<tr class="lf-code-row" data-old-line="104"><td class="lf-ln lf-ln-single">104</td><td>                WebView(page)</td></tr>
+</tbody></table></div></div>
+  
+  </div>
+  <div class="lf-before-after-pane">
+    <div class="lf-before-after-label">After</div>
+    
+    <p><strong>HEAD</strong> — one value, replaced whole</p>
+    <div class="lf-codeblock" data-path="swift/LoopflowMac/Views/TaskHTMLView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Views/TaskHTMLView.swift</span><span class="lf-codeblock-range">:95-110</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-add lf-code-row" data-line="95"><td class="lf-ln lf-ln-single">95</td><td>    private struct Document {</td></tr>
+<tr class="lf-add lf-code-row" data-line="96"><td class="lf-ln lf-ln-single">96</td><td>        let page: WebPage</td></tr>
+<tr class="lf-add lf-code-row" data-line="97"><td class="lf-ln lf-ln-single">97</td><td>        let bridge: ReviewPageBridge?</td></tr>
+<tr class="lf-add lf-code-row" data-line="98"><td class="lf-ln lf-ln-single">98</td><td>        let fileNotice: ReviewPageFileNotice</td></tr>
+<tr class="lf-add lf-code-row" data-line="99"><td class="lf-ln lf-ln-single">99</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="100"><td class="lf-ln lf-ln-single">100</td><td></td></tr>
+<tr class="lf-code-row" data-line="101"><td class="lf-ln lf-ln-single">101</td><td>    @State private var displayedHTML: String?</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>    @State private var page: WebPage?</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>    @State private var document: ReviewPageBridge?</td></tr>
+<tr class="lf-add lf-code-row" data-line="102"><td class="lf-ln lf-ln-single">102</td><td>    @State private var document: Document?</td></tr>
+<tr class="lf-code-row" data-line="103"><td class="lf-ln lf-ln-single">103</td><td>    @State private var links: ReviewPageLinks?</td></tr>
+<tr class="lf-code-row" data-line="104"><td class="lf-ln lf-ln-single">104</td><td>    @State private var rulesUnavailable = false</td></tr>
+<tr class="lf-code-row" data-line="105"><td class="lf-ln lf-ln-single">105</td><td></td></tr>
+<tr class="lf-code-row" data-line="106"><td class="lf-ln lf-ln-single">106</td><td>    var body: some View {</td></tr>
+<tr class="lf-code-row" data-line="107"><td class="lf-ln lf-ln-single">107</td><td>        Group {</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>            if let page {</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>                WebView(page)</td></tr>
+<tr class="lf-add lf-code-row" data-line="108"><td class="lf-ln lf-ln-single">108</td><td>            if let document {</td></tr>
+<tr class="lf-add lf-code-row" data-line="109"><td class="lf-ln lf-ln-single">109</td><td>                document.fileNotice.above(WebView(document.page))</td></tr>
+<tr class="lf-code-row" data-line="110"><td class="lf-ln lf-ln-single">110</td><td>            } else if rulesUnavailable {</td></tr>
+</tbody></table></div></div>
+  
+  </div>
+</div>
+
+
+<p>The whole notice is one type. The filter rejects empty strings, <code>#</code>, <code>//</code> and any scheme, so only a path beside the page can raise it.</p>
+
+<div class="lf-codeblock" data-path="swift/Loopflow/Views/ReviewPageRules.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/ReviewPageRules.swift</span><span class="lf-codeblock-range"></span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -1,3 +1,5 @@</td></tr>
+<tr class="lf-add lf-code-row" data-line="1"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1</td><td class="lf-sign">+</td><td>import LoopflowDesign</td></tr>
+<tr class="lf-add lf-code-row" data-line="2"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2</td><td class="lf-sign">+</td><td>import SwiftUI</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1" data-line="3"><td class="lf-ln lf-ln-old">1</td><td class="lf-ln lf-ln-new">3</td><td class="lf-sign"> </td><td>import WebKit</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2" data-line="4"><td class="lf-ln lf-ln-old">2</td><td class="lf-ln lf-ln-new">4</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="3" data-line="5"><td class="lf-ln lf-ln-old">3</td><td class="lf-ln lf-ln-new">5</td><td class="lf-sign"> </td><td>/// One compiled rule list blocks every network scheme for rendered pages.</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -22,6 +24,61 @@ public enum ReviewPageRules {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="22" data-line="24"><td class="lf-ln lf-ln-old">22</td><td class="lf-ln lf-ln-new">24</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="23" data-line="25"><td class="lf-ln lf-ln-old">23</td><td class="lf-ln lf-ln-new">25</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="24" data-line="26"><td class="lf-ln lf-ln-old">24</td><td class="lf-ln lf-ln-new">26</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="27"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">27</td><td class="lf-sign">+</td><td>/// Each loaded document owns its own result, including during a live rewrite.</td></tr>
+<tr class="lf-add lf-code-row" data-line="28"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">28</td><td class="lf-sign">+</td><td>@MainActor @Observable</td></tr>
+<tr class="lf-add lf-code-row" data-line="29"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">29</td><td class="lf-sign">+</td><td>public final class ReviewPageFileNotice: NSObject, WKScriptMessageHandler {</td></tr>
+<tr class="lf-add lf-code-row" data-line="30"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">30</td><td class="lf-sign">+</td><td>    static let sentence = &quot;Files beside this page did not load&quot;</td></tr>
+<tr class="lf-add lf-code-row" data-line="31"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">31</td><td class="lf-sign">+</td><td>    private var isVisible = false</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Private. Hosts cannot read or reset it; they can only place <code>above(_:)</code>.</td></tr>
+<tr class="lf-add lf-code-row" data-line="32"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">32</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="33"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">33</td><td class="lf-sign">+</td><td>    public func above(_ browser: some View) -&gt; some View {</td></tr>
+<tr class="lf-add lf-code-row" data-line="34"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">34</td><td class="lf-sign">+</td><td>        VStack(spacing: Spacing.sm) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="35"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">35</td><td class="lf-sign">+</td><td>            if isVisible {</td></tr>
+<tr class="lf-add lf-code-row" data-line="36"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">36</td><td class="lf-sign">+</td><td>                InlineCallout(Self.sentence,</td></tr>
+<tr class="lf-add lf-code-row" data-line="37"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">37</td><td class="lf-sign">+</td><td>                              detail: &quot;Embed files directly or use data: URIs. For PNG and JPEG files under .lf/scratch/, use lf page build.&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="38"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">38</td><td class="lf-sign">+</td><td>                              tone: .neutral)</td></tr>
+<tr class="lf-add lf-code-row" data-line="39"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">39</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="40"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">40</td><td class="lf-sign">+</td><td>            browser</td></tr>
+<tr class="lf-add lf-code-row" data-line="41"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">41</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="42"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">42</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="43"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">43</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="44"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">44</td><td class="lf-sign">+</td><td>    public func install(in controller: WKUserContentController) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="45"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">45</td><td class="lf-sign">+</td><td>        controller.add(self, contentWorld: .defaultClient, name: &quot;reviewMissedFile&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="46"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">46</td><td class="lf-sign">+</td><td>        controller.addUserScript(WKUserScript(source: #&quot;&quot;&quot;</td></tr>
+<tr class="lf-add lf-code-row" data-line="47"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">47</td><td class="lf-sign">+</td><td>        (() =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="48"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">48</td><td class="lf-sign">+</td><td>            const listeners = new AbortController();</td></tr>
+<tr class="lf-add lf-code-row" data-line="49"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">49</td><td class="lf-sign">+</td><td>            const attributes = { link: &quot;href&quot;, object: &quot;data&quot; };</td></tr>
+<tr class="lf-add lf-code-row" data-line="50"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">50</td><td class="lf-sign">+</td><td>            function report(element) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="51"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">51</td><td class="lf-sign">+</td><td>                const path = element.getAttribute(attributes[element.localName] ?? &quot;src&quot;)?.trim();</td></tr>
+<tr class="lf-add lf-code-row" data-line="52"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">52</td><td class="lf-sign">+</td><td>                if (!path || /^(#|\/\/|[a-z][a-z0-9+.-]*:)/i.test(path)) return false;</td></tr>
+<tr class="lf-add lf-code-row" data-line="53"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">53</td><td class="lf-sign">+</td><td>                listeners.abort();</td></tr>
+<tr class="lf-add lf-code-row" data-line="54"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">54</td><td class="lf-sign">+</td><td>                window.webkit.messageHandlers.reviewMissedFile.postMessage(true);</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">One message per document, no authored strings. A page faking an <code>error</code> can only raise the notice about itself.</td></tr>
+<tr class="lf-add lf-code-row" data-line="55"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">55</td><td class="lf-sign">+</td><td>                return true;</td></tr>
+<tr class="lf-add lf-code-row" data-line="56"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">56</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="57"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">57</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="58"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">58</td><td class="lf-sign">+</td><td>            // Includes images and scripts inserted after the initial load.</td></tr>
+<tr class="lf-add lf-code-row" data-line="59"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">59</td><td class="lf-sign">+</td><td>            window.addEventListener(&quot;error&quot;, ({ target }) =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="60"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">60</td><td class="lf-sign">+</td><td>                if (target.matches?.(&quot;img:not([data-lf-src]), script&quot;)) report(target);</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Compiled retained pages already report missing captures inline through <code>runtime.js</code>.</td></tr>
+<tr class="lf-add lf-code-row" data-line="61"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">61</td><td class="lf-sign">+</td><td>            }, { capture: true, signal: listeners.signal });</td></tr>
+<tr class="lf-add lf-code-row" data-line="62"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">62</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="63"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">63</td><td class="lf-sign">+</td><td>            // On about:blank these elements can fail without an error event.</td></tr>
+<tr class="lf-add lf-code-row" data-line="64"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">64</td><td class="lf-sign">+</td><td>            document.addEventListener(&quot;DOMContentLoaded&quot;, () =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="65"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">65</td><td class="lf-sign">+</td><td>                for (const el of document.querySelectorAll(</td></tr>
+<tr class="lf-add lf-code-row" data-line="66"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">66</td><td class="lf-sign">+</td><td>                    &#39;link[rel~=&quot;stylesheet&quot;][href], iframe[src]:not([srcdoc]), object[data], &#39; +</td></tr>
+<tr class="lf-add lf-code-row" data-line="67"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">67</td><td class="lf-sign">+</td><td>                    &#39;video[src], audio[src], video &gt; source[src], audio &gt; source[src]&#39;</td></tr>
+<tr class="lf-add lf-code-row" data-line="68"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">68</td><td class="lf-sign">+</td><td>                )) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="69"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">69</td><td class="lf-sign">+</td><td>                    if (!el.sheet &amp;&amp; report(el)) break;</td></tr>
+<tr class="lf-add lf-code-row" data-line="70"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">70</td><td class="lf-sign">+</td><td>                }</td></tr>
+<tr class="lf-add lf-code-row" data-line="71"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">71</td><td class="lf-sign">+</td><td>            }, { once: true, signal: listeners.signal });</td></tr>
+<tr class="lf-add lf-code-row" data-line="72"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">72</td><td class="lf-sign">+</td><td>        })();</td></tr>
+<tr class="lf-add lf-code-row" data-line="73"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">73</td><td class="lf-sign">+</td><td>        &quot;&quot;&quot;#, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))</td></tr>
+<tr class="lf-add lf-code-row" data-line="74"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">74</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="75"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">75</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="76"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">76</td><td class="lf-sign">+</td><td>    public func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="77"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">77</td><td class="lf-sign">+</td><td>        guard message.frameInfo.isMainFrame else { return }</td></tr>
+<tr class="lf-add lf-code-row" data-line="78"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">78</td><td class="lf-sign">+</td><td>        isVisible = true</td></tr>
+<tr class="lf-add lf-code-row" data-line="79"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">79</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="80"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">80</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="81"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">81</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="25" data-line="82"><td class="lf-ln lf-ln-old">25</td><td class="lf-ln lf-ln-new">82</td><td class="lf-sign"> </td><td>/// Preserve the authored path before WebKit normalizes ../, rewrites absolute</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="26" data-line="83"><td class="lf-ln lf-ln-old">26</td><td class="lf-ln lf-ln-new">83</td><td class="lf-sign"> </td><td>/// paths on about:blank, or discards file: and javascript: clicks altogether.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="27" data-line="84"><td class="lf-ln lf-ln-old">27</td><td class="lf-ln lf-ln-new">84</td><td class="lf-sign"> </td><td>@MainActor</td></tr>
+</tbody></table></div></div>
+
+<h2>Acceptance list from plan.md</h2>
+
+<table>
+  <thead><tr><th>Check</th><th>Evidence</th></tr></thead>
+  <tbody>
+    <tr><td>Relative <code>&lt;img&gt;</code> shows the notice; a rewrite with a <code>data:</code> image clears it</td><td>Met. <code>reviewPageReportsMissingSiblingFilesAndClearsOnEmbed</code>, passing in <code>.lf/scratch/compress-desktop.log</code>.</td></tr>
+    <tr><td>Stylesheet, frame, video alone show the notice</td><td>Met. Six parameterized cases in <code>reviewPageReportsSiblingFilesWithoutImages</code>, also audio source, object and relative script.</td></tr>
+    <tr><td>Runtime-inserted <code>&lt;img&gt;</code> shows the notice</td><td>Met. Same first test, <code>late.png</code>, with the web view identity unchanged.</td></tr>
+    <tr><td><code>data:</code>, <code>https:</code>, <code>//</code>, <code>#anchor</code>, <code>img[data-lf-src]</code> show nothing</td><td>Met. Same test; also blank <code>src</code> and <code>iframe[srcdoc]</code>.</td></tr>
+    <tr><td>Mobile Simulator</td><td>Met. <code>testMobileReviewPageShowsMissedSiblingFilesNotice</code>, three themes captured in <code>.lf/scratch/compress-ios/</code>.</td></tr>
+    <tr><td>Desktop screenshots, three themes</td><td>Met. <code>.lf/scratch/compress-desktop/</code>, two inspected in this pass.</td></tr>
+  </tbody>
+</table>
+
+<p>Not rerun in this pass: the full affected suites, which belong to <code>gate</code> and CI.</p>
 
 <h2>Findings</h2>
 
+<p>None blocks this work. All are recorded under <code>## Deferred findings</code> in <code>plan.md</code> for <code>ship-review</code>.</p>
+
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. State the fact, not a count</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>This work — applied to plan.md.</em> The plan's documented limits say CSS <code>url()</code> and late-inserted <code>&lt;link&gt;</code>/<code>&lt;video&gt;</code>/<code>&lt;iframe&gt;</code> are never counted, so the number is a floor presented as a total. Dropping it removes the set, the cap, the sentinel, <em>More than 200…</em>, and the bound on hostile synthetic <code>error</code> events (one message, then the listener is gone). Reversible: a count can return later as a second property. Recorded in <code>questions.md</code> #7.</p>
-</div>
-  <div data-choice="f1" data-label="1. State the fact, not a count">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f2">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">2. One per-document type instead of six members on ReviewPageLinks</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>This work — applied to plan.md.</em> See the before/after above. <code>ReviewPageLinks</code> stays the link and fragment policy and is untouched.</p>
-</div>
-  <div data-choice="f2" data-label="2. One per-document type instead of six members on ReviewPageLinks">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f3">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">3. Keep the DOMContentLoaded sweep, as a yes/no check</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>This work — applied to plan.md.</em> Tested deleting it. Measured on this Machine today (regex scan of <code>~/src/*/.lf/scratch</code>, <code>~/.lf/workspaces</code>, <code>~/.lf/review</code>; 837 hand-written pages): 161 reference a relative <code>&lt;img&gt;</code> or <code>&lt;script&gt;</code>, which the <code>error</code> listener catches alone. 5 more reference only a relative stylesheet, frame or media file, which fire no <code>error</code> on <code>about:blank</code>: three <code>manabot.growth/…/studio-serve/*.html</code> pages and two <code>lucaisawesome/…/post/</code> pages. Those render unstyled or empty with no broken-image glyph to hint why, so they need the notice most. The sweep survives, and with finding 1 it stops at the first match instead of collecting.</p>
-</div>
-  <div data-choice="f3" data-label="3. Keep the DOMContentLoaded sweep, as a yes/no check">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f4">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">4. &quot;Compiled page&quot; means two things</span>
+    <span class="lf-decision-title">1. &quot;Compiled page&quot; still means two things in Rust</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Separate outcome, about an hour.</em> Retention, <code>lf work review</code>, and <code>docs/surfaces.md</code> say "compiled pages". The predicate accepts every hand-written page:</p>
+  <p><em>Separate outcome, about an hour.</em> The guides were corrected on this branch; the predicate and its callers keep the old name:</p>
   <div class="lf-codeblock" data-path="rust/loopflow-execution/src/git/scratch.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/git/scratch.rs</span><span class="lf-codeblock-range">:61-68</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>pub fn is_compiled_page(path: &amp;Path) -&gt; bool {</td></tr>
 <tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td>    path.file_name()</td></tr>
@@ -1317,9 +1379,9 @@ public final class ReviewPageMissedFiles: NSObject, WKScriptMessageHandler {
 <tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>        })</td></tr>
 <tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>}</td></tr>
 </tbody></table></div></div>
-  <p>That is how 37 hand-written screenshot catalogs sit in <code>~/.lf/review</code> while the docs say only compiled pages are copied. Renaming <code>is_compiled_page</code> / <code>compiled_page_paths</code> / <code>CompiledPage</code> to "review page" and fixing the docs sentence makes the name match what Review lists. This Task only corrects the one false comment in <code>review_evidence.rs</code>.</p>
+  <p>Rename <code>is_compiled_page</code> / <code>compiled_page_paths</code> / <code>CompiledPage</code> toward "review page". No behavior change.</p>
 </div>
-  <div data-choice="f4" data-label="4. &quot;Compiled page&quot; means two things">
+  <div data-choice="f1" data-label="1. &quot;Compiled page&quot; still means two things in Rust">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1327,24 +1389,15 @@ public final class ReviewPageMissedFiles: NSObject, WKScriptMessageHandler {
 </div>
 
 
-<div class="lf-decision" data-decision-id="f5">
+<div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">5. On a landed page the remedy cannot be followed</span>
+    <span class="lf-decision-title">2. On a landed page the remedy cannot be followed</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Note, deferred to ship-review.</em> A retained page of merged Work has no checkout to rewrite, yet it shows <em>use data: URIs, or lf page build…</em>. The first clause (<em>Review shows only what a page embeds</em>) still explains what the reader sees. Telling the two apart needs a new parameter on both hosts, since <code>bridge: nil</code> also describes a live hand-written page. Real case: the 37 retained catalogs. Compiled retained pages already carry the same unfollowable advice from <code>runtime.js</code>:</p>
-  <div class="lf-codeblock" data-path="rust/loopflow-definitions/src/builtins/page/runtime.js"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-definitions/src/builtins/page/runtime.js</span><span class="lf-codeblock-range">:43-48</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>    function unavailable(img) {</td></tr>
-<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>      img.parentElement.replaceWith(el(&quot;p&quot;, {</td></tr>
-<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>        cls: &quot;lf-image-error&quot;,</td></tr>
-<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>        text: (img.alt || img.dataset.lfSrc) + &quot; unavailable. Rebuild with lf page build.&quot;,</td></tr>
-<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>      }));</td></tr>
-<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>    }</td></tr>
-</tbody></table></div></div>
-  <p>Both go away if retention copies captures (<code>questions.md</code> #4), which is the real fix.</p>
+  <p><em>Separate outcome, needs a budget decision.</em> A retained page of merged Work has no checkout to rewrite, yet shows <em>Embed files directly…</em>. The sentence still explains what the reader sees. Real case: the 37 retained catalogs. The real fix is retention copying captures (<code>questions.md</code> #4), which also fixes the same unfollowable advice compiled pages get from <code>runtime.js</code>.</p>
 </div>
-  <div data-choice="f5" data-label="5. On a landed page the remedy cannot be followed">
+  <div data-choice="f2" data-label="2. On a landed page the remedy cannot be followed">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1352,15 +1405,31 @@ public final class ReviewPageMissedFiles: NSObject, WKScriptMessageHandler {
 </div>
 
 
-<div class="lf-decision" data-decision-id="f6">
+<div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">6. The notice reaches the reader; the author is an agent</span>
+    <span class="lf-decision-title">3. Image forms the filter does not read</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Note, speculative.</em> The person in Review cannot embed the files; whoever wrote the page can. The detail line is selectable so it can be pasted into a steer, and <code>docs/surfaces.md</code> already tells authors to embed. A second, static detector in <code>lf page show</code> would reach the agent directly but duplicates the DOM as source of truth, and the 101 galleries were never opened through <code>lf page show</code>. Not worth a second detector until a real page gets fixed by one.</p>
+  <p><em>Note, speculative.</em> The script reads <code>src</code>, <code>href</code> or <code>data</code>. An <code>&lt;img&gt;</code> with only <code>srcset</code>, a <code>&lt;picture&gt;</code> source, <code>&lt;embed&gt;</code>, or SVG <code>&lt;image href&gt;</code> fails silently, as CSS <code>url()</code> already does by documented limit. In the other direction, a page whose <code>onerror</code> swaps in a <code>data:</code> fallback still raises the notice. No page found on this Machine does either. Wait for a real one.</p>
 </div>
-  <div data-choice="f6" data-label="6. The notice reaches the reader; the author is an agent">
+  <div data-choice="f3" data-label="3. Image forms the filter does not read">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="f4">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">4. The notice reaches the reader; the author is an agent</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+  <p><em>Note, speculative.</em> The detail line is selectable so it can be pasted into a steer, and <code>docs/surfaces.md</code> tells authors to embed. A static detector in <code>lf page show</code> would duplicate the DOM as source of truth.</p>
+</div>
+  <div data-choice="f4" data-label="4. The notice reaches the reader; the author is an agent">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1370,16 +1439,16 @@ public final class ReviewPageMissedFiles: NSObject, WKScriptMessageHandler {
 
 <h2>Checked and left alone</h2>
 <ul>
-  <li><strong>Hint, not bridge.</strong> The three reasons in the plan hold against the code: the bridge is mounted only for live compiled pages, loopback returns <code>404</code> for unstamped siblings, and 101 of the 107 pages need SVG, scripts and frames that a capture bridge would not serve.</li>
-  <li><strong>Callout inside <code>TaskHTMLView</code> and <code>MobileReviewPage</code>, not <code>PageReader</code>.</strong> <code>WorkFileView</code> mounts <code>MobileReviewPage</code> without <code>PageReader</code> (<code>WorkPanelsView.swift:765</code>), so the page host is the one place all five call sites share.</li>
-  <li><strong>Skipping <code>img[data-lf-src]</code>.</strong> Compiled pages report their own missing captures inline; a second banner would contradict it.</li>
-  <li><strong>Browser loopback unchanged.</strong> It serves hand-written HTML verbatim; injecting a script there is a different trust decision.</li>
+  <li><strong>Hint, not bridge.</strong> The bridge is still mounted only for live compiled pages, and loopback still returns <code>404</code> for unstamped siblings.</li>
+  <li><strong>Notice inside the page hosts, not <code>PageReader</code>.</strong> <code>WorkFileView</code> mounts <code>MobileReviewPage</code> without <code>PageReader</code>, so the host is the one place all call sites share. It gained the same <code>Spacing.sm</code> inset as the other two.</li>
+  <li><strong>A view builder on the handler.</strong> <code>above(_:)</code> puts layout on a <code>WKScriptMessageHandler</code>. It is what keeps the copy, the spacing and the flag in one place for two hosts with no shared view between them, and lets <code>isVisible</code> stay private.</li>
+  <li><strong>Browser loopback unchanged.</strong> Injecting a script there is a different trust decision; the difference is stated in <code>docs/surfaces.md</code>.</li>
 </ul>
 
 <h2>Open questions</h2>
-<p>None blocks the next pass. <code>questions.md</code> #1–6 stand as written; #7 (fact vs count) is new. If the count matters to you, say so and it returns as one property.</p>
+<p>None blocks landing. <code>questions.md</code> #1–9 stand as written; each is reversible. The one most worth a look is #1: if agent-written <code>&lt;img src="shot.png"&gt;</code> pages were meant to simply work in live Review, that is a bridge and a change to the security rule, not this notice.</p>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"2e4a72"},"steer":{"kind":"work","work_id":"2e4a72fb-e3bb-80ca-a105-47cb6c667700"},"operations":[],"images":[],"base":"ac93f95cc0194e04afae66d5da9551d877597ff5","head":"ac93f95cc0","path":".lf/scratch/concept-review.html","build_id":"b18f6cb5589fd226","controls":[{"kind":"choice","id":"f1","label":"1. State the fact, not a count","reference":"`.lf/scratch/concept-review.html` § 1. State the fact, not a count: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. One per-document type instead of six members on ReviewPageLinks","reference":"`.lf/scratch/concept-review.html` § 2. One per-document type instead of six members on ReviewPageLinks: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Keep the DOMContentLoaded sweep, as a yes/no check","reference":"`.lf/scratch/concept-review.html` § 3. Keep the DOMContentLoaded sweep, as a yes/no check: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. \"Compiled page\" means two things","reference":"`.lf/scratch/concept-review.html` § 4. \"Compiled page\" means two things: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. On a landed page the remedy cannot be followed","reference":"`.lf/scratch/concept-review.html` § 5. On a landed page the remedy cannot be followed: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"6. The notice reaches the reader; the author is an agent","reference":"`.lf/scratch/concept-review.html` § 6. The notice reaches the reader; the author is an agent: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":69,"min_revision":69}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"2e4a72"},"steer":{"kind":"work","work_id":"2e4a72fb-e3bb-80ca-a105-47cb6c667700"},"operations":[],"images":[{"src":"compress-desktop/desktop-work-review-missed-files-narrow-loopflow-light.png","path":".lf/scratch/compress-desktop/desktop-work-review-missed-files-narrow-loopflow-light.png","sha256":"378ad413a0f00083547d34979e2ab445f84dc7f8b0aa5ccff28bfd13893ab2f3","width":1040,"height":1440,"mime":"image/png"},{"src":"compress-ios/review-missed-files-Loopflow-Dark.png","path":".lf/scratch/compress-ios/review-missed-files-Loopflow-Dark.png","sha256":"d1033c06f075ac78e9fc29cd1e68b538aa7fa4fe9ad49ebe1db08f5ef594ffaf","width":1125,"height":2532,"mime":"image/png"}],"base":"152187855825f60f7f23e194e3dee43f7c88fad0","head":"76fbd65afc","path":".lf/scratch/concept-review.html","build_id":"38c723d1ab7030d2","controls":[{"kind":"choice","id":"f1","label":"1. \"Compiled page\" still means two things in Rust","reference":"`.lf/scratch/concept-review.html` § 1. \"Compiled page\" still means two things in Rust: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. On a landed page the remedy cannot be followed","reference":"`.lf/scratch/concept-review.html` § 2. On a landed page the remedy cannot be followed: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Image forms the filter does not read","reference":"`.lf/scratch/concept-review.html` § 3. Image forms the filter does not read: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. The notice reaches the reader; the author is an agent","reference":"`.lf/scratch/concept-review.html` § 4. The notice reaches the reader; the author is an agent: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":69,"min_revision":69}}</script>
 <script>
 (function () {
   "use strict";

@@ -1,0 +1,94 @@
+<h1>Concept review: waiting in the iPhone test harness</h1>
+<p>Area: <code>swift/LoopflowiOSTests/</code>, the XCTest suite that mounts SwiftUI views in a Simulator window, drives them in <code>interact</code>, and exports screenshots. Setup served: one Mac running a disposable iOS 26.2 Simulator, headless, in CI and in Task runs. This is a plan review; no code exists on the branch yet. The plan was corrected in place.</p>
+
+<h2>Domain against code</h2>
+<table>
+  <thead><tr><th>Domain concept</th><th>In code today</th><th>Verdict</th></tr></thead>
+  <tbody>
+    <tr><td>Wait for a condition, fail where the test asked</td><td>Four async helpers with three behaviors, plus two inline deadline loops</td><td><strong>Mismatch.</strong> The plan's single <code>until</code> fixes it.</td></tr>
+    <tr><td>Wait for a view, then use it</td><td>About 26 <code>XCTUnwrap(…firstView(…))</code> with no wait; they pass because of the 250 ms pause</td><td><strong>Mismatch.</strong> <code>mounted</code> fixes it.</td></tr>
+    <tr><td>The harness mounts the view; the test waits for what it touches</td><td>One <code>Task.sleep(250 ms)</code> standing in for three separate guarantees</td><td><strong>Biggest mismatch</strong>, below. The plan named two of the three.</td></tr>
+    <tr><td>Screenshots never show a keyboard</td><td>One walk over the fields that exist at 250 ms</td><td>Mismatch the plan fixes: stubbing at focus also covers fields that mount later.</td></tr>
+    <tr><td>A frame is settled when pixels stop changing</td><td><code>settledFrame</code>, 600 ms unchanged, 4 s limit</td><td>Aligned. Untouched.</td></tr>
+  </tbody>
+</table>
+<p><code>plan.md</code> had no <code>## Review targets</code>; this pass adds six for the built review.</p>
+
+<h2>Biggest mismatch: the pause did three jobs</h2>
+<lf-file path="swift/LoopflowiOSTests/SimulatorCapture.swift" lines="124-131"></lf-file>
+<ol>
+  <li><strong>Views are mounted.</strong> Replaced by <code>Self.mounted</code> at each first lookup.</li>
+  <li><strong>Fields exist for the keyboard walk.</strong> Replaced by focus-time observers; the probe was <code>0 of 14 differ</code>.</li>
+  <li><strong>SwiftUI's first <code>.task</code> has already run.</strong> Nothing observable replaces this. The plan fixed the one test the probe caught and left the rule unstated.</li>
+</ol>
+<p>The third job is this line, which stops a feed on an inactive first mount:</p>
+<lf-file path="swift/LoopflowiOS/MobileDeckView.swift" lines="158-160"></lf-file>
+<lf-component name="before-after">
+  <div slot="before">
+    <p>The test mounts inactive and starts the feed itself. Without the pause, the view's <code>feed.stop()</code> lands while <code>feed.start()</code> is suspended and bumps <code>generation</code>.</p>
+    <lf-file path="swift/LoopflowiOSTests/SessionChatTests.swift" lines="1384-1389"></lf-file>
+  </div>
+  <div slot="after">
+    <p>Proposed, not yet written. The view starts the feed, as four other deck tests already do (<code>:1163</code>, <code>:1291</code>, <code>:1340</code>, <code>:1464</code>).</p>
+    <pre><code>let view = root.scene(theme)
+    .environment(\.dynamicTypeSize, …)
+try await capture(view, name: name, width: 375) { window in
+    try await Self.until { feed.reading > 0 }</code></pre>
+  </div>
+</lf-component>
+<p><strong>Recommendation, applied to the plan:</strong> replace job 3 with a rule in <code>.lf/qa/iphone-simulator.md</code> rather than a wait. <code>interact</code> starts at no particular point in the view's lifecycle, so a test never starts a feed that its mounted <code>.active</code> view also starts.</p>
+
+<h2>Second mismatch: what one timeout looks like</h2>
+<p>The three private helpers disagree. Two record a failure and carry on; one throws a borrowed production error with no line.</p>
+<lf-component name="before-after">
+  <div slot="before">
+    <lf-file path="swift/LoopflowiOSTests/SessionTerminalTests.swift" lines="444-450"></lf-file>
+    <lf-file path="swift/LoopflowiOSTests/WorkFeedTests.swift" lines="802-808"></lf-file>
+  </div>
+  <div slot="after">
+    <p>Proposed.</p>
+    <pre><code>struct UntilTimeout: Error {}
+
+guard ContinuousClock.now &lt; deadline else {
+    XCTFail("Condition did not hold within \(limit)",
+            file: file, line: line)
+    throw UntilTimeout()
+}</code></pre>
+  </div>
+</lf-component>
+<p>The plan said this aborts "with no follow-on failures". A scratch <code>swift test</code> package with the same shape says otherwise:</p>
+<pre><code>T.swift:9: error: -[PTests.T testTimeout] : failed - Condition did not hold within 0.05 seconds
+T.swift:6: error: -[PTests.T testTimeout] : failed: caught error: "UntilTimeout()"
+Executed 1 test, with 2 failures (1 unexpected)</code></pre>
+<p>One timeout is two records: the caller's line, then the <code>throw</code> line in the helper. Nothing runs after the wait. The plan now says so, the Pass 1 check expects exactly two lines, and <code>UntilTimeout</code> lost its <code>description</code> field because the message already sits on the <code>XCTFail</code>.</p>
+
+<h2>Checked and left as planned</h2>
+<ul>
+  <li><strong><code>Self.until</code> spelling.</strong> 132 existing <code>Self.until</code> or <code>SessionChatTests.until</code> sites against 80 bare or <code>self.until</code>. A free function would touch more call sites, not fewer.</li>
+  <li><strong>10 s default.</strong> Two of the three private helpers already use 10 s. No wait that passes today can fail.</li>
+  <li><strong>No test relies on a wait timing out.</strong> No <code>try? await … until</code>; the one <code>catch</code> around a wait (<code>SessionChatTests.swift:2432</code>) cleans up and rethrows.</li>
+  <li><strong>Keyboard stub survives, moved.</strong> Whether a software keyboard shows depends on Simulator hardware-keyboard state, and the harness comment says its safe area reaches nested navigation controllers.</li>
+</ul>
+
+<h2>Findings</h2>
+<lf-component name="decision" id="f1" title="One timeout is two failure records" recommendation="Fix here">
+  <p><em>This work.</em> Applied to <code>plan.md</code>: semantics text, Pass 1 check, and an empty <code>UntilTimeout</code>. Alternative recorded in <code>questions.md</code> item 8: throw only, with <code>file:line</code> in the error text, for one record attributed to the helper.</p>
+</lf-component>
+<lf-component name="decision" id="f2" title="State the lifecycle rule the pause was hiding" recommendation="Fix here">
+  <p><em>This work.</em> Applied to <code>plan.md</code> as one sentence for the QA doc. No extra code.</p>
+</lf-component>
+<lf-component name="decision" id="f3" title="An inactive first mount stops a feed it never started" recommendation="File Task">
+  <p><em>Separate outcome</em>, production code in <code>MobileDeckView.swift:158-159</code>, a few lines plus one test. Harmless on a phone. It is the reason <code>SessionChatTests.swift:1438</code> is ordered by an RPC round trip rather than by a signal.</p>
+</lf-component>
+<lf-component name="decision" id="f4" title="mounted is until returning a value" recommendation="Drop">
+  <p><em>Note.</em> A generic <code>until</code> returning <code>T</code> would remove the noun and serve non-view waits too. Not taken: a <code>Bool?</code> closure would bind to it silently and return on <code>false</code>. The name does undersell the predicates that wait on state (<code>!isLoading</code>).</p>
+</lf-component>
+<lf-component name="decision" id="f5" title="SessionTerminalTests.wait(_:until:) remains a second waiter" recommendation="Drop">
+  <p><em>Separate outcome</em>, about 9 Ghostty test signatures made <code>async</code>. The brief excludes it.</p>
+</lf-component>
+<lf-component name="decision" id="f6" title="Deleting the keyboard stub was never probed" recommendation="Drop">
+  <p><em>Note.</em> One screenshot run with no <code>inputView</code> assignment would settle it. The focus observers are already proven byte-identical.</p>
+</lf-component>
+
+<h2>Open questions</h2>
+<p>None that cannot be undone. Everything here is test code in one PR. Items f3 to f6 wait under <code>## Deferred findings</code> in <code>plan.md</code> for <code>ship-review</code>.</p>

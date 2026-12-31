@@ -1090,12 +1090,14 @@ struct WorkDesktopNavigationTests {
             #expect(menu.last?.map(\.title) == ["Abandon Work…"])
             let abandon = try #require(menu.last?.first)
             try #require(abandon.enabled)
+            #expect(abandon.help == nil)
             abandon.perform(window)
             try await awaitWorkChange { window.asking != nil }
             let question = try #require(window.asking)
             #expect(question.ending == .abandon)
             #expect(question.works.map(\.id) == [clicked])
             #expect(window.abandonAction(for: clicked)?.enabled == false)
+            #expect(window.abandonAction(for: clicked)?.help == "Another triage action is in progress.")
             try EndWorkSheet(window: window, question: question).inspect().find(button: "Cancel").tap()
             #expect(window.asking == nil)
             #expect(window.sidebarSelection == marked)
@@ -1120,8 +1122,12 @@ struct WorkDesktopNavigationTests {
                 if place == offline {
                     let abandon = try #require(menu.last?.first)
                     #expect(abandon.title == "Abandon Work…" && !abandon.enabled)
+                    #expect(abandon.help == "Away is offline.")
+                } else if case .work = place {
+                    #expect(menu.count == 2)
+                    #expect(menu.first?.map(\.title) == ["Attend"])
                 } else {
-                    #expect(menu.count == 1)
+                    #expect(menu.map { $0.map(\.title) } == [["Open in New Window"]])
                 }
                 window.navigate(to: .init(place: place))
                 #expect(window.canvas == place)
@@ -1133,8 +1139,25 @@ struct WorkDesktopNavigationTests {
 
             let id = WorkId("working")
             window.store.confirm(id, ended: true, at: Revisions(["planning": .max]))
-            #expect(window.rowMenu(for: .work(id)).count == 1)
+            #expect(window.rowMenu(for: .work(id)).count == 2)
             #expect(!window.canTriage(.abandon, selection: [id]))
+        }
+    }
+
+    @Test func abandonNamesTheOfflineOwnerEvenWhenAnotherMachineReportsTheWork() async throws {
+        let sample = try PortfolioFixture(largeCatalog: false) { records in
+            for (work, owner) in [("working", "away"), ("failed", "unknown")] {
+                let index = try #require(records.firstIndex { $0["id"] as? String == work })
+                records[index]["owner"] = ["person": "Maya", "machine_id": owner,
+                                           "person_key": NSNull(), "person_id": NSNull()]
+            }
+        }
+        var snapshot = sample.snapshot
+        snapshot.machines["second"] = MachineReport(name: "Second", state: snapshot.machines["away"]?.state)
+        try await withPalette(snapshot) { window, _ in
+            #expect(window.abandonAction(for: WorkId("working"))?.help == "Away is offline.")
+            #expect(window.abandonAction(for: WorkId("failed"))?.help == "The owning Machine is offline.")
+            #expect(window.abandonAction(for: WorkId("stale"))?.help == "No live Machine reports this Work.")
         }
     }
 
@@ -1155,8 +1178,11 @@ struct WorkDesktopNavigationTests {
             #expect(await fixture.triageWrites.isEmpty)
             await fixture.fail(.completion, with: RegistryQueryError("Unexpected second preview"))
             await fixture.handleTriageWrites { [weak window] _, id in
-                let enabled = await window?.abandonAction(for: id)?.enabled
-                #expect(enabled == false)
+                await MainActor.run {
+                    let action = window?.abandonAction(for: id)
+                    #expect(action?.enabled == false)
+                    #expect(action?.help == "Another triage action is in progress.")
+                }
             }
             await window.answer(question, with: nil)
             let writes = await fixture.triageWrites

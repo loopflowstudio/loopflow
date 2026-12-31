@@ -203,6 +203,54 @@ struct WorkOutlinerRegressionTests {
         }
     }
 
+    @Test func sidebarAndTableMenusMatchBeforeAndAfterTheMachineGoesOffline() async throws {
+        try await withLiveFixture(WorkFixtureTransport(workCount: 6)) { source, fixture in
+            let repo = try #require(source.store.projection.catalog.first { $0.work.isRepository })
+            source.setScope(repo.id)
+            let row = try #require(source.sidebarEntries.first)
+            let (sidebar, host) = mountWindow(WorkSidebarView(window: source), size: CGSize(width: 244, height: 720))
+            defer { teardownWindow(sidebar) }
+            let (outliner, tableHost) = mountWindow(WorkOutlinerView(window: source))
+            defer { teardownWindow(outliner) }
+
+            @MainActor func matchingMenu() throws -> NSMenu {
+                flushLayout(sidebar)
+                flushLayout(outliner)
+                let tree = try #require(host.tallestScrollView?.documentView)
+                let point = tree.convert(NSPoint(x: 80, y: 12), to: nil)
+                let event = try #require(NSEvent.mouseEvent(with: .rightMouseDown, location: point, modifierFlags: [],
+                    timestamp: 0, windowNumber: sidebar.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+                let menu = try #require(host.menu(for: event))
+                let table = try #require(tableHost.firstDescendant(ofType: NSTableView.self))
+                let other = try #require(table.menu(for: mouse(.rightMouseDown, on: table, row: 0)))
+                #expect(menu.items.map { $0.isSeparatorItem ? "-" : $0.title } ==
+                        other.items.map { $0.isSeparatorItem ? "-" : $0.title })
+                #expect(menu.items.map(\.isEnabled) == other.items.map(\.isEnabled))
+                #expect(menu.items.map(\.toolTip) == other.items.map(\.toolTip))
+                #expect(menu.item(withTitle: "Open in New Window")?.toolTip == nil)
+                #expect(menu.items.first?.toolTip == source.store.attendanceHelp(row.id))
+                return menu
+            }
+
+            let menu = try matchingMenu()
+            try #require(menu.items.first?.title == "Attend")
+            #expect(menu.items.last?.toolTip == nil)
+            menu.performActionForItem(at: 0)
+            try await awaitWorkChange { source.store.isAttended(row.id) && source.store.canSetAttended(row.id) }
+            let unattend = try #require(source.rowMenu(for: .work(row.id)).first?.first)
+            try #require(unattend.title == "Unattend" && unattend.enabled)
+            await fixture.disconnect(fixture.localMachine())
+            try await awaitWorkChange { !source.store.canSetAttended(row.id) }
+            unattend.perform(source)
+            #expect(source.store.isAttended(row.id))
+            let offline = try matchingMenu()
+            #expect(offline.items.first?.title == "Unattend")
+            #expect(offline.items.first?.isEnabled == false)
+            let abandon = try #require(offline.item(withTitle: "Abandon Work…"))
+            #expect(!abandon.isEnabled && abandon.toolTip == "This Mac is offline.")
+        }
+    }
+
     @Test func unboundSessionOpensInANewAllRepositoriesWindow() async throws {
         try await withSyntheticOutliner(workCount: 8) { source, _, _, host in
             let store = source.store

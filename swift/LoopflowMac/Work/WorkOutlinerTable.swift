@@ -282,21 +282,13 @@ struct WorkOutlinerTable: NSViewRepresentable {
             let place = content.place(at: index)
             let menu = NSMenu()
             menu.autoenablesItems = false
-            if case .work(let id) = place {
-                let attended = window.store.isAttended(id)
-                let item = menu.addItem(withTitle: attended ? "Unattend" : "Attend",
-                                        action: #selector(changeAttendance(_:)), keyEquivalent: "")
-                item.target = self
-                item.toolTip = window.store.attendanceHelp(id)
-                item.representedObject = (id, !attended)
-                item.isEnabled = !window.triaging && window.store.canSetAttended(id)
-            }
-            for section in window.rowMenu(for: place) {
-                if menu.numberOfItems > 0 { menu.addItem(.separator()) }
+            for (index, section) in window.rowMenu(for: place).enumerated() {
+                if index > 0 { menu.addItem(.separator()) }
                 for action in section {
                     let item = menu.addItem(withTitle: action.title, action: #selector(rowAction(_:)), keyEquivalent: "")
                     item.target = self
                     item.isEnabled = action.enabled
+                    item.toolTip = action.help
                     item.representedObject = action
                 }
             }
@@ -305,13 +297,6 @@ struct WorkOutlinerTable: NSViewRepresentable {
 
         @objc private func rowAction(_ sender: NSMenuItem) {
             (sender.representedObject as? WorkRowAction)?.perform(window)
-        }
-
-        @objc private func changeAttendance(_ sender: NSMenuItem) {
-            // The fleet can refresh while the menu is open. Honor the action shown.
-            guard let (id, attend) = sender.representedObject as? (WorkId, Bool),
-                  !window.triaging, window.store.canSetAttended(id) else { return }
-            window.store.setAttended(attend, for: id, notices: window.notices)
         }
     }
 }

@@ -387,8 +387,10 @@ private struct WorkSidebarRow: View {
                 ForEach(sections.indices, id: \.self) { index in
                     if index > 0 { Divider() }
                     ForEach(sections[index], id: \.title) { action in
-                        Button(action.title) { action.perform(window) }
+                        let button = Button(action.title) { action.perform(window) }
                             .disabled(!action.enabled)
+                        if let help = action.help { button.help(help) }
+                        else { button }
                     }
                 }
             }

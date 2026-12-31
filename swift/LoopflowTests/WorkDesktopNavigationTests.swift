@@ -239,7 +239,9 @@ struct WorkDesktopNavigationTests {
             try await host.pressAX("Open full page")
             #expect(window.canvas == .work(owner))
             #expect(window.restoringVisit.target == .page(machineId: machine, workspace: checkout.id, path: path))
-            try await expectViewersInReview(window)
+            let destination = try #require(window.reviewComments(for: window.canvas))
+            let pageState = try #require(destination.savedPageState(path: path, buildID: "design"))
+            #expect(pageState["choices"]["test"]["value"] == .string("viewers"))
         }
     }
 

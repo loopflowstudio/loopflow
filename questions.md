@@ -22,11 +22,21 @@ Assumptions taken headless; each is reversible.
    retained compiled page shows `unavailable. Rebuild with lf page build.` for
    every capture, and the 37 retained catalogs show 2,992 missing PNGs. Copying
    captures needs a budget decision against the 64 MiB per Work cap (one
-   catalog is 24 MiB).
+   catalog is 24 MiB). The detector skips `img[data-lf-src]` so already-compiled
+   retained pages keep `runtime.js`'s inline error without a conflicting
+   "use `lf page build`" banner; hand-written retained pages (such as the 37
+   catalogs) still show the notice.
 
-5. **Count remote files in the same notice?** `https:` images fail under the
-   network block with no explanation either. Left out to keep the sentence
-   about one cause.
+5. **Count remote files in the same notice?** `https:` and protocol-relative
+   `//` images fail under the network block with no explanation either. Left
+   out to keep the sentence about one cause.
 
 6. **Catalog follow-up depends on a measurement** nobody has taken: opening a
    compiled page with 78 stamped captures (24 MiB) on Desktop and Mobile.
+
+7. **Fact, not a count.** The notice reads `Files beside this page did not
+   load` with no number. Taken in concept review because the count left out CSS
+   `url()` and late-inserted elements, so it was a floor shown as a total, and
+   because yes/no removes the set, cap and plural sentences. Reopen if the
+   number itself is wanted; it returns as one property on
+   `ReviewPageMissedFiles`.

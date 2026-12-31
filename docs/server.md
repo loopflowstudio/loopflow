@@ -534,7 +534,9 @@ Every `error` frame requires both text keys. Either can be null, but at least
 one must be a string.
 
 - `sentence` contains Loopflow’s plain-text guidance, including commands to
-  run without Markdown backticks.
+  run without Markdown backticks. When a Machine reports `outcome_unknown`,
+  it ends the guidance with “Inspect the affected work before retrying.”
+  Relays preserve the original text, so an older peer may omit this guidance.
 - `machine` contains verbatim diagnostics such as Git output, SQLite errors,
   or the echoed command that failed. The Machine ID belongs in `data.machine_id`.
 
@@ -550,7 +552,8 @@ one must be a string.
 }
 ```
 
-Desktop and Mobile show `sentence` above the selectable monospace diagnostic.
+Desktop and Mobile show `sentence` above the monospace diagnostic—selectable in
+callouts and on iPhone, and copyable from the context menu in Desktop Notices.
 The CLI prints both on stderr, separated by a space if `sentence` ends in
 `.`, `!`, or `?` and by a colon and space otherwise.
 

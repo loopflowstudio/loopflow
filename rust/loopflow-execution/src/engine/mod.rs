@@ -93,11 +93,14 @@ pub struct Error {
     pub data: Option<serde_json::Value>,
 }
 
+const INSPECT: &str = "Inspect the affected work before retrying.";
+const SENTENCE_END: [char; 3] = ['.', '!', '?'];
+
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match (&self.sentence, &self.machine) {
             (Some(sentence), Some(machine)) => {
-                let separator = if sentence.ends_with(['.', '!', '?']) {
+                let separator = if sentence.ends_with(SENTENCE_END) {
                     " "
                 } else {
                     ": "
@@ -112,15 +115,22 @@ impl std::fmt::Display for Error {
 
 impl Error {
     pub fn new(code: ErrorCode, sentence: impl Into<String>) -> Self {
+        let sentence = sentence.into();
+        if code == ErrorCode::OutcomeUnknown {
+            return Self::unconfirmed(sentence);
+        }
         Self {
             code,
-            sentence: Some(sentence.into()),
+            sentence: Some(sentence),
             machine: None,
             data: None,
         }
     }
 
     pub fn machine(code: ErrorCode, diagnostic: impl Into<String>) -> Self {
+        if code == ErrorCode::OutcomeUnknown {
+            return Self::unconfirmed("").because(diagnostic);
+        }
         Self {
             code,
             sentence: None,
@@ -268,12 +278,28 @@ impl Error {
         }
     }
 
+    /// A write may have taken effect. Say what could not be confirmed.
+    pub fn unconfirmed(what: impl AsRef<str>) -> Self {
+        let what = what.as_ref().trim();
+        let sentence = if what.is_empty() {
+            INSPECT.to_owned()
+        } else if what.ends_with(INSPECT) {
+            what.to_owned()
+        } else if what.ends_with(SENTENCE_END) {
+            format!("{what} {INSPECT}")
+        } else {
+            format!("{what}. {INSPECT}")
+        };
+        Self {
+            code: ErrorCode::OutcomeUnknown,
+            sentence: Some(sentence),
+            machine: None,
+            data: None,
+        }
+    }
+
     pub fn outcome_unknown(error: &anyhow::Error) -> Self {
-        Self::new(
-            ErrorCode::OutcomeUnknown,
-            "The request may have gone through. Inspect the affected work before retrying.",
-        )
-        .because(format!("{error:#}"))
+        Self::unconfirmed("The request may have gone through").because(format!("{error:#}"))
     }
 }
 
@@ -296,6 +322,29 @@ mod tests {
             assert_eq!(error.to_string(), sentence);
             assert_eq!(error.because("EIO").to_string(), expected);
         }
+    }
+
+    #[test]
+    fn unconfirmed_writes_end_with_one_inspection_step() {
+        let code = ErrorCode::OutcomeUnknown;
+        for (what, lead) in [
+            ("", ""),
+            ("  Lost receipt  ", "Lost receipt. "),
+            ("Lost receipt.", "Lost receipt. "),
+            ("Stop!", "Stop! "),
+            ("Saved?", "Saved? "),
+        ] {
+            let expected = format!("{lead}Inspect the affected work before retrying.");
+            let error = Error::unconfirmed(what);
+            assert_eq!(error.code, code);
+            assert_eq!(error.to_string(), expected);
+            assert_eq!(Error::new(code, what), error);
+            assert_eq!(Error::new(code, expected), error);
+        }
+        let diagnostic = "  database is locked\n";
+        let error = Error::machine(code, diagnostic);
+        assert_eq!(error.sentence.as_deref(), Some(super::INSPECT));
+        assert_eq!(error.machine.as_deref(), Some(diagnostic));
     }
 
     #[test]

@@ -1,0 +1,205 @@
+<h1>Ship review: Hold non-diagnostic Notices and unify Desktop refusal line limit</h1>
+
+<p><strong>Recommendation: advance.</strong> PR #2483 (<code>50fcc9cb2e</code>, four commits over <code>main</code>)
+deletes both diagnostic-only forks in Notice presentation so Desktop and iPhone share one behavior: every event Notice
+pauses its six-second timer while hovered or touched and wraps its message up to three lines. No fixes were needed in
+this step; one follow-up decision stays outside this PR.</p>
+
+<h2>What changes</h2>
+
+<ul>
+  <li><strong>Any event Notice can be held to read.</strong> Hovering over a Notice on Desktop or holding a finger on
+    it on iPhone pauses the six-second expiry — whether or not it carries a machine diagnostic. Moving away or lifting
+    the finger restarts a fresh six seconds.</li>
+  <li><strong>Three-line message wrapping on both devices.</strong> Desktop <code>NoticePill</code> now uses the same
+    <code>.lineLimit(3)</code> as iPhone (previously 1 line without a diagnostic, 2 with one), so refusal reasons at the
+    end of <code>&lt;Work title&gt; couldn't be &lt;verb&gt;: &lt;reason&gt;</code> stay readable at narrow widths
+    (840 pt Work window, 550 pt Work Memory window).</li>
+  <li><strong>Action buttons stay whole beside wrapped text.</strong> <code>NoticePill</code> shares
+    <code>.layoutPriority(1)</code> on its action button across Desktop and iPhone so 2–3 line sentences wrap instead of
+    truncating “Undo” or “Open”.</li>
+  <li><strong>Consistent Desktop inline inset.</strong> Desktop’s inline fallback (shown before the floating child
+    <code>NSPanel</code> attaches and in offscreen captures) adds <code>Spacing.xl</code> (20 pt) horizontal padding,
+    matching the live panel’s <code>bounds.width - Spacing.xl * 2</code> text budget.</li>
+  <li><strong>Docs updated.</strong> <code>docs/surfaces.md</code> now describes three-line wrapping and pausing for any
+    Notice on both devices, keeping **Copy** scoped to diagnostics.</li>
+</ul>
+
+<p><strong>Try it:</strong> In a Desktop Work window at its 840 pt minimum width, complete a parent Work item that has
+open children. The refusal wraps cleanly to two lines inside the 20 pt window margins; rest the pointer on it past six
+seconds to verify it stays up, then move away and watch it clear six seconds later. To re-render the Desktop captures
+locally:</p>
+
+<pre><code>uv run python scripts/loopflow-dev.py screenshots --themes "Loopflow Dark" "Loopflow Light" "Terracotta"</code></pre>
+
+<h3>Rendered UI verification</h3>
+
+<p>Inspected rendered captures at <code>50fcc9cb2e</code> across <strong>Loopflow Dark</strong>,
+<strong>Loopflow Light</strong>, and <strong>Terracotta</strong> (Desktop 840×560 Work refusal, 550 pt Memory save
+sheet, design catalog controls, and iPhone Simulator captures):</p>
+
+<ul>
+  <li><strong>Pane alignment &amp; hierarchy:</strong> Sidebar, top-row stage, and Work Brief hierarchy are untouched;
+    <code>NoticePill</code> floats 20 pt above the window’s bottom edge with 20 pt horizontal margins and grows upward
+    by at most two text lines only when the sentence wraps.</li>
+  <li><strong>Design controls &amp; styling:</strong> Reuses <code>NoticePill</code> unchanged —
+    <code>.surfaceElement</code> ground, 1 pt <code>palette.border</code>, <code>CornerRadius.row</code>,
+    <code>Typography.text</code> (Atkinson 13 pt), and <code>MachineDiagnostic</code> (Spline Sans Mono 12 pt, 3-line
+    cap). No new tokens, chrome, or borders. Short Notices in Memory and the catalog remain compact.</li>
+  <li><strong>No leaked internal IDs or raw paths in production UI:</strong> Production storage formats
+    <code>task.identifier</code>; the UUID visible in the narrow Desktop refusal screenshot below comes solely from the
+    test fixture throwing <code>work.rawValue</code> so the capture exercises a longer wrapping sentence.</li>
+</ul>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <p><strong>Before (Loopflow Light, 840×560):</strong> Clipped at line 1 mid-ID, hiding the refusal reason; inline
+      pill ran flush to the window edges.</p>
+    <img src="screenshots/concept-before-light.png" alt="Before: refusal Notice clipped to one line with no horizontal inset">
+  </div>
+  <div slot="after">
+    <p><strong>After (Loopflow Light, 840×560):</strong> Full refusal wraps cleanly across two lines inside 20 pt side
+      margins.</p>
+    <img src="screenshots/desktop-work-notice-refusal-narrow-loopflow-light.png" alt="After: refusal Notice wraps to two complete lines inside 20 pt margins in Loopflow Light">
+  </div>
+</lf-component>
+
+<p>Switch themes and surfaces below to inspect the current captures:</p>
+
+<p>
+  <button data-show="shot:dark">Desktop Dark</button>
+  <button data-show="shot:light">Desktop Light</button>
+  <button data-show="shot:terracotta">Desktop Terracotta</button>
+  <button data-show="shot:memory">Memory Sheet</button>
+  <button data-show="shot:catalog">Catalog Controls</button>
+  <button data-show="shot:ios">iPhone</button>
+</p>
+
+<section data-panel="shot:dark">
+  <p>Desktop Work refusal (840×560, Loopflow Dark) — two complete lines inside 20 pt margins.</p>
+  <img src="screenshots/desktop-work-notice-refusal-narrow-loopflow-dark.png" alt="Desktop Work narrow refusal in Loopflow Dark">
+</section>
+
+<section data-panel="shot:light">
+  <p>Desktop Work refusal (840×560, Loopflow Light) — two complete lines inside 20 pt margins.</p>
+  <img src="screenshots/desktop-work-notice-refusal-narrow-loopflow-light.png" alt="Desktop Work narrow refusal in Loopflow Light">
+</section>
+
+<section data-panel="shot:terracotta">
+  <p>Desktop Work refusal (840×560, Terracotta) — warm palette tokens and crisp border contrast preserved.</p>
+  <img src="screenshots/desktop-work-notice-refusal-narrow-terracotta.png" alt="Desktop Work narrow refusal in Terracotta">
+</section>
+
+<section data-panel="shot:memory">
+  <p>Desktop Memory save sheet (550 pt, Loopflow Dark, Light, and Terracotta) — diagnostic Notice wraps cleanly inside
+    the narrower sheet without overflowing.</p>
+  <img src="screenshots/desktop-memory-save-sheet-loopflow-dark.png" alt="Desktop Memory save sheet Notice in Loopflow Dark">
+  <img src="screenshots/desktop-memory-save-sheet-loopflow-light.png" alt="Desktop Memory save sheet Notice in Loopflow Light">
+  <img src="screenshots/desktop-memory-save-sheet-terracotta.png" alt="Desktop Memory save sheet Notice in Terracotta">
+</section>
+
+<section data-panel="shot:catalog">
+  <p>Design catalog Controls specimen (Loopflow Dark, comfortable) — compact Notice pills stay unchanged.</p>
+  <img src="screenshots/catalog/Loopflow Dark/controls-loopflow-dark-comfortable.png" alt="Design catalog controls specimen showing compact Notice pills in Loopflow Dark">
+</section>
+
+<section data-panel="shot:ios">
+  <p>iPhone captures across Dark, Light, and Terracotta — plain refusals wrap up to three lines and stay held while
+    touched; a live Simulator touch test held a plain refusal past expiry and cleared it 5.996 s after release.</p>
+  <img src="screenshots/verified-ios/notice-unticketed-Loopflow-Dark.png" alt="iPhone plain refusal Notice in Loopflow Dark">
+  <img src="screenshots/verified-ios/notice-long-title-Loopflow-Light.png" alt="iPhone three-line refusal Notice in Loopflow Light">
+  <img src="screenshots/verified-ios/notice-long-diagnostic-Terracotta.png" alt="iPhone long message with diagnostic Notice in Terracotta">
+</section>
+
+<h2>How it works</h2>
+
+<p>Three invariants hold across Desktop and iPhone (no SQL, storage, or wire DTO changes):</p>
+
+<ul>
+  <li><code>NoticeCenter</code> (<code>swift/Loopflow/Services/Notice.swift</code>) owns the 6-second
+    <code>eventLifetime</code> and hold state; <code>setHeld(_:for:)</code> checks <code>guard event?.id == id</code>,
+    so standing conditions are never affected.</li>
+  <li><code>NoticeHold</code> (<code>swift/Loopflow/Services/NoticePresentation.swift</code>) now takes only
+    <code>id: Notice.ID</code> and <code>center</code>, making diagnostic-only hold checks impossible by construction.</li>
+  <li><code>NoticePresentation</code> / <code>NoticeWindowHost</code> (<code>NoticePresentation.swift</code>) is the
+    single owner of Desktop’s 20 pt (<code>Spacing.xl</code>) horizontal inset for both the floating child
+    <code>NSPanel</code> and the inline fallback.</li>
+</ul>
+
+<lf-diff path="swift/Loopflow/Services/Notice.swift">
+  <lf-note line="190">Unified three-line limit on Desktop and iPhone; the <code>MachineDiagnostic</code> three-line cap
+    below is unchanged.</lf-note>
+  <lf-note line="204">Shared action button priority so “Undo” / “Open” stay intact next to multi-line text on Desktop.</lf-note>
+  <lf-note line="230">Passes only <code>notice.id</code> so <code>NoticeHold</code> cannot branch on
+    <code>notice.machine</code>.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/Loopflow/Services/NoticePresentation.swift">
+  <lf-note line="11">Branchless macOS hover hold on every event Notice.</lf-note>
+  <lf-note line="21">Matches <code>NoticeWindowHost</code>’s <code>bounds.width - Spacing.xl * 2</code> budget in the
+    same file so <code>Notice.swift</code> stays free of macOS forks.</lf-note>
+  <lf-note line="168">Branchless iOS touch hold via <code>NoticeTouchHoldRecognizer</code>, which shares touches
+    simultaneously with Copy and action buttons.</lf-note>
+</lf-diff>
+
+<lf-diff path="docs/surfaces.md"></lf-diff>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Zero-predicate hold (intentional behavior change):</strong> Resting a pointer or finger on <em>any</em>
+    event Notice — including short confirmations like “Completed X · Undo” — keeps it up until release. Passing over a
+    predicate (by diagnostic, kind, or text length) keeps one rule for every Notice; reversible in one line inside
+    <code>NoticeHold</code>.</li>
+  <li><strong>Three-line cap without expansion UI:</strong> Very long sentences (such as the longest iPhone unconfirmed
+    guidance) still truncate with an ellipsis at line 3. The cap keeps Notices from covering panes; holding buys reading
+    time without adding expansion chrome.</li>
+  <li><strong>Shared across all Desktop windows:</strong> Because <code>NoticePill</code> is shared, Work, Settings,
+    Repositories, and Work Memory all wrap to three lines.</li>
+  <li><strong>On-demand snapshot coverage:</strong> The new <code>work-notice-refusal</code> surface lives in
+    <code>Surface.all</code> rather than <code>Surface.detailed</code> because automated PNG checks cannot detect text
+    clipping.</li>
+  <li><strong>Unobserved headless path:</strong> Live macOS pointer hover over a plain Notice was not driven in
+    headless runs (<code>ViewInspector</code> does not support <code>callOnHover</code>). It uses the exact same
+    <code>.onHover</code> modifier and child <code>NSPanel</code> that already shipped for diagnostic Notices; worth one
+    quick pointer check in a live Desktop window.</li>
+  <li><strong>Security &amp; architecture reviews:</strong> Pure local UI presentation change with no auth, secrets,
+    outbound data, schema, or wire-format impact. Neither <code>lf security-review</code> nor
+    <code>lf tech-review</code> is needed.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Desktop shows a CLI-shaped refusal when completing a parent with open children" recommendation="File Task">
+  <p><code>LiveWorkTransport.completeWork</code> always sends <code>children: nil</code>:</p>
+  <lf-file path="swift/LoopflowMac/Work/LiveWorkTransport.swift" lines="63-65"></lf-file>
+  <p>Storage responds with a CLI-oriented refusal string:</p>
+  <lf-file path="rust/loopflow-storage/src/sqlite/children.rs" lines="657-662"></lf-file>
+  <p>iPhone already prompts via <code>TaskChildPolicy</code> before sending the write; Desktop has no equivalent prompt
+    yet. This PR makes the refusal readable, not actionable. Recommended: file one small follow-up Task to add the
+    Rehome / Abandon confirmation on Desktop.</p>
+  <p><button data-lf='{"kind":"work.create","title":"Prompt for open children when completing parent Work on Desktop"}'>File follow-up Task</button></p>
+</lf-component>
+
+<h3>Dropped notes</h3>
+
+<ul>
+  <li><strong><code>NoticeCenter.posted</code> also counts hold releases:</strong> The doc comment already states this;
+    renaming touches three test files for zero behavior change.</li>
+  <li><strong>Notice appearing under a resting pointer:</strong> Deliberate consequence of holding all event Notices;
+    once the pointer moves inside it, it stays until it leaves.</li>
+  <li><strong>Test capture shows a raw UUID:</strong> <code>OffscreenSnapshotHarnessTests</code> throws
+    <code>work.rawValue</code> while production storage prints shorter <code>task.identifier</code> strings — the
+    longer fixture sentence is the right direction for a wrapping capture.</li>
+  <li><strong>Text past three lines still truncates:</strong> Deliberate cap excluded from this plan; hold does not
+    expand past line 3.</li>
+</ul>
+
+<h3>Open question</h3>
+
+<div data-choice="q1" data-label="1. Desktop open-children prompt">
+  <p><strong>1.</strong> Should Desktop prompt how to handle open children (Rehome / Abandon, matching iPhone’s
+    <code>TaskChildPolicy</code>) when completing parent Work?</p>
+  <button data-value="1a">1a — File Task (Recommended)</button>
+  <button data-value="1b">1b — Drop for now</button>
+</div>

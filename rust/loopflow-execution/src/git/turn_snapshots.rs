@@ -19,7 +19,7 @@ use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
 use super::{
     git_command, git_stdout, git_stdout_bytes, parse_numstat, run_git, successful_output,
-    NON_SOURCE_PATHSPECS, PINNED_PATCH_FLAGS,
+    PINNED_PATCH_FLAGS,
 };
 
 const PREFIX: &str = "refs/lf/turns/";
@@ -271,30 +271,24 @@ fn source_tree(
     let scratch = tempfile::tempdir()?;
     let index = scratch.path().join("index");
     git(&["read-tree", head], Some(&index))?;
-    let mut list = vec![
-        "ls-files",
-        "--others",
-        "--exclude-standard",
-        "-z",
-        "--",
-        ".",
-    ];
-    list.extend(NON_SOURCE_PATHSPECS);
-    let untracked = git(&list, Some(&index))?;
-    let mut additions = vec![
-        "diff",
-        "--cached",
-        "--name-only",
-        "--no-renames",
-        "--no-ext-diff",
-        "--diff-filter=A",
-        "-z",
-        head,
-        "--",
-        ".",
-    ];
-    additions.extend(NON_SOURCE_PATHSPECS);
-    let staged = git(&additions, None)?;
+    let untracked = git(
+        &["ls-files", "--others", "--exclude-standard", "-z"],
+        Some(&index),
+    )?;
+    let staged = git(
+        &[
+            "diff",
+            "--cached",
+            "--name-only",
+            "--no-renames",
+            "--no-ext-diff",
+            "--diff-filter=A",
+            "-z",
+            head,
+            "--",
+        ],
+        None,
+    )?;
     let staged: std::collections::BTreeSet<_> = nul_paths(&staged).collect();
     let mut extra = Vec::new();
     let mut total = 0u64;
@@ -332,17 +326,7 @@ fn source_tree(
         }
     }
 
-    let mut tracked = vec!["add", "-u", "--", "."];
-    tracked.extend(NON_SOURCE_PATHSPECS);
-    if let Err(error) = git(&tracked, Some(&index)) {
-        // Git rejects an explicit pathspec for add -u when no source paths are indexed.
-        let mut indexed = vec!["ls-files", "--cached", "-z", "--", "."];
-        indexed.extend(NON_SOURCE_PATHSPECS);
-        match git(&indexed, Some(&index)) {
-            Ok(paths) if paths.is_empty() => {}
-            _ => return Err(error),
-        }
-    }
+    git(&["add", "-u"], Some(&index))?;
     if !extra.is_empty() {
         // NUL keeps newline-containing and non-UTF-8 filenames intact.
         let list = scratch.path().join("additions");
@@ -476,9 +460,6 @@ fn diff_args<'a>(
         // Git needs both sides of a rename to produce the same patch as the card.
         args.extend(file.old_path.as_deref());
         args.push(&file.path);
-    } else {
-        args.push(".");
-        args.extend(NON_SOURCE_PATHSPECS);
     }
     args
 }
@@ -903,6 +884,10 @@ mod tests {
             .to_owned();
         record(&store, cwd, session.id.clone(), Boundary::Start, Some("t"));
         fs::write(cwd.join("tracked"), "after\n").unwrap();
+        fs::write(cwd.join(".lf/committed"), "edited").unwrap();
+        fs::write(cwd.join(".lf/new"), "added").unwrap();
+        let notes = crate::git::scratch::ensure(cwd).unwrap();
+        fs::write(notes.join("plan.md"), "original").unwrap();
         fs::remove_file(cwd.join("gone")).unwrap();
         fs::write(cwd.join("new source"), "new\n").unwrap();
         record(&store, cwd, session.id.clone(), Boundary::End, Some("t"));
@@ -921,7 +906,15 @@ mod tests {
         git_mutation(cwd, &["worktree", "add", "-q", "--detach", path, &head]).unwrap();
         // The original checkout keeps its own changes.
         let status = git_stdout(cwd, &["status", "--porcelain=v1"]).unwrap();
+        let plan = crate::git::scratch::ensure(&fork).unwrap().join("plan.md");
+        fs::write(&plan, "child").unwrap();
         point.restore(&fork).unwrap();
+        assert_eq!(fs::read_to_string(plan).unwrap(), "child");
+        assert_eq!(
+            fs::read_to_string(fork.join(".lf/committed")).unwrap(),
+            "edited"
+        );
+        assert_eq!(fs::read_to_string(fork.join(".lf/new")).unwrap(), "added");
 
         assert_eq!(
             git_stdout(cwd, &["status", "--porcelain=v1"]).unwrap(),
@@ -939,7 +932,7 @@ mod tests {
         );
         assert_eq!(
             git_stdout(&fork, &["status", "--porcelain=v1"]).unwrap(),
-            " D gone\n M tracked\n?? \"new source\"\n"
+            " M .lf/committed\n D gone\n M tracked\n?? .lf/new\n?? \"new source\"\n"
         );
         let error = point.restore(&fork).unwrap_err();
         assert!(
@@ -966,8 +959,11 @@ mod tests {
 
         fs::write(cwd.join("tracked"), "staged\n").unwrap();
         fs::write(cwd.join(".lf/committed"), "staged note\n").unwrap();
-        fs::write(cwd.join(".lf/new"), "private note\n").unwrap();
+        fs::write(cwd.join(".lf/new"), "new flow\n").unwrap();
         git_mutation(cwd, &["add", "tracked", ".lf"]).unwrap();
+        crate::git::exclude(cwd, ".lf/prompts/").unwrap();
+        fs::create_dir(cwd.join(".lf/prompts")).unwrap();
+        fs::write(cwd.join(".lf/prompts/input"), "local").unwrap();
         fs::write(cwd.join("tracked"), "after\n").unwrap();
         fs::write(cwd.join("new\nsource"), "new source\n").unwrap();
         let status = git_stdout(cwd, &["status", "--porcelain=v1"]).unwrap();
@@ -990,11 +986,11 @@ mod tests {
                 &["show", &format!("{}:.lf/committed", snapshots[1].oid)]
             )
             .unwrap(),
-            "old note\n"
+            "staged note\n"
         );
         let diffs = intervals(Some(cwd), &snapshots).unwrap();
         let diff = &diffs[0].diff;
-        assert_eq!((diff.files, diff.added, diff.removed), (2, 2, 1));
+        assert_eq!((diff.files, diff.added, diff.removed), (4, 4, 2));
         let patch = git_stdout(
             cwd,
             &[
@@ -1007,7 +1003,9 @@ mod tests {
         .unwrap();
         assert!(patch.contains("-before\n+after\n"));
         assert!(patch.contains("+new source\n"));
-        assert!(!patch.contains(".lf/"));
+        assert!(patch.contains("-old note\n+staged note\n"));
+        assert!(patch.contains("+new flow\n"));
+        assert!(!patch.contains(".lf/prompts"));
     }
 
     #[test]
@@ -1022,10 +1020,13 @@ mod tests {
         let misses = misses_repo(home.path());
         for id in ["first", "second"] {
             capture(cwd, &misses, session.id.clone(), Boundary::Start, Some(id)).unwrap();
-            fs::write(cwd.join("tracked"), id).unwrap();
+            fs::write(cwd.join(".lf/committed"), id).unwrap();
             capture(cwd, &misses, session.id.clone(), Boundary::End, Some(id)).unwrap();
         }
         let (_, snapshots) = checkout_captures(&store, &session).unwrap();
+        assert!(latest_edit(&store, &session, OffsetDateTime::UNIX_EPOCH)
+            .unwrap()
+            .is_some());
         let pair = |start: usize, end: usize| {
             retained_pair(&store, &session, &snapshots[start].oid, &snapshots[end].oid).unwrap()
         };

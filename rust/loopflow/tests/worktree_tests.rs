@@ -451,14 +451,17 @@ fn prune_removes_old_checkout_whose_only_changes_are_notes() {
     let path = repo.create_named_worktree("prune-notes");
     commit_worktree_at_age(&path, EIGHT_DAYS);
     git_stdout(&path, &["push", "-u", "origin", "prune-notes"]);
-    loopflow_execution::git::scratch::ensure(&path).unwrap();
-    for dir in [".lf/scratch", ".lf"] {
-        let note = path.join(dir).join("notes.md");
-        fs::write(&note, "unsaved").expect("write notes");
-        fs::File::open(note)
-            .expect("open note")
-            .set_modified(SystemTime::now() - EIGHT_DAYS)
-            .expect("age note");
+    let scratch = loopflow_execution::git::scratch::ensure(&path).unwrap();
+    let note = scratch.join("notes.md");
+    fs::write(&note, "unsaved").expect("write notes");
+    fs::File::open(note)
+        .expect("open note")
+        .set_modified(SystemTime::now() - EIGHT_DAYS)
+        .expect("age note");
+    for dir in [".lf/prompts", ".lf/tmp", ".lf/journal"] {
+        loopflow_execution::git::exclude(&path, &format!("{dir}/")).unwrap();
+        fs::create_dir_all(path.join(dir)).unwrap();
+        fs::write(path.join(dir).join("notes.md"), "local").unwrap();
     }
 
     let report = prune(&repo, &WorktreeOwnership::default(), false);
@@ -560,8 +563,25 @@ fn prune_follows_task_state() {
 #[test]
 fn prune_all_saves_source_changes_before_removing() {
     let repo = TestRepo::new();
+    repo.create_file(".lf/config.yaml", "agent: claude");
+    repo.stage_all();
+    repo.commit("Track config");
     let path = repo.create_named_worktree("prune-all");
     commit_worktree_at_age(&path, Duration::ZERO);
+    let sources = [
+        (".lf/config.yaml", "agent: codex"),
+        (".lf/skills/new.md", "new"),
+        (".lf/skills/other.md", "other"),
+    ];
+    fs::create_dir_all(path.join(".lf/skills")).unwrap();
+    for (file, contents) in sources {
+        fs::write(path.join(file), contents).unwrap();
+    }
+    let scratch = loopflow_execution::git::scratch::ensure(&path).unwrap();
+    fs::write(scratch.join("plan.md"), "notes").unwrap();
+    let report = prune(&repo, &WorktreeOwnership::default(), false);
+    assert_eq!(kept(&report, &path), WorktreeKeepReason::Dirty { files: 3 });
+
     fs::create_dir_all(path.join("scratch")).unwrap();
     fs::write(path.join("scratch/catalog.md"), "half done").expect("write source");
 
@@ -579,6 +599,19 @@ fn prune_all_saves_source_changes_before_removing() {
     let report = prune(&repo, &WorktreeOwnership::default(), true);
 
     let saved = removed(&report, &path).saved_ref.expect("saved ref");
+    for (file, contents) in sources {
+        assert_eq!(
+            git_stdout(repo.path(), &["show", &format!("{saved}:{file}")]),
+            contents
+        );
+    }
+    assert_eq!(
+        git_stdout(
+            repo.path(),
+            &["ls-tree", "-r", "--name-only", &saved, ".lf/scratch"]
+        ),
+        ""
+    );
     assert_eq!(
         git_stdout(
             repo.path(),

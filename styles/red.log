@@ -1,0 +1,339 @@
+Resolved 48 packages in 3ms
+Audited 47 packages in 0.85ms
+============================= test session starts ==============================
+platform darwin -- Python 3.14.2, pytest-9.1.1, pluggy-1.6.0 -- /Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1048-load-the-website/website/.venv/bin/python3
+cachedir: .pytest_cache
+rootdir: /Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1048-load-the-website
+configfile: pyproject.toml
+plugins: anyio-4.14.1, base-url-2.1.0, playwright-0.8.0
+collecting ... collected 105 items / 96 deselected / 9 selected
+
+tests/e2e/test_download.py::test_install_command_fits_without_scrolling[chromium] FAILED [ 11%]
+tests/e2e/test_download.py::test_copy_button_copies_and_says_so[chromium] FAILED [ 22%]
+tests/e2e/test_faces.py::test_faces_load_from_the_site[chromium-/] FAILED [ 33%]
+tests/e2e/test_faces.py::test_faces_load_from_the_site[chromium-/studio] FAILED [ 44%]
+tests/e2e/test_faces.py::test_faces_load_from_the_site[chromium-/docs] FAILED [ 55%]
+tests/e2e/test_faces.py::test_faces_load_from_the_site[chromium-/docs/work] FAILED [ 66%]
+tests/e2e/test_faces.py::test_faces_load_from_the_site[chromium-/architecture] FAILED [ 77%]
+tests/e2e/test_faces.py::test_faces_load_from_the_site[chromium-/download] FAILED [ 88%]
+tests/e2e/test_faces.py::test_faces_load_from_the_site[chromium-/no-such-page] FAILED [100%]
+
+=================================== FAILURES ===================================
+____________ test_install_command_fits_without_scrolling[chromium] _____________
+
+page = <Page url='http://127.0.0.1:63007/download'>
+base_url = 'http://127.0.0.1:63007'
+
+    def test_install_command_fits_without_scrolling(page: Page, base_url: str) -> None:
+        page.set_viewport_size({"width": 1440, "height": 900})
+        page.goto(f"{base_url}/download")
+        # Measure in the site's mono; a wider fallback face would overflow before it loads.
+        assert page.evaluate(
+            "document.fonts.ready.then(() => document.fonts.check('16px \"Spline Sans Mono\"'))"
+        )
+        command = page.locator(".install-code").first
+        font = command.locator("code").evaluate("el => getComputedStyle(el).fontFamily")
+>       assert font.startswith('"Spline Sans Mono"')
+E       assert False
+E        +  where False = <built-in method startswith of str object at 0x10ba75c70>('"Spline Sans Mono"')
+E        +    where <built-in method startswith of str object at 0x10ba75c70> = 'monospace'.startswith
+
+tests/e2e/test_download.py:25: AssertionError
+---------------------------- Captured stdout setup -----------------------------
+  ✓ docs/lf-reference.md (commands from /Applications/Loopflow.app/Contents/MacOS/lf)
+Synced 38 files from /Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1048-load-the-website/docs
+  ✓ docs/agent-api.md
+  ✓ docs/config.md
+  ✓ docs/dev/codebase.md
+  ✓ docs/dev/cutover-rollback.md
+  ✓ docs/dev/cutover-settings.md
+  ✓ docs/dev/cutover-writers.md
+  ✓ docs/dev/data.md
+  ✓ docs/dev/delivery.md
+  ✓ docs/dev/environment.md
+  ✓ docs/dev/execution.md
+  ✓ docs/dev/index.md
+  ✓ docs/dev/machines.md
+  ✓ docs/dev/planning.md
+  ✓ docs/dev/reference-code.md
+  ✓ docs/dev/reference-cutover.md
+  ✓ docs/dev/reference-models.md
+  ✓ docs/dev/reference-processes.md
+  ✓ docs/dev/reference-runtime.md
+  ✓ docs/dev/reference.md
+  ✓ docs/dev/research/server-protocols.md
+  ✓ docs/dev/schema-inventory.md
+  ✓ docs/dev/server.md
+  ✓ docs/getting-started.md
+  ✓ docs/glossary.md
+  ✓ docs/index.md
+  ✓ docs/lf-reference.md
+  ✓ docs/ops.md
+  ✓ docs/orchestration.md
+  ✓ docs/security.md
+  ✓ docs/server.md
+  ✓ docs/sessions.md
+  ✓ docs/subscriptions.md
+  ✓ docs/surfaces.md
+  ✓ docs/telemetry.md
+  ✓ docs/troubleshooting.md
+  ✓ docs/view-ontology.md
+  ✓ docs/work.md
+  ✓ docs/workspaces.md
+________________ test_copy_button_copies_and_says_so[chromium] _________________
+
+page = <Page url='http://127.0.0.1:63007/download'>
+base_url = 'http://127.0.0.1:63007'
+
+    def test_copy_button_copies_and_says_so(page: Page, base_url: str) -> None:
+        page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+        page.goto(f"{base_url}/download")
+        button = page.locator(".copy-btn")
+        button.click()
+        expect(button).to_have_text("Copied")
+>       expect(button).to_have_css("color", "rgb(23, 22, 21)")
+E       AssertionError: Locator expected to have CSS 'rgb(23, 22, 21)'
+E       Actual value: rgb(0, 0, 0) 
+E       Call log:
+E         - Expect "to_have_css" with timeout 5000ms
+E         - waiting for locator(".copy-btn")
+E           7 × locator resolved to <button type="button" class="copy-btn" aria-live="polite" aria-label="Copy to clipboard" data-copy="curl -fsSL https://loopflow.studio/install.sh | sh">Copied</button>
+E             - unexpected value "rgb(0, 0, 0)"
+E           7 × locator resolved to <button type="button" class="copy-btn" aria-live="polite" aria-label="Copy to clipboard" data-copy="curl -fsSL https://loopflow.studio/install.sh | sh">…</button>
+E             - unexpected value "rgb(0, 0, 0)"
+E       
+E       Aria snapshot:
+E       - button "Copy to clipboard"
+
+tests/e2e/test_download.py:35: AssertionError
+__________________ test_faces_load_from_the_site[chromium-/] ___________________
+
+page = <Page url='http://127.0.0.1:63007/'>, base_url = 'http://127.0.0.1:63007'
+path = '/'
+
+    @pytest.mark.parametrize(
+        "path", ["/", "/studio", "/docs", "/docs/work", "/architecture", "/download", "/no-such-page"]
+    )
+    def test_faces_load_from_the_site(page: Page, base_url: str, path: str) -> None:
+        requests: list[str] = []
+        page.on("request", lambda request: requests.append(request.url))
+        page.goto(f"{base_url}{path}")
+        page.evaluate("document.fonts.ready")
+    
+        assert page.evaluate("document.fonts.check('16px \"Atkinson Hyperlegible Next\"')")
+        assert page.evaluate("document.fonts.check('32px \"Old Standard TT\"')")
+        h1 = page.locator("h1").first
+        assert h1.evaluate("el => getComputedStyle(el).fontFamily").startswith('"Old Standard TT"')
+>       assert not [url for url in requests if not url.startswith(f"{base_url}/")]
+E       AssertionError: assert not ['https://cdn.jsdelivr.net/npm/htmx.org@2.0.7/dist/htmx.js', 'https://cdn.jsdelivr.net/gh/answerdotai/fasthtml-js@1.0.12/fasthtml.js', 'https://cdn.jsdelivr.net/gh/answerdotai/surreal@main/surreal.js', 'https://cdn.jsdelivr.net/gh/gnat/css-scope-inline@main/script.js', 'https://cdn.jsdelivr.net/npm/@picocss/pico@latest/css/pico.min.css']
+
+tests/e2e/test_faces.py:30: AssertionError
+_______________ test_faces_load_from_the_site[chromium-/studio] ________________
+
+page = <Page url='http://127.0.0.1:63007/studio'>
+base_url = 'http://127.0.0.1:63007', path = '/studio'
+
+    @pytest.mark.parametrize(
+        "path", ["/", "/studio", "/docs", "/docs/work", "/architecture", "/download", "/no-such-page"]
+    )
+    def test_faces_load_from_the_site(page: Page, base_url: str, path: str) -> None:
+        requests: list[str] = []
+        page.on("request", lambda request: requests.append(request.url))
+        page.goto(f"{base_url}{path}")
+        page.evaluate("document.fonts.ready")
+    
+        assert page.evaluate("document.fonts.check('16px \"Atkinson Hyperlegible Next\"')")
+        assert page.evaluate("document.fonts.check('32px \"Old Standard TT\"')")
+        h1 = page.locator("h1").first
+        assert h1.evaluate("el => getComputedStyle(el).fontFamily").startswith('"Old Standard TT"')
+>       assert not [url for url in requests if not url.startswith(f"{base_url}/")]
+E       AssertionError: assert not ['https://cdn.jsdelivr.net/npm/htmx.org@2.0.7/dist/htmx.js', 'https://cdn.jsdelivr.net/gh/answerdotai/fasthtml-js@1.0.12/fasthtml.js', 'https://cdn.jsdelivr.net/gh/answerdotai/surreal@main/surreal.js', 'https://cdn.jsdelivr.net/gh/gnat/css-scope-inline@main/script.js', 'https://cdn.jsdelivr.net/npm/@picocss/pico@latest/css/pico.min.css']
+
+tests/e2e/test_faces.py:30: AssertionError
+________________ test_faces_load_from_the_site[chromium-/docs] _________________
+
+page = <Page url='http://127.0.0.1:63007/docs'>
+base_url = 'http://127.0.0.1:63007', path = '/docs'
+
+    @pytest.mark.parametrize(
+        "path", ["/", "/studio", "/docs", "/docs/work", "/architecture", "/download", "/no-such-page"]
+    )
+    def test_faces_load_from_the_site(page: Page, base_url: str, path: str) -> None:
+        requests: list[str] = []
+        page.on("request", lambda request: requests.append(request.url))
+        page.goto(f"{base_url}{path}")
+        page.evaluate("document.fonts.ready")
+    
+        assert page.evaluate("document.fonts.check('16px \"Atkinson Hyperlegible Next\"')")
+        assert page.evaluate("document.fonts.check('32px \"Old Standard TT\"')")
+        h1 = page.locator("h1").first
+        assert h1.evaluate("el => getComputedStyle(el).fontFamily").startswith('"Old Standard TT"')
+>       assert not [url for url in requests if not url.startswith(f"{base_url}/")]
+E       AssertionError: assert not ['https://cdn.jsdelivr.net/npm/htmx.org@2.0.7/dist/htmx.js', 'https://cdn.jsdelivr.net/gh/answerdotai/fasthtml-js@1.0.12/fasthtml.js', 'https://cdn.jsdelivr.net/gh/answerdotai/surreal@main/surreal.js', 'https://cdn.jsdelivr.net/gh/gnat/css-scope-inline@main/script.js', 'https://cdn.jsdelivr.net/npm/@picocss/pico@latest/css/pico.min.css']
+
+tests/e2e/test_faces.py:30: AssertionError
+______________ test_faces_load_from_the_site[chromium-/docs/work] ______________
+
+page = <Page url='http://127.0.0.1:63007/docs/work'>
+base_url = 'http://127.0.0.1:63007', path = '/docs/work'
+
+    @pytest.mark.parametrize(
+        "path", ["/", "/studio", "/docs", "/docs/work", "/architecture", "/download", "/no-such-page"]
+    )
+    def test_faces_load_from_the_site(page: Page, base_url: str, path: str) -> None:
+        requests: list[str] = []
+        page.on("request", lambda request: requests.append(request.url))
+        page.goto(f"{base_url}{path}")
+        page.evaluate("document.fonts.ready")
+    
+        assert page.evaluate("document.fonts.check('16px \"Atkinson Hyperlegible Next\"')")
+        assert page.evaluate("document.fonts.check('32px \"Old Standard TT\"')")
+        h1 = page.locator("h1").first
+        assert h1.evaluate("el => getComputedStyle(el).fontFamily").startswith('"Old Standard TT"')
+>       assert not [url for url in requests if not url.startswith(f"{base_url}/")]
+E       AssertionError: assert not ['https://cdn.jsdelivr.net/npm/htmx.org@2.0.7/dist/htmx.js', 'https://cdn.jsdelivr.net/gh/answerdotai/fasthtml-js@1.0.12/fasthtml.js', 'https://cdn.jsdelivr.net/gh/answerdotai/surreal@main/surreal.js', 'https://cdn.jsdelivr.net/gh/gnat/css-scope-inline@main/script.js', 'https://cdn.jsdelivr.net/npm/@picocss/pico@latest/css/pico.min.css']
+
+tests/e2e/test_faces.py:30: AssertionError
+____________ test_faces_load_from_the_site[chromium-/architecture] _____________
+
+page = <Page url='http://127.0.0.1:63007/architecture'>
+base_url = 'http://127.0.0.1:63007', path = '/architecture'
+
+    @pytest.mark.parametrize(
+        "path", ["/", "/studio", "/docs", "/docs/work", "/architecture", "/download", "/no-such-page"]
+    )
+    def test_faces_load_from_the_site(page: Page, base_url: str, path: str) -> None:
+        requests: list[str] = []
+        page.on("request", lambda request: requests.append(request.url))
+        page.goto(f"{base_url}{path}")
+        page.evaluate("document.fonts.ready")
+    
+        assert page.evaluate("document.fonts.check('16px \"Atkinson Hyperlegible Next\"')")
+        assert page.evaluate("document.fonts.check('32px \"Old Standard TT\"')")
+        h1 = page.locator("h1").first
+        assert h1.evaluate("el => getComputedStyle(el).fontFamily").startswith('"Old Standard TT"')
+>       assert not [url for url in requests if not url.startswith(f"{base_url}/")]
+E       AssertionError: assert not ['https://cdn.jsdelivr.net/npm/htmx.org@2.0.7/dist/htmx.js', 'https://cdn.jsdelivr.net/gh/answerdotai/fasthtml-js@1.0.12/fasthtml.js', 'https://cdn.jsdelivr.net/gh/answerdotai/surreal@main/surreal.js', 'https://cdn.jsdelivr.net/gh/gnat/css-scope-inline@main/script.js', 'https://cdn.jsdelivr.net/npm/@picocss/pico@latest/css/pico.min.css']
+
+tests/e2e/test_faces.py:30: AssertionError
+______________ test_faces_load_from_the_site[chromium-/download] _______________
+
+page = <Page url='http://127.0.0.1:63007/download'>
+base_url = 'http://127.0.0.1:63007', path = '/download'
+
+    @pytest.mark.parametrize(
+        "path", ["/", "/studio", "/docs", "/docs/work", "/architecture", "/download", "/no-such-page"]
+    )
+    def test_faces_load_from_the_site(page: Page, base_url: str, path: str) -> None:
+        requests: list[str] = []
+        page.on("request", lambda request: requests.append(request.url))
+        page.goto(f"{base_url}{path}")
+        page.evaluate("document.fonts.ready")
+    
+        assert page.evaluate("document.fonts.check('16px \"Atkinson Hyperlegible Next\"')")
+        assert page.evaluate("document.fonts.check('32px \"Old Standard TT\"')")
+        h1 = page.locator("h1").first
+        assert h1.evaluate("el => getComputedStyle(el).fontFamily").startswith('"Old Standard TT"')
+>       assert not [url for url in requests if not url.startswith(f"{base_url}/")]
+E       AssertionError: assert not ['https://cdn.jsdelivr.net/npm/htmx.org@2.0.7/dist/htmx.js', 'https://cdn.jsdelivr.net/gh/answerdotai/fasthtml-js@1.0.12/fasthtml.js', 'https://cdn.jsdelivr.net/gh/answerdotai/surreal@main/surreal.js', 'https://cdn.jsdelivr.net/gh/gnat/css-scope-inline@main/script.js', 'https://cdn.jsdelivr.net/npm/@picocss/pico@latest/css/pico.min.css']
+
+tests/e2e/test_faces.py:30: AssertionError
+____________ test_faces_load_from_the_site[chromium-/no-such-page] _____________
+
+page = <Page url='http://127.0.0.1:63007/no-such-page'>
+base_url = 'http://127.0.0.1:63007', path = '/no-such-page'
+
+    @pytest.mark.parametrize(
+        "path", ["/", "/studio", "/docs", "/docs/work", "/architecture", "/download", "/no-such-page"]
+    )
+    def test_faces_load_from_the_site(page: Page, base_url: str, path: str) -> None:
+        requests: list[str] = []
+        page.on("request", lambda request: requests.append(request.url))
+        page.goto(f"{base_url}{path}")
+        page.evaluate("document.fonts.ready")
+    
+        assert page.evaluate("document.fonts.check('16px \"Atkinson Hyperlegible Next\"')")
+        assert page.evaluate("document.fonts.check('32px \"Old Standard TT\"')")
+        h1 = page.locator("h1").first
+        assert h1.evaluate("el => getComputedStyle(el).fontFamily").startswith('"Old Standard TT"')
+>       assert not [url for url in requests if not url.startswith(f"{base_url}/")]
+E       AssertionError: assert not ['https://cdn.jsdelivr.net/npm/htmx.org@2.0.7/dist/htmx.js', 'https://cdn.jsdelivr.net/gh/answerdotai/fasthtml-js@1.0.12/fasthtml.js', 'https://cdn.jsdelivr.net/gh/answerdotai/surreal@main/surreal.js', 'https://cdn.jsdelivr.net/gh/gnat/css-scope-inline@main/script.js', 'https://cdn.jsdelivr.net/npm/@picocss/pico@latest/css/pico.min.css']
+
+tests/e2e/test_faces.py:30: AssertionError
+=========================== short test summary info ============================
+FAILED tests/e2e/test_download.py::test_install_command_fits_without_scrolling[chromium]
+FAILED tests/e2e/test_download.py::test_copy_button_copies_and_says_so[chromium]
+FAILED tests/e2e/test_faces.py::test_faces_load_from_the_site[chromium-/] - A...
+FAILED tests/e2e/test_faces.py::test_faces_load_from_the_site[chromium-/studio]
+FAILED tests/e2e/test_faces.py::test_faces_load_from_the_site[chromium-/docs]
+FAILED tests/e2e/test_faces.py::test_faces_load_from_the_site[chromium-/docs/work]
+FAILED tests/e2e/test_faces.py::test_faces_load_from_the_site[chromium-/architecture]
+FAILED tests/e2e/test_faces.py::test_faces_load_from_the_site[chromium-/download]
+FAILED tests/e2e/test_faces.py::test_faces_load_from_the_site[chromium-/no-such-page]
+======================= 9 failed, 96 deselected in 6.84s =======================
+  ✓ docs/lf-reference.md (commands from /Applications/Loopflow.app/Contents/MacOS/lf)
+Synced 38 files from /Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1048-load-the-website/docs
+  ✓ docs/agent-api.md
+  ✓ docs/config.md
+  ✓ docs/dev/codebase.md
+  ✓ docs/dev/cutover-rollback.md
+  ✓ docs/dev/cutover-settings.md
+  ✓ docs/dev/cutover-writers.md
+  ✓ docs/dev/data.md
+  ✓ docs/dev/delivery.md
+  ✓ docs/dev/environment.md
+  ✓ docs/dev/execution.md
+  ✓ docs/dev/index.md
+  ✓ docs/dev/machines.md
+  ✓ docs/dev/planning.md
+  ✓ docs/dev/reference-code.md
+  ✓ docs/dev/reference-cutover.md
+  ✓ docs/dev/reference-models.md
+  ✓ docs/dev/reference-processes.md
+  ✓ docs/dev/reference-runtime.md
+  ✓ docs/dev/reference.md
+  ✓ docs/dev/research/server-protocols.md
+  ✓ docs/dev/schema-inventory.md
+  ✓ docs/dev/server.md
+  ✓ docs/getting-started.md
+  ✓ docs/glossary.md
+  ✓ docs/index.md
+  ✓ docs/lf-reference.md
+  ✓ docs/ops.md
+  ✓ docs/orchestration.md
+  ✓ docs/security.md
+  ✓ docs/server.md
+  ✓ docs/sessions.md
+  ✓ docs/subscriptions.md
+  ✓ docs/surfaces.md
+  ✓ docs/telemetry.md
+  ✓ docs/troubleshooting.md
+  ✓ docs/view-ontology.md
+  ✓ docs/work.md
+  ✓ docs/workspaces.md
+$ uv sync --extra test
+$ uv run playwright install chromium
+$ uv run --no-sync python /Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1048-load-the-website/scripts/test_network.py uv run --no-sync pytest tests/ -v -k faces_load_from_the_site or install_command_fits or copy_button_copies_and_says_so
+Traceback (most recent call last):
+  File "/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1048-load-the-website/website/dev.py", line 272, in <module>
+    main()
+    ~~~~^^
+  File "/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1048-load-the-website/website/dev.py", line 268, in main
+    args.func(args)
+    ~~~~~~~~~^^^^^^
+  File "/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1048-load-the-website/website/dev.py", line 84, in test
+    run(
+    ~~~^
+        ["uv", "run", "--no-sync", "python", str(REPO_ROOT / "scripts/test_network.py"), *cmd],
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        cwd=ROOT,
+        ^^^^^^^^^
+    )
+    ^
+  File "/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1048-load-the-website/website/dev.py", line 35, in run
+    subprocess.run(cmd, cwd=cwd, check=True)
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/jack/.local/share/uv/python/cpython-3.14.2-macos-aarch64-none/lib/python3.14/subprocess.py", line 577, in run
+    raise CalledProcessError(retcode, process.args,
+                             output=stdout, stderr=stderr)
+subprocess.CalledProcessError: Command '['uv', 'run', '--no-sync', 'python', '/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1048-load-the-website/scripts/test_network.py', 'uv', 'run', '--no-sync', 'pytest', 'tests/', '-v', '-k', 'faces_load_from_the_site or install_command_fits or copy_button_copies_and_says_so']' returned non-zero exit status 1.

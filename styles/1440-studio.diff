@@ -1,0 +1,6 @@
+1 HTML. color rgb(55, 60, 68) => rgb(0, 0, 0)
+1 HTML. backgroundColor rgb(255, 255, 255) => rgba(0, 0, 0, 0)
+1 HTML. fontFamily system-ui, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, Helvetica, Arial, "Helvetica Neue", sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji" => Times
+1 HTML. lineHeight 24px => normal
+1 HTML. borderTop 0px none rgb(55, 60, 68) => 0px none rgb(0, 0, 0)
+1 IMG. verticalAlign middle => baseline

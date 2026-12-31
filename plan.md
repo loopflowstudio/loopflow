@@ -87,29 +87,17 @@ Running Playwright against `website/main.py` with live Pico from jsDelivr vs. Pi
 
 ## Passes
 
-### Pass 1 — Drop Pico, delete its CSS resets, fill exposed base styles, regenerate portable docs, and verify
-
-1. **`website/main.py`**: Pass `htmx=False, surreal=False` to `FastHTML(...)`; remove `picolink` import and `hdrs` entry, remove `data-theme="light"` from `htmlkw` (leaving `htmlkw={"lang": "en"}`), and clean up the stale Pico/`fast_app` comments.
-2. **`website/static/style.css`**:
-   - Delete every Pico-only reset listed in **What goes**.
-   - Add the five missing base styles found by the probe:
-     - `button { font: inherit; color: inherit; }` next to the `*`/`html`/`body` base rules, and `font-size: var(--t-small);` on `.copy-btn`.
-     - `font-family: inherit;` on `.install-code code`.
-     - `line-height: 1.15;` on `.install-option h2`.
-     - `display: block;` on `.docs-content pre code`.
-     - `.docs-content h4` typography/margins (`font-family: var(--font-sans); font-size: var(--t-text); font-weight: 600; color: var(--text); margin: var(--space-24) 0 var(--space-8); line-height: 1.4;`) plus `h4:hover .anchor-link`.
-3. **Regenerate portable export**: Run `cd website && uv run python dev.py sync-docs && uv run python ../scripts/render_architecture_html.py`.
-4. **Tests**:
-   - In `website/tests/e2e/test_faces.py`, widen `test_faces_load_from_the_site` to `/`, `/studio`, `/docs`, `/docs/work`, `/architecture`, `/download`, `/no-such-page` and replace the `GOOGLE_FONT_HOSTS` filter with `assert not [url for url in requests if not url.startswith(base_url)]` (allow `data:`/`blob:` only if a page really issues one). Delete `GOOGLE_FONT_HOSTS`. No assertions about absent `<link>`, `--pico` or `data-theme` markup.
-   - In `website/tests/e2e/test_download.py`, assert `.install-code code` computes `"Spline Sans Mono"` and `.copy-btn` computes `--text` (`rgb(23, 22, 21)`) with `"Atkinson Hyperlegible Next"` after clicking Copy.
-   - In `website/tests/test_accessibility.py`, update the stale Pico comment in `test_keyboard_focus_shows_one_ring`.
-5. **Verify**:
-   - Run `cd website && uv run python dev.py test` (all Playwright + axe + portable-architecture checks under `scripts/test_network.py`).
-   - Run a computed-style & visual check (desktop `1440×900` and mobile `390×844`) across `/`, `/studio`, `/docs`, `/docs/work`, `/architecture`, `/download`, and `/no-such-page` verifying every element renders cleanly with zero Pico rules and zero overflow/layout regressions.
+- Pass 1 complete in `3fc7e99352`. Removed Pico, its overrides and the unused CDN scripts, set local styles and regenerated the export. 30 focused tests passed. All 40 routes loaded locally and seven desktop/mobile style comparisons showed no new overflow. Full website suite deferred to CI.
 
 ## Deferred findings
+
+- An indented diagram at `docs/surfaces.md:284` renders as prose on `/docs/surfaces`. At a 390px viewport the body measured 1615px before and 1364px after. Fixing the Markdown rendering is separate from removing Pico.
 
 - **`design/prototypes/homepage-next/index.html` still carries the jsDelivr script tags.** A saved prototype render, not served. Note only.
 - **`test_os_dark_mode_shows_the_light_site` now guards a claim nothing can break by accident.** With Pico gone, no stylesheet reacts to `prefers-color-scheme`. Kept: it states a product fact ("the site has no dark scheme") in three cheap page loads. Alternative: delete it with `data-theme`.
 - **`docs/dev/index.html` is a checked-in build of `style.css`.** Every stylesheet edit needs a regenerate step that `test_portable_architecture_matches_the_internal_surface` enforces. Separate outcome if it should be built at release instead (touches release packaging).
 - **No `Content-Security-Policy` header.** Once the site is same-origin, `SecurityHeadersMiddleware` could say so (`default-src 'self'` plus a hash for `COPY_SCRIPT`), which would enforce in browsers what the test asserts. Separate outcome, small.
+
+## Implementation finding
+
+The initial five base styles missed Pico's inline-block layout for inline code. At 390px, seven paragraphs in /docs/work overflowed farther without it. The original page already measured 1606px inside a 390px body. Limit inline code to the column and let long commands wrap. Keep preformatted blocks scrollable.

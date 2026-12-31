@@ -1,0 +1,85 @@
+Resolved 48 packages in 4ms
+Audited 47 packages in 3ms
+============================= test session starts ==============================
+platform darwin -- Python 3.14.2, pytest-9.1.1, pluggy-1.6.0 -- /Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1048-load-the-website/website/.venv/bin/python3
+cachedir: .pytest_cache
+rootdir: /Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1048-load-the-website
+configfile: pyproject.toml
+plugins: anyio-4.14.1, base-url-2.1.0, playwright-0.8.0
+collecting ... collected 106 items / 76 deselected / 30 selected
+
+tests/e2e/test_docs.py::test_long_inline_commands_fit_the_mobile_column[chromium] PASSED [  3%]
+tests/e2e/test_download.py::test_install_command_fits_without_scrolling[chromium] PASSED [  6%]
+tests/e2e/test_download.py::test_copy_button_copies_and_says_so[chromium] PASSED [ 10%]
+tests/e2e/test_faces.py::test_faces_load_from_the_site[chromium-/] PASSED [ 13%]
+tests/e2e/test_faces.py::test_os_dark_mode_shows_the_light_site[chromium-/] PASSED [ 16%]
+tests/e2e/test_homepage.py::test_company_menu_reaches_the_studio_and_each_effort[chromium] PASSED [ 20%]
+tests/e2e/test_mobile.py::TestMobileTouchTargets::test_buttons_touch_target_size[chromium-default] PASSED [ 23%]
+tests/test_accessibility.py::TestAccessibility::test_axe_accessibility[chromium-/] PASSED [ 26%]
+tests/test_accessibility.py::TestFocusStates::test_keyboard_focus_shows_one_ring[chromium-/] PASSED [ 30%]
+tests/test_portable_architecture.py::test_portable_architecture_matches_the_internal_surface[chromium] PASSED [ 33%]
+tests/e2e/test_faces.py::test_faces_load_from_the_site[chromium-/studio] PASSED [ 36%]
+tests/e2e/test_faces.py::test_os_dark_mode_shows_the_light_site[chromium-/docs] PASSED [ 40%]
+tests/e2e/test_mobile.py::TestMobileTouchTargets::test_buttons_touch_target_size[chromium-fallback] PASSED [ 43%]
+tests/test_accessibility.py::TestAccessibility::test_axe_accessibility[chromium-/docs] PASSED [ 46%]
+tests/test_accessibility.py::TestFocusStates::test_keyboard_focus_shows_one_ring[chromium-/download] PASSED [ 50%]
+tests/e2e/test_faces.py::test_faces_load_from_the_site[chromium-/docs] PASSED [ 53%]
+tests/e2e/test_faces.py::test_os_dark_mode_shows_the_light_site[chromium-/download] PASSED [ 56%]
+tests/test_accessibility.py::TestAccessibility::test_axe_accessibility[chromium-/docs/agent-api] PASSED [ 60%]
+tests/test_accessibility.py::TestFocusStates::test_keyboard_focus_shows_one_ring[chromium-/docs] PASSED [ 63%]
+tests/e2e/test_faces.py::test_faces_load_from_the_site[chromium-/docs/work] PASSED [ 66%]
+tests/test_accessibility.py::TestAccessibility::test_axe_accessibility[chromium-/docs/config] PASSED [ 70%]
+tests/e2e/test_faces.py::test_faces_load_from_the_site[chromium-/architecture] PASSED [ 73%]
+tests/test_accessibility.py::TestAccessibility::test_axe_accessibility[chromium-/docs/subscriptions] PASSED [ 76%]
+tests/e2e/test_faces.py::test_faces_load_from_the_site[chromium-/download] PASSED [ 80%]
+tests/test_accessibility.py::TestAccessibility::test_axe_accessibility[chromium-/docs/security] PASSED [ 83%]
+tests/e2e/test_faces.py::test_faces_load_from_the_site[chromium-/no-such-page] PASSED [ 86%]
+tests/test_accessibility.py::TestAccessibility::test_axe_accessibility[chromium-/architecture] PASSED [ 90%]
+tests/test_accessibility.py::TestAccessibility::test_axe_accessibility[chromium-/architecture/execution] PASSED [ 93%]
+tests/test_accessibility.py::TestAccessibility::test_axe_accessibility[chromium-/architecture/reference] PASSED [ 96%]
+tests/test_accessibility.py::TestAccessibility::test_axe_accessibility[chromium-/download] PASSED [100%]
+
+====================== 30 passed, 76 deselected in 17.83s ======================
+  ✓ docs/lf-reference.md (commands from /Applications/Loopflow.app/Contents/MacOS/lf)
+Synced 38 files from /Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1048-load-the-website/docs
+  ✓ docs/agent-api.md
+  ✓ docs/config.md
+  ✓ docs/dev/codebase.md
+  ✓ docs/dev/cutover-rollback.md
+  ✓ docs/dev/cutover-settings.md
+  ✓ docs/dev/cutover-writers.md
+  ✓ docs/dev/data.md
+  ✓ docs/dev/delivery.md
+  ✓ docs/dev/environment.md
+  ✓ docs/dev/execution.md
+  ✓ docs/dev/index.md
+  ✓ docs/dev/machines.md
+  ✓ docs/dev/planning.md
+  ✓ docs/dev/reference-code.md
+  ✓ docs/dev/reference-cutover.md
+  ✓ docs/dev/reference-models.md
+  ✓ docs/dev/reference-processes.md
+  ✓ docs/dev/reference-runtime.md
+  ✓ docs/dev/reference.md
+  ✓ docs/dev/research/server-protocols.md
+  ✓ docs/dev/schema-inventory.md
+  ✓ docs/dev/server.md
+  ✓ docs/getting-started.md
+  ✓ docs/glossary.md
+  ✓ docs/index.md
+  ✓ docs/lf-reference.md
+  ✓ docs/ops.md
+  ✓ docs/orchestration.md
+  ✓ docs/security.md
+  ✓ docs/server.md
+  ✓ docs/sessions.md
+  ✓ docs/subscriptions.md
+  ✓ docs/surfaces.md
+  ✓ docs/telemetry.md
+  ✓ docs/troubleshooting.md
+  ✓ docs/view-ontology.md
+  ✓ docs/work.md
+  ✓ docs/workspaces.md
+$ uv sync --extra test
+$ uv run playwright install chromium
+$ uv run --no-sync python /Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1048-load-the-website/scripts/test_network.py uv run --no-sync pytest tests/ -v -k faces_load_from_the_site or install_command_fits or copy_button_copies_and_says_so or long_inline_commands or os_dark_mode or keyboard_focus_shows_one_ring or portable_architecture_matches or company_menu or buttons_touch_target_size or test_axe_accessibility

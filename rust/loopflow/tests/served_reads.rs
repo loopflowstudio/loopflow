@@ -5053,9 +5053,13 @@ echo "{\"number\":$n,\"html_url\":\"https://github.com/loopflowstudio/loopflow/p
         BASE64_STANDARD.decode(png).unwrap(),
     )
     .unwrap();
+    fs::copy(scratch.join("shot.png"), scratch.join("gone.png")).unwrap();
     fs::write(
         scratch.join("qa.page.html"),
-        r#"<h1>QA &amp; checks</h1><img src="shot.png"><img src="shot.png">"#,
+        r#"<h1>QA &amp; checks</h1>
+<div data-choice="result"><button>Accept</button></div>
+<button data-lf='{"kind":"work.create","title":"Follow up"}'>File follow-up</button>
+<img src="shot.png"><img src="shot.png"><img src="gone.png" alt="Before">"#,
     )
     .unwrap();
     let build = isolated_lf(
@@ -5078,10 +5082,7 @@ echo "{\"number\":$n,\"html_url\":\"https://github.com/loopflowstudio/loopflow/p
     );
     let live_html = fs::read_to_string(checkout.join(path)).unwrap();
     assert_eq!(live_html.matches(r#"data-lf-src="shot.png""#).count(), 2);
-    let html = live_html.replace(
-        r#"data-lf-src="shot.png""#,
-        &format!(r#"src="data:image/png;base64,{png}""#),
-    );
+    fs::remove_file(scratch.join("gone.png")).unwrap();
     let origin = |url: &str| {
         assert!(std::process::Command::new("git")
             .current_dir(repo.path())
@@ -5100,6 +5101,16 @@ echo "{\"number\":$n,\"html_url\":\"https://github.com/loopflowstudio/loopflow/p
         .unwrap();
     origin(repo.bare_path().to_str().unwrap());
     let retained = home.path().join("review").join(root.as_str()).join(path);
+    let html = live_html
+        .replace(
+            r#"data-lf-src="shot.png""#,
+            &format!(r#"src="data:image/png;base64,{png}""#),
+        )
+        .replacen(
+            r#"id="lf-page">{"#,
+            r#"id="lf-page">{"retained":{"unkept":{"gone.png":"Its file was gone when this page was kept."}},"#,
+            1,
+        );
     assert_eq!(fs::read_to_string(&retained).unwrap(), html);
 
     let calls = home.path().join("calls");

@@ -23,6 +23,7 @@ main.lf-page {
   padding: 44px 24px max(168px, var(--lf-dock-room, 0px));
 }
 
+html.lf-retained main.lf-page { padding-bottom: 44px; }
 main.lf-page img { max-width: 100%; height: auto; display: block; }
 .lf-image-error { color: var(--lf-text-secondary); font-size: 13px; }
 
@@ -409,6 +410,7 @@ a[href]:focus-visible,
 }
 
 .lf-code-table tr.lf-code-row td.lf-ln { cursor: pointer; }
+html.lf-retained .lf-code-table tr.lf-code-row td.lf-ln { cursor: default; }
 
 .lf-code-table tr.lf-code-row td.lf-ln-old,
 .lf-code-table tr.lf-code-row td.lf-ln-single {
@@ -573,7 +575,7 @@ button {
   cursor: pointer;
 }
 
-button:hover { background: var(--lf-surface-muted); }
+button:where(:enabled):hover { background: var(--lf-surface-muted); }
 
 button.is-selected,
 button[aria-pressed="true"],
@@ -583,7 +585,7 @@ button.lf-btn-accent {
   color: var(--lf-accent-text);
 }
 
-button.lf-btn-accent:hover {
+button.lf-btn-accent:where(:enabled):hover {
   background: var(--lf-accent-hover);
   border-color: var(--lf-accent-hover);
 }
@@ -615,6 +617,15 @@ button.lf-btn-quiet[aria-pressed="true"] {
   font-family: var(--lf-font-sans);
   font-size: 14px;
   resize: vertical;
+}
+
+html.lf-retained :is(button, textarea, input):disabled {
+  color: var(--lf-text-secondary);
+  -webkit-text-fill-color: currentColor;
+  opacity: 1;
+  background: var(--lf-surface-muted);
+  border-color: var(--lf-border);
+  cursor: default;
 }
 
 /* Direct action confirmation & receipt */

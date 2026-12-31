@@ -21,6 +21,33 @@
   const mainEl =
     document.querySelector("main.lf-page") || document.querySelector("main") || document.body;
 
+  const panels = new Map();
+  const elementMarks = new Map();
+  const selectPanels = wirePanels(wireMaps());
+  wireNoteToggles();
+
+  // Kept pages carry everything they can display. Never open a reply channel
+  // or try to load missing captures from the reader's machine.
+  const retained = stamp.retained;
+  if (retained && typeof retained === "object") {
+    document.documentElement.classList.add("lf-retained");
+    for (const img of mainEl.querySelectorAll("img[data-lf-src]")) {
+      const src = img.dataset.lfSrc;
+      const reason = retained.unkept?.[src];
+      img.replaceWith(el("p", {
+        cls: "lf-image-error",
+        text: (img.alt || src) + ": " + (typeof reason === "string" ? reason : "It was not kept with this page."),
+      }));
+    }
+    for (const control of mainEl.querySelectorAll(
+      "[data-choice] button, [data-multiselect] button, [data-question] textarea, [data-question] input, [data-lf]"
+    )) {
+      control.disabled = true;
+      control.setAttribute("aria-disabled", "true");
+    }
+    return;
+  }
+
   const desktopHandler =
     window.webkit &&
     window.webkit.messageHandlers &&
@@ -149,8 +176,6 @@
     btn.classList.toggle("is-selected", active);
     btn.setAttribute("aria-pressed", active ? "true" : "false");
   }
-
-  const panels = new Map();
 
   function authoredBindings(attr) {
     return Array.from(mainEl.querySelectorAll("[" + attr + "]")).filter(
@@ -894,7 +919,7 @@
     action.slot = node;
   }
 
-  function wireControls() {
+  function wireNoteToggles() {
     document.querySelectorAll("[data-notes-toggle]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const block = btn.closest(".lf-codeblock");
@@ -903,7 +928,9 @@
         btn.textContent = hidden ? "Show line notes" : "Hide line notes";
       });
     });
+  }
 
+  function wireControls() {
     document.querySelectorAll("[data-choice]").forEach((groupEl) => {
       const group = groupEl.getAttribute("data-choice");
       const label = groupEl.getAttribute("data-label") || group;
@@ -1406,7 +1433,6 @@
 
   // Keep badges out of authored controls, table rows and text selections.
   // Use document coordinates so ordinary scrolling requires no layout work.
-  const elementMarks = new Map();
   const markObserver = new ResizeObserver(placeElementMarks);
   function placeElementMarks() {
     for (const { node, shape, rect } of elementMarks.values()) {
@@ -2448,7 +2474,6 @@
   });
 
   loadImages();
-  const selectPanels = wirePanels(wireMaps());
   wireControls();
   wireCodeBlocks();
   wireSelectionNotes();

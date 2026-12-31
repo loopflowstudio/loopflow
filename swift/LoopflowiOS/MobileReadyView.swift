@@ -89,17 +89,19 @@ struct MobileReadyView: View {
         .sheet(item: $selected, onDismiss: {
             if let opening { open(opening) }
             opening = nil
-        }) { entry in
-            NavigationStack {
-                detail(entry)
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Close") { selected = nil }
-                        }
+        }, content: detailSheet)
+    }
+
+    func detailSheet(_ entry: Entry) -> some View {
+        NavigationStack {
+            detail(entry)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Close") { selected = nil }
                     }
-            }
-            .overlay { NoticeView(center: feed.notices) }
+                }
         }
+        .overlay(alignment: .bottom) { NoticeView(center: feed.notices) }
     }
 
     func detail(_ entry: Entry) -> some View {

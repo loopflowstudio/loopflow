@@ -85,10 +85,6 @@ final class SessionTranscriptRegistry {
 @MainActor
 @Observable
 final class SessionTranscriptStore {
-    enum Presentation {
-        case chat, terminal, covered
-    }
-
     let model: SessionChatModel
     let draftFile: ChatDraftFile
     private(set) var pagingFailure: FailureText?
@@ -102,9 +98,6 @@ final class SessionTranscriptStore {
     @ObservationIgnored private let cache: ChatTranscriptTailCache?
 
     @ObservationIgnored private var window = SessionTranscriptWindow()
-    // SwiftUI can mount a replacement before dismantling the previous host
-    // of the same Session.
-    @ObservationIgnored private var hosts: [UUID: Presentation] = [:]
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var pendingTail: Tail?
 
@@ -153,15 +146,15 @@ final class SessionTranscriptStore {
         readingTask?.cancel()
     }
 
-    private var mounted: Bool { !hosts.isEmpty }
-    private var drawable: Bool { hosts.values.contains { $0 != .covered } }
-    private var showsChat: Bool { hosts.values.contains(.chat) }
+    private var mounted: Bool { !model.hosts.isEmpty }
+    private var drawable: Bool { model.hosts.values.contains { $0.visible } }
+    private var showsChat: Bool { model.hosts.values.contains { $0.visible && $0.showing == .chat } }
 
-    func activate(_ host: UUID, as presentation: Presentation = .chat, remote: Bool = false) {
+    func activate(_ pane: UUID, as host: ChatHost, remote: Bool = false) {
         let wasMounted = mounted
         if self.remote, !remote { model.stopWaitingForMachine() }
         self.remote = remote
-        hosts[host] = presentation
+        model.hosts[pane] = host
         if !wasMounted {
             if remote { model.beginWaking() }
             continuity.start()
@@ -175,8 +168,8 @@ final class SessionTranscriptStore {
         liveTail.setVisible(showsChat && !sleeping)
     }
 
-    func deactivate(_ host: UUID) {
-        guard hosts.removeValue(forKey: host) != nil else { return }
+    func deactivate(_ pane: UUID) {
+        guard model.hosts.removeValue(forKey: pane) != nil else { return }
         liveTail.setVisible(showsChat && !sleeping)
         guard !mounted else { return }
         state?.flush()

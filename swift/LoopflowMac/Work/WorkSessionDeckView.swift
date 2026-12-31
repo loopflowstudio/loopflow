@@ -12,6 +12,7 @@ private extension Address {
 /// The window keeps pane layouts, but only mounted TUI panes keep Session viewers.
 @MainActor @Observable
 final class WorkSessionDeckStore {
+    let windowID = UUID()
     let surfaces = GhosttySurfacePool()
     let query: RegistryQuery
     let transcripts: SessionTranscriptRegistry
@@ -54,7 +55,7 @@ final class WorkSessionDeckStore {
             if let model { surfaces.enterTerminal(address.terminal, from: model) }
         case .chat:
             terminalModes.remove(address)
-            if let model { surfaces.returnToChat(address.terminal, model: model) }
+            if let model { surfaces.returnToChat(address.terminal, model: model, window: windowID) }
             surfaces.release(address.terminal)
             sessionAddresses.remove(address)
         }
@@ -469,7 +470,7 @@ private struct WorkSessionPane: View {
     let sessionNotices: [SessionNotice]
     let focus: (Bool) -> Void
     @Environment(\.paneWindowVisible) private var windowVisible
-    @State private var chatHost = UUID()
+    @State private var paneID = UUID()
     @State private var steerFocus = 0
     @State private var terminalState: TerminalState = .opening
     @State private var notice: PaneNotice?
@@ -489,7 +490,7 @@ private struct WorkSessionPane: View {
         let key = presentation.key
         let transcript = presentation.transcript
         let showsTerminal = presentation.showsTerminal
-        let visibility: SessionTranscriptStore.Presentation = !windowVisible ? .covered : showsTerminal ? .terminal : .chat
+        let host = ChatHost(window: deck.windowID, showing: showsTerminal ? .terminal : .chat, visible: windowVisible)
         Pane(isFocused: focused, isVisible: visible) {
             VStack(spacing: 0) {
                 WorkSessionHeader(presence: presentation.status.value, viewers: presentation.reading?.viewers,
@@ -575,13 +576,13 @@ private struct WorkSessionPane: View {
         .background {
             if let transcript {
                 Color.clear
-                    .onChange(of: visibility, initial: true) {
-                        transcript.activate(chatHost, as: visibility, remote: remote)
+                    .onChange(of: host, initial: true) {
+                        transcript.activate(paneID, as: host, remote: remote)
                     }
                     .onChange(of: remote) {
-                        transcript.activate(chatHost, as: visibility, remote: remote)
+                        transcript.activate(paneID, as: host, remote: remote)
                     }
-                    .onDisappear { transcript.deactivate(chatHost) }
+                    .onDisappear { transcript.deactivate(paneID) }
                     .id(key)
             }
         }
@@ -664,7 +665,7 @@ private struct WorkSessionPane: View {
                 InlineCallout("Could not load more transcript.", failure: failure)
                     .padding([.horizontal, .top], Spacing.paneInset)
             }
-            SessionChatView(model: transcript.model, actions: chatActions(for: transcript),
+            SessionChatView(model: transcript.model, actions: chatActions(for: transcript), windowID: deck.windowID,
                 waitingInTerminal: deck.waitingInTerminal(for: address), referencePrefixes: prefixes,
                 showsComposer: !presentation.isEndedHeadless,
                 composerHeader: presentation.isEndedHeadless ? nil : checkpoint.map { stop in

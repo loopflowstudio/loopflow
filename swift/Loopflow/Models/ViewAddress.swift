@@ -57,10 +57,14 @@ public struct ViewAddress: Codable, Hashable, Sendable {
     }
 
     public struct Turn: Codable, Hashable, Sendable {
+        public let machine: String
+        public let session: String
         public let before: String
         public let after: String
 
-        public init(before: String, after: String) {
+        public init(machine: String, session: String, before: String, after: String) {
+            self.machine = machine
+            self.session = session
             self.before = before
             self.after = after
         }
@@ -69,7 +73,8 @@ public struct ViewAddress: Codable, Hashable, Sendable {
     public enum Target: Codable, Hashable, Sendable {
         case brief
         case workflow(machineId: String? = nil)
-        case changes(checkout: WorkspaceAddress? = nil, turn: Turn? = nil)
+        case changes(checkout: WorkspaceAddress? = nil)
+        case turn(Turn)
         case review
         case landed(work: WorkId)
         case retainedPage(machineId: String, work: WorkId, path: String)
@@ -83,9 +88,9 @@ public struct ViewAddress: Codable, Hashable, Sendable {
         }
 
         private enum Key: String, CodingKey {
-            case brief, workflow, changes, pages, review, landed, retainedPage, page, files, file
+            case brief, workflow, changes, turn, pages, review, landed, retainedPage, page, files, file
         }
-        private enum Field: String, CodingKey { case work, machineId, workspace, path, fragment, checkout, turn, line, revision }
+        private enum Field: String, CodingKey { case work, machineId, workspace, path, fragment, checkout, _0, line, revision }
 
         public init(from decoder: Decoder) throws {
             let fields = try decoder.container(keyedBy: Key.self)
@@ -104,8 +109,8 @@ public struct ViewAddress: Codable, Hashable, Sendable {
             case .landed: self = .landed(work: try payload.decode(WorkId.self, forKey: .work))
             case .workflow: self = .workflow(machineId: try payload.decodeIfPresent(String.self, forKey: .machineId))
             case .changes:
-                self = try .changes(checkout: payload.decodeIfPresent(WorkspaceAddress.self, forKey: .checkout),
-                                    turn: payload.decodeIfPresent(Turn.self, forKey: .turn))
+                self = try .changes(checkout: payload.decodeIfPresent(WorkspaceAddress.self, forKey: .checkout))
+            case .turn: self = .turn(try payload.decode(Turn.self, forKey: ._0))
             case .page:
                 self = try .page(machineId: payload.decode(String.self, forKey: .machineId),
                                  workspace: payload.decodeIfPresent(WorkspaceId.self, forKey: .workspace),

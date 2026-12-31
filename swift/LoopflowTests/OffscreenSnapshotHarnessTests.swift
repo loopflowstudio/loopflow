@@ -137,6 +137,7 @@ struct OffscreenSnapshotHarnessTests {
         case unboundSession = "LoopflowMac.WorkWindowView · Unbound Session"
         case unboundTurn = "LoopflowMac.WorkWindowView · Unbound Session turn"
         case unboundPatch = "LoopflowMac.WorkWindowView · Unbound Session patch"
+        case turnChanges = "LoopflowMac.WorkWindowView · Turn changes without a checkout"
         case unboundChanges = "LoopflowMac.WorkWindowView · Unbound Session changes"
         case unboundSessionFile = "LoopflowMac.WorkWindowView · Unbound Session File"
         case unboundSessionBrief = "LoopflowMac.WorkWindowView · Unbound Session Brief"
@@ -251,6 +252,7 @@ struct OffscreenSnapshotHarnessTests {
         static let turnSnapshots = [
             desktop(.unboundTurn, "work-unbound-turn"),
             desktop(.unboundPatch, "work-unbound-patch"),
+            desktop(.turnChanges, "work-turn-changes"),
             desktop(.unboundChanges, "work-unbound-changes"),
         ]
         static let companion: [Surface] = [
@@ -488,7 +490,7 @@ struct OffscreenSnapshotHarnessTests {
                 let repository = try #require(window.store.projection.catalog.first { $0.work.isRepository })
                 window.navigate(to: .init(place: .work(repository.id), target: .brief))
             case .unboundSession, .unboundSessionFile, .unboundSessionBrief, .boundSessionPage, .crossBoundSessionPage,
-                 .unboundTurn, .unboundPatch, .unboundChanges:
+                 .unboundTurn, .unboundPatch, .turnChanges, .unboundChanges:
                 let window = try #require(fixture.page)
                 let transport = try #require(window.store.transport as? WorkFixtureTransport)
                 let session = try #require(window.store.projection.unboundSessions.first)
@@ -498,7 +500,7 @@ struct OffscreenSnapshotHarnessTests {
                     try await transport.reportWorkspace(checkout.value, on: session.machine, for: owner)
                 }
                 let place = ViewAddress.Place.session(machineId: session.machine, id: session.value.id)
-                if surface.scene != .unboundPatch {
+                if surface.scene != .unboundPatch && surface.scene != .turnChanges {
                     try await transport.setSessionWorkspace(checkout.value.id, for: session.value.id, on: session.machine)
                     try await awaitWorkChange { window.store.projection.session(place)?.value.workspaceId == checkout.value.id }
                 }
@@ -510,7 +512,7 @@ struct OffscreenSnapshotHarnessTests {
                     try await awaitWorkChange { window.store.projection.workID(for: place) == sessionWork }
                 }
                 let target: ViewAddress.Target = switch surface.scene {
-                case .unboundSessionBrief, .unboundTurn, .unboundPatch, .unboundChanges: .brief
+                case .unboundSessionBrief, .unboundTurn, .unboundPatch, .turnChanges, .unboundChanges: .brief
                 case .unboundSessionFile: .file(machineId: session.machine, workspace: checkout.value.id,
                                                 path: CompanionFixture.path, line: 3, revision: nil)
                 default: .files
@@ -644,9 +646,16 @@ struct OffscreenSnapshotHarnessTests {
                                     // The same chat can still be expanded from the previous theme.
                                     if host.axElement(CompanionFixture.path) == nil { try await host.pressAX(summary) }
                                     try await host.waitForAX(CompanionFixture.path)
-                                    if surface.scene == .unboundPatch {
-                                        #expect(host.axElement("Open in Changes") == nil)
-                                    }
+                                    try await host.waitForAX("Open in Changes")
+                                }
+                                if surface.scene == .turnChanges {
+                                    try await host.pressAX("Open in Changes")
+                                    try await host.waitForAX("before → after")
+                                    try await host.waitForAX("+2 −1")
+                                    try await host.waitForAX(CompanionFixture.signature)
+                                    #expect(host.axElement("Workspace changes") == nil)
+                                    #expect(host.axElement("Whole file") == nil)
+                                    #expect(host.axElement("No Workspace yet") == nil)
                                 }
                                 if surface.scene == .unboundChanges {
                                     try await host.pressAX("Open in Changes")

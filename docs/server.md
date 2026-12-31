@@ -16,8 +16,8 @@ running build (`executable_sha256`) and [Work readiness](#server-readiness-and-s
 Older servers that answer only the legacy probe report `unknown`.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 68 requires an exact match
-(`x-revision: 68`, `x-min-revision: 68`). Older clients receive `incompatible`.
+servers together. Protocol revision 69 requires an exact match
+(`x-revision: 69`, `x-min-revision: 69`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -303,7 +303,7 @@ before touching storage:
 | `run.{admit,continue,ls,show,pause,answer}` | `run.continue` (`{ work_id, flow, from, agent, machine }`, what `lf run <ID> --from` does) continues the Work's primary Run or starts one; `run.admit` refuses while a primary Run stands. `run.admit` admits a primary Run (`{ creation_id, work_id, machine, flow, from, agent, approve }`) without client `directory`. Both check [ownership](#task-held-by-a-teammate), the [checkout](#missing-or-removed-checkout), and [agent selection](#missing-default-agent) before admission. `run.ls` lists Runs (for a `work_id`, an explicit `machine`, or this Machine); `run.show` (`{ run_id, work_id, machine }`) returns a Run with `status`, its named or frozen ephemeral Flow, and steps carrying `session_id`, `exit_code`, `error`, and typed `stop` (`checkpoint` or `external_wait`); `run.pause` holds or stops a Work's Run (`work_id`); `run.answer` atomically answers a waiting checkpoint (`{ work_id, machine, run_step_id, generation, value, session_id }`, where `generation` is required-nullable (`u64` or `null`; Desktop and Mobile always send the observed `UInt64`)) and checks for a live checkout before committing an answer to a waiting checkpoint. |
 | `checkpoint.get` | Read-only check for an exact `(run_step_id, generation)` with `work_id` and pinned `machine`. Returns `waiting`, `answered` (with the winning `CheckpointAnswer`), `stale`, or `not_found`. |
 | `steer.{send,preview,get,retract}` | `steer.send` sends an `immediate` or `after_turn` steer to a Work or Session. Include required-nullable `sender_session_id` (`LfSessionId` or `null`): on a Task steer, a non-null ID omits that Session from delivery, wakes, and receipts; empty or whitespace-only values return `invalid`; non-Task targets ignore it. Set `work_id` to the Session's Work for routing, or `null` for a Work target. A `machine` pin on either `steer.preview` or `steer.send` selects that Machine, including the gateway itself. On the first attempt, an unpinned remote Task can fall back locally if the connection fails to open (`reached: "shared" \| "here"`, `runs_on`). An unreachable pinned Machine returns `unavailable` before dispatch. [Retry a steer after a lost reply](#retry-a-steer-after-a-lost-reply). `steer.get` (`{ steer_id, work_id, machine }`) reads or subscribes to delivery status. `steer.retract` takes the same fields and retracts before any Session claims it. |
-| `session.*` | Every Session-addressed operation carries `{ session_id, work_id, machine }` inline (`work_id` and `machine` required-nullable). Includes `session.ls` (bounded, optional `work_id`, `headless`, `finished`), `session.show` (subscribable), `session.open`, `session.attach`, `session.restart` (`{ session_id, work_id, machine, agent, fresh_thread, confirm_restart, creation_id }`), `session.{rename,bind}` (typed IDs, no `directory`), and `session.{transcript,transcript.chunk,live_tail,turn_diffs,turn_patch,turn_fork,continuity,draft.set,draft.claim,reading.handoff,image.save,steers}`. [`session.turn_patch` and `session.turn_fork`](#reading-turn-patches) work after checkout removal. `session.turn_fork` returns `work` as a `WorkId`. |
+| `session.*` | Every Session-addressed operation carries `{ session_id, work_id, machine }` inline (`work_id` and `machine` required-nullable). Includes `session.ls` (bounded, optional `work_id`, `headless`, `finished`), `session.show` (subscribable), `session.open`, `session.attach`, `session.restart` (`{ session_id, work_id, machine, agent, fresh_thread, confirm_restart, creation_id }`), `session.{rename,bind}` (typed IDs, no `directory`), and `session.{transcript,transcript.chunk,live_tail,turn_diffs,turn_changes,turn_patch,turn_fork,continuity,draft.set,draft.claim,reading.handoff,image.save,steers}`. [`session.turn_changes`, `session.turn_patch`, and `session.turn_fork`](#reading-turn-changes-and-patches) work after checkout removal. `session.turn_fork` returns `work` as a `WorkId`. |
 | `skill.*`, `flow.*` | `skill.{ls,show,customize,run}` and `flow.{ls,show,customize,run}` inspect, customize, and run Skills and Flows. Both check [agent selection](#missing-default-agent) before launch. Flow compilation errors return `invalid`. |
 | `config.*` | `config.{catalog,show,get,set,unset,explain,edit,theme,scope,preview,promote}`. Explain, scope, and promote accept `work_id`. Shared `.lf/config.yaml` is read-only, including for previews. `config.scope` reports `editable` per file and `can_promote` per slot. `config.promote` moves a Wave override to the repository section of `.lf/config.local.yaml` and previews a single `path` and `patch`. `config.theme` returns the global `theme` declaration and any matching regular UTF-8 theme files (≤ 256 KiB) for the declared names plus `Loopflow Light` and `Loopflow Dark` from `$LF_HOME/themes` and `$XDG_CONFIG_HOME/ghostty/themes`. |
 | `memory.*` | All except `memory.budget` (which takes `directory`) use `repository` (`RepositoryId`). `memory.ls` takes `work_id`, `local`, and `retired`. `memory.add` takes `work_id` and `body`. Edit, retire, and promote take the note's `id`. Edit also requires `body` and promote requires `target` (an ancestor's `WorkId` or `null` for one level up). The registered plan works without a checkout folder. Unknown or removed registrations return `not_found` with reason `checkout_missing`. Unresolved or foreign Work IDs, changed repository selections, and mismatched peer repositories return `invalid`. |
@@ -1069,12 +1069,10 @@ hosting Machine, whether bound to Work or unbound. Both `base` and `head`
 accept `"parent"` (the Workspace’s `base_commit`), `"head"` (`HEAD`), or a
 40-hex commit SHA.
 
-With `head: null`, the comparison includes staged, unstaged, and untracked
-changes and keeps tracked `.lf/` edits. Any other `head` value, including
-`"head"`, excludes `.lf/` from both the file list and the patch, matching
-[Chat turn patches](#reading-turn-patches). Desktop’s **Open in Changes**
-uses `before_oid` and `after_oid` from one `session.turn_diffs` entry as
-`base` and `head`.
+Set `head: null` to include staged, unstaged, and untracked changes. Any other
+`head` value compares the two commits literally, including tracked `.lf/` paths.
+For Chat turns, use
+[`session.turn_changes` and `session.turn_patch`](#reading-turn-changes-and-patches).
 
 ```json
 {"type":"request","id":"wd-1","idempotency_key":null,"operation":{"kind":"workspace.diff","workspace_id":"ws_00000000000000000000000000000001","machine":null,"path":null,"base":"1111111111111111111111111111111111111111","draft":null,"head":"2222222222222222222222222222222222222222"}}
@@ -1097,8 +1095,6 @@ uses `before_oid` and `after_oid` from one `session.turn_diffs` entry as
 `head_commit` and `path` in `workspace.diff`.
 
 - An unknown or ended Workspace returns `not_found` with `data.workspace_id`.
-- With `head` set, requesting a `.lf/` `path` in `workspace.diff` returns an
-  empty patch (`patch: ""`, `binary: false`, `truncated: false`).
 - Setting `draft` requires a file `path` and `head: null`. The server compares
   the unsaved text to the base without touching the worktree or index.
 - The server rejects drafts over 1 MB. It returns the first 1 MB of longer
@@ -1109,25 +1105,48 @@ Workspace on its owning Machine with `workspace.ls`, then calls
 `workspace.diff`. With `--files`, it calls `workspace.changes` instead.
 The CLI passes `--head` as `head` or sends `null` when omitted.
 
-### Reading turn patches
+### Reading turn changes and patches
 
-Pass both OIDs from one `session.turn_diffs` entry to `session.turn_patch`.
-This one-shot read uses the Session’s route (`on_machine_or_work`) and
-retained Git refs (`refs/lf/turns/<session_id>/*`). It needs no live Workspace.
-`session.turn_fork` uses just `after_oid` from the same snapshots.
+Use both OIDs from one `session.turn_diffs` entry to list files with
+`session.turn_changes` or read a patch with `session.turn_patch`. Both are
+one-shot reads of the Session’s retained Git refs (`refs/lf/turns/<session_id>/*`)
+on its Machine (`on_machine_or_work`). Neither needs a live Workspace.
+`session.turn_fork` uses only `after_oid`.
 
 ```json
-{"type":"request","id":"tp-1","idempotency_key":null,"operation":{"kind":"session.turn_patch","session_id":"session_00000000000000000000000000000001","work_id":"task_00000000000040008000000000000015","machine":null,"before_oid":"0123456789012345678901234567890123456789","after_oid":"9876543210987654321098765432109876543210"}}
+{"type":"request","id":"tc-1","idempotency_key":null,"operation":{"kind":"session.turn_changes","session_id":"session_00000000000000000000000000000001","work_id":"task_00000000000040008000000000000015","machine":null,"before_oid":"0123456789012345678901234567890123456789","after_oid":"9876543210987654321098765432109876543210"}}
 ```
 
-The result has the [`WorkspaceDiffSnapshot` shape above](#reading-workspace-diffs)
-with `path: null`. The patch excludes `.lf/` to match the card’s counts.
+```json
+[
+  {"path": "src/retry.rs", "old_path": null, "lines": {"added": 1, "removed": 1}},
+  {"path": "assets/icon.png", "old_path": null, "lines": null},
+  {"path": "src/backoff.rs", "old_path": "src/delay.rs", "lines": {"added": 4, "removed": 2}}
+]
+```
+
+The `SessionTurnFile` array matches the card’s file count and line totals
+even when the whole patch is truncated. Every key is required. `old_path` is
+`null` unless the file was renamed. Binary files have `lines: null`.
+Both reads exclude the root `.lf/` directory. Moving a file out of it counts
+as an addition. Changes confined to it yield an empty list.
+
+`session.turn_patch` requires `path`. Pass `null` for the whole turn or a
+`path` from the list for one file.
+
+```json
+{"type":"request","id":"tp-1","idempotency_key":null,"operation":{"kind":"session.turn_patch","session_id":"session_00000000000000000000000000000001","work_id":"task_00000000000040008000000000000015","machine":null,"before_oid":"0123456789012345678901234567890123456789","after_oid":"9876543210987654321098765432109876543210","path":"src/retry.rs"}}
+```
+
+The [`WorkspaceDiffSnapshot`](#reading-workspace-diffs) echoes `path`.
 Binary edits set `binary: true`. Patches over 1 MB return the first 1 MB
 with `truncated: true`.
 
+- A path absent from the list returns an empty patch
+  (`patch: ""`, `binary: false`, `truncated: false`).
 - An unknown Session returns `not_found` with `data.id`.
 - If the Machine lacks the repository or the pair falls outside the Session’s
-  retained intervals (latest 64 captures, up to 14 days), the read returns
+  retained intervals (latest 64 captures, up to 14 days), both reads return
   `not_found` with `data.session_id`, `data.before_oid` and `data.after_oid`.
 
 ### Repositories and usage

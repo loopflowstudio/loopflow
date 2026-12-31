@@ -49,7 +49,7 @@ pub use session_transcript::{
     TranscriptToolEffect, TranscriptToolSubject, TranscriptToolSubjectKind, TranscriptTurn,
     TranscriptTurnFact, TranscriptTurnProvenance, TranscriptTurnState, TranscriptWindow,
 };
-pub use session_turn_diffs::SessionTurnDiff;
+pub use session_turn_diffs::{ChangedLines, SessionTurnDiff, SessionTurnFile};
 pub use system::{
     ConfigExplain, ConfigLayer, ConfigLayerSource, ConfigValue, MachineReading,
     MachineReadingValue, SyncChannelStatus, SyncScope, SyncStatus,

@@ -1,0 +1,29 @@
+{
+  "type": "response",
+  "id": "tc-1",
+  "trace_id": "4b0e1f2a-9c3d-4e5f-8a6b-7c8d9e0f1a2b",
+  "result": [
+    {
+      "path": "src/retry.rs",
+      "old_path": null,
+      "lines": {
+        "added": 14,
+        "removed": 0
+      }
+    },
+    {
+      "path": "assets/icon.png",
+      "old_path": null,
+      "lines": null
+    },
+    {
+      "path": "src/backoff.rs",
+      "old_path": "src/delay.rs",
+      "lines": {
+        "added": 4,
+        "removed": 2
+      }
+    }
+  ],
+  "revisions": null
+}

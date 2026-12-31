@@ -32,7 +32,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case sessionTranscript(id: String, task: WorkId?, before: String?, machine: String? = nil)
     case sessionTranscriptChunk(id: String, task: WorkId?, more: String, machine: String? = nil)
     case sessionTurnDiffs(session: String, task: WorkId?, machine: String? = nil)
-    case sessionTurnPatch(session: String, task: WorkId?, machine: String?, before: String, after: String)
+    case sessionTurnChanges(session: String, task: WorkId?, machine: String?, before: String, after: String)
+    case sessionTurnPatch(session: String, task: WorkId?, machine: String?, before: String, after: String, path: String?)
     case workReviewPage(work: WorkId, path: String, machine: String?)
     case workReviewPr(work: WorkId, machine: String?)
     case workReview(work: WorkId, limit: Int?, after: WorkId?, machine: String?)
@@ -95,9 +96,12 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             TaggedFields("session.transcript.chunk", ["session_id": id, "work_id": task, "machine": machine, "more": more])
         case .sessionTurnDiffs(let session, let task, let machine):
             TaggedFields("session.turn_diffs", ["session_id": session, "work_id": task, "machine": machine])
-        case .sessionTurnPatch(let session, let task, let machine, let before, let after):
+        case .sessionTurnChanges(let session, let task, let machine, let before, let after):
+            TaggedFields("session.turn_changes", ["session_id": session, "work_id": task, "machine": machine,
+                                                  "before_oid": before, "after_oid": after])
+        case .sessionTurnPatch(let session, let task, let machine, let before, let after, let path):
             TaggedFields("session.turn_patch", ["session_id": session, "work_id": task, "machine": machine,
-                                                "before_oid": before, "after_oid": after])
+                                                "before_oid": before, "after_oid": after, "path": path])
         case .workReviewPage(let work, let path, let machine):
             TaggedFields("work.review.page", ["work_id": work, "path": path, "machine": machine])
         case .workReviewPr(let work, let machine):
@@ -520,9 +524,16 @@ public struct RegistryQuery: Sendable {
         try await serve(.sessionTurnDiffs(session: session, task: task, machine: machine)).decode([SessionTurnDiff].self)
     }
 
+    public func sessionTurnChanges(session: String, task: WorkId?, machine: String?,
+                                   before: String, after: String) async throws -> [SessionTurnFile] {
+        try await serve(.sessionTurnChanges(session: session, task: task, machine: machine, before: before, after: after))
+            .decode([SessionTurnFile].self)
+    }
+
     public func sessionTurnPatch(session: String, task: WorkId?, machine: String?,
-                                 before: String, after: String) async throws -> WorkspaceDiffSnapshot {
-        try await serve(.sessionTurnPatch(session: session, task: task, machine: machine, before: before, after: after))
+                                 before: String, after: String, path: String?) async throws -> WorkspaceDiffSnapshot {
+        try await serve(.sessionTurnPatch(session: session, task: task, machine: machine,
+                                          before: before, after: after, path: path))
             .decode(WorkspaceDiffSnapshot.self)
     }
 
@@ -645,16 +656,15 @@ public struct RegistryQuery: Sendable {
             .decode(WorkspaceDirectory.self)
     }
 
-    public func workspaceChanges(_ address: WorkspaceAddress, base: String = "parent",
-                                 head: String? = nil) async throws -> WorkspaceChangesSnapshot {
-        try await serve(.workspaceChanges(address.workspace, machine: address.machine, base: base, head: head))
+    public func workspaceChanges(_ address: WorkspaceAddress, base: String = "parent") async throws -> WorkspaceChangesSnapshot {
+        try await serve(.workspaceChanges(address.workspace, machine: address.machine, base: base, head: nil))
             .decode(WorkspaceChangesSnapshot.self)
     }
 
     public func workspaceDiff(_ address: WorkspaceAddress, path: String? = nil, base: String = "parent",
-                              head: String? = nil, draft: String? = nil) async throws -> WorkspaceDiffSnapshot {
+                              draft: String? = nil) async throws -> WorkspaceDiffSnapshot {
         try await serve(.workspaceDiff(address.workspace, machine: address.machine, path: path,
-                                       base: base, head: head, draft: draft))
+                                       base: base, head: nil, draft: draft))
             .decode(WorkspaceDiffSnapshot.self)
     }
 

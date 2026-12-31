@@ -1,7 +1,8 @@
 use super::{resolve_file_base, validate_workspace_relative_path, MAX_FILE_BYTES};
-use crate::git::{NON_SOURCE_PATHSPECS, PINNED_PATCH_FLAGS};
+use crate::git::PINNED_PATCH_FLAGS;
 use crate::ops::util::{git_output, git_output_bytes, git_paths};
 use crate::ops::{OpsError, OpsResult};
+use loopflow_model::contract::ChangedLines;
 use loopflow_storage::sqlite::workspaces::WorkspaceRecord;
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
@@ -73,10 +74,6 @@ impl<'a> CheckoutComparison<'a> {
         args.push(&self.base_commit);
         args.extend(self.head_commit.as_deref());
         args.push("--");
-        if self.head_commit.is_some() {
-            // Git applies exclusions after matching any paths appended by the caller.
-            args.extend(NON_SOURCE_PATHSPECS);
-        }
         args
     }
 
@@ -222,14 +219,6 @@ pub struct WorkspaceChangedFile {
     pub lines: Option<ChangedLines>,
 }
 
-#[derive(
-    Debug, Copy, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
-)]
-pub struct ChangedLines {
-    pub added: u64,
-    pub removed: u64,
-}
-
 /// One commit in a Workspace's comparison. A Graph step's commits share the subject
 /// prefix `lf <step>:`.
 #[derive(
@@ -271,8 +260,13 @@ pub struct WorkspaceDiffSnapshot {
 }
 
 impl WorkspaceDiffSnapshot {
-    pub fn from_patch_bytes(before: String, after: String, bytes: &[u8]) -> Self {
-        Self::from_diff(before, Some(after), None, CheckoutDiff::from_bytes(bytes))
+    pub fn from_patch_bytes(
+        before: String,
+        after: String,
+        path: Option<String>,
+        bytes: &[u8],
+    ) -> Self {
+        Self::from_diff(before, Some(after), path, CheckoutDiff::from_bytes(bytes))
     }
 
     fn from_diff(
@@ -749,52 +743,6 @@ mod tests {
     }
 
     #[test]
-    fn commit_comparisons_exclude_only_the_root_lf_directory() {
-        let repo = repository();
-        let root = repo.path();
-        let git = |args: &[&str]| git_output(root, args).unwrap().trim().to_string();
-        std::fs::create_dir(root.join(".lf")).unwrap();
-        std::fs::write(root.join(".lf/note"), "before\n").unwrap();
-        std::fs::write(root.join(".lf/move"), "move me\n").unwrap();
-        git(&["add", "."]);
-        git(&["commit", "-qm", "base"]);
-        let base = git(&["rev-parse", "HEAD"]);
-
-        std::fs::write(root.join(".lf/note"), "after\n").unwrap();
-        git(&["mv", ".lf/move", "moved.txt"]);
-        std::fs::write(root.join(".lfrc"), "config\n").unwrap();
-        std::fs::create_dir_all(root.join("sub/.lf")).unwrap();
-        std::fs::write(root.join("sub/.lf/note"), "nested\n").unwrap();
-        git(&["add", "."]);
-        git(&["commit", "-qm", "move a file out of .lf"]);
-
-        let working = CheckoutComparison::working_tree(root, &base);
-        let files = working.changes().unwrap().files;
-        assert!(files.iter().any(|file| file.path == ".lf/note"));
-        assert!(working.diff(None).unwrap().patch.contains("+++ b/.lf/note"));
-
-        let committed = CheckoutComparison {
-            head_commit: Some(resolve_file_base(root, &base, "head").unwrap()),
-            ..working
-        };
-        let files = committed.changes().unwrap().files;
-        assert_eq!(
-            files
-                .iter()
-                .map(|file| file.path.as_str())
-                .collect::<Vec<_>>(),
-            [".lfrc", "moved.txt", "sub/.lf/note"]
-        );
-        assert_eq!(files[1].old_path, None);
-        assert_eq!(files[1].lines.unwrap().added, 1);
-        let patch = committed.diff(None).unwrap().patch;
-        assert!(!patch.contains("a/.lf/"));
-        assert!(patch.contains("+++ b/sub/.lf/note"));
-        let moved = committed.diff(Some("moved.txt")).unwrap();
-        assert!(moved.patch.contains("--- /dev/null\n+++ b/moved.txt"));
-    }
-
-    #[test]
     fn workspace_files_compare_net_parent_head_and_revisioned_drafts() {
         let repo = repository();
         let git = |args: &[&str]| git_output(repo.path(), args).unwrap().trim().to_string();
@@ -913,8 +861,9 @@ mod tests {
     #[test]
     fn turn_patch_truncation_only_applies_past_the_limit() {
         let bytes = vec![b'x'; MAX_FILE_BYTES + 1];
-        let patch =
-            |bytes: &[u8]| WorkspaceDiffSnapshot::from_patch_bytes("a".into(), "b".into(), bytes);
+        let patch = |bytes: &[u8]| {
+            WorkspaceDiffSnapshot::from_patch_bytes("a".into(), "b".into(), None, bytes)
+        };
         assert!(!patch(&bytes[..MAX_FILE_BYTES]).truncated);
         let diff = patch(&bytes);
         assert!(diff.truncated);

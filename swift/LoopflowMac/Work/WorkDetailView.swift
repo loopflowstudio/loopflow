@@ -70,14 +70,13 @@ struct WorkDetailView: View {
                     if let id = binding {
                         WorkWorkflowView(window: window, query: query, work: id, machine: machine)
                     }
-                case .changes(let checkout, let turn):
+                case .changes(let checkout):
                     checkoutMode(including: checkout) { files in
-                        let owner = window.store.projection.pageOwner(files, asking: binding)
-                        WorkChangesView(window: window, companion: companion, files: files,
-                                        comments: owner.map { window.deck.transcripts.reviewQueues[$0] },
-                                        turn: turn, focused: focused)
-                            .id(turn)
+                        WorkChangesView(window: window, companion: companion, source: .workspace(files), focused: focused)
                     }
+                case .turn(let turn):
+                    WorkChangesView(window: window, companion: companion, source: .turn(turn), focused: focused)
+                        .id(turn)
                 case .review, .page, .retainedPage, .landed:
                     if let id = binding {
                         WorkReviewView(window: window, work: id, target: target)

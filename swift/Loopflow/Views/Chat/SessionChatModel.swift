@@ -67,8 +67,19 @@ public final class SessionChatModel {
     }
 
     struct TurnPatch: Equatable, Sendable {
-        let snapshot: TaskDiffSnapshot
-        let diff: ReviewDiff
+        let baseCommit: String
+        let headCommit: String?
+        let binary: Bool
+        let truncated: Bool
+        let files: [ReviewFile]
+
+        init(_ snapshot: TaskDiffSnapshot) {
+            baseCommit = snapshot.baseCommit
+            headCommit = snapshot.headCommit
+            binary = snapshot.binary
+            truncated = snapshot.truncated
+            files = ReviewDiff.parse(snapshot.patch).files
+        }
     }
 
     /// The displayed transcript. A served unreadable source also leaves its last usable rows here.
@@ -169,7 +180,7 @@ public final class SessionChatModel {
     private(set) var expandedKeys: Set<ChatItemKey> = []
     private var expandedWorkKeys: Set<ChatItemKey> = []
     private(set) var turnDiffs = Reading<[SessionTurnDiff]>.loading
-    private var openDiffs: [SessionTurnDiff.ID: Reading<TurnPatch>] = [:]
+    private(set) var openDiffs: [SessionTurnDiff.ID: Reading<TurnPatch>] = [:]
     @ObservationIgnored private var presentKeys: Set<ChatItemKey> = []
 
     private(set) var find: ChatFindState?
@@ -501,14 +512,6 @@ public final class SessionChatModel {
         disclose {
             openDiffs[id] = openDiffs[id] == nil ? .loading : nil
         }
-    }
-
-    func isExpanded(_ id: SessionTurnDiff.ID) -> Bool {
-        openDiffs[id] != nil
-    }
-
-    func patch(for id: SessionTurnDiff.ID) -> Reading<TurnPatch> {
-        openDiffs[id] ?? .loading
     }
 
     func apply(_ patch: Reading<TurnPatch>, for id: SessionTurnDiff.ID) {

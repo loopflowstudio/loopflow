@@ -37,20 +37,18 @@ struct SessionChatModelTests {
         model.toggleExpanded(interval.id)
         #expect(!model.isFollowingLatest)
         #expect(model.disclosureRevision != revision)
-        #expect(model.isExpanded(interval.id))
-        #expect(model.isExpanded(joined.id))
-        #expect(!model.isExpanded(repeated.id))
+        #expect(model.openDiffs[joined.id] == .loading)
+        #expect(model.openDiffs[repeated.id] == nil)
 
         model.toggleExpanded(joined.id)
-        #expect(!model.isExpanded(interval.id))
+        #expect(model.openDiffs[interval.id] == nil)
     }
 
     @Test func onlyASuccessfulListCanRetireAnOpenPatch() throws {
         let model = SessionChatModel()
         let older = try turnDiffInterval(at: 10, turn: key(1))
         let newer = try turnDiffInterval(at: 20, turn: key(2))
-        let snapshot = try checkoutPatch(lines: 1)
-        let patch = SessionChatModel.TurnPatch(snapshot: snapshot, diff: ReviewDiff.parse(snapshot.patch))
+        let patch = try SessionChatModel.TurnPatch(checkoutPatch(lines: 1))
         model.apply(turnDiffs: .available([older, newer]))
         model.toggleExpanded(older.id)
         model.toggleExpanded(newer.id)
@@ -58,34 +56,27 @@ struct SessionChatModelTests {
 
         model.apply(turnDiffs: .unavailable(lastGood: nil, reason: .machine("Disconnected")))
         #expect(model.turnDiffs.value == [older, newer])
-        #expect(model.patch(for: older.id).current == patch)
+        #expect(model.openDiffs == [older.id: .available(patch), newer.id: .loading])
         model.apply(turnDiffs: .available([older]))
-        #expect(!model.isExpanded(newer.id))
-        #expect(model.patch(for: older.id).current == patch)
+        #expect(model.openDiffs == [older.id: .available(patch)])
 
         model.apply(turnDiffs: .available([]))
-        model.apply(turnDiffs: .available([older, newer]))
-        #expect(!model.isExpanded(older.id))
-        #expect(!model.isExpanded(newer.id))
-        model.toggleExpanded(older.id)
-        #expect(model.patch(for: older.id).isLoading)
+        #expect(model.openDiffs.isEmpty)
     }
 
     @Test func patchFailureKeepsTheLastReadAndALateReadCannotReopenTheCard() throws {
         let model = SessionChatModel()
         let id = try turnDiffInterval(at: 10).id
-        let snapshot = try checkoutPatch(lines: 1)
-        let patch = SessionChatModel.TurnPatch(snapshot: snapshot, diff: ReviewDiff.parse(snapshot.patch))
+        let patch = try SessionChatModel.TurnPatch(checkoutPatch(lines: 1))
         model.toggleExpanded(id)
         model.apply(.available(patch), for: id)
         model.apply(.unavailable(lastGood: nil, reason: .machine("Disconnected")), for: id)
-        #expect(model.patch(for: id).value == patch)
-        #expect(model.patch(for: id).current == nil)
+        #expect(model.openDiffs[id] == .unavailable(lastGood: patch, reason: .machine("Disconnected")))
         model.toggleExpanded(id)
         model.apply(.available(patch), for: id)
-        #expect(!model.isExpanded(id))
+        #expect(model.openDiffs[id] == nil)
         model.toggleExpanded(id)
-        #expect(model.patch(for: id).isLoading)
+        #expect(model.openDiffs[id] == .loading)
     }
 
     @Test func resettingOneChatKeepsOtherSessionsSentTints() async throws {

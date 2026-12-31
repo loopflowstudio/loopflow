@@ -328,7 +328,7 @@ struct SessionChatViewTests {
         model.apply(turnDiffs: .available([interval]))
         model.toggleExpanded(interval.id)
         let snapshot = try checkoutPatch(lines: 1)
-        model.apply(.available(.init(snapshot: snapshot, diff: ReviewDiff.parse(snapshot.patch))), for: interval.id)
+        model.apply(.available(.init(snapshot)), for: interval.id)
         model.restoreReadingPlace(rows[25].key, savedAt: .now) { _ in }
         model.chatViewport = .init(target: .diff(interval.id), deltaY: 2000)
         if removed { model.apply(turnDiffs: .available([])) }

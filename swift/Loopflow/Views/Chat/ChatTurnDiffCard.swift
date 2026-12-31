@@ -31,7 +31,8 @@ struct ChatTurnDiffCard: View {
     }
 
     var body: some View {
-        let expanded = model.isExpanded(interval.id)
+        let patch = model.openDiffs[interval.id]
+        let expanded = patch != nil
         VStack(alignment: .leading, spacing: Spacing.sm) {
             if interval.missedReason == nil, read != nil, interval.beforeOID != nil, interval.afterOID != nil {
                 Button {
@@ -51,21 +52,19 @@ struct ChatTurnDiffCard: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-                if expanded {
-                    VStack(alignment: .leading, spacing: Spacing.sm) { content }
+                if let patch {
+                    VStack(alignment: .leading, spacing: Spacing.sm) { content(patch) }
                         .padding(Spacing.sm)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .codeWell()
                         .padding(.leading, density.textInset)
+                        .task { if patch.value == nil { await load() } }
                 }
             } else {
                 heading.padding(.leading, density.textInset)
             }
         }
         .padding(.top, Spacing.sm)
-        .task(id: expanded) {
-            if expanded, model.patch(for: interval.id).value == nil { await load() }
-        }
     }
 
     private var heading: some View {
@@ -75,21 +74,20 @@ struct ChatTurnDiffCard: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    @ViewBuilder private var content: some View {
-        let patch = model.patch(for: interval.id)
+    @ViewBuilder private func content(_ patch: Reading<SessionChatModel.TurnPatch>) -> some View {
         if let openChanges, let before = interval.beforeOID, let after = interval.afterOID {
             Button("Open in Changes") { openChanges(before, after) }.buttonStyle(LoopflowButtonStyle())
         }
         if let patch = patch.value {
-            if patch.snapshot.truncated { InlineCallout.diffTruncation }
-            if patch.diff.files.isEmpty {
-                Text(patch.snapshot.binary ? "Binary changes" : "No text patch available")
+            if patch.truncated { InlineCallout.diffTruncation }
+            if patch.files.isEmpty {
+                Text(patch.binary ? "Binary changes" : "No text patch available")
             }
-            ForEach(patch.diff.files.prefix(fileLimit), id: \.path) { file in
-                ChatTurnDiffFile(file: file, before: patch.snapshot.baseCommit, after: patch.snapshot.headCommit,
+            ForEach(patch.files.prefix(fileLimit), id: \.path) { file in
+                ChatTurnDiffFile(file: file, before: patch.baseCommit, after: patch.headCommit,
                                  comments: model.review, canNote: canNote)
             }
-            if patch.diff.files.count > fileLimit {
+            if patch.files.count > fileLimit {
                 Button("Show more files") { fileLimit += 12 }.buttonStyle(LoopflowButtonStyle())
             }
         } else if let reason = patch.failure {
@@ -127,9 +125,9 @@ struct ChatTurnDiffCard: View {
         guard let read, let before = interval.beforeOID, let after = interval.afterOID else { return }
         do {
             let snapshot = try await read(before, after)
-            let diff = await Task.detached { ReviewDiff.parse(snapshot.patch) }.value
+            let patch = await Task.detached { SessionChatModel.TurnPatch(snapshot) }.value
             try Task.checkCancellation()
-            model.apply(.available(.init(snapshot: snapshot, diff: diff)), for: interval.id)
+            model.apply(.available(patch), for: interval.id)
         } catch is CancellationError {
         } catch {
             guard !Task.isCancelled else { return }

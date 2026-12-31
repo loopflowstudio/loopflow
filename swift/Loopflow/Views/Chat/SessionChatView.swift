@@ -455,7 +455,7 @@ public struct SessionChatView: View {
                             }
                         }
                     }
-                    .background { model.transcriptScroll.anchor(for: target) }
+                    .background { model.transcriptScroll.marker(for: target) }
                 }
                 if link == .connected, let failure = model.turnDiffs.failure {
                     VStack(alignment: .leading, spacing: Spacing.xxs) {
@@ -476,7 +476,7 @@ public struct SessionChatView: View {
             .scrollTargetLayout()
             .padding(.vertical, Spacing.md)
             .readingColumn(density)
-            .background { model.transcriptScroll }
+            .background { model.transcriptScroll.marker() }
         }
         .chatTranscriptInteraction {
             userScrolling = false
@@ -491,27 +491,21 @@ public struct SessionChatView: View {
             // The rule and its target are installed by the same view update.
             // Scroll after that update, not from its synchronous change callback.
             guard let target, !Task.isCancelled, target == model.continuityScrollTarget else { return }
-            let savedOffset: CGFloat?
-            if case .item = target {
-                // Let the lazy stack lay out the saved card before measuring it.
-                if let materialize {
-                    position.scrollTo(id: materialize, anchor: .top)
-                    return
-                }
-                savedOffset = model.takeChatOffset()
-            } else {
-                savedOffset = nil
-            }
-            model.followContinuity(to: target)
-            if let savedOffset {
-                position.scrollTo(y: savedOffset)
+            // Let the lazy stack lay out the saved card before measuring it.
+            if case .item = target, let materialize {
+                position.scrollTo(id: materialize, anchor: .top)
                 return
             }
-            let anchor: UnitPoint = switch target {
-            case .item: .bottom
-            default: .top
+            model.followContinuity(to: target)
+            if case .item = target {
+                if let offset = model.takeChatOffset() {
+                    position.scrollTo(y: offset)
+                } else {
+                    position.scrollTo(id: ChatTimelineTarget.row(target), anchor: .bottom)
+                }
+            } else {
+                position.scrollTo(id: ChatTimelineTarget.row(target), anchor: .top)
             }
-            position.scrollTo(id: ChatTimelineTarget.row(target), anchor: anchor)
         }
         .onScrollPhaseChange { _, phase, context in
             let scrolling = phase.isScrolling && phase != .tracking

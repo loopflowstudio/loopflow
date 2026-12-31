@@ -3,54 +3,46 @@ import LoopflowDesign
 import AppKit
 import SwiftUI
 
-struct TranscriptScroll: NSViewRepresentable {
-    private let markers = NSHashTable<NSView>.weakObjects()
-    private let anchors = NSHashTable<Anchor>.weakObjects()
+@MainActor
+struct TranscriptScroll {
+    private let markers = NSHashTable<MarkerView>.weakObjects()
 
-    private final class Anchor: NSView {
+    private final class MarkerView: NSView {
         var target: ChatTimelineTarget?
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 
-    private struct TargetAnchor: NSViewRepresentable {
-        let target: ChatTimelineTarget
-        let anchors: NSHashTable<Anchor>
+    func marker(for target: ChatTimelineTarget? = nil) -> some View {
+        Marker(target: target, markers: markers)
+    }
 
-        func makeCoordinator() -> NSHashTable<Anchor> { anchors }
+    private struct Marker: NSViewRepresentable {
+        let target: ChatTimelineTarget?
+        let markers: NSHashTable<MarkerView>
 
-        func makeNSView(context: Context) -> Anchor {
-            let view = Anchor()
-            anchors.add(view)
+        func makeCoordinator() -> NSHashTable<MarkerView> { markers }
+
+        func makeNSView(context: Context) -> MarkerView {
+            let view = MarkerView()
+            markers.add(view)
             return view
         }
 
-        func updateNSView(_ view: Anchor, context: Context) { view.target = target }
+        func updateNSView(_ view: MarkerView, context: Context) { view.target = target }
 
-        static func dismantleNSView(_ view: Anchor, coordinator: NSHashTable<Anchor>) {
+        static func dismantleNSView(_ view: MarkerView, coordinator: NSHashTable<MarkerView>) {
             coordinator.remove(view)
         }
-    }
-
-    func anchor(for target: ChatTimelineTarget) -> some View {
-        TargetAnchor(target: target, anchors: anchors)
     }
 
     fileprivate func frames(in scroll: NSScrollView) -> [(target: ChatTimelineTarget, rect: CGRect)] {
         // Visibility can arrive before AppKit has placed the newly realized views.
         scroll.layoutSubtreeIfNeeded()
-        return anchors.allObjects.compactMap { view in
+        return markers.allObjects.compactMap { view in
             guard view.enclosingScrollView === scroll, let target = view.target else { return nil }
             return (target, view.convert(view.bounds, to: scroll.contentView))
         }
     }
-
-    func makeNSView(context: Context) -> NSView {
-        let marker = NSView()
-        markers.add(marker)
-        return marker
-    }
-
-    func updateNSView(_ view: NSView, context: Context) {}
 
     func scrollView(in window: NSWindow) -> NSScrollView? {
         markers.allObjects.first { $0.window === window }?.enclosingScrollView
@@ -187,9 +179,8 @@ private extension NSClipView {
 #else
 import SwiftUI
 
-struct TranscriptScroll: View {
-    var body: some View { EmptyView() }
-    func anchor(for target: ChatTimelineTarget) -> some View { EmptyView() }
+struct TranscriptScroll {
+    func marker(for target: ChatTimelineTarget? = nil) -> some View { EmptyView() }
 }
 
 extension SessionChatModel {

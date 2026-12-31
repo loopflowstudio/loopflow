@@ -419,8 +419,9 @@ public struct SessionChatView: View {
         let diffs = turnDiffs
         let targets = timeline.scrollTargets(diffs, hasOlder: hasOlder, includePages: pages != nil)
         // Wait for the initial bottom layout before asking the lazy stack to jump.
-        let target = model.chatViewport != nil && visible.targets.isEmpty ? nil : model.continuityScrollTarget
-        let saved = model.chatViewport.flatMap { targets.contains($0.target) ? $0 : nil }
+        let viewport = model.pendingRestore?.viewport
+        let target = viewport != nil && visible.targets.isEmpty ? nil : model.continuityScrollTarget
+        let saved = viewport.flatMap { targets.contains($0.target) ? $0 : nil }
         let materialize = saved.flatMap { visible.targets.contains($0.target) ? nil : $0.target }
         return ScrollView {
             let commands = actions.commands()
@@ -458,7 +459,7 @@ public struct SessionChatView: View {
                         }
                     }
                     .background {
-                        model.transcriptScroll.marker(for: target)
+                        TranscriptScroll.Marker(model: model, target: target)
                         // The lazy stack can revise a row's origin even after the
                         // first aligned frame. Keep the point relative to that row.
                         if let restoredViewport, restoredViewport.target == target {
@@ -490,7 +491,7 @@ public struct SessionChatView: View {
             .scrollTargetLayout()
             .padding(.vertical, Spacing.md)
             .readingColumn(density)
-            .background { model.transcriptScroll.marker(unmounting: model.chatUnmounted) }
+            .background { TranscriptScroll.Marker(model: model) }
             .coordinateSpace(name: Space.transcript)
         }
         .chatTranscriptInteraction {

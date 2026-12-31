@@ -742,31 +742,26 @@ pointer or scrolling dismisses the hint immediately.
   preview keeps everything above the tapped trigger pinned in place—expanding
   while following latest pauses auto-follow instead of snapping back down, and
   **Load more** continues the text from where its button sat.
-- Scroll up to a reply or the middle of an open checkout diff in **Chat**, then
-  switch to another Work (from the sidebar, **⌘K**, or **⌘[** / **⌘]**), pick
-  another Session in the pane header, or replace the pane with **Open beside**.
-  Coming back returns to the same line and scroll offset with open checkout
-  diffs still loaded, even if you step quickly past it with **⌘[** / **⌘]**.
-  Leaving while following the latest reply still returns to the tail.
-  Press **⌘⇧G** instead and **TUI** looks for the nearby passage in recent
-  scrollback; press **⌘⇧G** again without scrolling to return to the same spot,
-  scroll elsewhere in TUI to open the matching turn in Chat, or scroll to the
-  bottom to follow the latest reply. Switching back to a scrolled-up TUI or
-  focusing it keeps your place. If the saved row or snapshot is no longer in
-  the loaded list, Chat falls back to the last message you saw.
-- Each Session remembers its reading place, unsent draft, local attachments,
-  and unconfirmed or failed steers locally across Desktop quit, crash, and
-  relaunch (a newer Mac–iPhone handoff still takes precedence; if the saved item
-  has aged past the loaded tail, Chat opens detached with **Latest**). Primary
-  Desktop windows open each Session back in **Chat**; repository windows also
-  restore their saved Chat-or-TUI mode. Headless Sessions always
-  open in Chat and still restore their reading place. Exact Chat scroll
-  position, expanded rows, open checkout diffs, and stashed drafts stay in
-  memory for the current Desktop session, surviving Work and Session switches,
-  **Open beside**, **⌘⇧G**, and pane hide (expanded rows, open diffs, and
-  stashed drafts also survive pane zoom). Relaunch restores the saved message
-  without the line offset, and leaving a Session in one window while another
-  still shows it leaves the open window in place. If every Desktop window
+- **Chat** keeps the same line at the same height, even inside an open
+  checkout diff, when you hide a pane, switch Sessions, use **Open beside**,
+  or switch Work via the sidebar, **⌘K**, or rapid **⌘[** / **⌘]** presses.
+  If the row or snapshot disappears, Chat returns to the last message you saw.
+  If you were following the latest reply, Chat keeps following it. Switching
+  away in one window keeps the same Session in place in another.
+- Press **⌘⇧G** and **TUI** looks for the nearby passage in recent scrollback.
+  Press **⌘⇧G** again without scrolling to return to the same spot in Chat.
+  Scroll elsewhere in TUI to open the matching turn in Chat, or scroll to
+  the bottom to follow the latest reply. Switching back to a scrolled-up TUI
+  or focusing it keeps your place.
+- After a quit or crash, Desktop restores each Session’s saved message,
+  unsent draft, local attachments, and unconfirmed or failed steers.
+  Exact line offsets last only during the current Desktop session.
+  A newer Mac–iPhone handoff takes precedence. If the saved message is outside
+  the loaded history, Chat opens detached with **Latest**. Primary windows and
+  headless Sessions open in **Chat**. Repository windows restore the saved
+  Chat or TUI mode for interactive Sessions.
+- Expanded rows, open diffs, and stashed drafts survive pane zoom, hide, and
+  Work switches until you quit Desktop. Zoom can reflow text. If every window
   showing a Chat is minimized or covered, Chat stays connected and draws the
   newest transcript when you return.
 - Switch transcript **Activity** between **Grouped**, **Full**, and **Essential**

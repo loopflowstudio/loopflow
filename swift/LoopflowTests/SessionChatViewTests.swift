@@ -64,14 +64,14 @@ struct SessionChatViewTests {
         let rows = (1...45).map { item($0, .message(body: ChatText("Message \($0)"))) }
         let place = rows[12].key, remotePlace = rows[26].key
         model.restoreReadingPlace(place, savedAt: Date(timeIntervalSince1970: 100)) { _ in }
-        model.chatViewport = .init(target: .row(.item(rows[8].key)), deltaY: 12)
+        model.pendingRestore?.viewport = .init(target: .row(.item(rows[8].key)), deltaY: 12)
         let handoff = try JSONDecoder().decode(SessionReadingHandoff.self, from: JSONSerialization.data(withJSONObject: [
             "from": ["id": "phone", "device": "iPhone"],
             "last_read_key": JSONSerialization.jsonObject(with: JSONEncoder().encode(remotePlace)),
             "handed_off_at": newerHandoff ? 101_000 : 99_000,
         ]))
         model.applyReadingHandoff(handoff, follow: true)
-        #expect((model.chatViewport == nil) == newerHandoff)
+        #expect(model.pendingRestore?.viewport?.deltaY == (newerHandoff ? nil : 12))
         let window = host(SessionChatView(model: model, actions: actions()))
         defer { window.contentView = nil }
         model.apply(.available(ChatTranscript(source: .read, turns: rows.map { turn([$0]) })))
@@ -92,8 +92,7 @@ struct SessionChatViewTests {
 
     fileprivate struct ChatMount: View {
         @Observable final class Mode {
-            var showingChat = false
-            var identity = 0
+            var chatID: Int? = 0
         }
 
         let mode: Mode
@@ -102,14 +101,18 @@ struct SessionChatViewTests {
         var session: TranscriptSession?
 
         var body: some View {
-            if mode.showingChat { SessionChatView(model: model, actions: actions, session: session).id(mode.identity) }
-            else { Color.clear }
+            if let id = mode.chatID {
+                SessionChatView(model: model, actions: actions, session: session).id(id)
+            } else {
+                Color.clear
+            }
         }
     }
 
     @Test func loadedChatRemount() throws {
         let model = SessionChatModel()
         let mode = ChatMount.Mode()
+        mode.chatID = nil
         let window = host(ChatMount(mode: mode, model: model, actions: actions()))
         defer { window.contentView = nil }
 
@@ -122,7 +125,7 @@ struct SessionChatViewTests {
                                 state: .ended, items: items)
             model.apply(.available(ChatTranscript(source: .read, turns: [turn])))
             model.lastVisibleKey = nil
-            _ = window.measureFrame { mode.showingChat = true }
+            _ = window.measureFrame { mode.chatID = 0 }
             let scroll = try #require(model.transcriptScroll.scrollView(in: window))
             #expect(messageIsVisible(latest, in: scroll))
             #expect(model.lastVisibleKey == items.last?.key)
@@ -134,7 +137,7 @@ struct SessionChatViewTests {
         let draft = "Compare the two replies"
         let editor = try mount("Transcript row 79")
         editor.insertText(draft, replacementRange: editor.selectedRange())
-        _ = window.measureFrame { mode.showingChat = false }
+        _ = window.measureFrame { mode.chatID = nil }
         #expect(model.transcriptScroll.scrollView(in: window) == nil)
 
         // The tail can change without changing its key while Terminal is open.
@@ -259,7 +262,6 @@ struct SessionChatViewTests {
             return checkoutPatch(lines: 80)
         }
         let mode = ChatMount.Mode()
-        mode.showingChat = true
         let window = host(ChatMount(mode: mode, model: model, actions: actions(readPatch: readPatch), session: endedSession))
         defer { window.contentView = nil }
         let scroll = try #require(model.transcriptScroll.scrollView(in: window))
@@ -307,8 +309,8 @@ struct SessionChatViewTests {
         }
         let original = try #require(lineOffset(in: window))
         if viaTerminal { model.enteredTerminal(offset: 12, atBottom: false) }
-        _ = window.measureFrame { mode.showingChat = false }
-        try #require(model.chatViewport?.target == .diff(interval.id))
+        _ = window.measureFrame { mode.chatID = nil }
+        try #require(model.pendingRestore?.viewport?.target == .diff(interval.id))
         if viaTerminal { model.returnToChat(offset: 12, atBottom: false) { nil } }
         var refresh: CheckedContinuation<[SessionTurnDiff], Never>?
         defer { refresh?.resume(returning: [interval]) }
@@ -320,7 +322,7 @@ struct SessionChatViewTests {
         try await settle(restored, "same diff line while checkout snapshots reload", showing: {
             "Expected \(original), got \(String(describing: lineOffset(in: restored)))"
         }) {
-            guard refresh != nil, model.chatViewport == nil, let offset = lineOffset(in: restored) else { return false }
+            guard refresh != nil, model.pendingRestore == nil, let offset = lineOffset(in: restored) else { return false }
             return abs(offset - original) <= 0.5
         }
         let reader = try #require(model.transcriptScroll.scrollView(in: restored))
@@ -344,12 +346,12 @@ struct SessionChatViewTests {
         let snapshot = checkoutPatch(lines: 1)
         model.apply(.available(.init(snapshot)), for: interval.id)
         model.restoreReadingPlace(rows[25].key, savedAt: .now) { _ in }
-        model.chatViewport = .init(target: .diff(interval.id), deltaY: 2000)
+        model.pendingRestore?.viewport = .init(target: .diff(interval.id), deltaY: 2000)
         if removed { model.apply(turnDiffs: .available([])) }
         let window = host(SessionChatView(model: model, actions: actions(readPatch: { _, _ in snapshot })))
         defer { window.contentView = nil }
         try await settle(window, "restored after the card shrank or disappeared") {
-            guard model.chatViewport == nil, let scroll = model.transcriptScroll.scrollView(in: window) else { return false }
+            guard model.pendingRestore == nil, let scroll = model.transcriptScroll.scrollView(in: window) else { return false }
             if removed { return messageIsVisible("Message 25", in: scroll) }
             return !messageIsVisible("Message 25", in: scroll) && messageIsVisible("Message 26", in: scroll)
         }
@@ -406,7 +408,6 @@ struct SessionChatViewTests {
         let rows = (1...75).map { item($0, .message(body: ChatText("Reading passage \($0)"))) }
         model.apply(.available(ChatTranscript(source: .read, turns: rows.map { turn([$0]) })))
         let mode = ChatMount.Mode()
-        mode.showingChat = true
         let window = host(ChatMount(mode: mode, model: model, actions: actions()))
         defer { window.contentView = nil }
         try await settle(window, "transcript at the latest item") { model.lastVisibleKey == rows.last?.key }
@@ -422,18 +423,18 @@ struct SessionChatViewTests {
         let place = try #require(model.lastVisibleKey)
         let scroll = try #require(model.transcriptScroll.scrollView(in: window))
         if change == .reidentified {
-            _ = window.measureFrame { mode.identity += 1 }
+            _ = window.measureFrame { mode.chatID = 1 }
         } else {
             if change == .terminal { model.enteredTerminal(offset: 100, atBottom: true) }
-            _ = window.measureFrame { mode.showingChat = false }
+            _ = window.measureFrame { mode.chatID = nil }
             try #require(model.transcriptScroll.scrollView(in: window) == nil)
             if change == .interrupted {
                 // Leave after layout at the tail, before the restore task can run.
-                mode.showingChat = true
+                mode.chatID = 0
                 window.contentView?.layoutSubtreeIfNeeded()
                 let temporary = try #require(viewport())
                 try #require(temporary.target != original.target)
-                _ = window.measureFrame { mode.showingChat = false }
+                _ = window.measureFrame { mode.chatID = nil }
             }
             if change == .terminal {
                 model.returnToChat(offset: 100, atBottom: true) {
@@ -441,7 +442,7 @@ struct SessionChatViewTests {
                     return nil
                 }
             }
-            mode.showingChat = true
+            mode.chatID = 0
         }
         try await settle(window, "exact detached Chat offset \(original)", showing: {
             "Restored viewport \(String(describing: viewport()))"
@@ -459,7 +460,6 @@ struct SessionChatViewTests {
         let rows = (1...75).map { item($0, .message(body: ChatText("Reading passage \($0)"))) }
         model.apply(.available(ChatTranscript(source: .read, turns: rows.map { turn([$0]) })))
         let mode = ChatMount.Mode()
-        mode.showingChat = true
         let leaving = host(ChatMount(mode: mode, model: model, actions: actions()))
         let staying = host(SessionChatView(model: model, actions: actions()))
         defer { leaving.contentView = nil; staying.contentView = nil }
@@ -470,7 +470,7 @@ struct SessionChatViewTests {
             model.lastVisibleKey != nil && model.lastVisibleKey != model.latestKey
         }
         let origin = reader.contentView.bounds.origin
-        _ = leaving.measureFrame { mode.showingChat = false }
+        _ = leaving.measureFrame { mode.chatID = nil }
         #expect(model.transcriptScroll.scrollView(in: leaving) == nil)
         #expect(model.continuityScrollTarget == nil)
         _ = staying.measureFrame {}

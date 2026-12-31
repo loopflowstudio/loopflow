@@ -165,10 +165,7 @@ public final class SessionChatModel {
     var lastVisibleKey: ChatItemKey? {
         didSet { if oldValue != lastVisibleKey { reportReadingPlace() } }
     }
-    var restoringPlace: ChatItemKey? {
-        didSet { if restoringPlace != oldValue { chatViewport = nil } }
-    }
-    @ObservationIgnored var chatViewport: SavedViewport?
+    var pendingRestore: (place: ChatItemKey, viewport: SavedViewport?)?
     @ObservationIgnored var tuiEntry: (offset: Int, atBottom: Bool)?
     @ObservationIgnored private var localReadingSavedAt: Date?
     @ObservationIgnored private var lastReportedPlace: ChatItemKey?
@@ -402,7 +399,7 @@ public final class SessionChatModel {
                                     onChange: @escaping (ChatItemKey?) -> Void) {
         readingPlaceChanged = onChange
         localReadingSavedAt = savedAt
-        restoringPlace = place
+        pendingRestore = place.map { ($0, nil) }
         if let place {
             lastSeenKey = place
             isFollowingLatest = false
@@ -413,15 +410,7 @@ public final class SessionChatModel {
     /// while handoff still requires an item that's actually visible.
     var detachedReadingPlace: ChatItemKey? {
         guard !isFollowingLatest else { return nil }
-        return restoringPlace ?? lastVisibleKey ?? lastReportedPlace ?? lastSeenKey
-    }
-
-    func chatUnmounted(at viewport: SavedViewport?) {
-        // Rapid navigation can unmount the initial tail layout before the
-        // restore runs. An intentional scroll would have cleared restoringPlace.
-        guard restoringPlace == nil, let place = detachedReadingPlace else { return }
-        restoringPlace = place
-        chatViewport = viewport
+        return pendingRestore?.place ?? lastVisibleKey ?? lastReportedPlace ?? lastSeenKey
     }
 
     private func reportReadingPlace() {
@@ -435,9 +424,9 @@ public final class SessionChatModel {
         guard handoff != readingHandoff else { return }
         readingHandoff = handoff
         followHandoff = follow && handoff.map { $0.recordedAt > (localReadingSavedAt ?? .distantPast) } == true
-        if followHandoff, restoringPlace != nil {
-            restoringPlace = handoff?.lastReadKey
-            lastSeenKey = restoringPlace
+        if followHandoff, let key = handoff?.lastReadKey, let pendingRestore {
+            if key != pendingRestore.place { self.pendingRestore = (key, nil) }
+            lastSeenKey = key
         }
         projectTimeline()
     }
@@ -456,8 +445,8 @@ public final class SessionChatModel {
         if live, followHandoff, let key = readingHandoff?.lastReadKey, timeline.indexByID[.handoffRule(key)] != nil {
             return .handoffRule(key)
         }
-        if let restoringPlace {
-            return timeline.rowContaining(restoringPlace)?.id
+        if let pendingRestore {
+            return timeline.rowContaining(pendingRestore.place)?.id
         }
         if live, followDigest, let key = catchUpDigest?.anchor, timeline.indexByID[.catchUpDigest(key)] != nil {
             return .catchUpDigest(key)
@@ -474,13 +463,13 @@ public final class SessionChatModel {
         case .catchUpDigest(let key):
             lastSeenKey = presentKeys.contains(key) ? key : nil
         case .item:
-            guard let restoringPlace else { return }
-            lastSeenKey = restoringPlace
+            guard let pendingRestore else { return }
+            lastSeenKey = pendingRestore.place
         default: return
         }
         // Persist the target until the scroll view reports its new visible rows.
         lastVisibleKey = lastSeenKey
-        restoringPlace = nil
+        pendingRestore = nil
         followDigest = false
         isFollowingLatest = false
         reportReadingPlace()
@@ -765,7 +754,7 @@ public final class SessionChatModel {
     public func dismissReadingLayer() -> Bool { handleEscape() }
 
     public func setFollowingLatest(_ following: Bool) {
-        restoringPlace = nil
+        pendingRestore = nil
         isFollowingLatest = following
         if following { lastSeenKey = latestKey }
         reportReadingPlace()

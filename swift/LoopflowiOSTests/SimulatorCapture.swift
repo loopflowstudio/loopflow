@@ -40,11 +40,12 @@ extension UIView {
     }
 }
 
-struct UntilTimeout: Error {}
+private struct UntilTimeout: Error {}
+private let defaultWait: Duration = .seconds(10)
 
 @MainActor
 extension XCTestCase {
-    static func until(for limit: Duration = .seconds(10), file: StaticString = #filePath, line: UInt = #line,
+    static func until(for limit: Duration = defaultWait, file: StaticString = #filePath, line: UInt = #line,
                       _ condition: () async -> Bool) async throws {
         let deadline = ContinuousClock.now + limit
         while await !condition() {
@@ -56,7 +57,8 @@ extension XCTestCase {
         }
     }
 
-    static func mounted<T: UIView>(_ type: T.Type, in root: UIView, for limit: Duration = .seconds(10),
+    @discardableResult
+    static func mounted<T: UIView>(_ type: T.Type, in root: UIView, for limit: Duration = defaultWait,
                                    file: StaticString = #filePath, line: UInt = #line,
                                    matching: (T) -> Bool = { _ in true }) async throws -> T {
         var found: T?

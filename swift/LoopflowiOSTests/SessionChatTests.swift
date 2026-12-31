@@ -10,6 +10,13 @@ import XCTest
 @testable import LoopflowiOS
 @testable import LoopflowMobile
 
+private extension UINavigationBar {
+    func shows(_ title: String) -> Bool {
+        guard let navigation = delegate as? UINavigationController else { return false }
+        return topItem?.title == title && navigation.transitionCoordinator == nil
+    }
+}
+
 @MainActor
 final class SessionChatTests: XCTestCase {
     func testModelFilterTakesKeyboardFocus() async throws {
@@ -24,8 +31,7 @@ final class SessionChatTests: XCTestCase {
                                         selection: selection, close: {}, retry: {}, pick: { _, _ in })
             .environment(\.hardwareKeyboardConnected, true)
         try await capture(picker, name: "model-filter") { window in
-            let field = try await Self.mounted(UITextField.self, in: window)
-            try await Self.until { field.isFirstResponder }
+            let field = try await Self.mounted(UITextField.self, in: window) { $0.isFirstResponder }
             field.insertText("17")
             try await Self.until { selection.highlighted == "pi:model-17" }
         }
@@ -1185,14 +1191,12 @@ final class SessionChatTests: XCTestCase {
                 try await Self.until {
                     root.feed.reading > reading && root.feed.shown(in: nil).agents.count == agents.count
                 }
-                let bar = try await Self.mounted(UINavigationBar.self, in: window)
-                let navigation = try XCTUnwrap(bar.delegate as? UINavigationController)
-                try await Self.until { bar.topItem?.title == "fixture" && navigation.transitionCoordinator == nil }
+                let bar = try await Self.mounted(UINavigationBar.self, in: window) { $0.shows("fixture") }
                 let workspace = try root.inspect().find(WorkPanelsView.self)
                 try workspace.find(ViewType.Button.self, where: { try $0.accessibilityIdentifier() == "task-agents" }).tap()
                 XCTAssertEqual(root.deck.workNavigationRevision, root.deck.agentsJump, name)
                 let rootBar = try await Self.mounted(UINavigationBar.self, in: window) {
-                    $0 !== bar && Self.isRootWorkBar($0)
+                    $0 !== bar && $0.shows("All repositories")
                 }
                 let rootNavigation = try XCTUnwrap(rootBar.delegate as? UINavigationController)
                 XCTAssertTrue(root.deck.agentsExpanded(at: nil), name)
@@ -1217,10 +1221,6 @@ final class SessionChatTests: XCTestCase {
         }
     }
 
-    private static func isRootWorkBar(_ bar: UINavigationBar) -> Bool {
-        bar.topItem?.title == "All repositories" && (bar.delegate as? UINavigationController)?.transitionCoordinator == nil
-    }
-
     func testJumpWithoutAnActiveTileScrollsOnlyIfThereIsAnAgentsHeading() async throws {
         for working in [true, false] {
             let root = try await agentsDeck(working: working)
@@ -1234,7 +1234,8 @@ final class SessionChatTests: XCTestCase {
             try await capture(root.scene(.light), name: working ? "work-agents-heading" : "work-no-agents") { window in
                 // The scene restarts Work observation on mount. Use its live reading.
                 let bar = try await Self.mounted(UINavigationBar.self, in: window) {
-                    Self.isRootWorkBar($0) && root.feed.reading > reading && root.feed.shown(in: nil).agents.map(\.id) == fleet
+                    $0.shows("All repositories") && root.feed.reading > reading
+                        && root.feed.shown(in: nil).agents.map(\.id) == fleet
                 }
                 let navigation = try XCTUnwrap(bar.delegate as? UINavigationController)
                 let first = IndexPath(item: 0, section: 0)
@@ -1248,28 +1249,20 @@ final class SessionChatTests: XCTestCase {
                 let workspace = try root.inspect().find(WorkPanelsView.self).actualView()
                 workspace.showAgents()
                 if working { XCTAssertEqual(root.deck.workNavigationRevision, root.deck.agentsJump) }
-                @MainActor func arrivingList() -> UICollectionView? {
-                    let arrived = window.firstView(UINavigationBar.self) {
-                        (working ? $0 !== bar : $0 === bar) && Self.isRootWorkBar($0)
-                    }
-                    let controller = arrived?.delegate as? UINavigationController
-                    return controller?.view.firstView(UICollectionView.self)
+                let arrived = try await Self.mounted(UINavigationBar.self, in: window) {
+                    (working ? $0 !== bar : $0 === bar) && $0.shows("All repositories")
                 }
-                try await Self.until {
-                    guard let presented = arrivingList()?.layer.presentation() else { return false }
+                let controller = try XCTUnwrap(arrived.delegate as? UINavigationController)
+                try await Self.mounted(UICollectionView.self, in: controller.view) { rows in
+                    guard let presented = rows.layer.presentation() else { return false }
                     let frame = presented.convert(presented.bounds, to: window.layer.presentation())
-                    return abs(frame.midX - window.bounds.midX) < 1
-                }
-                if working {
+                    guard abs(frame.midX - window.bounds.midX) < 1 else { return false }
+                    guard working else { return true }
                     let expandedRows = 1 + (fleet.count + 1) / 2
-                    try await Self.until {
-                        guard let arrived = arrivingList(), arrived.numberOfSections > 0 else { return false }
-                        return arrived.numberOfItems(inSection: 0) == expandedRows
-                            && arrived.indexPathsForVisibleItems.contains(first)
-                    }
-                } else {
-                    XCTAssertEqual(list.contentOffset.y, offset)
+                    return rows.numberOfSections > 0 && rows.numberOfItems(inSection: 0) == expandedRows
+                        && rows.indexPathsForVisibleItems.contains(first)
                 }
+                if !working { XCTAssertEqual(list.contentOffset.y, offset) }
             }
         }
     }
@@ -1383,10 +1376,8 @@ final class SessionChatTests: XCTestCase {
                     root.deck.rest(on: .list)
                     root.deck.setAgentsExpanded(true, at: nil)
                 }
-                let bar = try await Self.mounted(UINavigationBar.self, in: window)
                 let expected = scope.isEmpty ? "All repositories" : scope == HeldServer.repository ? "loopflow" : "LOO-1270"
-                let navigation = try XCTUnwrap(bar.delegate as? UINavigationController)
-                try await Self.until { bar.topItem?.title == expected && navigation.transitionCoordinator == nil }
+                try await Self.mounted(UINavigationBar.self, in: window) { $0.shows(expected) }
                 let shown = feed.shown(in: scope.isEmpty ? nil : WorkId(scope))
                 XCTAssertEqual(shown.agents.isEmpty, scene == "quiet", name)
                 if scene == "agents" {
@@ -1432,9 +1423,8 @@ final class SessionChatTests: XCTestCase {
             try await Self.until { feed.reading > 0 }
             root.deck.drag(deltaX: 300, width: 390)
             root.deck.endDrag(predictedRemainingX: 0, width: 390)
-            let bar = try await Self.mounted(UINavigationBar.self, in: window)
+            let bar = try await Self.mounted(UINavigationBar.self, in: window) { $0.shows("LOO-1270") }
             let navigation = try XCTUnwrap(bar.delegate as? UINavigationController)
-            try await Self.until { bar.topItem?.title == "LOO-1270" && navigation.transitionCoordinator == nil }
             XCTAssertEqual(bar.items?.compactMap(\.title), ["All repositories", "loopflow", "flow", "LOO-1270"])
             XCTAssertEqual(bar.backItem?.title, "flow")
             navigation.popViewController(animated: true)

@@ -37,28 +37,22 @@ count even when the 8-bit previews match.
 uv run python scripts/diff_screenshots.py .lf/scratch/base .lf/scratch/head --write .lf/scratch/diff
 ```
 
-`capture` and `capturePixels` run `interact` immediately after mounting the
-view, with no mount pause. Start view lookups with `Self.mounted` (accepting a
-`UIWindow` or subtree `UIView` and an optional `matching:` predicate) and use
-`Self.until` for fetches, sheet transitions, and scrolls — the one async waiter
-across `LoopflowiOSTests` (10 s default, 10 ms poll). On timeout both record a
-failure at the caller's line and throw `UntilTimeout`, stopping the test before
-later assertions cascade:
+`interact` runs after the first layout. SwiftUI may still be mounting views.
+Use `Self.mounted` to find a view in a window or subtree and `Self.until` for
+state changes. Both poll every 10 ms for up to 10 s by default, then fail at
+the call site and throw `UntilTimeout`.
 
 ```swift
 try await capture(picker, name: "model-filter") { window in
-    let field = try await Self.mounted(UITextField.self, in: window)
-    try await Self.until { field.isFirstResponder }
+    let field = try await Self.mounted(UITextField.self, in: window) { $0.isFirstResponder }
     field.insertText("17")
     try await Self.until { selection.highlighted == "pi:model-17" }
 }
 ```
 
-Because `interact` starts at no fixed point in SwiftUI's lifecycle, do not call
-`feed.start()` on a `MobileDeckView` mounted `.active` (the view's `.task`
-starts it); under `phase: .inactive`, wait for an observable effect of the
-mounted view before starting `feed` yourself so `.task(id: scenePhase == .active)`
-does not race and stop it.
+An active `MobileDeckView` starts its own feed. Wait for `feed.reading` to
+advance past its value before capture. An inactive deck stops the feed on
+mount, so an immediate `feed.start()` can race with that stop.
 
 `HeldServer` starts with no snapshots. Call `showTurnDiffs(joining: turnKey)`
 to attach the patch to a visible turn. Without a key, only the skipped row

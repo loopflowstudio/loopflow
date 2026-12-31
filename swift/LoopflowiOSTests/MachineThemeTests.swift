@@ -297,7 +297,7 @@ final class MachineThemeTests: XCTestCase {
         }
         for theme in try captureThemes() {
             let image = try await capturePixels(themed(view, theme), name: "task-diff-\(theme.name)") { window in
-                _ = try await Self.mounted(UIScrollView.self, in: window) { $0.contentSize.width > $0.bounds.width }
+                try await Self.mounted(UIScrollView.self, in: window) { $0.contentSize.width > $0.bounds.width }
             }
             let palette = theme.palette.definition
             try checkColor(image, fill: palette.diffRemoved, theme: theme)

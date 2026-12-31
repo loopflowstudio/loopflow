@@ -200,8 +200,7 @@ final class SessionTerminalTests: XCTestCase {
             defer { workspace.terminal.close(); root.feed.stop() }
             let view = root.environment(\.scenePhase, .active)
             try await capture(view, name: "terminal-\(subdir)-\(target)") { window in
-                try await Self.until { carrier.waiting }
-                try carrier.attach()
+                try await carrier.attach()
                 try await Self.until { workspace.terminal.link?.state == .live }
                 let surface = try await Self.mounted(GhosttySurfaceView.self, in: window)
                 let controller = try XCTUnwrap(surface.superview?.next as? SessionTerminalController)
@@ -251,8 +250,7 @@ final class SessionTerminalTests: XCTestCase {
                     .environment(\.colorScheme, theme.colorScheme).environment(\.palette, theme.palette)
                     .environment(\.openURL, OpenURLAction { opened = $0; return .handled })
                 try await capture(view, name: "terminal-\(scene.rawValue)-\(theme.name)", width: 375) { window in
-                    try await Self.until { carrier.waiting }
-                    try carrier.attach()
+                    try await carrier.attach()
                     try await Self.until { workspace.terminal.link?.state == .live }
                     let surface = try await Self.mounted(GhosttySurfaceView.self, in: window)
                     let controller = try XCTUnwrap(surface.superview?.next as? SessionTerminalController)
@@ -300,8 +298,7 @@ final class SessionTerminalTests: XCTestCase {
         let session = try XCTUnwrap(workspace.work.primarySession)
         let link = try XCTUnwrap(workspace.terminal.link)
         try await ViewHosting.host(root.environment(\.scenePhase, .active)) {
-            try await Self.until { carrier.waiting }
-            try carrier.attach()
+            try await carrier.attach()
             try await Self.until { link.state == .live }
             let original = "Check the last command"
             link.replies.edit(original, for: .session(session))
@@ -330,8 +327,7 @@ final class SessionTerminalTests: XCTestCase {
         let view = TerminalView(link: link, replyTitle: { _ in MetaText("Session") },
                                 openLink: { _ in }, showChanges: {})
         try await capture(view, name: "terminal-reply") { window in
-            try await Self.until { carrier.waiting }
-            try carrier.attach()
+            try await carrier.attach()
 
             let reply = try await Self.mounted(UITextView.self, in: window) { $0.isEditable }
             XCTAssertTrue(reply.becomeFirstResponder())
@@ -349,8 +345,7 @@ final class SessionTerminalTests: XCTestCase {
         let link = TerminalLink(client: client, work: work, target: .session(session))
         defer { link.close() }
         link.fit(columns: 46, rows: 40)
-        try await Self.until { carrier.waiting }
-        try carrier.attach()
+        try await carrier.attach()
         try await Self.until { link.state == .live }
         let view = TerminalView(link: link, replyTitle: { _ in MetaText("Session") },
                                 openLink: { _ in }, showChanges: {})
@@ -392,8 +387,7 @@ final class SessionTerminalTests: XCTestCase {
             let controller = SessionTerminalController(link: link)
             defer { link.close(); controller.terminal.close() }
             link.fit(columns: 46, rows: 40)
-            try await Self.until { carrier.waiting }
-            try carrier.attach()
+            try await carrier.attach()
             try await Self.until { link.state == .live }
             let original = "one\ntwo\u{1b}"
             link.replies.edit(original, for: .session(session))
@@ -448,7 +442,8 @@ final class SessionTerminalTests: XCTestCase {
         private(set) var inputs: [Data] = []
         private(set) var written = 0
 
-        func attach() throws {
+        func attach(line: UInt = #line) async throws {
+            try await SessionTerminalTests.until(line: line) { waiting }
             let reply = Data(#"{"answers":1,"seq":2,"kind":"attached","viewer":"phone","nonce":"fixture","terminal":true,"owner":"phone"}"#.utf8)
             let resize = Data("\u{1b}_lf1;fixture;{\"seq\":3,\"type\":\"resize\",\"rows\":40,\"cols\":46}\u{1b}\\".utf8)
             receive?.resume(returning: try OwnerStream.frame(.reply, body: reply) + OwnerStream.frame(.out, body: resize))

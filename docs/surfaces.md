@@ -752,17 +752,12 @@ pointer or scrolling dismisses the hint immediately.
   Scroll elsewhere in TUI to open the matching turn in Chat, or scroll to
   the bottom to follow the latest reply. Switching back to a scrolled-up TUI
   or focusing it keeps your place.
-- **Two windows on one Session.** Open the same Session in two windows and
-  scroll window B up to an earlier reply. In window A, switch to **TUI**,
-  scroll to the bottom, and return to **Chat** (via **⌘⇧G**, the mode toggle,
-  a checkpoint pointer, or opening a staged drop): window B stays put on that
-  earlier reply, and window A joins it there instead of matching TUI scrollback
-  or jumping either window to the bottom. Open windows share one reading
-  place (the last window you scroll sets it): switching away in one leaves the
-  other in place, and opening or returning to the Session in a second window
-  joins that reply—or follows the latest reply if the other window is following
-  it. **Latest** (`G`) and a Mac–iPhone handoff still move every open window on
-  that Session.
+- **Windows on the same Session share a reading place.** The last Chat you
+  scroll sets it. If Chat is open in another window, opening Chat or returning
+  from **TUI** takes you to that reply and leaves the other window in place.
+  This holds even if you scrolled in TUI. If Chat was following the latest
+  reply, both windows follow it. **Latest** (`G`) and a Mac–iPhone handoff
+  still move every window showing that Session.
 - After a quit or crash, Desktop restores each Session’s saved message,
   unsent draft, local attachments, and unconfirmed or failed steers.
   Exact line offsets last only during the current Desktop session.

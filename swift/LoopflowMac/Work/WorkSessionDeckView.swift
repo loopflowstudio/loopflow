@@ -470,7 +470,7 @@ private struct WorkSessionPane: View {
     let sessionNotices: [SessionNotice]
     let focus: (Bool) -> Void
     @Environment(\.paneWindowVisible) private var windowVisible
-    @State private var chatHost = UUID()
+    @State private var paneID = UUID()
     @State private var steerFocus = 0
     @State private var terminalState: TerminalState = .opening
     @State private var notice: PaneNotice?
@@ -490,8 +490,7 @@ private struct WorkSessionPane: View {
         let key = presentation.key
         let transcript = presentation.transcript
         let showsTerminal = presentation.showsTerminal
-        let hostID = ChatHosts.ID(pane: chatHost, window: deck.windowID)
-        let hostState = ChatHosts.Host(showing: showsTerminal ? .terminal : .chat, covered: !windowVisible)
+        let host = ChatHost(window: deck.windowID, showing: showsTerminal ? .terminal : .chat, visible: windowVisible)
         Pane(isFocused: focused, isVisible: visible) {
             VStack(spacing: 0) {
                 WorkSessionHeader(presence: presentation.status.value, viewers: presentation.reading?.viewers,
@@ -547,7 +546,6 @@ private struct WorkSessionPane: View {
                     }
                 } else if let transcript {
                     chat(transcript)
-                        .environment(\.chatHost, hostID)
                         .onChange(of: presentation.isEndedHeadless, initial: true) { _, ended in
                             guard ended, case .work(let id) = selection,
                                   let work = window.store.projection.work(id) else { return }
@@ -578,13 +576,13 @@ private struct WorkSessionPane: View {
         .background {
             if let transcript {
                 Color.clear
-                    .onChange(of: hostState, initial: true) {
-                        transcript.activate(hostID, as: hostState, remote: remote)
+                    .onChange(of: host, initial: true) {
+                        transcript.activate(paneID, as: host, remote: remote)
                     }
                     .onChange(of: remote) {
-                        transcript.activate(hostID, as: hostState, remote: remote)
+                        transcript.activate(paneID, as: host, remote: remote)
                     }
-                    .onDisappear { transcript.deactivate(hostID) }
+                    .onDisappear { transcript.deactivate(paneID) }
                     .id(key)
             }
         }
@@ -667,7 +665,7 @@ private struct WorkSessionPane: View {
                 InlineCallout("Could not load more transcript.", failure: failure)
                     .padding([.horizontal, .top], Spacing.paneInset)
             }
-            SessionChatView(model: transcript.model, actions: chatActions(for: transcript),
+            SessionChatView(model: transcript.model, actions: chatActions(for: transcript), windowID: deck.windowID,
                 waitingInTerminal: deck.waitingInTerminal(for: address), referencePrefixes: prefixes,
                 showsComposer: !presentation.isEndedHeadless,
                 composerHeader: presentation.isEndedHeadless ? nil : checkpoint.map { stop in

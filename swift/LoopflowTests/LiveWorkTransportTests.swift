@@ -17,8 +17,8 @@ struct LiveWorkTransportTests {
             #expect(try await sessions.next()?.status.id == record.id)
             let key = SessionTranscriptKey(machineId: nil, sessionId: record.id, task: nil)
             let chat = await SessionTranscriptRegistry(directory: lf.cwd).open(key, query: lf.query(server))
-            let host = ChatHosts.ID(pane: UUID(), window: UUID())
-            chat.activate(host, as: .init(showing: .chat, covered: false))
+            let host = UUID()
+            chat.activate(host, as: .init(window: UUID(), showing: .chat, visible: true))
             defer { chat.deactivate(host) }
             try await eventually("initial transcript", showing: { chat.model.reading.failure?.line ?? "" }) {
                 chat.model.reading.current != nil

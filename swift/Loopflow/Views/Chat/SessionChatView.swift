@@ -170,13 +170,13 @@ public struct SessionChatView: View {
     let waitingInTerminal: String?
     let referencePrefixes: Set<String>
     let hostSession: TranscriptSession?
+    let windowID: UUID?
     let link: PendingChanges.Link
     let showsComposer: Bool
     let composerHeader: AnyView?
     let checkpointShortcuts: Bool
     let stageFocused: Bool
 
-    @Environment(\.chatHost) private var chatHost
     @Environment(\.hardwareKeyboardConnected) private var hardwareKeyboardConnected
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
@@ -197,6 +197,7 @@ public struct SessionChatView: View {
     public init(
         model: SessionChatModel,
         actions: SessionChatActions,
+        windowID: UUID? = nil,
         session: TranscriptSession? = nil,
         waitingInTerminal: String? = nil,
         referencePrefixes: Set<String> = [],
@@ -209,6 +210,7 @@ public struct SessionChatView: View {
         self.model = model
         self.actions = actions
         self.hostSession = session
+        self.windowID = windowID
         self.waitingInTerminal = waitingInTerminal
         self.referencePrefixes = referencePrefixes
         self.link = link
@@ -261,8 +263,8 @@ public struct SessionChatView: View {
             }
         }
         .chatReadingShortcuts(model: model)
-        .onChange(of: chatHost, initial: true) {
-            joining = model.joinTarget(for: chatHost) != nil
+        .onChange(of: windowID, initial: true) {
+            joining = model.joinTarget(in: windowID) != nil
         }
         .onChange(of: activity, initial: true) { _, activity in model.activity = activity }
         .onChange(of: liveTailEnabled, initial: true) { _, enabled in model.liveTailEnabled = enabled }
@@ -425,7 +427,7 @@ public struct SessionChatView: View {
         let targets = timeline.scrollTargets(diffs, hasOlder: hasOlder, includePages: pages != nil)
         // Wait for the initial bottom layout before asking the lazy stack to jump.
         let viewport = model.pendingRestore?.viewport
-        let join = joining ? model.joinTarget(for: chatHost) : nil
+        let join = joining ? model.joinTarget(in: windowID) : nil
         let waitingForLayout = (viewport != nil || join != nil) && visible.targets.isEmpty
         let target = waitingForLayout ? nil : (model.continuityScrollTarget ?? join)
         let saved = viewport.flatMap { targets.contains($0.target) ? $0 : nil }
@@ -498,11 +500,10 @@ public struct SessionChatView: View {
             .scrollTargetLayout()
             .padding(.vertical, Spacing.md)
             .readingColumn(density)
-            .background { TranscriptScroll.Marker(model: model) }
+            .background { TranscriptScroll.Marker(model: model, windowID: windowID) }
             .coordinateSpace(name: Space.transcript)
         }
         .chatTranscriptInteraction {
-            joining = false
             userScrolling = false
             model.setFollowingLatest(false)
         }
@@ -526,7 +527,7 @@ public struct SessionChatView: View {
             guard let target, !Task.isCancelled else { return }
             if model.continuityScrollTarget == nil {
                 // Only this new pane needs to catch up. Leave the shared cursor alone.
-                guard joining, target == model.joinTarget(for: chatHost) else { return }
+                guard joining, target == model.joinTarget(in: windowID) else { return }
                 if visible.targets.last == .row(target) { joining = false }
                 else { position.scrollTo(id: ChatTimelineTarget.row(target), anchor: .bottom) }
                 return
@@ -766,7 +767,7 @@ private final class ChatVisibleRows {
 }
 
 /// Keep the answering header and handoff cursor out of the transcript body.
-/// Only a pending offset restore needs to observe row visibility there.
+/// Only a pending restore or join needs to observe row visibility there.
 private struct ChatReadingOverlay: View {
     let model: SessionChatModel
     let visible: ChatVisibleRows

@@ -896,8 +896,8 @@ struct WorkDesktopTests {
             let transcript = await deck.transcripts.open(key, query: query)
             // The offscreen window is covered. Keep a drawable host so the
             // transcript projects its fresh reading into the shared model.
-            let transcriptHost = ChatHosts.ID(pane: UUID(), window: UUID())
-            transcript.activate(transcriptHost, as: .init(showing: .terminal, covered: false), remote: true)
+            let transcriptHost = UUID()
+            transcript.activate(transcriptHost, as: .init(window: deck.windowID, showing: .terminal, visible: true), remote: true)
             defer { transcript.deactivate(transcriptHost) }
             try await awaitWorkChange { transcript.model.lastReadSucceeded }
             let status = ProgramStatusSurface()

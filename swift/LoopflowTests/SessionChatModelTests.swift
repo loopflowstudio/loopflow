@@ -149,21 +149,20 @@ struct SessionChatModelTests {
 
     @Test func joiningWindowTracksTheOtherReadersCurrentPassage() {
         let model = SessionChatModel()
-        let reader = ChatHosts.ID(pane: UUID(), window: UUID())
-        let joining = ChatHosts.ID(pane: UUID(), window: UUID())
-        model.hosts.set(.init(showing: .chat, covered: false), for: reader)
+        let pane = UUID(), reader = UUID(), joining = UUID()
+        model.hosts[pane] = ChatHost(window: reader, showing: .chat, visible: false)
         let rows = (1...3).map { item($0, .message(body: ChatText("Reading passage \($0)"))) }
         model.apply(.available(transcript(rows.map { turn([$0]) })))
-        #expect(model.joinTarget(for: joining) == nil)
+        #expect(model.joinTarget(in: joining) == nil)
         for row in rows.prefix(2) {
             model.setFollowingLatest(false)
             model.lastVisibleKey = row.key
-            #expect(model.joinTarget(for: joining) == .item(row.key))
-            #expect(model.joinTarget(for: reader) == nil)
+            #expect(model.joinTarget(in: joining) == .item(row.key))
+            #expect(model.joinTarget(in: reader) == nil)
             #expect(model.continuityScrollTarget == nil)
         }
-        model.hosts.remove(reader)
-        #expect(model.joinTarget(for: joining) == nil)
+        model.hosts[pane] = ChatHost(window: reader, showing: .terminal, visible: true)
+        #expect(model.joinTarget(in: joining) == nil)
     }
 
     @Test func movingInTerminalRestoresAMatchingChatPassageOrLatest() {
@@ -175,13 +174,16 @@ struct SessionChatModelTests {
         model.setFollowingLatest(false)
         model.lastVisibleKey = original.key
         #expect(model.terminalReadingMatch()?("❯  Review the detached  reading position.") == true)
+        // SwiftUI may still have the same window's Chat registered on a quick toggle.
+        let window = UUID()
+        model.hosts[UUID()] = ChatHost(window: window, showing: .chat, visible: true)
         model.enteredTerminal(offset: 30, atBottom: false)
-        model.returnToChat(offset: 90, atBottom: false) { "• This uniquely identifies the second passage.\n" }
+        model.returnToChat(offset: 90, atBottom: false, from: window) { "• This uniquely identifies the second passage.\n" }
         #expect(model.continuityScrollTarget == .item(second.key))
         #expect(!model.isFollowingLatest)
 
         model.enteredTerminal(offset: 90, atBottom: false)
-        model.returnToChat(offset: 120, atBottom: true) { nil }
+        model.returnToChat(offset: 120, atBottom: true, from: window) { nil }
         #expect(model.continuityScrollTarget == nil)
         #expect(model.isFollowingLatest)
         #expect(model.lastSeenKey == latest.key)

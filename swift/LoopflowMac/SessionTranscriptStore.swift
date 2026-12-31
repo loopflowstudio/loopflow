@@ -147,14 +147,14 @@ final class SessionTranscriptStore {
     }
 
     private var mounted: Bool { !model.hosts.isEmpty }
-    private var drawable: Bool { model.hosts.drawable }
-    private var showsChat: Bool { model.hosts.drawableChat }
+    private var drawable: Bool { model.hosts.values.contains { $0.visible } }
+    private var showsChat: Bool { model.hosts.values.contains { $0.visible && $0.showing == .chat } }
 
-    func activate(_ id: ChatHosts.ID, as host: ChatHosts.Host, remote: Bool = false) {
+    func activate(_ pane: UUID, as host: ChatHost, remote: Bool = false) {
         let wasMounted = mounted
         if self.remote, !remote { model.stopWaitingForMachine() }
         self.remote = remote
-        model.hosts.set(host, for: id)
+        model.hosts[pane] = host
         if !wasMounted {
             if remote { model.beginWaking() }
             continuity.start()
@@ -168,8 +168,8 @@ final class SessionTranscriptStore {
         liveTail.setVisible(showsChat && !sleeping)
     }
 
-    func deactivate(_ id: ChatHosts.ID) {
-        guard model.hosts.remove(id) else { return }
+    func deactivate(_ pane: UUID) {
+        guard model.hosts.removeValue(forKey: pane) != nil else { return }
         liveTail.setVisible(showsChat && !sleeping)
         guard !mounted else { return }
         state?.flush()

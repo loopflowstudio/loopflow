@@ -104,16 +104,18 @@ def main() -> None:
         assert after["task"]["id"] == task["id"]
         assert after["execution"]["worktree"] == str(checkout)
         invoke(entry, "session", "list", "--json", cwd=cwd)
-        link = json.loads(
-            invoke(entry, "--work", task["id"], "open", "--link", "--json", cwd=cwd)
-        )[0]["url"]
+        links = json.loads(invoke(entry, "--work", task["id"], "open", "--link", "--json", cwd=cwd))
+        link = links[0]["url"]
         assert urlparse(link).path.startswith("/task/")
         # The upgraded store resolves the Work address back to the same Work.
         again = json.loads(invoke(entry, "open", link, "--link", "--json", cwd=cwd))
         assert again[0]["url"] == link
     resumed = json.loads(invoke(entry, "--work", task["id"], "resume", "--prepare", "--json"))
-    for field in ["id", "workspace", "provider", "title", "cwd"]:
+    for field in ["id", "provider", "title", "cwd"]:
         assert resumed[field] == session[field], field
+    for field, value in session["workspace"].items():
+        assert resumed["workspace"][field] == value, f"workspace.{field}"
+    assert resumed["workspace"]["id"]
     assert resumed["work"] == session["work"]["id"] == task["id"]
     assert unpublished.read_text() == "retained edit\n"
     with sqlite3.connect(home / ".lf/loopflow.db") as db:

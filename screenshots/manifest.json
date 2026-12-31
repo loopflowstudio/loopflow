@@ -1,0 +1,68 @@
+[
+  {
+    "density" : "compact",
+    "file" : "desktop-work-review-retained-page-narrow-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 1440,
+    "host" : "appkit",
+    "surface" : "desktop-work-review-retained-page",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.WorkDetailView · Landed Review page",
+    "width" : 1040
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-work-review-retained-page-narrow-loopflow-light.png",
+    "group" : "desktop",
+    "height" : 1440,
+    "host" : "appkit",
+    "surface" : "desktop-work-review-retained-page",
+    "theme" : "Loopflow Light",
+    "view" : "LoopflowMac.WorkDetailView · Landed Review page",
+    "width" : 1040
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-work-review-retained-page-narrow-terracotta.png",
+    "group" : "desktop",
+    "height" : 1440,
+    "host" : "appkit",
+    "surface" : "desktop-work-review-retained-page",
+    "theme" : "Terracotta",
+    "view" : "LoopflowMac.WorkDetailView · Landed Review page",
+    "width" : 1040
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-work-review-retained-page-wide-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 1440,
+    "host" : "appkit",
+    "surface" : "desktop-work-review-retained-page",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.WorkDetailView · Landed Review page",
+    "width" : 2000
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-work-review-retained-page-wide-loopflow-light.png",
+    "group" : "desktop",
+    "height" : 1440,
+    "host" : "appkit",
+    "surface" : "desktop-work-review-retained-page",
+    "theme" : "Loopflow Light",
+    "view" : "LoopflowMac.WorkDetailView · Landed Review page",
+    "width" : 2000
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-work-review-retained-page-wide-terracotta.png",
+    "group" : "desktop",
+    "height" : 1440,
+    "host" : "appkit",
+    "surface" : "desktop-work-review-retained-page",
+    "theme" : "Terracotta",
+    "view" : "LoopflowMac.WorkDetailView · Landed Review page",
+    "width" : 2000
+  }
+]

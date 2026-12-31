@@ -1,40 +1,82 @@
-import json, os, re, sqlite3, sys, glob
-home = os.path.expanduser("~/.lf")
+"""Count retained controls with an unambiguous, current recorded reply."""
+import json
+import re
+import sqlite3
+from collections import Counter
+from pathlib import Path
+
+home = Path.home() / ".lf"
 db = sqlite3.connect(f"file:{home}/loopflow.db?mode=ro", uri=True)
-START = '<script type="application/json" id="lf-page">'
+start = '<script type="application/json" id="lf-page">'
+source = Path("rust/loopflow-storage/src/sqlite/steers.rs").read_text()
+query = re.search(r'"(SELECT p.text FROM steers p\s+WHERE \(p.task_id=.*?ORDER BY p.seq)"', source, re.S)[1]
+query = query.format(**{
+    name: re.search(rf'const {name}: &str = "([^"]+)"', source)[1]
+    for name in ("LATEST", "SHARED_SOURCE")
+})
+for row in db.execute("EXPLAIN QUERY PLAN " + query, ("work",)):
+    print(row[3])
+
+
+def _answer(control, text):
+    if control["kind"] == "question":
+        return bool(re.split(r"[\r\n]| \([0-9]+\) `| \[already ran:| <!-- loopflow-", text, 1)[0].strip())
+    if control["kind"] not in ("choice", "multiselect"):
+        return False
+    options = sorted(control["options"], key=lambda o: -len(o["reply"]))
+    values = set()
+    while True:
+        for option in options:
+            reply = option["reply"]
+            if reply and text.startswith(reply):
+                rest = text[len(reply):]
+                if not rest or rest.startswith(", ") or rest[0].isspace():
+                    values.add(option["value"])
+                    break
+        else:
+            return False
+        if not rest.startswith(", "):
+            return control["kind"] == "multiselect" or len(values) == 1
+        text = rest[2:]
+
+
+def _matched(control, texts):
+    prefix = control["reference"]
+    if not prefix:
+        return False
+    for text in texts:
+        for occurrence in reversed(list(re.finditer(r"(?<!\S)" + re.escape(prefix), text))):
+            if _answer(control, text[occurrence.end():]):
+                return True
+    return False
+
+
 pages = with_controls = controls = matched_controls = pages_any = 0
-works_with_controls = set(); works_matched = set()
-for wdir in glob.glob(f"{home}/review/*"):
-    work = os.path.basename(wdir)
-    texts = [r[0] for r in db.execute(
-        "select text from steers where retracted_at is null and (task_id=?1 or wave_id=?1 or session_id in (select id from agent_sessions where task_id=?1)) order by seq", (work,))]
-    for root, _, files in os.walk(wdir):
-        for f in files:
-            if not f.endswith(".html"): continue
-            try: html = open(os.path.join(root, f), encoding="utf8", errors="replace").read()
-            except OSError: continue
-            if START not in html: continue
-            pages += 1
-            js = html.rsplit(START, 1)[1].split("</script>", 1)[0]
-            try: stamp = json.loads(js)
-            except Exception: continue
-            cs = stamp.get("controls") or []
-            if not cs: continue
-            with_controls += 1; works_with_controls.add(work)
-            hit = False
-            for c in cs:
-                controls += 1
-                if any(c["reference"] in t for t in texts):
-                    matched_controls += 1; hit = True
-            if hit: pages_any += 1; works_matched.add(work)
+works_with_controls = set()
+works_matched = set()
+for directory in (home / "review").iterdir():
+    work = directory.name
+    texts = [r[0] for r in db.execute(query, (work,))][::-1]
+    for page in directory.rglob("*.html"):
+        html = page.read_text(errors="replace")
+        if start not in html:
+            continue
+        pages += 1
+        stamp = json.loads(html.rsplit(start, 1)[1].split("</script>", 1)[0])
+        cs = stamp.get("controls") or []
+        if not cs:
+            continue
+        with_controls += 1
+        works_with_controls.add(work)
+        counts = Counter(c.get("reference") for c in cs)
+        controls += len(cs)
+        matches = sum(counts[c.get("reference")] == 1 and _matched(c, texts)
+                      for c in cs if {"reference", "id", "kind", "options"} <= c.keys())
+        matched_controls += matches
+        if matches:
+            pages_any += 1
+            works_matched.add(work)
 print("compiled retained pages", pages)
 print("pages with stamped controls", with_controls, "in works", len(works_with_controls))
 print("controls", controls, "with a recorded reply", matched_controls)
 print("pages with any recorded reply", pages_any, "works", len(works_matched))
-print("steers per source prefix among works with controls:")
-for w in list(works_with_controls)[:400]:
-    pass
-n = db.execute("select count(*) from steers where task_id in (%s)" % ",".join("?"*len(works_with_controls)), list(works_with_controls)).fetchone()[0]
-print("task steers on those works", n)
-for row in db.execute("select substr(source,1,12), count(*) from steers where task_id in (%s) group by 1 order by 2 desc limit 8" % ",".join("?"*len(works_with_controls)), list(works_with_controls)):
-    print("  ", row)

@@ -60,3 +60,5 @@ reversible) or resolved by code probes.
 8. **Duplicate `reference` ambiguity.** Skips *any* controls sharing the same
    `reference` on one page (even with different kinds/options), so a choice
    reply can never be misread as a freeform answer to a same-labeled question.
+
+9. To check just the retained page across three themes, temporarily filter the Desktop snapshot test's Surface.all arguments locally and restore the harness after capture. The screenshots command otherwise captures every surface.

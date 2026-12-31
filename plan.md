@@ -14,9 +14,9 @@ Retained copies of compiled Review pages show answers that were sent from the pa
 **Headless acceptance check:**
 
 ```bash
-cargo test -p loopflow-storage --lib sqlite::steers::
+cargo test -p loopflow-storage --lib sqlite::steers::tests::work_replies
 cargo test -p loopflow-execution --lib ops::review_evidence::
-cargo test -p loopflow --test page_tests page_runtime_renders_retained_pages_as_records
+cargo test -p loopflow --test integration page_tests::page_runtime_renders_retained_pages_as_records
 cargo test -p loopflow --test served_reads retain
 ```
 
@@ -27,6 +27,8 @@ lf work review <ID> --page .lf/scratch/ship-review.html | grep -o '"answers":\[[
 # → "answers":[{"kind":"choice","id":"f2","values":["File Task"]}]
 ```
 
+Implementation checks found that `page_tests` is a module of the `integration` target. The corrected command above runs only that test. The store query uses the existing `LATEST` and `SHARED_SOURCE` predicates and SQLite's multi-index OR across Task, Wave and Session, with UNION ALL for Session ownership. `EXPLAIN QUERY PLAN` on the Machine database confirms indexed searches throughout. The reader uses `default_db_path()`, which is what `database_path_from_env()` returns.
+
 ## Measured baseline (2026-12-31, real store)
 
 `.lf/scratch/measure.py` against `~/.lf/loopflow.db` (read-only) and `~/.lf/review`:
@@ -35,6 +37,8 @@ lf work review <ID> --page .lf/scratch/ship-review.html | grep -o '"answers":\[[
 - Control kinds on those pages: 1,161 choice, 10 question, 0 multiselect. One page has controls sharing a `reference` (4 controls).
 - Task comments since 2026-12-07: 591, of which 211 were written by a Session standing in; all prose.
 - Proceeding with this keystone as briefed: exact stamp + matching + read-only rendering is the substrate any future answer source writes into (open tradeoff logged in `.lf/scratch/questions.md` §1).
+
+Remeasured during implementation with the production SQL and full matching rules in `.lf/scratch/measure.py`. 493 compiled retained pages, 330 with 1,181 controls across 173 Works, zero matches. The positive demonstration uses a real browser queue preview in the merge fixture.
 
 ## Noun inventory
 
@@ -59,7 +63,7 @@ No migration-only pieces.
   - Browser loopback (`runtime.js`: `formatReplyMessage`), Desktop/Mobile Chat (`ReviewComments.swift`: `ReviewComment.message` + `ChatDraft.join`), and Task comments (`task_comments.rs` / `comment.rs`: `Comment <id> by <who>:\n\n<body>\n<!-- loopflow-steer:... -->`) all emit `reference` preceded by start-of-string or whitespace.
   - Note: in Desktop Chat (`SessionChatModel.swift:881`, `ChatDraft.swift:24`), typed prose precedes `\n\n` + `ReviewComment.message(...)`, so typed prose does not trail a question answer on the same line.
 - **Retention & stamp writer:** `rust/loopflow-execution/src/ops/review_evidence.rs`.
-  - Caller audit (verified): all 4 call sites of `retain_from_checkout` (`task/retirement.rs:273`, `task/delivery.rs:931`, `task/delivery.rs:1226`, `workspace.rs:2018`) run outside any open SQLite write transaction. `retain_from_checkout` keeps its signature, reads replies once via `read_work_replies_at(&crate::store::database_path_from_env(), id)` (logging a warning and falling back to `None` on error), and passes `Option<&[String]>` into `retain`.
+  - Caller audit (verified): all 4 call sites of `retain_from_checkout` (`task/retirement.rs:273`, `task/delivery.rs:931`, `task/delivery.rs:1226`, `workspace.rs:2018`) run outside any open SQLite write transaction. `retain_from_checkout` keeps its signature, reads replies once via `read_work_replies_at(&crate::store::default_db_path(), id)` (logging a warning and falling back to `None` on error), and passes `Option<&[String]>` into `retain`.
   - Retention re-reads the checkout HTML on every call (merge, retirement, prune), so later calls naturally pick up later replies and remain idempotent.
 - **Matching rules (`recorded_answers(controls, replies)`):**
   - Duplicate `reference` on the same page: if two or more controls share the same `reference` (regardless of kind or options), skip all of them so a choice reply cannot be misattributed to a sibling choice or a same-labeled question.
@@ -102,22 +106,10 @@ No Swift view changes; the retained page renders inside the existing Desktop and
 
 ## Passes
 
-1. **Render & visual check (riskiest first — WebKit CSS/DOM behavior):**
-   - `rust/loopflow-definitions/src/builtins/page/runtime.js`: apply `stamp.retained.answers` before disabling controls (choice, multiselect, question with or without static input; no `CSS.escape`; `textContent` only).
-   - `rust/loopflow-definitions/src/builtins/page/base.css`: `html.lf-retained button[aria-pressed="true"]:disabled`, `.lf-answer`, and `:has(> p:not(.lf-answer), ...)` fix so `data-label` survives.
-   - `rust/loopflow/tests/fixtures/page_retained.mjs`: test answered choice (`data-value` vs text), multiselect, question (both with `<textarea>` and without), unanswered controls, absent vs empty `answers`, and `</script>` text safety. Run `cargo test -p loopflow --test page_tests page_runtime_renders_retained_pages_as_records`.
-   - `swift/LoopflowTests/RetainedPageFixture.swift`: add answered choice + answered question to `compiled` and assertions to `readsAsRecord`; run Desktop & iOS retained-page tests and inspect screenshots in Loopflow Dark, Loopflow Light, and Terracotta.
-2. **Match & stamp budget:**
-   - `rust/loopflow-execution/src/ops/review_evidence.rs`: parse `Stamp.controls` per entry, implement `recorded_answers`, update `retained_marker` + budget fallback (drop `answers` before dropping `retained`), thread `replies: Option<&[String]>` through `retain` and `retain_compiled_page`.
-   - Unit tests covering: `Yes` vs `Yes, later` (choice and multiselect), multiselect partial non-option rejection, later reply overriding earlier, label/reference changed (no match), duplicate `reference` ambiguity skipped (choice+choice and choice+question), question followed by `(2) \``, ` [already ran:`, ` <!-- loopflow-`, `\n`, real comment wrapper (`Comment … by …:`), `</script>` escaping in answer values, budget fallback dropping `answers` while keeping `retained.unkept`, and `replies = None` omitting `"answers"`.
-3. **Storage read & end-to-end wiring:**
-   - `rust/loopflow-storage/src/sqlite/steers.rs`: add `read_work_replies_at(database: &Path, work: &WorkId) -> StoreResult<Vec<String>>` using `open_unmigrated` + savepoint + indexed `UNION ALL` (Task, Wave, Task Sessions, Wave-only Sessions), excluding retracted, superseded revisions, and all 7 Loopflow synthetic prefixes. Unit tests in `sqlite::steers`.
-   - `rust/loopflow-execution/src/ops/review_evidence.rs`: wire `read_work_replies_at` into `retain_from_checkout` with warn-and-`None` fallback.
-   - `rust/loopflow/tests/served_reads.rs`: update the existing retained-page test to record a steer before merge and assert `"answers":[{"kind":"choice","id":"result","values":["Accept"]}]` in retained HTML.
-4. **Docs (drafted in `write-docs`):**
-   - Edited `docs/work.md` and `docs/surfaces.md`: documented that retained copies of compiled pages show recorded choice/multiselect/question answers read-only (and budget fallback dropping answers before the read-only marker), while prose comments or terminal-pasted replies leave cards unanswered.
-
-One coherent PR (~350–400 lines including tests).
+- `dcd86ffdb7` rendered all three kinds, passed the runtime check and both WebKit hosts. Inspected six Desktop and three iOS PNGs under `.lf/scratch/screenshots/`. Terracotta uses the page's dark palette inside host chrome.
+- `6ad47eec73` matched and stamped replies, passed 11 Review evidence tests and the additional malformed-entry check. The browser Preview → Task comment → merge → prune → `lf work review --page` test passed with all three answers.
+- `4ced49842f` read Work replies in one indexed snapshot. The focused storage test passed for direct and Session scope, supersession, retraction and all seven excluded sources.
+- `6ee9ebe687` documented recorded replies and prose decisions in `docs/work.md` and `docs/surfaces.md`. Reread against the implementation.
 
 ## Review targets
 

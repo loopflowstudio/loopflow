@@ -149,14 +149,16 @@ def _migration_paths(root: Path, ref: str) -> list[str]:
     return [line for line in listed.stdout.splitlines() if line.endswith(".sql")]
 
 
+def _has_ref(root: Path, ref: str) -> bool:
+    result = subprocess.run(
+        ["git", "rev-parse", "--verify", "--quiet", ref], cwd=root, capture_output=True
+    )
+    return result.returncode == 0
+
+
 def _migrations_at(ref: str) -> dict[str, bytes] | None:
     """Every migration file on `ref`, by file name; None when `ref` is unknown."""
-    exists = subprocess.run(
-        ["git", "rev-parse", "--verify", "--quiet", ref],
-        cwd=REPO_ROOT,
-        capture_output=True,
-    )
-    if exists.returncode != 0:
+    if not _has_ref(REPO_ROOT, ref):
         return None
     migrations = {}
     for relative in _migration_paths(REPO_ROOT, ref):
@@ -367,28 +369,14 @@ class Catalog:
     added: dict[str, dt.datetime]
 
     @classmethod
-    def of_checkout(cls, root: Path, ref: str = "origin/main") -> Catalog:
-        files = {p.name: p.read_bytes() for p in (root / MIGRATION_DIRECTORIES[-1]).glob("*.sql")}
-        if subprocess.run(
-            ["git", "rev-parse", "--verify", "--quiet", ref], cwd=root, capture_output=True
-        ).returncode:
-            return cls(files, {})
-        return cls(files, _first_additions(root, ref))
-
-    @classmethod
     def of_origin_main(cls, files: dict[str, bytes]) -> Catalog:
         return cls(files, _first_additions(REPO_ROOT, "origin/main"))
-
-    def slugs(self) -> list[str]:
-        return _ordered_slugs(self.files, self.added, allow_unmerged=True)
-
-    def package_order(self) -> str:
-        return "".join(f"{slug}\n" for slug in self.slugs())
 
     def ordered(self) -> list[str]:
         """Every file in the order `build.rs` applies it."""
         released = sorted((name for name in self.files if RELEASED.match(name)), key=_released_key)
-        return released + [f"{slug}.sql" for slug in self.slugs()]
+        slugs = _ordered_slugs(self.files, self.added, allow_unmerged=True)
+        return released + [f"{slug}.sql" for slug in slugs]
 
     def file_of(self, migration: str) -> str | None:
         """The file holding `migration`: its slug, or the released batch holding its draft."""
@@ -598,6 +586,17 @@ def _check_contract(
 REFRESH = "uv run python scripts/check_migrations.py --write-package-order"
 
 
+def _format_order(slugs: list[str]) -> str:
+    return "".join(f"{slug}\n" for slug in slugs)
+
+
+def checkout_package_order(root: Path) -> str:
+    """For installation proofs, count branch migrations as merged by name."""
+    names = (p.name for p in (root / MIGRATION_DIRECTORIES[-1]).glob("*.sql"))
+    added = _first_additions(root, "origin/main") if _has_ref(root, "origin/main") else {}
+    return _format_order(_ordered_slugs(names, added, allow_unmerged=True))
+
+
 def check_package_order_at(commit: str, root: Path) -> None:
     """Validate the selected release tree independently of the dispatch checkout."""
     names = [Path(path).name for path in _migration_paths(root, commit)]
@@ -639,7 +638,7 @@ def main() -> None:
             _check_staging(local, catalog, unmerged)
         snapshot = REPO_ROOT / PACKAGE_ORDER
         if args.write_package_order:
-            snapshot.write_text(catalog.package_order())
+            snapshot.write_text(_format_order(expected))
         else:
             lines = snapshot.read_text().splitlines() if snapshot.is_file() else None
             if lines is None or lines != expected[: len(lines)]:

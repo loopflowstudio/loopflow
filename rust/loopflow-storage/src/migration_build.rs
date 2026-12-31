@@ -252,7 +252,8 @@ mod tests {
         for name in ["0.10.002_x", "0.9.001_y", "b_slug", "a_slug", "c_slug"] {
             write(directory.path(), name, "SELECT 1;");
         }
-        let ordered = order_catalog(directory.path(), &["c_slug".into(), "b_slug".into()]).unwrap();
+        let order = super::parse_order(" c_slug \n\n b_slug\r\n");
+        let ordered = order_catalog(directory.path(), &order).unwrap();
         assert_eq!(
             versions(&ordered),
             [
@@ -325,33 +326,10 @@ mod tests {
             merged_order(&root, &root.join("migrations")).unwrap(),
             ["second", "first"]
         );
-    }
 
-    #[test]
-    fn shallow_boundary_cannot_mark_unlisted_slugs_merged() {
-        let repo = tempfile::tempdir().unwrap();
-        let root = repo.path();
-        git(root, &["init", "--initial-branch=main"]);
-        let directory = root.join("migrations");
-        std::fs::create_dir(&directory).unwrap();
-        for slug in ["z_first", "a_later"] {
-            write(&directory, slug, "SELECT 1;");
-        }
-        git(root, &["add", "."]);
+        // A depth-one clone reports both merged and branch files as additions.
         git(
-            root,
-            &[
-                "-c",
-                "user.name=Test",
-                "-c",
-                "user.email=test@example.com",
-                "commit",
-                "-m",
-                "initial",
-            ],
-        );
-        git(
-            root,
+            &root,
             &[
                 "clone",
                 "--depth=1",
@@ -362,15 +340,6 @@ mod tests {
         let clone = root.join("shallow");
         let migrations = clone.join("migrations");
         assert_eq!(merged_order(&clone, &migrations), None);
-        let catalog = |text| order_catalog(&migrations, &super::parse_order(text)).unwrap();
-        assert_eq!(
-            versions(&catalog(" z_first \n\n a_later\r\n")),
-            [("z_first", true), ("a_later", true)]
-        );
-        assert_eq!(
-            versions(&catalog("z_first\n")),
-            [("z_first", true), ("a_later", false)]
-        );
     }
 
     #[test]

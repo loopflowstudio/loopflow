@@ -23,7 +23,7 @@ order on the host from full `origin/main` history, appending branch migrations
 by name. In a shallow clone, run `git fetch --unshallow` first.
 
 ```bash
-uv run python -c "from pathlib import Path; from scripts.check_migrations import Catalog; print(Catalog.of_checkout(Path('.')).package_order(), end='')" > .lf/scratch/qa-migration-order.txt
+uv run python -c "from pathlib import Path; from scripts.check_migrations import checkout_package_order; print(checkout_package_order(Path('.')), end='')" > .lf/scratch/qa-migration-order.txt
 W=$PWD; docker --context colima run --rm -v $W:$W -v /Users/jack/src/loopflow/.git:/Users/jack/src/loopflow/.git:ro \
   -v lf-qa-target:/target -v lf-qa-cargo:/usr/local/cargo/registry -e CARGO_TARGET_DIR=/target \
   -e LOOPFLOW_MIGRATION_ORDER=$W/.lf/scratch/qa-migration-order.txt -w $W rust:1-bookworm \

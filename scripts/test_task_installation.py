@@ -119,8 +119,7 @@ def _archive_source(repo: Path, archive: tarfile.TarFile) -> None:
         path = Path(raw.decode())
         if path != check_migrations.PACKAGE_ORDER and (repo / path).is_file():
             archive.add(repo / path, arcname=str(Path("source") / path))
-    # Build the snapshot as if its branch migrations had just merged.
-    order = check_migrations.Catalog.of_checkout(repo).package_order().encode()
+    order = check_migrations.checkout_package_order(repo).encode()
     member = tarfile.TarInfo(f"source/{check_migrations.PACKAGE_ORDER}")
     member.size = len(order)
     archive.addfile(member, io.BytesIO(order))

@@ -15,8 +15,8 @@ uv run python scripts/schema_page.py                            # regenerate SCH
 
 ## Model & safety rules
 
-- `build.rs` takes slug order from one of two sources: full `origin/main` first-parent history, or `rust/loopflow-storage/migration-order.txt` (used in Git-free source archives and shallow checkouts; shallow checkouts do not append slugs from partial history). Slugs unlisted by the file are treated as unmerged and ordered by name. When a mid-cycle shallow build fails to apply unlisted slugs, run `git fetch --unshallow` or pass `LOOPFLOW_MIGRATION_ORDER=/path/to/order.txt`.
-- Ordinary PR CI verifies that `rust/loopflow-storage/migration-order.txt` exists and is an exact prefix of `origin/main`'s first-parent slug order, so migration PRs do not edit it and do not collide in the merge queue. Release planning (`scripts/ci_release.py plan`) requires exact completeness at the cut commit; preview with `uv run python scripts/check_migrations.py --write-package-order` and `git diff --exit-code rust/loopflow-storage/migration-order.txt`.
+- `build.rs` orders slugs by full `origin/main` first-parent history. Without that history it reads `migration-order.txt` and applies unlisted slugs last, by name, as unmerged. If replay fails in a shallow clone, run `git fetch --unshallow` or set `LOOPFLOW_MIGRATION_ORDER` to a complete order file.
+- Leave the snapshot alone in migration PRs to avoid merge conflicts. CI checks that it remains a prefix of the merged order. [Release planning](../../../release/README.md#packaged-migration-order) requires the complete order at the cut commit.
 - Once on `origin/main`, a migration is immutable: fix forward.
 - Destructive changes are staged: mark retired members `-- leaving: <table>[.<column>] <Task ID>` in the Task that stops using them, wait `STAGING_DAYS`, then export and drop in a contract migration (`-- expand: <migration>`, `-- exports: <where>`).
 - Keep backups of `~/.lf/loopflow.db` while older `lf` processes may still run during upgrades; avoid `INSERT OR REPLACE` on tables with foreign-key children or extended columns.

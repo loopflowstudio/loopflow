@@ -101,15 +101,12 @@ gh workflow run website-deploy.yml --ref main -f tag=v0.16.0
 
 ### Packaged migration order
 
-Source packages without Git history (such as GitHub tag archives) take their
-slug migration order from `rust/loopflow-storage/migration-order.txt`. Ordinary
-PRs do not edit that file — CI only checks that it remains an exact prefix of
-`origin/main`'s first-parent slug order.
+GitHub tag archives rely on `rust/loopflow-storage/migration-order.txt` for
+migration order. PR CI allows the file to trail `origin/main` as long as it
+remains a prefix of the first-parent order. Release planning checks the full
+order at the selected commit before building a candidate, promotion or final.
 
-Before cutting a release (`candidate`, `promote`, or `final`), `release.yml`'s
-`plan` job verifies that `migration-order.txt` at the cut commit lists every
-slug in that commit's first-parent history. When it trails, `plan` stops before
-building and prints `uv run python scripts/check_migrations.py --write-package-order`.
+To check or refresh the snapshot from a full clone, run
 
 ```bash
 git fetch origin main
@@ -118,12 +115,10 @@ uv run python scripts/check_migrations.py --write-package-order
 git diff --exit-code rust/loopflow-storage/migration-order.txt
 ```
 
-If `git diff` exits 0, `origin/main` is ready to cut. Otherwise commit and land
-the updated `rust/loopflow-storage/migration-order.txt` as its own PR, then cut
-from that landed commit (`-f ref=SHA`, or once its `Packages (main)` run
-succeeds). If a migration PR merges ahead of the refresh PR in the merge queue,
-the landed commit trails by that migration — run `--write-package-order` again
-on updated `origin/main` and land one more refresh before cutting.
+If the file changed, land it in a separate PR. Cut from the landed commit
+with `-f ref=SHA` or wait for its `Packages (main)` run to succeed. If another
+migration merged ahead of the refresh, repeat on updated `origin/main`.
+Promotion keeps the candidate commit, so a stale candidate needs a new cut.
 
 ### Failure and retry
 

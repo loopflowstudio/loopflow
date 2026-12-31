@@ -58,22 +58,25 @@ class TestFocusStates:
     """Keyboard focus shows the site's ring, and only that ring."""
 
     @pytest.mark.parametrize("path", ["/", "/download", "/docs"])
-    def test_keyboard_focus_shows_one_ring(self, page: Page, server: str, path: str):
+    def test_keyboard_focus_shows_one_ring(self, page: Page, server: str, path: str) -> None:
         page.goto(f"{server}{path}")
-        page.wait_for_load_state("networkidle")
+        page.keyboard.press("Tab")
         for _ in range(30):
-            page.keyboard.press("Tab")
-            name, outline_width, box_shadow = page.evaluate(
-                """() => {
-                    const el = document.activeElement, style = getComputedStyle(el);
+            element = page.evaluate_handle("document.activeElement")
+            name, outline_width, shadow = element.evaluate(
+                """el => {
+                    const style = getComputedStyle(el);
+                    const width = style.outlineStyle === "none" ? 0 : parseFloat(style.outlineWidth);
                     return [el.textContent.trim().slice(0, 30) || el.getAttribute('aria-label'),
-                            parseFloat(style.outlineWidth), style.boxShadow];
+                            width, style.boxShadow];
                 }"""
             )
             assert outline_width >= 2, f"'{name}' has no focus outline"
-            # Pico draws a translucent blue box-shadow ring under ours.
-            colored = [c for c in box_shadow.split("rgba(")[1:] if not c.startswith("0, 0, 0, 0)")]
-            assert box_shadow == "none" or not colored, f"'{name}' shows {box_shadow}"
+            page.keyboard.press("Tab")
+            unfocused = element.evaluate("el => getComputedStyle(el).boxShadow")
+            assert shadow == unfocused, f"'{name}' changed shadow on focus"
+            if not page.evaluate("document.hasFocus()"):
+                break
 
 
 class TestAriaLabels:

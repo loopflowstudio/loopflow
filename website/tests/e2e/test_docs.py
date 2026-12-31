@@ -31,6 +31,13 @@ def test_docs_page_loads(page: Page, base_url: str):
     ]
 
 
+def test_long_inline_commands_fit_the_mobile_column(page: Page, base_url: str) -> None:
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto(f"{base_url}/docs/work")
+    page.evaluate("document.fonts.ready")
+    assert page.locator(".docs-content").evaluate("el => el.scrollWidth <= el.clientWidth")
+
+
 def test_docs_sidebar_links_resolve(page: Page, base_url: str):
     page.goto(f"{base_url}/docs")
     nav = page.locator(".docs-nav")

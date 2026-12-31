@@ -10,7 +10,6 @@ from urllib.parse import urlsplit, urlunsplit
 
 import yaml
 from fasthtml.common import *
-from fasthtml.pico import picolink
 from markdown import markdown as markdown_to_html
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse, PlainTextResponse, RedirectResponse
@@ -37,10 +36,10 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 
 
 app = FastHTML(
-    # Pico would follow OS dark mode; the site has no dark scheme.
-    htmlkw={"lang": "en", "data-theme": "light"},
+    htmlkw={"lang": "en"},
+    htmx=False,
+    surreal=False,
     hdrs=(
-        picolink,
         Link(rel="icon", href="/static/logo.svg", type="image/svg+xml"),
         *(
             Link(rel="stylesheet", href=f"/static/{name}?v={hashlib.sha256((STATIC_DIR / name).read_bytes()).hexdigest()[:12]}")
@@ -1205,7 +1204,7 @@ def _favicon_handler(request):
     return FileResponse(STATIC_DIR / "logo.svg", media_type="image/svg+xml")
 
 
-# fast_app's static route answers any path with a file extension; these go first.
+# These routes must precede FastHTML's catch-all route for file extensions.
 app.routes.insert(0, Route("/favicon.ico", _favicon_handler, methods=["GET"]))
 app.routes.insert(0, Route("/static/fonts/{name}", _font_handler, methods=["GET"]))
 app.routes.insert(0, Route("/llms.txt", _llms_txt_handler, methods=["GET"]))

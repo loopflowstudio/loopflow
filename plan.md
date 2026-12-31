@@ -93,22 +93,7 @@ Migration-only pieces: none (no SQLite schema changes; PR touches no `.sql` file
 
 Pass 1 complete in e648e8135. All 90 slugs refreshed, 7 migration tests and nested package provenance passed. The storage build script emitted byte-identical catalogs without an override in a nested archive and depth-1 clone, and flagged drop_cached_error_answers when omitted. Full stamped lf archive demo remains for QA under the narrow implement check rule.
 
-### Pass 2 — Enforce freshness in migration checks, release planning, and source packaging
-1. `scripts/check_migrations.py`:
-   - Add the exists-and-is-a-prefix rule for `rust/loopflow-storage/migration-order.txt` to ordinary checks.
-   - Give `Catalog` a root and ref; add `check_package_order_at(commit, root)`. No new CLI flag.
-2. `scripts/ci_release.py`:
-   - Call `check_migrations.check_package_order_at(commit, root=ROOT)` in `plan_release` for `candidate`, `promote`, and `final`.
-3. `scripts/test_task_installation.py`:
-   - Write the shared `Catalog` slug order to `source/rust/loopflow-storage/migration-order.txt` in the tarball (skipping the checkout's copy), delete `_migration_order`, and drop `source/migration-order.txt` + `LOOPFLOW_MIGRATION_ORDER=/source/migration-order.txt`. A checkout without `origin/main` still yields every slug by name.
-4. Add unit tests in `python/tests/test_check_migrations.py`, `python/tests/test_ci_release.py`, `python/tests/test_task_installation.py` (nested provenance covered in pass 1).
-5. Docs updated in place before implementation (keep in sync if any command/signature changes):
-   - `release/README.md`
-   - `rust/loopflow-storage/src/MIGRATIONS.md`
-   - `docs/dev/reference.md`
-   - `.lf/qa/release.md`
-   - `.lf/qa/installer.md`
-6. Run `scripts/check_migrations.py`, `scripts/check_migrations.py --write-package-order` followed by `git diff --exit-code rust/loopflow-storage/migration-order.txt`, `scripts/check_architecture.py`, `scripts/check_repo_rules.py`, focused pytest files, and `cargo test -p loopflow-storage --lib migration_build::`.
+Pass 2 complete in 56891b77d. Prefix CI, exact release checks and the installation tarball share first-parent order. 14 focused tests, lint, regeneration, architecture and repo rules passed. HEAD passed and v0.16.1 failed with the refresh command. Stamped archive demo and Docker proofs deferred to QA and CI.
 
 ## Deferred findings
 

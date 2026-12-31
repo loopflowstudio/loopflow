@@ -15,3 +15,5 @@
   - *Reversible:* Adding the flag later is a few lines.
 
 - If full Git history is unavailable (including a missing origin/main), use the packaged snapshot, as for a shallow clone. A successful empty history still leaves all slugs unmerged.
+
+- Order generation with a shallow origin/main refuses the boundary history and requests git fetch --unshallow. Installer QA now generates its override from full history. A checkout without origin/main still orders branch files by name for the installation tarball.

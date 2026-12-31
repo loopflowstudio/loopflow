@@ -298,7 +298,7 @@ mod tests {
                     stopped: None,
                     arrival: None,
                 },
-                (r#"{"index":0}"#, None),
+                r#"{"index":0}"#,
                 (&carrier, &ExecutionStart::reserved(1)),
             )
             .unwrap());

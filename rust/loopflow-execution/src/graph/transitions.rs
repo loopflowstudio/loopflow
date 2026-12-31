@@ -156,8 +156,6 @@ mod tests {
         ConcreteStep::Skill(ConcreteSkill {
             skill: Skill::named(id),
             id: Some(id.to_owned()),
-            interactive: false,
-            interactive_name: None,
             returns,
             sources: vec![],
         })

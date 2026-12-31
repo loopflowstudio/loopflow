@@ -400,18 +400,17 @@ pub(in crate::ops) fn primary_state(
             None,
         ));
     }
-    let (state, sentence) =
-        if graph.breakpoint.is_some() || graph.released_wait.is_some() || primary.external_wait {
-            (
-                RunState::Waiting,
-                format!("Waiting at {} on {}.", graph.step, graph.graph.name),
-            )
-        } else {
-            (
-                RunState::Interrupted,
-                format!("{} stopped at {}.", graph.graph.name, graph.step),
-            )
-        };
+    let (state, sentence) = if graph.breakpoint.is_some() || primary.external_wait {
+        (
+            RunState::Waiting,
+            format!("Waiting at {} on {}.", graph.step, graph.graph.name),
+        )
+    } else {
+        (
+            RunState::Interrupted,
+            format!("{} stopped at {}.", graph.graph.name, graph.step),
+        )
+    };
     Ok((state, sentence, Some(graph.step)))
 }
 

@@ -869,7 +869,9 @@ mod landing_tests {
             panic!("expected a nested publishing skill");
         };
         assert_eq!(review.skill.name, "review-and-publish");
-        assert_eq!(review.interactive_step(), Some("publication-review"));
+        assert_eq!(review.id.as_deref(), Some("publication-review"));
+        assert!(matches!(&branch.paths["review.pr"].steps[1],
+            loopflow_execution::graph::ConcreteStep::Breakpoint(stop) if stop.name == "after-publication-review"));
 
         let (graph, step) = saved("task_delivery_prompts");
         assert_eq!(step, "gate");

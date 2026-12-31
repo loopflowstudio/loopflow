@@ -182,8 +182,6 @@ impl ConcreteXor {
         ConcreteSkill {
             skill: self.router.clone(),
             id: None,
-            interactive: false,
-            interactive_name: None,
             returns: None,
             sources: self.sources.clone(),
         }
@@ -577,8 +575,6 @@ mod tests {
         ConcreteSkill {
             skill: Skill::named(name),
             id: None,
-            interactive: false,
-            interactive_name: None,
             returns: None,
             sources: vec!["test".to_string()],
         }

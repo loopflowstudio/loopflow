@@ -149,7 +149,8 @@ struct MobileDeckView: View {
         .onChange(of: sheet.top != nil) { _, presented in
             if presented { terminal.close() }
         }
-        .onChange(of: scenePhase, initial: true) { _, phase in
+        .onChange(of: scenePhase, initial: true) { old, phase in
+            if old == .active, phase != .active { feed.stop() }
             if phase == .active { feed.sessionChats.setForeground(true) }
             if phase == .background {
                 terminal.close()
@@ -157,7 +158,8 @@ struct MobileDeckView: View {
             }
         }
         .task(id: scenePhase == .active) {
-            if scenePhase == .active { await feed.start() } else { feed.stop() }
+            guard scenePhase == .active, !Task.isCancelled else { return }
+            await feed.start()
         }
         .task(id: followsReady ? connectionRetry : nil) {
             if followsReady { await ready.follow(client) }

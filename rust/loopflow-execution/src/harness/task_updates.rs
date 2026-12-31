@@ -539,7 +539,7 @@ mod tests {
                     stopped: None,
                     arrival: None,
                 },
-                (r#"{"index":0}"#, None),
+                r#"{"index":0}"#,
                 (&run, &start),
             )
             .unwrap();

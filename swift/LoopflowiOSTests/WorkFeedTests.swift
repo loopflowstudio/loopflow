@@ -805,6 +805,39 @@ final class WorkFeedTests: XCTestCase {
         feed.shown(in: WorkId(HeldServer.repository)).rows.compactMap(\.identifier)
     }
 
+    private struct PhaseHost: View {
+        let feed: WorkFeed
+        let activity = SceneActivity()
+
+        var body: some View {
+            MobileDeckView(feed: feed, machineMenu: .fixture)
+                .environment(\.scenePhase, activity.phase)
+        }
+    }
+
+    func testDeckStopsFeedOnlyWhenLeavingActive() async throws {
+        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())")
+        let feed = WorkFeed(client: server.client())
+        defer { try? feed.forget() }
+        await feed.start()
+        try await Self.until { feed.currentReadingLink != nil }
+        let initialReading = feed.reading
+
+        let host = PhaseHost(feed: feed)
+        var mounted = false
+        try await ViewHosting.host(host.task { mounted = true }) {
+            try await Self.until { mounted }
+            XCTAssertNotNil(feed.currentReadingLink, "Mounting inactive must leave the caller's feed running")
+            XCTAssertEqual(feed.reading, initialReading)
+
+            host.activity.phase = .active
+            try await Self.until { feed.reading > initialReading }
+
+            host.activity.phase = .inactive
+            try await Self.until { feed.currentReadingLink == nil }
+        }
+    }
+
     func testReplacementRetiresSuspendedWritersAndDependentUndoBeforeReadingThePairing() async throws {
         let id = "home_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: id)

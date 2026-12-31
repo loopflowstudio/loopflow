@@ -114,7 +114,7 @@ pub struct SessionProcessIdentity {
 
 const SESSION_PROCESS_IDENTITY: &str =
     "s.agent_process_id,s.agent_pid,s.agent_os_started_at,s.agent_started_at,
-     s.attached_lf_process_id IS NOT NULL,s.attached_pid,s.attached_os_started_at";
+     s.attached_lf_process_id IS NOT NULL AS attached,s.attached_pid,s.attached_os_started_at";
 
 fn session_process_identity(
     row: &rusqlite::Row<'_>,
@@ -561,7 +561,10 @@ impl SqliteStore {
         );
         let scope = work.map_or("", |_| "WHERE work_id=?1");
         let mut query = conn.prepare_cached(&format!(
-            "SELECT * FROM ({listed}) {scope} ORDER BY title,id"
+            "SELECT agent_process_id,agent_pid,agent_os_started_at,agent_started_at,
+                    attached,attached_pid,attached_os_started_at,
+                    title,interactive,unviewed,available_at,dormant,id,workspace_id,work_id
+             FROM ({listed}) {scope} ORDER BY title,id"
         ))?;
         let rows = query.query_map(rusqlite::params_from_iter(work), |row| {
             Ok(MachineSession {

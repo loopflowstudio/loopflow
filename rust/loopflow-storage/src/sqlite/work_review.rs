@@ -66,7 +66,7 @@ fn workspaces_sql() -> String {
     // an owner, chosen from the Sessions in this review's subtree.
     format!(
         "{SUBTREE}, hosted AS MATERIALIZED (
-    SELECT * FROM ({listed}) WHERE work_id IN (SELECT id FROM subtree)
+    SELECT bound_at,id,workspace_id,work_id FROM ({listed}) WHERE work_id IN (SELECT id FROM subtree)
 ),
 ranked AS (
     SELECT h.work_id,w.id,w.path,w.branch,

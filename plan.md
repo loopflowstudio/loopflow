@@ -22,37 +22,12 @@ Passing row-action, scope, palette-shell, and design discipline tests, plus insp
 **Interactive demo:**
 Run `uv run python scripts/loopflow-dev.py run-debug`, right-click an open Task in the sidebar → **Abandon Work…** → `EndWorkSheet` names that Task → **Abandon Work** → the row leaves the sidebar. Repeat from an **All Work** table row, then from `⌘K` (type `"aban"`, press Return) on a Task page.
 
-## Noun inventory
-
-| Noun | Disposition | Reason / distinct behavior |
-|---|---|---|
-| `WorkWindow.windowActions(for:)` | **deleted** | Replaced by `rowMenu(for:)`; its `(title, perform)` tuple cannot express sections or disabled state. |
-| Inline structural guard in `WorkStore.canApply` | **collapsed** | Moves into `WorkStore.triageSubject(_:)` so `canApply` and row menus share one structural lookup. |
-| `WorkRowAction` (`title`, `enabled`, `perform`) | **survives** | One menu item, rendered by both SwiftUI `.contextMenu` and AppKit `NSMenu`. `WorkWindow.rowMenu(for:)` returns `[[WorkRowAction]]`: each inner array is a section, renderers put one divider between sections, and an empty section is never returned. |
-| `WorkRowAction.group` (`.window \| .ending`) | **deleted before built** (concept review) | An enum whose only job was divider placement. Sections carry that in the data shape, and Attend/Unattend can later become a first section with no new case. |
-| `WorkStore.canEnd(_:)` | **renamed before built** → `triageSubject(_:) -> Work?` (concept review) | `canApply(.pause, …)` would have called `canEnd`, and Pause ends nothing. The lookup returns the Work when it is in the projection, `ended(id) == false`, not a repository, and has a repository ancestor; `canApply` needs that `Work` for its owner check anyway. `ended(id) == false` respects the `pendingEnded` revision fence right after abandon/reopen, before the work-list stream catches up. |
-| `WorkStore.canApply(_:to:)` | **survives** | Existing live-triage predicate (`triageSubject` + Run check for `.pause` + live Machine reachability). |
-| `WorkWindow.canTriage` / `triage(_:works:)` / `EndWorkSheet` | **survives** | Existing preview, confirmation sheet, and write path; already supports single-Work `[id]` (covered by `childlessAbandonWritesOnlyEligibleWorkWithoutAnotherPreview`). |
-| `WorkWindow.abandonableCanvasWork` | **deleted before built** (concept review) | One caller, two conditions. The palette's `open(.search, in:)` checks `case .work(let id) = workWindow.canvas` and `canTriage(.abandon, selection: [id])` inline, which keeps `.workspace` / `.session` / `.portfolio` / repository / ended / offline pages out of the Abandon command without a named property. |
-| `WorkPaletteController.Destination.abandon(WorkId)` | **survives** | Palette target for a Work-scoped destructive command with no `WorkAction` key binding (follows `Destination.repositories` precedent). |
-| Desktop Work page `···` menu | **excluded** | Desktop has no Work-level `···` menu today; adding header chrome for one rare destructive action violates chrome restraint. Command Palette owns the Work-page entry point; a full Mobile-parity `···` menu belongs to a separate Task if wanted. |
-| `WorkAction` shortcut for Abandon | **excluded** | Destructive commands do not carry a default keyboard shortcut. |
-
-Migration-only pieces: none.
-
 ## Source of truth & affected surfaces
 
-- **Canonical state & API:** `WorkStore.projection` + `WorkStore.ended(_:)` (`pendingEnded` revision fence) + `WorkStore.isLive(_:)` + `WorkWindow.canStartTriage`, driving `WorkTransport.completionPreview(_:ending:)` and `WorkTransport.abandonWork(_:children:)`.
-- **Consumers (all in `swift/LoopflowMac/Work/`):**
-  - `WorkActions.swift`: `WorkRowAction`, `WorkWindow.rowMenu(for:) -> [[WorkRowAction]]`.
-    - Sections in order: `[Open in New Window, optional Scope Window to “<name>”]`, then `[Abandon Work…]` (`enabled: canTriage(.abandon, selection: [id])`) only when `store.triageSubject(id) != nil`.
-    - `perform` runs `Task { await self.triage(.abandon, works: [id]) }`.
-  - `WorkStore.swift`: `triageSubject(_:) -> Work?` called by `canApply` (`guard let work = triageSubject(id)`) and `rowMenu(for:)`.
-  - `WorkSidebarView.swift`: renders `window.rowMenu(for: .work(entry.id))` in `.contextMenu`: one `Divider()` between sections, each item with `.disabled(!action.enabled)`.
-  - `WorkOutlinerTable.swift`: renders `window.rowMenu(for: place)` into `NSMenu` (`autoenablesItems = false` is already set): one `.separator()` between sections, `item.isEnabled = action.enabled`. Attend/Unattend stays hand-built at the top, so the table menu is the sidebar menu plus that leading item (the sidebar keeps Attend on the hover bell).
-  - `WorkPalette.swift`: `Destination.abandon(WorkId)`. In `open(.search, in:)`, after `Open Repositories`, appends `PaletteShell.Row("Abandon Work…", note: work.displayName, symbol: "command")` with keywords `"Command Abandon Work…"` when `workWindow.canvas` is `.work(id)` and `canTriage(.abandon, selection: [id])` holds. Placing `work.displayName` in `note:` (not `detail:`) is required because `PaletteShell.PaletteRowView` applies `.fixedSize()` to `detail` (which would crush `"Abandon Work…"` on long titles) while `note:` tail-truncates and is included in `.accessibilityLabel` (`"Abandon Work…, <name>"`). In `commit`, `dismiss()` runs before `Task { await workWindow.triage(.abandon, works: [id]) }`.
-  - `docs/surfaces.md` (updated in `write-docs`): table context actions, single-Work and batch triage section, and "Changes show at once" confirmation rules.
-  - `docs/work.md` (updated in `write-docs`): "End Work" Desktop entry points alongside batch triage and Mobile.
+- `WorkStore.triageAvailability(for:)` checks the revision-fenced ended state, repository ancestry and Machine reachability in one pass. Batch `canApply` also requires a current Run for Pause. Unattend keeps its own rules.
+- `WorkWindow.abandonAction(for:)` builds a single `WorkRowAction` for both menus and the palette. Its closure takes the window at invocation and captures the clicked ID. The window still checks eligibility when triage starts.
+- `WorkWindow.rowMenu(for:)` returns navigation and optional Abandon sections. The table adds Attend/Unattend before them. The sidebar keeps attendance on its hover bell.
+- `WorkPaletteController.Destination.command` accepts the operation to perform after dismissal. This includes shortcuts, Open Repositories and Abandon. Keep the Work name in `PaletteShell.Row.note` for VoiceOver and tail truncation. The fixed-size `detail` would crowd out the action title.
 - **Sibling surface parity (Mobile vs Desktop):**
   - Mobile (`swift/LoopflowiOS/WorkPanelsView.swift`) puts `Button("Abandon Work…", role: .destructive)` inside the Work page's `···` menu when `!row.isRepository && !row.ended && feed.pendingChanges.acceptsChanges`, confirming via `.confirmationDialog`.
   - Desktop intentionally differs in three documented ways (recorded in `.lf/scratch/questions.md`): (1) Work-page entry is `⌘K` rather than adding a `···` header button for one item; (2) row context menus use plain ink because AppKit `NSMenu` and SwiftUI `.contextMenu` cannot share a destructive tint cleanly and must match each other; (3) row items show disabled (without tooltip, matching the batch bar) while the Machine is offline or triage is busy, whereas the palette lists only enabled commands (matching `WorkAction.commands`).
@@ -78,16 +53,12 @@ Migration-only pieces: none.
   - Existing `end-work-abandon` (`EndWorkSheet · Abandon`) — what all three entry points open.
   - New `work-palette-abandon` scene in `OffscreenSnapshotHarnessTests.swift` — Command Palette open on the live Task page with `"abandon"` typed, verifying row alignment, truncation, and contrast.
 
-## What goes
-
-- Delete `WorkWindow.windowActions(for:)` and its `(title: String, perform: @MainActor () -> Void)` tuple return type; migrate both callers (`WorkSidebarView.swift`, `WorkOutlinerTable.swift`) and `WorkScopeTests.swift` (line 262 — note `sprint` is open inside `studio`, so its expected section titles become `[["Open in New Window"], ["Abandon Work…"]]`).
-- Delete the inline structural guard in `WorkStore.canApply(_:to:)`, binding `work` from `triageSubject(id)` instead.
-- Exclusions (not this Task): Desktop Work-page `···` menu, migrating Attend/Unattend into `WorkRowAction`, stepping Back after abandoning the canvas Work (observe in demo first).
-
 ## Passes
 
 - Pass 1 complete in `b58fa3d160` — sidebar and table menus share the single-row action and revision-aware eligibility. The AppKit menu test chooses Abandon after the row collapses. ViewInspector cannot open the SwiftUI context menu, so the sidebar check invokes the shared action and taps Cancel on the real sheet. Physical right-click remains for interactive review.
 - Pass 2 complete in `4fb5fea85d` — ⌘K names the target and opens confirmation. Focused Desktop and design checks passed, including the corrected Cancel test. Inspected all three themes for `work-palette-abandon` and `end-work-abandon` in `.lf/scratch/screenshots/`. The existing edits in `docs/surfaces.md` and `docs/work.md` match.
+
+- Compress complete. Removed the duplicate ancestor walk and command dispatch cases. All 10 selected checks passed in `.lf/scratch/compress-tests.log`.
 
 ## Deferred findings
 
@@ -97,4 +68,4 @@ For `ship-review`. None blocks this Task.
 - **Disabled Abandon says nothing about why.** `questions.md` item 4 stands, with one correction: Desktop does have per-item reasons (`attendanceHelp(id)` on the table's Attend item, `PageAway.machine` in Review), just none for triage. Once `WorkRowAction` has `help`, a triage reason is a one-line addition; until then it matches the batch bar.
 - **Right-click on a marked row acts on that row only** (`questions.md` item 2). Kept: every other item in the same menu (`Open in New Window`, `Scope Window to…`) already acts on the clicked row, and the sheet names what ends. Challenge to revisit if the demo surprises: act on the marked selection and title it "Abandon N Selected…".
 - **The page stays on an abandoned Work** (`questions.md` item 5). Same as Review's single-Work Complete today. Observe in the demo before changing navigation.
-- **`triageSubject` changes batch triage at the fence.** A Work reopened but not yet streamed becomes eligible; one abandoned but not yet streamed becomes ineligible. Both are more correct than `work.ended == nil`, and the fenced test in Pass 1 covers the second.
+- **`triageAvailability` changes batch triage at the fence.** A Work reopened but not yet streamed becomes eligible; one abandoned but not yet streamed becomes ineligible. Both are more correct than `work.ended == nil`, and the fenced test in Pass 1 covers the second.

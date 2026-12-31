@@ -27,3 +27,6 @@ Assumptions taken headless during design and kickoff. Each is reversible; the al
 12. **An unfamiliar Machine error code is unconfirmed everywhere** (concept review). `leavesWriteUnconfirmed` is the complement of `isDefiniteRefusal` for a `ServerError`, so `PendingChanges.make` and `WorkStore.setAttended` stop rolling such a write back as refused and reread instead, matching the steer composer and `CheckpointReply.submit`. Alternative: `UnconfirmedWrite || mayHaveHappened`, which keeps an unfamiliar code refused in those two places only.
 
 13. **`MobileSubmissions` leads lose their period** (`Saved request couldn’t be removed`, `Refusal couldn’t be saved`) so every definite-failure lead joins its sentence the same way. Alternative: keep the sentence-form leads.
+
+14. The sidebar assembles mixed drop confirmations before calling Notice(text). Preserve the last successful Open action, give the failed item a lead, and keep app-authored WorkDrop and file-open guidance as structured sentences.
+15. PendingChanges.describe returns FailureText directly. Its only custom caller can pass machineConnectionMessage without flattening and rebuilding the result. The default now keeps unstructured file errors as diagnostics.

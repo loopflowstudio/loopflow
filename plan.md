@@ -202,41 +202,95 @@ Lead punctuation rule: a lead that states a definite failure carries no period (
 
 ## Passes (riskiest first)
 
-### Pass 1: iPhone touch-hold + Simulator capture
+- Pass 1 built in 58e132195b. All 12 selected Simulator tests passed. Inspected the 390 pt notice-diagnostic captures in Loopflow Dark, Loopflow Light and Terracotta.
+- Pass 2 built in 43c9d9c17a. Local unconfirmed writes, Machine refusal predicate and coverage for the three sources.
+- Pass 3 built in a0934025b4. The serial headless filter passed (291 tests reported across 14 suites, optional display diagnostics skipped), as did the multiplatform boundary check.
 
-- In `swift/Loopflow/Services/NoticePresentation.swift`, add `NoticeHold: ViewModifier`:
-  - `#if os(macOS)`: `.onHover { if active { onChange($0) } }`.
-  - `#else`: `import UIKit` + `NoticeTouchHoldRecognizer: UILongPressGestureRecognizer` (`minimumPressDuration = 0`, `allowableMovement = .greatestFiniteMagnitude`, `cancelsTouchesInView = false`, `delaysTouchesBegan = false`, `delaysTouchesEnded = false`, delegate returning `true` for `shouldRecognizeSimultaneouslyWith`) wrapped in `UIGestureRecognizerRepresentable`. Calls `onChange(true)` on `.began` (when `active`), `onChange(false)` on `.ended`/`.cancelled`/`.failed`.
-- In `swift/Loopflow/Services/Notice.swift`, apply `.modifier(NoticeHold(active: notice.machine != nil) { center.setHeld($0, for: notice.id) })` and shared `.onDisappear { center.setHeld(false, for: notice.id) }`.
-- Extend `HeldServer.refuse(_:code:machine:)` in `swift/LoopflowiOSTests/WorkFeedTests.swift`.
-- In `swift/LoopflowiOSTests/WorkActionsTests.swift`, add:
-  - Touch-hold test hosting `NoticeView` in `withWindow`: verify `NoticeTouchHoldRecognizer` is non-cancelling, simultaneous with `UILongPressGestureRecognizer` and `UITapGestureRecognizer`, holds expiry across `.began` -> `expire`, releases on `.ended` / `.cancelled`, and does not hold plain (non-diagnostic) Notices.
-  - Screenshot test capturing `notice-diagnostic-{Loopflow Dark,Loopflow Light,Terracotta}` on `MobileDeckView` (Work list) after `feed.complete(...)` hits `outcome_unknown` with `database is locked`.
-- Verify with `uv run python scripts/check_swift_multiplatform_boundaries.py` and `uv run python scripts/test_ios.py --screenshots -only-testing:LoopflowiOSTests/WorkActionsTests`, and inspect all 3 PNGs.
+- Pass 4 verified on a0934025b4. Inspected .lf/scratch/screenshots/catalog/controls-*.png in both densities and desktop-memory-save-sheet-*.png in all three themes. The draft and the two-line guidance above the diagnostic are visible. docs/surfaces.md, docs/server.md and swift/README.md match the implementation.
 
-### Pass 2: `UnconfirmedWrite`, `leavesWriteUnconfirmed`, and `public StructuredError`
+## Deferred findings` d1).
+  - `LoopflowMobile.machineConnectionMessage(_:)`: returns `structured.failure` for any `StructuredError` (including `UnconfirmedWrite`), falling back to `URLError` Tailscale guidance.
+- **All 16 poster sites + `NoticeCenter.read`:**
 
-- In `swift/Loopflow/Services/FailureText.swift`: widen `StructuredError` to `public`; add `UnconfirmedWrite`.
-- In `swift/Loopflow/Services/ServerProtocol.swift`: add `Error.leavesWriteUnconfirmed`.
-- In `swift/LoopflowMobile/MachineConnection.swift`: replace `error is RegistryQueryError || error is ServerError` with `if let structured = error as? any StructuredError { return structured.failure }`.
-- Replace all three local `outcome_unknown` sites together:
-  - `PendingChanges.swift:175` -> `UnconfirmedWrite("Loopflow stopped retrying after a day.")`; `make` reads `error.leavesWriteUnconfirmed || cancelled`.
-  - `CheckpointReply.swift:224` -> `UnconfirmedWrite("The Machine did not confirm your reply.")`; delete `unconfirmedCheckpoint`.
-  - `LiveWorkTransport.swift:324` -> `UnconfirmedWrite("The link to the Machine was lost before the change was confirmed.")`.
-- Update `WorkStore.setAttended` (`WorkStore.swift:473`) to branch on `error.leavesWriteUnconfirmed` in the same pass.
-- Update `ServerClientTests.workSteerRetriesALostLinkWithOneKeyAndStopsOnAnUnconfirmedReply` and add tests in `PendingChangesTests` (a `ServerError` with an unfamiliar code posts the unconfirmed lead and calls `answered`), `WorkStoreTests` (attend failing with `UnconfirmedWrite` marks unconfirmed, not restored), `FailureTextTests` (`leavesWriteUnconfirmed` is true for `UnconfirmedWrite`, `outcome_unknown` and an unfamiliar code; false for a known refusal and for `URLError`), and `ChatCheckpointTests` (`CheckpointReplyResult.read` throws `UnconfirmedWrite`).
-- Verify focused Swift tests pass.
+| Site | Lead | Failure input | Key |
+|---|---|---|---|
+| `AppearanceStore.swift:314` | `"Theme change couldn’t be undone"` | `failure` | `"theme"` |
+| `CheckpointReply.swift:121` | `"Reply couldn’t be sent"` | `refusal.failure` | nil |
+| `CheckpointReply.swift:170` | `"Reply status couldn’t be read"` | `FailureText(error)` | `noticeKey` |
+| `MobileReviewView.swift:215` | `"Work couldn’t be opened"` | `machineConnectionMessage(error)` | `"review-open"` |
+| `WorkPanelsView.swift:266` | `"Sessions couldn’t be read"` | `machineConnectionMessage(error)` | `"task-sessions-\(work.id.rawValue)"` |
+| `WorkStore.swift:318,482,484` | `Notice.write(title, verb, unconfirmed: error.leavesWriteUnconfirmed, …)` with verb `attended` / `unattended` / `paused` / `completed` / `reopened` | `FailureText(error)` | nil |
+| `WorkWindow.swift:120,157` | `Notice.write(title, verb, unconfirmed: false, …)` → `Release checklist couldn't be completed: Work is unavailable for this action.` | `.sentence("Work is unavailable for this action.")` | nil |
+| `WorkSessionComposerView.swift:127` | `"Review notes couldn’t be staged"` | `FailureText(error)` | nil |
+| `WorkSessionComposerView.swift:146` | `"Steer couldn’t be sent"` | `FailureText(error)` | nil |
+| `WorkSessionComposerView.swift:169` | `"Steer couldn’t be followed"` | `FailureText(error)` | nil |
+| `WorkSessionComposerView.swift:182` | `"Steer couldn’t be retracted"` | `FailureText(error)` | nil |
+| `LoopflowApp.swift:254` | `"Repository couldn’t be opened"` | `FailureText(error)` | nil |
+| `WorkWindow.swift:383,445` | `"File couldn’t be shown"` | `FailureText(error)` | nil |
+| `WorkWindow.swift:393` | `"Link couldn’t be opened"` | `FailureText(error)` | nil |
+| `MobileDeckView.swift:325` | `"Link couldn’t be opened"` | `machineConnectionMessage(error)` | `"work-link"` |
+| `RepositoriesStore.swift:201` | `"Run couldn’t be continued"` | `FailureText(error)` | nil |
+| `ScopedSettings.swift:131` | `"Settings file couldn’t be opened"` | `FailureText(error)` | nil |
+| `ScopedSettingsModel.swift:226` | `"Setting couldn’t be changed"` | `FailureText(error)` | `declaration.catalogKey` |
+| `MobileSubmissions.swift:215` | `"Saved request couldn’t be removed"` | `FailureText(error)` | nil |
+| `MobileSubmissions.swift:258` | `"Refusal couldn’t be saved"` | `FailureText(error)` | nil |
+| `NoticeCenter.read` (`WorkListView.swift:15`) | `"\(what) couldn't be read"` | `FailureText` | `"read-\(part)"` |
 
-### Pass 3: `Notice(_:failure:)`, `FailureText.led(by:)`, all 16 posters, `NoticeCenter.read`, and discipline rules
+Lead punctuation rule: a lead that states a definite failure carries no period (`led(by:)` joins its sentence with `: `); only the unconfirmed lead from `Notice.write` ends in one. A lead must read as a failure alone, because a machine-only error leaves it alone on line 1.
 
-- Add `FailureText.led(by:)` (sharing `join` with `line`) in `FailureText.swift`, and `Notice(_:failure:key:action:)` and `Notice.write(_:_:unconfirmed:failure:key:action:)` in `Notice.swift`.
-- Switch `NoticeCenter.read` to `FailureText?` and update `WorkListView.swift:15`.
-- Switch `PendingChanges.make` and `WorkStore.reportTriageFailure(_ verb:work:failure:unconfirmed:notices:)` to `Notice.write`, give `WorkTriageAction` its `verb`, drop `setAttended(failureAction:)`, and move the other poster sites per the table above.
-- Update affected test assertions across `PendingChangesTests`, `WorkStoreTests`, `WorkDesktopTests`, `WorkDesktopNavigationTests`, `WorkReviewTests`, `DesktopCheckpointSteerTests`, `MobileReadyTests`, and `FailureTextTests`.
-- Add two rules to `DesignDisciplineTests.failureCalloutsUseFailureText` over `["Loopflow", "LoopflowMac", "LoopflowiOS", "LoopflowMobile"]`:
-  1. `Notice\(.*(\.localizedDescription\b|\.line\b)` -> pass `failure:` to `Notice(_:failure:)`.
-  2. `ServerError\(\s*code:\s*("outcome_unknown"|(?:ServerErrorCode)?\.outcomeUnknown\.rawValue)` -> throw `UnconfirmedWrite` for local unconfirmed writes.
-- Verify the full focused Swift test filter passes.
+### Absent & error states
+
+- **Machine-only error (`POSIXError`):** `failure.sentence == nil`, `failure.machine != nil` -> `lead` alone on line 1, verbatim mono diagnostic below.
+- **Sentence-only error (`UnconfirmedWrite`, `RegistryQueryError` without machine):** `lead` + joined `sentence` on line 1, no diagnostic row, no hover/touch hold.
+- **Sentence + machine (`ServerError` with stderr/SQLite error):** `lead` + joined `sentence` on line 1, verbatim mono diagnostic below, held on Desktop hover and iPhone touch.
+- **Unfamiliar Machine code (`ServerError.code == nil`):** unconfirmed lead, reread; never rolled back as refused.
+- **Cancelled write (`CancellationError` in `PendingChanges.make`):** lone lead `"<subject> may not have been <verb>."`, no diagnostic, rereads.
+- **`LaunchRefusals.take`:** stays ahead of Notice posting in `PendingChanges`, `CheckpointReply`, and `RepositoriesStore`.
+
+## Boundaries & security
+
+- **Timing & recovery limits:**
+  - `NoticeCenter.eventLifetime` = 6 s; hover (macOS) or touch-down (iOS) pauses expiry for diagnostic Notices (`notice.machine != nil`) only; leave/release/cancel/disappear clears `held` and increments `posted` for a fresh 6 s window.
+  - Retry bounds unchanged: 60 s wall-clock in `LiveWorkTransport.answer`, 24 h in `PendingChanges.deliver`, 10 s offline-to-away in `PendingChanges.awayAfter`.
+  - Line caps unchanged: lead 1 line (plain) / 2 lines (with diagnostic), diagnostic 3 lines, wrapped within `bounds.width - Spacing.xl * 2` on Desktop and 390 pt viewport on iPhone.
+- **Platform & toolchain boundaries:**
+  - `import UIKit` stays strictly inside `#else` of whole-file-gated `NoticePresentation.swift` (`scripts/check_swift_multiplatform_boundaries.py`).
+  - No macOS 26 / Xcode 26-only APIs; `UIGestureRecognizerRepresentable` is iOS 18+ and already used in `Loopflow` and `LoopflowiOS`.
+- **Security & privacy:** Swift error formatting and UI gesture handling only. Does not touch auth, secrets, credential forwarding, outbound telemetry, Tailscale server auth, or release/install paths. `lf security-review` is not needed.
+
+## Visual Intent
+
+- **Chrome budget.** None added or folded. The Notice stays one pill with at most a lead row and a diagnostic row. No `WindowHeader`, `PaneHeader`, composer, or pane chrome is touched.
+- **Hierarchy.** Lead in `Typography.text` and primary ink dominates; the verbatim diagnostic recedes in mono `textSecondary`; the single optional action stays trailing. Notices without a diagnostic remain one line.
+- **Surfaces and themes.** Reuses `NoticePill`, `MachineDiagnostic`, `LoopflowButtonStyle(.quiet)`, `.ground(.surfaceElement)`, `CornerRadius.row`, and `palette.border`. Zero new palette tokens (`DesignRatchetTests` stays flat); failure Notices remain neutral in all 24 themes.
+- **Visual verification.**
+  - iPhone: `uv run python scripts/test_ios.py --screenshots -only-testing:LoopflowiOSTests/WorkActionsTests` -> inspect `.lf/scratch/screenshots/notice-diagnostic-{Loopflow Dark,Loopflow Light,Terracotta}.png`.
+  - Desktop: `uv run python scripts/loopflow-dev.py screenshots --catalog` and `uv run python scripts/loopflow-dev.py screenshots` (Memory failed-save) -> inspect affected PNGs across `Loopflow Dark`, `Loopflow Light`, `Terracotta`.
+
+## What goes
+
+**Deleted in the same change:**
+- All three Swift-synthesized `ServerError(code: "outcome_unknown" / .outcomeUnknown.rawValue, ...)` constructions (`PendingChanges.swift:175`, `CheckpointReply.swift:224`, `LiveWorkTransport.swift:324`).
+- `CheckpointReplyResult.unconfirmedCheckpoint`.
+- `WorkStore.reportTriageFailure(_:work:detail:notices:)` and `WorkStore.setAttended`'s `"Attend · ..."` / `"Unattend · ..."` flattened branch.
+- Inline lead/sentence joining in `PendingChanges.make`, `setAttended`'s `failureAction:` parameter, and the action-name leads (`Complete <title> · …`).
+- `NoticeCenter.read`'s `String?` parameters and `"couldn't be read: \(reason)"` interpolation.
+- `#if os(macOS)` around `.onHover` / `.onDisappear` in `Notice.swift`.
+- Test assertions expecting `.code == .outcomeUnknown` on `LiveWorkTransport.answer`'s local break path (`ServerClientTests:408` for `"unavailable"`), and old flattened `"·"` / unled Notice text expectations in `WorkStoreTests`, `WorkDesktopTests`, `WorkDesktopNavigationTests`, `WorkReviewTests`, `DesktopCheckpointSteerTests`, `MobileReadyTests`, and `PendingChangesTests`.
+
+**Must survive / explicitly excluded:**
+- `Notice(_ text: String, machine: String? = nil, key: String? = nil, action: Action? = nil, kind: Kind = .event)` for plain events and standing conditions.
+- `PendingChanges`' `describe:` hook.
+- `MobileSubmissions` persisted refusal `String` (`PendingCreation.State.refused`/`unconfirmed`) on disk — schema stays untouched.
+- `CheckpointReply.checkStatus` without a `describe:` hook (see `.lf/scratch/questions.md` #10).
+- Desktop non-key `NSPanel` and right-click Copy context menu (`16a527`).
+- Machine-returned `outcome_unknown` protocol fixtures and tests.
+
+## Passes (riskiest first)
+
+- Pass 1 built in 58e132195b. All 12 selected Simulator tests passed. Inspected the 390 pt notice-diagnostic captures in Loopflow Dark, Loopflow Light and Terracotta.
+- Pass 2 built in 43c9d9c17a. Local unconfirmed writes, Machine refusal predicate and coverage for the three sources.
+- Pass 3 built in a0934025b4. The serial headless filter passed (291 tests reported across 14 suites, optional display diagnostics skipped), as did the multiplatform boundary check.
 
 ### Pass 4: Desktop visual verification & doc check
 
@@ -255,3 +309,10 @@ For `ship-review`. None blocks the outcome.
 - **d2 · Two resend windows.** `LiveWorkTransport.answer` gives up after 60 s; `PendingChanges.deliver` after 24 h. Desktop triage and attend get the short one, Desktop Memory and every iPhone write the long one. Deliberate per the comment at `LiveWorkTransport.swift:305`; note only.
 - **d3 · Local unconfirmed sentences carry no next step** (questions #2). A Desktop one-minute timeout Notice ends at the fact; a Machine `outcome_unknown` adds Rust's inspect sentence. Kept: a Swift copy would drift.
 - **d4 · `NoticeCenter.read` straight apostrophe** (`couldn't be read`) beside curly leads elsewhere. Copy-only; fold into any later copy pass.
+
+## Implementation findings
+
+- The mounted iOS 26.5 NoticeView exposes no NoticeTouchHoldRecognizer in the UIWindow subview gestureRecognizers arrays before touch-down (WorkActionsTests, first Simulator run). Use the real recognizer directly to check cancellation, coexistence and expiry, plus the rendered MobileDeckView for the work-list screenshot. The export script hyphenates theme names.
+- The detached recognizer did not dispatch target-actions when setting its state in the second Simulator probe. Keep SwiftUI’s gesture action callback and feed its state transitions directly to the modifier in tests. UIKit flags and simultaneous recognition are checked on the real recognizer.
+- The sidebar previously joined a drop confirmation and failure in an intermediate string. Preserving its Open action and splitting the diagnostic reduces LoopflowMac/middleDotJoin from 11 to 10.
+- The parallel macOS demo contended on the main actor (the 250 ms reconnect ran after the 10 s away threshold), and this Swift-only checkout lacks target/debug/lf. Use the serial headless runner with LOOPFLOW_TEST_LF="$(command -v lf)" for the focused filter.

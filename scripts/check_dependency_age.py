@@ -6,7 +6,7 @@ import os
 import re
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from functools import cache
@@ -70,17 +70,19 @@ class Pin:
         return f"{self.kind}:{self.name}@{self.version}"
 
 
-def _pins(path: str, content: str):
+def _pins(path: str, content: str) -> Iterator[Pin]:
     if path in UV_PROJECTS:
         for pkg in tomllib.loads(content)["package"]:
             source = pkg["source"]
-            if "registry" in source or "url" in source or "git" in source:
-                artifacts = [pkg["sdist"]] if "sdist" in pkg else []
-                artifacts.extend(pkg.get("wheels", []))
-                uploads = tuple(a.get("upload-time", "") for a in artifacts)
-                yield Pin(
-                    path, pkg["name"], pkg["version"], json.dumps(source, sort_keys=True), uploads
-                )
+            if source.keys().isdisjoint({"registry", "url", "git"}):
+                continue
+            artifacts = list(pkg.get("wheels", []))
+            if "sdist" in pkg:
+                artifacts.append(pkg["sdist"])
+            uploads = tuple(a.get("upload-time", "") for a in artifacts)
+            yield Pin(
+                path, pkg["name"], pkg["version"], json.dumps(source, sort_keys=True), uploads
+            )
     elif path == "Cargo.lock":
         for pkg in tomllib.loads(content)["package"]:
             if "source" in pkg:
@@ -104,12 +106,17 @@ def _git(root: Path, *args: str) -> str:
     return result.stdout
 
 
+@cache
+def _file_pins(root: Path, path: str, blob: str) -> tuple[Pin, ...]:
+    return tuple(_pins(path, _git(root, "cat-file", "blob", blob)))
+
+
 def _snapshot(root: Path, ref: str) -> set[Pin]:
-    paths = _git(
+    files = _git(
         root,
         "ls-tree",
         "-r",
-        "--name-only",
+        "--format=%(objectname) %(path)",
         ref,
         "--",
         *UV_PROJECTS,
@@ -117,12 +124,12 @@ def _snapshot(root: Path, ref: str) -> set[Pin]:
         "swift/Package.resolved",
         ".github/workflows",
     )
-    return {
-        pin
-        for path in paths.splitlines()
-        if not path.startswith(".github/") or path.endswith((".yml", ".yaml"))
-        for pin in _pins(path, _git(root, "show", f"{ref}:{path}"))
-    }
+    pins = set()
+    for line in files.splitlines():
+        blob, path = line.split(" ", 1)
+        if not path.startswith(".github/") or path.endswith((".yml", ".yaml")):
+            pins.update(_file_pins(root, path, blob))
+    return pins
 
 
 def _fetch(url: str) -> str:
@@ -162,11 +169,30 @@ def _published(pin: Pin, fetch: Callable[[str], str]) -> datetime:
     return _timestamp(commit["commit"]["committer"]["date"])
 
 
+def _too_young(pin: Pin, published: datetime, age: timedelta) -> str:
+    if pin.kind in UV_PROJECTS:
+        limit = (published + timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        waiver = (
+            f"waive in {UV_PROJECTS[pin.kind]} [tool.uv]: "
+            f'exclude-newer-package = {{ {pin.name} = "{limit}" }}'
+        )
+    else:
+        waiver = f'waive in scripts/check_dependency_age.py WAIVED: "{pin.id}": "<reason>"'
+    days = age / timedelta(days=1)
+    display_age = (
+        f"<{MIN_RELEASE_AGE_DAYS}" if round(days, 1) == MIN_RELEASE_AGE_DAYS else f"{days:.1f}"
+    )
+    return (
+        f"{pin.id} published {published:%Y-%m-%dT%H:%M:%SZ} "
+        f"({display_age} days old, minimum {MIN_RELEASE_AGE_DAYS} days)\n"
+        f"  {waiver}"
+    )
+
+
 def check(root: Path, base: str, now: datetime, fetch: Callable[[str], str] = _fetch) -> list[str]:
     errors = []
     cutoffs = _configs(root, errors)
-    commit = _git(root, "rev-parse", "--verify", "--end-of-options", f"{base}^{{commit}}").strip()
-    fork = _git(root, "merge-base", "HEAD", commit).strip()
+    fork = _git(root, "merge-base", "--", "HEAD", base).strip()
     current = _snapshot(root, "HEAD")
     for key in sorted(WAIVED.keys() - {p.id for p in current if p.kind not in UV_PROJECTS}):
         errors.append(f"stale waiver {key}: delete it")
@@ -176,7 +202,7 @@ def check(root: Path, base: str, now: datetime, fetch: Callable[[str], str] = _f
 
     fetch = cache(fetch)
     for pin in sorted(current - _snapshot(root, fork), key=lambda p: p.id):
-        if pin.kind not in UV_PROJECTS and WAIVED.get(pin.id):
+        if WAIVED.get(pin.id):
             continue
         try:
             published = _published(pin, fetch)
@@ -186,25 +212,9 @@ def check(root: Path, base: str, now: datetime, fetch: Callable[[str], str] = _f
         age = now - published
         if age >= timedelta(days=MIN_RELEASE_AGE_DAYS):
             continue
-        if pin.kind in UV_PROJECTS:
-            if (cutoff := cutoffs.get((pin.kind, pin.name))) and published < cutoff:
-                continue
-            limit = (published + timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
-            waiver = (
-                f"waive in {UV_PROJECTS[pin.kind]} [tool.uv]: "
-                f'exclude-newer-package = {{ {pin.name} = "{limit}" }}'
-            )
-        else:
-            waiver = f'waive in scripts/check_dependency_age.py WAIVED: "{pin.id}": "<reason>"'
-        days = age / timedelta(days=1)
-        display_age = (
-            f"<{MIN_RELEASE_AGE_DAYS}" if round(days, 1) == MIN_RELEASE_AGE_DAYS else f"{days:.1f}"
-        )
-        errors.append(
-            f"{pin.id} published {published:%Y-%m-%dT%H:%M:%SZ} "
-            f"({display_age} days old, minimum {MIN_RELEASE_AGE_DAYS} days)\n"
-            f"  {waiver}"
-        )
+        cutoff = cutoffs.get((pin.kind, pin.name))
+        if cutoff is None or published >= cutoff:
+            errors.append(_too_young(pin, published, age))
     return errors
 
 

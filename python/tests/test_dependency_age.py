@@ -48,20 +48,7 @@ CASES = [
 
 
 def _git(root, *args):
-    subprocess.run(
-        [
-            "git",
-            "-c",
-            "user.name=Test",
-            "-c",
-            "user.email=test@example.com",
-            "-c",
-            "commit.gpgsign=false",
-            *args,
-        ],
-        cwd=root,
-        check=True,
-    )
+    subprocess.run(["git", *args], cwd=root, check=True)
 
 
 def _write(root, path, text):
@@ -72,19 +59,20 @@ def _write(root, path, text):
 
 def _commit(root):
     _git(root, "add", ".")
-    _git(root, "commit", "-qm", "Update pins")
+    author = ["-c", "user.name=Test", "-c", "user.email=test@example.com"]
+    _git(root, *author, "commit", "--no-gpg-sign", "-qm", "Update pins")
 
 
 @pytest.fixture
 def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     for key in ("GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE"):
         monkeypatch.delenv(key, raising=False)
-    _git(tmp_path, "init", "-q", "-b", "main")
+    _git(tmp_path, "init", "-q", "-b", "feature")
     _write(tmp_path, "pyproject.toml", UV)
     _write(tmp_path, "website/pyproject.toml", UV)
     _write(tmp_path, ".cargo/config.toml", CARGO)
     _commit(tmp_path)
-    _git(tmp_path, "checkout", "-qb", "feature")
+    _git(tmp_path, "branch", "main")
     return tmp_path
 
 
@@ -127,12 +115,14 @@ def test_floor_and_scoped_waiver(repo, monkeypatch, path, content, key) -> None:
 
 def test_only_branch_bumps_trigger_lookups(repo) -> None:
     _write(repo, "Cargo.lock", CRATE)
+    _write(repo, WORKFLOW, ACTION)
     _commit(repo)
     _git(repo, "branch", "topic")
     _write(repo, "Cargo.lock", CRATE.replace("300.5.0", "300.6.0"))
     _commit(repo)
     _git(repo, "checkout", "-q", "topic")
     _write(repo, WORKFLOW, "- uses: ./local\n")
+    _write(repo, ".github/workflows/moved.yml", ACTION)
     _commit(repo)
     assert age.check(repo, "feature", NOW, _offline) == []
 

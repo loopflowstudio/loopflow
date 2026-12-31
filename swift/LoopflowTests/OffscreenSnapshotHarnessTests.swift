@@ -120,9 +120,13 @@ struct OffscreenSnapshotHarnessTests {
         case themeBanner = "LoopflowMac.WorkWindowView · Theme problems"
         case fileAccess = "LoopflowMac.SettingsWindow · Machines"
         case files = "LoopflowMac.WorkWindowView · Files"
-        case completeChildren = "LoopflowMac.CompleteChildrenSheet"
-        case completeChildrenFinish = "LoopflowMac.CompleteChildrenSheet · Finish"
-        case completeChildrenBatch = "LoopflowMac.CompleteChildrenSheet · Batch"
+        case endWorkComplete = "LoopflowMac.EndWorkSheet · Complete"
+        case endWorkCompleteFinish = "LoopflowMac.EndWorkSheet · Finish"
+        case endWorkCompleteBatch = "LoopflowMac.EndWorkSheet · Complete batch"
+        case endWorkAbandon = "LoopflowMac.EndWorkSheet · Abandon"
+        case endWorkAbandonChildren = "LoopflowMac.EndWorkSheet · Abandon with children"
+        case endWorkAbandonBatch = "LoopflowMac.EndWorkSheet · Abandon batch"
+        case sidebarTriage = "LoopflowMac.WorkWindowView · Sidebar triage"
         case workNoticeLeafWaiting = "LoopflowMac.WorkWindowView · Leaf waiting for merge"
         case workNoticeParentPr = "LoopflowMac.WorkWindowView · Parent PR not merged"
         case workNoticeRefusal = "LoopflowMac.WorkWindowView · Refused completion"
@@ -198,7 +202,9 @@ struct OffscreenSnapshotHarnessTests {
         var stage: WorkflowStage? {
             switch scene {
             case .fresh: .fresh
-            case .work, .completeChildren, .completeChildrenFinish, .completeChildrenBatch, .workNoticeRefusal, .workNoticeParentPr, .themeBanner, .indexAll, .repoScope, .workScope, .nestedScope, .collapsedScope, .workArea,
+            case .work, .endWorkComplete, .endWorkCompleteFinish, .endWorkCompleteBatch,
+                 .endWorkAbandon, .endWorkAbandonChildren, .endWorkAbandonBatch, .workNoticeRefusal, .workNoticeParentPr,
+                 .themeBanner, .indexAll, .repoScope, .workScope, .nestedScope, .sidebarTriage, .collapsedScope, .workArea,
                  .live, .files, .palette, .shell, .staleShell, .endedShell, .staleTUI, .disconnectedTUI,
                  .disconnectedEndTUI, .replacedTUI, .endedTUI: .live
             case .kickoff, .clean, .workNoticeLeafWaiting: .kickoff
@@ -324,9 +330,13 @@ struct OffscreenSnapshotHarnessTests {
         ] + portfolio + repositories + refusals + cards + companion
         static let all = detailed + [
             workArea,
-            Surface(group: "desktop", name: "complete-children", scene: .completeChildren, viewports: [("sheet", 480, 200)]),
-            Surface(group: "desktop", name: "complete-children-finish", scene: .completeChildrenFinish, viewports: [("sheet", 480, 200)]),
-            Surface(group: "desktop", name: "complete-children-batch", scene: .completeChildrenBatch, viewports: [("sheet", 480, 320)]),
+            Surface(group: "desktop", name: "end-work-complete", scene: .endWorkComplete, viewports: [("sheet", 480, 200)]),
+            Surface(group: "desktop", name: "end-work-complete-finish", scene: .endWorkCompleteFinish, viewports: [("sheet", 480, 200)]),
+            Surface(group: "desktop", name: "end-work-complete-batch", scene: .endWorkCompleteBatch, viewports: [("sheet", 480, 320)]),
+            Surface(group: "desktop", name: "end-work-abandon", scene: .endWorkAbandon, viewports: [("sheet", 480, 180)]),
+            Surface(group: "desktop", name: "end-work-abandon-children", scene: .endWorkAbandonChildren, viewports: [("sheet", 480, 240)]),
+            Surface(group: "desktop", name: "end-work-abandon-batch", scene: .endWorkAbandonBatch, viewports: [("sheet", 480, 360)]),
+            Surface(group: "desktop", name: "sidebar-triage", scene: .sidebarTriage, viewports: [("window", 840, 560)]),
             Surface(group: "desktop", name: "work-notice-leaf-waiting", scene: .workNoticeLeafWaiting, viewports: [("narrow", 840, 560)]),
             Surface(group: "desktop", name: "work-notice-parent-pr", scene: .workNoticeParentPr, viewports: [("narrow", 840, 560)]),
             Surface(group: "desktop", name: "work-notice-refusal", scene: .workNoticeRefusal, viewports: [("narrow", 840, 560)]),
@@ -442,6 +452,7 @@ struct OffscreenSnapshotHarnessTests {
             if let checkout = surface.checkout {
                 try await fixture.seedCheckouts(local: checkout.local, peer: checkout.peer, foundAt: checkout.foundAt)
             }
+            var endWorkSheet: EndWorkSheet?
             switch surface.scene {
             case .repositories, .repositoriesEmpty:
                 try await fixture.seedRepositories(empty: surface.scene == .repositoriesEmpty)
@@ -455,7 +466,9 @@ struct OffscreenSnapshotHarnessTests {
                 fixture.page?.navigate(to: .init(place: .portfolio))
             case .changes, .queuedTUI, .queuedCheckpointTUI:
                 try await fixture.seedNotes(surface.scene)
-            case .completeChildren, .completeChildrenFinish, .completeChildrenBatch, .workNoticeRefusal, .workNoticeParentPr, .workNoticeLeafWaiting:
+            case .endWorkComplete, .endWorkCompleteFinish, .endWorkCompleteBatch,
+                 .endWorkAbandon, .endWorkAbandonChildren, .endWorkAbandonBatch,
+                 .workNoticeRefusal, .workNoticeParentPr, .workNoticeLeafWaiting:
                 let window = try #require(fixture.page)
                 let tree = window.store.projection
                 let task = try #require(tree.workID(for: window.canvas))
@@ -466,18 +479,24 @@ struct OffscreenSnapshotHarnessTests {
                 }
                 if surface.scene == .workNoticeParentPr || surface.scene == .workNoticeLeafWaiting {
                     await transport.setPR(.open, for: [task])
-                } else if surface.scene == .completeChildrenFinish {
+                } else if surface.scene == .endWorkCompleteFinish {
                     await transport.setPR(.merged, for: tree.children(of: task).map(\.id))
                 }
-                if surface.scene == .completeChildrenBatch {
+                switch surface.scene {
+                case .endWorkAbandon, .endWorkAbandonBatch:
+                    let leaf = try #require(tree.catalog.first { $0.work.title == "Retain queued drafts" }?.id)
+                    await window.triage(.abandon, works: surface.scene == .endWorkAbandon ? [leaf] : [task, leaf])
+                case .endWorkAbandonChildren:
+                    await window.triage(.abandon, works: [task])
+                case .endWorkCompleteBatch:
                     let connections = try #require(tree.scopeParent(of: task))
                     let history = try #require(tree.catalog.first { $0.work.shortName == "run-history" }?.id)
                     await window.triage(.complete, works: [connections, history])
-                } else {
+                default:
                     await window.triage(.complete, works: [task])
                 }
                 if surface.scene == .workNoticeParentPr {
-                    try #require(window.completing == nil)
+                    try #require(window.asking == nil)
                     try #require(
                         window.notices.current?.text == "Resume after sleep couldn't be completed: PR #1979 has not merged; merge it or abandon the Task"
                     )
@@ -488,7 +507,9 @@ struct OffscreenSnapshotHarnessTests {
                     await transport.handleTriageWrites { _, _ in
                         throw RegistryQueryError("LOO-14 is still running; stop with `lf work interrupt LOO-14` or use --children rehome:\n  LOO-14 is running: retry the handshake")
                     }
-                    await window.answer(try #require(window.completing), with: .abandon)
+                    await window.answer(try #require(window.asking), with: .abandon)
+                } else {
+                    endWorkSheet = EndWorkSheet(window: window, question: try #require(window.asking))
                 }
             case .shellCloseFailure:
                 let window = try #require(fixture.page)
@@ -533,7 +554,7 @@ struct OffscreenSnapshotHarnessTests {
                 window.navigate(to: .init(place: place, target: target))
             case .review, .reviewRevert, .reviewEmpty, .reviewUnavailable:
                 try await fixture.seedReview(surface.scene)
-            case .repoScope, .workScope, .nestedScope, .collapsedScope:
+            case .repoScope, .workScope, .nestedScope, .sidebarTriage, .collapsedScope:
                 let workWindow = try #require(fixture.page)
                 let task = try #require(workWindow.store.projection.workID(for: workWindow.canvas))
                 let parent = try #require(workWindow.store.projection.scopeParent(of: task))
@@ -546,6 +567,12 @@ struct OffscreenSnapshotHarnessTests {
                 default:
                     workWindow.setScope(parent)
                     workWindow.revealChildren(of: task)
+                }
+                if surface.scene == .sidebarTriage {
+                    let ids = workWindow.sidebarEntries.map(\.id)
+                    for id in ids.prefix(2) {
+                        workWindow.selectSidebarWork(id, ordered: ids, extending: false, toggling: true)
+                    }
                 }
                 workWindow.state.sidebarCollapsed = surface.scene == .collapsedScope
             case .workArea:
@@ -596,12 +623,12 @@ struct OffscreenSnapshotHarnessTests {
                 }
                 for theme in themes {
                     let bitmap: NSBitmapImageRep
-                    if [.completeChildren, .completeChildrenFinish, .completeChildrenBatch].contains(surface.scene) {
-                        let window = try #require(fixture.page)
-                        let sheet = CompleteChildrenSheet(window: window, question: try #require(window.completing))
-                        bitmap = try await renderMounted(sheet, press: nil, visible: sheet.question.preview.moveTitle,
-                                                         size: size, theme: theme, density: density,
-                                                         alsoVisible: surface.scene == .completeChildrenFinish ? "Finish Children" : "Abandon Children")
+                    if let sheet = endWorkSheet {
+                        let childless = surface.scene == .endWorkAbandon
+                        let settle = surface.scene == .endWorkCompleteFinish ? "Finish Children" : "Abandon Children"
+                        bitmap = try await renderMounted(sheet, press: nil,
+                            visible: childless ? "Abandon Work" : sheet.question.preview.moveTitle,
+                            size: size, theme: theme, density: density, alsoVisible: childless ? "Cancel" : settle)
                     } else if surface.scene == .sessionTerminalFailure {
                         let window = try #require(fixture.page)
                         let transport = try #require(window.store.transport as? WorkFixtureTransport)
@@ -755,7 +782,8 @@ struct OffscreenSnapshotHarnessTests {
                             if surface.scene == .shell { try? GhosttyManager.shared.applyTheme(previousTheme) }
                         }
                         switch surface.scene {
-                        case .work, .workNoticeRefusal, .workNoticeParentPr, .workNoticeLeafWaiting, .repoScope, .workScope, .nestedScope, .collapsedScope,
+                        case .work, .workNoticeRefusal, .workNoticeParentPr, .workNoticeLeafWaiting,
+                             .repoScope, .workScope, .nestedScope, .sidebarTriage, .collapsedScope,
                              .fresh, .live, .kickoff, .land:
                             workWindow.showCompanion(.brief)
                             visible = stage.brief
@@ -777,6 +805,7 @@ struct OffscreenSnapshotHarnessTests {
                         }
                         let alsoVisible: String? = switch surface.scene {
                         case .changes, .land: stage.question
+                        case .sidebarTriage: "Abandon…"
                         case .workNoticeRefusal, .workNoticeParentPr, .workNoticeLeafWaiting: try #require(workWindow.notices.event?.text)
                         default: nil
                         }

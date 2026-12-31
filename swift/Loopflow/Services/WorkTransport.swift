@@ -18,9 +18,10 @@ public protocol WorkTransport: Sendable {
     /// Attends or unattends Work on the Machine that runs it.
     func attendWork(_ work: WorkId, attended: Bool, requestID: String) async throws -> AttendReceipt
     func pauseWork(_ work: WorkId, run: RunId) async throws
-    func completionPreview(_ works: [WorkId]) async throws -> CompletionPreview
+    func completionPreview(_ works: [WorkId], ending: WorkEnding) async throws -> CompletionPreview
     func completeWork(_ work: WorkId, children: TaskChildChoice?) async throws
         -> (revisions: Revisions?, receipt: TaskCompletionReceipt)
+    func abandonWork(_ work: WorkId, children: TaskChildChoice?) async throws -> Revisions?
     func reopenWork(_ work: WorkId) async throws -> Revisions?
     func workDetail(_ work: WorkId) async throws -> WorkDetail
     func workReviewPage(_ work: WorkId, path: String, on machine: String) async throws -> RetainedReviewPage

@@ -9283,22 +9283,37 @@ fn protocol_v2_gateway_runs_work_by_id() {
     assert_eq!(admitted["work_id"], work.as_str(), "{admitted}");
     let run_id = RunId::from_raw(admitted["run_id"].as_str().unwrap());
 
-    // Admission returns once the Run registers. The checkpoint parks separately.
+    // Wait for mini to commit the checkpoint before checking the gateway's
+    // projection. A read during parking can sample the old cursor and a dead PID.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-    let run = loop {
-        let run = phone.request(Operation::Read(Read::RunShow {
-            run_id: run_id.clone(),
-            work_id: None,
-            machine: Some(mini_id.clone()),
-        }));
-        if run["status"]["state"] == "waiting" {
-            break run;
+    let checkpoint = loop {
+        if let Some(checkpoint) = plan
+            .remote
+            .waiting_checkpoints()
+            .unwrap()
+            .into_iter()
+            .find(|checkpoint| checkpoint.run_id == run_id)
+        {
+            break checkpoint;
         }
-        assert_eq!(run["status"]["state"], "running", "{run}");
-        assert!(std::time::Instant::now() < deadline, "{run}");
+        assert!(
+            std::time::Instant::now() < deadline,
+            "Run {run_id} never parked at review"
+        );
         std::thread::sleep(std::time::Duration::from_millis(20));
     };
+    let run = phone.request(Operation::Read(Read::RunShow {
+        run_id: run_id.clone(),
+        work_id: None,
+        machine: Some(mini_id.clone()),
+    }));
+    assert_eq!(run["status"]["state"], "waiting", "{run}");
     let stop = &run["steps"][0]["stop"];
+    assert_eq!(
+        stop["run_step_id"],
+        checkpoint.run_step_id.as_str(),
+        "{run}"
+    );
 
     // The gateway can list by Work, by Machine alone, or by both.
     for (work_id, machine) in [

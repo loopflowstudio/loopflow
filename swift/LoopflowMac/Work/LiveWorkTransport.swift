@@ -60,14 +60,18 @@ actor LiveWorkTransport: WorkTransport {
         _ = try await write(.runPause(work: work, run: run, machine: nil), requestID: UUID().uuidString)
     }
 
-    func completionPreview(_ works: [WorkId]) async throws -> CompletionPreview {
-        try await read(.workCompletion(works: works, ending: .complete))
+    func completionPreview(_ works: [WorkId], ending: WorkEnding) async throws -> CompletionPreview {
+        try await read(.workCompletion(works: works, ending: ending))
     }
 
     func completeWork(_ work: WorkId, children: TaskChildChoice?) async throws
         -> (revisions: Revisions?, receipt: TaskCompletionReceipt) {
         let answer = try await answer(.workComplete(work: work, children: children), requestID: UUID().uuidString)
         return (answer.revisions, try answer.result.decode(TaskCompletionReceipt.self))
+    }
+
+    func abandonWork(_ work: WorkId, children: TaskChildChoice?) async throws -> Revisions? {
+        try await answer(.workAbandon(work: work, children: children), requestID: UUID().uuidString).revisions
     }
 
     func reopenWork(_ work: WorkId) async throws -> Revisions? {

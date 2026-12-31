@@ -1,117 +1,101 @@
-<h1>Concept review — Chat reading place across unmounts (plan, no code yet)</h1>
+<h1>Concept review — Chat reading place across unmounts (built, pass 1)</h1>
 
-<p>Area: how a Desktop Chat remembers where someone was reading when its view goes away and comes back. Setup: one Mac, one Work window, a long Session with an open checkout diff, and a person hopping between Works with the sidebar and <code>⌘[</code>. The branch is at its base (<code>git diff origin/main</code> is empty), so this reviews <code>.lf/scratch/plan.md</code> against the code it will change. Two fixes went straight into the plan; nothing needs an answer before <code>implement</code>.</p>
+<p>Area: how a Desktop Chat remembers where someone was reading when its view goes away and comes back. Setup: one Mac, one Work window, a long Session with an open checkout diff, and a person hopping between Works with the sidebar, <code>⌘K</code> and <code>⌘[</code>, or flipping to TUI with <code>⌘⇧G</code>. Reviewed at <code data-no-check>dbc7a48725</code> (two commits over the docs commit). Verdict: the code now has the same concepts as the domain. <strong>Advance.</strong> Nothing here blocks the outcome; three items wait for <code>ship-review</code>.</p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
-  <thead><tr><th>Domain concept</th><th>Code today</th><th>Verdict</th></tr></thead>
+  <thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Verdict</th></tr></thead>
   <tbody>
     <tr>
       <td><strong>Reading place</strong> — the item someone is on, or "following latest"</td>
-      <td><code>isFollowingLatest</code> + <code>detachedReadingPlace</code> on <code>SessionChatModel</code>; persisted as a <code>ChatItemKey</code></td>
-      <td>Matches. One owner per Session, survives in <code>SessionTranscriptRegistry</code>.</td>
+      <td><code>isFollowingLatest</code> + <code>detachedReadingPlace</code> on <code>SessionChatModel</code></td>
+      <td>Matches, unchanged. One owner per Session and Work, kept alive by <code>SessionTranscriptRegistry</code>.</td>
     </tr>
     <tr>
-      <td><strong>Pending restore</strong> — "on next layout, land here"</td>
-      <td>Two fields: observed <code>restoringPlace</code> and unobserved <code>chatViewport</code>, tied by a rule the plan restated in three functions</td>
-      <td><strong>Mismatch.</strong> One concept, two lifetimes. Fixed in the plan (finding 2).</td>
+      <td><strong>Pending restore</strong> — "on next layout, land here, at this pixel if you still can"</td>
+      <td>One optional pair, <code>pendingRestore: (place, viewport?)?</code></td>
+      <td><strong>Matches now.</strong> Was two fields with two lifetimes (<code>restoringPlace</code>, <code>chatViewport</code>). A pixel offset can no longer outlive or outrun its place.</td>
     </tr>
     <tr>
       <td><strong>Leaving a Chat</strong></td>
-      <td>Only <code>⌘⇧G</code> knows: <code>setMode(.tui)</code> calls <code>saveChatViewport()</code>. Every other unmount drops the place and remounts at the tail.</td>
-      <td><strong>Mismatch</strong>, and the reason for this Task. The plan's answer — the scroll bridge reports its own teardown — is the right owner.</td>
+      <td>The scroll bridge's stack marker reports its own teardown from <code>dismantleNSView</code>. No host calls anything.</td>
+      <td><strong>Matches now.</strong> Was a <code>⌘⇧G</code>-only call in <code>WorkSessionDeckStore.setMode</code>; every other exit lost the place. The view that owns the scroll position is the only thing that can say when it dies.</td>
     </tr>
     <tr>
-      <td><strong>Chat shown somewhere else too</strong></td>
-      <td><code>SessionTranscriptStore.hosts</code> already counts hosts per Session; the plan adds a second answer from marker windows</td>
-      <td>Two owners, different layers. Kept as planned; deferred (finding 5).</td>
+      <td><strong>A person moved the transcript</strong></td>
+      <td><code>setFollowingLatest</code> — every scroll path goes through it and it clears the pending restore</td>
+      <td>Matches. This is what makes "a restore still pending at teardown never landed, keep it" a sound rule rather than a guard.</td>
+    </tr>
+    <tr>
+      <td><strong>Same Chat shown in another window</strong></td>
+      <td><code>TranscriptScroll.hasOtherWindow</code> (marker windows); <code>SessionTranscriptStore.hosts</code> separately counts hosts</td>
+      <td>Two answers at two layers. Works; stays deferred (finding 2).</td>
     </tr>
   </tbody>
 </table>
 
 <h2>Review targets</h2>
-<p><code>plan.md</code> had no <code>## Review targets</code> section. The plan's premises were checked against code instead:</p>
+<p><code>plan.md</code> carried no <code>## Review targets</code>. The outcome's own checks, against HEAD with a clean tree:</p>
 <ul>
-  <li><strong>Holds:</strong> hide and zoom keep the pane mounted — <code>CanvasPlacement</code> keeps content at <code>opacity(0)</code> with <code>lastSize</code>.</li>
-  <li><strong>Holds:</strong> <code>⌘⇧G</code> unmounts the Chat — <code>WorkSessionPane.body</code> renders <code>terminal()</code> or <code>chat(transcript)</code>, never both.</li>
-  <li><strong>Holds:</strong> <code>enterTerminal</code> runs synchronously inside <code>setMode</code>, before SwiftUI dismantles, so <code>tuiEntry</code> ordering survives deleting <code>saveChatViewport()</code>.</li>
-  <li><strong>Not covered by the plan's tests:</strong> a Work switch stops and restarts the transcript read; <code>⌘⇧G</code> never does (finding 3).</li>
+  <li><strong>Met — exact offset across unmount.</strong> <code>unmountingChatRestoresTheExactOffset</code> passes for <code>if</code> removal, <code>.id</code> replacement, interrupted restore and TUI (<code>.lf/scratch/compress-tests.log</code>, 10 tests in 3 suites).</li>
+  <li><strong>Met — read restart between unmount and remount.</strong> <code>switchingWorkOrSessionRestoresTheChatOffsetAfterRestartingTheRead</code> passes for both a Work switch and a Session switch through a real <code>WorkWindowView</code>.</li>
+  <li><strong>Met — other window undisturbed.</strong> <code>leavingChatKeepsTheOtherWindowInPlace</code>.</li>
+  <li><strong>Met — following latest stays on the tail.</strong> <code>detachedReadingPlace</code> is <code>nil</code> while following, so teardown arms nothing.</li>
+  <li><strong>Deferred to a person — native walkthrough</strong> of the interactive demo (sidebar, Session switcher, <code>⌘⇧G</code> on a live Desktop). Headless runs cannot do it.</li>
 </ul>
 
-<h2>Biggest mismatch: an unmount can overwrite a restore that never landed</h2>
+<h2>Biggest mismatch, now closed: one concept in two fields</h2>
 
-<p>The plan's <code>chatUnmounted(at:)</code> saved whatever the scroll view showed at teardown. A remounted Chat first lays out at the tail (<code>.defaultScrollAnchor(.bottom)</code>) and jumps to the saved place from an async <code>.task</code>, which waits until <code>visible.targets</code> is non-empty:</p>
-
-<lf-file path="swift/Loopflow/Views/Chat/SessionChatView.swift" lines="421-423"></lf-file>
-
-<p>Step through three Works with <code>⌘[</code> faster than that task runs and the middle Chat is dismantled while still sitting at the tail with the restore armed. The plan as written would replace the good saved offset with the tail's top row. What someone sees: come back later and the Chat is near the bottom, detached, with <strong>Latest</strong> showing — neither where they were nor following.</p>
-
-<p>The deeper rule is already in the model: every way a person moves the transcript clears the pending restore.</p>
-
-<lf-file path="swift/Loopflow/Views/Chat/SessionChatModel.swift" lines="757-763"></lf-file>
-
-<p>So <code>restoringPlace != nil</code> at teardown means nobody has scrolled since it was armed, and the saved place is still the truth.</p>
+<p>Before this branch the "land here" instruction lived in an observed <code>restoringPlace</code> and an unobserved <code>chatViewport</code>, and four functions had to remember to clear the second when they changed the first. A newer iPhone handoff could inherit a pixel offset measured for a different row. At HEAD it is one value, so the stale-offset case has no representation.</p>
 
 <lf-component name="before-after">
   <div slot="before">
-    <p><strong>Plan before this review (proposed, not built)</strong></p>
-<pre><code>func chatUnmounted(at viewport: SavedViewport?) {
-    guard !isFollowingLatest, let place = detachedReadingPlace else {
-        chatViewport = nil
-        return
-    }
-    chatViewport = viewport
-    restoringPlace = place
-}
-// plus chatViewport = nil in followContinuity,
-// setFollowingLatest, applyReadingHandoff</code></pre>
+    <p><strong>Base</strong> — two fields, one of them invisible to SwiftUI</p>
+    <lf-file path="swift/Loopflow/Views/Chat/SessionChatModel.swift" lines="165-170" rev="base"></lf-file>
   </div>
   <div slot="after">
-    <p><strong>Plan now (proposed, not built)</strong></p>
-<pre><code>var restoringPlace: ChatItemKey? {
-    didSet { if restoringPlace != oldValue { chatViewport = nil } }
-}
-
-func chatUnmounted(at viewport: SavedViewport?) {
-    // A restore that never landed is still the place.
-    guard restoringPlace == nil, let place = detachedReadingPlace else { return }
-    restoringPlace = place
-    chatViewport = viewport
-}</code></pre>
+    <p><strong>HEAD</strong> — one pair; replacing the place drops the offset by construction</p>
+    <lf-file path="swift/Loopflow/Views/Chat/SessionChatModel.swift" lines="165-169"></lf-file>
   </div>
 </lf-component>
+
+<p>The whole unmount rule is five lines, and the same function serves TUI return when the terminal has no better destination:</p>
+
+<lf-diff path="swift/Loopflow/Views/Chat/TranscriptScroll.swift" lines="68-75">
+  <lf-note line="71">A restore still pending means nobody scrolled since it was armed (every scroll clears it), so the earlier place is still true. Without this, rapid <code>⌘[</code> replaced row 44 at 20 pt with row 60 at 16 pt.</lf-note>
+  <lf-note line="72">Window-scoped on purpose: during <code>.id</code> replacement the incoming scroll view shares the window and must not count as "elsewhere". Sound because <code>WorkPanes.open</code> never holds one Session twice.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/Loopflow/Views/Chat/TranscriptScroll.swift" lines="16-23">
+  <lf-note line="18">Row markers leave the table when AppKit detaches them, not when SwiftUI dismantles them. That is what lets the stack marker still measure rows when SwiftUI tears children down first.</lf-note>
+</lf-diff>
+
+<h2>Noun verdicts</h2>
+<table>
+  <thead><tr><th>Noun</th><th>Verdict</th></tr></thead>
+  <tbody>
+    <tr><td><code>restoringPlace</code>, <code>chatViewport</code></td><td>Collapsed into <code>pendingRestore</code>.</td></tr>
+    <tr><td><code>saveChatViewport()</code> and its call in <code>setMode(.tui)</code></td><td>Deleted. TUI is one more unmount.</td></tr>
+    <tr><td><code>mountedScrollView</code> (key-window guess)</td><td>Deleted. The dismantling marker names its own scroll view.</td></tr>
+    <tr><td><code>tuiEntry</code></td><td>Survives: it answers "did the terminal move", which no Chat state can.</td></tr>
+    <tr><td><code>restoredViewport</code> (view <code>@State</code>)</td><td>Survives: it is the restore <em>after</em> it landed, held while the lazy stack is still revising row origins. Different lifetime from the pending one.</td></tr>
+  </tbody>
+</table>
 
 <h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="1 · A pending restore survives an unmount" recommendation="Fix here">
-  <p><em>This work.</em> Applied to <code>plan.md</code>: the <code>restoringPlace == nil</code> guard above, plus a test that unmounts a remounted Chat before its restore settles and expects the original offset on the next mount. Reasoned from code; no build exists to reproduce it yet, so the failing-first test is the proof.</p>
+<lf-component name="decision" id="f1" title="Teardown capture rests on undocumented SwiftUI ordering" recommendation="Drop">
+  <p><em>Note, carried from plan review.</em> Rows stay attached to the outgoing <code>NSScrollView</code> through <code>dismantleNSView</code>; nothing in SwiftUI promises it. If an OS release changes that, someone sees the right message but not the exact line (passage-level restore), and the <code>if</code> / <code>.id</code> tests go red. The alternative — capture at scroll idle — also covers <code>⌘W</code> but goes stale when layout moves the clip without a scroll. Keep as built.</p>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="2 · The pixel offset lives and dies with the place it refines" recommendation="Fix here">
-  <p><em>This work.</em> The plan listed <code>chatViewport</code> as "only non-nil while <code>restoringPlace != nil</code>" and enforced it by hand in three functions plus one line in the view. Applied to <code>plan.md</code>: <code>restoringPlace</code>'s <code>didSet</code> clears the viewport when the key changes (same pattern as <code>lastVisibleKey</code> two lines above it), and the manual clears go. A handoff to the same item now keeps the offset, which is correct. Reversible; the heavier alternative is one <code>(place, viewport?)</code> value, which renames about ten sites for the same behavior.</p>
-  <lf-file path="swift/Loopflow/Views/Chat/SessionChatModel.swift" lines="165-170"></lf-file>
+<lf-component name="decision" id="f2" title="Two answers to “is this Chat mounted elsewhere”" recommendation="File Task">
+  <p><em>Separate outcome, about a day.</em> <code>hasOtherWindow</code> reads marker windows; <code>SessionTranscriptStore.hosts</code> counts hosts. The model does not know its store, and <code>onDisappear</code> vs <code>dismantleNSView</code> order is unprobed. Related, older than this branch: returning from TUI in one window while a second window shows the same Chat arms the shared restore with no window check, so the second window jumps to the Session's last reported row. Before this branch it did the same via <code>restoringPlace = detachedReadingPlace</code>. One owner for "mounted elsewhere" would fix both.</p>
 </lf-component>
 
-<lf-component name="decision" id="f3" title="3 · Test the path that differs from ⌘⇧G: the read stops and restarts" recommendation="Fix here">
-  <p><em>This work.</em> Under <code>⌘⇧G</code> the pane's host stays registered as <code>.terminal</code> and the transcript keeps reading. A Work or Session switch removes the last host, so the store stops reading and marks the transcript stale; remount starts a fresh read over cached rows.</p>
-  <lf-file path="swift/LoopflowMac/SessionTranscriptStore.swift" lines="178-192"></lf-file>
-  <p>The planned tests remount a bare <code>SessionChatView</code> over a static model, so they pass even if the restore breaks when rows are replaced mid-restore. The plan had a store-level test as optional; it is now required: between unmount and remount the reading goes unavailable-with-last-good and then fresh, and the offset is still exact.</p>
-</lf-component>
-
-<lf-component name="decision" id="f4" title="4 · Teardown capture leans on undocumented SwiftUI ordering" recommendation="Drop">
-  <p><em>Note, deferred to ship-review.</em> Reading the viewport inside <code>dismantleNSView</code> is exact, and the spike shows rows still attached at that moment. Apple documents none of it. The alternative — capture at scroll idle and after paging keys — needs no teardown hook and would cover <code>⌘W</code>, but goes stale whenever layout moves the clip without a scroll (streaming above, a diff expanding). Both are defensible; the probed one stays, pinned by the <code>if</code> and <code>.id</code> unmount tests. If an OS update breaks the ordering, the failure is graceful: no viewport, passage-level restore.</p>
-</lf-component>
-
-<lf-component name="decision" id="f5" title="5 · Two answers to 'is this Chat mounted elsewhere'" recommendation="Drop">
-  <p><em>Separate outcome, small (about a day with tests).</em> The plan's <code>hasOtherWindow(excluding:)</code> asks AppKit marker windows; the store already tracks hosts.</p>
-  <lf-file path="swift/LoopflowMac/SessionTranscriptStore.swift" lines="104-107"></lf-file>
-  <p>They cannot merge cheaply: the model lives in the shared library and does not know its store, and <code>onDisappear</code> versus <code>dismantleNSView</code> order is unprobed. The guard stays because without it, switching Work in one window would scroll a second window on the same Session to the first window's offset — a regression this Task would introduce. The comment at line 105 says zoom mounts a replacement host; the plan's probe says zoom no longer unmounts. One of them is stale.</p>
-</lf-component>
-
-<lf-component name="decision" id="f6" title="6 · ⌘W and reopen still lands on the tail while detached" recommendation="File Task">
-  <p><em>Separate outcome, already excluded by the plan.</em> After this Task, a place is restored only if something armed it at unmount. Close the window and nothing does, so reopening shows the tail with <strong>Latest</strong>. The smaller concept is "a Chat that mounts while detached restores its place" — arm on mount, and let unmount only record pixels. That gives <code>⌘W</code> passage-level restore for free and makes a failed capture harmless. Cost: the shared view mounts on iOS too, so the iOS navigation path needs its own check.</p>
+<lf-component name="decision" id="f3" title="⌘W then reopen lands on the tail while detached" recommendation="File Task">
+  <p><em>Separate outcome.</em> The hosting view leaves its window before <code>dismantleNSView</code>, so nothing is captured. Arming the restore on mount (unmount only records pixels) would give passage-level restore after window close and make any failed capture harmless. The shared view also mounts on iOS, so that path needs its own check. The guide does not promise this case.</p>
 </lf-component>
 
 <h2>Open questions</h2>
-<p>None that block. The four assumptions in <code>.lf/scratch/questions.md</code> stand; two more were added for findings 1–2. No choice here is irreversible: all state is in memory, with no schema, wire, or storage change.</p>
+<p>None that cannot be undone. No storage, schema or wire shape changed; the exact offset lives in memory for the Desktop session only, and the guide says so.</p>

@@ -57,10 +57,14 @@ Passes new SwiftUI unmount/remount tests (`if` removal and `.id` replacement, ta
 - **Surfaces and themes.** No new `LoopflowDesign` primitives, surfaces, or colors; neutral across all 24 bundled themes.
 - **Visual verification.** Run `uv run python scripts/loopflow-dev.py screenshots` and inspect the rendered Chat PNGs in `Loopflow Dark`, `Loopflow Light`, and `Terracotta` to confirm nothing shifted at rest; behavioral restore is verified by `SessionChatViewTests` and the Desktop walkthrough.
 
+## Review targets
+
+None open. Built concept review pass 1 (`.lf/scratch/concept-review.html`) at `dbc7a48725`: pending restore is one value, the scroll bridge owns leaving, and the focused suites pass. Native interactive walkthrough is left to a person.
+
 ## Deferred findings
 
-From concept review (plan stage, `.lf/scratch/concept-review.html`). None blocks `implement`; `ship-review` decides each.
+From concept review (`.lf/scratch/concept-review.html`). None blocks the outcome; `ship-review` decides each.
 
-- **Teardown capture depends on undocumented SwiftUI ordering.** Rows stay attached during `dismantleNSView` in the spike, but nothing documents it. Alternative: capture at scroll idle and after paging keys, with no teardown hook, which would also cover `⌘W` but goes stale when layout moves the clip without a scroll. Kept the probed approach; failure mode is passage-level restore. The `if` and `.id` unmount tests are the tripwire.
-- **Two answers to "mounted elsewhere".** `hasOtherWindow(excluding:)` reads marker windows; `SessionTranscriptStore.hosts` already counts hosts. Not merged: the model does not know its store, and `onDisappear` vs `dismantleNSView` order is unprobed. Separate outcome, about a day.
+- **Teardown capture depends on undocumented SwiftUI ordering.** Rows stay attached during `dismantleNSView`, but nothing documents it. Alternative: capture at scroll idle and after paging keys, with no teardown hook, which would also cover `⌘W` but goes stale when layout moves the clip without a scroll. Kept as built; failure mode is passage-level restore. The `if` and `.id` unmount tests are the tripwire.
+- **Two answers to "mounted elsewhere".** `hasOtherWindow(excluding:)` reads marker windows; `SessionTranscriptStore.hosts` already counts hosts. Not merged: the model does not know its store, and `onDisappear` vs `dismantleNSView` order is unprobed. The window-scoped check relies on `WorkPanes.open` never holding one Session twice. Same gap, older than this branch: `returnToChat` in one window arms the shared restore with no window check, so a second window on that Chat jumps to the last reported row. Separate outcome, about a day.
 - **`⌘W` and reopen lands on the tail while detached.** Arming the restore on mount (unmount only records pixels) would give passage-level restore after window close and make a failed capture harmless. The shared view also mounts on iOS, so that path needs its own check. Separate outcome.

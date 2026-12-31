@@ -1,0 +1,13 @@
+<h1>QA: Chat viewport restore (eb3867)</h1>
+<h2>Passed</h2>
+<ul>
+<li>scripts/test_desktop.sh --filter SessionChat: 86 tests, 2 suites, pass (unmount via if/.id, 4 cases; log .lf/scratch/qa-tests.log)</li>
+<li>--filter SessionTranscriptStore: 20 tests pass (TUI return restores passage or latest)</li>
+<li>Screenshots in Dark, Light, Terracotta rendered; chat at rest unchanged (Light and Terracotta inspected; no chrome added).</li>
+</ul>
+<h2>Not reached</h2>
+<ul>
+<li>Native interactive walkthrough (sidebar switch, Session switcher, ⌘⇧G in a real app): needs a display; covered only by offscreen real-WorkWindowView tests.</li>
+<li>⌘W window close, pane zoom resize: out of scope per questions.md.</li>
+</ul>
+<h2>Broken</h2><p>Nothing found; no fixes made.</p>

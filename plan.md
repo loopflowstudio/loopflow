@@ -5,12 +5,12 @@
 Native Review (Desktop and Mobile) keeps one `about:blank` policy with no sibling-file bridge for unstamped pages. When a rendered Review page references files beside it that fail to load, native Review shows one neutral `InlineCallout` directly above the page saying so and how to make them appear:
 
 > **Files beside this page did not load**
-> Review shows only what a page embeds: use data: URIs, or lf page build for PNG and JPEG under .lf/scratch/.
+> Embed files directly or use data: URIs. For PNG and JPEG files under .lf/scratch/, use lf page build.
 
 A page whose assets all load shows nothing. Rewriting the page to embed its files clears the notice on reload. The one Loopflow-owned producer of unstamped sibling-image pages (`scripts/loopflow-dev.py screenshots --catalog`) moves to `lf page build` in a separate follow-up Task under LOO-1270 after measuring 78-PNG open latency.
 
 **Headless acceptance check:**
-- Desktop WebKit: `scripts/test_desktop.sh --filter WorkReviewTests/reviewPageReportsMissingSiblingFilesAndClearsOnEmbed` — in a real `WebPage` with `ReviewPageRules.offline()`:
+- Desktop WebKit: `scripts/test_desktop.sh --filter WorkReviewTests/reviewPageReports` — in a real `WebPage` with `ReviewPageRules.offline()`:
   1. a page with one relative `<img>` shows the notice in the accessibility tree; reloading it with the image as a `data:` URI clears the notice;
   2. a page whose only sibling is a relative `<link rel="stylesheet">` (then `<iframe>`, `<video>`) shows the notice;
   3. a page with a runtime-inserted relative `<img>` shows the notice;
@@ -68,7 +68,7 @@ Probed directly on both `WebPage` and `WKWebView` with the offline `WKContentRul
 - `found == false` → no callout.
 - `found == true` → `InlineCallout(ReviewPageMissedFiles.sentence, detail: ReviewPageMissedFiles.detail, tone: .neutral)`:
   - sentence: `"Files beside this page did not load"`
-  - detail: `"Review shows only what a page embeds: use data: URIs, or lf page build for PNG and JPEG under .lf/scratch/."` (plain text — `InlineCallout` renders `Text(verbatim:)`, no Markdown backticks).
+  - detail: `"Embed files directly or use data: URIs. For PNG and JPEG files under .lf/scratch/, use lf page build."` (plain text — `InlineCallout` renders `Text(verbatim:)`, no Markdown backticks).
 
 **All Review hosts and sibling surfaces:**
 - **Desktop live Review** (`WorkReviewView` → `PageReader` → `TaskHTMLView`): shows notice above `WebView`, stacked below *Machine is away* with `Spacing.sm` when both apply; clears after 800 ms debounce when a rewrite embeds all files.
@@ -114,20 +114,8 @@ Probed directly on both `WebPage` and `WKWebView` with the offline `WKContentRul
 
 ## Passes
 
-1. **Detection, UI wiring, and WebKit tests (Desktop + Mobile)**
-   - Add `ReviewPageMissedFiles` to `swift/Loopflow/Views/ReviewPageRules.swift`: `install(in:)` registers `reviewMissedFile` in `.defaultClient` and one `atDocumentStart`, main-frame-only user script holding the capture-phase `error` listener (skipping `[data-lf-src]`, filtering empty, `#`, `//`, and scheme-prefixed values) and the `DOMContentLoaded` sweep (`link[rel~="stylesheet"][href]` with null `sheet`, `iframe[src]:not([srcdoc])`, `object[data]`, `video[src]`, `audio[src]`, `video > source[src]`, `audio > source[src]`); first hit posts once and removes the listener. The handler checks `isMainFrame` and sets `found`. Leave `ReviewPageLinks` untouched.
-   - `TaskHTMLView.show(_:)` creates one per document and assigns it with the `WebPage`; `MobileReviewPage` holds one per `html`. Both render the neutral `InlineCallout` above the browser when `found`. Add `.padding(Spacing.sm)` around `MobileReviewPage` in `WorkFileView` (`swift/LoopflowiOS/WorkPanelsView.swift`).
-   - Add the four headless WebKit cases above in `swift/LoopflowTests/WorkReviewTests.swift`, plus an iOS `WKWebView` test in `swift/LoopflowiOSTests/SessionChatTests.swift`.
-   - Verify with `scripts/test_desktop.sh --filter 'WorkReviewTests|DesignDisciplineTests|DesignRatchetTests'` and `uv run python scripts/check_swift_multiplatform_boundaries.py`.
-
-2. **Screenshots, docs check, and comment cleanup**
-   - Add `Scene.reviewMissedFiles` (`work-review-missed-files`, narrow & wide) to `swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift` and capture `MobileReviewPage` with missed files across `Loopflow Dark`, `Loopflow Light`, and `Terracotta` in `swift/LoopflowiOSTests/SessionChatTests.swift`.
-   - Run `uv run python scripts/loopflow-dev.py screenshots` and `uv run python scripts/test_ios.py --screenshots -only-testing:LoopflowiOSTests/SessionChatTests/testMobileReviewPageShowsMissedSiblingFilesNotice`, inspecting every affected PNG directly.
-   - Verify `docs/surfaces.md` still matches the shipped behavior, and fix line 1 of `rust/loopflow-execution/src/ops/review_evidence.rs`.
-
-## Docs updated
-
-- `docs/surfaces.md` — documented the native Review missed-sibling-files notice, reload clearing, detected tags, and detection/host limits under **Review pages**.
+1. Built in `965c5d2a09` — isolated, per-document notice on Desktop and Mobile. All 50 Desktop Review and Design tests, the Simulator test and the Swift boundary check passed.
+2. Built in `965c5d2a09` — guide and retention comment aligned. Inspected all nine PNGs in `.lf/scratch/screenshots/{desktop,ios}/` across Dark, Light and Terracotta. Desktop capture was scoped to the new scene, then the full fixture list was restored and rebuilt.
 
 ## Deferred findings
 

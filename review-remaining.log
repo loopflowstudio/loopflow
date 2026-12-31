@@ -1,0 +1,93 @@
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-31 08:25:12.157.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-31 08:25:12.159.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-31 08:25:12.159.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-31 08:25:12.159.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite WorkReviewTests started.
+◇ Test reviewRestoresLegacyPreferencesAndPreciseSelections() started.
+✔ Test reviewRestoresLegacyPreferencesAndPreciseSelections() passed after 0.002 seconds.
+◇ Test waveMergesByWorkWithoutReorderingAndKeepsPagesOnTheirMachine() started.
+✔ Test waveMergesByWorkWithoutReorderingAndKeepsPagesOnTheirMachine() passed after 0.059 seconds.
+◇ Test reviewKeepsEachMachinesPagesUntilItAnswersOrLeaves() started.
+✔ Test reviewKeepsEachMachinesPagesUntilItAnswersOrLeaves() passed after 0.001 seconds.
+◇ Test unnamedAwayPeerKeepsRetryWhenPhoneLinkWouldStayQuiet() started.
+✔ Test unnamedAwayPeerKeepsRetryWhenPhoneLinkWouldStayQuiet() passed after 0.001 seconds.
+◇ Test failedMachineLeavesSyncedLandingsVisibleAndDoesNotMeanEmpty() started.
+✔ Test failedMachineLeavesSyncedLandingsVisibleAndDoesNotMeanEmpty() passed after 0.042 seconds.
+◇ Test sessionCheckpointAddsAnUnwalkedPageWithoutAnnouncingWaiting() started.
+✔ Test sessionCheckpointAddsAnUnwalkedPageWithoutAnnouncingWaiting() passed after 0.406 seconds.
+◇ Test answeringClearsWaitingEvenWhenReviewReloadFails() started.
+✔ Test answeringClearsWaitingEvenWhenReviewReloadFails() passed after 0.185 seconds.
+◇ Test wideReviewReadsTheSelectedMachineAndWorkspaceWhenPathsCollide() started.
+✔ Test wideReviewReadsTheSelectedMachineAndWorkspaceWhenPathsCollide() passed after 0.119 seconds.
+◇ Test countsOnlyNotesForThisPage() started.
+✔ Test countsOnlyNotesForThisPage() passed after 0.001 seconds.
+◇ Test queuedNotesNameTheDestinationWhenKnown() started.
+✔ Test queuedNotesNameTheDestinationWhenKnown() passed after 0.001 seconds.
+◇ Test terminalInsertsOnlyIntoAReadyPrompt() started.
+[GhosttyManager] CoreVideo display link unavailable (-6661); using timer rendering
+✔ Test terminalInsertsOnlyIntoAReadyPrompt() passed after 1.394 seconds.
+◇ Test terminalCountsBothPageAndChangesNotes() started.
+✔ Test terminalCountsBothPageAndChangesNotes() passed after 0.012 seconds.
+◇ Test terminalLineFlattensTheEntireDraftAndLeavesRoomToType() started.
+✔ Test terminalLineFlattensTheEntireDraftAndLeavesRoomToType() passed after 0.001 seconds.
+◇ Test onlyAcceptedInsertionsConsumeNotesAndMarks() started.
+✔ Test onlyAcceptedInsertionsConsumeNotesAndMarks() passed after 0.001 seconds.
+◇ Test reviewTracksThePageQueueWithoutReloading(fromWave:unbound:) started.
+◇ Test case passing 2 arguments fromWave → false, unbound → false to reviewTracksThePageQueueWithoutReloading(fromWave:unbound:) started.
+◇ Test case passing 2 arguments fromWave → true, unbound → false to reviewTracksThePageQueueWithoutReloading(fromWave:unbound:) started.
+◇ Test case passing 2 arguments fromWave → true, unbound → true to reviewTracksThePageQueueWithoutReloading(fromWave:unbound:) started.
+✔ Test reviewTracksThePageQueueWithoutReloading(fromWave:unbound:) with 3 test cases passed after 1.015 seconds.
+◇ Test pageAnnouncesStatusAndMetadataOnce(waiting:machine:value:) started.
+◇ Test case passing 3 arguments waiting → true, machine → "", value → "Waiting" to pageAnnouncesStatusAndMetadataOnce(waiting:machine:value:) started.
+◇ Test case passing 3 arguments waiting → true, machine → "Studio Mac", value → "Waiting · Studio Mac" to pageAnnouncesStatusAndMetadataOnce(waiting:machine:value:) started.
+◇ Test case passing 3 arguments waiting → false, machine → "Studio Mac", value → "Studio Mac" to pageAnnouncesStatusAndMetadataOnce(waiting:machine:value:) started.
+◇ Test case passing 3 arguments waiting → false, machine → "", value → "" to pageAnnouncesStatusAndMetadataOnce(waiting:machine:value:) started.
+✔ Test pageAnnouncesStatusAndMetadataOnce(waiting:machine:value:) with 4 test cases passed after 0.039 seconds.
+◇ Test reviewPageNavigatesToAnchorsAndHandsOffWebLinks() started.
+✔ Test reviewPageNavigatesToAnchorsAndHandsOffWebLinks() passed after 0.222 seconds.
+◇ Test pageArrivesAtFragmentAndChangesItInPlace() started.
+✔ Test pageArrivesAtFragmentAndChangesItInPlace() passed after 0.233 seconds.
+◇ Test repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork(remote:) started.
+◇ Test case passing 1 argument remote → true to repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork(remote:) started.
+◇ Test case passing 1 argument remote → false to repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork(remote:) started.
+✔ Test repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork(remote:) with 2 test cases passed after 1.495 seconds.
+◇ Test narrowReviewOpensLandedWorkAndReturnsToTheWaveList() started.
+✔ Test narrowReviewOpensLandedWorkAndReturnsToTheWaveList() passed after 0.128 seconds.
+◇ Test confirmedMergesRespectTimeIdTiesAndTheLoadedTail() started.
+✔ Test confirmedMergesRespectTimeIdTiesAndTheLoadedTail() passed after 0.001 seconds.
+◇ Test aCompletedCursorCanReturnAsTheLastLandingOnAnEarlierPage() started.
+✔ Test aCompletedCursorCanReturnAsTheLastLandingOnAnEarlierPage() passed after 0.001 seconds.
+◇ Test inlineCompletionAsksBeforeSettlingOpenChildren(merged:) started.
+◇ Test case passing 1 argument merged → false to inlineCompletionAsksBeforeSettlingOpenChildren(merged:) started.
+◇ Test case passing 1 argument merged → true to inlineCompletionAsksBeforeSettlingOpenChildren(merged:) started.
+✔ Test inlineCompletionAsksBeforeSettlingOpenChildren(merged:) with 2 test cases passed after 0.641 seconds.
+◇ Test inlineCompletionKeepsSelectionAndUndoRestoresTheOpenGroup() started.
+✔ Test inlineCompletionKeepsSelectionAndUndoRestoresTheOpenGroup() passed after 0.490 seconds.
+◇ Test reopenedWorkReturnsToOpenMergedAcrossReloadsAndOutsideReopens() started.
+✔ Test reopenedWorkReturnsToOpenMergedAcrossReloadsAndOutsideReopens() passed after 0.476 seconds.
+◇ Test confirmedChangesStandUntilTheWorkListCatchesUp() started.
+✔ Test confirmedChangesStandUntilTheWorkListCatchesUp() passed after 0.649 seconds.
+◇ Test completingTheCursorKeepsDetailAndDoesNotSkipNewerLandings() started.
+✔ Test completingTheCursorKeepsDetailAndDoesNotSkipNewerLandings() passed after 0.300 seconds.
+◇ Test openOnlyPageStillOffersEarlierAndDisablesCompletionOffline() started.
+✔ Test openOnlyPageStillOffersEarlierAndDisablesCompletionOffline() passed after 0.183 seconds.
+◇ Test followUpKeepsTheNoteAndFallsBackToTheRepositoryWithoutStartingARun() started.
+✔ Test followUpKeepsTheNoteAndFallsBackToTheRepositoryWithoutStartingARun() passed after 0.001 seconds.
+◇ Test landedLinksKeepTheHeaderSeparateFromTheSummary(pr:valid:) started.
+◇ Test case passing 2 arguments pr → "https://github.com/team/repo/pull/42", valid → true to landedLinksKeepTheHeaderSeparateFromTheSummary(pr:valid:) started.
+◇ Test case passing 2 arguments pr → "https://user@github.com/team/repo/pull/42", valid → false to landedLinksKeepTheHeaderSeparateFromTheSummary(pr:valid:) started.
+◇ Test case passing 2 arguments pr → "mailto:team@example.com", valid → false to landedLinksKeepTheHeaderSeparateFromTheSummary(pr:valid:) started.
+◇ Test case passing 2 arguments pr → "file:///tmp/test", valid → false to landedLinksKeepTheHeaderSeparateFromTheSummary(pr:valid:) started.
+✔ Test landedLinksKeepTheHeaderSeparateFromTheSummary(pr:valid:) with 4 test cases passed after 0.106 seconds.
+◇ Test olderLandingReadsRemoteProofAndCreatesOnlyAfterConfirmation() started.
+✔ Test olderLandingReadsRemoteProofAndCreatesOnlyAfterConfirmation() passed after 0.520 seconds.
+◇ Test retainedPageReturnsToLandingAndRetrySuppliesRevertCommit() started.
+✔ Test retainedPageReturnsToLandingAndRetrySuppliesRevertCommit() passed after 0.782 seconds.
+✔ Suite WorkReviewTests passed after 9.517 seconds.
+✔ Test run with 32 tests in 1 suite passed after 9.517 seconds.

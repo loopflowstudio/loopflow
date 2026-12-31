@@ -99,6 +99,7 @@ main.lf-page {
   padding: 44px 24px max(168px, var(--lf-dock-room, 0px));
 }
 
+html.lf-retained main.lf-page { padding-bottom: 44px; }
 main.lf-page img { max-width: 100%; height: auto; display: block; }
 .lf-image-error { color: var(--lf-text-secondary); font-size: 13px; }
 
@@ -485,6 +486,7 @@ a[href]:focus-visible,
 }
 
 .lf-code-table tr.lf-code-row td.lf-ln { cursor: pointer; }
+html.lf-retained .lf-code-table tr.lf-code-row td.lf-ln { cursor: default; }
 
 .lf-code-table tr.lf-code-row td.lf-ln-old,
 .lf-code-table tr.lf-code-row td.lf-ln-single {
@@ -691,6 +693,15 @@ button.lf-btn-quiet[aria-pressed="true"] {
   font-family: var(--lf-font-sans);
   font-size: 14px;
   resize: vertical;
+}
+
+html.lf-retained :is(button, textarea, input):disabled {
+  color: var(--lf-text-secondary);
+  -webkit-text-fill-color: currentColor;
+  opacity: 1;
+  background: var(--lf-surface-muted);
+  border-color: var(--lf-border);
+  cursor: default;
 }
 
 /* Direct action confirmation & receipt */
@@ -1153,165 +1164,197 @@ button.lf-mark-number {
 <main class="lf-page">
 <h1>Concept review — answers on kept Review pages</h1>
 
-<p>Area: how an answer given on a compiled Review page survives into the copy Loopflow keeps
-after the Work lands, on one Machine where most checkpoints are answered by a Session standing
-in for a person. Plan review: no code exists yet (<code data-no-check>HEAD</code> is the checkout base).
-<code>.lf/scratch/plan.md</code> has no <code>## Review targets</code> yet; this pass adds them.</p>
+<p>Area: how an answer given on a compiled Review page survives into the copy Loopflow keeps after
+the Work lands, on one Machine where most checkpoints are answered by a Session standing in for a
+person. Built review at <code data-no-check>a3231dc279</code> (five commits over
+<code data-no-check>main</code>). Decision: <strong>advance</strong>.</p>
 
 <h2>Verdict</h2>
 
-<p>The plan's data model is right: <code>steers</code> stays the one reply record, the kept page's
-<code>#lf-page</code> stamp carries matched answers, and nothing new is stored. Both live reply
-paths (browser loopback and Desktop/Mobile Chat) write a steer, so the record exists whenever a
-control is used.</p>
+<p>The code matches the model the plan chose. <code>steers</code> is still the only reply record,
+the kept page's <code>#lf-page</code> stamp carries the matched answers, and the page's own embedded
+runtime draws them. No store, migration, wire DTO or Swift view was added. All four review targets
+hold.</p>
 
-<p>The mismatch is in what counts as an answer. In the domain, a card is answered when someone
-decides it. In the plan, a card is answered only when the decision was sent through the page's own
-button. On this Machine those are different populations, and the second one is empty.</p>
+<p>The one concept that still does not line up is the one named before the code existed: a card is
+<em>decided</em> whenever someone writes a decision, but it is <em>answered</em> on the kept page
+only when the decision went through the page's control. On this Machine the second set is still
+empty, and this Task does not change that. It is stated in the docs and filed as the next
+outcome.</p>
+
+<h2>Review targets</h2>
+
+<table>
+  <thead><tr><th>Target</th><th>Verdict</th><th>Evidence</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>1. A reply from the real emitter round-trips</td>
+      <td>Met</td>
+      <td><code>work_review_retains_review_pages_and_fetches_remote_pr_body</code> runs the page
+      runtime in node, clicks a choice, two multiselect options and types a question answer, takes
+      the dock's <strong>Preview</strong> text, stores it as a Task comment, then merges, prunes and
+      reads the kept page. The stamp holds <code>Accept</code>, <code>UI, Store</code> and
+      <code>No duplicate replies.</code> Passed here (22 s).</td>
+    </tr>
+    <tr>
+      <td>2. Fixtures use the store's reply shape; the measurement uses the same rules</td>
+      <td>Met</td>
+      <td>Unit fixtures carry the <code>Comment 123 by Reviewer:</code> wrapper, a numbered
+      three-item line and labels containing <code>: </code>. <code>.lf/scratch/measure.py</code>
+      loads the production SQL from <code>steers.rs</code> and applies the same boundary, longest
+      option and duplicate-reference rules. Rerun now: 496 pages, 332 with controls in 174 Works,
+      1,187 controls, 0 matched.</td>
+    </tr>
+    <tr>
+      <td>3. No matching reply changes only <code>"answers":[]</code></td>
+      <td>Met</td>
+      <td><code>answer_stamp_is_script_safe_and_optional_within_the_budget</code> keeps a page with
+      the reply <code>Accepted 1a and 2a</code> and compares the whole output to the no-answers
+      output with that one insertion.</td>
+    </tr>
+    <tr>
+      <td>4. Docs say which answers are kept</td>
+      <td>Met</td>
+      <td><code>docs/work.md</code> and <code>docs/surfaces.md</code> both say a prose comment or a
+      reply pasted into a terminal leaves the card unanswered.</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>Also run here and passing: <code>work_replies</code> (storage, 1 test),
+<code>ops::review_evidence::</code> (11 tests),
+<code>page_runtime_renders_retained_pages_as_records</code>. Not run here: the Swift snapshot
+tests; the earlier pass inspected six Desktop and three iOS captures, and nothing under
+<code>swift/</code> or the page assets changed since.</p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
-  <thead><tr><th>Domain concept</th><th>In code today</th><th>After the plan</th><th>Aligned?</th></tr></thead>
+  <thead><tr><th>Domain concept</th><th>In code at HEAD</th><th>Aligned?</th></tr></thead>
   <tbody>
     <tr>
       <td>Answer to a control</td>
-      <td>Structured page state (<code>state.choices</code>, <code>multiselects</code>, <code>questions</code>) until send; then one line of prose inside a steer. The structure is discarded.</td>
-      <td>Re-derived at retention by matching steer text against <code>controls[].reference</code> and <code>options[].reply</code>.</td>
-      <td>Yes for replies sent from a control. The matcher is the inverse of the emitter below and must be tested against it.</td>
+      <td>One <code>Answer {kind, id, values}</code> for all three kinds, derived at keep time by
+      matching reply text against the stamp's <code>reference</code> and option
+      <code>reply</code> strings. <code>values</code> holds button values, which is what the
+      runtime compares.</td>
+      <td>Yes. The matcher is the inverse of the emitter and is tested against it.</td>
     </tr>
     <tr>
       <td>Decision on a card</td>
-      <td>Whatever a person or stand-in Session writes: a control reply, or prose such as <code>Accepted 1a (…) and 2a (…)</code>.</td>
       <td>Only the control-reply form is read.</td>
-      <td><strong>No.</strong> See the biggest mismatch.</td>
+      <td><strong>No, by recorded scope.</strong> See below.</td>
     </tr>
     <tr>
       <td>Reply record</td>
-      <td><code>steers</code> (Task, Wave, Session rows).</td>
-      <td>Same table, one read-only query per checkout.</td>
+      <td><code>read_work_replies_at</code>: one read-only snapshot of <code>steers</code> for the
+      Work and the Sessions it owns; latest revision, not retracted, Loopflow-generated sources
+      excluded.</td>
       <td>Yes. No second store.</td>
     </tr>
     <tr>
       <td>Kept page</td>
-      <td>Self-contained HTML; the runtime that reads the stamp is embedded when the page is built.</td>
-      <td><code>retained.answers</code> added by the keeper.</td>
-      <td>Yes, with one skew: a page built by an older <code>lf</code> and kept by a newer one gets answers stamped that its embedded runtime ignores. Added to the plan's absent states.</td>
+      <td><code>retained: {unkept, answers?}</code> inside the page; each page reads its own stamp
+      with its own runtime.</td>
+      <td>Yes. The shape can change for later pages without touching old ones.</td>
     </tr>
     <tr>
       <td>Choice vs multiselect</td>
-      <td>Two state maps, one reply grammar (values joined by <code>", "</code>).</td>
-      <td>Two matchers.</td>
-      <td>Collapsed in the plan: one option-list matcher; a choice accepts exactly one option.</td>
+      <td>One option-list matcher; a choice accepts exactly one option. One
+      <code>selectButtons</code> in the runtime now serves live and kept pages.</td>
+      <td>Yes.</td>
+    </tr>
+    <tr>
+      <td>Answers unknown vs none</td>
+      <td>Key absent when the read failed or the answers did not fit; <code>[]</code> when replies
+      were read and none matched.</td>
+      <td>Yes, with one soft spot (finding 6).</td>
     </tr>
   </tbody>
 </table>
 
-<p>The emitter the matcher inverts. The Swift side builds the reply from the stamp; the page
-runtime builds the same string from the DOM:</p>
-
-<div class="lf-codeblock" data-path="swift/Loopflow/Models/ReviewPage.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Models/ReviewPage.swift</span><span class="lf-codeblock-range">:43-52</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>        func reply(for selection: [String]) -&gt; String? {</td></tr>
-<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>            guard !selection.isEmpty else { return nil }</td></tr>
-<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>            let answer = if kind == .question {</td></tr>
-<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>                Self.oneLine(selection[0])</td></tr>
-<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>            } else {</td></tr>
-<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>                selection.map { value in options.first { $0.value == value }?.reply ?? Self.oneLine(value) }</td></tr>
-<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>                    .joined(separator: &quot;, &quot;)</td></tr>
-<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td>            return answer.isEmpty ? nil : reference + answer</td></tr>
-<tr class="lf-code-row" data-line="52"><td class="lf-ln lf-ln-single">52</td><td>        }</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/review_evidence.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/review_evidence.rs</span><span class="lf-codeblock-range">:119-156</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="119"><td class="lf-ln lf-ln-single">119</td><td>fn recorded_answers&lt;&#39;a&gt;(</td></tr>
+<tr class="lf-code-row" data-line="120"><td class="lf-ln lf-ln-single">120</td><td>    controls: &amp;&#39;a [serde_json::Value],</td></tr>
+<tr class="lf-code-row" data-line="121"><td class="lf-ln lf-ln-single">121</td><td>    replies: &amp;&#39;a [String],</td></tr>
+<tr class="lf-code-row" data-line="122"><td class="lf-ln lf-ln-single">122</td><td>) -&gt; Vec&lt;Answer&lt;&#39;a&gt;&gt; {</td></tr>
+<tr class="lf-code-row" data-line="123"><td class="lf-ln lf-ln-single">123</td><td>    if replies.is_empty() {</td></tr>
+<tr class="lf-code-row" data-line="124"><td class="lf-ln lf-ln-single">124</td><td>        return Vec::new();</td></tr>
+<tr class="lf-code-row" data-line="125"><td class="lf-ln lf-ln-single">125</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="126"><td class="lf-ln lf-ln-single">126</td><td>    // Replies identify controls by reference. Even a malformed sibling can make it ambiguous.</td></tr>
+<tr class="lf-code-row" data-line="127"><td class="lf-ln lf-ln-single">127</td><td>    let mut counts = HashMap::new();</td></tr>
+<tr class="lf-code-row" data-line="128"><td class="lf-ln lf-ln-single">128</td><td>    for reference in controls.iter().filter_map(|c| c.get(&quot;reference&quot;)?.as_str()) {</td></tr>
+<tr class="lf-code-row" data-line="129"><td class="lf-ln lf-ln-single">129</td><td>        *counts.entry(reference).or_insert(0) += 1;</td></tr>
+<tr class="lf-code-row" data-line="130"><td class="lf-ln lf-ln-single">130</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="131"><td class="lf-ln lf-ln-single">131</td><td>    controls</td></tr>
+<tr class="lf-code-row" data-line="132"><td class="lf-ln lf-ln-single">132</td><td>        .iter()</td></tr>
+<tr class="lf-code-row" data-line="133"><td class="lf-ln lf-ln-single">133</td><td>        .filter_map(|entry| Control::deserialize(entry).ok())</td></tr>
+<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>        .filter(|c| !c.reference.is_empty() &amp;&amp; counts.get(c.reference) == Some(&amp;1))</td></tr>
+<tr class="lf-code-row" data-line="135"><td class="lf-ln lf-ln-single">135</td><td>        .filter_map(|c| c.latest_answer(replies))</td></tr>
+<tr class="lf-code-row" data-line="136"><td class="lf-ln lf-ln-single">136</td><td>        .collect()</td></tr>
+<tr class="lf-code-row" data-line="137"><td class="lf-ln lf-ln-single">137</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td></td></tr>
+<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>impl&lt;&#39;a&gt; Control&lt;&#39;a&gt; {</td></tr>
+<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>    fn latest_answer(&amp;self, replies: &amp;&#39;a [String]) -&gt; Option&lt;Answer&lt;&#39;a&gt;&gt; {</td></tr>
+<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>        for reply in replies.iter().rev() {</td></tr>
+<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>            for (offset, reference) in reply.rmatch_indices(self.reference) {</td></tr>
+<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>                if offset != 0 &amp;&amp; !reply[..offset].ends_with(char::is_whitespace) {</td></tr>
+<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>                    continue;</td></tr>
+<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td>                if let Some(values) = self.values(&amp;reply[offset + reference.len()..]) {</td></tr>
+<tr class="lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td>                    return Some(Answer {</td></tr>
+<tr class="lf-code-row" data-line="148"><td class="lf-ln lf-ln-single">148</td><td>                        kind: self.kind,</td></tr>
+<tr class="lf-code-row" data-line="149"><td class="lf-ln lf-ln-single">149</td><td>                        id: self.id,</td></tr>
+<tr class="lf-code-row" data-line="150"><td class="lf-ln lf-ln-single">150</td><td>                        values,</td></tr>
+<tr class="lf-code-row" data-line="151"><td class="lf-ln lf-ln-single">151</td><td>                    });</td></tr>
+<tr class="lf-code-row" data-line="152"><td class="lf-ln lf-ln-single">152</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="153"><td class="lf-ln lf-ln-single">153</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="154"><td class="lf-ln lf-ln-single">154</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="155"><td class="lf-ln lf-ln-single">155</td><td>        None</td></tr>
+<tr class="lf-code-row" data-line="156"><td class="lf-ln lf-ln-single">156</td><td>    }</td></tr>
 </tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow-definitions/src/builtins/page/runtime.js"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-definitions/src/builtins/page/runtime.js</span><span class="lf-codeblock-range">:574-586</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="574"><td class="lf-ln lf-ln-single">574</td><td>    function pushControl(tag, attr, key, label, val, remove) {</td></tr>
-<tr class="lf-code-row" data-line="575"><td class="lf-ln lf-ln-single">575</td><td>      const summary = label + &quot;: &quot; + val;</td></tr>
-<tr class="lf-code-row" data-line="576"><td class="lf-ln lf-ln-single">576</td><td>      entries.push({</td></tr>
-<tr class="lf-code-row" data-line="577"><td class="lf-ln lf-ln-single">577</td><td>        tag,</td></tr>
-<tr class="lf-code-row" data-line="578"><td class="lf-ln lf-ln-single">578</td><td>        summary,</td></tr>
-<tr class="lf-code-row" data-line="579"><td class="lf-ln lf-ln-single">579</td><td>        title: summary,</td></tr>
-<tr class="lf-code-row" data-line="580"><td class="lf-ln lf-ln-single">580</td><td>        ref: &quot;`&quot; + pagePath + &quot;` § &quot; + summary,</td></tr>
-<tr class="lf-code-row" data-line="581"><td class="lf-ln lf-ln-single">581</td><td>        jump: () =&gt; pulseElement(document.querySelector(&quot;[&quot; + attr + &#39;=&quot;&#39; + CSS.escape(key) + &#39;&quot;]&#39;)),</td></tr>
-<tr class="lf-code-row" data-line="582"><td class="lf-ln lf-ln-single">582</td><td>        remove: () =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="583"><td class="lf-ln lf-ln-single">583</td><td>          remove();</td></tr>
-<tr class="lf-code-row" data-line="584"><td class="lf-ln lf-ln-single">584</td><td>          refresh(true);</td></tr>
-<tr class="lf-code-row" data-line="585"><td class="lf-ln lf-ln-single">585</td><td>        },</td></tr>
-<tr class="lf-code-row" data-line="586"><td class="lf-ln lf-ln-single">586</td><td>      });</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow-definitions/src/builtins/page/runtime.js"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-definitions/src/builtins/page/runtime.js</span><span class="lf-codeblock-range">:183-206</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="183"><td class="lf-ln lf-ln-single">183</td><td>  function showRetainedAnswers(answers) {</td></tr>
+<tr class="lf-code-row" data-line="184"><td class="lf-ln lf-ln-single">184</td><td>    if (!Array.isArray(answers) || !answers.length) return;</td></tr>
+<tr class="lf-code-row" data-line="185"><td class="lf-ln lf-ln-single">185</td><td>    const kinds = [&quot;choice&quot;, &quot;multiselect&quot;, &quot;question&quot;];</td></tr>
+<tr class="lf-code-row" data-line="186"><td class="lf-ln lf-ln-single">186</td><td>    const selected = new Map();</td></tr>
+<tr class="lf-code-row" data-line="187"><td class="lf-ln lf-ln-single">187</td><td>    for (const answer of answers) {</td></tr>
+<tr class="lf-code-row" data-line="188"><td class="lf-ln lf-ln-single">188</td><td>      if (!kinds.includes(answer?.kind) || typeof answer.id !== &quot;string&quot;) continue;</td></tr>
+<tr class="lf-code-row" data-line="189"><td class="lf-ln lf-ln-single">189</td><td>      selected.set(answer.kind + &quot;:&quot; + answer.id, answer.values);</td></tr>
+<tr class="lf-code-row" data-line="190"><td class="lf-ln lf-ln-single">190</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="191"><td class="lf-ln lf-ln-single">191</td><td>    for (const kind of kinds) {</td></tr>
+<tr class="lf-code-row" data-line="192"><td class="lf-ln lf-ln-single">192</td><td>      const attr = &quot;data-&quot; + kind;</td></tr>
+<tr class="lf-code-row" data-line="193"><td class="lf-ln lf-ln-single">193</td><td>      for (const group of mainEl.querySelectorAll(&quot;[&quot; + attr + &quot;]&quot;)) {</td></tr>
+<tr class="lf-code-row" data-line="194"><td class="lf-ln lf-ln-single">194</td><td>        const values = selected.get(kind + &quot;:&quot; + group.getAttribute(attr));</td></tr>
+<tr class="lf-code-row" data-line="195"><td class="lf-ln lf-ln-single">195</td><td>        if (!Array.isArray(values) || !values.length) continue;</td></tr>
+<tr class="lf-code-row" data-line="196"><td class="lf-ln lf-ln-single">196</td><td>        if (kind !== &quot;question&quot;) {</td></tr>
+<tr class="lf-code-row" data-line="197"><td class="lf-ln lf-ln-single">197</td><td>          selectButtons(group, values);</td></tr>
+<tr class="lf-code-row" data-line="198"><td class="lf-ln lf-ln-single">198</td><td>          continue;</td></tr>
+<tr class="lf-code-row" data-line="199"><td class="lf-ln lf-ln-single">199</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="200"><td class="lf-ln lf-ln-single">200</td><td>        const answer = el(&quot;p&quot;, { cls: &quot;lf-answer&quot;, text: values[0] });</td></tr>
+<tr class="lf-code-row" data-line="201"><td class="lf-ln lf-ln-single">201</td><td>        const input = group.querySelector(&quot;textarea, input&quot;);</td></tr>
+<tr class="lf-code-row" data-line="202"><td class="lf-ln lf-ln-single">202</td><td>        if (input) input.replaceWith(answer);</td></tr>
+<tr class="lf-code-row" data-line="203"><td class="lf-ln lf-ln-single">203</td><td>        else group.append(answer);</td></tr>
+<tr class="lf-code-row" data-line="204"><td class="lf-ln lf-ln-single">204</td><td>      }</td></tr>
+<tr class="lf-code-row" data-line="205"><td class="lf-ln lf-ln-single">205</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="206"><td class="lf-ln lf-ln-single">206</td><td>  }</td></tr>
 </tbody></table></div></div>
 
-<h2>Biggest mismatch: the page that asked for this stays unanswered</h2>
+<h2>Biggest mismatch: decided is wider than answered</h2>
 
-<p>This Task was filed from card 2 on <code>d4dd19</code>'s ship-review page, "Decided cards on
-retained pages show the question without the answer". That card was decided <em>File Task</em>.
-The kept copy's stamp and the only two replies its Work ever received:</p>
-
-<pre>~/.lf/review/d4dd19d5-…/.lf/scratch/ship-review.html
-  choice f2  reference: `.lf/scratch/ship-review.html` § 2. Decided cards on retained pages show the question without the answer:
-             options:   Fix here | File Task | Drop
-
-steers for the Work (source comment:…)
-  by Session 08152ee4… for a person:
-    Ship review approved (…). Accepted 1a (drop pre-change kept pages) and 2a (filed follow-up Task under LOO-1270 …). Continuing to land.
-  by a person:
-    Ship review approved after visual verification across Dark, Light, and Terracotta</pre>
-
-<p>Neither reply contains the reference, so after this work lands that card still renders three
-grey buttons. Measured across the Machine's store (read-only, 2026-12-31):</p>
-
-<table>
-  <thead><tr><th>Measure</th><th>Value</th></tr></thead>
-  <tbody>
-    <tr><td>Kept pages with stamped controls</td><td>328 pages, 172 Works, 1,171 controls</td></tr>
-    <tr><td>Controls whose Work holds a matching reply</td><td>0</td></tr>
-    <tr><td>Steers that ever carried a control reply</td><td>14, all Task comments, 2026-11-28 to 2026-12-06</td></tr>
-    <tr><td>Task comments since 2026-12-07</td><td>591, of which 211 written by a Session standing in</td></tr>
-    <tr><td>Control kinds on kept pages</td><td>1,161 choice · 10 question · 0 multiselect</td></tr>
-    <tr><td>Pages with two controls sharing a reference</td><td>1 page, 4 controls</td></tr>
-  </tbody>
-</table>
-
-<p>Limits: one Machine; "matching reply" is a substring test on the reference, which over-counts
-relative to the plan's stricter matcher, so 0 is exact. Pages kept before 2026-12-07 may have had
-replies on Works whose pages were not kept.</p>
+<p>The card that filed this Task (<code>d4dd19</code>, choice <code>f2</code>, decided
+<em>File Task</em>) was decided in a prose comment, <code>Accepted 1a (…) and 2a (…)</code>. After
+this lands, its kept page still shows three grey buttons, and so do all 1,187 controls on this
+Machine's kept pages. What this Task delivers is the path: once a decision is sent in the page's
+reply form, by anyone, the kept page fills in with no further change.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p><strong>As planned.</strong> Kept page shows an answer only when the decision was clicked on
-    the page and sent. A stand-in Session reads the page, decides, and writes prose; the kept page
-    shows nothing. The outcome sentence "kept pages show which choices were picked" reads as true
-    for all decided cards.</p>
-    <div class="lf-codeblock" data-path="rust/loopflow-definitions/src/builtins/page/runtime.js"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-definitions/src/builtins/page/runtime.js</span><span class="lf-codeblock-range">:25-41</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>  // A retained page never opens a reply channel or reads local captures.</td></tr>
-<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>  if (stamp.retained &amp;&amp; typeof stamp.retained === &quot;object&quot;) {</td></tr>
-<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>    document.documentElement.classList.add(&quot;lf-retained&quot;);</td></tr>
-<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>    for (const img of mainEl.querySelectorAll(&quot;img[data-lf-src]&quot;)) {</td></tr>
-<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>      const reason = stamp.retained.unkept?.[img.dataset.lfSrc];</td></tr>
-<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>      const message = typeof reason === &quot;string&quot; ? reason : &quot;It was not kept with this page.&quot;;</td></tr>
-<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>      img.replaceWith(imageError(img, &quot;: &quot; + message));</td></tr>
-<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>    for (const control of mainEl.querySelectorAll(</td></tr>
-<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>      &quot;[data-choice] button, [data-multiselect] button, [data-question] textarea, [data-question] input, [data-lf]&quot;</td></tr>
-<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>    )) {</td></tr>
-<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>      control.disabled = true;</td></tr>
-<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>      control.setAttribute(&quot;aria-disabled&quot;, &quot;true&quot;);</td></tr>
-<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>    return;</td></tr>
-<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>  }</td></tr>
-<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td></td></tr>
-</tbody></table></div></div>
-  
-  </div>
-  <div class="lf-before-after-pane">
-    <div class="lf-before-after-label">After</div>
-    
-    <p><strong>Recommended.</strong> Same build, with the outcome scoped to what it does: answers
-    <em>sent from a page control</em> are kept. A second, small outcome gives the headless path the
-    same reply form, so a stand-in's decision lands in <code>steers</code> as
-    <code>`page` § label: File Task</code> and the kept page fills in with no further change here.</p>
-    <p>Someone answering from a terminal would see, where the checkpoint is listed, one ready reply
-    line per open control instead of composing "2a" by hand. The reference prefix already sits in
-    the stamp:</p>
+    <p><strong>At HEAD.</strong> Someone clicks <strong>File Task</strong> on the page and sends:
+    the kept page shows it filled and disabled. A stand-in Session reads the page and writes prose:
+    the kept page shows nothing. The keeper reads only this form.</p>
     <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/page/controls.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/page/controls.rs</span><span class="lf-codeblock-range">:6-15</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="6"><td class="lf-ln lf-ln-single">6</td><td>#[derive(Debug, Serialize)]</td></tr>
 <tr class="lf-code-row" data-line="7"><td class="lf-ln lf-ln-single">7</td><td>pub(super) struct Control {</td></tr>
@@ -1326,30 +1369,42 @@ replies on Works whose pages were not kept.</p>
 </tbody></table></div></div>
   
   </div>
+  <div class="lf-before-after-pane">
+    <div class="lf-before-after-label">After</div>
+    
+    <p><strong>Next outcome (separate Task).</strong> Where a checkpoint is answered headlessly, the
+    answerer is handed one ready reply line per open control, or a command that sends it, and the
+    stand-in skill says to use it. The decision lands in <code>steers</code> as
+    <code>`page` § label: File Task</code> and the code below picks it up unchanged.</p>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/review_evidence.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/review_evidence.rs</span><span class="lf-codeblock-range">:140-156</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>    fn latest_answer(&amp;self, replies: &amp;&#39;a [String]) -&gt; Option&lt;Answer&lt;&#39;a&gt;&gt; {</td></tr>
+<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>        for reply in replies.iter().rev() {</td></tr>
+<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>            for (offset, reference) in reply.rmatch_indices(self.reference) {</td></tr>
+<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>                if offset != 0 &amp;&amp; !reply[..offset].ends_with(char::is_whitespace) {</td></tr>
+<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>                    continue;</td></tr>
+<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td>                if let Some(values) = self.values(&amp;reply[offset + reference.len()..]) {</td></tr>
+<tr class="lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td>                    return Some(Answer {</td></tr>
+<tr class="lf-code-row" data-line="148"><td class="lf-ln lf-ln-single">148</td><td>                        kind: self.kind,</td></tr>
+<tr class="lf-code-row" data-line="149"><td class="lf-ln lf-ln-single">149</td><td>                        id: self.id,</td></tr>
+<tr class="lf-code-row" data-line="150"><td class="lf-ln lf-ln-single">150</td><td>                        values,</td></tr>
+<tr class="lf-code-row" data-line="151"><td class="lf-ln lf-ln-single">151</td><td>                    });</td></tr>
+<tr class="lf-code-row" data-line="152"><td class="lf-ln lf-ln-single">152</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="153"><td class="lf-ln lf-ln-single">153</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="154"><td class="lf-ln lf-ln-single">154</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="155"><td class="lf-ln lf-ln-single">155</td><td>        None</td></tr>
+<tr class="lf-code-row" data-line="156"><td class="lf-ln lf-ln-single">156</td><td>    }</td></tr>
+</tbody></table></div></div>
+  
+  </div>
 </div>
 
 
-<p>Prose parsing is not the fix. "1a" and "2a" on that page are numbering in the page's text, not
-option values; the stamp's options are <code>Fix here</code>, <code>File Task</code>,
-<code>Drop</code>. The plan is right to exclude it.</p>
+<p>This is recorded scope, not a defect in what was built: the plan's outcome sentence, both docs
+and <code>.lf/scratch/questions.md</code> §1 all say it. Whether this ships before the answer
+source exists remains a person's call at <code>ship-review</code>; it is reversible either way.</p>
 
-<h2>Review targets (set by this pass for the built review)</h2>
-
-<ol>
-  <li>A reply produced by the real emitter round-trips: text from the page runtime's reply
-  formatter, wrapped as a Task comment, yields the same <code>{kind, id, values}</code> the page
-  state held. One test drives the emitter, not a hand-typed string.</li>
-  <li>The matcher runs against the 14 real control replies in the store shape
-  (<code>Comment … by …:</code> wrapper, numbered multi-item line, labels containing <code>: </code>)
-  as fixtures, and <code>.lf/scratch/measure.py</code> reports its matched count using the same
-  rules.</li>
-  <li>A kept page with no matching reply is byte-identical to today's except for
-  <code>"answers":[]</code>.</li>
-  <li>Docs say in plain words that only answers sent from the page's controls are kept, and that a
-  decision written as a comment leaves the card unanswered.</li>
-</ol>
-
-<h2>Findings and open questions</h2>
+<h2>Findings</h2>
 
 <section>
   <div class="lf-decision" data-decision-id="f1">
@@ -1358,11 +1413,9 @@ option values; the stamp's options are <code>Fix here</code>, <code>File Task</c
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-    <p><em>Separate outcome.</em> 211 of 591 recent Task comments come from a Session standing in,
-    all prose. Give that path the page's reply form: list each open control's reply line where the
-    checkpoint is answered, or add a command that sends it. Cost: one small Task (stamp read plus
-    one output or command, a skill line telling stand-ins to use it). Until it lands, this Task's
-    effect is visible only on pages answered by clicking. Reversible either way.</p>
+    <p><em>Separate outcome.</em> Unchanged from the plan review and now the only thing between this
+    code and a visible effect. Cost: one small Task (print or send each open control's reply line
+    where a checkpoint is answered, plus one skill line).</p>
   </div>
   <div data-choice="f1" data-label="1. A stand-in&#39;s decision never reaches the kept page">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1374,17 +1427,15 @@ option values; the stamp's options are <code>Fix here</code>, <code>File Task</c
 
   <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. Two controls with one reference are ambiguous to the agent too</span>
+    <span class="lf-decision-title">2. Two controls with one reference should fail the build</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-    <p><em>Separate outcome.</em> The plan skips controls that share a reference at retention. The
-    same reply is just as ambiguous to the Session that receives it, so the precondition belongs in
-    <code>lf page build</code> as a failed check naming both elements. One kept page (4 controls)
-    would have failed. Cost: a few lines plus one fixture; it breaks builds that are already
-    ambiguous. The retention skip stays here as the safe behaviour for pages already built.</p>
+    <p><em>Separate outcome.</em> The keeper skips them; the receiving Session is just as unable to
+    tell them apart. One kept page (4 controls) would have failed. Cost: a few lines in
+    <code>lf page build</code> and one fixture. The skip stays for pages already built.</p>
   </div>
-  <div data-choice="f2" data-label="2. Two controls with one reference are ambiguous to the agent too">
+  <div data-choice="f2" data-label="2. Two controls with one reference should fail the build">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1394,16 +1445,14 @@ option values; the stamp's options are <code>Fix here</code>, <code>File Task</c
 
   <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">3. Question answers serve 10 of 1,171 controls</span>
+    <span class="lf-decision-title">3. Question answers serve 10 of 1,187 controls</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-    <p><em>Note, this work.</em> Questions bring the terminator grammar, the DOM replacement, the
-    <code>:has()</code> heading fix, and most of the budget fallback. The brief names question
-    answers, so the plan keeps them; dropping this finding keeps the plan as is. "Fix here" would
-    mean shipping choices and multiselects first and questions when a kept page needs them.</p>
+    <p><em>Note.</em> Built as briefed. In the code they cost one regex, a twelve-line branch in the
+    runtime and one CSS selector, less than the plan review feared. Nothing to change.</p>
   </div>
-  <div data-choice="f3" data-label="3. Question answers serve 10 of 1,171 controls">
+  <div data-choice="f3" data-label="3. Question answers serve 10 of 1,187 controls">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1417,9 +1466,8 @@ option values; the stamp's options are <code>Fix here</code>, <code>File Task</c
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-    <p><em>Note.</em> A stand-in's reply and a person's render the same. The steer row keeps author
-    and time, so nothing is lost; the page just does not show it. Worth revisiting once finding 1
-    makes stand-in answers common.</p>
+    <p><em>Note.</em> Revisit when finding 1 makes stand-in answers common. The steer row keeps
+    author and time.</p>
   </div>
   <div data-choice="f4" data-label="4. A kept answer does not say who gave it">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1431,15 +1479,70 @@ option values; the stamp's options are <code>Fix here</code>, <code>File Task</c
 
   <div class="lf-decision" data-decision-id="f5">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">5. An unchanged question re-asked in a later round shows the earlier answer</span>
+    <span class="lf-decision-title">5. A re-asked identical label shows the earlier answer</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-    <p><em>Note.</em> No time window is applied, so a rebuilt page keeps its answer. The cost shows
-    only when the same label is asked twice and merged before the second answer. No real case
-    found in the store.</p>
+    <p><em>Note.</em> No time window. No real case in the store.</p>
   </div>
-  <div data-choice="f5" data-label="5. An unchanged question re-asked in a later round shows the earlier answer">
+  <div data-choice="f5" data-label="5. A re-asked identical label shows the earlier answer">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+  <div class="lf-decision" data-decision-id="f6">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">6. A missing store reads as &#39;no answers&#39; rather than &#39;unknown&#39;</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+    <p><em>Note, new this pass.</em> <code>read_work_replies_at</code> returns an empty list when the
+    database file or its tables are absent, so the stamp says <code>"answers":[]</code> where the
+    plan's own definition would leave the key out. It copies <code>read_workspaces_at</code>, nothing
+    renders the difference, and a Machine keeping pages always has its store. Fixing it means
+    returning an error for the absent file; cost is three lines and the unit tests that keep pages
+    in a bare temporary home.</p>
+    <div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/steers.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/steers.rs</span><span class="lf-codeblock-range">:578-590</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="578"><td class="lf-ln lf-ln-single">578</td><td>pub fn read_work_replies_at(database: &amp;Path, work: &amp;WorkId) -&gt; StoreResult&lt;Vec&lt;String&gt;&gt; {</td></tr>
+<tr class="lf-code-row" data-line="579"><td class="lf-ln lf-ln-single">579</td><td>    if !database.try_exists().map_err(invalid)? {</td></tr>
+<tr class="lf-code-row" data-line="580"><td class="lf-ln lf-ln-single">580</td><td>        return Ok(Vec::new());</td></tr>
+<tr class="lf-code-row" data-line="581"><td class="lf-ln lf-ln-single">581</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="582"><td class="lf-ln lf-ln-single">582</td><td>    let mut conn = super::open_unmigrated(database)?;</td></tr>
+<tr class="lf-code-row" data-line="583"><td class="lf-ln lf-ln-single">583</td><td>    let snapshot = conn.savepoint()?;</td></tr>
+<tr class="lf-code-row" data-line="584"><td class="lf-ln lf-ln-single">584</td><td>    if !snapshot.table_exists(Some(&quot;main&quot;), &quot;steers&quot;)?</td></tr>
+<tr class="lf-code-row" data-line="585"><td class="lf-ln lf-ln-single">585</td><td>        || !snapshot.table_exists(Some(&quot;main&quot;), &quot;agent_sessions&quot;)?</td></tr>
+<tr class="lf-code-row" data-line="586"><td class="lf-ln lf-ln-single">586</td><td>    {</td></tr>
+<tr class="lf-code-row" data-line="587"><td class="lf-ln lf-ln-single">587</td><td>        return Ok(Vec::new());</td></tr>
+<tr class="lf-code-row" data-line="588"><td class="lf-ln lf-ln-single">588</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="589"><td class="lf-ln lf-ln-single">589</td><td>    // Unary + keeps SQLite on agent_sessions_wave instead of scanning every</td></tr>
+<tr class="lf-code-row" data-line="590"><td class="lf-ln lf-ln-single">590</td><td>    // Session without a Task.</td></tr>
+</tbody></table></div></div>
+  </div>
+  <div data-choice="f6" data-label="6. A missing store reads as &#39;no answers&#39; rather than &#39;unknown&#39;">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+  <div class="lf-decision" data-decision-id="f7">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">7. A reply sent to a Session the Work does not own is not found</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+    <p><em>Note, new this pass, not traced to a real case.</em> The query reads the Work's own steers
+    and its Sessions' steers. If a repository or Wave Session shows a child Task's page and the
+    browser dock sends the reply to that Session, the Task's kept page would not see it. The store
+    test pins this on purpose (a Task Session's Wave does not own its replies) so a reply is never
+    borrowed across Tasks. Worth a look only if finding 1 routes stand-in answers through a parent
+    Session.</p>
+  </div>
+  <div data-choice="f7" data-label="7. A reply sent to a Session the Work does not own is not found">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1448,21 +1551,9 @@ option values; the stamp's options are <code>Fix here</code>, <code>File Task</c
 
 </section>
 
-<h2>Applied to the plan in this pass</h2>
-
-<ul>
-  <li>Outcome scoped to answers sent from a page control, with the measured zero stated beside it.</li>
-  <li>Choice and multiselect share one option-list matcher.</li>
-  <li><code>white-space: pre-wrap</code> removed from <code>.lf-answer</code>: every emitter
-  collapses the answer to one line before it is sent.</li>
-  <li>Absent states name the build/keep version skew.</li>
-  <li><code>## Review targets</code> and <code>## Deferred findings</code> added.</li>
-</ul>
-
-<p>Nothing here is irreversible: each kept page reads its own stamp with its own embedded runtime,
-so the <code>retained.answers</code> shape can change for later pages without touching old ones.</p>
+<p>Nothing here is irreversible, and no finding meets the bar for another implement pass.</p>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"1c4698"},"steer":{"kind":"work","work_id":"1c469857-e0de-86c8-90e6-246e6c667700"},"operations":[],"images":[],"base":"c58930fec3d2b30ab161b1b5e3f600a76cbf2aeb","head":"c58930fec3","path":".lf/scratch/concept-review.html","build_id":"5ea833491501a9ae","controls":[{"kind":"choice","id":"f1","label":"1. A stand-in's decision never reaches the kept page","reference":"`.lf/scratch/concept-review.html` § 1. A stand-in's decision never reaches the kept page: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. Two controls with one reference are ambiguous to the agent too","reference":"`.lf/scratch/concept-review.html` § 2. Two controls with one reference are ambiguous to the agent too: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Question answers serve 10 of 1,171 controls","reference":"`.lf/scratch/concept-review.html` § 3. Question answers serve 10 of 1,171 controls: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. A kept answer does not say who gave it","reference":"`.lf/scratch/concept-review.html` § 4. A kept answer does not say who gave it: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. An unchanged question re-asked in a later round shows the earlier answer","reference":"`.lf/scratch/concept-review.html` § 5. An unchanged question re-asked in a later round shows the earlier answer: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":72,"min_revision":72}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"1c4698"},"steer":{"kind":"work","work_id":"1c469857-e0de-86c8-90e6-246e6c667700"},"operations":[],"images":[],"base":"c58930fec3d2b30ab161b1b5e3f600a76cbf2aeb","head":"a3231dc279","path":".lf/scratch/concept-review.html","build_id":"8ecb9924e38a4981","controls":[{"kind":"choice","id":"f1","label":"1. A stand-in's decision never reaches the kept page","reference":"`.lf/scratch/concept-review.html` § 1. A stand-in's decision never reaches the kept page: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. Two controls with one reference should fail the build","reference":"`.lf/scratch/concept-review.html` § 2. Two controls with one reference should fail the build: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Question answers serve 10 of 1,187 controls","reference":"`.lf/scratch/concept-review.html` § 3. Question answers serve 10 of 1,187 controls: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. A kept answer does not say who gave it","reference":"`.lf/scratch/concept-review.html` § 4. A kept answer does not say who gave it: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. A re-asked identical label shows the earlier answer","reference":"`.lf/scratch/concept-review.html` § 5. A re-asked identical label shows the earlier answer: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"6. A missing store reads as 'no answers' rather than 'unknown'","reference":"`.lf/scratch/concept-review.html` § 6. A missing store reads as 'no answers' rather than 'unknown': ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f7","label":"7. A reply sent to a Session the Work does not own is not found","reference":"`.lf/scratch/concept-review.html` § 7. A reply sent to a Session the Work does not own is not found: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":72,"min_revision":72}}</script>
 <script>
 (function () {
   "use strict";
@@ -1476,6 +1567,35 @@ so the <code>retained.answers</code> shape can change for later pages without to
     return;
   }
 
+  const mainEl =
+    document.querySelector("main.lf-page") || document.querySelector("main") || document.body;
+
+  const panels = new Map();
+  const elementMarks = new Map();
+  const selectPanels = wirePanels(wireMaps());
+  wireNoteToggles();
+
+  function imageError(img, suffix) {
+    return el("p", { cls: "lf-image-error", text: (img.alt || img.dataset.lfSrc) + suffix });
+  }
+
+  // A retained page never opens a reply channel or reads local captures.
+  if (stamp.retained && typeof stamp.retained === "object") {
+    document.documentElement.classList.add("lf-retained");
+    for (const img of mainEl.querySelectorAll("img[data-lf-src]")) {
+      const reason = stamp.retained.unkept?.[img.dataset.lfSrc];
+      const message = typeof reason === "string" ? reason : "It was not kept with this page.";
+      img.replaceWith(imageError(img, ": " + message));
+    }
+    for (const control of mainEl.querySelectorAll(
+      "[data-choice] button, [data-multiselect] button, [data-question] textarea, [data-question] input, [data-lf]"
+    )) {
+      control.disabled = true;
+      control.setAttribute("aria-disabled", "true");
+    }
+    return;
+  }
+
   const pagePath = String(stamp.path || ".lf/scratch/page.html");
   const buildId = String(stamp.build_id || "0");
   const work = stamp.work || { kind: "repository" };
@@ -1484,9 +1604,6 @@ so the <code>retained.answers</code> shape can change for later pages without to
   const protocolRevision = Number(protocol && protocol.revision);
   const protocolMinRevision = Number(protocol && protocol.min_revision);
   const storageKey = "lf-page:" + pagePath + ":" + buildId;
-  const mainEl =
-    document.querySelector("main.lf-page") || document.querySelector("main") || document.body;
-
   const desktopHandler =
     window.webkit &&
     window.webkit.messageHandlers &&
@@ -1507,10 +1624,7 @@ so the <code>retained.answers</code> shape can change for later pages without to
       img.draggable = false;
     }
     function unavailable(img) {
-      img.parentElement.replaceWith(el("p", {
-        cls: "lf-image-error",
-        text: (img.alt || img.dataset.lfSrc) + " unavailable. Rebuild with lf page build.",
-      }));
+      img.parentElement.replaceWith(imageError(img, " unavailable. Rebuild with lf page build."));
     }
     for (const {src, mime} of stamp.images || []) {
       const images = captures.get(src);
@@ -1615,8 +1729,6 @@ so the <code>retained.answers</code> shape can change for later pages without to
     btn.classList.toggle("is-selected", active);
     btn.setAttribute("aria-pressed", active ? "true" : "false");
   }
-
-  const panels = new Map();
 
   function authoredBindings(attr) {
     return Array.from(mainEl.querySelectorAll("[" + attr + "]")).filter(
@@ -2360,7 +2472,7 @@ so the <code>retained.answers</code> shape can change for later pages without to
     action.slot = node;
   }
 
-  function wireControls() {
+  function wireNoteToggles() {
     document.querySelectorAll("[data-notes-toggle]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const block = btn.closest(".lf-codeblock");
@@ -2369,7 +2481,9 @@ so the <code>retained.answers</code> shape can change for later pages without to
         btn.textContent = hidden ? "Show line notes" : "Hide line notes";
       });
     });
+  }
 
+  function wireControls() {
     document.querySelectorAll("[data-choice]").forEach((groupEl) => {
       const group = groupEl.getAttribute("data-choice");
       const label = groupEl.getAttribute("data-label") || group;
@@ -2872,7 +2986,6 @@ so the <code>retained.answers</code> shape can change for later pages without to
 
   // Keep badges out of authored controls, table rows and text selections.
   // Use document coordinates so ordinary scrolling requires no layout work.
-  const elementMarks = new Map();
   const markObserver = new ResizeObserver(placeElementMarks);
   function placeElementMarks() {
     for (const { node, shape, rect } of elementMarks.values()) {
@@ -3914,7 +4027,6 @@ so the <code>retained.answers</code> shape can change for later pages without to
   });
 
   loadImages();
-  const selectPanels = wirePanels(wireMaps());
   wireControls();
   wireCodeBlocks();
   wireSelectionNotes();

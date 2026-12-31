@@ -1,0 +1,16 @@
+<main>
+<h1>QA: recorded answers on retained Review pages</h1>
+<section><h2>Ran</h2>
+<ul>
+<li>Store query: <code>work_replies</code> passes (direct and Session scope, supersession, retraction, excluded sources).</li>
+<li>Retention: 11 <code>review_evidence</code> tests pass, including the script-safe stamp and budget fallback.</li>
+<li>Runtime: <code>page_runtime_renders_retained_pages_as_records</code> passes. It checks the pressed button, the plain-text answer and unanswered controls staying disabled.</li>
+<li>Served read: <code>served_reads retain</code> passes.</li>
+</ul></section>
+<section><h2>Earlier passes (from plan)</h2>
+<p>Preview → Task comment → merge → prune → <code>lf work review --page</code> in a browser showed all three answers. Six Desktop and three iOS PNGs were inspected in Dark, Light and Terracotta.</p></section>
+<section><h2>Not reached</h2>
+<p>A live Desktop Companion → Review click-through on a real landed Work. The Swift fixtures cover the rendering.</p>
+<h2>Still open</h2>
+<p>A prose comment decision leaves its card unanswered. This is the deliberate scope and is listed under Deferred findings 1.</p></section>
+</main>

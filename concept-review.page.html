@@ -1,189 +1,192 @@
 <h1>Concept review — answers on kept Review pages</h1>
 
-<p>Area: how an answer given on a compiled Review page survives into the copy Loopflow keeps
-after the Work lands, on one Machine where most checkpoints are answered by a Session standing
-in for a person. Plan review: no code exists yet (<code data-no-check>HEAD</code> is the checkout base).
-<code>.lf/scratch/plan.md</code> has no <code>## Review targets</code> yet; this pass adds them.</p>
+<p>Area: how an answer given on a compiled Review page survives into the copy Loopflow keeps after
+the Work lands, on one Machine where most checkpoints are answered by a Session standing in for a
+person. Built review at <code data-no-check>a3231dc279</code> (five commits over
+<code data-no-check>main</code>). Decision: <strong>advance</strong>.</p>
 
 <h2>Verdict</h2>
 
-<p>The plan's data model is right: <code>steers</code> stays the one reply record, the kept page's
-<code>#lf-page</code> stamp carries matched answers, and nothing new is stored. Both live reply
-paths (browser loopback and Desktop/Mobile Chat) write a steer, so the record exists whenever a
-control is used.</p>
+<p>The code matches the model the plan chose. <code>steers</code> is still the only reply record,
+the kept page's <code>#lf-page</code> stamp carries the matched answers, and the page's own embedded
+runtime draws them. No store, migration, wire DTO or Swift view was added. All four review targets
+hold.</p>
 
-<p>The mismatch is in what counts as an answer. In the domain, a card is answered when someone
-decides it. In the plan, a card is answered only when the decision was sent through the page's own
-button. On this Machine those are different populations, and the second one is empty.</p>
+<p>The one concept that still does not line up is the one named before the code existed: a card is
+<em>decided</em> whenever someone writes a decision, but it is <em>answered</em> on the kept page
+only when the decision went through the page's control. On this Machine the second set is still
+empty, and this Task does not change that. It is stated in the docs and filed as the next
+outcome.</p>
+
+<h2>Review targets</h2>
+
+<table>
+  <thead><tr><th>Target</th><th>Verdict</th><th>Evidence</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>1. A reply from the real emitter round-trips</td>
+      <td>Met</td>
+      <td><code>work_review_retains_review_pages_and_fetches_remote_pr_body</code> runs the page
+      runtime in node, clicks a choice, two multiselect options and types a question answer, takes
+      the dock's <strong>Preview</strong> text, stores it as a Task comment, then merges, prunes and
+      reads the kept page. The stamp holds <code>Accept</code>, <code>UI, Store</code> and
+      <code>No duplicate replies.</code> Passed here (22 s).</td>
+    </tr>
+    <tr>
+      <td>2. Fixtures use the store's reply shape; the measurement uses the same rules</td>
+      <td>Met</td>
+      <td>Unit fixtures carry the <code>Comment 123 by Reviewer:</code> wrapper, a numbered
+      three-item line and labels containing <code>: </code>. <code>.lf/scratch/measure.py</code>
+      loads the production SQL from <code>steers.rs</code> and applies the same boundary, longest
+      option and duplicate-reference rules. Rerun now: 496 pages, 332 with controls in 174 Works,
+      1,187 controls, 0 matched.</td>
+    </tr>
+    <tr>
+      <td>3. No matching reply changes only <code>"answers":[]</code></td>
+      <td>Met</td>
+      <td><code>answer_stamp_is_script_safe_and_optional_within_the_budget</code> keeps a page with
+      the reply <code>Accepted 1a and 2a</code> and compares the whole output to the no-answers
+      output with that one insertion.</td>
+    </tr>
+    <tr>
+      <td>4. Docs say which answers are kept</td>
+      <td>Met</td>
+      <td><code>docs/work.md</code> and <code>docs/surfaces.md</code> both say a prose comment or a
+      reply pasted into a terminal leaves the card unanswered.</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>Also run here and passing: <code>work_replies</code> (storage, 1 test),
+<code>ops::review_evidence::</code> (11 tests),
+<code>page_runtime_renders_retained_pages_as_records</code>. Not run here: the Swift snapshot
+tests; the earlier pass inspected six Desktop and three iOS captures, and nothing under
+<code>swift/</code> or the page assets changed since.</p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
-  <thead><tr><th>Domain concept</th><th>In code today</th><th>After the plan</th><th>Aligned?</th></tr></thead>
+  <thead><tr><th>Domain concept</th><th>In code at HEAD</th><th>Aligned?</th></tr></thead>
   <tbody>
     <tr>
       <td>Answer to a control</td>
-      <td>Structured page state (<code>state.choices</code>, <code>multiselects</code>, <code>questions</code>) until send; then one line of prose inside a steer. The structure is discarded.</td>
-      <td>Re-derived at retention by matching steer text against <code>controls[].reference</code> and <code>options[].reply</code>.</td>
-      <td>Yes for replies sent from a control. The matcher is the inverse of the emitter below and must be tested against it.</td>
+      <td>One <code>Answer {kind, id, values}</code> for all three kinds, derived at keep time by
+      matching reply text against the stamp's <code>reference</code> and option
+      <code>reply</code> strings. <code>values</code> holds button values, which is what the
+      runtime compares.</td>
+      <td>Yes. The matcher is the inverse of the emitter and is tested against it.</td>
     </tr>
     <tr>
       <td>Decision on a card</td>
-      <td>Whatever a person or stand-in Session writes: a control reply, or prose such as <code>Accepted 1a (…) and 2a (…)</code>.</td>
       <td>Only the control-reply form is read.</td>
-      <td><strong>No.</strong> See the biggest mismatch.</td>
+      <td><strong>No, by recorded scope.</strong> See below.</td>
     </tr>
     <tr>
       <td>Reply record</td>
-      <td><code>steers</code> (Task, Wave, Session rows).</td>
-      <td>Same table, one read-only query per checkout.</td>
+      <td><code>read_work_replies_at</code>: one read-only snapshot of <code>steers</code> for the
+      Work and the Sessions it owns; latest revision, not retracted, Loopflow-generated sources
+      excluded.</td>
       <td>Yes. No second store.</td>
     </tr>
     <tr>
       <td>Kept page</td>
-      <td>Self-contained HTML; the runtime that reads the stamp is embedded when the page is built.</td>
-      <td><code>retained.answers</code> added by the keeper.</td>
-      <td>Yes, with one skew: a page built by an older <code>lf</code> and kept by a newer one gets answers stamped that its embedded runtime ignores. Added to the plan's absent states.</td>
+      <td><code>retained: {unkept, answers?}</code> inside the page; each page reads its own stamp
+      with its own runtime.</td>
+      <td>Yes. The shape can change for later pages without touching old ones.</td>
     </tr>
     <tr>
       <td>Choice vs multiselect</td>
-      <td>Two state maps, one reply grammar (values joined by <code>", "</code>).</td>
-      <td>Two matchers.</td>
-      <td>Collapsed in the plan: one option-list matcher; a choice accepts exactly one option.</td>
+      <td>One option-list matcher; a choice accepts exactly one option. One
+      <code>selectButtons</code> in the runtime now serves live and kept pages.</td>
+      <td>Yes.</td>
+    </tr>
+    <tr>
+      <td>Answers unknown vs none</td>
+      <td>Key absent when the read failed or the answers did not fit; <code>[]</code> when replies
+      were read and none matched.</td>
+      <td>Yes, with one soft spot (finding 6).</td>
     </tr>
   </tbody>
 </table>
 
-<p>The emitter the matcher inverts. The Swift side builds the reply from the stamp; the page
-runtime builds the same string from the DOM:</p>
+<lf-file path="rust/loopflow-execution/src/ops/review_evidence.rs" lines="119-156"></lf-file>
+<lf-file path="rust/loopflow-definitions/src/builtins/page/runtime.js" lines="183-206"></lf-file>
 
-<lf-file path="swift/Loopflow/Models/ReviewPage.swift" lines="43-52"></lf-file>
-<lf-file path="rust/loopflow-definitions/src/builtins/page/runtime.js" lines="574-586"></lf-file>
+<h2>Biggest mismatch: decided is wider than answered</h2>
 
-<h2>Biggest mismatch: the page that asked for this stays unanswered</h2>
-
-<p>This Task was filed from card 2 on <code>d4dd19</code>'s ship-review page, "Decided cards on
-retained pages show the question without the answer". That card was decided <em>File Task</em>.
-The kept copy's stamp and the only two replies its Work ever received:</p>
-
-<pre>~/.lf/review/d4dd19d5-…/.lf/scratch/ship-review.html
-  choice f2  reference: `.lf/scratch/ship-review.html` § 2. Decided cards on retained pages show the question without the answer:
-             options:   Fix here | File Task | Drop
-
-steers for the Work (source comment:…)
-  by Session 08152ee4… for a person:
-    Ship review approved (…). Accepted 1a (drop pre-change kept pages) and 2a (filed follow-up Task under LOO-1270 …). Continuing to land.
-  by a person:
-    Ship review approved after visual verification across Dark, Light, and Terracotta</pre>
-
-<p>Neither reply contains the reference, so after this work lands that card still renders three
-grey buttons. Measured across the Machine's store (read-only, 2026-12-31):</p>
-
-<table>
-  <thead><tr><th>Measure</th><th>Value</th></tr></thead>
-  <tbody>
-    <tr><td>Kept pages with stamped controls</td><td>328 pages, 172 Works, 1,171 controls</td></tr>
-    <tr><td>Controls whose Work holds a matching reply</td><td>0</td></tr>
-    <tr><td>Steers that ever carried a control reply</td><td>14, all Task comments, 2026-11-28 to 2026-12-06</td></tr>
-    <tr><td>Task comments since 2026-12-07</td><td>591, of which 211 written by a Session standing in</td></tr>
-    <tr><td>Control kinds on kept pages</td><td>1,161 choice · 10 question · 0 multiselect</td></tr>
-    <tr><td>Pages with two controls sharing a reference</td><td>1 page, 4 controls</td></tr>
-  </tbody>
-</table>
-
-<p>Limits: one Machine; "matching reply" is a substring test on the reference, which over-counts
-relative to the plan's stricter matcher, so 0 is exact. Pages kept before 2026-12-07 may have had
-replies on Works whose pages were not kept.</p>
+<p>The card that filed this Task (<code>d4dd19</code>, choice <code>f2</code>, decided
+<em>File Task</em>) was decided in a prose comment, <code>Accepted 1a (…) and 2a (…)</code>. After
+this lands, its kept page still shows three grey buttons, and so do all 1,187 controls on this
+Machine's kept pages. What this Task delivers is the path: once a decision is sent in the page's
+reply form, by anyone, the kept page fills in with no further change.</p>
 
 <lf-component name="before-after">
   <slot name="before">
-    <p><strong>As planned.</strong> Kept page shows an answer only when the decision was clicked on
-    the page and sent. A stand-in Session reads the page, decides, and writes prose; the kept page
-    shows nothing. The outcome sentence "kept pages show which choices were picked" reads as true
-    for all decided cards.</p>
-    <lf-file path="rust/loopflow-definitions/src/builtins/page/runtime.js" lines="25-41"></lf-file>
+    <p><strong>At HEAD.</strong> Someone clicks <strong>File Task</strong> on the page and sends:
+    the kept page shows it filled and disabled. A stand-in Session reads the page and writes prose:
+    the kept page shows nothing. The keeper reads only this form.</p>
+    <lf-file path="rust/loopflow/src/lf/commands/page/controls.rs" lines="6-15"></lf-file>
   </slot>
   <slot name="after">
-    <p><strong>Recommended.</strong> Same build, with the outcome scoped to what it does: answers
-    <em>sent from a page control</em> are kept. A second, small outcome gives the headless path the
-    same reply form, so a stand-in's decision lands in <code>steers</code> as
-    <code>`page` § label: File Task</code> and the kept page fills in with no further change here.</p>
-    <p>Someone answering from a terminal would see, where the checkpoint is listed, one ready reply
-    line per open control instead of composing "2a" by hand. The reference prefix already sits in
-    the stamp:</p>
-    <lf-file path="rust/loopflow/src/lf/commands/page/controls.rs" lines="6-15"></lf-file>
+    <p><strong>Next outcome (separate Task).</strong> Where a checkpoint is answered headlessly, the
+    answerer is handed one ready reply line per open control, or a command that sends it, and the
+    stand-in skill says to use it. The decision lands in <code>steers</code> as
+    <code>`page` § label: File Task</code> and the code below picks it up unchanged.</p>
+    <lf-file path="rust/loopflow-execution/src/ops/review_evidence.rs" lines="140-156"></lf-file>
   </slot>
 </lf-component>
 
-<p>Prose parsing is not the fix. "1a" and "2a" on that page are numbering in the page's text, not
-option values; the stamp's options are <code>Fix here</code>, <code>File Task</code>,
-<code>Drop</code>. The plan is right to exclude it.</p>
+<p>This is recorded scope, not a defect in what was built: the plan's outcome sentence, both docs
+and <code>.lf/scratch/questions.md</code> §1 all say it. Whether this ships before the answer
+source exists remains a person's call at <code>ship-review</code>; it is reversible either way.</p>
 
-<h2>Review targets (set by this pass for the built review)</h2>
-
-<ol>
-  <li>A reply produced by the real emitter round-trips: text from the page runtime's reply
-  formatter, wrapped as a Task comment, yields the same <code>{kind, id, values}</code> the page
-  state held. One test drives the emitter, not a hand-typed string.</li>
-  <li>The matcher runs against the 14 real control replies in the store shape
-  (<code>Comment … by …:</code> wrapper, numbered multi-item line, labels containing <code>: </code>)
-  as fixtures, and <code>.lf/scratch/measure.py</code> reports its matched count using the same
-  rules.</li>
-  <li>A kept page with no matching reply is byte-identical to today's except for
-  <code>"answers":[]</code>.</li>
-  <li>Docs say in plain words that only answers sent from the page's controls are kept, and that a
-  decision written as a comment leaves the card unanswered.</li>
-</ol>
-
-<h2>Findings and open questions</h2>
+<h2>Findings</h2>
 
 <section>
   <lf-component name="decision" id="f1" title="1. A stand-in's decision never reaches the kept page" recommendation="File Task">
-    <p><em>Separate outcome.</em> 211 of 591 recent Task comments come from a Session standing in,
-    all prose. Give that path the page's reply form: list each open control's reply line where the
-    checkpoint is answered, or add a command that sends it. Cost: one small Task (stamp read plus
-    one output or command, a skill line telling stand-ins to use it). Until it lands, this Task's
-    effect is visible only on pages answered by clicking. Reversible either way.</p>
+    <p><em>Separate outcome.</em> Unchanged from the plan review and now the only thing between this
+    code and a visible effect. Cost: one small Task (print or send each open control's reply line
+    where a checkpoint is answered, plus one skill line).</p>
   </lf-component>
 
-  <lf-component name="decision" id="f2" title="2. Two controls with one reference are ambiguous to the agent too" recommendation="File Task">
-    <p><em>Separate outcome.</em> The plan skips controls that share a reference at retention. The
-    same reply is just as ambiguous to the Session that receives it, so the precondition belongs in
-    <code>lf page build</code> as a failed check naming both elements. One kept page (4 controls)
-    would have failed. Cost: a few lines plus one fixture; it breaks builds that are already
-    ambiguous. The retention skip stays here as the safe behaviour for pages already built.</p>
+  <lf-component name="decision" id="f2" title="2. Two controls with one reference should fail the build" recommendation="File Task">
+    <p><em>Separate outcome.</em> The keeper skips them; the receiving Session is just as unable to
+    tell them apart. One kept page (4 controls) would have failed. Cost: a few lines in
+    <code>lf page build</code> and one fixture. The skip stays for pages already built.</p>
   </lf-component>
 
-  <lf-component name="decision" id="f3" title="3. Question answers serve 10 of 1,171 controls" recommendation="Drop">
-    <p><em>Note, this work.</em> Questions bring the terminator grammar, the DOM replacement, the
-    <code>:has()</code> heading fix, and most of the budget fallback. The brief names question
-    answers, so the plan keeps them; dropping this finding keeps the plan as is. "Fix here" would
-    mean shipping choices and multiselects first and questions when a kept page needs them.</p>
+  <lf-component name="decision" id="f3" title="3. Question answers serve 10 of 1,187 controls" recommendation="Drop">
+    <p><em>Note.</em> Built as briefed. In the code they cost one regex, a twelve-line branch in the
+    runtime and one CSS selector, less than the plan review feared. Nothing to change.</p>
   </lf-component>
 
   <lf-component name="decision" id="f4" title="4. A kept answer does not say who gave it" recommendation="Drop">
-    <p><em>Note.</em> A stand-in's reply and a person's render the same. The steer row keeps author
-    and time, so nothing is lost; the page just does not show it. Worth revisiting once finding 1
-    makes stand-in answers common.</p>
+    <p><em>Note.</em> Revisit when finding 1 makes stand-in answers common. The steer row keeps
+    author and time.</p>
   </lf-component>
 
-  <lf-component name="decision" id="f5" title="5. An unchanged question re-asked in a later round shows the earlier answer" recommendation="Drop">
-    <p><em>Note.</em> No time window is applied, so a rebuilt page keeps its answer. The cost shows
-    only when the same label is asked twice and merged before the second answer. No real case
-    found in the store.</p>
+  <lf-component name="decision" id="f5" title="5. A re-asked identical label shows the earlier answer" recommendation="Drop">
+    <p><em>Note.</em> No time window. No real case in the store.</p>
+  </lf-component>
+
+  <lf-component name="decision" id="f6" title="6. A missing store reads as 'no answers' rather than 'unknown'" recommendation="Drop">
+    <p><em>Note, new this pass.</em> <code>read_work_replies_at</code> returns an empty list when the
+    database file or its tables are absent, so the stamp says <code>"answers":[]</code> where the
+    plan's own definition would leave the key out. It copies <code>read_workspaces_at</code>, nothing
+    renders the difference, and a Machine keeping pages always has its store. Fixing it means
+    returning an error for the absent file; cost is three lines and the unit tests that keep pages
+    in a bare temporary home.</p>
+    <lf-file path="rust/loopflow-storage/src/sqlite/steers.rs" lines="578-590"></lf-file>
+  </lf-component>
+
+  <lf-component name="decision" id="f7" title="7. A reply sent to a Session the Work does not own is not found" recommendation="Drop">
+    <p><em>Note, new this pass, not traced to a real case.</em> The query reads the Work's own steers
+    and its Sessions' steers. If a repository or Wave Session shows a child Task's page and the
+    browser dock sends the reply to that Session, the Task's kept page would not see it. The store
+    test pins this on purpose (a Task Session's Wave does not own its replies) so a reply is never
+    borrowed across Tasks. Worth a look only if finding 1 routes stand-in answers through a parent
+    Session.</p>
   </lf-component>
 </section>
 
-<h2>Applied to the plan in this pass</h2>
-
-<ul>
-  <li>Outcome scoped to answers sent from a page control, with the measured zero stated beside it.</li>
-  <li>Choice and multiselect share one option-list matcher.</li>
-  <li><code>white-space: pre-wrap</code> removed from <code>.lf-answer</code>: every emitter
-  collapses the answer to one line before it is sent.</li>
-  <li>Absent states name the build/keep version skew.</li>
-  <li><code>## Review targets</code> and <code>## Deferred findings</code> added.</li>
-</ul>
-
-<p>Nothing here is irreversible: each kept page reads its own stamp with its own embedded runtime,
-so the <code>retained.answers</code> shape can change for later pages without touching old ones.</p>
+<p>Nothing here is irreversible, and no finding meets the bar for another implement pass.</p>

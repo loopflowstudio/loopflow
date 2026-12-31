@@ -1,7 +1,7 @@
 //! Task status and prompt context.
 
 use super::{
-    block_on_task, completion_pending, completion_refusal, repository_for_task, resolve_task_agent,
+    block_on_task, completion_pending_text, repository_for_task, resolve_task_agent,
     task_configuration_refusal, task_error, task_event_process_refusal, task_store,
     task_worktree_blocker, TaskSnapshot,
 };
@@ -148,7 +148,6 @@ pub(super) async fn snapshot_here(
         }
     } else {
         let predecessor_phase = parent_pr.as_ref().map(TaskPr::phase);
-        let completion_refusal = completion_refusal(pr.as_ref(), &task.identifier);
         let worktree_blocker = task_worktree_blocker(store, &task).await?;
         let run_refusal = worktree_blocker
             .as_ref()
@@ -182,7 +181,6 @@ pub(super) async fn snapshot_here(
                 .sqlite
                 .open_task_child_count(&task.id)
                 .map_err(task_error)?,
-            completion_refusal: completion_refusal.as_deref(),
             run_refusal: run_refusal.as_deref(),
             ci: active.and_then(|pr| pr.fresh_ci()),
             predecessor_phase,
@@ -203,7 +201,11 @@ pub(super) async fn snapshot_here(
             .and_then(|root| root.canonicalize().ok())
             .unwrap_or_else(|| path.clone())
     });
-    let completion_pending = completion_pending(store, &task)?;
+    let completion_pending = store
+        .sqlite
+        .task_completion_pending(&task.id)
+        .map_err(task_error)?
+        .map(|(_, reason)| completion_pending_text(&task, pr.as_ref(), &reason));
     let starter = |session: Option<&loopflow_model::id::LfSessionId>| {
         super::auto::starter(&store.sqlite, &repo, session).map_err(task_error)
     };

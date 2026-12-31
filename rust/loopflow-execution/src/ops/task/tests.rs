@@ -3056,8 +3056,90 @@ async fn breakpoint_edges_cover_launch_failure_terminal_auto_race_and_named_rest
         .is_some());
 }
 
+const UNPUBLISHED: &str =
+    "No pull request has been published; publish and merge one, or abandon the Task";
+
+fn publication(number: Option<u32>) -> PrPublication {
+    PrPublication {
+        requested_at: time::OffsetDateTime::now_utc(),
+        presentation: None,
+        github: number.map(|number| GithubPr {
+            number,
+            url: format!("https://github.com/example/repo/pull/{number}"),
+            head_sha: None,
+        }),
+        merge: None,
+    }
+}
+
+#[tokio::test]
+async fn completion_refusal_tracks_the_blocking_pr_phase() {
+    let fx = task_fixture("WORK-1").await;
+    let mut pr = fx.store.active_task_pr(&fx.task.id).await.unwrap().unwrap();
+    let check = |pr: &TaskPr, expected: Option<&str>| {
+        let refusal = super::completion_refusal(Some(pr));
+        assert_eq!(refusal.as_deref(), expected, "{:?}", pr.phase());
+        assert_eq!(refusal.is_some(), pr.blocks_completion());
+    };
+
+    assert_eq!(super::completion_refusal(None), None);
+    check(&pr, Some(UNPUBLISHED));
+
+    pr.abandoned_at = Some(pr.created_at);
+    check(
+        &pr,
+        Some("The pull request was closed without merging; publish again or abandon the Task"),
+    );
+
+    pr.abandoned_at = None;
+    pr.publication = Some(publication(None));
+    check(
+        &pr,
+        Some("The pull request has not opened; merge it once it does, or abandon the Task"),
+    );
+
+    pr.publication = Some(publication(Some(1979)));
+    check(
+        &pr,
+        Some("PR #1979 has not merged; merge it or abandon the Task"),
+    );
+
+    pr.abandoned_at = Some(pr.created_at);
+    check(
+        &pr,
+        Some("PR #1979 was closed without merging; publish again or abandon the Task"),
+    );
+
+    pr.abandoned_at = None;
+    pr.merge_commit = Some("merged".into());
+    check(&pr, None);
+}
+
 #[test]
-fn an_unmerged_parent_refuses_before_checking_any_child_choice() {
+fn completion_pending_follows_publication_without_a_retry() {
+    let ledger = crate::journal::TestLedgerGuard::new();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let repo = loopflow_test_support::TestRepo::new();
+    let fx = runtime.block_on(task_fixture_at("WORK-1", repo.path().into()));
+    std::env::set_var("LF_HOME", fx._database.path());
+    ledger.set_db_path(fx.database_path.clone());
+
+    let error = super::task_complete(repo.path(), fx.task.id.as_str(), None, None).unwrap_err();
+    assert_eq!(error.to_string(), UNPUBLISHED);
+    runtime.block_on(async {
+        let mut pr = fx.store.active_task_pr(&fx.task.id).await.unwrap().unwrap();
+        pr.publication = Some(publication(Some(1979)));
+        fx.store.update_task_pr(&pr).await.unwrap();
+    });
+    let snapshot = super::task_snapshot(&fx.task, |_| false).unwrap();
+    assert_eq!(
+        snapshot.completion_pending.as_deref(),
+        Some("Completion pending: PR #1979 has not merged; merge it or abandon the Task. Retry: lf task complete WORK-1")
+    );
+}
+
+#[test]
+fn completion_of_an_unmerged_parent_refuses_before_checking_any_child_choice() {
     use loopflow_storage::sqlite::children::{ChildChoice, ChildPolicy};
     let ledger = crate::journal::TestLedgerGuard::new();
     let runtime = tokio::runtime::Runtime::new().unwrap();
@@ -3083,19 +3165,27 @@ fn an_unmerged_parent_refuses_before_checking_any_child_choice() {
         let error = crate::engine::Error::written(&refusal.into());
         assert_eq!(error.code, crate::engine::ErrorCode::Conflict);
         assert_eq!(error.data, None);
-        assert!(
-            error
-                .to_string()
-                .contains("cannot complete: its pull request has not merged"),
-            "{error}"
-        );
+        assert_eq!(error.to_string(), UNPUBLISHED);
         assert!(store.task_completion_pending(id).unwrap().is_none());
         assert_eq!(store.open_task_child_count(id).unwrap(), 1);
     }
+
+    let mut pr = runtime
+        .block_on(fixture.store.active_task_pr(id))
+        .unwrap()
+        .unwrap();
+    pr.abandoned_at = Some(time::OffsetDateTime::now_utc());
+    runtime.block_on(fixture.store.update_task_pr(&pr)).unwrap();
+    let error = super::task_complete(repo.path(), id.as_str(), None, None).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "The pull request was closed without merging; publish again or abandon the Task"
+    );
+    assert!(store.task_completion_pending(id).unwrap().is_none());
 }
 
 #[test]
-fn a_child_choice_on_an_unmerged_leaf_still_requests_completion() {
+fn completion_of_an_unmerged_leaf_is_requested_even_with_a_child_choice() {
     use loopflow_storage::sqlite::children::{ChildChoice, ChildPolicy};
     let ledger = crate::journal::TestLedgerGuard::new();
     let runtime = tokio::runtime::Runtime::new().unwrap();
@@ -3109,7 +3199,7 @@ fn a_child_choice_on_an_unmerged_leaf_still_requests_completion() {
         seen: Some(vec![]),
     };
     let error = super::task_complete(repo.path(), id.as_str(), None, Some(&choice)).unwrap_err();
-    assert!(error.to_string().contains("not merged"), "{error}");
+    assert_eq!(error.to_string(), UNPUBLISHED);
     let store = &fixture.store.sqlite;
     let pending = || store.task_completion_pending(id).unwrap();
     let request = pending().expect("a leaf waits for its merge");

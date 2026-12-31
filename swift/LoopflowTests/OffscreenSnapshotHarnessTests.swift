@@ -466,7 +466,9 @@ struct OffscreenSnapshotHarnessTests {
                 }
                 if surface.scene == .workNoticeParentPr {
                     try #require(window.completing == nil)
-                    try #require(window.notices.current?.text.contains("its pull request has not merged") == true)
+                    try #require(
+                        window.notices.current?.text == "Resume after sleep couldn't be completed: PR #1979 has not merged; merge it or abandon the Task"
+                    )
                 } else if surface.scene == .workNoticeRefusal {
                     await transport.handleTriageWrites { _, _ in
                         throw RegistryQueryError("LOO-14 is still running; stop with `lf work interrupt LOO-14` or use --children rehome:\n  LOO-14 is running: retry the handshake")

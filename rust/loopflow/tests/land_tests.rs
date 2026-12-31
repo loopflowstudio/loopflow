@@ -2512,6 +2512,9 @@ fn waited_land_retains_intent_on_interrupt_and_finishes_only_after_merge() {
     let branch = "waited-land";
     let worktree = repo.create_named_worktree(branch);
     scratch::ensure(&worktree).unwrap();
+    fs::create_dir_all(worktree.join("scratch")).unwrap();
+    let catalog = worktree.join("scratch/catalog.md");
+    fs::write(&catalog, "published").unwrap();
     fs::write(worktree.join("feature.txt"), "retain until completion\n").unwrap();
     for args in [
         vec!["add", "."],
@@ -2760,6 +2763,14 @@ esac
         String::from_utf8_lossy(&selected.stderr)
     );
     assert!(String::from_utf8_lossy(&selected.stdout).contains("already merged"));
+    fs::write(&catalog, "unpublished").unwrap();
+    let dirty = command().args(["land", "--strict"]).output().unwrap();
+    assert!(!dirty.status.success());
+    assert!(
+        String::from_utf8_lossy(&dirty.stderr).contains("uncommitted changes"),
+        "{dirty:?}"
+    );
+    fs::write(&catalog, "published").unwrap();
     // Completion starts one grace period; dirty notes survive that grace.
     let completed = command()
         .args(["task", "complete", "INF-123"])

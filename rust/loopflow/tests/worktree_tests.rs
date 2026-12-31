@@ -452,7 +452,11 @@ fn prune_removes_old_checkout_whose_only_changes_are_notes() {
     commit_worktree_at_age(&path, EIGHT_DAYS);
     git_stdout(&path, &["push", "-u", "origin", "prune-notes"]);
     loopflow_execution::git::scratch::ensure(&path).unwrap();
-    for dir in [".lf/scratch", ".lf"] {
+    for dir in [".lf/prompts", ".lf/tmp", ".lf/journal"] {
+        loopflow_execution::git::exclude(&path, &format!("{dir}/")).unwrap();
+        fs::create_dir_all(path.join(dir)).unwrap();
+    }
+    for dir in [".lf/scratch", ".lf/prompts", ".lf/tmp", ".lf/journal"] {
         let note = path.join(dir).join("notes.md");
         fs::write(&note, "unsaved").expect("write notes");
         fs::File::open(note)
@@ -560,8 +564,20 @@ fn prune_follows_task_state() {
 #[test]
 fn prune_all_saves_source_changes_before_removing() {
     let repo = TestRepo::new();
+    repo.create_file(".lf/config.yaml", "agent: claude");
+    repo.stage_all();
+    repo.commit("Track config");
     let path = repo.create_named_worktree("prune-all");
     commit_worktree_at_age(&path, Duration::ZERO);
+    fs::write(path.join(".lf/config.yaml"), "agent: codex").unwrap();
+    fs::create_dir_all(path.join(".lf/skills")).unwrap();
+    fs::write(path.join(".lf/skills/new.md"), "new").unwrap();
+    fs::write(path.join(".lf/skills/other.md"), "other").unwrap();
+    let scratch = loopflow_execution::git::scratch::ensure(&path).unwrap();
+    fs::write(scratch.join("plan.md"), "notes").unwrap();
+    let report = prune(&repo, &WorktreeOwnership::default(), false);
+    assert_eq!(kept(&report, &path), WorktreeKeepReason::Dirty { files: 3 });
+
     fs::create_dir_all(path.join("scratch")).unwrap();
     fs::write(path.join("scratch/catalog.md"), "half done").expect("write source");
 
@@ -579,6 +595,24 @@ fn prune_all_saves_source_changes_before_removing() {
     let report = prune(&repo, &WorktreeOwnership::default(), true);
 
     let saved = removed(&report, &path).saved_ref.expect("saved ref");
+    assert_eq!(
+        git_stdout(repo.path(), &["show", &format!("{saved}:.lf/config.yaml")]),
+        "agent: codex"
+    );
+    assert_eq!(
+        git_stdout(
+            repo.path(),
+            &["show", &format!("{saved}:.lf/skills/new.md")]
+        ),
+        "new"
+    );
+    assert_eq!(
+        git_stdout(
+            repo.path(),
+            &["ls-tree", "-r", "--name-only", &saved, ".lf/scratch"]
+        ),
+        ""
+    );
     assert_eq!(
         git_stdout(
             repo.path(),

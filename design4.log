@@ -1,0 +1,47 @@
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-31 14:57:37.678.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-31 14:57:37.679.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-31 14:57:37.679.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-31 14:57:37.679.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Design discipline" started.
+◇ Test "The design module owns visuals independently of app and renderer modules" started.
+✔ Test "The design module owns visuals independently of app and renderer modules" passed after 0.047 seconds.
+◇ Test "No view draws a leading-edge stripe" started.
+✔ Test "No view draws a leading-edge stripe" passed after 0.672 seconds.
+◇ Test "Shared and app views set every font from the ramp" started.
+✔ Test "Shared and app views set every font from the ramp" passed after 0.592 seconds.
+◇ Test "Failure callouts preserve guidance and diagnostics" started.
+✔ Test "Failure callouts preserve guidance and diagnostics" passed after 1.306 seconds.
+◇ Test "Plain UI strings omit Markdown backticks" started.
+✔ Test "Plain UI strings omit Markdown backticks" passed after 0.165 seconds.
+◇ Test "LoopflowMac draws every empty or failed pane as StateView" started.
+✔ Test "LoopflowMac draws every empty or failed pane as StateView" passed after 0.057 seconds.
+◇ Test "Font sizes, padding, spacing and radii use design tokens" started.
+✔ Test "Font sizes, padding, spacing and radii use design tokens" passed after 0.671 seconds.
+◇ Test "Shared and app views draw buttons from LoopflowButtonStyle" started.
+✔ Test "Shared and app views draw buttons from LoopflowButtonStyle" passed after 0.139 seconds.
+◇ Test "Desktop and Mobile Work views compose strictly from shared Design controls" started.
+✔ Test "Desktop and Mobile Work views compose strictly from shared Design controls" passed after 0.111 seconds.
+◇ Test "InputField owns SwiftUI text input with one external Mobile selection tint caller" started.
+✔ Test "InputField owns SwiftUI text input with one external Mobile selection tint caller" passed after 1.146 seconds.
+◇ Test "Work frame composition uses the scaffold and framed panes" started.
+✔ Test "Work frame composition uses the scaffold and framed panes" passed after 1.265 seconds.
+◇ Test "Serif is reserved for reading pages and repository titles" started.
+✔ Test "Serif is reserved for reading pages and repository titles" passed after 0.150 seconds.
+◇ Test "Ghostty routes terminal focus through GhosttyMetalView.requestFocus" started.
+✔ Test "Ghostty routes terminal focus through GhosttyMetalView.requestFocus" passed after 0.026 seconds.
+◇ Test "Phone views draw buttons, states and spacing from the shared design" started.
+✔ Test "Phone views draw buttons, states and spacing from the shared design" passed after 0.079 seconds.
+✔ Suite "Design discipline" passed after 6.433 seconds.
+◇ Suite DesignRatchetTests started.
+◇ Test countsMatchReviewedBaselines() started.
+✘ Test countsMatchReviewedBaselines() recorded an issue at DesignRatchetTests.swift:40:17: Expectation failed: (actual → 97) == (saved → 95)
+↳ LoopflowMac/paletteReference has 97 occurrences, baseline 95. Remove the increase or commit the lower count.
+✘ Test countsMatchReviewedBaselines() failed after 0.054 seconds with 1 issue.
+✘ Suite DesignRatchetTests failed after 0.055 seconds with 1 issue.
+✘ Test run with 15 tests in 2 suites failed after 6.488 seconds with 1 issue.

@@ -1,0 +1,101 @@
+[
+  {
+    "density" : "compact",
+    "file" : "desktop-routing-pane-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 880,
+    "host" : "appkit",
+    "surface" : "desktop-routing",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.WorkRoutingMatrixView · Resolved Skill routes",
+    "width" : 1520
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-routing-pane-loopflow-light.png",
+    "group" : "desktop",
+    "height" : 880,
+    "host" : "appkit",
+    "surface" : "desktop-routing",
+    "theme" : "Loopflow Light",
+    "view" : "LoopflowMac.WorkRoutingMatrixView · Resolved Skill routes",
+    "width" : 1520
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-routing-pane-terracotta.png",
+    "group" : "desktop",
+    "height" : 880,
+    "host" : "appkit",
+    "surface" : "desktop-routing",
+    "theme" : "Terracotta",
+    "view" : "LoopflowMac.WorkRoutingMatrixView · Resolved Skill routes",
+    "width" : 1520
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-routing-edit-sheet-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 760,
+    "host" : "appkit",
+    "surface" : "desktop-routing-edit",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.WorkRoutingEditSheet · Shared pin",
+    "width" : 960
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-routing-edit-sheet-loopflow-light.png",
+    "group" : "desktop",
+    "height" : 760,
+    "host" : "appkit",
+    "surface" : "desktop-routing-edit",
+    "theme" : "Loopflow Light",
+    "view" : "LoopflowMac.WorkRoutingEditSheet · Shared pin",
+    "width" : 960
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-routing-edit-sheet-terracotta.png",
+    "group" : "desktop",
+    "height" : 760,
+    "host" : "appkit",
+    "surface" : "desktop-routing-edit",
+    "theme" : "Terracotta",
+    "view" : "LoopflowMac.WorkRoutingEditSheet · Shared pin",
+    "width" : 960
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-routing-failure-pane-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 760,
+    "host" : "appkit",
+    "surface" : "desktop-routing-failure",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.WorkRoutingMatrixView · Routing and spend unavailable",
+    "width" : 880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-routing-failure-pane-loopflow-light.png",
+    "group" : "desktop",
+    "height" : 760,
+    "host" : "appkit",
+    "surface" : "desktop-routing-failure",
+    "theme" : "Loopflow Light",
+    "view" : "LoopflowMac.WorkRoutingMatrixView · Routing and spend unavailable",
+    "width" : 880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-routing-failure-pane-terracotta.png",
+    "group" : "desktop",
+    "height" : 760,
+    "host" : "appkit",
+    "surface" : "desktop-routing-failure",
+    "theme" : "Terracotta",
+    "view" : "LoopflowMac.WorkRoutingMatrixView · Routing and spend unavailable",
+    "width" : 880
+  }
+]

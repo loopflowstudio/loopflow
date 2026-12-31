@@ -91,3 +91,8 @@ preferences instead of agent pins."
 
 - Move the routing table, sheet, and their tests with the transport signature so Desktop compiles without a second API. Reserve pass 4 for the screenshot scenes, rendered review, and design checks.
 - Refresh routes in the parent after a successful save. A refresh error belongs in Routing unavailable with Retry, so the sheet cannot invite a duplicate save.
+
+## Implementation decisions — pass 4
+
+- The record-run Task shows no usage, so the expanded table capture uses its parent Delivery. Delivery keeps the same repository pin and Studio preference and adds spend, a usage-only Skill and an unpriced row. The sheet stays on record-run. Keep Pinned in Then since it reads clearly beside the deciding source in all three themes.
+- Locally limited the screenshot harness to the three routing scenes for the focused render. The committed harness keeps the full set of scenes.

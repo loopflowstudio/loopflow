@@ -170,8 +170,7 @@ pub enum SkillRoute {
 1. **Done in `70e249d576`** — Inspection, CLI, source lookup, schema and both contract fixtures passed six focused tests and the four-model demo. Reuse `format_agent_order` and `ResolvedSettings::agent_source` in pass 2. Bare `agent: claude` can be pinned with multiple models.
 2. **Done in `4d4a48fdeb`** — Revision 74 serves the Skill map directly and saves preferences atomically. Nine focused tests passed including CLI/server parity, PTY, pin replacement, YAML quoting, My Work and wire fixtures. Swift should send the Work destination with an explicit nullable agent and keep minRevision 73.
 3. **Done in `a099aab6a5`** — Swift wire, fixtures, transport, table and sheet moved together to keep Desktop buildable. Fourteen Swift tests and Rust contract/schema checks passed, including live pin → preference → inherit. Render `WorkRoutingTable` and `WorkRoutingEditSheet` in pass 4 using the record-run Task for the Studio source and design pin. Allow the sheet’s layer read to finish.
-4. **Desktop snapshots, design checks and visual review**
-   - Add expanded routing table & edit sheet snapshot scenes to `OffscreenSnapshotHarnessTests.swift`, run `scripts/test_desktop.sh --filter 'DesignDisciplineTests|DesignRatchetTests'`, render and visually inspect Dark / Light / Terracotta screenshots.
+4. **Done in `d0eb0eff9b`** — Inspected all nine routing PNGs in `.lf/scratch/screenshots/` across Dark, Light and Terracotta. Delivery shows spend and routes together. The record-run sheet shows the shared pin and layers. MetaText cleared the palette ratchet with identical renders. All 18 focused design and routing tests passed.
 
 ## Verify
 
@@ -197,7 +196,6 @@ Updated in place for this change:
 For `ship-review`; none blocks the outcome.
 
 - **Pin-here predicate lives in Swift.** The sheet decides "Saving replaces the pin here" from `source == .workSetting(scope)` (plus the My Work case) — knowledge of which store `config.prefer` clears. `lf config`'s `p`/Enter prompt has no such notice. If the terminal grows one, the predicate moves to Rust (a `replaces_pin` fact on the route for a destination) rather than being written twice. Cost: one wire field + fixture.
-- **`Then` holds two kinds of thing.** A fallback list, or the word `Pinned`. Reads acceptably in screenshots or it doesn't; if `claude:fable · Pinned` reads as "then Pinned", put `Pinned` in **Set by** (`Pinned · .lf/config.yaml`) and leave **Then** blank. Judge on the rendered PNGs.
 - **`lf config` reads and writes the repository scope in different stores.** `Scope::destination` (used for `x` explain and now `routes`) is `PersonalRepository` (a file); `Scope::edit` writes the repository Work's synced settings via `work_declaration(repo, None, …)`. Existing behavior, untouched here; both resolve into the same launch, so the table stays right. Separate outcome if it ever misreports.
 - **`ConfigExplain` layers still merge pin, preference and list into one value per layer.** The sheet's layer grid cannot say which layer holds the pin; the outcome sentence above it carries that. Annotating layers stays excluded.
 - **Unregistered-checkout Source** — Confirmed in a fresh Git checkout with `default_agent: claude`. The terminal row shows `implement  claude  —` and JSON has `source: null` because the shared file has no repository Work ID. No registry was created. Registered repositories still show `.lf/config.yaml`.

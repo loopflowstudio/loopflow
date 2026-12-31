@@ -1,0 +1,160 @@
+<h1>Concept review — completing Work that has open children</h1>
+
+<p>Area: completing one or more Works from Loopflow Desktop when they have open children, for one laptop running Desktop against its own Machine, with an always-on Machine and other terminals filing children behind Desktop's back. This is a plan review: no code exists on the branch yet, so every excerpt below is <code>HEAD</code> and every proposed shape is marked as proposed.</p>
+
+<p><strong>Verdict.</strong> The plan puts the right facts on the right side. Three naming and wording fixes went straight into <code>plan.md</code>. One mismatch stays open on purpose and is recorded as deliberate: the selection is a concept in the read and not in the write.</p>
+
+<section data-region="concepts">
+<h2>Domain vs code concepts</h2>
+
+<table>
+<thead><tr><th>Domain concept</th><th>At <code>HEAD</code></th><th>After the plan</th><th>Aligned?</th></tr></thead>
+<tbody>
+<tr>
+  <td>Which children are open under a Work</td>
+  <td>Twice: <code>open_task_children_where</code> on the Machine, <code>WorkTreeProjection.openChildren</code> on Desktop's feed</td>
+  <td>Machine only, through <code>work.completion</code></td>
+  <td>Yes</td>
+</tr>
+<tr>
+  <td>Where moved children land</td>
+  <td>Twice: <code>rehome_destination_in</code> and <code>WorkTreeProjection.rehomeDestination</code></td>
+  <td>Machine only, as <code>CompletionParent.destination</code></td>
+  <td>Yes for the label. The write still computes its own destination per Work (see the biggest mismatch).</td>
+</tr>
+<tr>
+  <td>“The person answered for these children”</td>
+  <td>Desktop-only: <code>answer.shown.isSuperset(of:)</code> compared against Desktop's own tree, so a child Desktop never saw is never compared</td>
+  <td><code>ChildChoice.seen</code>, compared inside the write transaction</td>
+  <td>Yes. This is the piece that makes the rest safe.</td>
+</tr>
+<tr>
+  <td>“Open children need an answer” as a refusal</td>
+  <td>A <code>conflict</code> with a CLI sentence; Desktop cannot tell it from “PR not merged”</td>
+  <td><code>conflict</code> + <code>data.reason = "open_children"</code></td>
+  <td>Yes. Same shape as <code>ticket_expired</code>, <code>moved</code>, <code>checkout_missing</code> in <code>server/service.rs</code>.</td>
+</tr>
+<tr>
+  <td>Every open descendant's PR has merged</td>
+  <td>Inlined twice in Rust (<code>complete_children</code>, <code>live_abandon_refusal</code>); unknown to Desktop, so Finish Children was withdrawn</td>
+  <td><code>OpenDescendant::merged()</code> once; <code>all_merged</code> on the wire</td>
+  <td>Yes</td>
+</tr>
+<tr>
+  <td>The selection (a batch of Works completed together)</td>
+  <td>Desktop only: order, inheritance (<code>rehomedInto</code>), and one answer for all</td>
+  <td>The read takes the selection. The write still takes one Work, and Desktop still orders the writes.</td>
+  <td><strong>Split.</strong> See below.</td>
+</tr>
+<tr>
+  <td>Which Machine answers</td>
+  <td><code>work.complete</code> runs <code>Here</code> (<code>catalog.rs:277</code>)</td>
+  <td><code>work.completion</code> also <code>Here</code></td>
+  <td>Yes. Preview and write read the same store. Neither is fresher than this Machine's copy of the plan.</td>
+</tr>
+</tbody>
+</table>
+
+<p>What Desktop still knows about completion after the plan: write children before parents, send the same <code>seen</code> to every Work, and read <code>TaskCompleted.children</code> to choose ⌘Z or the Reopen Notice. None of the three can end the wrong Work. A wrong order or a stale <code>seen</code> gets the typed refusal and the sheet again.</p>
+</section>
+
+<section data-region="targets">
+<h2>Review targets</h2>
+<p><code>plan.md</code> had no <code>## Review targets</code> section, so there was nothing to mark met or unmet. The plan's own demo was walked instead, plus four batch cases the demo does not cover:</p>
+<table>
+<thead><tr><th>Case (selection → event)</th><th>What the plan does</th><th>Holds?</th></tr></thead>
+<tbody>
+<tr><td>[A, P], P has C; C2 filed under P while the sheet is open; Move</td><td>P refused (C2 unseen). A refused (P still open and not in <code>seen</code>). Re-preview of [A, P] lists C and C2 under P.</td><td>Yes</td></tr>
+<tr><td>[A, P], P has C running; Abandon</td><td>P refused for live work (plain <code>conflict</code>, Notice). A gets the typed refusal because P is unseen. Sheet reopens for A listing P.</td><td>Yes. Notice and sheet appear together; both are true.</td></tr>
+<tr><td>[P, C] where C is a selected leaf with an unmerged PR</td><td>Preview has no parents (C is selected). C queues its wait-for-merge and reports. P sends <code>children: null</code>, gets the typed refusal, and the re-preview of [P] alone lists C.</td><td>Yes, and only because the re-preview drops the Works that were already attempted. Now stated in the plan.</td></tr>
+<tr><td>[A, P] sent parent-first by a future caller</td><td>A is refused: P is open and unseen. Nothing written.</td><td>Yes. Order is a courtesy, not a safety property.</td></tr>
+</tbody>
+</table>
+</section>
+
+<section data-region="mismatch">
+<h2>Biggest mismatch: the selection exists in the read and not in the write</h2>
+
+<p><code>work.completion</code> answers for a whole selection: it prunes selected Works out of each other's children and walks past selected ancestors to name a destination. <code>work.complete</code> answers for one Work and knows nothing about the others. So the preview is a prediction about a sequence of writes that Desktop runs.</p>
+
+<lf-component name="before-after">
+<div slot="before">
+<p><strong><code>HEAD</code>: Desktop simulates the batch.</strong> It tracks <code>completed</code> and <code>rehomedInto</code> to guess what each write will find, and checks <code>shown</code> against its own tree.</p>
+<lf-file path="swift/LoopflowMac/Work/WorkWindow.swift" lines="178-212"></lf-file>
+</div>
+<div slot="after">
+<p><strong>Proposed: the Machine checks each write; Desktop only orders them.</strong> The simulation goes. The loop and its order stay.</p>
+<pre><code>// proposed, WorkWindow.applyTriage
+for id in works.reversed() {            // still Desktop's order
+    do {
+        let receipt = try await store.transport.completeWork(
+            id, children: answer.map { TaskChildChoice(policy: $0, seen: preview.descendants) })
+        …
+    } catch let error as ServerError where error.openChildren {
+        unanswered.append(id)           // Machine said: look again
+    }
+}
+// then: completing = question(from: completionPreview(unanswered.reversed()))</code></pre>
+<p>The write-side destination is still computed per Work, with no knowledge of the selection:</p>
+<lf-file path="rust/loopflow-storage/src/sqlite/children.rs" lines="2253-2274"></lf-file>
+</div>
+</lf-component>
+
+<p>Follow one example, [A, P] with P → C, answered “Move Children to X” (X is A's parent):</p>
+<ol>
+<li>Preview: P's destination is X, because A is selected and skipped.</li>
+<li>Write P: <code>rehome_destination_in</code> finds A, which is still open. C moves under <strong>A</strong>, and <code>place_work_child</code> queues a tracker parent change to A.</li>
+<li>Write A: C is now A's direct child and is in <code>seen</code>. C moves to <strong>X</strong>; a second tracker parent change is queued.</li>
+</ol>
+<p>The end state matches the button. C moved twice and the tracker heard about both. If step 3 fails (A's own PR is not merged), C stays under A, which is still open. Nothing is lost and nothing is ended that the person did not answer for.</p>
+
+<h3>Recommendation: keep the split in this Task, and say so</h3>
+<p>The alternative is a batch write, <code>work.complete { work_ids, children }</code>, with the Machine owning order and inheritance. That removes Desktop's loop, the double move, and the “same <code>seen</code> for every Work” rule. It also needs an answer for partial failure across Works that each reconcile a GitHub PR, a new shape for <code>TaskCompleted</code>, and a new undo story. Desktop is the only client that completes more than one Work at a time. With <code>seen</code> checked in the write transaction, the split costs a redundant tracker write, not correctness. Recorded in <code>plan.md</code> as a deliberate constraint with the batch write under Deferred findings.</p>
+
+<p>Also considered and not taken: dropping the read and letting the refusal carry the preview (try, get refused, show the sheet). It works for one Work. For a batch it writes the leaves before the question is asked, so Cancel no longer cancels, and a refusal for P computed while A is still open names A as the destination. <code>questions.md</code> #6 already rejects it for the second reason.</p>
+</section>
+
+<section data-region="findings">
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="One name for the child answer on both sides of the wire" recommendation="Fix here">
+<p><em>This work — applied to the plan.</em> The plan declared <code>ChildChoice</code> in two crates (the noun inventory said <code>loopflow_storage::sqlite::children</code>, the wire section said <code>lf/commands/write.rs</code>) and named its Swift mirror <code>TaskChildren</code>. <code>complete_task_now</code> takes it, so it lives in storage beside <code>ChildPolicy</code>, which <code>write.rs</code> already references there. Swift mirrors <code>ChildPolicy</code> as <code>TaskChildPolicy</code>, so the mirror is <code>TaskChildChoice</code>.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="The unseen-child refusal needs its own sentence" recommendation="Fix here">
+<p><em>This work — applied to the plan.</em> The plan kept the existing sentence for “no choice given” and left the <code>seen</code> mismatch unworded. The storage sentence today tells the reader to pass <code>--children</code>:</p>
+<lf-file path="rust/loopflow-storage/src/sqlite/children.rs" lines="657-662"></lf-file>
+<p>A caller that sent <code>seen</code> already passed a choice. Desktop posts this sentence as a Notice when the re-preview fails, so it now reads: “<em>P has open children that were not shown. Look again and choose.</em>”</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="A choice on a Work with no open children is ignored" recommendation="Fix here">
+<p><em>This work — confirms <code>questions.md</code> #1, changes a CLI edge.</em> Today a leaf with an unmerged PR is refused outright when <code>--children</code> was passed, instead of queuing its wait-for-merge:</p>
+<lf-file path="rust/loopflow-execution/src/ops/task.rs" lines="2461-2476"></lf-file>
+<p>A search of the Rust tests found none that completes a leaf with a policy and an unmerged PR, and #2041 gives no reason for the <code>children.is_some()</code> arm. The likely one: a queued request cannot carry the choice, and <code>complete_task</code> says “a pending request never settles children”. Dropping the arm keeps that rule intact. If children appear before the merge, the queued request stops at <code>WaitingForChildren</code> and a person is asked. What a person sees: <code>lf work complete LEAF --children abandon</code> on an unmerged leaf now says it will complete on merge, as it does without the flag.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="Batch write owned by the Machine" recommendation="Drop">
+<p><em>Separate outcome, about a week: new write shape, partial-failure contract, undo.</em> See the biggest mismatch. Worth filing only when a second client completes several Works at once, or when the double tracker move shows up in a real tracker history.</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="A parent whose own PR is unmerged is asked a question that cannot be applied" recommendation="File Task">
+<p><em>Separate outcome, small. Present at <code>HEAD</code>, not introduced here.</em> <code>task_complete</code> checks open children before the parent's PR. A parent with open children and an unmerged PR gets the sheet, the person answers, and the write is refused for the PR. <code>work.completion</code> could carry a per-parent refusal sentence from the recorded PR phase so Desktop posts the Notice before asking. It would not replace the fresh GitHub check in the write.</p>
+</lf-component>
+
+<lf-component name="decision" id="f6" title="open_grandchildren is derivable from the other fields" recommendation="Drop">
+<p><em>Note.</em> <code>open_grandchildren</code> equals <code>descendants.len() &gt; Σ parents[].children.len()</code>: pruning and single parentage make every descendant that is not a shown child a grandchild. Deleting the field would move that comparison into Swift, which is the kind of mirrored rule this Task retires. It survives; the noun inventory now says why.</p>
+</lf-component>
+
+<lf-component name="decision" id="f7" title="Finish Children sends a policy named abandon" recommendation="Drop">
+<p><em>Note — confirms <code>questions.md</code> #3.</em> <code>ChildPolicy::Abandon</code> already means “merged are done, the rest abandoned”; with <code>all_merged</code> true it can only mark Works done. <code>seen</code> fences which children, not their PR phase. The gap needs an open child with a merged PR to gain a new unmerged PR in the seconds between preview and click, and the result is undone with <code>lf work reopen</code>. A rename of the policy (<code>settle</code>) would touch the public <code>--children</code> flag and belongs to nobody's current outcome.</p>
+</lf-component>
+
+<lf-component name="decision" id="f8" title="seen fences which children move, not where they go" recommendation="Drop">
+<p><em>Note.</em> If an ancestor is completed from another terminal between preview and click, children land one level higher than the button said. They stay open and <code>lf work move</code> puts them back. Carrying the destination in the choice would add a second refusal reason for a move that is already reversible.</p>
+</lf-component>
+</section>
+
+<section data-region="questions">
+<h2>Open questions</h2>
+<p>None that cannot be undone. The protocol moves to revision 67 with an exact-match handshake, as revision 66 did; the public <code>lf work complete --children</code> flag and its JSON are unchanged. The eight assumptions in <code>.lf/scratch/questions.md</code> stand, with #1 and #3 examined above.</p>
+</section>

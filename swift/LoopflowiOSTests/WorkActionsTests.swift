@@ -1,5 +1,7 @@
 import Foundation
-import Loopflow
+@testable import Loopflow
+import LoopflowDesign
+import UIKit
 import SwiftUI
 import ViewInspector
 import XCTest
@@ -35,6 +37,58 @@ final class WorkActionsTests: XCTestCase {
         try await until { await !server.commands.isEmpty }
         let commands = await server.commands
         return try XCTUnwrap(commands.first)
+    }
+
+    func testDiagnosticHoldSharesTouchesWithCopyAndActions() {
+        let press = NoticeTouchHoldRecognizer()
+        XCTAssertEqual(press.minimumPressDuration, 0)
+        XCTAssertEqual(press.allowableMovement, .greatestFiniteMagnitude)
+        XCTAssertFalse(press.cancelsTouchesInView)
+        XCTAssertFalse(press.delaysTouchesBegan)
+        XCTAssertFalse(press.delaysTouchesEnded)
+        for other in [UILongPressGestureRecognizer(), UITapGestureRecognizer()] {
+            XCTAssertEqual(press.delegate?.gestureRecognizer?(press, shouldRecognizeSimultaneouslyWith: other), true)
+        }
+    }
+
+    func testDiagnosticHoldRestartsExpiryOnReleaseOrCancellation() {
+        let center = NoticeCenter()
+        for end in [UIGestureRecognizer.State.ended, .cancelled, .failed] {
+            let notice = Notice("Reply couldn’t be sent", machine: "database is locked")
+            center.post(notice)
+            let posted = center.posted
+            let hold = NoticeHold(notice: notice, center: center)
+            hold.changed(.began)
+            center.expire(posted)
+            XCTAssertNotNil(center.event)
+            hold.changed(end)
+            XCTAssertEqual(center.posted, posted + 1)
+            center.expire(posted)
+            XCTAssertNotNil(center.event)
+            center.expire(center.posted)
+            XCTAssertNil(center.event)
+        }
+    }
+
+    func testUnconfirmedCompletionShowsDiagnosticOnWorkList() async throws {
+        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())")
+        let guidance = "Inspect the affected work before retrying."
+        await server.refuse(guidance, code: "outcome_unknown", machine: "database is locked")
+        let feed = WorkFeed(client: server.client())
+        defer { try? feed.forget() }
+        await feed.start()
+        try await until { feed.loaded }
+        let root = MobileDeckView(feed: feed, machineMenu: .fixture)
+        root.deck.homePage = .work
+        let row = try XCTUnwrap(feed.row(WorkId(HeldServer.task(2))))
+        feed.complete(row)
+        try await until { feed.notices.event?.machine != nil }
+        XCTAssertEqual(feed.notices.event?.text, "LOO-2 may not have been completed. \(guidance)")
+        XCTAssertEqual(feed.notices.event?.machine, "database is locked")
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        for theme in [ThemeDefinition.dark, .light, terracotta] {
+            try await capture(root.scene(theme), name: "notice-diagnostic-\(theme.name)")
+        }
     }
 
     func testRepositoryOpensCompanionWithoutCompletionOrAbandon() async throws {

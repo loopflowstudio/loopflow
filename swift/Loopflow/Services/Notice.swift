@@ -49,7 +49,7 @@ public final class NoticeCenter {
     @ObservationIgnored private var held = false
     /// Standing conditions, oldest first; one per key.
     public private(set) var conditions: [Notice] = []
-    /// Restarts the six seconds when an event is posted or the pointer leaves.
+    /// Restarts the six seconds when an event is posted or a hold ends.
     public private(set) var posted = 0
 
     public init() {}
@@ -217,12 +217,8 @@ struct NoticePill: View {
         .ground(.surfaceElement, in: shape)
         .overlay(shape.strokeBorder(palette.border, lineWidth: 1))
         .environment(\.palette, palette) // The Desktop panel has its own hosting view.
-        #if os(macOS)
-        .onHover { hovering in
-            if notice.machine != nil { center.setHeld(hovering, for: notice.id) }
-        }
+        .modifier(NoticeHold(notice: notice, center: center))
         .onDisappear { center.setHeld(false, for: notice.id) }
-        #endif
     }
 }
 

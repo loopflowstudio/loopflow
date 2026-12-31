@@ -1,0 +1,95 @@
+<h1>Concept review: how iPhone names a Work in a Notice</h1>
+
+<p>Area: the name Loopflow Mobile puts in the sentence it shows after a Work action is refused or left unconfirmed, on one iPhone paired with one Machine. Plan review for Task <code data-no-check>24bdcf</code>; no code exists yet. <code>.lf/scratch/plan.md</code> is updated in place.</p>
+
+<h2>Domain vs code concepts</h2>
+
+<p>The domain has one idea: <em>the short thing you call this Work</em>. iPhone code has four rules for it today.</p>
+
+<table>
+  <tr><th>Rule</th><th>Where</th><th>Says</th><th>After this Task</th></tr>
+  <tr><td><code>issue</code></td><td>10 write-failure Notices</td><td><code>identifier ?? "Work"</code></td><td>deleted</td></tr>
+  <tr><td><code>noticeName</code></td><td><code>Completed …</code>, <code>Complete …? 3 children are open</code></td><td><code>shortName ?? identifier ?? title</code></td><td>the only rule in <code>swift/LoopflowiOS/</code></td></tr>
+  <tr><td>inline</td><td><code>Abandon …?</code> dialog title</td><td><code>identifier ?? title</code></td><td>collapsed into <code>noticeName</code> (added by this review)</td></tr>
+  <tr><td><code>displayName</code></td><td>list headings, review parents; Desktop Notices</td><td><code>shortName ?? title</code></td><td>survives where the identifier is shown beside it</td></tr>
+</table>
+
+<p>The plan's swap is right and its site list checks out against the tree: 6 <code>row.issue</code> reads feed 10 <code>change</code> calls, nothing else in production reads <code>issue</code>, and deleting the property rather than keeping both is the correct collapse.</p>
+
+<lf-file path="swift/LoopflowiOS/WorkListView.swift" lines="281-284"></lf-file>
+
+<h2>Biggest mismatch: the "long title" is the ordinary Work</h2>
+
+<p>The plan treated a title-length subject as a boundary to photograph and note. A real case says otherwise. This Task, from <code>lf work show 24bdcf --json</code>:</p>
+
+<pre>"short_name": null, "title": "Use noticeName for iPhone write failure Notices", "tracker": null</pre>
+
+<p>Work filed with <code>lf work create</code> has no tracker identifier and no short name, so <code>noticeName</code> falls through to a 46-character title. The pill is one line, tail-truncated, and the subject leads the sentence:</p>
+
+<lf-file path="swift/Loopflow/Services/Notice.swift" lines="43-47"></lf-file>
+<lf-file path="swift/Loopflow/Services/Notice.swift" lines="184-187"></lf-file>
+
+<p>Title plus <code> couldn't be completed</code> is 68 characters. Roughly 40–45 fit one line at 390 pt (an estimate; no capture exists yet). So the swap alone trades one missing fact for the other, immediately after a <code>Completed &lt;same title&gt;</code> pill:</p>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <p><strong>main</strong> — what happened, not which Work</p>
+    <pre>Work couldn't be completed: There are op…</pre>
+  </div>
+  <div slot="after">
+    <p><strong>plan as written</strong> — which Work, not what happened (estimated)</p>
+    <pre>Use noticeName for iPhone write failure No…</pre>
+  </div>
+</lf-component>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <p><strong>plan as written</strong></p>
+    <pre>.lineLimit(notice.machine == nil ? 1 : 2)</pre>
+    <p>Capture the long title, write down what it shows, ship either way.</p>
+  </div>
+  <div slot="after">
+    <p><strong>plan as revised</strong> (proposed, not built)</p>
+    <pre>#if os(iOS)
+.lineLimit(2)
+#else
+.lineLimit(notice.machine == nil ? 1 : 2)
+#endif</pre>
+    <p>Capture this Task's own title as <code>notice-real-title-*</code>; <code>couldn't be completed</code> fully visible is the gate. Short Notices still render on one line.</p>
+  </div>
+</lf-component>
+
+<p>Two lines is the smallest move: the pill already reaches that height with a diagnostic, no shared copy changes, Desktop is untouched. It is reversible in one expression and recorded as an assumption in <code>.lf/scratch/questions.md</code>.</p>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Title-length subject pushes the verb off a one-line pill" recommendation="Fix here">
+  <p><em>This work.</em> Applied to the plan: two-line Notice text on iPhone, a 46-character fixture as the gate, the 64-character capture kept as evidence. Changes the plan's Visual Intent from "stays a single line" to "grows only when the sentence needs it".</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Abandon asks under one name and fails under another" recommendation="Fix here">
+  <p><em>This work,</em> one expression. For a Work with short name <code>sync</code> and identifier <code>LOO-2</code>, the dialog would ask <code>Abandon LOO-2?</code> and the refusal would read <code>sync couldn't be abandoned</code>. The plan had excluded the title because it never said "Work"; applied to the plan as <code>current?.noticeName ?? work.title</code>. Completing already asks, confirms and fails under one name.</p>
+  <lf-file path="swift/LoopflowiOS/WorkPanelsView.swift" lines="162-166"></lf-file>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. Desktop and iPhone fill the same sentence with different names" recommendation="File Task">
+  <p><em>Separate outcome,</em> small. <code>Notice.write</code> is shared, but Desktop passes <code>displayName</code> and iPhone passes <code>noticeName</code>: a ticketed Work with no short name fails as <code>Session input study couldn't be paused</code> on Desktop and <code>LOO-1 couldn't be paused</code> on iPhone. The identifier preference survives on pill width alone; if two lines hold, one rule in <code>swift/Loopflow/</code> could replace both. Deferred for <code>ship-review</code>.</p>
+  <lf-file path="swift/LoopflowMac/Work/WorkTreeProjection.swift" lines="586-590"></lf-file>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. Verb-first copy, if 64 characters still lose the verb at two lines" recommendation="Drop">
+  <p><em>Separate outcome, only on evidence.</em> <code>Couldn't complete &lt;name&gt;: …</code> truncates the name instead of the verb, but is shared with Desktop, touches about 30 assertions, and needs infinitives for <code>taken off auto</code> and <code>left unattended</code>. The <code>notice-long-title-*</code> capture decides.</p>
+</lf-component>
+
+<p><em>Note:</em> <code>TaskChildPolicy.question(issue:)</code> now receives a name on iPhone; label rename only, shared with Desktop.</p>
+
+<h2>Open question</h2>
+
+<div data-choice="q1" data-label="1. iPhone Notice height">
+  <p>For Work with no ticket and no short name, what should a refusal look like on iPhone?</p>
+  <button data-value="a">1a. Up to two lines, title then verb (in the plan)</button>
+  <button data-value="b">1b. One line, verb first, title cut at the end</button>
+  <button data-value="c">1c. One line, title capped so the verb always fits</button>
+</div>
+
+<p>Nothing here is irreversible: no storage, wire shape, or migration changes.</p>

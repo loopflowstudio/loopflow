@@ -219,10 +219,10 @@ fn task_run_checks_admission_while_standalone_graphs_run_with_task_context() {
         let error = String::from_utf8_lossy(&output.stderr);
         assert!(error.contains("is at the end of graph proof"), "{error}");
         let output = run(&["task", "complete", "INF-123"]);
-        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{output:?}");
         assert_eq!(
-            error.trim(),
-            "Error: The pull request has not opened; merge it once it does, or abandon the Task"
+            String::from_utf8_lossy(&output.stdout).trim(),
+            "INF-123 will complete when its pull request opens and merges"
         );
         assert_eq!(support::recorded_graphs(home.path()).len(), 3);
         let status = run(&["work", "pane", "INF-123", "--json"]);
@@ -3266,11 +3266,8 @@ if (home / 'hold-turn').exists():
         review["control"],
         serde_json::json!({"action": "continue", "label": "review"})
     );
-    let completion = refusal(task.run(&["task", "run", "INF-123"]));
-    assert_eq!(
-        completion.trim(),
-        "Error: PR #42 has not merged; merge it or abandon the Task"
-    );
+    task.ok(&["task", "run", "INF-123"]);
+    assert!(task.status()["completion_pending"].is_string());
     assert_eq!(task.graph()["position"], at("end"));
     assert!(sqlite.task_pause(id).unwrap().is_none());
 }
@@ -3894,12 +3891,12 @@ fn end_is_retained_while_the_tasks_pr_blocks_completion() {
     task.task_run_ok(&["task", "run", "INF-123", "findings"]);
     support::set_fixture_github_origin(&task.repo);
     task.publish(false);
-    // Reaching end requests completion; the unmerged PR refuses it.
-    let error = refusal(task.run(&["task", "run", "INF-123"]));
-    assert_eq!(
-        error.trim(),
-        "Error: PR #42 has not merged; merge it or abandon the Task"
-    );
+    // Reaching end queues completion until the PR merges.
+    task.ok(&["task", "run", "INF-123"]);
+    assert!(task.status()["completion_pending"]
+        .as_str()
+        .unwrap()
+        .contains("will complete when PR #42 merges"));
     assert_eq!(task.graph()["position"], at("end"));
     // Nothing runs while completion waits on the PR, so the Task reads idle.
     assert_eq!(task.state(), "idle");
@@ -3907,11 +3904,7 @@ fn end_is_retained_while_the_tasks_pr_blocks_completion() {
     let stop = task.run(&["work", "update", "INF-123", "--auto", "off"]);
     let stop = String::from_utf8_lossy(&stop.stdout);
     assert!(stop.contains("INF-123: auto off"), "{stop}");
-    let error = refusal(task.run(&["task", "complete", "INF-123"]));
-    assert_eq!(
-        error.trim(),
-        "Error: PR #42 has not merged; merge it or abandon the Task"
-    );
+    task.ok(&["task", "complete", "INF-123"]);
     assert_eq!(task.graph()["position"], at("end"));
     // At end, a run points to `--from`.
     let error = refusal(task.run(&["task", "run", "INF-123"]));
@@ -3924,7 +3917,7 @@ fn local_reopening_preserves_delivery_and_graph_and_supersedes_pending_completio
     let task = GraphTask::new();
     task.task_run_ok(&["task", "run", "INF-123", "findings"]);
     task.publish(false);
-    assert!(!task.run(&["task", "run", "INF-123"]).status.success());
+    task.ok(&["task", "run", "INF-123"]);
     assert!(!task.status()["completion_pending"].is_null());
     let graph = task.graph();
     assert_eq!(graph["position"], at("end"));
@@ -4084,8 +4077,9 @@ fn merged_delivery_completes_without_disposition_and_is_idempotent() {
 }
 
 #[test]
-fn unmerged_completion_in_graph_is_retryable_without_replaying_it() {
-    let task = GraphTask::new();
+fn unmerged_completion_in_graph_queues_without_replaying_it() {
+    let task = GraphTask::with_tools(&[("gh", support::OPEN_GITHUB_PRS)]);
+    support::set_fixture_github_origin(&task.repo);
     fs::write(
         task.repo.path().join(".lf/graphs/finish-proof.yaml"),
         "- cmd: task complete INF-123\n",
@@ -4098,13 +4092,13 @@ fn unmerged_completion_in_graph_is_retryable_without_replaying_it() {
     .unwrap();
     task.publish(false);
     task.select_wave_graph("delivery");
-    let error = refusal(task.run(&["-b", "task", "run", "INF-123", "delivery"]));
-    assert!(task.status()["completion_pending"].is_string(), "{error}");
+    task.ok(&["-b", "task", "run", "INF-123", "delivery"]);
+    assert!(task.status()["completion_pending"].is_string());
     let graphs = support::recorded_graphs(task.home.path());
     assert!(!graphs.is_empty());
     assert!(graphs
         .iter()
-        .all(|graph| graph.0.as_deref() == Some("failed")));
+        .all(|graph| graph.0.as_deref() == Some("succeeded")));
     task.publish(true);
     task.ok(&["task", "complete", "INF-123"]);
     assert_eq!(task.state(), "done");
@@ -4246,7 +4240,7 @@ fn publish_only_flow_ends_without_waiting_for_the_pr_to_merge() {
 }
 
 #[test]
-fn successful_final_graph_keeps_arrival_when_completion_fails_and_never_replays() {
+fn successful_final_graph_keeps_arrival_while_completion_waits_and_never_replays() {
     let task = GraphTask::new();
     task.repo.create_file(
         ".lf/graphs/final.yaml",
@@ -4254,8 +4248,8 @@ fn successful_final_graph_keeps_arrival_when_completion_fails_and_never_replays(
     );
     task.select_wave_graph("final");
     task.publish(false);
-    let error = refusal(task.run(&["-b", "task", "run", "INF-123", "final"]));
-    assert!(task.status()["completion_pending"].is_string(), "{error}");
+    task.ok(&["-b", "task", "run", "INF-123", "final"]);
+    assert!(task.status()["completion_pending"].is_string());
     let arrived = task.graph();
     assert_eq!(arrived["position"], at("end"));
     let graphs = support::recorded_graphs(task.home.path());

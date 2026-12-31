@@ -66,7 +66,7 @@ struct WorkMemoryView: View {
         self.work = work
         self.name = name
         self.query = query
-        _pending = State(initialValue: PendingChanges(send: { try await query.change($0, requestID: $1) }))
+        _pending = State(initialValue: PendingChanges(send: query.change))
     }
 
     private var canWrite: Bool { reading.current != nil && pending.acceptsChanges }

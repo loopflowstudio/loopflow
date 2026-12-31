@@ -49,7 +49,7 @@
     "runtime": {
       "work_id": "task_00000000000040008000000000000014",
       "status": "moving",
-      "completion_pending": "Completion pending: follow-through needs resolution. Retry: lf task complete W2-SOURCE",
+      "completion_pending": "W2-SOURCE could not complete: follow-through needs resolution. Retry: lf work complete W2-SOURCE",
       "reason": "ready",
       "updated_at": "2026-07-14T22:00:00Z",
       "provider": "codex",

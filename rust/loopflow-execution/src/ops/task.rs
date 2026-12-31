@@ -63,7 +63,7 @@ use loopflow_model::durable::WorkStatus;
 use loopflow_model::id::WorkId;
 use loopflow_storage::child::ChildRef;
 use loopflow_storage::sqlite::children::{
-    ChildChoice, ChildCompletion, ChildPolicy, OpenDescendant,
+    ChildChoice, ChildCompletion, ChildPolicy, OpenDescendant, ParentCompletion,
 };
 use loopflow_storage::sqlite::tracker_actions::ActionOwner;
 use loopflow_storage::sqlite::SqliteStore;
@@ -983,19 +983,6 @@ fn continue_from_breakpoint(
     Ok(graph
         .place_of(&cursor)
         .map(|place| RunStart { place, cursor }))
-}
-
-/// Settle a completion requested at `end`. A failed request can be retried
-/// independently with `lf work complete`.
-pub async fn settle_pending_completion(store: &SharedStore, task: &mut Task) -> OpsResult<()> {
-    if let Some((request, _)) = store
-        .sqlite
-        .task_completion_pending(&task.id)
-        .map_err(task_error)?
-    {
-        settle_completion(store, task, request).await?;
-    }
-    Ok(())
 }
 
 pub fn task_checkout(repo: &Path, issue: &str, options: TaskCheckoutOptions) -> OpsResult<Task> {
@@ -2385,13 +2372,17 @@ pub fn task_copied_sessions(
 }
 
 #[derive(Debug)]
-pub struct TaskCompletion {
-    pub task: Task,
-    /// The address it had while open; ending frees its name.
-    pub label: String,
-    pub children: Vec<ChildCompletion>,
-    /// Where rehomed children moved; `None` when they became top-level.
-    pub rehomed_to: Option<Task>,
+pub enum TaskCompletion {
+    Done {
+        task: Task,
+        /// The address it had while open; ending frees its name.
+        label: String,
+        settled: ParentCompletion,
+    },
+    Waiting {
+        task: Task,
+        wait: String,
+    },
 }
 
 /// Check the Task's PR before asking how to settle open children. Only a
@@ -2405,14 +2396,14 @@ pub fn task_complete(
     block_on_task(async {
         let (store, mut task) = resolve_saved_task(repo, None, issue).await?;
         let label = store.sqlite.work_label(&task.id).map_err(task_error)?;
-        let done = |task| TaskCompletion {
-            task,
-            label: label.clone(),
-            children: Vec::new(),
-            rehomed_to: None,
-        };
         match task_work_status(&store, &task).await? {
-            WorkStatus::Done => return Ok(done(task)),
+            WorkStatus::Done => {
+                return Ok(TaskCompletion::Done {
+                    task,
+                    label,
+                    settled: ParentCompletion::default(),
+                })
+            }
             WorkStatus::Abandoned => {
                 return Err(refused(format!(
                     "{label} is abandoned; `lf work reopen {label}` before completing it"
@@ -2422,7 +2413,6 @@ pub fn task_complete(
         }
         // A manual merge may have landed since the last status read.
         let mut pr = store.active_task_pr(&task.id).await.map_err(task_error)?;
-        let mut refusal = None;
         if pr
             .as_ref()
             .is_some_and(|pr| pr.publication.is_some() && pr.blocks_completion())
@@ -2434,7 +2424,7 @@ pub fn task_complete(
             )
             .await?;
             if let Observation::Degraded { reason, .. } = &task.observation {
-                refusal = Some(reason.clone());
+                return Err(refused(reason.clone()));
             }
         }
         if let Some(reason) = store
@@ -2444,23 +2434,18 @@ pub fn task_complete(
         {
             return Err(refused(reason));
         }
-        if let Some(refusal) = refusal.or_else(|| completion_refusal(pr.as_ref())) {
-            // Only a leaf can wait for its merge.
-            let Some(request) = store
+        if let Some(hold) = pr.as_ref().and_then(TaskPr::completion_hold) {
+            let wait = hold.wait(&label).ok_or_else(|| refused(hold.refusal()))?;
+            // The write checks for open children even when a choice was supplied.
+            store
                 .sqlite
                 .request_task_completion(&task.id, note)
                 .map_err(task_error)?
-            else {
-                return Err(refused(refusal));
-            };
-            store
-                .sqlite
-                .fail_task_completion(&task.id, request, &refusal)
-                .map_err(task_error)?;
-            return Err(task_error(refusal));
+                .ok_or_else(|| refused(hold.refusal()))?;
+            return Ok(TaskCompletion::Waiting { task, wait });
         }
         check_child_choice(&store, &task, WorkEnding::Complete, children)?;
-        let completion = store
+        let settled = store
             .sqlite
             .complete_task_now(&task, note, children)
             .map_err(completion_error)?;
@@ -2469,13 +2454,12 @@ pub fn task_complete(
             .await
             .map_err(task_error)?
             .ok_or_else(|| task_error("completed Task is missing"))?;
-        settle_children(&store, &completion.children).await;
+        settle_children(&store, &settled.children).await;
         finish_completion(&store, &task).await?;
-        Ok(TaskCompletion {
+        Ok(TaskCompletion::Done {
             task,
             label,
-            children: completion.children,
-            rehomed_to: completion.rehomed_to,
+            settled,
         })
     })
 }
@@ -2613,10 +2597,7 @@ fn open_children_refusal(
     let rehome = match destination {
         Some(destination) => format!(
             "direct children move up to {} and stay open",
-            store
-                .sqlite
-                .work_label(&destination.id)
-                .map_err(task_error)?
+            store.sqlite.work_label(&destination).map_err(task_error)?
         ),
         None => "direct children move to the repository root".to_string(),
     };
@@ -2809,54 +2790,85 @@ fn carrier_status(store: &Store, repo: &str) -> OpsResult<String> {
 }
 
 /// A request can outlive publication. Describe the current PR while it blocks.
-pub fn completion_pending_text(task: &Task, pr: Option<&TaskPr>, stored: &str) -> String {
-    let refusal = completion_refusal(pr);
-    let reason = refusal.as_deref().unwrap_or(stored);
-    format!(
-        "Completion pending: {reason}. Retry: lf task complete {}",
-        task.identifier
-    )
+pub fn completion_pending_text(label: &str, pr: Option<&TaskPr>, error: Option<&str>) -> String {
+    if let Some(hold) = pr.and_then(TaskPr::completion_hold) {
+        return match hold.wait(label) {
+            Some(wait) => {
+                format!("{wait}. After a merge outside Loopflow, run lf work complete {label}")
+            }
+            None => hold.refusal(),
+        };
+    }
+    match error {
+        Some(reason) => {
+            format!("{label} could not complete: {reason}. Retry: lf work complete {label}")
+        }
+        None => format!("{label} is ready to complete; run lf work complete {label}"),
+    }
+}
+
+/// Run end and watched landings settle the same durable request.
+pub async fn settle_pending_completion(store: &SharedStore, task: &mut Task) -> OpsResult<()> {
+    let Some((request, _)) = store
+        .sqlite
+        .task_completion_pending(&task.id)
+        .map_err(task_error)?
+    else {
+        return Ok(());
+    };
+    let result = settle_completion(store, task, request).await;
+    if let Err(error) = &result {
+        store
+            .sqlite
+            .set_completion_error(&task.id, request, Some(&error.to_string()))
+            .map_err(task_error)?;
+    }
+    result
 }
 
 async fn settle_completion(store: &SharedStore, task: &mut Task, request: i64) -> OpsResult<()> {
     use loopflow_storage::sqlite::children::CompletionSettlement;
 
-    let result = async {
-        if task_work_status(store, task).await? == WorkStatus::Abandoned {
-            return Err(task_error("An abandoned Task cannot be completed"));
-        }
+    if task_work_status(store, task).await? == WorkStatus::Abandoned {
+        return Err(task_error("An abandoned Task cannot be completed"));
+    }
+    let pr =
         reconcile_task_pr_observation(store, task, crate::ops::pr::PrReadFreshness::Cached).await?;
-        if let Some(refusal) = task_completion_refusal(store, task).await? {
-            return Err(task_error(refusal));
-        }
-        match store
-            .complete_task(task, request)
-            .await
-            .map_err(task_error)?
-        {
-            CompletionSettlement::Settled => {}
-            CompletionSettlement::WaitingForChildren => return Ok(()),
-            CompletionSettlement::Superseded => {
-                return Err(task_error(
-                    "Completion request was superseded by newer Task status",
-                ));
-            }
-        }
-        *task = store
-            .get_task(&task.id)
-            .await
-            .map_err(task_error)?
-            .ok_or_else(|| task_error("completed Task is missing"))?;
-        finish_completion(store, task).await
+    if let Some(reason) = store
+        .sqlite
+        .stacked_completion_refusal(pr.as_ref())
+        .map_err(task_error)?
+    {
+        return Err(task_error(reason));
     }
-    .await;
-    if let Err(error) = &result {
-        store
+    if let Some(hold) = pr.as_ref().and_then(TaskPr::completion_hold) {
+        if matches!(hold, loopflow_model::delivery::CompletionHold::Closed(_)) {
+            return Err(task_error(hold.refusal()));
+        }
+        return store
             .sqlite
-            .fail_task_completion(&task.id, request, &error.to_string())
-            .map_err(task_error)?;
+            .set_completion_error(&task.id, request, None)
+            .map_err(task_error);
     }
-    result
+    match store
+        .complete_task(task, request)
+        .await
+        .map_err(task_error)?
+    {
+        CompletionSettlement::Settled => {}
+        CompletionSettlement::WaitingForChildren => return Ok(()),
+        CompletionSettlement::Superseded => {
+            return Err(task_error(
+                "Completion request was superseded by newer Task status",
+            ));
+        }
+    }
+    *task = store
+        .get_task(&task.id)
+        .await
+        .map_err(task_error)?
+        .ok_or_else(|| task_error("completed Task is missing"))?;
+    finish_completion(store, task).await
 }
 
 async fn sync_completion(store: &SharedStore, task: &Task) -> OpsResult<()> {
@@ -2882,29 +2894,7 @@ async fn finish_completion(store: &SharedStore, task: &Task) -> OpsResult<()> {
 // ---------------------------------------------------------------------------
 
 fn completion_refusal(pr: Option<&TaskPr>) -> Option<String> {
-    let pr = pr?;
-    let describe = |reason: &str| match pr.github() {
-        Some(github) => format!("PR #{} {reason}", github.number),
-        None => format!("The pull request {reason}"),
-    };
-    Some(match pr.phase() {
-        PrPhase::Merged | PrPhase::Working => return None,
-        PrPhase::Publishing => {
-            "The pull request has not opened; merge it once it does, or abandon the Task".into()
-        }
-        PrPhase::Abandoned => {
-            describe("was closed without merging; publish again or abandon the Task")
-        }
-        _ => describe("has not merged; merge it or abandon the Task"),
-    })
-}
-
-pub(crate) async fn task_completion_refusal(
-    store: &SharedStore,
-    task: &Task,
-) -> OpsResult<Option<String>> {
-    let pr = store.active_task_pr(&task.id).await.map_err(task_error)?;
-    recorded_completion_refusal(store, pr.as_ref())
+    pr?.completion_hold().map(|hold| hold.refusal())
 }
 
 pub fn recorded_completion_refusal(
@@ -2916,28 +2906,6 @@ pub fn recorded_completion_refusal(
         .stacked_completion_refusal(pr)
         .map_err(task_error)?
         .or_else(|| completion_refusal(pr)))
-}
-
-pub(crate) async fn reconcile_task_completion(
-    store: &SharedStore,
-    task: &mut Task,
-) -> OpsResult<()> {
-    match task_work_status(store, task).await? {
-        WorkStatus::Done => {
-            return Ok(());
-        }
-        WorkStatus::Abandoned => return Ok(()),
-        WorkStatus::Ready => {}
-    }
-    if let Some((request, _)) = store
-        .sqlite
-        .task_completion_pending(&task.id)
-        .map_err(task_error)?
-    {
-        settle_completion(store, task, request).await?;
-    }
-
-    Ok(())
 }
 
 #[derive(Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]

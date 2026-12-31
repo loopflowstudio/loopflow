@@ -745,8 +745,8 @@ fn print_task_snapshot(
         if let Some(graph) = &snapshot.work.graph {
             println!("  Graph {}: {}", graph.name, graph.sentence);
         }
-        if let Some(conflict) = &snapshot.completion_pending {
-            println!("  error: {conflict}");
+        if let Some(pending) = &snapshot.completion_pending {
+            println!("  completion: {pending}");
         }
         match &snapshot.started_by {
             Some(starter) => println!(
@@ -977,7 +977,7 @@ fn run_work_status(
         if task.tracker_id.is_some() {
             println!("{}", tracker_state()?);
         }
-        let label = loopflow::lf::commands::work::label(&task)?;
+        let label = loopflow::lf::commands::work::label(&task.id)?;
         println!("{} · {label}", task.title);
         println!(
             "Planning: {} · {}",

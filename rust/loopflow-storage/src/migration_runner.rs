@@ -2551,7 +2551,7 @@ mod tests {
         assert!(store.task(&pending).unwrap().unwrap().worktree.is_none());
         assert_eq!(
             store.task_completion_pending(&pending).unwrap(),
-            Some((42, "Waiting for merge".into()))
+            Some((42, Some("Waiting for merge".into())))
         );
         store.reopen_task(&pending, None).unwrap();
         assert_eq!(store.task_completion_pending(&pending).unwrap(), None);

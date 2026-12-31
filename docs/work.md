@@ -570,8 +570,8 @@ own, and a PR merged by hand on GitHub is picked up fresh at `lf work complete`.
 
 ```bash
 lf --work LOO-12 land                  # merge its PR, repairing CI until it lands
-lf work complete LOO-12                # mark a leaf Task done (reads GitHub fresh if merged by hand)
-lf work reopen LOO-15                  # reopen a done or abandoned Task
+lf work complete LOO-12                # complete a leaf Task, or queue completion until its PR merges
+lf work reopen LOO-15                  # reopen a done or abandoned Task, or cancel a queued completion
 ```
 
 At `end`, a named primary Flow requests Work completion if it includes
@@ -583,11 +583,22 @@ checkout, including local commits and edits. If another open Task is
 [stacked on its branch](ops.md#stack-dependent-tasks), detach that Task
 with `lf sync main` in its Workspace, restack it, or finish it first.
 
-Once you request [publication](ops.md#pull-requests), completion waits
-for the PR to merge, even if it hasn’t opened yet or closed without merging.
-If the merge hasn’t been recorded, `lf work complete` checks GitHub.
-If GitHub is unreachable, the Task stays open. A Task held at `end`
-names the blocker in its status.
+Once you request [publication](ops.md#pull-requests), `lf work complete` checks
+GitHub if the merge hasn’t been recorded yet. On a leaf Task whose PR is still
+open or being published, it queues completion, leaves the Task open, and exits 0.
+
+```text
+$ lf work complete LOO-12
+LOO-12 will complete when PR #1979 merges
+```
+
+`lf work show LOO-12` lists the request under `completion:`. Loopflow completes
+the Task when `lf land` or `auto` merges the PR. After a merge outside Loopflow,
+run `lf work complete LOO-12` again. Use `lf work reopen LOO-12` to cancel the
+request or `lf work wait LOO-12` to wait for the Task to end.
+
+If the PR closed without merging or GitHub is unreachable, `lf work complete`
+returns an error and queues nothing.
 
 A parent with open children stays open after its PR merges
 (`Merged · 3 children open`) or it reaches `end` without a published PR
@@ -659,13 +670,13 @@ Run, clears `attended` on its Machine, and removes its waiting checkpoints from
 `lf ready`. A Workspace or Session can still keep the Task in
 `lf machine state`. See [Execution reads and writes](server.md#execution-reads-and-writes).
 
-`lf work reopen` works on both done and abandoned Tasks. It turns auto off
-and restores owned Tasks to `started` and unowned Tasks to `unstarted`. If the
-Task ended mid-Flow, reopening restores its parked Run unless it was released
-or a newer primary Run exists. The restored checkpoint has a fresh step ID
-and the Work's next generation. A late reply to the old checkpoint cannot
-advance it. The abandoned attempt's closed PR stays
-in the Task's history. `Workspace.pull_request`, `landing`, and `ci_incident`
+`lf work reopen` reopens done or abandoned Tasks and cancels queued completion
+requests. It turns auto off and restores owned Tasks to `started` and unowned
+Tasks to `unstarted`. If the Task ended mid-Flow, reopening restores its
+parked Run unless it was released or a newer primary Run exists. The restored
+checkpoint has a fresh step ID and the Work's next generation. A late reply
+to the old checkpoint cannot advance it. The abandoned attempt's closed PR
+stays in the Task's history. `Workspace.pull_request`, `landing`, and `ci_incident`
 are scoped strictly to one Workspace, so a fresh Workspace never inherits an
 unsettled PR from a retired predecessor; if an unsettled PR for the same Work is
 still open on another Workspace, publishing refuses and names the blocking PR.
@@ -1642,12 +1653,12 @@ once a PR merges on a Task that stays open (conducting children, or after
 `lf work reopen`), `lf run <ID> --from <step>` (or `lf submit`) starts
 the next pass and opens the next PR linked to the same issue.
 
-`lf work complete` can queue completion for a leaf awaiting a merge. For a
-parent with open children, it reports an unmerged PR first. Otherwise the
-bare command lists the open descendants and asks for [a child policy](#finish).
-`lf work complete --json` carries `children`: each affected child's row, its
-`outcome` (`done`, `abandoned`, or `rehomed`), and its own `children` (`[]`
-when none or when `rehomed`). `lf work abandon <WORK>` accepts the same
+[`lf work complete`](#finish) can queue completion for a leaf or ask how to
+handle open children. Its `--json` result always includes `pending` and `children`.
+While queued, `pending` holds the waiting sentence and `children` is empty.
+Once completed, `pending` is `null`. Each entry in `children` includes the
+child's row, its `outcome` (`done`, `abandoned`, or `rehomed`), and its own
+`children` (empty for rehomed children). `lf work abandon <WORK>` accepts the same
 `--children rehome|abandon` and `--reason` flags. See [End Work](#end-work)
 for checkout cleanup and `--force`.
 

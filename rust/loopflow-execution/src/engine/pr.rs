@@ -125,7 +125,7 @@ fn merged_task_status(checkout: &Path) -> anyhow::Result<Option<String>> {
         TaskState::Done => format!("Task {} is complete.", task.identifier),
         TaskState::Abandoned => format!("Task {} is abandoned.", task.identifier),
         _ => format!(
-            "Complete the accepted outcome with lf task complete {}.",
+            "Complete the accepted outcome with lf work complete {}.",
             task.identifier
         ),
     };

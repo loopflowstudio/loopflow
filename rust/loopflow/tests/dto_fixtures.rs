@@ -910,6 +910,25 @@ fn subscribe_frames_carry_each_reads_json_result() {
 }
 
 #[test]
+fn work_completed_requires_pending_even_when_done() {
+    use loopflow::lf::commands::waves::TaskCompleted;
+    use serde_json::{from_str, from_value, to_value, Value};
+
+    let receipts: Value = from_str(include_str!(
+        "../../../tests/fixtures/dto/work_completed.json"
+    ))
+    .unwrap();
+    for key in ["waiting", "done"] {
+        let mut wire = receipts[key].clone();
+        let receipt: TaskCompleted = from_value(wire.clone()).unwrap();
+        assert_eq!(receipt.pending.is_some(), key == "waiting");
+        assert_eq!(to_value(receipt).unwrap(), wire);
+        wire.as_object_mut().unwrap().remove("pending");
+        assert!(from_value::<TaskCompleted>(wire).is_err());
+    }
+}
+
+#[test]
 fn task_delivery_preserves_execution_and_due_unstarted_tasks() {
     use loopflow::lf::commands::waves::RoadmapTask;
     let json = include_str!("../../../tests/fixtures/dto/task_delivery_rows.json");
@@ -921,7 +940,7 @@ fn task_delivery_preserves_execution_and_due_unstarted_tasks() {
         .completion_pending
         .as_ref()
         .unwrap()
-        .contains("lf task complete"));
+        .contains("lf work complete"));
     assert_eq!(
         rows["completed_running"].runtime.as_ref().unwrap().status,
         loopflow_execution::durable::TaskState::Done

@@ -1,14 +1,32 @@
-at: 0875d2f239f566638cde845aca3f6a498d1185cd
+at: 1c818f19d43c8505b120aa9f0c0e884a2c853d71
 first:
+  - path: docs/surfaces.md
+    why: Desktop preview, Finish Children, and stale-tree reopen UX
+  - path: docs/server.md
+    why: protocol 67 wire contract for work.completion and work.complete
+  - path: release/unreleased/protocol-67-completion-preview.md
+    why: protocol 67 exact-match upgrade note
   - path: rust/loopflow-model/src/contract/work.rs
-    why: new completion preview and children-answer wire types
+    why: CompletionPreview and CompletionParent wire DTOs
   - path: rust/loopflow-storage/src/sqlite/children.rs
-    why: preview snapshot and seen check under write lock
+    why: ChildChoice, preview snapshot, and atomic seen check
+  - path: rust/loopflow-execution/src/ops/task.rs
+    why: pre-reconcile check, leaf rule, and typed open_children refusal
   - path: rust/loopflow/src/server/schema.rs
-    why: work.completion read and typed refusal
+    why: work.completion read registration and wire round-trip tests
+  - path: swift/Loopflow/Models/Contract/WorkContract.swift
+    why: Swift CompletionPreview mirror and TaskChildChoice wire body
   - path: swift/LoopflowMac/Work/WorkWindow.swift
-    why: Desktop asks the Machine instead of checking locally
+    why: Desktop asks the Machine and re-previews refused parents
   - path: swift/LoopflowMac/Work/CompleteChildrenSheet.swift
+    why: Finish Children variant driven by preview.allMerged
+  - path: swift/LoopflowMac/Work/WorkTreeProjection.swift
+    why: deleted local openChildren and rehomeDestination math
 hide:
   - path: tests/fixtures/dto/
-    why: pinned wire fixtures and regenerated schema
+    why: regenerated server schema snapshot
+  - path: rust/loopflow-execution/tests/fixtures/dto/server/hello.json
+    why: protocol revision bump 66 to 67
+  - path: rust/loopflow-execution/tests/fixtures/dto/server/readiness.json
+  - path: rust/loopflow-execution/tests/fixtures/dto/server/status.json
+  - path: rust/loopflow-execution/tests/fixtures/dto/server/welcome.json

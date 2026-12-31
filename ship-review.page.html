@@ -1,0 +1,184 @@
+<h1>Ship review — Serve completion preview and typed open-children refusal from Machine</h1>
+
+<p>Task <code>84e1cb</code> · PR #2491 · <code>1c818f19d4</code> · protocol revision <code>66 → 67</code>. Follow-up to 4277f9 (PR #2487) retiring Desktop’s local open-children projection math so the Machine owns which children are open, where they move, whether every descendant’s PR has merged, and whether the choice is still current under the write lock.</p>
+
+<section data-region="what-changes">
+<h2>What changes for the person</h2>
+
+<ul>
+  <li><strong>Machine-backed preview on Complete:</strong> clicking <strong>Complete</strong> in the Desktop sidebar or Review asks the Machine (<code>work.completion</code>) before writing. Empty <code>parents</code> completes directly; otherwise <code>CompleteChildrenSheet</code> opens from the Machine’s answer—including children filed from another terminal while Desktop’s feed was stale. If the preview request fails, Desktop posts a Notice, writes nothing, and keeps the selection.</li>
+  <li><strong>Finish Children when all descendants merged:</strong> when every unselected open descendant across the selected parents has a recorded merged PR (<code>all_merged: true</code>), the sheet replaces the red destructive action with a single <strong>Finish Children</strong> accent default beside neutral <strong>Move Children to …</strong>, and shows one consequence line: “Every open child’s PR has merged. Finishing marks them done.”</li>
+  <li><strong>Stale-sheet recovery without silent child settlement:</strong> <code>work.complete</code> carries the descendants the person saw (<code>seen</code>). If a child arrives while the sheet is open or a selected child fails before its parent, the Machine writes nothing for that parent and returns <code>conflict</code> with <code>data.reason = "open_children"</code>. Desktop catches it and reopens the sheet from a fresh preview of the refused parents.</li>
+  <li><strong>Protocol 67 exact match:</strong> Desktop, Mobile, the CLI, and all Machine servers update together (<code>x-revision: 67</code>, <code>x-min-revision: 67</code>; see <code>release/unreleased/protocol-67-completion-preview.md</code>). Mobile moves to protocol 67 sending <code>seen: null</code> with its existing confirmation flow unchanged. No SQLite migration is required.</li>
+</ul>
+
+<p>Try the live stale-sheet refusal and reopen loop against a built <code>lf</code>:</p>
+<pre><code>LOOPFLOW_TEST_LF=$PWD/target/debug/lf swift test --package-path swift --filter completeParentRefreshesAStaleSheetWithoutSettlingAnyChildren</code></pre>
+
+<h3>Rendered Desktop sheet captures (Dark, Light, Terracotta)</h3>
+
+<p>Verified all three sheet states—Finish Children (<code>complete-children-finish</code>), single parent with unmerged children (<code>complete-children</code>), and multi-parent batch with grandchildren (<code>complete-children-batch</code>)—across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and <strong>Terracotta</strong>. Checked left-aligned typography hierarchy (<code>Typography.lede</code> question → <code>Typography.textStrong</code> parent headers → <code>Typography.text</code> child titles → <code>MetaText</code> consequence lines), <code>480 pt</code> <code>SheetSurface</code> padding and right-aligned footer alignment, strictly <code>LoopflowDesign</code> button styles (single <code>.accent</code> default swapped to <strong>Finish Children</strong> with zero destructive chrome in the merged variant), and zero leaked internal IDs, raw paths, pills, or green status ink.</p>
+
+<div class="lf-grid" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;">
+  <figure>
+    <img src="screenshots/desktop-complete-children-finish-sheet-loopflow-dark.png" alt="Finish Children sheet in Loopflow Dark">
+    <figcaption>Finish Children — Loopflow Dark</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/desktop-complete-children-finish-sheet-loopflow-light.png" alt="Finish Children sheet in Loopflow Light">
+    <figcaption>Finish Children — Loopflow Light</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/desktop-complete-children-finish-sheet-terracotta.png" alt="Finish Children sheet in Terracotta">
+    <figcaption>Finish Children — Terracotta</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/desktop-complete-children-sheet-loopflow-dark.png" alt="Standard open-children sheet in Loopflow Dark">
+    <figcaption>Standard sheet — Loopflow Dark</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/desktop-complete-children-sheet-loopflow-light.png" alt="Standard open-children sheet in Loopflow Light">
+    <figcaption>Standard sheet — Loopflow Light</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/desktop-complete-children-sheet-terracotta.png" alt="Standard open-children sheet in Terracotta">
+    <figcaption>Standard sheet — Terracotta</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/desktop-complete-children-batch-sheet-loopflow-dark.png" alt="Batch open-children sheet in Loopflow Dark">
+    <figcaption>Batch sheet — Loopflow Dark</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/desktop-complete-children-batch-sheet-loopflow-light.png" alt="Batch open-children sheet in Loopflow Light">
+    <figcaption>Batch sheet — Loopflow Light</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/desktop-complete-children-batch-sheet-terracotta.png" alt="Batch open-children sheet in Terracotta">
+    <figcaption>Batch sheet — Terracotta</figcaption>
+  </figure>
+</div>
+</section>
+
+<section data-region="how-it-works">
+<h2>How it works</h2>
+
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map group="layer">
+      <lf-node key="desktop" title="Desktop UI" kicker="SwiftUI + WorkWindow" delta="preview &amp; reopen" diff="changed">Deletes local projection math; asks Machine first and reopens on open_children.</lf-node>
+      <lf-node key="wire" title="Wire Contract" kicker="work.completion · work.complete" delta="rev 66 → 67" diff="added">CompletionPreview, ChildChoice { policy, seen }, and conflict { reason: "open_children" }.</lf-node>
+      <lf-node key="ops" title="Task Ops" kicker="ops/task.rs" delta="pre-check &amp; leaf rule" diff="changed">Checks seen before PR reconciliation, relaxes leaf guard, maps StoreError::OpenChildren.</lf-node>
+      <lf-node key="store" title="SQLite Store" kicker="sqlite/children.rs" delta="snapshot &amp; write lock" diff="changed">One read savepoint for preview; recursive seen check inside Immediate write transaction.</lf-node>
+      <lf-tier label="Client">desktop</lf-tier>
+      <lf-tier label="Protocol 67">wire</lf-tier>
+      <lf-tier label="Machine">ops</lf-tier>
+      <lf-tier label="Storage">store</lf-tier>
+      <lf-edge from="desktop" to="wire" diff="changed"/>
+      <lf-edge from="wire" to="ops" diff="changed"/>
+      <lf-edge from="ops" to="store" diff="changed"/>
+    </lf-map>
+  </div>
+
+  <div>
+    <section data-panel="layer:desktop">
+      <h3>Desktop UI — preview before writing, reopen refused parents</h3>
+      <p><code>WorkWindow.swift</code> drops <code>childQuestion(for:completed:)</code>, <code>rehomedInto</code>, and the local <code>shown.isSuperset</code> check, while <code>WorkTreeProjection.swift</code> deletes <code>openChildren(of:excluding:)</code> and <code>rehomeDestination(of:excluding:)</code>. Desktop keeps three rules: write child-first (<code>works.reversed()</code>), echo <code>preview.descendants</code> as <code>seen</code> on every write, and choose ⌘Z vs Reopen Notice from <code>TaskCompleted.children</code> emptiness.</p>
+      <lf-diff path="swift/LoopflowMac/Work/WorkWindow.swift" lines="134-213">
+        <lf-note line="136">One Machine read per Complete click; preview failure posts a Notice, writes nothing, and keeps the selection.</lf-note>
+        <lf-note line="180">Captures the parent Work before awaiting the write so the Reopen Notice still has its display name if the open-only feed drops it.</lf-note>
+        <lf-note line="190">Typed conflict { reason: "open_children" } is collected rather than posted as a CLI refusal Notice.</lf-note>
+        <lf-note line="210">Re-previews only the refused parents so a selected child that failed to complete stops being pruned and appears in the reopened sheet.</lf-note>
+      </lf-diff>
+      <lf-diff path="swift/LoopflowMac/Work/CompleteChildrenSheet.swift" lines="23-56">
+        <lf-note line="25">Single MetaText and sole accent default for Finish Children when preview.allMerged is true; sends .abandon guarded by preview.descendants.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="layer:wire">
+      <h3>Protocol 67 wire contract</h3>
+      <p>New read <code>work.completion { work_ids }</code> returns <code>CompletionPreview</code>; <code>work.complete</code> wraps <code>children</code> in <code>ChildChoice { policy, seen }</code> (with <code>seen: null</code> for CLI and Mobile); refusals carry <code>code: "conflict"</code> and <code>data: {"reason": "open_children"}</code>.</p>
+      <lf-diff path="rust/loopflow-model/src/contract/work.rs" lines="48-68">
+        <lf-note line="54">descendants is echoed back as ChildChoice.seen so the Machine verifies what the person actually saw.</lf-note>
+        <lf-note line="66">Required-nullable destination (null = top level) enforced with Option::deserialize in Rust and decode(Work?.self) in Swift.</lf-note>
+      </lf-diff>
+      <p>Pinned wire fixtures (<code>rust/loopflow-execution/tests/fixtures/dto/server/</code>):</p>
+      <lf-file path="rust/loopflow-execution/tests/fixtures/dto/server/work_completion_answer.json" lines="1-49"></lf-file>
+      <lf-file path="rust/loopflow-execution/tests/fixtures/dto/server/work_complete_children.json" lines="1-1"></lf-file>
+      <lf-file path="rust/loopflow-execution/tests/fixtures/dto/server/error_open_children.json" lines="1-1"></lf-file>
+    </section>
+
+    <section data-panel="layer:ops">
+      <h3>Task ops — pre-reconcile check, leaf rule, and typed refusal</h3>
+      <p><code>task_complete</code> checks <code>seen</code> before talking to GitHub (avoiding network work on a stale sheet) and maps <code>StoreError::OpenChildren</code> from the write transaction to the same typed <code>conflict</code> error. <code>task_abandon</code> shares <code>open_children_error</code> and picks up the typed code automatically.</p>
+      <lf-diff path="rust/loopflow-execution/src/ops/task.rs" lines="2436-2485">
+        <lf-note line="2439">Refuses stale seen or missing choice before GitHub PR reconciliation.</lf-note>
+        <lf-note line="2462">Drops || children.is_some() so an unmerged leaf still queues its wait-for-merge request when Desktop sends a batch ChildChoice.</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow-execution/src/ops/task.rs" lines="2513-2531">
+        <lf-note line="2516">Structured data.reason = "open_children" shared by pre-reconcile and atomic write-lock refusals.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="layer:store">
+      <h3>SQLite store — one-snapshot preview and atomic write-lock check</h3>
+      <p><code>completion_preview</code> reads eligible parents, unselected descendants, rehome destinations, PR merge phases, and projected <code>Work</code> rows inside a single read savepoint. <code>complete_task_now</code> repeats <code>check_completion_children</code> inside its <code>TransactionBehavior::Immediate</code> transaction so a child filed during PR reconciliation cannot slip through.</p>
+      <lf-diff path="rust/loopflow-storage/src/sqlite/children.rs" lines="570-633">
+        <lf-note line="597">Prunes selected IDs while walking open children so a batch selection does not double-count selected children.</lf-note>
+        <lf-note line="607">Checks active PR phase only until the first unmerged descendant; makes zero GitHub calls.</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow-storage/src/sqlite/children.rs" lines="2215-2252">
+        <lf-note line="2235">Recursive CTE checks direct children for rehome and full open subtrees for abandon under the Immediate write lock.</lf-note>
+      </lf-diff>
+    </section>
+  </div>
+</div>
+</section>
+
+<section data-region="tradeoffs">
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Selection in the read, single-Work writes:</strong> <code>work.completion</code> takes the whole selection while <code>work.complete</code> takes one Work and Desktop loops child-first. For nested <code>[A, P]</code> with <code>P → C</code> under Move, <code>C</code> moves to <code>A</code> and then to <code>A</code>’s destination (two queued tracker parent changes; if <code>A</code>’s write fails, <code>C</code> stays open under <code>A</code>). Because <code>seen</code> is checked under the write lock on every write, no unseen child can ever be settled. Moving batch writes onto the Machine was deferred (~1 week for partial-failure PR reconciliation and undo contract).</li>
+  <li><strong>Leaf rule change (<code>questions.md #1</code>):</strong> <code>lf work complete &lt;leaf&gt; --children rehome|abandon</code> on a leaf with an unmerged PR now queues its wait-for-merge request instead of refusing outright. This lets Desktop send one <code>ChildChoice</code> to every Work in a batch without per-Work branching.</li>
+  <li><strong><code>all_merged</code> uses recorded PR phase:</strong> <code>work.completion</code> never contacts GitHub and matches the exact predicate <code>complete_children</code> settles on; <code>seen</code> closes the preview-to-write race on which children are touched.</li>
+  <li><strong>Reviews:</strong> Protocol 67 changes the shared <code>work.complete</code> contract across Rust, Desktop, and Mobile—run <code>lf tech-review</code> if you want a ranked map of the contract seams before extending it further. <code>lf security-review</code> is not needed: no auth, credential forwarding, telemetry, outbound data, or install/release paths change; <code>work.completion</code> reads planning rows already exposed by <code>work.ls</code>, and <code>seen</code> strictly tightens write preconditions.</li>
+</ul>
+</section>
+
+<section data-region="fixed-here">
+<h2>Fixed here</h2>
+<ul>
+  <li>Removed unnecessary <code>WorkId::clone()</code> in single-element test slice assertions (<code>clippy::cloned_ref_to_slice_refs</code> failing <code>rust-lint</code> on Rust 1.101) in <code>rust/loopflow-storage/src/sqlite/children.rs</code> and <code>rust/loopflow/tests/served_reads.rs</code> (<code>1c818f19d4</code>).</li>
+</ul>
+</section>
+
+<section data-region="outside-findings">
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Adopt completion preview and open_children recovery in Desktop Abandon and Loopflow Mobile" recommendation="File Task">
+<p>Two sibling surfaces still bypass the new flow: <code>work.abandon</code> already emits <code>conflict { reason: "open_children" }</code> through the shared helper, but takes no <code>seen</code> and Desktop’s Abandon Work posts the refusal as a Notice; Loopflow Mobile (<code>WorkListView.swift</code>) still sends <code>seen: null</code> with its local dialog. Both can adopt <code>work.completion</code> unchanged—bundled into one small follow-up Task.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Surface parent PR refusal in work.completion before asking about children" recommendation="File Task">
+<p>Unchanged from before this branch: completing a parent that has both open children and an unmerged PR opens <code>CompleteChildrenSheet</code>, asks the person to choose Move or Abandon, and only then fails with a PR refusal. Returning a per-parent refusal sentence from the recorded PR phase in <code>work.completion</code> lets Desktop post the Notice immediately without asking a moot question. Small, separate outcome.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. Move batch completion (work.complete { work_ids, children }) onto the Machine" recommendation="Drop">
+<p>Eliminates Desktop’s child-first loop, the double tracker move on nested <code>[A, P]</code> rehomes, and the shared-<code>seen</code> rule, but requires a partial-failure contract across per-Work PR reconciliation, a new <code>TaskCompleted</code> wire shape, and an undo story (~1 week). Defer until a second client batches completions or the double tracker move matters in real history.</p>
+</lf-component>
+
+<h3>Dropped without filing</h3>
+<ul>
+  <li><strong>Failed re-preview drops the saved refusal sentence:</strong> if <code>work.completion</code> fails immediately after an <code>open_children</code> refusal, Desktop posts “Couldn’t check open children” with the transport error instead of the original refusal—one Notice either way, nothing written, selection kept.</li>
+  <li><strong>Three walks share one predicate:</strong> <code>preview_children</code>, the recursive CTE in <code>check_completion_children</code>, and settlement each walk open children via <code>open_task_children_where</code> and are cross-tested together; a fourth caller should reuse one.</li>
+  <li><strong>Finish Children sends <code>abandon</code>:</strong> <code>seen</code> fences which descendants are touched, not their PR phase; a shown child reopening with a new unmerged PR before click is narrow and reversible via <code>lf work reopen</code>, whereas a third policy would widen the public <code>--children</code> CLI flag.</li>
+  <li><strong><code>seen</code> does not fence the destination ancestor:</strong> an ancestor completed elsewhere between preview and click moves children one level higher than the button said; they remain open and <code>lf work move</code> restores them.</li>
+  <li><strong>Preview-on-refusal without a read:</strong> dropping <code>work.completion</code> and returning the preview inside the refusal would complete selected leaves before asking (breaking Cancel) and name still-open selected ancestors as destinations.</li>
+</ul>
+
+<h3>Open questions</h3>
+<ol>
+  <li><strong>Follow-up cards (1–3 above):</strong> reply by number (e.g., <code>1a 2a 3b</code> to file 1 &amp; 2 and drop 3).</li>
+  <li><strong>Leaf with unmerged PR + <code>--children</code> (<code>questions.md #1</code>):</strong> <strong>2a (keep)</strong> ignore <code>children</code> on a leaf with zero open children so it queues wait-for-merge consistently across CLI and Desktop batches; <strong>2b (restore guard)</strong> keep refusing an unmerged leaf when <code>--children</code> is passed and have Desktop send <code>children</code> only to IDs in <code>preview.parents</code>.</li>
+</ol>
+</section>

@@ -1,0 +1,10 @@
+at: a052144cde008a1908fda9e699b69f85721234bc
+first:
+  - path: docs/work.md
+    why: Outcome as documented
+  - path: rust/loopflow-storage/src/sqlite/steers.rs
+    why: Work reply snapshot query
+  - path: rust/loopflow-execution/src/ops/review_evidence.rs
+    why: Matching and answer stamp
+  - path: rust/loopflow-execution/src/builtins/page/runtime.js
+    why: Read-only rendering

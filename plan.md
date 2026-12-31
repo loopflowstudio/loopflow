@@ -109,9 +109,17 @@ No SQLite migration and no migration-only nouns.
 
 4. **Built in 8978d0c786.** Desktop and Mobile read `session.turn_patch` without checkout resolution. Seven focused Swift tests, two iOS Simulator tests and three Desktop snapshot cases passed. Inspected all 15 PNGs under `.lf/scratch/screenshots/{desktop,ios}/` across Loopflow Dark, Loopflow Light and Terracotta. No checkout shows an expandable patch, and only the live Desktop case offers Open in Changes. Live landed-Task interaction remains for review.
 
+## Review targets
+
+None open. Built concept review at 27f366669f found the three acceptance assertions and Fork-after-cleanup met (`cargo test -p loopflow --test served_reads turn_`: 2 passed). Still unverified by anyone: expanding a card in Desktop and Mobile for a real landed Task whose worktree was pruned.
+
 ## Deferred findings
 
 For `ship-review`; none blocks the outcome.
+
+- **The whole patch is read into memory before the 1 MB cut.** `turn_patch` returns all of `git diff`'s output; `from_patch_bytes` truncates after. `workspace.diff` does the same, so no regression. If it bites, cap the read once for both.
+- **"Two intervals can share an End commit" has no known case.** The `turn_patch` comment and question 10 rest on it. No path found that gives two captures one OID; not proven impossible. Code is correct either way.
+- **`scripts/check_architecture.py` prints `near "ALTER": syntax error` on base 1599cd3309 too** (local sqlite3 3.51.0). Unrelated to this Task; separate outcome.
 
 - **A turn has two addresses on the wire.** `session.turn_fork` names it by `after_oid`; `session.turn_patch` by `(before_oid, after_oid)`. Kept: the pair is what the card holds, what `workspace.diff` takes, and it makes the answer a pure function of the request, which is the reason the read is one-shot. The server checks both OIDs while finding a matching pair and accepts just the end OID for Fork. Alternative: drop `before_oid` from `session.turn_patch`. Cheap to change at the next protocol bump.
 - **A turn card and "Open in Changes" can disagree about `.lf`.** The card's counts and patch exclude `.lf`; Changes reads `workspace.changes` / `workspace.diff` for the same OIDs and lists a committed `.lf` file. Before this change the card's patch and Changes agreed and the card's header was the odd one out. Making Changes exclude `.lf` for a turn is a separate outcome (small: one pathspec in `CheckoutComparison` when `head` is set, plus Desktop screenshots).

@@ -1,0 +1,10 @@
+<h1>QA: turn patches after Workspace removal</h1>
+<h2>Walked</h2>
+<ul>
+<li>Socket demo (<code>cargo test -p loopflow --test served_reads turn_</code>): links a worktree, records turn captures, force-removes it, then reads <code>session.turn_patch</code> and forks. Both tests pass.</li>
+<li>The live-checkout Changes path (<code>workspace.diff</code> and <code>workspace.changes</code> with turn OIDs) still answers.</li>
+<li>Earlier pass: 15 Desktop and iOS screenshots inspected across Dark, Light and Terracotta.</li>
+</ul>
+<h2>Not reached</h2>
+<ul><li>Clicking through a real landed Task in the shipped Desktop or Mobile app. It needs a person's live Machine data.</li></ul>
+<h2>Broken</h2><p>Nothing found.</p>

@@ -1,98 +1,105 @@
 <title>Concept review — turn patches from the Session</title>
 
 <h1>Concept review: turn patches read from the Session</h1>
-<p>Area: turn-boundary checkout captures and everything that reads them (Chat turn cards on Desktop and Mobile, Fork, "Open in Changes"), on one laptop whose Task worktrees are removed after landing. Task 84454f. Plan review: no code exists yet (<code>HEAD</code> is the base commit), so the fixes below went straight into <code>.lf/scratch/plan.md</code>.</p>
+<p>Area: turn-boundary checkout captures and everything that reads them (Chat turn cards on Desktop and Mobile, Fork, "Open in Changes"), on one laptop whose Task worktrees are removed after landing. Task 84454f. Built review at <code>27f366669f</code>, after the implement and compress passes.</p>
 
 <h2>Verdict</h2>
-<p>The plan's central move is right: captures are written under <code>refs/lf/turns/&lt;session&gt;/</code> and pruned per Session, so the Session owns them and the patch read belongs to the Session. A Workspace was only ever a path to a Git directory. Three things in the plan split that one concept again; all three are fixed in the plan. Nothing here is irreversible, and nothing blocks implementation.</p>
+<p>Advance. The code now says what the domain says: a Session owns its captures, so the Session answers for a turn's patch and for a fork of it. A Workspace is needed only for the one thing that is really about a live checkout, "Open in Changes". Nothing found blocks the outcome or contradicts recorded direction. Three earlier findings stay deferred for <code>ship-review</code>, and this pass adds three notes.</p>
+
+<h2>Evidence run in this pass</h2>
+<ul>
+  <li><code>cargo test -p loopflow --test served_reads turn_</code> at HEAD: 2 passed. <code>turn_patch_and_fork_survive_removing_the_last_workspace</code> removes the worktree with <code>git worktree remove --force</code>, ends every Workspace row, then reads the patch and forks over the server socket.</li>
+  <li><code>scripts/check_repo_rules.py</code>: passed.</li>
+  <li><code>scripts/check_architecture.py</code>: public API 21/21 and process boundary 5/5 pass; it then prints <code>near "ALTER": syntax error</code>. The same line prints on the base commit <code>1599cd3309</code> in the main checkout, and this branch changes nothing under <code>rust/loopflow-storage</code>. Not caused by this work.</li>
+  <li>Not run here: Swift tests, Simulator tests and the screenshot harness (pass 4 ran them; one PNG re-inspected below). Opening a real landed Task's Session in Desktop and Mobile is still unverified by anyone.</li>
+</ul>
 
 <h2>Domain vs code concepts</h2>
 <table>
-  <thead><tr><th>Domain concept</th><th>Code today</th><th>Plan after this review</th></tr></thead>
+  <thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Aligned?</th></tr></thead>
   <tbody>
-    <tr><td>A turn's capture belongs to a Session</td><td>Matches. Refs are keyed by Session; <code>checkout_captures</code> falls back from <code>cwd</code> to <code>repo</code>, so <code>session.turn_diffs</code> survives worktree removal.</td><td>Unchanged.</td></tr>
-    <tr><td>Reading a turn's patch</td><td><strong>Mismatch.</strong> Cards call <code>workspace.diff</code>, which needs a live <code>WorkspaceId</code>. 97% of Sessions with retained refs on this Machine have none.</td><td><code>session.turn_patch</code>, one-shot, Session-addressed.</td></tr>
-    <tr><td>"Is this OID a turn this Session keeps?"</td><td><strong>Mismatch.</strong> <code>turn_fork</code> answers it by running the whole card read (numstat per turn, transcript join, 32 KiB cap).</td><td>One resolver, <code>retained_turn</code>, used by both patch and fork.</td></tr>
-    <tr><td>A turn's counts and its patch cover the same files</td><td><strong>Mismatch.</strong> Counts exclude <code>.lf</code>; <code>workspace.diff</code> does not.</td><td>Card counts and card patch share one pathspec helper. Changes still differs (deferred).</td></tr>
-    <tr><td>A turn compared file by file in a live checkout</td><td>Matches. Desktop's Changes sends the turn's OIDs to <code>workspace.changes</code> / <code>workspace.diff</code>.</td><td>Kept, with its docs and test (the plan had deleted both).</td></tr>
+    <tr><td>A turn's capture belongs to a Session and lives in the repository, not a worktree</td><td><code>checkout_captures</code> resolves the Session's <code>cwd</code>, else its <code>repo</code>; every reader goes through it.</td><td>Yes</td></tr>
+    <tr><td>Reading a turn's patch</td><td><code>session.turn_patch</code>, routed like <code>session.turn_diffs</code>. Desktop and Mobile call it with no checkout lookup.</td><td>Yes</td></tr>
+    <tr><td>"Is this a turn this Session keeps?"</td><td>One rule, <code>pairs</code>. Cards, patch, fork and <code>latest_edit</code> all iterate it. A card is exactly one pair, so every card's OID pair is one <code>turn_patch</code> will find.</td><td>Yes</td></tr>
+    <tr><td>A card's counts and its patch cover the same files</td><td>Both build arguments with <code>diff_args</code> (same pinned flags, <code>--find-renames</code>, <code>.lf</code> excluded).</td><td>Yes</td></tr>
+    <tr><td>Forking a turn</td><td><code>fork_point</code> returns the repository, End commit and its parent; <code>turn_fork</code> no longer reads <code>record.cwd</code> or the card list.</td><td>Yes</td></tr>
+    <tr><td>A turn compared file by file in a live checkout</td><td>Desktop's Changes still sends turn OIDs to <code>workspace.changes</code> / <code>workspace.diff</code>. Includes <code>.lf</code>, unlike the card.</td><td>Mismatch, deferred (f2)</td></tr>
+    <tr><td>The patch's wire shape</td><td><code>WorkspaceDiffSnapshot</code> answering a read that has no Workspace.</td><td>Name only, deferred (f3)</td></tr>
   </tbody>
 </table>
 
 <h2>Review targets</h2>
-<p><code>plan.md</code> has no <code>## Review targets</code> section; this is the first pass and no code exists. None were added: every finding was either applied to the plan or sits under <code>## Deferred findings</code>.</p>
+<p><code>plan.md</code> had no <code>## Review targets</code> section. Checked against the plan's three acceptance assertions instead:</p>
+<table>
+  <thead><tr><th>Assertion</th><th>Status</th><th>Evidence</th></tr></thead>
+  <tbody>
+    <tr><td>Patch after worktree removal contains tracked and untracked edits, excludes <code>.lf</code>, matches card counts</td><td>Met</td><td><code>served_reads.rs:1640-1672</code>: counts <code>(2, 2, 1)</code>, patch has <code>source.txt</code> and <code>new.txt</code>, no <code>.lf/</code>.</td></tr>
+    <tr><td>Foreign OID, unknown pair, option-shaped string and missing repository all return the same <code>not_found</code></td><td>Met</td><td>Four <code>unretained</code> calls, the last after <code>drop(repo)</code>. Unknown Session returns its own <code>data.id</code>.</td></tr>
+    <tr><td><code>workspace.diff</code> / <code>workspace.changes</code> still answer turn OIDs in a standing checkout</td><td>Met</td><td><code>workspace_turn_diff_and_changes_open_for_a_bound_session_in_an_unbound_checkout</code> passes unchanged.</td></tr>
+    <tr><td>Fork after cleanup</td><td>Met</td><td>Same socket test: child Work under the source, checkout at the captured HEAD, edits restored uncommitted.</td></tr>
+  </tbody>
+</table>
 
-<h2>Biggest mismatch: the plan resolved a turn three ways</h2>
-<p>The draft plan added <code>capture_repo</code> (which repository), a pair match inside <code>turn_patch</code> (which captures, for the patch), and <code>retained_end_capture</code> (which captures, for fork), plus a <code>TurnPatch</code> enum to carry two kinds of absence. Those are one question asked three times. Today's fork shows where that leads: it finds its capture by running the card list.</p>
-
+<h2>Biggest mismatch, now closed: a Session's turn was read through a Workspace</h2>
 <lf-component name="before-after">
   <div slot="before">
-    <p>Today: fork validates its OID through the card read, then uses the removed worktree's path for everything.</p>
-    <lf-file path="rust/loopflow-execution/src/ops/turn_fork.rs" lines="36-53"></lf-file>
+    <p>Fork found its turn by running the whole card read, then used the worktree path for every later step. Once the worktree was removed, each of those failed.</p>
+    <lf-file path="rust/loopflow-execution/src/ops/turn_fork.rs" lines="26-55" rev="base"></lf-file>
   </div>
   <div slot="after">
-    <p>Planned: one lookup returns the repository and both ends of the turn. Patch and fork read from it.</p>
-<pre><code>pub struct RetainedTurn {
-    pub repo: PathBuf,
-    pub before: Option&lt;String&gt;,
-    pub after: String,
-    pub recorded_at: UnixSeconds,
-}
-
-pub fn retained_turn(store, record, after_oid)
-    -&gt; Result&lt;Option&lt;RetainedTurn&gt;&gt;
-
-pub fn turn_patch(store, record, before_oid, after_oid)
-    -&gt; Result&lt;Option&lt;Vec&lt;u8&gt;&gt;&gt;
-// retained_turn(after_oid), then require
-// turn.before == Some(before_oid), then git diff.</code></pre>
+    <p>Patch and fork both start from the Session's retained pairs. Request strings are compared, never passed to Git.</p>
+    <lf-file path="rust/loopflow-execution/src/git/turn_snapshots.rs" lines="648-665"></lf-file>
+    <lf-file path="rust/loopflow-execution/src/git/turn_snapshots.rs" lines="758-780"></lf-file>
   </div>
 </lf-component>
 
-<p>The repository choice already lives in one place and stays there:</p>
-<lf-file path="rust/loopflow-execution/src/git/turn_snapshots.rs" lines="621-645"></lf-file>
+<p>On the client the checkout lookup is gone rather than made optional:</p>
+<lf-diff path="swift/LoopflowiOS/SessionChatContainerView.swift"></lf-diff>
+<lf-diff path="swift/LoopflowMobile/MobileWorkList.swift"></lf-diff>
+
+<p>What a person sees in Desktop for a Session with no checkout: the card has its disclosure chevron and expands; there is no "Open in Changes".</p>
+<img src="screenshots/desktop/desktop-work-unbound-patch-wide-loopflow-dark.png" alt="Desktop Chat with an expanded turn card for a Session that has no checkout">
 
 <h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="One resolver for a retained turn" recommendation="Fix here">
-  <p><em>This work — applied to the plan.</em> <code>retained_turn</code> replaces <code>capture_repo</code>, <code>retained_end_capture</code>, and the pair match inside <code>turn_patch</code>. <code>turn_fork</code> takes <code>turn.repo</code> from it. Net: two fewer functions and one fewer type than the draft.</p>
+<lf-component name="decision" id="f1" title="A turn has two addresses on the wire" recommendation="Drop">
+  <p><em>Deferred, reversible.</em> <code>session.turn_fork</code> takes <code>after_oid</code>; <code>session.turn_patch</code> takes the pair. Kept because the pair is what the card holds and makes the answer a pure function of the request. Dropping <code>before_oid</code> costs one protocol bump.</p>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="One absence answer for a pair that cannot be served" recommendation="Fix here">
-  <p><em>This work — applied to the plan.</em> The draft had separate wire answers for "snapshots no longer kept" and "repository is not on this Machine". With no repository, <code>session.turn_diffs</code> returns no card that has both OIDs, so nobody can expand into the second answer short of deleting the repository folder while the card is on screen. Both now return one <code>not_found</code>: "This turn's checkout snapshots are not kept on this Machine". Unknown Session stays distinct. The <code>TurnPatch</code> enum goes; <code>turn_patch</code> returns <code>Option</code>.</p>
-  <p>Challenged constraint: flow memory asks for distinct absence states. This keeps the two a person can reach (no such Session; turn not kept here). Recorded as question 8.</p>
+<lf-component name="decision" id="f2" title="A card and 'Open in Changes' can disagree about .lf" recommendation="File Task">
+  <p><em>Separate outcome, small.</em> A turn that commits a tracked <code>.lf</code> file shows N files on the card and N+1 in Changes. Before this change the card's header was the odd one out; now Changes is. One pathspec in <code>CheckoutComparison</code> when <code>head</code> is set, plus Desktop screenshots.</p>
 </lf-component>
 
-<lf-component name="decision" id="f3" title="workspace.diff still serves turn OIDs — keep its docs and test" recommendation="Fix here">
-  <p><em>This work — applied to the plan.</em> The draft deleted the <code>docs/server.md</code> sentence about passing <code>before_oid</code> / <code>after_oid</code> to <code>workspace.diff</code> and switched the <code>served_reads</code> call away. Desktop's Changes still does exactly that:</p>
-  <lf-file path="swift/LoopflowMac/Work/WorkChangesView.swift" lines="211-216"></lf-file>
-  <p>The sentence stays (reworded to "file by file in a live checkout") and the existing test keeps its <code>workspace.diff</code> and <code>workspace.changes</code> calls. The new <code>session.turn_patch</code> test sits beside it.</p>
+<lf-component name="decision" id="f3" title="WorkspaceDiffSnapshot answers a read with no Workspace" recommendation="Drop">
+  <p><em>Note.</em> The name is slightly wrong. A rename touches Rust, Swift and four fixtures for no behavior.</p>
 </lf-component>
 
-<lf-component name="decision" id="f4" title="A turn has two addresses on the wire" recommendation="Drop">
-  <p><em>Deferred, reversible.</em> <code>session.turn_fork</code> names a turn by <code>after_oid</code>; <code>session.turn_patch</code> by the pair. Kept: the pair is what the card holds and what <code>workspace.diff</code> takes, and it makes the answer a pure function of the request, which is why the read is one-shot. Server-side both go through <code>retained_turn(after_oid)</code>. Dropping <code>before_oid</code> later costs one protocol bump.</p>
+<lf-component name="decision" id="f4" title="The whole patch is read into memory before the 1 MB cut" recommendation="Drop">
+  <p><em>Note, new this pass.</em> <code>turn_patch</code> returns all of <code>git diff</code>'s output and <code>from_patch_bytes</code> truncates afterwards. <code>workspace.diff</code> behaves the same way, so this is not a regression. It matters only for a turn that rewrites a very large text file. If it ever shows up, cap the read in one place for both.</p>
 </lf-component>
 
-<lf-component name="decision" id="f5" title="A card and 'Open in Changes' can disagree about .lf" recommendation="File Task">
-  <p><em>Separate outcome, small.</em> After this change a turn that commits a tracked <code>.lf</code> file shows N files on the card and in its patch, and N+1 in Changes for the same turn. Before, the patch and Changes agreed and the card header was the odd one. Fix is one pathspec in <code>CheckoutComparison</code> when <code>head</code> is set, plus Desktop screenshots.</p>
+<lf-component name="decision" id="f5" title="'Two intervals can share an End commit' has no known case" recommendation="Drop">
+  <p><em>Note, new this pass.</em> The comment in <code>turn_patch</code> and question 10 justify matching both OIDs in the loop. I found no way two captures get the same OID (each capture commit carries its own record), and did not prove it impossible. The code is correct either way; the comment may be explaining a case that cannot happen.</p>
 </lf-component>
 
-<lf-component name="decision" id="f6" title="WorkspaceDiffSnapshot answers a read with no Workspace" recommendation="Drop">
-  <p><em>Note.</em> The name is now slightly wrong. Reuse is still correct: <code>ChatTurnDiffCard</code> parses it already and <code>path</code> is nullable. A rename touches Rust, Swift, and fixtures for no behavior.</p>
+<lf-component name="decision" id="f6" title="check_architecture.py fails on the base commit" recommendation="File Task">
+  <p><em>Separate outcome.</em> <code>near "ALTER": syntax error</code> prints on <code>1599cd3309</code> too, with the local <code>sqlite3</code> 3.51.0. Unrelated to turn patches; worth its own look so the check means something locally.</p>
 </lf-component>
 
 <h2>Noun inventory verdicts</h2>
 <table>
-  <thead><tr><th>Noun</th><th>Verdict</th><th>Why</th></tr></thead>
+  <thead><tr><th>Noun</th><th>Verdict</th><th>Checked at HEAD</th></tr></thead>
   <tbody>
-    <tr><td><code>session.turn_patch</code></td><td>Survives</td><td>The only read that works with no Workspace. Tested against putting patches in <code>session.turn_diffs</code>: 64 patches of up to 1 MB in a subscribable 32 KiB read.</td></tr>
-    <tr><td><code>RetainedTurn</code> / <code>retained_turn</code></td><td>Survives (new)</td><td>Replaces three draft nouns.</td></tr>
-    <tr><td><code>TurnPatch</code> enum, <code>capture_repo</code>, <code>retained_end_capture</code></td><td>Deleted before being written</td><td>See f1, f2.</td></tr>
-    <tr><td>Mobile <code>turnCheckout</code>, <code>SessionChatContainerView.checkout</code>, <code>TaskSession.checkout</code></td><td>Deleted</td><td>Checked: the only readers are the turn-card path (<code>WorkPanelsView.swift:435-436</code>, <code>:583</code>, <code>MobileReadyView.swift:292</code>).</td></tr>
-    <tr><td><code>workspace.diff</code> with turn OIDs</td><td>Survives for Changes</td><td>See f3.</td></tr>
-    <tr><td>Retention 64 captures / 14 days</td><td>Survives</td><td>"Historical" means two weeks. Nobody has measured the disk cost of more.</td></tr>
+    <tr><td><code>session.turn_patch</code></td><td>Survives</td><td>The only patch read that works with no Workspace.</td></tr>
+    <tr><td><code>ForkPoint</code></td><td>Survives</td><td>Carries the verified End commit and the HEAD the child must start at, so placement and restore cannot disagree.</td></tr>
+    <tr><td><code>snapshot_head</code>, free <code>restore</code></td><td>Deleted</td><td>Folded into <code>fork_point</code> / <code>ForkPoint::restore</code>.</td></tr>
+    <tr><td><code>PINNED_PATCH_FLAGS</code></td><td>One definition</td><td>Moved to <code>git/mod.rs</code>; <code>workspace.diff</code> and the turn reads share it.</td></tr>
+    <tr><td><code>observed_worktree_root</code></td><td>One definition</td><td>Moved from <code>ops/session/workspace.rs</code> to <code>git/mod.rs</code>.</td></tr>
+    <tr><td>Mobile <code>turnCheckout</code> (two), <code>SessionChatContainerView.checkout</code>, <code>TaskSession.checkout</code>, <code>SessionWorkspace.address</code></td><td>Deleted</td><td>No remaining callers outside tests; their tests went with them.</td></tr>
+    <tr><td><code>workspace.diff</code> with turn OIDs</td><td>Survives for Changes</td><td><code>WorkChangesView.swift:135</code> and <code>:214</code> still send them.</td></tr>
+    <tr><td>Retention 64 captures / 14 days</td><td>Survives</td><td><code>--count</code> now reads <code>RETAIN</code> instead of a second literal 64.</td></tr>
   </tbody>
 </table>
 
 <h2>Open questions</h2>
-<p>None needs an answer before implementation. Questions 8 and 9 in <code>.lf/scratch/questions.md</code> record the two assumptions this pass took; both are reversible.</p>
-<p>Not verified in this pass: the plan's Machine counts (351 of 400, 3,160 of 3,256) and its claim that <code>task_create</code> / <code>task_checkout</code> work from the primary checkout. I read the code paths they rest on but did not re-run the measurements.</p>
+<p>None blocks. All twelve entries in <code>.lf/scratch/questions.md</code> are reversible assumptions. The one thing only a person can close is opening a real landed Task's Session in Desktop and Mobile and expanding a card.</p>

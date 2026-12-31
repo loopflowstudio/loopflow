@@ -26,17 +26,12 @@
    all in-window panel switches, Session switches, Work switches, and TUI
    switches.
 
-5. **Unmount while a restore is still pending** (concept review). Chose:
-   `chatUnmounted` does nothing when `restoringPlace != nil`, on the grounds
-   that every user scroll path clears it. Read from code, not reproduced; the
-   new failing-first test decides it. If the test cannot be made to fail at
-   the plan's original shape, drop the guard and the test.
+5. **Interrupted restore.** Keep the pending restore. The unguarded version
+   replaced row 44 at 20 pt with row 60 at 16 pt in the rapid navigation test.
 
-6. **One clear for the pixel offset** (concept review). Chose
-   `restoringPlace`'s `didSet` over manual `chatViewport = nil` in three
-   functions. Side effect taken as correct: a handoff naming the same item
-   keeps the offset. The alternative, one `(place, viewport?)` value, renames
-   about ten sites for the same behavior.
+6. **One pending restore.** Compression replaced the property observer with a
+   single optional (place, viewport) pair. Assumed a handoff naming the same
+   item should still keep the offset. Changing the item drops it.
 
 7. **Implementation and verification.** Kept the viewport reader scoped to an explicit
    NSScrollView. After deleting the host save, the only consumers of the

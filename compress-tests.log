@@ -1,0 +1,51 @@
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-31 01:06:27.018.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-31 01:06:27.019.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-31 01:06:27.019.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-31 01:06:27.019.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite SessionChatModelTests started.
+◇ Test cardAloneKeepsTheDetachedPassageWithoutOfferingHandoff() started.
+✔ Test cardAloneKeepsTheDetachedPassageWithoutOfferingHandoff() passed after 0.019 seconds.
+◇ Test movingInTerminalRestoresAMatchingChatPassageOrLatest() started.
+✔ Test movingInTerminalRestoresAMatchingChatPassageOrLatest() passed after 0.001 seconds.
+✔ Suite SessionChatModelTests passed after 0.020 seconds.
+◇ Suite SessionChatViewTests started.
+◇ Test savedPlacePaintsTheReaderInsteadOfTheTailUnlessANewerHandoffWins(newerHandoff:) started.
+◇ Test case passing 1 argument newerHandoff → false to savedPlacePaintsTheReaderInsteadOfTheTailUnlessANewerHandoffWins(newerHandoff:) started.
+◇ Test case passing 1 argument newerHandoff → true to savedPlacePaintsTheReaderInsteadOfTheTailUnlessANewerHandoffWins(newerHandoff:) started.
+✔ Test savedPlacePaintsTheReaderInsteadOfTheTailUnlessANewerHandoffWins(newerHandoff:) with 2 test cases passed after 0.580 seconds.
+◇ Test loadedChatRemount() started.
+✔ Test loadedChatRemount() passed after 0.120 seconds.
+◇ Test findAndFocusReturnFromInsideAnExpandedDiff(rowCount:viaTerminal:) started.
+◇ Test case passing 2 arguments rowCount → 80, viaTerminal → false to findAndFocusReturnFromInsideAnExpandedDiff(rowCount:viaTerminal:) started.
+◇ Test case passing 2 arguments rowCount → 80, viaTerminal → true to findAndFocusReturnFromInsideAnExpandedDiff(rowCount:viaTerminal:) started.
+◇ Test case passing 2 arguments rowCount → 16, viaTerminal → false to findAndFocusReturnFromInsideAnExpandedDiff(rowCount:viaTerminal:) started.
+◇ Test case passing 2 arguments rowCount → 16, viaTerminal → true to findAndFocusReturnFromInsideAnExpandedDiff(rowCount:viaTerminal:) started.
+✔ Test findAndFocusReturnFromInsideAnExpandedDiff(rowCount:viaTerminal:) with 4 test cases passed after 3.533 seconds.
+◇ Test restoringPastTheEndOfAShorterCardFallsBackToThePassageOnlyIfRemoved(removed:) started.
+◇ Test case passing 1 argument removed → true to restoringPastTheEndOfAShorterCardFallsBackToThePassageOnlyIfRemoved(removed:) started.
+◇ Test case passing 1 argument removed → false to restoringPastTheEndOfAShorterCardFallsBackToThePassageOnlyIfRemoved(removed:) started.
+✔ Test restoringPastTheEndOfAShorterCardFallsBackToThePassageOnlyIfRemoved(removed:) with 2 test cases passed after 0.448 seconds.
+◇ Test unmountingChatRestoresTheExactOffset(_:) started.
+◇ Test case passing 1 argument change → .removed to unmountingChatRestoresTheExactOffset(_:) started.
+◇ Test case passing 1 argument change → .reidentified to unmountingChatRestoresTheExactOffset(_:) started.
+◇ Test case passing 1 argument change → .interrupted to unmountingChatRestoresTheExactOffset(_:) started.
+◇ Test case passing 1 argument change → .terminal to unmountingChatRestoresTheExactOffset(_:) started.
+✔ Test unmountingChatRestoresTheExactOffset(_:) with 4 test cases passed after 1.196 seconds.
+◇ Test leavingChatKeepsTheOtherWindowInPlace() started.
+✔ Test leavingChatKeepsTheOtherWindowInPlace() passed after 0.163 seconds.
+✔ Suite SessionChatViewTests passed after 6.043 seconds.
+◇ Suite SessionTranscriptStoreTests started.
+◇ Test switchingWorkOrSessionRestoresTheChatOffsetAfterRestartingTheRead(switchSession:) started.
+◇ Test case passing 1 argument switchSession → false to switchingWorkOrSessionRestoresTheChatOffsetAfterRestartingTheRead(switchSession:) started.
+◇ Test case passing 1 argument switchSession → true to switchingWorkOrSessionRestoresTheChatOffsetAfterRestartingTheRead(switchSession:) started.
+✔ Test switchingWorkOrSessionRestoresTheChatOffsetAfterRestartingTheRead(switchSession:) with 2 test cases passed after 0.904 seconds.
+◇ Test chatModeAndReadingPlaceSurviveReloadAndLastHostDeactivation() started.
+✔ Test chatModeAndReadingPlaceSurviveReloadAndLastHostDeactivation() passed after 0.031 seconds.
+✔ Suite SessionTranscriptStoreTests passed after 0.936 seconds.
+✔ Test run with 10 tests in 3 suites passed after 7.000 seconds.

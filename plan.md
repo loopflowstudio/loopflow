@@ -6,7 +6,7 @@ Task `549eba`. Follow-up from `519cb4` (PR #2479) ship-review d2 (f2). Indivisib
 
 Every iPhone Notice — on the Work list, on Work panels, inside `WorkPanelsView` sheets (files, diffs, review pages, headless Sessions), and inside the Waiting detail sheet — renders as one floating pill that hugs its content, wraps to three lines, and keeps `Spacing.md` (12 pt) clear of both screen edges. No iPhone host carries padding or `fixedSize` boilerplate, and Desktop Notice pixels stay unchanged.
 
-**Who owns what after this change:** the host names the edge (its overlay alignment) and what it must clear (`HitTarget.touch` under the panel header). `NoticePresentation` owns side inset. `NoticeView.inline` owns the air to the edge and the entrance, and both are still bottom-only (`.padding(.bottom, Spacing.xl)`, `.move(edge: .bottom)`): top-anchored hosts sit flush under their header. Any change to that air lands in `NoticeView.inline`, never as host padding.
+**Who owns what after this change:** the host names the edge (its overlay alignment) and what it must clear (`HitTarget.touch` under the panel header). `NoticePresentation` owns side inset. `NoticeView.body` owns the air to the edge and the entrance, and both are still bottom-only (`.padding(.bottom, Spacing.xl)`, `.move(edge: .bottom)`): top-anchored hosts sit flush under their header. Any change to that air lands in `NoticeView.body`, never as host padding.
 
 **Headless acceptance check:**
 ```bash
@@ -22,13 +22,13 @@ Earlier Notice PRs (`#2476` `noticeName`, `#2479` 3-line iPhone wrap, `#2483` un
 
 | Noun | Disposition | Notes |
 |---|---|---|
-| `NoticeView` (`swift/Loopflow/Services/Notice.swift`) | `survives` | Shared cross-platform overlay entry point: renders `inline`, applies `NoticePresentation`, and owns the 6 s expiry `.task(id: center.posted)`. Loses the trailing Desktop-only `.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)`. |
+| `NoticeView` (`swift/Loopflow/Services/Notice.swift`) | `survives` | Shared cross-platform overlay entry point: builds one pill for inline and window presentation, applies `NoticePresentation`, and owns the 6 s expiry `.task(id: center.posted)`. Loses the trailing Desktop-only `.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)`. |
 | `NoticePresentation` (`swift/Loopflow/Services/NoticePresentation.swift`) | `survives` | Single platform owner for presentation geometry. macOS owns the full-window bottom-aligned `.frame(...)`, inline `Spacing.xl` inset, and `NoticeWindowHost` child panel. iOS owns `.padding(.horizontal, Spacing.md)` (stops being a no-op; adds `import LoopflowDesign` to the iOS branch). |
 | `NoticePill` & `NoticeLayout` (`Notice.swift`) | `survives` | Owns pill typography, 3-line wrap, action priority, `NoticeHold`, and intrinsic wrapping layout (`height: nil`). Unchanged. |
 | `NoticeHold` (`NoticePresentation.swift`) | `survives` | Owns hover (macOS) and simultaneous touch-hold (iOS) expiry pause. Unchanged. |
 | Host `.padding(.horizontal, Spacing.md)` & `.fixedSize(horizontal: false, vertical: true)` | `deleted` | Removed from `MobileDeckView`, `WorkPanelsView`, and `SessionChatTests.testMobileReviewScreens`. `fixedSize` only existed to undo the Desktop fill frame on iPhone. |
 | `MobileReadyView.detailSheet(_:)` (`swift/LoopflowiOS/MobileReadyView.swift`) | `survives` | Extracts the existing `.sheet(item: $selected)` body (`NavigationStack` + Close toolbar + `.overlay(alignment: .bottom) { NoticeView(center: feed.notices) }`) as an internal helper beside `detail(_:)`, letting the Simulator test present the real sheet overlay without adding test-only production parameters. |
-| Edge gap and entrance (`.padding(.bottom, Spacing.xl)`, `.move(edge: .bottom)` in `NoticeView.inline`) | `survives` | Bottom-only: gives 20 pt of air on the Work list and Waiting detail sheet, 0 pt plus 20 pt of dead padding below on panels and panel sheets. Kept so deck pixels do not drift; see `## Deferred findings` d1. |
+| Edge gap and entrance (`.padding(.bottom, Spacing.xl)`, `.move(edge: .bottom)` in `NoticeView.body`) | `survives` | Bottom-only: gives 20 pt of air on the Work list and Waiting detail sheet, 0 pt plus 20 pt of dead padding below on panels and panel sheets. Kept so deck pixels do not drift. |
 | `NoticeView(center:, edge:)` parameter (concept-review alternative) | `deleted` (not added) | Would own gap and entrance per edge, but restates the edge the overlay alignment already names or brings the fill frame back to iPhone. |
 | Shared `.notices(...)` host modifier (brief proposal) | `deleted` (not added) | A wrapper modifier would still allow bare `NoticeView` calls to regress; moving the inset into `NoticePresentation` makes bare `NoticeView(center:)` safe by construction. |
 
@@ -39,7 +39,7 @@ Earlier Notice PRs (`#2476` `noticeName`, `#2479` 3-line iPhone wrap, `#2483` un
 | Surface | Placement | Change |
 |---|---|---|
 | `swift/Loopflow/Services/Notice.swift` | Shared `NoticeView` | Remove trailing `.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)`; update doc comment so it doesn't claim bottom-only. |
-| `swift/Loopflow/Services/NoticePresentation.swift` | macOS + iOS `NoticePresentation` | Move `import LoopflowDesign` above `#if os(macOS)`. Move `.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)` onto macOS `ZStack(alignment: .bottom)` (structurally identical view tree). Implement iOS `body` as `content.padding(.horizontal, Spacing.md)`. |
+| `swift/Loopflow/Services/NoticePresentation.swift` | macOS + iOS `NoticePresentation` | Import `LoopflowDesign` in each platform branch. Move `.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)` onto macOS `ZStack(alignment: .bottom)` (structurally identical view tree). Implement iOS `body` as `content.padding(.horizontal, Spacing.md)`. |
 | `swift/LoopflowiOS/MobileDeckView.swift:81-86` | `.overlay(alignment: deck.resting == .list ? .bottom : .top)` | Keep edge alignment and `.padding(.top, deck.resting == .list ? 0 : HitTarget.touch)`; drop `.padding(.horizontal, Spacing.md)` and `.fixedSize(horizontal: false, vertical: true)`. |
 | `swift/LoopflowiOS/WorkPanelsView.swift:146-149` | Sheet page `.overlay(alignment: .top)` | Drop `.fixedSize(horizontal: false, vertical: true)`; keep `.overlay(alignment: .top) { NoticeView(center: feed.notices) }`. |
 | `swift/LoopflowiOS/MobileReadyView.swift:93-102` | Waiting detail sheet `.overlay(alignment: .bottom)` | Extract `detailSheet(_:)` and make overlay alignment explicit `.bottom` (previously relied on `NoticeView`'s full-sheet frame). |
@@ -48,7 +48,7 @@ Earlier Notice PRs (`#2476` `noticeName`, `#2479` 3-line iPhone wrap, `#2483` un
 | `swift/LoopflowiOSTests/WorkActionsTests.swift` | Layout test + sheet Notice captures | Add headless `NoticeView` layout test and real-host Simulator captures `notice-sheet-<theme>` and `notice-ready-sheet-<theme>`. |
 
 **Absent & error states:**
-- `center.current == nil`: `NoticeView.inline` renders an empty `ZStack` (height 0, non-hit-testing) while `.task(id: center.posted)` remains mounted.
+- `center.current == nil`: `NoticeView.body` renders an empty `ZStack` (height 0, non-hit-testing) while `.task(id: center.posted)` remains mounted.
 - Event expiry & hold: 6-second expiry timer in `NoticeView.body` and simultaneous touch-hold in `NoticeHold` stay unchanged.
 - Notice with `machine` diagnostic + action button: wraps up to 3 lines each inside `390 - 2 * Spacing.md` (366 pt), keeping the action button at `layoutPriority(1)`.
 

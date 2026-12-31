@@ -1,0 +1,7 @@
+[0/1] Planning build
+Building for debugging...
+[0/2] Write sources
+[1/2] Write swift-version--58304C5D6DBC2206.txt
+[3/4] Emitting module Loopflow
+[4/4] Compiling Loopflow Notice.swift
+Build of target: 'Loopflow' complete! (2.60s)

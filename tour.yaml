@@ -1,0 +1,13 @@
+at: ad644116901f3fa0b651c6feb34cfaff88e568d0
+first:
+  - path: .github/CI.md
+    why: The rule and waiver path, in prose
+  - path: scripts/check_dependency_age.py
+    why: The single owner of the age check
+  - path: python/tests/test_dependency_age.py
+    why: Behavior pinned per ecosystem
+hide:
+  - path: uv.lock
+    why: Records the new exclude-newer option only
+  - path: website/uv.lock
+    why: Records the new exclude-newer option only

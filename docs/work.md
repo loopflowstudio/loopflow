@@ -569,7 +569,9 @@ after ship-review. lf work show LOO-15
 ```
 
 A merge is news once Loopflow has seen it: `lf land` and auto mode see their
-own, and a PR merged by hand on GitHub is picked up fresh at `lf work complete`.
+own, and a PR merged by hand on GitHub is picked up by the background
+[PR re-sync](ops.md#keep-open-prs-mergeable) on an eligible idle checkout or
+immediately at `lf work complete`.
 
 `lf work ls` lists children under their parent, with an ended parent shown above its open children.
 
@@ -601,8 +603,12 @@ LOO-12 will complete when PR #1979 merges
 
 `lf work show LOO-12` lists the same line under `completion:` and stays offline.
 Loopflow completes the Task when it sees the merge through `lf land`, `auto`,
-`lf publish`, `lf submit`, or `lf sync` in a stacked child. After a hand merge
-on GitHub, run `lf work complete LOO-12` to check immediately.
+`lf publish`, `lf submit`, `lf sync` in a stacked child, or the five-minute
+background [PR re-sync](ops.md#keep-open-prs-mergeable). Background re-sync
+covers idle, unpaused Tasks with an unarmed PR and a clean local checkout that
+is not waiting on a handed-back conflict; paused, unassigned, dirty, active, or
+handed-back Tasks wait for an explicit check. After a hand merge on GitHub, run
+`lf work complete LOO-12` to check and complete immediately.
 
 Use `lf work reopen LOO-12` to cancel the request or
 `lf work wait LOO-12` to wait for the Task to end.

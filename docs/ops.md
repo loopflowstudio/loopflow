@@ -174,12 +174,37 @@ conflicts, verifies the result, and pushes. Running
 `lf machine resync LOO-12 --json` does the same check immediately and can
 also push.
 
+When that check sees the PR was merged or closed by hand on GitHub, Loopflow
+reconciles it in the same pass and stops polling it on future ticks:
+
+```text
+$ lf machine resync LOO-12 --json
+[{"work":"0199a2f1-7c2b-4a8e-9b10-3e4f5a6b7c8d","number":1972,"status":"skipped","reason":"merged"}]
+```
+
+- **Merged:** records the PR as merged (even if commits were added on GitHub
+  after the last local push) and retains review pages. If
+  [`lf work complete LOO-12`](work.md#finish) was queued, Loopflow completes the
+  Task, syncs the tracker and hub, and schedules checkout cleanup (keeping the
+  checkout if local commits differ from the merged PR head). Without a queued
+  completion, the PR records as merged and the Task stays open.
+- **Closed without merging:** records the PR as abandoned and leaves the Task
+  open (`"reason":"closed"`). Because closing a PR does not move the base branch
+  tip, the background timer notices an unmerged close the next time the base
+  branch or checkout head moves.
+
 Loopflow skips drafts, PRs that are only `BEHIND`, and Tasks that are paused,
-closed, or unassigned (which have no local checkout). The checkout must be clean, including
-untracked files, with no unpushed commits. The Task conversation must be
-idle and no other Session or Flow Run can be working in the checkout.
-Uncertain activity blocks the merge. Re-sync leaves arming unchanged and
-creates no CI incidents. `lf land` handles armed PRs and active landings.
+closed, or unassigned (which have no local checkout). The checkout must be clean,
+including untracked files; re-syncing a `DIRTY` PR also requires no unpushed
+commits. The Task conversation must be idle and no other Session or Flow Run can
+be working in the checkout. Uncertain activity blocks the check. Re-sync leaves
+arming unchanged and creates no CI incidents. `lf land` handles armed PRs and
+active landings.
+
+Because these checkout and activity gates run before GitHub is read, paused,
+unassigned, dirty, active, or conflict-handed-back Tasks do not reconcile a hand
+merge in the background—run [`lf work complete LOO-12`](work.md#finish) to check
+GitHub immediately.
 
 If a conflict needs a decision or the resolver fails, Loopflow aborts any
 open merge and leaves an update for the next conversation turn. It waits

@@ -937,7 +937,7 @@ mod tests {
     fn clean_linked_checkout_ignores_scratch_lf_refs_and_detached_ready_cache() {
         let fx = RepoFixture::new();
         // Exclude `.lf/scratch/` the same way Loopflow excludes checkout notes.
-        crate::git::exclude(&fx.repo, ".lf/scratch/").unwrap();
+        crate::git::scratch::exclude(&fx.repo).unwrap();
         std::fs::create_dir_all(fx.worktree.join(".lf/scratch")).unwrap();
         std::fs::write(fx.worktree.join(".lf/scratch/plan.md"), "notes\n").unwrap();
 

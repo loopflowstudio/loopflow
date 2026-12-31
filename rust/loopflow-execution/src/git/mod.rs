@@ -1441,17 +1441,42 @@ fn updated_excludes(mut bytes: Vec<u8>, former: Option<&str>, entry: &str) -> Op
         let line = line.strip_suffix(b"\n").unwrap_or(line);
         line.strip_suffix(b"\r").unwrap_or(line) == rule.as_bytes()
     };
-    let present = lines.clone().any(|line| matches(line, entry));
-    if let Some(old) = former.filter(|old| lines.clone().any(|line| matches(line, old))) {
-        bytes = lines
-            .filter(|line| !matches(line, old))
-            .flatten()
-            .copied()
-            .collect();
-    } else if present {
+    // gitignore(5) already roots patterns with a middle slash. A trailing
+    // slash alone doesn't count: target/ also matches nested directories.
+    let equivalent = entry
+        .strip_prefix('/')
+        .filter(|rest| !rest.starts_with(['#', '!']) && rest.trim_end_matches('/').contains('/'));
+    let same_rule =
+        |line: &[u8]| matches(line, entry) || equivalent.is_some_and(|old| matches(line, old));
+    let obsolete = |line: &[u8]| former.is_some_and(|old| matches(line, old));
+    let mut last = None;
+    let mut changed = false;
+    for (index, line) in lines.clone().enumerate() {
+        if same_rule(line) {
+            changed |= last.is_some() || !matches(line, entry);
+            last = Some(index);
+        } else {
+            changed |= obsolete(line);
+        }
+    }
+    if changed {
+        // Git's last match wins. Moving the rule past a negation changes it.
+        let mut result = Vec::with_capacity(bytes.len() + 1);
+        for (index, line) in lines.enumerate() {
+            if Some(index) == last {
+                if !matches(line, entry) {
+                    result.push(b'/');
+                }
+                result.extend_from_slice(line);
+            } else if !same_rule(line) && !obsolete(line) {
+                result.extend_from_slice(line);
+            }
+        }
+        bytes = result;
+    } else if last.is_some() {
         return None;
     }
-    if !present {
+    if last.is_none() {
         if !bytes.is_empty() && !bytes.ends_with(b"\n") {
             bytes.push(b'\n');
         }
@@ -1466,6 +1491,50 @@ mod tests {
     use super::*;
     use std::fs;
     use tempfile::TempDir;
+
+    #[test]
+    fn exclude_keeps_the_last_equivalent_rule_in_place() {
+        let entry = "/.lf/prompts/";
+        for first in ["", "/.lf/prompts/\n", ".lf/prompts/\n"] {
+            let input = format!("{first}# keep\r\n.lf/prompts/\r\n!.lf/prompts/");
+            let updated = updated_excludes(input.into_bytes(), None, entry).unwrap();
+            assert_eq!(updated, b"# keep\r\n/.lf/prompts/\r\n!.lf/prompts/");
+            assert_eq!(updated_excludes(updated, None, entry), None);
+        }
+    }
+
+    #[test]
+    fn exclude_preserves_rules_that_match_at_any_depth() {
+        let updated = updated_excludes(b"target/".to_vec(), None, "/target/").unwrap();
+        assert_eq!(updated, b"target/\n/target/\n");
+    }
+
+    #[test]
+    fn exclude_preserves_comments_and_negations() {
+        for rule in ["#local/logs", "!local/logs"] {
+            let entry = format!("/{rule}");
+            let updated = updated_excludes(rule.as_bytes().to_vec(), None, &entry).unwrap();
+            assert_eq!(updated, format!("{rule}\n{entry}\n").as_bytes());
+        }
+    }
+
+    #[test]
+    fn exclude_both_prompt_spellings_leave_nested_files_visible() {
+        for rule in [".lf/prompts/", crate::prompt::PROMPTS_EXCLUDE_ENTRY] {
+            let repo = init_repo();
+            let root = repo.path();
+            fs::write(root.join(".git/info/exclude"), rule).unwrap();
+            for dir in [".lf/prompts", "sub/.lf/prompts"] {
+                fs::create_dir_all(root.join(dir)).unwrap();
+                fs::write(root.join(dir).join("x"), "prompt").unwrap();
+            }
+            git_stdout(root, &["add", "-A"]).unwrap();
+            assert_eq!(
+                git_stdout(root, &["ls-files"]).unwrap().trim(),
+                "sub/.lf/prompts/x"
+            );
+        }
+    }
 
     #[test]
     fn numstat_preserves_path_separators_and_binary_renames() {

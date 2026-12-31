@@ -179,7 +179,7 @@ fn launch_folder(config: &AgentConfig, cwd: &Path, kind: LaunchKind) -> Result<O
     }
     let prompts = cwd.join(".lf/prompts");
     std::fs::create_dir_all(&prompts)?;
-    crate::git::exclude(cwd, ".lf/prompts/")?;
+    crate::git::exclude(cwd, crate::prompt::PROMPTS_EXCLUDE_ENTRY)?;
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
     let folder = tempfile::Builder::new()
         .prefix(&format!("{stamp}-"))

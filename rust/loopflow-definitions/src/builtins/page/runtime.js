@@ -30,6 +30,27 @@
       const message = typeof reason === "string" ? reason : "It was not kept with this page.";
       img.replaceWith(imageError(img, ": " + message));
     }
+    const answers = stamp.retained.answers;
+    if (Array.isArray(answers)) {
+      for (const kind of ["choice", "multiselect", "question"]) {
+        const attr = "data-" + kind;
+        const byId = new Map(answers.filter(a => a?.kind === kind).map(a => [a.id, a.values]));
+        for (const group of mainEl.querySelectorAll("[" + attr + "]")) {
+          const values = byId.get(group.getAttribute(attr));
+          if (!Array.isArray(values) || !values.length) continue;
+          if (kind === "question") {
+            const answer = el("p", { cls: "lf-answer", text: values[0] });
+            const input = group.querySelector("textarea, input");
+            if (input) input.replaceWith(answer);
+            else group.append(answer);
+          } else {
+            for (const btn of group.querySelectorAll("button")) {
+              setPressed(btn, values.includes(buttonValue(btn)));
+            }
+          }
+        }
+      }
+    }
     for (const control of mainEl.querySelectorAll(
       "[data-choice] button, [data-multiselect] button, [data-question] textarea, [data-question] input, [data-lf]"
     )) {

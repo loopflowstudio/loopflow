@@ -60,8 +60,8 @@ actor LiveWorkTransport: WorkTransport {
         _ = try await write(.runPause(work: work, run: run, machine: nil), requestID: UUID().uuidString)
     }
 
-    func completeWork(_ work: WorkId) async throws -> Revisions? {
-        try await answer(.workComplete(work: work, children: nil), requestID: UUID().uuidString).revisions
+    func completeWork(_ work: WorkId, children: TaskChildPolicy?) async throws -> Revisions? {
+        try await answer(.workComplete(work: work, children: children), requestID: UUID().uuidString).revisions
     }
 
     func reopenWork(_ work: WorkId) async throws -> Revisions? {

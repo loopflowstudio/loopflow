@@ -1444,7 +1444,7 @@ fn headless_session_transcript_and_steering_follow_the_recorded_end() {
 }
 
 #[test]
-fn session_turn_diff_endpoints_open_in_task_diff() {
+fn workspace_turn_diff_and_changes_open_for_a_bound_session_in_an_unbound_checkout() {
     use loopflow::lf::commands::read::Read;
     use loopflow_execution::machine::client::Connection;
     use loopflow_model::contract::SessionTurnDiff;
@@ -1461,6 +1461,20 @@ fn session_turn_diff_endpoints_open_in_task_diff() {
         &loopflow_storage::session_record::new_artifact_key(),
     );
     store.relocate_session(session.id.as_str(), &cwd).unwrap();
+    let db = rusqlite::Connection::open(&registered.database).unwrap();
+    db.execute(
+        "UPDATE workspaces SET work_id=NULL WHERE work_id=?1",
+        [registered.task.id.as_str()],
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE agent_sessions SET task_id=?1 WHERE id=?2",
+        [registered.task.id.as_str(), session.id.as_str()],
+    )
+    .unwrap();
+    let workspace = store.workspace_at(&cwd).unwrap().unwrap();
+    assert!(workspace.work_id.is_none());
+    drop(db);
     // Exercise the read endpoints with published snapshots without relying
     // on the live capture deadline under CI load.
     let base = repo.head_sha();
@@ -1496,6 +1510,7 @@ fn session_turn_diff_endpoints_open_in_task_diff() {
     repo.create_file("source.txt", "after\n");
     repo.create_file("new.txt", "new\n");
     snapshot("end", now.as_nanos() + 1);
+    repo.create_file("later.txt", "outside the interval\n");
     drop(store);
 
     let _server = Server::start(&cwd, home.path());
@@ -1515,10 +1530,10 @@ fn session_turn_diff_endpoints_open_in_task_diff() {
     };
     assert_eq!((diff.files, diff.added, diff.removed), (2, 2, 1));
     let patch = client
-        .query(&Read::WorkDiff {
+        .query(&Read::WorkspaceDiff {
             base: diff.before_oid.clone().unwrap(),
             head: diff.after_oid.clone(),
-            work_id: served_task(home.path()),
+            workspace_id: workspace.id.clone(),
             machine: None,
             path: None,
             draft: None,
@@ -1528,6 +1543,30 @@ fn session_turn_diff_endpoints_open_in_task_diff() {
     let body = patch["patch"].as_str().unwrap();
     assert!(body.contains("-before\n+after\n"));
     assert!(body.contains("+++ b/new.txt\n"));
+    assert!(!body.contains("later.txt"));
+    assert_eq!(patch["head_commit"], diff.after_oid.as_deref().unwrap());
+    let mut changes = |base, head| {
+        client
+            .query(&Read::WorkspaceChanges {
+                workspace_id: workspace.id.clone(),
+                machine: None,
+                base,
+                head,
+            })
+            .unwrap()
+            .result
+    };
+    let turn = changes(diff.before_oid.clone().unwrap(), diff.after_oid.clone());
+    assert_eq!(turn["files"].as_array().unwrap().len(), 2);
+    assert_eq!(turn["files"][0]["path"], "new.txt");
+    assert_eq!(turn["files"][1]["path"], "source.txt");
+    let all = changes("parent".into(), None);
+    assert_eq!(all["base_commit"], base);
+    assert!(all["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|file| file["path"] == "later.txt" && file["untracked"] == true));
 }
 
 #[test]
@@ -2849,12 +2888,18 @@ fn observed_git_changes_reach_requests_on_the_same_connection() {
     repo.create_file("edit.txt", "before\n");
     repo.stage_all();
     repo.commit("Comparison base");
-    register_task_with_pr(home.path(), repo.path(), "main", &repo.head_sha());
+    let task = register_task_with_pr(home.path(), repo.path(), "main", &repo.head_sha());
+    let workspace = task
+        .store
+        .sqlite
+        .workspace_at(&repo.path().canonicalize().unwrap())
+        .unwrap()
+        .unwrap();
     let _server = Server::start(repo.path(), home.path());
     let mut connection = loopflow_execution::machine::client::Connection::open().unwrap();
     let changes = || {
-        Operation::Read(Read::WorkChanges {
-            work_id: served_task(home.path()),
+        Operation::Read(Read::WorkspaceChanges {
+            workspace_id: workspace.id.clone(),
             machine: None,
             base: "parent".into(),
             head: None,
@@ -3111,16 +3156,7 @@ fn server_operations_match_their_lf_commands() {
     // and `lf` then carry one plan, not one per spelling of the temp directory.
     let canonical = repo.path().canonicalize().unwrap();
     register_task_with_pr(home.path(), &canonical, "served-reads", &base);
-    repo.create_file("edit.txt", "working\n");
     support::record_graph(home.path(), repo.path(), "code", "implement", "succeeded");
-    let task_diff = |path: Option<&str>, draft: Option<&str>| Read::WorkDiff {
-        head: None,
-        work_id: served_task(home.path()),
-        machine: None,
-        path: path.map(str::to_owned),
-        base: "parent".into(),
-        draft: draft.map(str::to_owned),
-    };
     // Registration is a write: `lf` owns it, as at Desktop's workspace opening.
     let repository: Value =
         serde_json::from_str(&read(repo.path(), home.path(), &["repo", "--json"], None)).unwrap();
@@ -3162,7 +3198,7 @@ fn server_operations_match_their_lf_commands() {
         include_ended: true,
     };
     // A new Read fails to compile here until it is compared too.
-    let (reads, subscriptions) = match task_diff(None, None) {
+    let (reads, subscriptions) = match memory() {
         // The transcript's stateful CLI comparison is above.
         Read::SessionTranscript { .. } | Read::SessionTranscriptChunk { .. } => unreachable!(),
         Read::SessionShow { .. }
@@ -3175,6 +3211,8 @@ fn server_operations_match_their_lf_commands() {
         | Read::MachineStateGet { .. }
         | Read::MachinesState { .. }
         | Read::WorkspaceList { .. }// The two-Machine Workspace test reads these over the wire.
+        | Read::WorkspaceChanges { .. }
+        | Read::WorkspaceDiff { .. }
         | Read::WorkspaceFile { .. }
         | Read::WorkspaceFiles { .. }
         | Read::WorkspaceFind { .. }
@@ -3196,8 +3234,6 @@ fn server_operations_match_their_lf_commands() {
         | Read::MemoryList { .. }
         | Read::WorkLinkResolve { .. }
         | Read::WorkReview { .. }
-        | Read::WorkChanges { .. }
-        | Read::WorkDiff { .. }
         | Read::WorkLinkList { .. }
         | Read::RunList { .. }
         | Read::SessionInventory { .. }
@@ -3221,15 +3257,6 @@ fn server_operations_match_their_lf_commands() {
                     landed_limit: None,
                     landed_after: None,
                 },
-                Read::WorkChanges {
-                    head: None,
-                    work_id: served_task(home.path()),
-                    machine: None,
-                    base: "parent".into(),
-                },
-                task_diff(None, None),
-                task_diff(Some("edit.txt"), None),
-                task_diff(Some("edit.txt"), Some("draft\n")),
                 Read::MachinesState { status: Some(vec![loopflow_model::contract::WorkExecutionStatus::Waiting]) },
 
                 Read::ConfigCatalog {},
@@ -3355,7 +3382,7 @@ fn server_operations_match_their_lf_commands() {
     for query in reads {
         let owned = query.argv().unwrap();
         let argv: Vec<&str> = owned.iter().map(String::as_str).collect();
-        let printed = read(repo.path(), home.path(), &argv, query.input());
+        let printed = read(repo.path(), home.path(), &argv, None);
         let mut served = Value::Null;
         unchanged(&argv, &mut || served = server_read(query.clone()));
         let Ok(mut printed) = serde_json::from_str::<Value>(&printed) else {

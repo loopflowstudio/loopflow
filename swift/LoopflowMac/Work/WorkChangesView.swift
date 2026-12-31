@@ -8,7 +8,7 @@ struct DiffPosition {
     var row: Int?
     var whole = false
 
-    mutating func moveFile(_ offset: Int, in files: [TaskChangedFile]) {
+    mutating func moveFile(_ offset: Int, in files: [WorkspaceChangedFile]) {
         guard let index = files.firstIndex(where: { $0.path == path }), files.indices.contains(index + offset) else { return }
         self = .init(path: files[index + offset].path)
     }
@@ -21,13 +21,13 @@ struct DiffPosition {
 }
 
 struct CompanionPatch: Sendable {
-    let snapshot: TaskDiffSnapshot
+    let snapshot: WorkspaceDiffSnapshot
     let file: ReviewFile?
     let rows: [DiffSurface.Row]
     let hunks: [Int]
     let maximum: Int
 
-    init(_ snapshot: TaskDiffSnapshot) {
+    init(_ snapshot: WorkspaceDiffSnapshot) {
         self.snapshot = snapshot
         let file = ReviewDiff.parse(snapshot.patch).files.first
         self.file = file
@@ -77,12 +77,11 @@ struct WorkChangesView: View {
     let window: WorkWindow
     let companion: WorkCompanionStore
     let files: WorkspaceAddress
-    let work: WorkId
+    let comments: ReviewComments?
     let turn: ViewAddress.Turn?
     let focused: Bool
     private var query: RegistryQuery { window.deck.query }
-    private var comments: ReviewComments { window.deck.transcripts.reviewQueues[work] }
-    @State private var changes: Reading<TaskChangesSnapshot> = .loading
+    @State private var changes: Reading<WorkspaceChangesSnapshot> = .loading
     @State private var patch: Reading<CompanionPatch> = .loading
     @State private var attempt = 0
     @FocusState private var navigating: Bool
@@ -99,8 +98,8 @@ struct WorkChangesView: View {
             if let turn {
                 HStack {
                     MetaLine([.init("\(turn.before.prefix(8)) → \(turn.after.prefix(8))")])
-                    Button("Work changes") {
-                        window.navigate(to: .init(place: window.canvas, target: .changes(machineId: files.machine)))
+                    Button("Workspace changes") {
+                        window.navigate(to: .init(place: window.canvas, target: .changes(checkout: files)))
                     }.buttonStyle(LoopflowButtonStyle(.quiet))
                 }
             }
@@ -133,8 +132,7 @@ struct WorkChangesView: View {
         }
         .task(id: attempt) {
             do {
-                let value = try await query.workChanges(work: work, base: turn?.before ?? "parent",
-                                                        head: turn?.after, machine: files.machine)
+                let value = try await query.workspaceChanges(files, base: turn?.before ?? "parent", head: turn?.after)
                 try Task.checkCancellation()
                 if !value.files.contains(where: { $0.path == companion.diff.path }) {
                     companion.diff = .init(path: value.files.first?.path)
@@ -146,7 +144,7 @@ struct WorkChangesView: View {
         }
     }
 
-    private func toolbar(_ paths: [TaskChangedFile]) -> some View {
+    private func toolbar(_ paths: [WorkspaceChangedFile]) -> some View {
         HStack(spacing: Spacing.sm) {
             DropdownMenu(companion.diff.path ?? "Choose a file", truncates: true) {
                 ForEach(paths) { file in
@@ -183,17 +181,19 @@ struct WorkChangesView: View {
                     StateView("No text changes")
                 } else {
                     DiffSurface(rows: value.rows, maximum: value.maximum, cursor: companion.diff.row,
-                                selected: value.selected(by: comments)) { index in
+                                selected: comments.map { value.selected(by: $0) } ?? []) { index in
                         navigating = true
                         companion.diff.row = index
-                        value.anchor(at: index)?.select(in: comments, extend: NSEvent.modifierFlags.contains(.shift))
+                        if let comments {
+                            value.anchor(at: index)?.select(in: comments, extend: NSEvent.modifierFlags.contains(.shift))
+                        }
                     }
                     .focusable()
                     .focusEffectDisabled()
                     .focused($navigating)
                     .onChange(of: focused, initial: true) { _, value in navigating = value }
-                    .help("Previous or next hunk (p / n). Shift-click to extend a note.")
-                    if let selection = comments.selection, value.contains(selection), let file = value.file {
+                    .help(comments == nil ? "Previous or next hunk (p / n)" : "Previous or next hunk (p / n). Shift-click to extend a note.")
+                    if let comments, let selection = comments.selection, value.contains(selection), let file = value.file {
                         @Bindable var comments = comments
                         HStack {
                             InputField("Note on \(selection.range)", text: $comments.draft)
@@ -211,12 +211,12 @@ struct WorkChangesView: View {
     private func load(_ path: String) async {
         if patch.value?.snapshot.path != path { patch = .loading }
         do {
-            let snapshot = try await query.workDiff(work: work, path: path, base: turn?.before ?? "parent",
-                                                    head: turn?.after, machine: files.machine)
+            let snapshot = try await query.workspaceDiff(files, path: path, base: turn?.before ?? "parent",
+                                                          head: turn?.after)
             let value = await Task.detached { CompanionPatch(snapshot) }.value
             guard !Task.isCancelled, companion.diff.path == path else { return }
-            comments.reconcile(path: value.file?.oldPath ?? path, revision: snapshot.baseCommit, file: value.file)
-            comments.reconcile(path: path, revision: value.after, file: value.file)
+            comments?.reconcile(path: value.file?.oldPath ?? path, revision: snapshot.baseCommit, file: value.file)
+            comments?.reconcile(path: path, revision: value.after, file: value.file)
             patch = .available(value)
         } catch {
             if !Task.isCancelled, companion.diff.path == path { patch = patch.failed(FailureText(error)) }

@@ -425,10 +425,10 @@ printf '%s\n' '{}'
     }
 
     fn read() -> Read {
-        Read::WorkChanges {
-            work_id: loopflow_model::id::WorkId::new(),
+        Read::WorkspaceChanges {
+            workspace_id: loopflow_model::id::WorkspaceId::new(),
             machine: None,
-            base: "HEAD".into(),
+            base: "head".into(),
             head: None,
         }
     }

@@ -3267,7 +3267,7 @@ subprocess.run(['{}','sync','--continue'],check=True,stdout=subprocess.DEVNULL)"
         fixture.request_merge(PrMergeMode::User);
         let report = fixture.run("synced");
         let db = loopflow_execution::store::open_sqlite(&fixture.task.database).unwrap();
-        assert!(db.live_workspace_facts().unwrap()[0].landing.is_none());
+        assert!(db.live_workspace_facts(None).unwrap()[0].landing.is_none());
         assert_eq!(report["head"], fixture.remote());
         assert_eq!(
             git(&fixture.checkout, &["rev-parse", "HEAD^1"]),

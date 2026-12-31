@@ -744,18 +744,18 @@ private struct WorkSessionPane: View {
                     )
                 )
             },
-            openChanges: work.map { _ in
+            openChanges: files.map { files in
                 { before, after in
-                    window.navigate(to: .init(place: selection, target: .changes(machineId: address.machine,
+                    window.navigate(to: .init(place: selection, target: .changes(checkout: files,
                         turn: .init(before: before, after: after))))
                 }
             },
             readTurnDiffs: {
                 try await query.sessionTurnDiffs(session: key.sessionId, task: key.task, machine: key.machineId)
             },
-            readPatch: work.map { work in
+            readPatch: files.map { files in
                 { before, after in
-                    try await query.workDiff(work: work, base: before, head: after, machine: address.machine)
+                    try await query.workspaceDiff(files, base: before, head: after)
                 }
             },
             completions: { trigger in

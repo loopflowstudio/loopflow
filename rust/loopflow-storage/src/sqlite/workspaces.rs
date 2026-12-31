@@ -141,11 +141,15 @@ pub(super) fn live_workspaces_in(
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-pub(super) fn all_live_workspaces_in(conn: &Connection) -> StoreResult<Vec<WorkspaceRecord>> {
+pub(super) fn listed_workspaces_in(
+    conn: &Connection,
+    work: Option<&WorkId>,
+) -> StoreResult<Vec<WorkspaceRecord>> {
+    let filter = if work.is_some() { "AND work_id=?1" } else { "" };
     let mut query = conn.prepare_cached(&format!(
-        "SELECT {COLUMNS} FROM workspaces WHERE ended_at IS NULL ORDER BY branch, path"
+        "SELECT {COLUMNS} FROM workspaces WHERE ended_at IS NULL {filter} ORDER BY branch, path"
     ))?;
-    let rows = query.query_map([], row)?;
+    let rows = query.query_map(rusqlite::params_from_iter(work.map(WorkId::as_str)), row)?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
@@ -214,7 +218,7 @@ fn sync_workspace_in(
 impl SqliteStore {
     pub fn live_workspaces(&self) -> StoreResult<Vec<WorkspaceRecord>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        all_live_workspaces_in(&conn)
+        listed_workspaces_in(&conn, None)
     }
 
     pub fn live_workspace(&self, id: &WorkspaceId) -> StoreResult<Option<WorkspaceRecord>> {

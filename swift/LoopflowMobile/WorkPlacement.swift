@@ -11,8 +11,8 @@ struct WorkPlacement: Equatable, Sendable {
     }
 }
 
-struct WorkNotStarted: LocalizedError {
-    var errorDescription: String? { "No Workspace yet." }
+public struct WorkNotStarted: StructuredError {
+    public var failure: FailureText { .sentence("No Workspace yet.") }
 }
 
 extension RemoteMobileClient {
@@ -23,7 +23,8 @@ extension RemoteMobileClient {
         return WorkPlacement(machine: owner, workspace: workspaces.first { $0.endedAt == nil }?.id)
     }
 
-    private func workspaceAddress(for work: WorkId) async throws -> WorkspaceAddress {
+    public func workspaceAddress(for work: WorkId, checkout: WorkspaceAddress? = nil) async throws -> WorkspaceAddress {
+        if let checkout { return checkout }
         guard let address = try await placement(for: work).address else { throw WorkNotStarted() }
         return address
     }
@@ -31,6 +32,16 @@ extension RemoteMobileClient {
     public func file(work: WorkId, path: String, maxBytes: UInt64? = nil) async throws -> WorkspaceFileSnapshot {
         let address = try await workspaceAddress(for: work)
         return try await query.workspaceFile(address, path: path, maxBytes: maxBytes)
+    }
+
+    public func changes(work: WorkId, checkout: WorkspaceAddress? = nil) async throws -> WorkspaceChangesSnapshot {
+        let address = try await workspaceAddress(for: work, checkout: checkout)
+        return try await query.workspaceChanges(address)
+    }
+
+    public func diff(work: WorkId, path: String, checkout: WorkspaceAddress? = nil) async throws -> WorkspaceDiffSnapshot {
+        let address = try await workspaceAddress(for: work, checkout: checkout)
+        return try await query.workspaceDiff(address, path: path)
     }
 
     func shell(work: WorkId) async throws -> (workspace: WorkspaceId, machine: String, shellID: String) {

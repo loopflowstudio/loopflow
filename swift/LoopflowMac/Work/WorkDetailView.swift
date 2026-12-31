@@ -70,16 +70,23 @@ struct WorkDetailView: View {
                     if let id = binding {
                         WorkWorkflowView(window: window, query: query, work: id, machine: machine)
                     }
-                case .changes(let machine, let turn):
-                    if let id = binding {
-                        changes(id, machine: machine, turn: turn)
+                case .changes(let checkout, let turn):
+                    checkoutMode(including: checkout) { files in
+                        let owner = window.store.projection.pageOwner(files, asking: binding)
+                        WorkChangesView(window: window, companion: companion, files: files,
+                                        comments: owner.map { window.deck.transcripts.reviewQueues[$0] },
+                                        turn: turn, focused: focused)
+                            .id(turn)
                     }
                 case .review, .page, .retainedPage, .landed:
                     if let id = binding {
                         WorkReviewView(window: window, work: id, target: target)
                             .id(id)
                     }
-                case .files, .file: filesMode
+                case .files, .file:
+                    checkoutMode { files in
+                        WorkFilesView(window: window, companion: companion, files: files, query: query)
+                    }
                 }
             }
             .simultaneousGesture(TapGesture().onEnded {
@@ -88,36 +95,10 @@ struct WorkDetailView: View {
         }
     }
 
-    @ViewBuilder private func changes(_ work: WorkId, machine: String?, turn: ViewAddress.Turn?) -> some View {
-        let choices = window.store.projection.checkouts(for: .work(work))
-        let scope = ChangesScope(choices, requested: machine, preferred: selection.machineId)
-        if choices.isEmpty {
-            StateView("No Workspace yet")
-        } else {
-            if scope.machines.count > 1 || scope.machine == nil {
-                DropdownMenu(scope.machine.map(window.store.machineName) ?? "Choose a Machine", truncates: true) {
-                    ForEach(scope.machines, id: \.self) { id in
-                        Button(window.store.machineName(id)) {
-                            if id != scope.machine {
-                                window.navigate(to: .init(place: selection, target: .changes(machineId: id)))
-                            }
-                        }
-                    }
-                }
-                .padding(Spacing.sm)
-            }
-            switch scope.destination {
-            case .chooseMachine: StateView("Select a Machine")
-            case .ambiguous: StateView("Changes cannot distinguish multiple Workspaces on this Machine")
-            case .checkout(let files):
-                WorkChangesView(window: window, companion: companion, files: files, work: work, turn: turn, focused: focused)
-                    .id(turn).id(files)
-            }
-        }
-    }
-
-    @ViewBuilder private var filesMode: some View {
-        let choices = window.store.projection.checkouts(for: selection)
+    @ViewBuilder private func checkoutMode<Content: View>(
+        including requested: WorkspaceAddress? = nil, @ViewBuilder content: (WorkspaceAddress) -> Content
+    ) -> some View {
+        let choices = window.store.projection.checkouts(for: selection, including: requested)
         let chosen = companion.resolve(choices)
         if choices.isEmpty {
             StateView("No Workspace yet")
@@ -126,16 +107,14 @@ struct WorkDetailView: View {
                 DropdownMenu(chosen.map(window.store.checkoutLabel) ?? "Choose a Workspace", truncates: true) {
                     ForEach(choices, id: \.self) { files in
                         Button(window.store.checkoutLabel(files)) {
-                            companion.checkout = files
-                            window.navigate(to: .init(place: selection, target: .files))
+                            window.navigate(to: .init(place: selection, target: companion.choose(files)))
                         }
                     }
                 }
                 .padding(Spacing.sm)
             }
             if let files = chosen {
-                WorkFilesView(window: window, companion: companion, files: files, query: query)
-                    .id(files)
+                content(files).id(files)
             } else {
                 StateView("Select an active Workspace")
             }
@@ -511,6 +490,6 @@ struct WorkBindSheet: View {
             }
         }
         .padding(Spacing.lg)
-        .frame(width: 480, height: 420)
+        .frame(width: SheetSurface.formWidth, height: 420)
     }
 }

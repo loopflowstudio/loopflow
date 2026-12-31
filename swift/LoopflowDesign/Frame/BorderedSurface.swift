@@ -19,6 +19,8 @@ public struct BorderedSurface: ViewModifier {
 }
 
 public struct SheetSurface: ViewModifier {
+    public static let formWidth: CGFloat = 480
+
     @Environment(\.palette) private var palette
 
     public init() {}

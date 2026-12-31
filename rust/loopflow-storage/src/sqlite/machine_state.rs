@@ -210,10 +210,11 @@ impl SqliteStore {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    pub fn live_workspace_facts(&self) -> StoreResult<Vec<WorkspaceFacts>> {
+    pub fn live_workspace_facts(&self, work: Option<&WorkId>) -> StoreResult<Vec<WorkspaceFacts>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.savepoint()?;
-        workspace_facts_in(&tx, super::workspaces::all_live_workspaces_in(&tx)?)
+        let rows = super::workspaces::listed_workspaces_in(&tx, work)?;
+        workspace_facts_in(&tx, rows)
     }
 
     pub fn work_execution_facts(&self, work: WorkId) -> StoreResult<WorkFacts> {
@@ -241,7 +242,7 @@ impl SqliteStore {
             [serde_json::to_string(also)?],
         )?;
         let mut workspaces =
-            workspace_facts_in(&tx, super::workspaces::all_live_workspaces_in(&tx)?)?;
+            workspace_facts_in(&tx, super::workspaces::listed_workspaces_in(&tx, None)?)?;
         // The list command orders by branch and path. Machine state has always
         // ordered each Work's Workspaces, including unbound ones, by ID.
         workspaces.sort_unstable_by(|a, b| a.workspace.id.as_str().cmp(b.workspace.id.as_str()));
@@ -550,6 +551,11 @@ mod tests {
             ),
             ("current", "abc", &["tests".to_owned()][..])
         );
+        let filtered = crate::query_plans::statements(&store, || {
+            let listed = store.live_workspace_facts(Some(&running)).unwrap();
+            assert_eq!(listed.len(), 1);
+            assert_eq!(listed[0].workspace.id, carried.workspaces[0].workspace.id);
+        });
         let single = store.work_execution_facts(running).unwrap();
         assert_eq!(single.current_step, carried.current_step);
         assert_eq!(single.checkpoints, carried.checkpoints);
@@ -559,7 +565,7 @@ mod tests {
         );
         let mut listed = Vec::new();
         let list_statements = crate::query_plans::statements(&store, || {
-            listed = store.live_workspace_facts().unwrap();
+            listed = store.live_workspace_facts(None).unwrap();
         });
         let [owned, unowned] = listed.as_slice() else {
             panic!("only live Workspaces should be listed: {listed:?}");
@@ -573,7 +579,7 @@ mod tests {
         );
         let scans = crate::query_plans::growing_scans(
             &store,
-            &[statements.clone(), list_statements.clone()].concat(),
+            &[statements.clone(), list_statements.clone(), filtered].concat(),
         );
         assert!(scans.is_empty(), "{scans:#?}");
 
@@ -615,7 +621,7 @@ mod tests {
             "Workspace fan-out added queries"
         );
         let with_more = crate::query_plans::statements(&store, || {
-            assert_eq!(store.live_workspace_facts().unwrap().len(), 42);
+            assert_eq!(store.live_workspace_facts(None).unwrap().len(), 42);
         });
         assert_eq!(
             with_more.len(),
@@ -650,7 +656,7 @@ mod tests {
             );
         }
 
-        let facts = store.live_workspace_facts().unwrap();
+        let facts = store.live_workspace_facts(None).unwrap();
         let [workspace] = facts.as_slice() else {
             panic!("expected one live Workspace: {facts:?}");
         };

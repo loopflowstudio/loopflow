@@ -78,7 +78,7 @@ struct WorkPaletteShellTests {
             let workWindow = try #require(fixture.page)
             let report = try #require(workWindow.store.projection.unboundWorkspaces.first)
             workWindow.navigate(to: .init(place: .workspace(machineId: report.machine, id: report.value.id)))
-            #expect(WorkAction.modes.filter { $0.enabled(workWindow) }.map(\.title) == ["Brief", "Files"])
+            #expect(WorkAction.modes.filter { $0.enabled(workWindow) }.map(\.title) == ["Brief", "Changes", "Files"])
             #expect(WorkAction.openFile.enabled(workWindow))
             WorkAction.search.perform(workWindow)
             workWindow.switcher.text = "Transport.swift"

@@ -73,7 +73,7 @@ public final class SessionChatModel {
         let truncated: Bool
         let files: [ReviewFile]
 
-        init(_ snapshot: TaskDiffSnapshot) {
+        init(_ snapshot: WorkspaceDiffSnapshot) {
             baseCommit = snapshot.baseCommit
             headCommit = snapshot.headCommit
             binary = snapshot.binary

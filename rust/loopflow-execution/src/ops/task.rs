@@ -34,8 +34,7 @@ pub use delivery::{
 };
 pub(super) mod snapshot;
 use snapshot::read_task_snapshot;
-pub use snapshot::task_workspace_context;
-pub use snapshot::{task_changes, task_diff, task_snapshot};
+pub use snapshot::{task_snapshot, task_workspace_context};
 pub mod auto;
 pub mod pause;
 pub mod run_recovery;
@@ -46,7 +45,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::util::git_output;
-use super::workspace::files::{resolve_file_base, CheckoutComparison};
 #[cfg(test)]
 use super::workspace::prepare_task_placement;
 use super::workspace::{
@@ -65,7 +63,7 @@ use loopflow_model::durable::WorkStatus;
 use loopflow_model::id::WorkId;
 use loopflow_storage::child::ChildRef;
 use loopflow_storage::sqlite::tracker_actions::ActionOwner;
-use loopflow_storage::sqlite::{SqliteStore, TaskCheckout};
+use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::task::{
     Observation, PrMergeMode, PrPhase, Task, TaskEventKind, TaskPr, TaskPrId,
 };
@@ -250,164 +248,6 @@ pub struct TaskStackParent {
     /// `None` until the parent opens its PR.
     #[serde(deserialize_with = "Option::deserialize")]
     pub pr_number: Option<u64>,
-}
-
-#[derive(
-    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
-)]
-pub struct TaskChangedFile {
-    pub path: String,
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub old_path: Option<String>,
-    pub committed: bool,
-    pub staged: bool,
-    pub unstaged: bool,
-    pub untracked: bool,
-    /// Runs of changed lines in the file's patch, each the Diff's stop: a run
-    /// ends at an unchanged line, a hunk's end, or a removal after additions.
-    pub changes: u64,
-    /// Text lines in the patch; absent for an untracked file beyond the reader's size limit.
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub lines: Option<ChangedLines>,
-}
-
-#[derive(
-    Debug, Copy, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
-)]
-pub struct ChangedLines {
-    pub added: u64,
-    pub removed: u64,
-}
-
-/// One commit in a Task's comparison. A Graph step's commits share the subject
-/// prefix `lf <step>:`.
-#[derive(
-    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
-)]
-pub struct TaskCommit {
-    pub sha: String,
-    /// The commit's first parent: a step starting here compares against it.
-    pub parent: String,
-    pub subject: String,
-}
-
-#[derive(
-    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
-)]
-pub struct TaskChangesSnapshot {
-    pub identifier: String,
-    pub work_id: WorkId,
-    pub base_commit: String,
-    pub head_commit: String,
-    /// The commits on head's first-parent line since base, oldest first,
-    /// without merges.
-    pub commits: Vec<TaskCommit>,
-    pub files: Vec<TaskChangedFile>,
-    pub scratch: Vec<String>,
-    pub scratch_truncated: bool,
-}
-
-#[derive(
-    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
-)]
-pub struct TaskDiffSnapshot {
-    pub identifier: String,
-    pub work_id: WorkId,
-    pub base_commit: String,
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub head_commit: Option<String>,
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub path: Option<String>,
-    pub patch: String,
-    pub binary: bool,
-    pub truncated: bool,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct TaskComparison<'a> {
-    issue_identifier: &'a str,
-    task_id: &'a WorkId,
-    checkout: CheckoutComparison<'a>,
-}
-
-impl<'a> TaskComparison<'a> {
-    fn from_checkout(
-        checkout: &'a TaskCheckout,
-        base_commit: &'a str,
-        head_commit: Option<&'a str>,
-    ) -> Self {
-        Self {
-            issue_identifier: &checkout.issue_identifier,
-            task_id: &checkout.task_id,
-            checkout: CheckoutComparison {
-                worktree: &checkout.worktree,
-                base_commit,
-                head_commit,
-            },
-        }
-    }
-
-    fn new(task: &'a Task) -> OpsResult<Self> {
-        Ok(Self {
-            issue_identifier: &task.identifier,
-            task_id: &task.id,
-            checkout: CheckoutComparison {
-                worktree: task.worktree()?,
-                base_commit: &task.base_commit,
-                head_commit: None,
-            },
-        })
-    }
-}
-
-// File access reads recorded checkout location without reconciling PR or execution state.
-pub fn file_store() -> OpsResult<SqliteStore> {
-    #[cfg(any(test, feature = "test-support"))]
-    let test_path = super::linear::LINEAR_TEST_CONTEXT
-        .try_with(|context| context.path.clone())
-        .ok();
-    #[cfg(not(any(test, feature = "test-support")))]
-    let test_path: Option<std::path::PathBuf> = None;
-    let path = match test_path {
-        Some(path) => path,
-        None => {
-            let crate::store::StorageConfig::Sqlite { path } =
-                crate::store::storage_config_from_env().map_err(|error| {
-                    task_error(format!("cannot resolve Task registry: {error}"))
-                })?;
-            path
-        }
-    };
-    SqliteStore::open_read_only(&path, crate::store::token_key::encryption_key)
-        .map_err(|error| task_error(format!("cannot read Task registry: {error}")))
-}
-
-pub fn file_context(store: &SqliteStore, issue: &str) -> OpsResult<TaskCheckout> {
-    let task_id = crate::store::children::resolve_task_id(store, issue, None)
-        .map_err(task_error)?
-        .ok_or_else(|| task_error(format!("no Task exists for {issue:?}")))?;
-    let checkout = store
-        .task_checkout(&task_id)
-        .map_err(|error| task_error(format!("cannot read Task checkout: {error}")))?
-        .ok_or_else(|| {
-            crate::engine::Error::new(
-                crate::engine::ErrorCode::NotFound,
-                format!("Task {issue} is not started"),
-            )
-            .with(serde_json::json!({"reason":"not_started", "task_id":task_id}))
-        })?;
-    Ok(checkout)
-}
-
-fn comparison_context(issue: &str, base: &str) -> OpsResult<(TaskCheckout, String)> {
-    let store = file_store()?;
-    let checkout = file_context(&store, issue)?;
-    let task = store
-        .task(&checkout.task_id)
-        .map_err(|error| task_error(format!("failed to read Task comparison base: {error}")))?
-        .ok_or_else(|| task_error("Task no longer exists"))?;
-    let base = resolve_file_base(&checkout.worktree, &task.base_commit, base)?;
-    Ok((checkout, base))
 }
 
 fn check_execution_ownership(

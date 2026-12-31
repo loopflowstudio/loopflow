@@ -511,7 +511,8 @@ workflow alongside it.
   recent **Unattend** or **Complete** action (from sidebar triage or Review).
   Undoing **Unattend** restores attendance without changing pages. Undoing
   **Complete** reopens the Task's planning state. Loopflow manages its checkout
-  and execution separately.
+  and execution separately. If you [chose what to do with open children](#changes-show-at-once),
+  use **Reopen** in the completion Notice.
 - **Drop onto any sidebar row.** Drop text, a URL, a file, or an image onto a
   Work row to append it to that Work’s focused Chat composer. If Chat isn’t
   open, Desktop uses the primary conversation reported by the Machine.
@@ -528,20 +529,24 @@ workflow alongside it.
   an open **Shell**. Resizing and zooming keep terminals mounted.
 
   Repositories show **Overview** (**⌥⌘1**) and **Review** (**⌥⌘5**).
-  Unbound Workspaces and Sessions show **Brief** (**⌥⌘1**) and **Files**
-  (**⌥⌘3**). Tasks and Areas have all five modes. Hidden modes keep their
-  shortcut numbers, but their commands are disabled. If your saved mode
-  becomes available again, Companion restores it.
+  Unbound Workspaces and Sessions show **Brief** (**⌥⌘1**), **Changes**
+  (**⌥⌘2**), and **Files** (**⌥⌘3**). Tasks and Areas have all five modes.
+  Hidden modes keep their shortcut numbers, but their commands are disabled.
+  If your saved mode becomes available again, Companion restores it.
   - **Brief / Overview (⌥⌘1)** shows the brief, children (as a single-line list defaulting
     to **All children**, with a **Reporting here │ All children** switch on
     attended Work), Run status, Workspaces, Sessions, verification receipts and
     routing costs. Use the header bell to **Attend** or unattend Work, or manage
     [memory](work.md#memory). In a Session’s **Brief**, click the branch to
     open its Workspace. A local unbound Session offers **Bind to Work…**.
-  - **Changes (⌥⌘2)** compares the Workspace to its base. **Open in Changes**
-    from Chat pins the comparison to that turn’s snapshots. Unknown line
-    counts stay blank. Use `j`/`k` for files and `n`/`p` for hunks. Click a
-    line, Shift-click the end of the range, write a note, and choose **Pin note**.
+  - **Changes (⌥⌘2)** compares any live Workspace—bound or unbound—to its base.
+    **Open in Changes** from Chat pins the comparison to that turn’s snapshots
+    in that Workspace, and **Workspace changes** returns to the full comparison.
+    Unknown line counts stay blank. Use `j`/`k` for files and `n`/`p` for hunks.
+    Line notes go to the Workspace’s Work. If the Workspace is unbound,
+    they go to the Work you opened or the Session’s Work. With neither,
+    the diff is read-only. To pin a note, click a line, Shift-click the end
+    of the range, write a note, and choose **Pin note**.
     Every Desktop window on this Work shares the line selection, note draft,
     pinned notes, and tints. Pin a note in one window and it appears above
     the Chat composer in the others. Sending from any window clears the queue.
@@ -554,10 +559,9 @@ workflow alongside it.
     and clear if the lines were rewritten or their new location is ambiguous.
     Changed words stay highlighted, and long lines scroll horizontally and copy
     in full. The grey cursor marks your place across **Whole file** and **Back
-    to diff**. Choose a Machine for Work on several Machines. From a Workspace
-    or Session, Changes defaults to its Machine when the Work has a checkout
-    there. Changes needs a bound Work and cannot distinguish two of its active
-    Workspaces on the same Machine.
+    to diff**. When several live Workspaces are available—across Machines or on
+    the same Machine—choose a Workspace from the header menu (switching
+    Workspaces clears any pinned turn and stays in step with **Files**).
   - **Files (⌥⌘3)** works in any live Workspace, including one opened from
     an unbound Session. Expand folders to browse, press **⌘P** or **⌘K** to
     find a file, or follow a file reference in Chat. **⌘-click** a checkout
@@ -592,11 +596,10 @@ workflow alongside it.
       first. The section disappears when empty. Click the **Complete**
       checkmark to move a row into **Landed** in all Desktop windows.
       Selection and detail stay put. Use **Show earlier** for older merges.
-      Reopen with **⌘Z** or `lf work reopen` and the row returns to **Open
-      merged** in all windows without a reload.
-      The checkmark is disabled during triage or when Work is unavailable.
-      If open children block completion, Desktop explains why. Use
-      [`lf work complete`](work.md#finish) to choose what happens to them.
+      Desktop [asks how to handle open children](#changes-show-at-once).
+      Reopening the Work returns the row to **Open merged** in all windows
+      without a reload. The checkmark is disabled during triage or when
+      Work is unavailable.
       With **Done** off in every window, Work completed outside Desktop
       can stay here with a disabled checkmark until Review reloads.
     - **Landed** lists the remaining merged PRs, newest merge first
@@ -870,17 +873,18 @@ Checkpoint · ship-review                         Steer instead
   with ` …` and skips word highlights on those lines. Pinned notes still
   quote the full lines. On Mac, **Open in Changes** pins **Companion → Changes**
   to that turn's snapshots so you can scroll and copy full lines.
-  Select a line, then Shift-click a second line on Mac or touch and hold
-  it on iPhone and choose **Extend range**.
+  In a Session bound to Work, select a line, then Shift-click a second line
+  on Mac or touch and hold it on iPhone and choose **Extend range**.
   Write a note and choose **Pin note**. It joins the pending notes from
   **Diff** and review pages. Every Chat for this Work
   shows **Sent HH:MM** under the lines once the Machine saves a **Chat** or
   **Steer** message, or **Inserted HH:MM** when a terminal accepts a paste.
   If a snapshot was skipped (non-Git directory, missing checkout,
   or untracked budget exceeded), the card reads **Snapshot skipped: \<reason\>**.
-  Sessions without a Task checkout show the summary header only. In the
-  primary Desktop window, this also applies to companion Sessions on a
-  Machine other than the Work’s checkout Machine.
+  Desktop looks for the Session’s own live Workspace, even if it’s unbound.
+  If there’s none, Desktop can use the sole live Workspace of the Session’s
+  Work on that Machine. Without a unique checkout, the card shows only the
+  summary.
 - **Insert queued notes in TUI.** Mark a screenshot in **Companion → Review**
   and pin a line in **Changes**. The terminal footer counts both notes across
   the Work.
@@ -1257,19 +1261,36 @@ If automatic retries stop or the process exits, see
 Actions in Desktop (Complete, Abandon, Reopen, Claim, Unassign, Pause, Move, Rename)
 update the UI on the click, including for remote Machines and the phone. If the
 Machine refuses, the row returns and a Notice explains why for six seconds.
-After **Complete**, choose **Undo** to reopen the Task.
+To reopen a Task completed without a child choice, press **⌘Z** on Desktop
+or choose **Undo** on iOS.
 
-Completing a parent with open children asks before writing. In Desktop,
-**Complete Work…** opens a dialog naming the open children: when any open
-descendant would be abandoned, **Complete & Move Children to \<ancestor\>** (or
-**Complete & Move Children to Top Level**) is the default action and
-**Complete & Abandon Children** is destructive; when every open descendant
-already has a merged PR, **Complete & Finish Children** is the default with
-**Complete & Move Children to …** beside it. On iOS, swiping a parent left and
-tapping **Complete** keeps the row in place and asks between **Move Children
-Up** and **Abandon Children**. The Notice then offers **Reopen** for the
-parent only. Children stay moved or abandoned. **Reopen Work** works on both
-done and abandoned Work.
+In the Desktop sidebar or Review’s **Open merged** list, **Complete** asks
+what to do with open children before writing. One sheet lists them by parent.
+Your choice applies to the whole selection.
+
+- The default action moves children and their subtrees to the nearest open
+  ancestor and keeps them open. The button names the destination, such as
+  **Move Children to Platform** or **Move Children to Top Level**. For
+  multiple destinations it reads **Move Children Up**.
+- **Abandon Children** marks descendants with merged PRs done and abandons
+  the rest, including open grandchildren. The Machine refuses to complete a
+  parent if any descendant it would abandon has live work.
+- **Cancel** keeps the selection and writes nothing.
+
+Desktop completes selected children first. If one fails or Desktop sees a new
+child, it asks about the remaining children before completing the parent.
+
+After a successful batch, the Notice offers **Reopen** for parents that
+needed a child choice. **⌘Z** still reopens other Tasks completed in that
+batch. If a write fails, the Notice shows the failure. Use `lf work reopen`
+for any completed parent.
+
+On iOS, swipe a parent left and tap **Complete** to choose **Move Children
+Up** or **Abandon Children**. The row stays in place until you choose.
+The Notice then offers **Reopen**.
+
+On both platforms **Reopen** restores only the parent. Children stay moved,
+done, or abandoned. You can reopen both done and abandoned Work.
 
 If the Machine disconnects briefly, Loopflow retries edits when it reconnects.
 Desktop retries Task edits for up to a minute. Mobile and Desktop’s Memory
@@ -1728,7 +1749,8 @@ steering and switching Work preserve the terminal grid on your Machine.
   Session. Tap a live option or press `1`–`9` with a hardware keyboard.
   **Steer instead** keeps your draft. Chat also renders inline `lf page` cards
   with **Open full page** opening **Companion → Review**, collapsed per-turn **Checkout changes
-  observed between snapshots** diff cards with intraline highlights and
+  observed between snapshots** diff cards (reading patches from the Session’s
+  own live Workspace when present) with intraline highlights and
   line-range notes, and collapsed provenance disclosures (**Continued
   automatically**, **Retried after step failed**). **Brief** and **Changes**
   show the collapsible **Proof-of-work receipts** strip with exact verification

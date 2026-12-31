@@ -1,7 +1,7 @@
 import Foundation
 
-/// One path changed from a Task's immutable base commit.
-public struct TaskChangedFile: Codable, Sendable, Identifiable, Hashable {
+/// One path changed from a Workspace's immutable base commit.
+public struct WorkspaceChangedFile: Codable, Sendable, Identifiable, Hashable {
     public var id: String { path }
 
     public let path: String
@@ -48,51 +48,46 @@ public struct TaskChangedFile: Codable, Sendable, Identifiable, Hashable {
     }
 }
 
-/// One commit in a Task's comparison. A Graph step's commits share the
+/// One commit in a Workspace's comparison. A Graph step's commits share the
 /// subject prefix `lf <step>:`.
-public struct TaskCommit: Codable, Sendable, Hashable {
+public struct WorkspaceCommit: Codable, Sendable, Hashable {
     public let sha: String
     /// The first parent: a step starting here compares against it.
     public let parent: String
     public let subject: String
 }
 
-public struct TaskChangesSnapshot: Codable, Sendable, Hashable {
-    public let identifier: String
-    public let workId: WorkId
+public struct WorkspaceChangesSnapshot: Codable, Sendable, Hashable {
     public let baseCommit: String
     public let headCommit: String
     /// Head's first-parent line since base, oldest first, without merges.
-    public let commits: [TaskCommit]
-    public let files: [TaskChangedFile]
+    public let commits: [WorkspaceCommit]
+    public let files: [WorkspaceChangedFile]
     public let scratch: [String]
     public let scratchTruncated: Bool
 
     enum CodingKeys: String, CodingKey {
-        case identifier, commits, files, scratch
+        case commits, files, scratch
         case scratchTruncated = "scratch_truncated"
-        case workId = "work_id"
         case baseCommit = "base_commit"
         case headCommit = "head_commit"
     }
 }
 
-public struct TaskDiffSnapshot: Codable, Sendable, Hashable {
+public struct WorkspaceDiffSnapshot: Sendable, Hashable {
     public let baseCommit: String
     public let headCommit: String?
-    public let identifier: String
-    public let workId: WorkId
     public let path: String?
     public let patch: String
     public let binary: Bool
     public let truncated: Bool
+}
 
+extension WorkspaceDiffSnapshot: Codable {
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         baseCommit = try values.decode(String.self, forKey: .baseCommit)
         headCommit = try values.decode(String?.self, forKey: .headCommit)
-        identifier = try values.decode(String.self, forKey: .identifier)
-        workId = try values.decode(WorkId.self, forKey: .workId)
         path = try values.decode(String?.self, forKey: .path)
         patch = try values.decode(String.self, forKey: .patch)
         binary = try values.decode(Bool.self, forKey: .binary)
@@ -103,8 +98,6 @@ public struct TaskDiffSnapshot: Codable, Sendable, Hashable {
         var values = encoder.container(keyedBy: CodingKeys.self)
         try values.encode(baseCommit, forKey: .baseCommit)
         try values.encode(headCommit, forKey: .headCommit)
-        try values.encode(identifier, forKey: .identifier)
-        try values.encode(workId, forKey: .workId)
         try values.encode(path, forKey: .path)
         try values.encode(patch, forKey: .patch)
         try values.encode(binary, forKey: .binary)
@@ -112,9 +105,8 @@ public struct TaskDiffSnapshot: Codable, Sendable, Hashable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case identifier, path, patch, binary, truncated
+        case path, patch, binary, truncated
         case baseCommit = "base_commit"
         case headCommit = "head_commit"
-        case workId = "work_id"
     }
 }

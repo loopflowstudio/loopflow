@@ -64,7 +64,7 @@ actor HeldServer: ServerCarrier {
     private(set) var fileReads: [(path: String, maxBytes: Int?)] = []
 
     private(set) var turnDiffReads: [JSONValue] = []
-    private(set) var patchReads: [(base: String, head: String)] = []
+    private(set) var patchReads: [(base: String, head: String, machine: String, workspace: String)] = []
     private let terminalTicket: Bool
     private var transcriptReaders: [String: String] = [:]
     private var deliveryReaders: [String: String] = [:]
@@ -340,6 +340,12 @@ actor HeldServer: ServerCarrier {
         answer(id, result: NSNull())
     }
     func showTheme(_ answer: RawJSON) { theme = answer }
+    func placeChat(in workspace: String) throws {
+        var sessions = try XCTUnwrap(executions[0]["sessions"] as? [[String: Any]])
+        sessions[0]["workspace_id"] = workspace
+        executions[0]["sessions"] = sessions
+    }
+
     func showTranscript(_ page: SessionTranscriptPage) { transcripts[page.sessionId] = page }
     func showWorkLink(_ link: JSONValue, url: String) { workLinks[url] = link }
     func enableContinuity() { supportsContinuity = true }
@@ -696,16 +702,18 @@ actor HeldServer: ServerCarrier {
         case "request" where kind == "session.turn_diffs":
             turnDiffReads.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
             answer(id, result: turnDiffs)
-        case "request" where kind == "work.diff" && operation?["path"] is NSNull:
+        case "request" where kind == "workspace.diff" && operation?["path"] is NSNull:
             let base = try XCTUnwrap(operation?["base"] as? String)
             let head = try XCTUnwrap(operation?["head"] as? String)
-            patchReads.append((base, head))
+            patchReads.append((base, head, try XCTUnwrap(operation?["machine"] as? String),
+                               try XCTUnwrap(operation?["workspace_id"] as? String)))
             answer(id, result: [
-                "identifier": "LOO-1", "work_id": "task_fixture_1", "path": NSNull(),
+                "path": NSNull(),
                 "base_commit": base, "head_commit": head,
                 "patch": Self.checkoutPatch, "binary": false, "truncated": false,
             ])
-        case "request" where kind == "work.diff" && operation?["path"] as? String == Self.changedPath:
+        case "request" where kind == "workspace.diff" && operation?["path"] as? String == Self.changedPath:
+            _ = try fileWorkspace(operation)
             let path = Self.changedPath
             let hunk = truncatedHunk ?? "@@ -3,0 +4,97 @@\n+" + Self.changedLines.joined(separator: "\n+")
             let patch = """
@@ -715,12 +723,13 @@ actor HeldServer: ServerCarrier {
                 \(hunk)
                 """
             answer(id, result: [
-                "identifier": "LOO-1", "work_id": "task_fixture_1", "base_commit": "base", "head_commit": "head",
+                "base_commit": "base", "head_commit": "head",
                 "path": path, "patch": patch, "binary": false, "truncated": truncatedHunk != nil,
             ])
-        case "request" where kind == "work.changes":
+        case "request" where kind == "workspace.changes":
+            _ = try fileWorkspace(operation)
             answer(id, result: [
-                "identifier": "LOO-1", "work_id": "task_fixture_1", "base_commit": "base", "head_commit": "head",
+                "base_commit": "base", "head_commit": "head",
                 "commits": [], "files": [["path": Self.changedPath, "old_path": NSNull(), "committed": true,
                     "staged": false, "unstaged": false, "untracked": false, "changes": 1, "lines": NSNull()]],
                 "scratch": [], "scratch_truncated": false,

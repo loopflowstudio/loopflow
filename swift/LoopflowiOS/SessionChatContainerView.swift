@@ -14,7 +14,7 @@ struct SessionChatContainerView: View {
     private var link: PendingChanges.Link { feed.pendingChanges.link }
     let links: MobileLinks
     var pages: ChatPages?
-    var readPatch: ((String, String) async throws -> TaskDiffSnapshot)?
+    let checkout: WorkspaceAddress?
     var visible: Bool
     @State private var receiptHeight: CGFloat?
 
@@ -79,7 +79,9 @@ struct SessionChatContainerView: View {
             Task { await stream.loadMore(key) }
         }, retry: stream.retry, openPullRequest: { links.openPullRequest($0, beside: pullRequest) },
             openLink: links.open, pages: pages,
-            readTurnDiffs: stream.loadTurnDiffs, readPatch: readPatch, attachImage: stream.saveImage, modelSwitcher: machine.map { machine in
+            readTurnDiffs: stream.loadTurnDiffs, readPatch: checkout.map { address in
+                { before, after in try await feed.client.query.workspaceDiff(address, base: before, head: after) }
+            }, attachImage: stream.saveImage, modelSwitcher: machine.map { machine in
             (machine, { refresh in try await stream.loadHarnessCatalog(machine: machine, refresh: refresh) }, stream.switchAgent)
         }, mobileCheckpoint: liveCheckpoint,
             forkTurn: { try await stream.forkTurn(afterOID: $0) })
@@ -101,7 +103,7 @@ struct SessionFileReferenceView: View {
     let work: MobileWork
     let sheet: MobileSheetStack
     let reference: CheckoutFileReference
-    let machine: String?
+    let checkout: WorkspaceAddress?
     @State private var failure: FailureText?
 
     var body: some View {
@@ -120,12 +122,13 @@ struct SessionFileReferenceView: View {
     private func load() async {
         failure = nil
         do {
-            let changes = try await client.query.workChanges(work: work.id, machine: machine)
+            let address = try await client.workspaceAddress(for: work.id, checkout: checkout)
+            let changes = try await client.query.workspaceChanges(address)
             guard !Task.isCancelled else { return }
             func changed(_ path: String) -> Bool { changes.files.contains { $0.path == path } }
             let path = try await reference.resolvedPath {
                 if changed($0) { return false }
-                return try await client.file(work: work.id, path: $0, maxBytes: 0).state == .missing
+                return try await client.query.workspaceFile(address, path: $0, maxBytes: 0).state == .missing
             }
             guard !Task.isCancelled else { return }
             let showDiff = changed(path)

@@ -1070,8 +1070,13 @@ accept `"parent"` (the Workspace’s `base_commit`), `"head"` (`HEAD`), or a
 40-hex commit SHA.
 
 With `head: null`, the comparison includes staged, unstaged, and untracked
-changes and keeps tracked `.lf/` edits. Any other `head` value, including
-`"head"`, excludes `.lf/` from both the file list and the patch, matching
+non-ignored changes. With any other `head` value, including `"head"`, it
+compares `base` to that commit directly. Both modes follow Git’s tracked and
+non-ignored rules (`.gitignore` and `.git/info/exclude`), so tracked and new
+non-ignored `.lf/` files (such as `.lf/config.yaml`, `.lf/flows/`, or
+`.lf/skills/`) appear in the file list and patch while excluded Loopflow state
+(`.lf/scratch/`, `.lf/prompts/`, `.lf/journal/`, `.lf/tmp/`,
+`.lf/config.local.yaml`) stays out—matching
 [Chat turn patches](#reading-turn-patches). Desktop’s **Open in Changes**
 uses `before_oid` and `after_oid` from one `session.turn_diffs` entry as
 `base` and `head`.
@@ -1085,7 +1090,7 @@ uses `before_oid` and `after_oid` from one `session.turn_diffs` entry as
   "base_commit": "1111111111111111111111111111111111111111",
   "head_commit": "2222222222222222222222222222222222222222",
   "path": null,
-  "patch": "diff --git a/src/retry.rs b/src/retry.rs\n@@ -1 +1 @@\n-const CAP_SECS: u64 = 120;\n+const CAP_SECS: u64 = 60;\n",
+  "patch": "diff --git a/.lf/config.yaml b/.lf/config.yaml\n@@ -1 +1 @@\n-merge_method: merge\n+merge_method: squash\ndiff --git a/src/retry.rs b/src/retry.rs\n@@ -1 +1 @@\n-const CAP_SECS: u64 = 120;\n+const CAP_SECS: u64 = 60;\n",
   "binary": false,
   "truncated": false
 }
@@ -1097,8 +1102,6 @@ uses `before_oid` and `after_oid` from one `session.turn_diffs` entry as
 `head_commit` and `path` in `workspace.diff`.
 
 - An unknown or ended Workspace returns `not_found` with `data.workspace_id`.
-- With `head` set, requesting a `.lf/` `path` in `workspace.diff` returns an
-  empty patch (`patch: ""`, `binary: false`, `truncated: false`).
 - Setting `draft` requires a file `path` and `head: null`. The server compares
   the unsaved text to the base without touching the worktree or index.
 - The server rejects drafts over 1 MB. It returns the first 1 MB of longer
@@ -1121,9 +1124,11 @@ retained Git refs (`refs/lf/turns/<session_id>/*`). It needs no live Workspace.
 ```
 
 The result has the [`WorkspaceDiffSnapshot` shape above](#reading-workspace-diffs)
-with `path: null`. The patch excludes `.lf/` to match the card’s counts.
-Binary edits set `binary: true`. Patches over 1 MB return the first 1 MB
-with `truncated: true`.
+with `path: null`. Like the card’s counts and `session.turn_fork`, the patch
+includes tracked and new non-ignored `.lf/` files and omits Git-ignored
+Loopflow state (`.lf/scratch/`, `.lf/prompts/`, `.lf/journal/`, `.lf/tmp/`,
+`.lf/config.local.yaml`). Binary edits set `binary: true`. Patches over 1 MB
+return the first 1 MB with `truncated: true`.
 
 - An unknown Session returns `not_found` with `data.id`.
 - If the Machine lacks the repository or the pair falls outside the Session’s

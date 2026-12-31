@@ -205,9 +205,13 @@ loopback browser pages receive a per-page scoped capability instead.
 - Local captures under `$LF_HOME/runs/` are owner-only (`0700` directories,
   `0600` files) and never uploaded to Linear, GitHub, or other Machines.
 - Turn-boundary checkout snapshots stay local under
-  `refs/lf/turns/<session_id>/<seq>` (never pushed), exclude `.lf/`, leave the
-  working tree and Git index untouched, and prune beyond 64 captures per Session
-  or 14 days. `loopflow://` file links (`?path=<repo-relative>&line=<n>`) are
+  `refs/lf/turns/<session_id>/<seq>` (never pushed), follow Git’s tracked and
+  non-ignored rules (capturing tracked and new non-ignored `.lf/` files while
+  omitting Git-ignored Loopflow state such as `.lf/scratch/`, `.lf/prompts/`,
+  `.lf/journal/`, `.lf/tmp/`, and `.lf/config.local.yaml` excluded via
+  `.git/info/exclude` or `.gitignore`), leave the working tree and Git index
+  untouched, and prune beyond 64 captures per Session or 14 days.
+  `loopflow://` file links (`?path=<repo-relative>&line=<n>`) are
   validated in Rust (rejecting `..`, absolute paths, control characters, and
   `line=0`) and resolved inside the target checkout on the owning Machine.
 - Loopflow skips [untrusted local settings files](config.md#untrusted-local-settings-files)

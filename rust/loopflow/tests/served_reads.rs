@@ -4988,7 +4988,7 @@ echo "{\"number\":$n,\"html_url\":\"https://github.com/loopflowstudio/loopflow/p
         github_url='https://github.com/loopflowstudio/loopflow/pull/42',pr_title='Local detail',pr_body='Local summary',pr_copy_head_sha='def' WHERE task_id=?1",[&root]).unwrap();
     let path = ".lf/scratch/qa.html";
     let html = r#"<title>QA &amp; checks</title><img src="data:image/png;base64,aGVsbG8=">"#;
-    fs::create_dir_all(checkout.join(".lf/scratch")).unwrap();
+    loopflow_execution::git::scratch::ensure(&checkout).unwrap();
     fs::write(checkout.join(path), html).unwrap();
     let origin = |url: &str| {
         assert!(std::process::Command::new("git")

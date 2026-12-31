@@ -35,9 +35,9 @@ struct FailureTextTests {
         let notice = Notice("File couldn’t be shown", failure: .machine(diagnostic))
         #expect(notice.text == "File couldn’t be shown")
         #expect(notice.machine == diagnostic)
-        let failure = FailureText.sentence("Try again.", machine: diagnostic)
-        #expect(failure.led(by: "File couldn’t be shown") == "File couldn’t be shown: Try again.")
-        #expect(failure.led(by: "File missing?") == "File missing? Try again.")
+        let retry = Notice("File couldn’t be shown", failure: .sentence("Try again.", machine: diagnostic))
+        #expect(retry.text == "File couldn’t be shown: Try again.")
+        #expect(retry.machine == diagnostic)
     }
 
     @Test func singleLinePresentationKeepsTheDiagnosticVerbatim() {

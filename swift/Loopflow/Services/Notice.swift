@@ -36,14 +36,13 @@ public struct Notice: Identifiable {
         self.kind = kind
     }
 
-    public init(_ lead: String, failure: FailureText, key: String? = nil, action: Action? = nil) {
-        self.init(failure.led(by: lead), machine: failure.machine, key: key, action: action)
+    public init(_ lead: String, failure: FailureText?, key: String? = nil, action: Action? = nil) {
+        self.init(FailureText.join(lead, failure?.sentence), machine: failure?.machine, key: key, action: action)
     }
 
     public static func write(_ subject: String, _ verb: String, unconfirmed: Bool, failure: FailureText?,
                              key: String? = nil, action: Action? = nil) -> Notice {
         let lead = unconfirmed ? "\(subject) may not have been \(verb)." : "\(subject) couldn't be \(verb)"
-        guard let failure else { return Notice(lead, key: key, action: action) }
         return Notice(lead, failure: failure, key: key, action: action)
     }
 }

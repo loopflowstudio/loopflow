@@ -1021,6 +1021,7 @@ struct WorkDesktopNavigationTests {
             await workWindow.triage(.pause, works: workWindow.sidebarSelection)
             // Only the first Work has a current Run to pause.
             #expect(await fixture.triageWrites.map(\.work) == [first])
+            #expect(workWindow.notices.current?.text == "fixture-5 couldn't be paused: Work is unavailable for this action.")
             #expect(!workWindow.canUndoTriage)
             await fixture.handleTriageWrites { action, work in
                 if action == "complete" && work == second { throw RegistryQueryError("There are open children.") }
@@ -1044,9 +1045,9 @@ struct WorkDesktopNavigationTests {
             let projection = workWindow.store.projection
             let local = try #require(projection.catalog.first { $0.work.shortName == "fixture-5" }?.id)
             let invalid = try #require(URL(string: "javascript:alert(1)"))
-            await #expect(throws: WorkDrop.Failure.unsupportedURL) { try await workWindow.stageDrop(.url(invalid), onto: local) }
+            await #expect(throws: WorkDrop.Failure.unsupportedURL) { _ = try await workWindow.stageDrop(.url(invalid), onto: local) }
             await #expect(throws: WorkDrop.Failure.tooLarge) {
-                try await workWindow.stageDrop(.text(String(repeating: "é", count: 16_385)), onto: local)
+                _ = try await workWindow.stageDrop(.text(String(repeating: "é", count: 16_385)), onto: local)
             }
             let png = try dropPNG()
             try await workWindow.stageDrop(.image(png), onto: local)
@@ -1057,7 +1058,7 @@ struct WorkDesktopNavigationTests {
             let target = try #require(draft.draftTarget)
             draft.edit(String(repeating: "é", count: 16_384), to: target)
             await #expect(throws: WorkDrop.Failure.tooLarge) {
-                try await workWindow.stageDrop(.image(png), onto: local)
+                _ = try await workWindow.stageDrop(.image(png), onto: local)
             }
             let images = try FileManager.default.contentsOfDirectory(atPath: savedImage.deletingLastPathComponent().path)
             #expect(images == [savedImage.lastPathComponent])
@@ -1117,7 +1118,7 @@ struct WorkDesktopNavigationTests {
         let image = try #require(WorkDrop.load(provider))
         try await workWindow.stageDrop(.url(link), onto: work)
         try await workWindow.stageDrop(.url(file), onto: work)
-        try await workWindow.stageDrop(try await image.value, onto: work)
+        await workWindow.stageDrops([image], onto: work)
         #expect(workWindow.canvas == .portfolio)
         #expect(workWindow.notices.current?.text == "Staged in \(projection.title(for: .work(work))) draft")
         let reopened = WorkStore(transport: fixture, directory: directory, snapshot: snapshot).window()
@@ -1160,7 +1161,7 @@ struct WorkDesktopNavigationTests {
             try (damaged ? corrupt : saved).write(to: url)
             let composer = window.composer(for: selection)
             composer.edit("carry", to: WorkSteerTarget(.work(workId: work), title: "Review", machine: nil))
-            try await window.stageDrop(.text("v2"), onto: work)
+            await window.stageDrops([Task { .text("v2") }], onto: work)
             let transcript = try #require(window.deck.transcripts.store(for: key))
             #expect(window.deck.transcripts.store(for: window.deck.transcriptKey(for: first, in: projection)) == nil)
             #expect(composer.draft.isEmpty)
@@ -1175,7 +1176,7 @@ struct WorkDesktopNavigationTests {
             #expect(joined.text == (damaged ? "carry\n\nv2\n\nv1" : "v1\n\ncarry\n\nv2"))
             #expect(joined.id == "D1" && !joined.confirmed)
             await #expect(throws: WorkDrop.Failure.tooLarge) {
-                try await window.stageDrop(.text(String(repeating: "é", count: 16_384)), onto: work)
+                _ = try await window.stageDrop(.text(String(repeating: "é", count: 16_384)), onto: work)
             }
             #expect(transcript.model.draft == joined.text)
         }
@@ -1193,7 +1194,7 @@ struct WorkDesktopNavigationTests {
             let key = window.deck.transcriptKey(for: address, in: projection)
             let directory = window.store.imageDirectory.deletingLastPathComponent()
             let url = key.file(in: directory.appending(path: "session-chat-drafts"))
-            try await window.stageDrop(.text("Review this"), onto: work)
+            await window.stageDrops([Task { .text("Review this") }], onto: work)
             #expect(!FileManager.default.fileExists(atPath: url.path))
             let composer = window.composer(for: selection)
             #expect(composer.draft == "Review this")

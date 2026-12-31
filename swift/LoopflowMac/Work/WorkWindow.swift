@@ -109,6 +109,8 @@ final class WorkWindow {
         !triaging && selection.contains { store.canApply(action, to: $0) }
     }
 
+    private static let triageUnavailable = RegistryQueryError("Work is unavailable for this action.")
+
     func triage(_ action: WorkTriageAction, works: [WorkId]) async {
         guard canTriage(action, selection: works) else { return }
         triaging = true
@@ -117,8 +119,7 @@ final class WorkWindow {
         // The sidebar is in preorder. Resolve selected children before their parent.
         for id in works.reversed() {
             guard store.canApply(action, to: id) else {
-                store.reportTriageFailure(action.verb, work: id, failure: .sentence("Work is unavailable for this action."),
-                                          unconfirmed: false, notices: notices)
+                notices.post(store.triageFailure(action.verb, for: id, error: Self.triageUnavailable))
                 continue
             }
             do {
@@ -135,8 +136,7 @@ final class WorkWindow {
                 selectedWorkIDs.remove(id)
                 if action != .pause { undoable.append(id) }
             } catch {
-                store.reportTriageFailure(action.verb, work: id, failure: FailureText(error),
-                                          unconfirmed: error.leavesWriteUnconfirmed, notices: notices)
+                notices.post(store.triageFailure(action.verb, for: id, error: error))
             }
         }
         if !undoable.isEmpty {
@@ -156,8 +156,7 @@ final class WorkWindow {
             if batch.action == .unattend {
                 guard !store.isAttended(id) else { continue }
                 guard store.canSetAttended(id), let write = store.setAttended(true, for: id, notices: notices) else {
-                    store.reportTriageFailure("attended", work: id, failure: .sentence("Work is unavailable for this action."),
-                                              unconfirmed: false, notices: notices)
+                    notices.post(store.triageFailure("attended", for: id, error: Self.triageUnavailable))
                     remaining.append(id)
                     continue
                 }
@@ -167,8 +166,7 @@ final class WorkWindow {
                     let revisions = try await store.transport.reopenWork(id)
                     store.confirm(id, ended: false, at: revisions)
                 } catch {
-                    store.reportTriageFailure("reopened", work: id, failure: FailureText(error),
-                                              unconfirmed: error.leavesWriteUnconfirmed, notices: notices)
+                    notices.post(store.triageFailure("reopened", for: id, error: error))
                     remaining.append(id)
                 }
             }
@@ -456,8 +454,9 @@ final class WorkWindow {
         var confirmation: Notice?
         for drop in drops {
             do {
-                try await stageDrop(try await drop.value, onto: id)
-                confirmation = notices.event
+                let staged = try await stageDrop(drop.value, onto: id)
+                notices.post(staged)
+                confirmation = staged
             } catch {
                 failure = FailureText(error)
             }
@@ -468,7 +467,8 @@ final class WorkWindow {
         }
     }
 
-    func stageDrop(_ drop: WorkDrop, onto id: WorkId) async throws {
+    @discardableResult
+    func stageDrop(_ drop: WorkDrop, onto id: WorkId) async throws -> Notice {
         let selection = ViewAddress.Place.work(id)
         let title = store.projection.title(for: selection)
         let text = try await drop.draftText(imageDirectory: store.imageDirectory)
@@ -486,7 +486,7 @@ final class WorkWindow {
             throw error
         }
         let warning = destination?.transcript.draftFile.warning.map { " · " + $0 } ?? ""
-        notices.post(Notice("Staged in \(title) draft" + warning, action: .init("Open") { [weak self] in
+        return Notice("Staged in \(title) draft" + warning, action: .init("Open") { [weak self] in
             guard let self else { return }
             let target = store.route(.init(place: selection), from: self, focus: .composer)
             guard let destination else { return }
@@ -494,7 +494,7 @@ final class WorkWindow {
             guard sessions.contains(destination.address) else { return }
             target.deck.setMode(.chat, for: destination.address, model: destination.transcript.model)
             target.deck.panes(for: selection, sessions: sessions)?.show(destination.address)
-        }))
+        })
     }
 
     private func dropDestination(for id: WorkId) async

@@ -15,6 +15,14 @@ public struct UnconfirmedWrite: StructuredError, Equatable, Sendable {
     public init(_ sentence: String) { failure = .sentence(sentence) }
 }
 
+extension Error {
+    /// A resend loop stopped waiting, or a Machine answered without establishing a refusal.
+    public var leavesWriteUnconfirmed: Bool {
+        if let server = self as? ServerError { return !server.isDefiniteRefusal }
+        return self is UnconfirmedWrite
+    }
+}
+
 /// Keep recovery copy separate from the diagnostic someone may need to copy.
 public enum FailureText: Hashable, Sendable {
     case sentence(String, machine: String? = nil)
@@ -35,11 +43,8 @@ public enum FailureText: Hashable, Sendable {
         }
     }
 
-    public func led(by lead: String) -> String {
-        sentence.map { Self.join(lead, $0) } ?? lead
-    }
-
-    private static func join(_ lead: String, _ detail: String) -> String {
+    static func join(_ lead: String, _ detail: String?) -> String {
+        guard let detail else { return lead }
         let separator = lead.last.map { ".!?".contains($0) } == true ? " " : ": "
         return lead + separator + detail
     }
@@ -47,10 +52,8 @@ public enum FailureText: Hashable, Sendable {
     /// For surfaces with room for only one string, such as a tooltip.
     public var line: String {
         switch self {
-        case .sentence(let text, nil), .machine(let text):
-            return text
-        case .sentence(let sentence, let machine?):
-            return Self.join(sentence, machine)
+        case .machine(let text): text
+        case .sentence(let sentence, let machine): Self.join(sentence, machine)
         }
     }
 }

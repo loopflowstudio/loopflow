@@ -121,14 +121,6 @@ public struct ServerError: StructuredError, Sendable, Equatable {
     public var mayHaveHappened: Bool { code == .outcomeUnknown }
 }
 
-extension Error {
-    /// A resend loop stopped waiting, or a Machine answered without establishing a refusal.
-    public var leavesWriteUnconfirmed: Bool {
-        if let server = self as? ServerError { return !server.isDefiniteRefusal }
-        return self is UnconfirmedWrite
-    }
-}
-
 /// The Machine that refused the action may be a peer of the connected server.
 public struct CheckoutRefusal: Sendable, Equatable {
     public let machine: String?

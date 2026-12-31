@@ -1269,29 +1269,25 @@ Up** and **Abandon Children**. The Notice then offers **Reopen** for the
 parent only. Children stay moved or abandoned. **Reopen Work** works on both
 done and abandoned Work.
 
-If the Machine pauses briefly, edits still show immediately and flush once it
-reconnects. On Mobile and Desktop’s Work memory editor, mutation controls
-disable after ~10 seconds offline until the connection returns; Desktop Task
-edits retry lost links up to a 60-second wall-clock cap before reporting the
-change as unconfirmed.
+If the Machine disconnects briefly, Loopflow retries edits when it reconnects.
+Desktop retries Task edits for up to a minute. Mobile and Desktop’s Memory
+editor retry for up to a day and disable editing after about 10 seconds offline.
 
-When a write is cancelled, times out locally, or receives `outcome_unknown`
-from the Machine, the change may have taken effect. The app rolls back the
-preview and rereads from the Machine. For a Work edit on either Desktop or
-iPhone, the Notice reads like `Release checklist may not have been completed.
-The link to the Machine was lost before the change was confirmed.` (or includes
-`Inspect the affected work before retrying.` when the Machine reports
-`outcome_unknown`). In Desktop’s Memory editor, `Note may not have been saved.`
-appears (adding `Loopflow stopped retrying after a day.` if the 24-hour retry
-window expires) and your draft reopens. Check the list before saving again.
+An unconfirmed edit may have taken effect. On either device, you might see
+“Release checklist may not have been completed.” If the Machine reports
+`outcome_unknown`, it also says “Inspect the affected work before retrying.”
 
-Failure Notices across Desktop and iPhone name what failed on line 1—followed
-by any recovery sentence—and show verbatim diagnostics such as `database is
-locked` in monospace below. On Desktop, hover over a diagnostic Notice to keep
-it open and right-click the diagnostic to **Copy** it. On iPhone, rest a finger
-on a diagnostic Notice to hold it open while reading or selecting the text;
-lifting restarts the six-second timer so you can tap **Copy**. See
-[Connect clients](server.md) for connection recovery.
+In the iPhone Work list and Desktop’s Memory editor, Loopflow rolls back the
+preview and rereads the list after a cancellation or an unconfirmed write.
+In Memory, “Note may not have been saved.” appears and your draft reopens.
+Check the list before saving again.
+
+Failure Notices name what failed and show diagnostics such as `database is
+locked` in monospace below the guidance. On Desktop, hover to keep the Notice
+open and right-click the diagnostic to **Copy** it. On iPhone, keep a finger
+on the Notice while reading or selecting the diagnostic. Lifting your finger
+restarts the six-second timer so you can tap **Copy**.
+See [Connect clients](server.md) for connection recovery.
 
 ### Repositories
 

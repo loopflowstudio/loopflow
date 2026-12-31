@@ -323,8 +323,8 @@ final class WorkStore {
             .first { $0.state != .ended }?.id
     }
 
-    func reportTriageFailure(_ verb: String, work: WorkId, failure: FailureText, unconfirmed: Bool, notices: NoticeCenter) {
-        notices.post(.write(projection.title(for: .work(work)), verb, unconfirmed: unconfirmed, failure: failure))
+    func triageFailure(_ verb: String, for work: WorkId, error: any Error) -> Notice {
+        .write(projection.title(for: .work(work)), verb, unconfirmed: error.leavesWriteUnconfirmed, failure: FailureText(error))
     }
 
     func detail(for work: WorkId) async throws -> WorkDetail {
@@ -478,8 +478,7 @@ final class WorkStore {
                 return receipt.attendance.execution.attended == attended
             } catch {
                 guard pendingAttendance[id]?.phase == .sending(requestID) else { return false }
-                let unconfirmed = error.leavesWriteUnconfirmed
-                if unconfirmed {
+                if error.leavesWriteUnconfirmed {
                     if change.machines.isEmpty { pendingAttendance.restore(nil, for: id, requestID: requestID) }
                     else { pendingAttendance.markUnconfirmed(id, requestID: requestID) }
                 } else {
@@ -487,8 +486,7 @@ final class WorkStore {
                     // Its reading may have arrived while this change was in the way.
                     releaseAttendance(in: projection)
                 }
-                reportTriageFailure(attended ? "attended" : "unattended", work: id, failure: FailureText(error),
-                                    unconfirmed: unconfirmed, notices: notices)
+                notices.post(triageFailure(attended ? "attended" : "unattended", for: id, error: error))
                 return false
             }
         }

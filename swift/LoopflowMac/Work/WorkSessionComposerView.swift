@@ -143,7 +143,7 @@ final class WorkComposer {
             comments?.forget(requestID)
             if let error = error as? ServerError, error.isDefiniteRefusal {
                 receipt = previous
-                window.notices.post(Notice("Steer couldn’t be sent", failure: FailureText(error)))
+                window.notices.post(Notice("Steer couldn’t be sent", failure: error.failure))
                 return
             }
             forgetReview = nil

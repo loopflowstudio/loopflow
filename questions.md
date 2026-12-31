@@ -19,10 +19,9 @@ Loopflow Light and Terracotta showed the same line breaks.
 
 ## Assumptions taken (reversible)
 
-- Renamed `WorkFeed.change(issue:)` to `name:` and deleted `MobileWorkRow.issue`,
-  since nothing in production reads it after the swap. The brief asked only for
-  the swap at the sites; if a narrower diff is preferred, keep the label and
-  property and change only the arguments.
+- `WorkFeed.change(_:for:verb:show:)` takes the tapped row so every write uses
+  `row.noticeName`, including Undo if the row has disappeared. The reconnect
+  test supplies its own archived row because the active feed excludes LOO-4.
 - "8 sites" in the brief covers every `row.issue` site in the two files (6
   `row.issue` reads feeding 10 production `change(...)` calls: 2 in
   `WorkListView.swift` and 8 in `WorkPanelsView.swift`). All of them change;

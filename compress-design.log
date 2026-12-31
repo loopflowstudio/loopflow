@@ -1,0 +1,56 @@
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/24bdcf-use-noticename-for/rust/loopflow)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 39.47s
+[0/1] Planning build
+Building for debugging...
+[0/4] Write swift-version--58304C5D6DBC2206.txt
+Build complete! (2.53s)
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-30 18:59:36.701.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-30 18:59:36.702.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-30 18:59:36.702.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-30 18:59:36.702.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Design discipline" started.
+◇ Test "The design module owns visuals independently of app and renderer modules" started.
+✔ Test "The design module owns visuals independently of app and renderer modules" passed after 0.057 seconds.
+◇ Test "No view draws a leading-edge stripe" started.
+✔ Test "No view draws a leading-edge stripe" passed after 0.724 seconds.
+◇ Test "Shared and app views set every font from the ramp" started.
+✔ Test "Shared and app views set every font from the ramp" passed after 0.617 seconds.
+◇ Test "Failure callouts preserve guidance and diagnostics" started.
+✔ Test "Failure callouts preserve guidance and diagnostics" passed after 5.008 seconds.
+◇ Test "Plain UI strings omit Markdown backticks" started.
+✔ Test "Plain UI strings omit Markdown backticks" passed after 0.244 seconds.
+◇ Test "LoopflowMac draws every empty or failed pane as StateView" started.
+✔ Test "LoopflowMac draws every empty or failed pane as StateView" passed after 0.102 seconds.
+◇ Test "Font sizes, padding, spacing and radii use design tokens" started.
+✔ Test "Font sizes, padding, spacing and radii use design tokens" passed after 2.341 seconds.
+◇ Test "Shared and app views draw buttons from LoopflowButtonStyle" started.
+✔ Test "Shared and app views draw buttons from LoopflowButtonStyle" passed after 0.315 seconds.
+◇ Test "Desktop and Mobile Work views compose strictly from shared Design controls" started.
+✔ Test "Desktop and Mobile Work views compose strictly from shared Design controls" passed after 0.205 seconds.
+◇ Test "InputField owns SwiftUI text input with one external Mobile selection tint caller" started.
+✔ Test "InputField owns SwiftUI text input with one external Mobile selection tint caller" passed after 5.763 seconds.
+◇ Test "Work frame composition uses the scaffold and framed panes" started.
+✔ Test "Work frame composition uses the scaffold and framed panes" passed after 4.900 seconds.
+◇ Test "Serif is reserved for reading pages and repository titles" started.
+✔ Test "Serif is reserved for reading pages and repository titles" passed after 0.653 seconds.
+◇ Test "Ghostty routes terminal focus through GhosttyMetalView.requestFocus" started.
+✔ Test "Ghostty routes terminal focus through GhosttyMetalView.requestFocus" passed after 0.052 seconds.
+◇ Test "Phone views draw buttons, states and spacing from the shared design" started.
+✔ Test "Phone views draw buttons, states and spacing from the shared design" passed after 0.221 seconds.
+✔ Suite "Design discipline" passed after 21.212 seconds.
+◇ Suite DesignRatchetTests started.
+◇ Test countsMatchReviewedBaselines() started.
+✔ Test countsMatchReviewedBaselines() passed after 0.140 seconds.
+✔ Suite DesignRatchetTests passed after 0.141 seconds.
+✔ Test run with 15 tests in 2 suites passed after 21.354 seconds.

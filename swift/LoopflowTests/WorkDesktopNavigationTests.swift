@@ -1096,8 +1096,8 @@ struct WorkDesktopNavigationTests {
             let question = try #require(window.asking)
             #expect(question.ending == .abandon)
             #expect(question.works.map(\.id) == [clicked])
-            #expect(window.abandonAction(for: clicked)?.enabled == false)
-            #expect(window.abandonAction(for: clicked)?.help == "Another triage action is in progress.")
+            let busy = try #require(window.abandonAction(for: clicked))
+            #expect(!busy.enabled && busy.help == "Another triage action is in progress.")
             try EndWorkSheet(window: window, question: question).inspect().find(button: "Cancel").tap()
             #expect(window.asking == nil)
             #expect(window.sidebarSelection == marked)
@@ -1153,7 +1153,7 @@ struct WorkDesktopNavigationTests {
             }
         }
         var snapshot = sample.snapshot
-        snapshot.machines["second"] = MachineReport(name: "Second", state: snapshot.machines["away"]?.state)
+        snapshot.machines["second"] = snapshot.machines["away"]
         try await withPalette(snapshot) { window, _ in
             #expect(window.abandonAction(for: WorkId("working"))?.help == "Away is offline.")
             #expect(window.abandonAction(for: WorkId("failed"))?.help == "The owning Machine is offline.")

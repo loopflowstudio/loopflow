@@ -412,7 +412,7 @@ private struct WorkSidebarRow: View {
             RexIconButton(attended ? "bell.slash" : "bell", window.store.attendanceHelp(entry.id)) {
                 window.store.setAttended(!attended, for: entry.id, notices: window.notices)
             }
-            .disabled(window.triaging || !window.store.canSetAttended(entry.id))
+            .disabled(!window.canChangeAttendance(entry.id))
         } else if window.store.isAttended(entry.id) {
             Image(systemName: "bell.fill")
                 .font(Typography.meta)

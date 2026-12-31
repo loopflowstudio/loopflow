@@ -277,9 +277,9 @@ struct WorkOutlinerTable: NSViewRepresentable {
             return true
         }
 
-        private func menu(at index: Int) -> NSMenu? {
-            guard (0..<content.count).contains(index) else { return nil }
-            let place = content.place(at: index)
+        private func menu(at row: Int) -> NSMenu? {
+            guard (0..<content.count).contains(row) else { return nil }
+            let place = content.place(at: row)
             let menu = NSMenu()
             menu.autoenablesItems = false
             for (index, section) in window.rowMenu(for: place).enumerated() {

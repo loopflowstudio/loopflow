@@ -100,11 +100,15 @@ struct WorkAction: Identifiable {
 struct WorkRowAction {
     let title: String
     var enabled = true
-    var help: String? = nil
+    var help: String?
     let perform: @MainActor (WorkWindow) -> Void
 }
 
 extension WorkWindow {
+    func canChangeAttendance(_ id: WorkId) -> Bool {
+        !triaging && store.canSetAttended(id)
+    }
+
     func rowMenu(for place: ViewAddress.Place) -> [[WorkRowAction]] {
         var navigation = [
             WorkRowAction(title: "Open in New Window") { window in
@@ -119,9 +123,9 @@ extension WorkWindow {
         // The fleet can refresh while the menu is open. Honor the action shown.
         let attend = !store.isAttended(id)
         let attendance = WorkRowAction(title: attend ? "Attend" : "Unattend",
-                                       enabled: !triaging && store.canSetAttended(id),
+                                       enabled: canChangeAttendance(id),
                                        help: store.attendanceHelp(id)) { window in
-            guard !window.triaging, window.store.canSetAttended(id) else { return }
+            guard window.canChangeAttendance(id) else { return }
             window.store.setAttended(attend, for: id, notices: window.notices)
         }
         var sections = [[attendance], navigation]

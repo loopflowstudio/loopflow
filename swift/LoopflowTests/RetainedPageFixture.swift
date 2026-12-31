@@ -15,14 +15,7 @@ enum RetainedPageFixture {
             '<img src="composer.png" alt="Composer while offline">');
         """
 
-    static func compiled() throws -> String {
-        #if os(iOS)
-        let directory = Bundle(for: SessionChatTests.self).bundleURL.appendingPathComponent("page")
-        #else
-        let directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("rust/loopflow-definitions/src/builtins/page")
-        #endif
+    static func compiled(assetsIn directory: URL) throws -> String {
         func asset(_ name: String) throws -> String {
             try String(contentsOf: directory.appendingPathComponent(name), encoding: .utf8)
         }

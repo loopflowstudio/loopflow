@@ -635,8 +635,9 @@ actor HeldServer: ServerCarrier {
                                 "follow_ups": [Any]()] as [String: Any])
         case "request" where kind == "work.review.page":
             reviewReads.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
+            let assets = Bundle(for: WorkFeedTests.self).bundleURL.appendingPathComponent("page")
             answer(id, result: ["work_id": "merged", "path": "qa.html", "modified_at": 1796506800,
-                                "html": try retainedHTML ?? RetainedPageFixture.compiled()] as [String: Any])
+                                "html": try retainedHTML ?? RetainedPageFixture.compiled(assetsIn: assets)] as [String: Any])
         case "request" where kind == "work.show":
             if let briefFailure {
                 return deliver(["type": "error", "id": id as Any, "code": "unavailable", "sentence": NSNull(), "machine": briefFailure,

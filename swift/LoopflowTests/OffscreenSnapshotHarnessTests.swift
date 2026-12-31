@@ -589,7 +589,10 @@ struct OffscreenSnapshotHarnessTests {
             }
             let refusal = try fixture.refusedAction(surface.scene)
             let retainedHTML: String? = switch surface.scene {
-            case .reviewRetainedPage: try RetainedPageFixture.compiled()
+            case .reviewRetainedPage:
+                try RetainedPageFixture.compiled(assetsIn: URL(fileURLWithPath: #filePath)
+                    .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+                    .appendingPathComponent("rust/loopflow-definitions/src/builtins/page"))
             case .reviewRetainedMissedFiles: RetainedPageFixture.handwritten
             default: nil
             }

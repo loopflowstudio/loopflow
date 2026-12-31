@@ -1,0 +1,14 @@
+at: 0875d2f239f566638cde845aca3f6a498d1185cd
+first:
+  - path: rust/loopflow-model/src/contract/work.rs
+    why: new completion preview and children-answer wire types
+  - path: rust/loopflow-storage/src/sqlite/children.rs
+    why: preview snapshot and seen check under write lock
+  - path: rust/loopflow/src/server/schema.rs
+    why: work.completion read and typed refusal
+  - path: swift/LoopflowMac/Work/WorkWindow.swift
+    why: Desktop asks the Machine instead of checking locally
+  - path: swift/LoopflowMac/Work/CompleteChildrenSheet.swift
+hide:
+  - path: tests/fixtures/dto/
+    why: pinned wire fixtures and regenerated schema

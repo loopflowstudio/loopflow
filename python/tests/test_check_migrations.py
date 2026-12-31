@@ -121,6 +121,25 @@ def test_drop_not_null_keeps_an_independent_check(replay):
         replay.execute("INSERT INTO items VALUES (NULL)")
 
 
+def test_drop_not_null_restores_legacy_alter_table(replay):
+    replay.execute("PRAGMA legacy_alter_table = ON")
+    replay.execute("CREATE TABLE items (label TEXT NOT NULL)")
+    check_migrations.apply_migration(
+        replay, "nullable_label.sql", "ALTER TABLE items ALTER COLUMN label DROP NOT NULL;"
+    )
+    assert replay.execute("PRAGMA legacy_alter_table").fetchone() == (1,)
+
+
+def test_broken_unmerged_migration_reports_file_and_sqlite_version(repo: Path):
+    (repo / MIGRATIONS / "broken.sql").write_text("ALTER TABLE waves INVALID;\n")
+    result = check(repo)
+    assert result.returncode == 1
+    assert "Traceback" not in result.stderr
+    assert "broken.sql" in result.stderr
+    assert f"SQLite {sqlite3.sqlite_version}" in result.stderr
+    assert "syntax error" in result.stderr
+
+
 @pytest.mark.parametrize(
     "table, column, error",
     [("missing", "label", "no such table"), ("items", "missing", "no such column")],

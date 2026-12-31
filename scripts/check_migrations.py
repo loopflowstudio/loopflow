@@ -474,6 +474,7 @@ def _drop_not_null(conn: sqlite3.Connection, table: str, column: str) -> None:
     table = _quote(table)
     # Keep other tables' foreign keys, views and triggers pointing at the original name.
     foreign_keys = conn.execute("PRAGMA foreign_keys").fetchone()[0]
+    legacy_alter = conn.execute("PRAGMA legacy_alter_table").fetchone()[0]
     conn.execute("PRAGMA foreign_keys = OFF")
     conn.execute("PRAGMA legacy_alter_table = ON")
     try:
@@ -486,7 +487,7 @@ def _drop_not_null(conn: sqlite3.Connection, table: str, column: str) -> None:
             for (sql,) in attached:
                 conn.execute(sql)
     finally:
-        conn.execute("PRAGMA legacy_alter_table = OFF")
+        conn.execute(f"PRAGMA legacy_alter_table = {legacy_alter}")
         conn.execute(f"PRAGMA foreign_keys = {foreign_keys}")
 
 

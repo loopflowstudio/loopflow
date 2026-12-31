@@ -32,3 +32,7 @@
 6. **Should disabled Attend explain itself too?** Still open for `ship-review`
    (plan Deferred findings 1–2). Pass 1 follows decision 1 above.
 
+7. Placed the rendered sidebar and table comparison in WorkOutlinerRegressionTests
+   to reuse its window, mouse, and layout helpers. The test clicks Attend on the
+   sidebar, then checks that an already-open Unattend action cannot write after
+   the Machine disconnects. Navigation tests cover the remaining Abandon reasons.

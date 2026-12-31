@@ -103,33 +103,7 @@ Migration-only pieces: none (in-memory Swift UI types only; no storage or wire s
 
 ## Passes
 
-### Pass 1 — Unify row menu model, wire tooltips, update tests and docs (complete change)
-
-1. **`swift/LoopflowMac/Work/WorkStore.swift`**
-   - Change `TriageAvailability` to `Equatable` with `case offline(String)`.
-   - Add private `offlineMachineLabel(_ id: String) -> String?` (`id == localMachineId ? "This Mac" : machines[id]?.name`) and populate the offline sentence in `triageAvailability(for:)`.
-2. **`swift/LoopflowMac/Work/WorkActions.swift`**
-   - Add `var help: String? = nil` to `WorkRowAction`.
-   - In `rowMenu(for:)`, prepend the Attend/Unattend section for `.work(id)`, built inline (no `attendanceAction(for:)` helper).
-   - Populate `help` on disabled `abandonAction(for:)` from `.offline(let reason)` or `"Another triage action is in progress."` when `!canStartTriage`.
-3. **`swift/LoopflowMac/Work/WorkOutlinerTable.swift`**
-   - Delete inline Attend item and `changeAttendance(_:)`.
-   - Loop `window.rowMenu(for: place).enumerated()`, set `item.toolTip = action.help`, and insert separators on `index > 0`.
-4. **`swift/LoopflowMac/Work/WorkSidebarView.swift`**
-   - Inside `.contextMenu`, conditionally apply `.help(help)` when `let help = action.help` (omit `.help` when `nil`).
-5. **Tests (`swift/LoopflowTests/`)**
-   - `WorkScopeTests.swift`: update `rowMenu(for: .work(sprint))` expectation to `[["Attend"], ["Open in New Window"], ["Abandon Work…"]]`.
-   - `WorkDesktopNavigationTests.swift`:
-     - Update `abandonIsHiddenForIneligibleWorkAndDisabledOnlyInMenusWhenOffline`: `.work` places without Abandon now have 2 sections (`.portfolio`/`.workspace`/`.session` still 1); assert `stale` Abandon has `help == "Away is offline."`; also cover named offline owner, unnamed offline owner (`"The owning Machine is offline."`), local offline (`"This Mac is offline."`), and multi-cached offline (`"No live Machine reports this Work."`).
-     - Update `rowAbandonAsksOnlyAboutTheClickedWorkAndKeepsMarksOnCancel`: assert enabled Abandon has `help == nil` before clicking, and `help == "Another triage action is in progress."` while `asking != nil`.
-     - Update `childlessAbandonWritesOnlyEligibleWorkWithoutAnotherPreview`: assert `abandonAction(for: id)?.help == "Another triage action is in progress."` while `triaging` is true during the in-flight write.
-     - Add sidebar menu test asserting `rowMenu(for: .work(id)).first?.first` is Attend with `help == store.attendanceHelp(id)` and performing it attends the Work, plus mounting `WorkSidebarView` and verifying its rendered `NSMenu` items and `toolTip`s match `WorkOutlinerTable` (including `toolTip == nil` on navigation items and disabled Abandon tooltip).
-   - `WorkOutlinerRegressionTests.swift`: existing `rowMenusOpenTheClickedPlaceOrRescopeOnlyThisWindow` and `outlinerRightClickChangesAttendanceAndClickOpensWithoutRunReads` stay green unchanged, proving table parity, tooltip, and stale-menu capture through `WorkRowAction`.
-6. **Docs (`docs/surfaces.md`)** — written in `write-docs`:
-   - `docs/surfaces.md` (**Attend and Unattend**, **Triage and scoped Undo**): documented sidebar + table right-click **Attend** / **Unattend** (single-row target even with batch marks, hover shows checkpoint routing) and disabled **Abandon Work…** hover reasons (`Studio Mac is offline.`, `Another triage action is in progress.`, etc.). Keep in sync if copy changes during implementation.
-7. **Verification**
-   - Run `scripts/test_desktop.sh --filter 'WorkOutlinerRegressionTests|WorkDesktopNavigationTests|WorkScopeTests|DesignDisciplineTests|DesignRatchetTests'`.
-   - Run `uv run python scripts/loopflow-dev.py screenshots` and inspect affected PNGs in `Loopflow Dark`, `Loopflow Light`, and `Terracotta`.
+Pass 1 complete in `11be93c24f` (docs `a74f7249ac`). All 95 targeted tests passed, including rendered menu parity in `WorkOutlinerRegressionTests.swift`. The added stale Unattend check also passed after disconnect. Inspected portfolio and scoped sidebar captures in all three themes under `.lf/scratch/screenshots/`. Disabled Attend keeps the shared checkpoint explanation for review.
 
 ## Deferred findings
 

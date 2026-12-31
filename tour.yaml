@@ -1,11 +1,17 @@
-at: 18feb6636bfe4dee3bae9b8cc915842c0f0650d0
+at: 1accde9b01b393549d295106a0284766bb54157b
 first:
   - path: website/main.py
-    why: Drops Pico and FastHTML CDN scripts
+    why: Drops Pico, data-theme, and FastHTML CDN scripts
   - path: website/static/style.css
-    why: Resets removed; Pico's five base styles inlined
+    why: Pico resets removed; base styles and focus rings unified
   - path: website/tests/e2e/test_faces.py
-    why: Same-origin request assertion
+    why: Same-origin request assertion across seven routes
+  - path: website/tests/test_accessibility.py
+    why: Checks focus outline and unchanged box-shadow
+  - path: website/tests/e2e/test_download.py
+    why: Checks mono face, fit, and inherited copy button styles
+  - path: website/tests/e2e/test_docs.py
+    why: Checks mobile wrapping of long inline commands
 hide:
   - path: docs/dev/index.html
     why: Regenerated copy of style.css

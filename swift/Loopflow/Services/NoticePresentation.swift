@@ -3,6 +3,17 @@ import LoopflowDesign
 import AppKit
 import SwiftUI
 
+struct NoticeHold: ViewModifier {
+    let notice: Notice
+    let center: NoticeCenter
+
+    func body(content: Content) -> some View {
+        content.onHover { hovering in
+            if notice.machine != nil { center.setHeld(hovering, for: notice.id) }
+        }
+    }
+}
+
 struct NoticePresentation: ViewModifier {
     let pill: NoticePill?
     @State private var hasWindow = false
@@ -149,6 +160,52 @@ private struct NoticeWindowHost: NSViewRepresentable {
 }
 #else
 import SwiftUI
+import UIKit
+
+struct NoticeHold: ViewModifier, UIGestureRecognizerRepresentable {
+    let notice: Notice
+    let center: NoticeCenter
+
+    func body(content: Content) -> some View {
+        if notice.machine != nil {
+            content.gesture(self)
+        } else {
+            content
+        }
+    }
+
+    func makeUIGestureRecognizer(context: Context) -> NoticeTouchHoldRecognizer {
+        NoticeTouchHoldRecognizer()
+    }
+
+    func handleUIGestureRecognizerAction(_ press: NoticeTouchHoldRecognizer, context: Context) {
+        changed(press.state)
+    }
+
+    func changed(_ state: UIGestureRecognizer.State) {
+        switch state {
+        case .began: center.setHeld(true, for: notice.id)
+        case .ended, .cancelled, .failed: center.setHeld(false, for: notice.id)
+        default: break
+        }
+    }
+}
+
+/// Observe touch-down through release or cancellation alongside Copy and the action button.
+final class NoticeTouchHoldRecognizer: UILongPressGestureRecognizer, UIGestureRecognizerDelegate {
+    init() {
+        super.init(target: nil, action: nil)
+        minimumPressDuration = 0
+        allowableMovement = .greatestFiniteMagnitude
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+        delegate = self
+    }
+
+    func gestureRecognizer(_ gesture: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+}
 
 struct NoticePresentation: ViewModifier {
     let pill: NoticePill?

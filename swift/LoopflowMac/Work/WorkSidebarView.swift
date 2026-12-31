@@ -379,21 +379,7 @@ private struct WorkSidebarRow: View {
             .onDrop(of: WorkDrop.types, isTargeted: $dropTargeted) { providers in
                 let drops = providers.compactMap(WorkDrop.load)
                 guard !drops.isEmpty else { return false }
-                Task {
-                    var failure: (any Error)?
-                    var confirmation: Notice?
-                    for drop in drops {
-                        do {
-                            try await window.stageDrop(try await drop.value, onto: entry.id)
-                            confirmation = window.notices.event
-                        }
-                        catch { failure = error }
-                    }
-                    if let failure {
-                        let text = [confirmation?.text, failure.localizedDescription].compactMap { $0 }.joined(separator: " · ")
-                        window.notices.post(Notice(text, action: confirmation?.action))
-                    }
-                }
+                Task { await window.stageDrops(drops, onto: entry.id) }
                 return true
             }
     }

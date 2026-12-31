@@ -212,7 +212,7 @@ struct MobileReviewView: View {
         // The creation receipt can arrive before work.ls catches up.
         Task {
             do { openWork(try await feed.client.work(id: id)) }
-            catch { feed.notices.post(Notice(machineConnectionMessage(error).line, key: "review-open")) }
+            catch { feed.notices.post(Notice("Work couldn’t be opened", failure: machineConnectionMessage(error), key: "review-open")) }
         }
     }
 }

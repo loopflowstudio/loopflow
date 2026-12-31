@@ -10,14 +10,14 @@ enum WorkDrop: Sendable {
     static let types: [UTType] = [.fileURL, .image, .url, .utf8PlainText]
     static let textLimit = 32_768
 
-    enum Failure: LocalizedError {
+    enum Failure: StructuredError {
         case unreadable, unsupportedURL, tooLarge
 
-        var errorDescription: String? {
+        var failure: FailureText {
             switch self {
-            case .unreadable: "Could not read the drop."
-            case .unsupportedURL: "Drop a file, HTTP, or HTTPS link."
-            case .tooLarge: "A staged draft can contain up to 32 KiB of text."
+            case .unreadable: .sentence("Could not read the drop.")
+            case .unsupportedURL: .sentence("Drop a file, HTTP, or HTTPS link.")
+            case .tooLarge: .sentence("A staged draft can contain up to 32 KiB of text.")
             }
         }
     }

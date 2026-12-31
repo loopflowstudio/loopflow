@@ -4,6 +4,16 @@ import Testing
 
 @MainActor
 struct ChatCheckpointTests {
+    @Test func aLostOrUnreadableReplyLeavesTheWriteLocallyUnconfirmed() async {
+        let unconfirmed = UnconfirmedWrite("The Machine did not confirm your reply.")
+        await #expect(throws: unconfirmed) {
+            try await CheckpointReplyResult.read { throw URLError(.networkConnectionLost) }
+        }
+        await #expect(throws: unconfirmed) {
+            try await CheckpointReplyResult.read { ServerAnswer(result: RawJSON(Data("null".utf8)), revisions: nil) }
+        }
+    }
+
     @Test func aHeldAnswerUsesItsOriginalGenerationOnceAndShowsTheWinner() async throws {
         let checkpoint = try stop()
         let target = WaitingStop(machine: "Mini", work: WorkId("task_fixture"), checkpoint: checkpoint)
@@ -30,12 +40,13 @@ struct ChatCheckpointTests {
         let origin = NoticeCenter()
         let other = NoticeCenter()
         let refuse: CheckpointReply.Submit = { _, _, _ in
-            throw ServerError(code: "invalid", failure: .sentence("Choice unavailable"), data: .null)
+            throw ServerError(code: "invalid", failure: .sentence("Choice unavailable", machine: "stale generation"), data: .null)
         }
         await reply.submit("choice-0", connected: false, notices: origin, reply: refuse)
         await reply.submit("choice-1", connected: false, notices: other, reply: refuse)
         await reply.sendHeldAnswer(reply: refuse)
-        #expect(origin.current?.text == "Choice unavailable")
+        #expect(origin.current?.text == "Reply couldn’t be sent: Choice unavailable")
+        #expect(origin.current?.machine == "stale generation")
         #expect(other.current == nil)
     }
 

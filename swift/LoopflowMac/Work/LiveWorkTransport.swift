@@ -321,9 +321,7 @@ actor LiveWorkTransport: WorkTransport {
                 delay = min(delay * 2, .seconds(4))
             }
         }
-        throw ServerError(code: ServerErrorCode.outcomeUnknown.rawValue,
-                          failure: .sentence("The server link was lost before the change was confirmed"),
-                          data: .null)
+        throw UnconfirmedWrite("The link to the Machine was lost before the change was confirmed.")
     }
 
     private nonisolated func readings<Value: Decodable & Sendable>(_ query: ServedRead)

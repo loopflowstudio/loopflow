@@ -1269,20 +1269,24 @@ Up** and **Abandon Children**. The Notice then offers **Reopen** for the
 parent only. Children stay moved or abandoned. **Reopen Work** works on both
 done and abandoned Work.
 
-If the Machine pauses briefly, edits still show immediately and flush once it
-reconnects. On Mobile and Desktop's Work memory editor, mutation controls
-disable after ~10 seconds offline until the connection returns; Desktop Task
-edits retry lost links up to a 60-second wall-clock cap before surfacing
-`outcome_unknown`.
+If the Machine disconnects briefly, Loopflow retries edits when it reconnects.
+Desktop retries Task edits for up to a minute. Mobile and Desktop’s Memory
+editor retry for up to a day and disable editing after about 10 seconds offline.
 
-In Desktop’s Memory editor and the iPhone Work list, a cancelled write or
-`outcome_unknown` means the change may have taken effect. The app rolls back
-the preview and rereads from the Machine. In Memory, “Note may not have been
-saved” appears and your draft reopens. Check the list before saving again.
+An unconfirmed edit may have taken effect. On either device, you might see
+“Release checklist may not have been completed.” If the Machine reports
+`outcome_unknown`, it also says “Inspect the affected work before retrying.”
 
-Notices for these edits show diagnostics like `database is locked` in monospace
-below the guidance. On Desktop, hover to keep the Notice open and right-click
-the diagnostic to **Copy** it. On iPhone, select the diagnostic directly.
+In the iPhone Work list and Desktop’s Memory editor, Loopflow rolls back the
+preview and rereads the list after a cancellation or an unconfirmed write.
+In Memory, “Note may not have been saved.” appears and your draft reopens.
+Check the list before saving again.
+
+Failure Notices name what failed and show diagnostics such as `database is
+locked` in monospace below the guidance. On Desktop, hover to keep the Notice
+open and right-click the diagnostic to **Copy** it. On iPhone, keep a finger
+on the Notice while reading or selecting the diagnostic. Lifting your finger
+restarts the six-second timer so you can tap **Copy**.
 See [Connect clients](server.md) for connection recovery.
 
 ### Repositories

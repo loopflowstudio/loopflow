@@ -1,0 +1,187 @@
+<h1>Concept review: diffs belong to a Workspace</h1>
+
+<p>
+  Area: checkout diffs and turn diffs, from the wire (<code>work.diff</code> / <code>work.changes</code>)
+  through <code>lf work diff</code>, Desktop Chat and Companion <strong>Changes</strong>, and Mobile.
+  Setup: one laptop running Desktop, one always-on Machine holding most checkouts, a phone.
+  This is a plan-stage review: no code exists on the branch yet, so every excerpt below is the code as it stands on <code>main</code>.
+</p>
+
+<p>
+  Verdict: the plan's central move is right and the code already half-believes it. Four places in the plan
+  kept a piece of the old Work-keyed shape alive under a new name. All four were reversible and are now
+  fixed in <code>.lf/scratch/plan.md</code>. Nothing needs a decision before <code>implement</code> starts.
+</p>
+
+<h2>Domain vs code concepts</h2>
+
+<table>
+  <thead>
+    <tr><th>Domain concept</th><th>Code today</th><th>Plan after this review</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>A diff is a fact about one checkout</strong> (a Workspace on a Machine).</td>
+      <td>Mismatch. The engine (<code>CheckoutComparison</code>) is already Work-free, but the only wire door is keyed by <code>(work_id, machine)</code>, so 19 of 109 live Workspaces on this Machine (the unbound ones) cannot be diffed at all.</td>
+      <td>Match. <code>workspace.diff</code> / <code>workspace.changes</code> keyed by <code>(workspace_id, machine)</code>, same shape and routing as <code>workspace.file.read</code>.</td>
+    </tr>
+    <tr>
+      <td><strong>A Workspace is addressed by one value</strong>, <code>WorkspaceAddress</code>.</td>
+      <td>Mismatch in Changes only. Files passes a <code>WorkspaceAddress</code>; Changes passes a Machine and guesses the Workspace (<code>ChangesScope</code>).</td>
+      <td>Match, after fix 1. The kickoff plan still split the address into two optional halves on the target.</td>
+    </tr>
+    <tr>
+      <td><strong>A chat has one checkout it reads from.</strong></td>
+      <td>Split. Pages and file completions use the Session's checkout (<code>files</code>); turn patches use the Work.</td>
+      <td>Match, after fix 2. The kickoff plan added a third, stricter resolver beside <code>files</code>.</td>
+    </tr>
+    <tr>
+      <td><strong>People name a Work; the system finds its Workspace.</strong></td>
+      <td>Hidden inside the server (<code>comparison_context</code>), reading the path and the base through two different queries.</td>
+      <td>Match, after fix 3. One CLI resolver, the Rust twin of Mobile's <code>placement(for:)</code>.</td>
+    </tr>
+    <tr>
+      <td><strong>A turn interval</strong> is two commit OIDs.</td>
+      <td>Match (<code>ViewAddress.Turn</code>).</td>
+      <td>Match. It stays <code>(before, after)</code>; the checkout sits beside it, not inside it.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>Biggest mismatch: an address in two halves</h2>
+
+<p>
+  The plan deletes <code>ChangesScope</code> because Changes "picks a <code>WorkspaceAddress</code> directly like Files".
+  Then it reshaped the navigation target to <code>.changes(machineId: String?, workspace: WorkspaceId?, turn:)</code>.
+  Two optionals make four states. Two of them mean something. The third (<code>machineId</code> set, <code>workspace</code> nil)
+  is exactly the question <code>ChangesScope</code> existed to answer, and it would have kept this branch of
+  <code>resolve</code> alive:
+</p>
+
+<lf-file path="swift/LoopflowMac/Work/WorkCompanionStore.swift" lines="117-128"></lf-file>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <p><strong>Today, and the kickoff plan with one more field</strong></p>
+    <lf-file path="swift/Loopflow/Models/ViewAddress.swift" lines="72-72"></lf-file>
+    <p>What someone sees: open a Work with checkouts on two Machines, get "Choose a Machine", pick one, and if that Machine has two Workspaces, a dead end:</p>
+    <lf-file path="swift/LoopflowMac/Work/WorkDetailView.swift" lines="109-111"></lf-file>
+  </div>
+  <div slot="after">
+    <p><strong>Proposed (now in plan.md)</strong></p>
+    <pre><code>case changes(checkout: WorkspaceAddress? = nil, turn: Turn? = nil)</code></pre>
+    <p>
+      <code>nil</code>: resolve for this page (target, then last pick, then the sole choice).
+      A value: this checkout. The dropdown lists Workspaces by <code>checkoutLabel</code> ("mini · branch"), as Files does,
+      sets <code>companion.checkout</code>, and drops any pinned turn. A turn jump from Chat carries the chat's own address.
+    </p>
+    <p>
+      On disk it still encodes <code>machineId</code> + <code>workspace</code>. A target saved before this change has only
+      <code>machineId</code> and decodes to <code>nil</code>: the visit reopens as a fresh one. <code>ViewAddress</code> has no Rust mirror
+      and no DTO fixture, so this costs nothing on the wire.
+    </p>
+  </div>
+</lf-component>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Changes target holds one optional WorkspaceAddress" recommendation="Fix here">
+  <p><em>This work. Applied to plan.md (Noun inventory, Companion row, pass 2).</em> See above. Reversible: Swift-only local state.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Turn cards use the chat's existing checkout, not a new stricter one" recommendation="Fix here">
+  <p><em>This work. Applied to plan.md; recorded as questions.md #8 because it replaces a kickoff rule.</em></p>
+  <p>
+    <code>chatActions</code> already computes the Session's checkout once and feeds it to pages and completions.
+    Only the two turn actions ignore it and ask the Work:
+  </p>
+  <lf-file path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="707-708"></lf-file>
+  <lf-file path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="747-759"></lf-file>
+  <p>
+    The kickoff plan added a second resolver ("the Session's <strong>own</strong> live Workspace only, never another checkout of the Work")
+    while Mobile's row in the same table fell back to the Work's Workspace. Two rules for one idea.
+    <code>files</code> is "own live Workspace, else the Work's sole one on this Machine", and for a turn interval that fallback is safe:
+    <code>before</code> and <code>after</code> are commit OIDs, so any checkout of the same repository returns the identical patch, and a checkout
+    of a different repository fails with Git's error and <strong>Retry patch</strong>. It cannot show a wrong diff.
+  </p>
+  <p>
+    What changes for a person: a Session whose own worktree was retired while its Work still has a checkout keeps its expandable
+    turn cards on Desktop, where the kickoff rule would have flattened them to plain meta lines.
+  </p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. lf work diff takes one path, local or remote" recommendation="Fix here">
+  <p><em>This work. Applied to plan.md (CLI row, Noun inventory, pass 1); questions.md #7.</em></p>
+  <p>
+    The kickoff plan gave the CLI a local branch (read the store directly) beside a remote branch
+    (<code>route_to</code> → <code>workspace.ls</code> → <code>workspace.diff</code>). <code>route_to</code> already returns <code>None</code> for "here" and a read with
+    <code>machine: None</code> runs in-process, so the remote branch is the whole command. With one resolver returning the
+    <code>Workspace</code> from <code>workspace.ls</code> (it carries <code>path</code>), the pager and <code>--difftool</code> stop needing their own store lookup:
+  </p>
+  <lf-file path="rust/loopflow/src/lf/commands/task_diff.rs" lines="18-23"></lf-file>
+  <lf-file path="rust/loopflow/src/lf/commands/task_diff.rs" lines="50-55"></lf-file>
+  <p>
+    <code>file_context</code> and <code>file_store</code> lose their last production callers and go with <code>comparison_context</code>.
+    <code>TaskCheckout</code> itself stays; landing and context still use it.
+  </p>
+  <p>
+    This also retires a quiet inconsistency rather than carrying it forward. Today the checkout path and the comparison base
+    come from two queries with different rules:
+  </p>
+  <lf-file path="rust/loopflow-storage/src/sqlite/children.rs" lines="1549-1554"></lf-file>
+  <lf-file path="rust/loopflow-storage/src/sqlite/children.rs" lines="1689-1690"></lf-file>
+  <p>After the change both come from one <code>WorkspaceRecord</code>.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. Plan named a path and a store call that do not exist" recommendation="Fix here">
+  <p><em>This work. Applied to plan.md.</em>
+    <code>commands/task_diff.rs</code> is <code>rust/loopflow/src/lf/commands/task_diff.rs</code>, and <code>store.live_workspaces()</code> takes no Work
+    (the per-Work query is the private <code>live_workspaces_in</code>). Finding 3 removes the need for either.
+  </p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="5. Three places pick a Work's Workspace" recommendation="Drop">
+  <p><em>Note, not a fix. In plan.md under Deferred findings.</em>
+    <code>store.task()</code> joins the home-repository Workspace, <code>task_checkout_in</code> takes any live row, and Mobile plus the new CLI
+    resolver take the first from <code>workspace.ls</code>. They only disagree for a Work with live Workspaces in two repositories on one Machine.
+    The live store: 109 live Workspaces, 90 bound, <strong>0</strong> Works with two, <strong>0</strong> outside their Work's repository. No real case.
+    If one appears, order <code>workspace.ls { work_id }</code> home repository first (separate outcome, a few lines).
+  </p>
+</lf-component>
+
+<lf-component name="decision" id="f6" title="6. base: &quot;parent&quot; on a read that knows no parent" recommendation="Drop">
+  <p><em>Separate outcome, small.</em>
+    On <code>workspace.diff</code>, <code>"parent"</code> means "this Workspace's <code>base_commit</code>". The word is a Task-era leftover.
+    Renaming it touches every Swift default and <code>--base parent</code> in docs and Skills. It is cheapest while protocol 66 is unshipped,
+    and still not worth widening this PR for.
+  </p>
+</lf-component>
+
+<lf-component name="decision" id="f7" title="7. A turn patch outlives its worktree, but has no address once every checkout is gone" recommendation="File Task">
+  <p><em>Separate outcome; already listed under Exclusions, reworded.</em>
+    <code>refs/lf/turns/</code> and their commits live in the repository's shared store. Finding 2 covers the common case
+    (the Work still has a checkout). When no checkout of that repository is live on the Machine, the card goes flat even though Git still has
+    the patch. Closing that needs a Session- or repository-keyed read: one new wire operation, and a decision on what owns a repository-level read.
+  </p>
+</lf-component>
+
+<lf-component name="decision" id="f8" title="8. Files and Changes each remember a checkout" recommendation="Drop">
+  <p><em>Separate outcome, Desktop only.</em>
+    After this change <code>companion.checkout</code> (Files) and <code>.changes(checkout:)</code> both hold a <code>WorkspaceAddress</code>. The plan keeps them
+    in step through the dropdown. Whether <code>.files</code> should carry its checkout on the target too, so the store field disappears and
+    back/forward restores it, is a real simplification with no failing case behind it today.
+  </p>
+</lf-component>
+
+<h2>Constraints checked and kept</h2>
+
+<ul>
+  <li><strong>Replace, do not add (protocol 66 exact match).</strong> Follows protocols 63 and 65 for files. Scripts parsing <code>lf work diff --json</code> lose <code>work_id</code> and <code>identifier</code>; the caller passed the Work, so nothing is unrecoverable. <strong>Not undoable once shipped</strong> in the sense that 65 clients must update, which recorded direction already accepts for every bump.</li>
+  <li><strong>No identity echoed on replies.</strong> Matches <code>WorkspaceFileSnapshot</code>. No reader uses it.</li>
+  <li><strong><code>lf work diff</code> survives</strong> rather than becoming <code>lf ws diff</code>. People and the <code>tour</code> Skill name a Work. Its distinct behavior is the Work → Workspace hop.</li>
+  <li><strong>Unbound pages get Changes without line notes.</strong> Notes are keyed by Work; <code>pageOwner</code> returning <code>nil</code> is the honest absence.</li>
+</ul>
+
+<h2>Open questions</h2>
+
+<p>None that block. Findings 1 to 4 are in the plan; 5 to 8 wait for <code>ship-review</code>. If finding 2 reads wrong to you, the undo is one line and is written out in questions.md #8.</p>

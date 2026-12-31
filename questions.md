@@ -1,32 +1,57 @@
-# 24ab2c — open questions and assumptions
+# 24ab2c — assumptions and resolved probes
 
-## Assumed (reversible; say so if wrong)
+## Resolved during kickoff
 
-1. **Replace, not add.** The brief says "Add … endpoints". The plan retires
-   `work.diff`/`work.changes` in the same protocol bump, following protocols 63
-   and 65 for files. Fallback if the CLI seam (slice 1) is costly: keep
-   `work.*` for `lf work diff` only and file its removal as a Task. That
-   fallback forces either twin reply types or a nullable `work_id`.
-2. **Replies carry no identity.** `identifier` and `work_id` are dropped and no
-   `workspace_id` is echoed. No Swift reader uses them; scripts reading
-   `lf work diff --json` lose two keys.
-3. **Unbound Workspace pages get the Changes mode.** The brief names the turn
-   card and "open Changes"; opening Changes on an unbound page needs the mode to
-   exist there, so it shows on the strip for every page with a checkout.
-4. **Notes stay Work-only.** Line notes in Changes and on cards need a review
-   queue, which is keyed by Work. Unbound checkouts are read-only diffs.
+- **`parent` base_commit equality:** Verified in
+  `rust/loopflow-storage/src/sqlite/children.rs` (`TASK_JOINS` / `TASK_SELECT`)
+  that `store.task()` already reads `COALESCE(c.base_commit, '')` from
+  `workspaces`, not `tasks.base_commit`. Probed `~/.lf/loopflow.db`: 90 live
+  bound Workspaces, 0 empty `workspaces.base_commit`. Reading `parent` from
+  `WorkspaceRecord.base_commit` matches existing behavior identically.
+- **Ordering with `03042e`:** Confirmed `03042e` is already completed and
+  merged (`ef45c9e01c`, PR #2434). `ChangesScope` and its `.ambiguous` state
+  are deleted in this Task rather than deferred.
+- **Remote CLI seam (`lf work diff` across Machines):** Verified
+  `Read::WorkspaceList` routes `OnWork` via `PeerRead`, and `workspace.diff` /
+  `workspace.changes` route `OnMachine` via `explicit_peer` (`Request` over
+  SSH, identical to `workspace.file.read`), with `send_as` automatically using
+  `request.upload` for large escaped drafts.
 
-## Open
+## Headless choices made (reversible)
 
-1. **A Work with several live Workspaces on one Machine.** `lf work diff`
-   takes the first row today. Plan keeps that. Should it refuse and list them,
-   or prefer the one containing the cwd?
-2. **Expired snapshots.** After 64 captures or 14 days a card's OIDs are gone
-   and the card shows Git's raw `rev-parse` error. Worth a `not_found` with a
-   reason the card can word as "This snapshot expired"? Not in this plan.
-3. **`parent` equality.** The plan reads `parent` from
-   `workspaces.base_commit`; `work.diff` read `tasks.base_commit`. Not verified
-   that they always agree for a bound Workspace. Slice 2 should assert it on a
-   real store copy before deleting the old path.
-4. **Ordering with 03042e.** It changes `WorkDetailView.changes` Machine
-   defaulting for Session pages. Whichever lands second rebases a few lines.
+1. **Replace, not add.** Retires `work.diff` / `work.changes` in protocol 66
+   instead of keeping duplicate endpoints (follows protocol 63/65 for files).
+2. **No identity echoed on diff replies.** `WorkspaceChangesSnapshot` and
+   `WorkspaceDiffSnapshot` drop `work_id` and `identifier` without adding
+   `workspace_id`. No Swift reader consumes them; scripts parsing `lf work diff
+   --json` lose those two keys.
+3. **`.changes(checkout: WorkspaceAddress?, turn:)`, not `machineId` plus an
+   optional `workspace`, and not a field on `ViewAddress.Turn`.** (Concept
+   review, plan stage.) One optional address has two states; two optional
+   halves have four, and the half-set one kept `ChangesScope`'s per-Machine
+   guess alive inside `resolve`. Persisted pre-66 targets with only `machineId`
+   decode to `checkout: nil`. Switching Workspace in the dropdown drops the
+   pinned turn.
+4. **Unbound Workspace/Session pages gain Changes in `CompanionMode`.**
+   `CompanionMode.modes(for: nil)` becomes `[.brief, .changes, .files]` so
+   **Open in Changes** has a mode on unbound pages. Line notes stay Work-only
+   (disabled when `pageOwner(files, asking:)` is `nil`).
+5. **`lf work diff <ID>` with multiple live Workspaces on one Machine.** Keeps
+   first-live-Workspace selection. Probed `~/.lf/loopflow.db` at concept
+   review: 109 live Workspaces, 19 unbound, 0 Works with two live Workspaces,
+   0 Workspaces outside their Work's repository. No real case; the
+   home-repository ordering idea waits in the plan's `## Deferred findings`.
+6. **Expired turn snapshots.** Keeps Git's `rev-parse` error message rather
+   than inventing a new error reason code in this Task.
+7. **One CLI path for `lf work diff`.** (Concept review.) Always `route_to` +
+   `workspace.ls` + `workspace.diff`, local or remote, instead of a local-store
+   branch beside a remote one. `file_context` / `file_store` go; pager and
+   `--difftool` take cwd from `Workspace.path`.
+8. **Turn cards read from the chat's existing `files` address on Desktop.**
+   (Concept review; replaces the kickoff rule "never falls back to another
+   checkout of `work`".) `checkouts(for: session)` already means "own live
+   Workspace, else the Work's" for pages and completions. A turn interval is
+   two commit OIDs, so a sibling checkout of the same repository returns the
+   same patch and a foreign one fails loudly. Mobile's planned fallback to
+   `row?.workspace` is then the same rule, not an exception. To undo: gate
+   `readPatch` on `presentation.status.value.workspaceId` being live.

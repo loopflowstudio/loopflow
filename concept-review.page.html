@@ -1,0 +1,118 @@
+<h1>Concept review — iPhone Notice placement (549eba, plan pass)</h1>
+
+<p>Area: where a Notice sits on Loopflow Mobile, for one iPhone at 390×844 pt talking to one Machine, with Desktop sharing <code>NoticeView</code>. No code exists yet (<code>HEAD</code> is the base), so this reviews <code>.lf/scratch/plan.md</code> against the code as it stands.</p>
+
+<p><strong>Verdict: the plan's direction holds.</strong> One real residue was found and written into the plan: the title claims one owner for placement, and the change delivers one owner for <em>side inset and sizing</em>. The gap from the edge stays bottom-only. Nothing blocks <code>implement</code>.</p>
+
+<section data-region="concepts">
+<h2>Domain vs code concepts</h2>
+<table>
+<thead><tr><th>Domain</th><th>Code today</th><th>After the plan</th></tr></thead>
+<tbody>
+<tr><td>One Notice per app on iPhone</td><td><code>NoticeCenter</code> on <code>feed.notices</code> — matches.</td><td>Unchanged.</td></tr>
+<tr><td>A Notice is a floating pill that hugs its content</td><td><code>NoticePill</code> hugs; <code>NoticeView.body</code> then stretches it to the whole host with a bottom-aligned fill frame that only Desktop's child-panel anchor needs. Every top-anchored iPhone host undoes it with <code>fixedSize</code>.</td><td>Matches. The fill frame lives in macOS <code>NoticePresentation</code>, beside the anchor that reads <code>bounds</code>.</td></tr>
+<tr><td>Clear of both screen edges</td><td>Desktop: <code>NoticePresentation</code> (<code>Spacing.xl</code>). iPhone: each host, by hand. <code>WorkPanelsView</code> sheets and the Waiting detail sheet forgot.</td><td>Matches. iOS <code>NoticePresentation</code> owns <code>Spacing.md</code>, symmetric with macOS.</td></tr>
+<tr><td>Which edge it floats at</td><td>Claimed twice. <code>NoticeView</code> says bottom (fill frame); Desktop hosts also say <code>.overlay(alignment: .bottom)</code>, a no-op; iPhone hosts say <code>.top</code> and fight the frame.</td><td>Matches on iPhone: the host's overlay alignment is the only say. Desktop keeps both, pixels unchanged.</td></tr>
+<tr><td>Air between the pill and its edge</td><td><code>.padding(.bottom, Spacing.xl)</code> and <code>.move(edge: .bottom)</code> inside <code>NoticeView.inline</code>.</td><td><strong>Still mismatched</strong> — see below. Three of four iPhone placements are top-anchored and get 0 pt of air plus 20 pt of dead padding underneath.</td></tr>
+</tbody>
+</table>
+</section>
+
+<section data-region="mismatch">
+<h2>Biggest mismatch: the edge moved to the host, the gap did not</h2>
+
+<p>The plan's diagnosis is right: Desktop geometry sits in the shared body. It applies that to one modifier. The same body carries two more bottom-only facts.</p>
+
+<lf-file path="swift/Loopflow/Services/Notice.swift" lines="147-172"></lf-file>
+
+<p>Line 150 goes to macOS. Lines 167–168 stay, and they are bottom-only too. What someone sees on iPhone after this change, per host:</p>
+
+<table>
+<thead><tr><th>Host</th><th>Edge</th><th>Air to that edge</th><th>Enters from</th></tr></thead>
+<tbody>
+<tr><td>Work list (<code>MobileDeckView</code>, <code>.list</code>)</td><td>bottom</td><td>20 pt</td><td>below — correct</td></tr>
+<tr><td>Waiting detail sheet (<code>MobileReadyView</code>)</td><td>bottom</td><td>20 pt</td><td>below — correct</td></tr>
+<tr><td>Work panels (<code>MobileDeckView</code>, chat/companion)</td><td>top + <code>HitTarget.touch</code></td><td>0 pt under the 44 pt header</td><td>below, sliding up over content</td></tr>
+<tr><td>Panel sheets (<code>WorkPanelsView</code>)</td><td>top</td><td>0 pt under the header <code>Divider()</code></td><td>below, sliding up over content</td></tr>
+</tbody>
+</table>
+
+<lf-component name="before-after">
+<div slot="before">
+<p><strong>Today</strong> — each host repairs the shared view.</p>
+<lf-file path="swift/LoopflowiOS/MobileDeckView.swift" lines="81-87"></lf-file>
+<lf-file path="swift/LoopflowiOS/WorkPanelsView.swift" lines="146-149"></lf-file>
+<lf-file path="swift/LoopflowiOS/MobileReadyView.swift" lines="93-101"></lf-file>
+</div>
+<div slot="after">
+<p><strong>Proposed by the plan</strong> (not yet written) — a host names an edge and what it must clear, nothing else.</p>
+<pre><code>// MobileDeckView
+.overlay(alignment: deck.resting == .list ? .bottom : .top) {
+    NoticeView(center: feed.notices)
+        .padding(.top, deck.resting == .list ? 0 : HitTarget.touch)
+}
+
+// WorkPanelsView sheet page
+.overlay(alignment: .top) { NoticeView(center: feed.notices) }
+
+// MobileReadyView detail sheet
+.overlay(alignment: .bottom) { NoticeView(center: feed.notices) }
+
+// NoticePresentation, iOS
+func body(content: Content) -> some View {
+    content.padding(.horizontal, Spacing.md)
+}</code></pre>
+</div>
+</lf-component>
+
+<p><strong>Recommendation.</strong> Build the plan as written; do not add an <code>edge:</code> parameter now. Two shapes were weighed:</p>
+<ul>
+<li><strong>Host owns the edge (plan).</strong> Deletions only, no new API, bare <code>NoticeView(center:)</code> cannot regress. Cost: the gap and the entrance stay bottom-shaped.</li>
+<li><strong><code>NoticeView(center:, edge:)</code> owns edge, gap and entrance.</strong> Closes the residue, but restates the edge the overlay already names, or brings the fill frame back to iPhone.</li>
+</ul>
+<p>The first is smaller and its residue is visible in the captures this Task already produces. The rule written into the plan: if <code>notice-sheet-*</code> shows the pill touching the divider and it reads wrong, the air goes into <code>NoticeView.inline</code> (symmetric vertical padding), never back into a host — a host padding is the boilerplate this Task deletes.</p>
+</section>
+
+<section data-region="plan-checks">
+<h2>Plan claims checked against the code</h2>
+<ul>
+<li><strong>Dropping <code>fixedSize</code> is safe.</strong> <code>NoticeLayout.sizeThatFits</code> already proposes <code>height: nil</code>, so the pill hugs without help once the fill frame is gone. <code>fixedSize</code> only ever undid line 150.</li>
+<li><strong>Deck pixels hold.</strong> A hugging pill centred by the overlay lands at the same x as a pill centred inside a full-width frame: <code>12 + (W − 24 − w) / 2</code> both ways. The 0-diff target in Pass 2 is sound for <code>notice-*</code> deck captures and <code>mobile-review-*</code>.</li>
+<li><strong>Desktop tree is unchanged.</strong> <code>NoticeWindowHost.Anchor.position()</code> sizes the panel from <code>bounds</code>, so the anchor must fill the window. Putting the fill frame on the macOS <code>ZStack</code> keeps <code>ZStack → frame</code> exactly as now.</li>
+<li><strong>Waiting detail sheet needs the explicit <code>.bottom</code>.</strong> It is the one host that relied on the fill frame for placement; without the edit it would jump to the centre of the sheet. The <code>notice-ready-sheet-*</code> capture is the check that earns its keep.</li>
+<li><strong><code>detailSheet(_:)</code></strong> follows <code>detail(_:)</code>, which tests already call 20-odd times. A function extraction, not a test-only parameter.</li>
+</ul>
+</section>
+
+<section data-region="findings">
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="Top-anchored Notices get no air and enter from the wrong side" recommendation="Fix here">
+<p><em>This work, only if the captures say so.</em> Panels and panel sheets sit flush under their header with 20 pt of invisible padding below, and slide up from underneath. Pre-existing, but this Task ships the first sheet captures that show it. Fix in the owner: <code>.padding(.vertical, Spacing.xl)</code> (or a smaller token) in <code>NoticeView.inline</code>. That moves <code>mobile-review-*</code> and panel captures, so the 0-diff target then applies to list captures only. Reversible. Recorded in the plan under <code>## Deferred findings</code> and as a rule in Pass 2.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="Plan title overclaims" recommendation="Fix here">
+<p><em>This work — applied.</em> "One owner for iPhone Notice placement" now reads as one owner for side inset and sizing, with the edge on the host and the gap named as bottom-only. Noun inventory gains a row for the edge gap and entrance.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="One Notice per app, one host per presentation layer" recommendation="Drop">
+<p><em>Separate outcome, not filed.</em> Desktop puts the pill in a child window above everything; iPhone mounts a <code>NoticeView</code> per layer and a sheet without one hides the Notice. A pass-through <code>UIWindow</code> host would delete all three iPhone hosts, at the cost of teaching one window which edge is free under every sheet, keyboard and header (days, plus new capture plumbing). No real case was found: New Work, Machine connection and the model switcher post nothing to <code>feed.notices</code> while up — New Work reports its failures in the sheet. Revisit when a hostless sheet first swallows a Notice.</p>
+</lf-component>
+
+<h3>Notes</h3>
+<ul>
+<li>With a panel sheet up, the deck's <code>NoticeView</code> and the sheet's are both mounted on one <code>NoticeCenter</code>, so two expiry tasks run. <code>expire(_:)</code> is guarded by <code>posted</code>, so the second is a no-op. Nothing to do.</li>
+<li>Desktop hosts keep a redundant <code>.overlay(alignment: .bottom)</code> around a view that fills the window. Harmless and out of this Task's pixels.</li>
+</ul>
+</section>
+
+<section data-region="open">
+<h2>Open questions</h2>
+<p>None that cannot be undone. The one judgment left is visual and waits for Pass 2 captures:</p>
+<div data-choice="q1" data-label="Top-anchored Notice air">
+<p>1. Under a sheet header or panel header, should the pill (a) stay flush as today, or (b) get the same air it has above the bottom edge?</p>
+<button data-value="a">a — flush, as today</button>
+<button data-value="b">b — add air in NoticeView</button>
+</div>
+<p>Headless default: (a), keeping deck pixels at 0 drift, unless the <code>notice-sheet-*</code> captures show the pill's border merging with the divider.</p>
+</section>

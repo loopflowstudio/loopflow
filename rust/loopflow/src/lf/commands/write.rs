@@ -437,10 +437,10 @@ writes! {
         work_id: WorkId,
         #[serde(deserialize_with = "Option::deserialize")]
         children: Option<loopflow_storage::sqlite::children::ChildChoice>,
-    } => String;
+    } => loopflow_execution::ops::task::AbandonOutcome;
     { work_id, children } => loopflow_execution::ops::task::task_abandon(
         &work_repository(work_id)?, work_id.as_str(), false, children.as_ref(), None,
-    )?.label,
+    )?,
 
     /// `lf work edit`: a new brief, a new position in its Project, or both.
     #[serde(rename = "work.update")]

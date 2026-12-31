@@ -1363,11 +1363,15 @@ If a new child blocks either action, Mobile clears any completion Notice and
 asks again with the updated list. If no children remain, Mobile shows the
 original refusal and stops.
 
-On both platforms, abandoning Work closes its PRs and deletes its branches
-when [cleanup](work.md#end-work) succeeds. A dirty checkout or running Session
-can block cleanup. Cancellation still takes effect and neither app reports
-retained checkouts. **Reopen** restores only the parent. Children stay moved,
-done, or abandoned.
+Abandoning Work cancels it even if [cleanup](work.md#end-work) can’t finish.
+Desktop and Mobile post a Notice only when cleanup is incomplete for selected
+Work. The Notice excludes descendants abandoned through the parent.
+
+Desktop counts multiple affected rows in one Notice, for example
+`Canceled, but cleanup didn’t finish for 2 Work. Checkouts, branches or PRs may remain.`
+Rows that failed to cancel stay open and selected.
+
+**Reopen** restores only the parent. Children stay moved, done, or abandoned.
 
 If the Machine disconnects briefly, Loopflow retries edits when it reconnects.
 Desktop retries Task edits for up to a minute. Mobile and Desktop’s Memory

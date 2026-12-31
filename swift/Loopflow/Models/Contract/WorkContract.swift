@@ -23,6 +23,24 @@ public enum WorkEnding: String, Codable, Sendable {
     case abandon
 }
 
+public struct AbandonOutcome: Codable, Sendable {
+    public let label: String
+    public let cleaned: Bool
+
+    private enum CodingKeys: String, CodingKey, CaseIterable { case label, cleaned }
+
+    public init(label: String, cleaned: Bool) {
+        self.label = label
+        self.cleaned = cleaned
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        label = try fields.decode(String.self, forKey: .label)
+        cleaned = try fields.decode(Bool.self, forKey: .cleaned)
+    }
+}
+
 /// The part of work.complete that determines the Notice and whether Undo is safe.
 public struct TaskCompletionReceipt: Codable, Sendable {
     public let pending: String?

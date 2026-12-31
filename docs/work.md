@@ -1526,6 +1526,9 @@ click **Abandon…** in the triage bar.
 In Loopflow Mobile, choose **Abandon Work…** in `···`. Both apps always ask
 for confirmation and offer the same choices for open children.
 
+When cleanup doesn’t finish for the selected Work, both apps post a Notice such as
+`LOO-19 is canceled, but cleanup didn’t finish. Its checkout, branch or PR may remain.`
+
 ## Memory
 
 Record decisions, constraints, and dead ends on any Work with `lf memory`.

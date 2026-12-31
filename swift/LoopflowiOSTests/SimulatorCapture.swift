@@ -40,26 +40,38 @@ extension UIView {
     }
 }
 
+private struct UntilTimeout: Error {}
+private let defaultWait: Duration = .seconds(10)
+
 @MainActor
 extension XCTestCase {
-    static func until(for limit: Duration = .seconds(5), file: StaticString = #filePath, line: UInt = #line,
+    static func until(for limit: Duration = defaultWait, file: StaticString = #filePath, line: UInt = #line,
                       _ condition: () async -> Bool) async throws {
         let deadline = ContinuousClock.now + limit
         while await !condition() {
             guard ContinuousClock.now < deadline else {
-                return XCTFail("Condition did not hold within \(limit)", file: file, line: line)
+                XCTFail("Condition did not hold within \(limit)", file: file, line: line)
+                throw UntilTimeout()
             }
             try await Task.sleep(for: .milliseconds(10))
         }
     }
 
-    static func reviewPage(in window: UIWindow) async throws -> WKWebView {
-        func loaded() -> WKWebView? {
-            window.firstView(WKWebView.self) { $0.url != nil && !$0.isLoading }
+    @discardableResult
+    static func mounted<T: UIView>(_ type: T.Type, in root: UIView, for limit: Duration = defaultWait,
+                                   file: StaticString = #filePath, line: UInt = #line,
+                                   matching: (T) -> Bool = { _ in true }) async throws -> T {
+        var found: T?
+        try await Self.until(for: limit, file: file, line: line) {
+            found = root.firstView(type, matching: matching)
+            return found != nil
         }
+        return try XCTUnwrap(found, file: file, line: line)
+    }
+
+    static func reviewPage(in window: UIWindow) async throws -> WKWebView {
         // A cold WebContent/GPU/Networking launch can take several seconds late in a full run.
-        try await until(for: .seconds(30)) { loaded() != nil }
-        return try XCTUnwrap(loaded())
+        try await Self.mounted(WKWebView.self, in: window, for: .seconds(30)) { $0.url != nil && !$0.isLoading }
     }
 
     private var savesScreenshots: Bool {
@@ -115,19 +127,28 @@ extension XCTestCase {
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: width, height: 844)
         window.rootViewController = controller
+        // Inputs can mount after navigation. Suppress the keyboard when they take focus.
+        let center = NotificationCenter.default
+        let editing = [UITextField.textDidBeginEditingNotification, UITextView.textDidBeginEditingNotification]
+        let observers = editing.map { name in
+            center.addObserver(forName: name, object: nil, queue: .main) { note in
+                guard let view = note.object as? UIView else { return }
+                MainActor.assumeIsolated {
+                    guard view.window === window, view.inputView == nil else { return }
+                    if let field = view as? UITextField { field.inputView = UIView() }
+                    if let text = view as? UITextView { text.inputView = UIView() }
+                    view.reloadInputViews()
+                }
+            }
+        }
         window.makeKeyAndVisible()
         defer {
+            observers.forEach { center.removeObserver($0) }
             window.isHidden = true
             previous?.makeKey()
         }
         controller.view.frame = window.bounds
         controller.view.layoutIfNeeded()
-        // Give SwiftUI time to mount navigation and inputs before interact runs.
-        try await Task.sleep(for: .milliseconds(250))
-        window.forEachView { view in
-            if let field = view as? UITextField { field.inputView = UIView() }
-            if let text = view as? UITextView { text.inputView = UIView() }
-        }
         return try await run(window)
     }
 

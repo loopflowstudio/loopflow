@@ -33,7 +33,7 @@ pub fn run(cli: &Cli, cmd: &PageCommand) -> Result<()> {
     }
 }
 
-/// Open a compiled HTML review page in the browser, or print
+/// Open a review page in the browser, or print
 /// its loopback capability URL when headless or `--print` is passed.
 fn open(page: &Path, host: PageHost, print_only: bool) -> Result<()> {
     if is_page_source(page) {
@@ -67,7 +67,7 @@ fn open(page: &Path, host: PageHost, print_only: bool) -> Result<()> {
 }
 
 fn record_step_page(page: &Path, origin: Option<LfProcessId>) -> Result<()> {
-    if !scratch::is_compiled_page(page) {
+    if !scratch::is_review_page(page) {
         return Ok(());
     }
     // Direct Flow commands reach page show before journal admission.

@@ -30,7 +30,7 @@ pub(super) fn retain_from_checkout(id: &WorkId, checkout: &Path) {
 }
 
 fn retain(home: &Path, id: &str, checkout: &Path) -> Result<()> {
-    let pages = scratch::compiled_page_paths(checkout)?;
+    let pages = scratch::review_page_paths(checkout)?;
     if pages.is_empty() {
         return Ok(());
     }
@@ -56,7 +56,7 @@ fn retain(home: &Path, id: &str, checkout: &Path) -> Result<()> {
             };
             let other = total.saturating_sub(previous);
             let (html, modified) =
-                scratch::read_compiled_page(&source, &path, WORK_BYTES.saturating_sub(other))?;
+                scratch::read_review_page(&source, &path, WORK_BYTES.saturating_sub(other))?;
             files::publish_file(
                 &destination,
                 &path,
@@ -112,7 +112,7 @@ mod tests {
             (vec![path.to_owned()], false)
         );
         assert_eq!(
-            scratch::read_compiled_page(
+            scratch::read_review_page(
                 &File::open(root).unwrap(),
                 Path::new(path),
                 scratch::PAGE_BYTES
@@ -168,7 +168,7 @@ mod tests {
             ".lf/scratch/link/outside.html",
             ".lf/scratch/alias.html",
         ] {
-            assert!(scratch::read_compiled_page(
+            assert!(scratch::read_review_page(
                 &File::open(root).unwrap(),
                 Path::new(path),
                 scratch::PAGE_BYTES

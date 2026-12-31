@@ -58,7 +58,7 @@ pub(crate) fn save_new(checkout: &Path, path: &Path, bytes: &[u8]) -> anyhow::Re
     Ok(path)
 }
 
-pub fn is_compiled_page(path: &Path) -> bool {
+pub fn is_review_page(path: &Path) -> bool {
     path.file_name()
         .and_then(OsStr::to_str)
         .is_some_and(|name| {
@@ -77,15 +77,15 @@ fn open_page(root: &fs::File, path: &Path) -> anyhow::Result<(fs::File, fs::Meta
     Ok((file, meta))
 }
 
-pub(crate) fn read_compiled_page(
+pub(crate) fn read_review_page(
     root: &fs::File,
     path: &Path,
     remaining: u64,
 ) -> anyhow::Result<(String, SystemTime)> {
     relative_path(path)?;
     ensure!(
-        path.starts_with(DIRECTORY) && is_compiled_page(path),
-        "expected a compiled scratch page"
+        path.starts_with(DIRECTORY) && is_review_page(path),
+        "expected a scratch review page"
     );
     let (file, meta) = open_page(root, path)?;
     let limit = PAGE_BYTES.min(remaining);
@@ -101,7 +101,7 @@ pub(crate) fn read_compiled_page(
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct CompiledPage {
+pub(crate) struct ReviewPage {
     pub path: String,
     pub modified: i64,
     pub title: Option<String>,
@@ -113,7 +113,7 @@ pub fn page_title_text(text: &str) -> Option<String> {
     (!title.is_empty() && !title.contains(char::is_control)).then_some(title)
 }
 
-fn compiled_title(file: fs::File, path: &Path) -> Option<String> {
+fn review_page_title(file: fs::File, path: &Path) -> Option<String> {
     static TITLE: LazyLock<regex::bytes::Regex> = LazyLock::new(|| {
         regex::bytes::Regex::new(r"(?is-u)<title(?:\s[^>]*)?>(.*?)</title\s*>")
             .expect("title regex")
@@ -127,17 +127,17 @@ fn compiled_title(file: fs::File, path: &Path) -> Option<String> {
     (path.file_stem()? != title.as_str()).then_some(title)
 }
 
-pub(crate) fn compiled_page_paths(root: &Path) -> io::Result<Vec<PathBuf>> {
+pub(crate) fn review_page_paths(root: &Path) -> io::Result<Vec<PathBuf>> {
     let (files, _) = relative_files(root)?;
     Ok(files
         .into_iter()
-        .filter(|file| is_compiled_page(file))
+        .filter(|file| is_review_page(file))
         .map(|file| Path::new(DIRECTORY).join(file))
         .collect())
 }
 
-pub(crate) fn compiled_pages(root: &Path) -> io::Result<Vec<CompiledPage>> {
-    let paths = compiled_page_paths(root)?;
+pub(crate) fn review_pages(root: &Path) -> io::Result<Vec<ReviewPage>> {
+    let paths = review_page_paths(root)?;
     if paths.is_empty() {
         return Ok(Vec::new());
     }
@@ -148,7 +148,7 @@ pub(crate) fn compiled_pages(root: &Path) -> io::Result<Vec<CompiledPage>> {
             .as_ref()
             .and_then(|dir| open_page(dir, &path).ok())
         {
-            Some((file, meta)) => (meta.mtime(), compiled_title(file, &path)),
+            Some((file, meta)) => (meta.mtime(), review_page_title(file, &path)),
             // Unreadable pages still appear by filename.
             None => match fs::symlink_metadata(root.join(&path)) {
                 Ok(meta) if meta.is_file() => (meta.mtime(), None),
@@ -157,7 +157,7 @@ pub(crate) fn compiled_pages(root: &Path) -> io::Result<Vec<CompiledPage>> {
                 Err(error) => return Err(error),
             },
         };
-        pages.push(CompiledPage {
+        pages.push(ReviewPage {
             path: path.to_string_lossy().into_owned(),
             modified,
             title,
@@ -374,7 +374,7 @@ mod tests {
     use super::{ensure, read_scratch, write_scratch};
 
     #[test]
-    fn compiled_pages_read_only_the_title_in_the_first_four_kib() {
+    fn review_pages_read_only_the_title_in_the_first_four_kib() {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join(super::DIRECTORY);
         fs::create_dir_all(&dir).unwrap();
@@ -396,7 +396,7 @@ mod tests {
         fs::write(dir.join("source.page.html"), "<title>source</title>").unwrap();
         std::os::unix::fs::symlink(dir.join("a.html"), dir.join("alias.html")).unwrap();
 
-        let pages = super::compiled_pages(root.path()).unwrap();
+        let pages = super::review_pages(root.path()).unwrap();
         assert_eq!(pages.len(), 7);
         assert_eq!(pages[0].title.as_deref(), Some("A & B → <C>"));
         assert!(pages[1..].iter().all(|page| page.title.is_none()));

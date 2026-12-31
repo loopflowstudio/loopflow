@@ -132,7 +132,7 @@ struct FileMetadata {
 #[derive(Debug, Clone)]
 enum Answer {
     FileAccess(Option<FileAccess>),
-    ScratchPages(Result<Vec<crate::git::scratch::CompiledPage>, Failure>),
+    ScratchPages(Result<Vec<crate::git::scratch::ReviewPage>, Failure>),
     CheckoutFiles(Result<Arc<WorkspaceFileInventory>, Failure>),
     Output(Result<Output, Failure>),
     Tracked(Result<bool, Failure>),
@@ -279,7 +279,7 @@ impl Fact {
     fn observe(&self) -> Answer {
         match self {
             Self::ScratchPages(path) => {
-                Answer::ScratchPages(retained(crate::git::scratch::compiled_pages(path)))
+                Answer::ScratchPages(retained(crate::git::scratch::review_pages(path)))
             }
             Self::CheckoutFiles(path) => {
                 Answer::CheckoutFiles(retained(WorkspaceFileInventory::scan(path).map(Arc::new)))
@@ -1431,12 +1431,12 @@ fn absolute(path: &Path) -> PathBuf {
 pub(crate) fn retained_page(root: &Path, path: &Path) -> anyhow::Result<(String, SystemTime)> {
     use crate::git::scratch;
     let directory = crate::machine::files::open_directory(root)?;
-    scratch::read_compiled_page(&directory, path, scratch::PAGE_BYTES)
+    scratch::read_review_page(&directory, path, scratch::PAGE_BYTES)
 }
 
-pub(crate) fn scratch_pages(path: &Path) -> io::Result<Vec<crate::git::scratch::CompiledPage>> {
+pub(crate) fn scratch_pages(path: &Path) -> io::Result<Vec<crate::git::scratch::ReviewPage>> {
     let Answer::ScratchPages(answer) = read(Fact::ScratchPages(absolute(path))) else {
-        unreachable!("scratch pages returns compiled pages")
+        unreachable!("scratch pages returns review pages")
     };
     restored(answer)
 }

@@ -300,7 +300,7 @@ fn scan_scratch_files(root: &Path) -> std::io::Result<Vec<WorkspaceScratchFile>>
         .filter(|path| {
             let path = Path::new(path);
             path == tour
-                || scratch::is_compiled_page(path)
+                || scratch::is_review_page(path)
                 || path
                     .extension()
                     .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))

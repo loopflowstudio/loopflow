@@ -4948,7 +4948,7 @@ fn work_review_joins_live_pages_synced_landings_and_filed_follow_ups() {
 }
 
 #[test]
-fn work_review_retains_compiled_pages_and_fetches_remote_pr_body() {
+fn work_review_retains_review_pages_and_fetches_remote_pr_body() {
     use loopflow::lf::commands::read::Read;
     use loopflow_execution::ops::{task, workspace};
     use loopflow_model::id::WorkId;

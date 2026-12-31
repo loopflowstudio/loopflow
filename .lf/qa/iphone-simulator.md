@@ -3,9 +3,8 @@ Read when the change reaches the iOS app's screens and a Simulator on the Machin
 # Fixture screens on a disposable iPhone
 
 Run `--screenshots` headlessly without pairing a Machine. PNGs go to
-`.lf/scratch/screenshots/ios/`. For another capture, pass `--output DIR`
-or empty the directory first. The runner exits `2` before building if the
-destination isn't empty.
+`.lf/scratch/screenshots/ios/` (pass `--output DIR` or empty it first; the
+runner exits `2` before building if the destination isn't empty).
 
 ```sh
 uv run python scripts/test_ios.py --screenshots \
@@ -14,8 +13,7 @@ uv run python scripts/test_ios.py --screenshots \
   -only-testing:LoopflowiOSTests/SessionChatTests/testChatShowsCheckoutSnapshots
 ```
 
-To check repeatability, build once and capture twice. Expect `0 of 6 differ`
-for collapsed and open patches in Light, Dark and Terracotta.
+Build once and capture twice for repeatability (`0 of 6 differ` across Light, Dark, Terracotta):
 
 ```sh
 ( set -e; runs=$(mktemp -d .lf/scratch/screens.XXXXXX)
@@ -28,22 +26,27 @@ for collapsed and open patches in Light, Dark and Terracotta.
 ```
 
 For iOS or Desktop review, point `--write` at a new or empty directory outside
-both input trees. Sheets show base, head and a dimmed head with changes in
-magenta. Resized images appear side by side. The command exits `0` for a match,
-`1` for changed or missing files and `2` for errors. Changes to 16-bit pixels
-count even when the 8-bit previews match.
+both trees (sheets show base, head, and magenta diffs; exits `0` match, `1`
+diff/missing, `2` error; 16-bit pixel diffs count even when 8-bit previews match):
 
 ```sh
 uv run python scripts/diff_screenshots.py .lf/scratch/base .lf/scratch/head --write .lf/scratch/diff
 ```
 
-In `interact`, use `Self.until` for fetches, sheet transitions and scrolls.
-`HeldServer` starts with no snapshots. Call `showTurnDiffs(joining: turnKey)`
-to attach the patch to a visible turn. Without a key, only the skipped row
-appears. Pass the returned interval’s ID to `model.toggleExpanded(_:)` and
-wait for the `workspace.diff` revisions in `patchReads` before scrolling.
-The harness hides keyboards and blinking cursors and waits for 600 ms of
-identical pixels. After 4 s it fails and exports the last frame.
+`interact` runs after first layout while SwiftUI may still be mounting views.
+Use `Self.mounted(_:in:matching:)` for view lookups and `Self.until` for state;
+both poll every 10 ms for 10 s by default, then fail at the call site and throw
+`UntilTimeout`. An active `MobileDeckView` starts its own feed (wait for
+`feed.reading` to advance); an inactive deck stops it on mount, so calling
+`feed.start()` immediately can race that stop.
+
+`HeldServer` starts with no snapshots; call `showTurnDiffs(joining: turnKey)` to
+attach a patch (without a key, only the skipped row appears), toggle the returned
+interval ID, and wait for `workspace.diff` revisions in `patchReads` before
+scrolling.
+The harness suppresses software keyboards when a `UITextField` or `UITextView`
+takes focus, hides blinking cursors, and waits for 600 ms of identical pixels
+(failing after 4 s and exporting the last frame).
 
 For recovery selectors: `rg 'func test.*(Offline|Recovered|Hold|Winner)' swift/LoopflowiOSTests/SessionChatTests.swift`.
 For touch checks, match `SimulatorCapture.swift` (390 × 844 pt) and verify `axe describe-ui`
@@ -92,10 +95,9 @@ for captures, and `xcrun simctl ui "$U"` for `appearance dark` or `content_size 
 
 ## Disposable Tasks on the live Machine
 
-Give the clone a local bare origin and Git identity. New Work lists the
-Machine’s configured Repositories (`lf config get repositories --json`). In folder
-mode, put the clone in that folder. Set `graph: qa` in the clone’s `.lf/config.yaml`
-and use a Flow with no agent steps.
+Give the clone a local bare origin and Git identity. New Work lists configured
+Repositories (`lf config get repositories --json`; place the clone in that folder
+in folder mode). Set `graph: qa` in `.lf/config.yaml` with a no-agent Flow:
 
 ```yaml
 # .lf/flows/qa.yaml

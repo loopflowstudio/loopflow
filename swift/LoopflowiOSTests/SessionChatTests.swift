@@ -10,6 +10,13 @@ import XCTest
 @testable import LoopflowiOS
 @testable import LoopflowMobile
 
+private extension UINavigationBar {
+    func shows(_ title: String) -> Bool {
+        guard let navigation = delegate as? UINavigationController else { return false }
+        return topItem?.title == title && navigation.transitionCoordinator == nil
+    }
+}
+
 @MainActor
 final class SessionChatTests: XCTestCase {
     func testModelFilterTakesKeyboardFocus() async throws {
@@ -24,8 +31,7 @@ final class SessionChatTests: XCTestCase {
                                         selection: selection, close: {}, retry: {}, pick: { _, _ in })
             .environment(\.hardwareKeyboardConnected, true)
         try await capture(picker, name: "model-filter") { window in
-            let field = try XCTUnwrap(window.firstView(UITextField.self))
-            try await Self.until { field.isFirstResponder }
+            let field = try await Self.mounted(UITextField.self, in: window) { $0.isFirstResponder }
             field.insertText("17")
             try await Self.until { selection.highlighted == "pi:model-17" }
         }
@@ -44,8 +50,8 @@ final class SessionChatTests: XCTestCase {
         let actions = SessionChatActions(steer: { _, _, _ in throw CancellationError() },
             loadEarlier: {}, loadMore: { _ in }, retry: {}, openPullRequest: { _ in }, openLink: { _ in })
 
-        func type(_ text: String, in window: UIWindow, line: UInt = #line) throws {
-            let field = try XCTUnwrap(window.firstView(UITextField.self), line: line)
+        func type(_ text: String, in window: UIWindow, line: UInt = #line) async throws {
+            let field = try await Self.mounted(UITextField.self, in: window, line: line)
             assertTyping(field, .literal, line: line)
             field.insertText(text)
             XCTAssertEqual(field.text, text, line: line)
@@ -59,14 +65,14 @@ final class SessionChatTests: XCTestCase {
             // Mount each field with its layer already open so typing does not depend on a focus transition.
             model.openFind()
             try await capture(chat, name: "chat-find-\(theme.name)") { window in
-                try type("lf status", in: window)
+                try await type("lf status", in: window)
                 try await Self.until { model.find?.query == "lf status" && model.find?.current?.key == message.key }
             }
 
             model.closeFind()
             model.openCommandList()
             try await capture(chat, name: "chat-command-list-\(theme.name)") { window in
-                try type("find", in: window)
+                try await type("find", in: window)
             }
         }
     }
@@ -100,9 +106,9 @@ final class SessionChatTests: XCTestCase {
                 .environment(\.theme, theme).environment(\.colorScheme, theme.colorScheme)
                 .environment(\.palette, theme.palette)
             try await capture(chat, name: "chat-history-\(theme.name)") { window in
-                let scroll = try XCTUnwrap(window.firstView(UIScrollView.self) {
+                let scroll = try await Self.mounted(UIScrollView.self, in: window) {
                     $0.contentSize.height > $0.bounds.height
-                })
+                }
                 @MainActor func atBottom() -> Bool {
                     abs(scroll.bounds.maxY - scroll.contentSize.height - scroll.adjustedContentInset.bottom) < 1
                 }
@@ -471,7 +477,9 @@ final class SessionChatTests: XCTestCase {
             for (name, target) in [("list", ViewAddress.Target.review), ("landed", .landed(work: WorkId("merged")))] {
                 let review = fixture.review(.constant(target)).ground(.stage).scene(theme)
                 try await capture(review, name: "review-returned-\(name)-\(theme.name)", width: 375) { window in
-                    let scroll = try XCTUnwrap(window.firstView(UIScrollView.self) { !($0 is UITextView) })
+                    let scroll = try await Self.mounted(UIScrollView.self, in: window) {
+                        !($0 is UITextView) && $0.bounds.height > 0
+                    }
                     let withBanner = scroll.bounds.height
                     let reads = await fixture.server.reviewReads.count
                     feed.pendingChanges.linkLost()
@@ -553,7 +561,7 @@ final class SessionChatTests: XCTestCase {
 
     private static func scrollReview(_ page: WKWebView) async throws -> CGFloat {
         _ = try await page.evaluateJavaScript("window.scrollTo(0, 320)")
-        try await until { page.scrollView.contentOffset.y > 300 }
+        try await Self.until { page.scrollView.contentOffset.y > 300 }
         return page.scrollView.contentOffset.y
     }
 
@@ -636,11 +644,7 @@ final class SessionChatTests: XCTestCase {
             let view = fixture.review($selection.target).ground(.stage).scene(theme)
             try await capture(view, name: "review-peer-away-list-\(theme.name)", width: 375) { window in
                 // The layout and navigation checks only need a mounted browser.
-                func laidOutBrowser() -> WKWebView? {
-                    window.firstView(WKWebView.self) { $0.bounds.height > 0 }
-                }
-                try await Self.until { laidOutBrowser() != nil }
-                let page = try XCTUnwrap(laidOutBrowser())
+                let page = try await Self.mounted(WKWebView.self, in: window) { $0.bounds.height > 0 }
                 let height = page.bounds.height
                 await fixture.server.setPeerOnline(false)
                 try await Self.until { page.window === window && page.bounds.height < height }
@@ -949,8 +953,7 @@ final class SessionChatTests: XCTestCase {
         )
         let card = ChatPageCard(path: path, pages: pages)
         try await capture(card, name: "page-card-question") { window in
-            try await Self.until { window.firstView(UITextField.self) != nil }
-            let field = try XCTUnwrap(window.firstView(UITextField.self))
+            let field = try await Self.mounted(UITextField.self, in: window)
             assertTyping(field, .prose)
         }
     }
@@ -1194,31 +1197,24 @@ final class SessionChatTests: XCTestCase {
                 try await Self.until {
                     root.feed.reading > reading && root.feed.shown(in: nil).agents.count == agents.count
                 }
-                let bar = try XCTUnwrap(window.firstView(UINavigationBar.self))
-                let navigation = try XCTUnwrap(bar.delegate as? UINavigationController)
-                try await Self.until { bar.topItem?.title == "fixture" && navigation.transitionCoordinator == nil }
+                let bar = try await Self.mounted(UINavigationBar.self, in: window) { $0.shows("fixture") }
                 let workspace = try root.inspect().find(WorkPanelsView.self)
                 try workspace.find(ViewType.Button.self, where: { try $0.accessibilityIdentifier() == "task-agents" }).tap()
                 XCTAssertEqual(root.deck.workNavigationRevision, root.deck.agentsJump, name)
-                let arrivedAtRoot: (UINavigationBar) -> Bool = { $0 !== bar && Self.isRootWorkBar($0) }
-                try await Self.until { window.firstView(UINavigationBar.self, matching: arrivedAtRoot) != nil }
-                let rootBar = try XCTUnwrap(window.firstView(UINavigationBar.self, matching: arrivedAtRoot), name)
+                let rootBar = try await Self.mounted(UINavigationBar.self, in: window) {
+                    $0 !== bar && $0.shows("All repositories")
+                }
                 let rootNavigation = try XCTUnwrap(rootBar.delegate as? UINavigationController)
                 XCTAssertTrue(root.deck.agentsExpanded(at: nil), name)
                 let columns = size.isAccessibilitySize ? 1 : 2
                 let rows = 1 + (agents.count + columns - 1) / columns
                 let target = IndexPath(item: 1 + index / columns, section: 0)
-                @MainActor func expandedList() -> UICollectionView? {
-                    rootNavigation.view.firstView(UICollectionView.self) {
-                        $0.numberOfSections > 0 && $0.numberOfItems(inSection: 0) == rows
-                    }
-                }
-                try await Self.until {
-                    guard let presented = expandedList()?.layer.presentation() else { return false }
+                let list = try await Self.mounted(UICollectionView.self, in: rootNavigation.view) {
+                    guard $0.numberOfSections > 0, $0.numberOfItems(inSection: 0) == rows,
+                          let presented = $0.layer.presentation() else { return false }
                     let frame = presented.convert(presented.bounds, to: window.layer.presentation())
                     return frame.midX == window.bounds.midX
                 }
-                let list = try XCTUnwrap(expandedList(), name)
                 XCTAssertGreaterThan(list.contentOffset.y, 0, name)
                 let row = try XCTUnwrap(list.cellForItem(at: target),
                                        "\(name): expected \(target), visible \(list.indexPathsForVisibleItems), offset \(list.contentOffset)")
@@ -1229,10 +1225,6 @@ final class SessionChatTests: XCTestCase {
                 }
             }
         }
-    }
-
-    private static func isRootWorkBar(_ bar: UINavigationBar) -> Bool {
-        bar.topItem?.title == "All repositories" && (bar.delegate as? UINavigationController)?.transitionCoordinator == nil
     }
 
     func testJumpWithoutAnActiveTileScrollsOnlyIfThereIsAnAgentsHeading() async throws {
@@ -1247,15 +1239,15 @@ final class SessionChatTests: XCTestCase {
             let reading = root.feed.reading
             try await capture(root.scene(.light), name: working ? "work-agents-heading" : "work-no-agents") { window in
                 // The scene restarts Work observation on mount. Use its live reading.
-                try await Self.until {
-                    root.feed.reading > reading && root.feed.shown(in: nil).agents.map(\.id) == fleet
-                        && window.firstView(UINavigationBar.self, matching: Self.isRootWorkBar) != nil
+                let bar = try await Self.mounted(UINavigationBar.self, in: window) {
+                    $0.shows("All repositories") && root.feed.reading > reading
+                        && root.feed.shown(in: nil).agents.map(\.id) == fleet
                 }
-                let bar = try XCTUnwrap(window.firstView(UINavigationBar.self, matching: Self.isRootWorkBar))
                 let navigation = try XCTUnwrap(bar.delegate as? UINavigationController)
-                let list = try XCTUnwrap(navigation.view.firstView(UICollectionView.self))
                 let first = IndexPath(item: 0, section: 0)
-                try await Self.until { list.indexPathsForVisibleItems.contains(first) }
+                let list = try await Self.mounted(UICollectionView.self, in: navigation.view) {
+                    $0.indexPathsForVisibleItems.contains(first)
+                }
                 list.setContentOffset(CGPoint(x: 0, y: 700), animated: false)
                 list.layoutIfNeeded()
                 XCTAssertFalse(list.indexPathsForVisibleItems.contains(first))
@@ -1263,28 +1255,20 @@ final class SessionChatTests: XCTestCase {
                 let workspace = try root.inspect().find(WorkPanelsView.self).actualView()
                 workspace.showAgents()
                 if working { XCTAssertEqual(root.deck.workNavigationRevision, root.deck.agentsJump) }
-                @MainActor func arrivingList() -> UICollectionView? {
-                    let arrived = window.firstView(UINavigationBar.self) {
-                        (working ? $0 !== bar : $0 === bar) && Self.isRootWorkBar($0)
-                    }
-                    let controller = arrived?.delegate as? UINavigationController
-                    return controller?.view.firstView(UICollectionView.self)
+                let arrived = try await Self.mounted(UINavigationBar.self, in: window) {
+                    (working ? $0 !== bar : $0 === bar) && $0.shows("All repositories")
                 }
-                try await Self.until {
-                    guard let presented = arrivingList()?.layer.presentation() else { return false }
+                let controller = try XCTUnwrap(arrived.delegate as? UINavigationController)
+                try await Self.mounted(UICollectionView.self, in: controller.view) { rows in
+                    guard let presented = rows.layer.presentation() else { return false }
                     let frame = presented.convert(presented.bounds, to: window.layer.presentation())
-                    return abs(frame.midX - window.bounds.midX) < 1
-                }
-                if working {
+                    guard abs(frame.midX - window.bounds.midX) < 1 else { return false }
+                    guard working else { return true }
                     let expandedRows = 1 + (fleet.count + 1) / 2
-                    try await Self.until {
-                        guard let arrived = arrivingList(), arrived.numberOfSections > 0 else { return false }
-                        return arrived.numberOfItems(inSection: 0) == expandedRows
-                            && arrived.indexPathsForVisibleItems.contains(first)
-                    }
-                } else {
-                    XCTAssertEqual(list.contentOffset.y, offset)
+                    return rows.numberOfSections > 0 && rows.numberOfItems(inSection: 0) == expandedRows
+                        && rows.indexPathsForVisibleItems.contains(first)
                 }
+                if !working { XCTAssertEqual(list.contentOffset.y, offset) }
             }
         }
     }
@@ -1387,11 +1371,10 @@ final class SessionChatTests: XCTestCase {
             if scene == "waiting" { feed.filter = .waiting }
             let root = MobileDeckView(feed: feed, machineMenu: .fixture)
             root.deck.homePage = .work
-            let view = root.scene(theme, phase: .inactive)
+            let view = root.scene(theme)
                 .environment(\.dynamicTypeSize, scene == "large" ? .accessibility3 : .large)
             let name = scene == "agents" ? "work-agents-" + theme.name : "work-" + scene
             try await capture(view, name: name, width: 375) { window in
-                await feed.start()
                 try await Self.until { feed.reading > 0 }
                 if scene == "agents" {
                     let active = try XCTUnwrap(feed.shown(in: nil).agents.first)
@@ -1399,10 +1382,8 @@ final class SessionChatTests: XCTestCase {
                     root.deck.rest(on: .list)
                     root.deck.setAgentsExpanded(true, at: nil)
                 }
-                let bar = try XCTUnwrap(window.firstView(UINavigationBar.self))
                 let expected = scope.isEmpty ? "All repositories" : scope == HeldServer.repository ? "loopflow" : "LOO-1270"
-                let navigation = try XCTUnwrap(bar.delegate as? UINavigationController)
-                try await Self.until { bar.topItem?.title == expected && navigation.transitionCoordinator == nil }
+                try await Self.mounted(UINavigationBar.self, in: window) { $0.shows(expected) }
                 let shown = feed.shown(in: scope.isEmpty ? nil : WorkId(scope))
                 XCTAssertEqual(shown.agents.isEmpty, scene == "quiet", name)
                 if scene == "agents" {
@@ -1448,9 +1429,8 @@ final class SessionChatTests: XCTestCase {
             try await Self.until { feed.reading > 0 }
             root.deck.drag(deltaX: 300, width: 390)
             root.deck.endDrag(predictedRemainingX: 0, width: 390)
-            let bar = try XCTUnwrap(window.firstView(UINavigationBar.self))
+            let bar = try await Self.mounted(UINavigationBar.self, in: window) { $0.shows("LOO-1270") }
             let navigation = try XCTUnwrap(bar.delegate as? UINavigationController)
-            try await Self.until { bar.topItem?.title == "LOO-1270" && navigation.transitionCoordinator == nil }
             XCTAssertEqual(bar.items?.compactMap(\.title), ["All repositories", "loopflow", "flow", "LOO-1270"])
             XCTAssertEqual(bar.backItem?.title, "flow")
             navigation.popViewController(animated: true)
@@ -1473,7 +1453,7 @@ final class SessionChatTests: XCTestCase {
                                 scope: WorkId("project_delivery"), active: nil, agentsExpanded: .constant(false), stepIn: { _ in })
             .environment(\.dynamicTypeSize, .accessibility3)
         try await capture(list, name: "work-scrolled-large-text") { window in
-            let rows = try XCTUnwrap(window.firstView(UICollectionView.self))
+            let rows = try await Self.mounted(UICollectionView.self, in: window) { !$0.indexPathsForVisibleItems.isEmpty }
             let first = try XCTUnwrap(rows.indexPathsForVisibleItems.min())
             rows.setContentOffset(CGPoint(x: 0, y: rows.bounds.midY), animated: false)
             rows.layoutIfNeeded()

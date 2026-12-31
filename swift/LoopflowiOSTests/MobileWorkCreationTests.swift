@@ -211,9 +211,8 @@ final class MobileWorkCreationTests: XCTestCase {
         }
         XCTAssertEqual(buttons.count, 2)
         try XCTUnwrap(buttons.last).tap()
-        let deadline = ContinuousClock.now + .seconds(3)
-        while model.destinations?.repositories.last?.registration.launchable != true && ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
+        try await Self.until(for: .seconds(3)) {
+            model.destinations?.repositories.last?.registration.launchable == true
         }
         XCTAssertEqual(model.destinations?.selected?.id, .first)
         try picker.inspect().find(text: "/src/reports-api").find(ViewType.Button.self, relation: .parent).tap()
@@ -304,7 +303,7 @@ final class MobileWorkCreationTests: XCTestCase {
         }
         try await capture(NavigationStack { MobileRepositoryPicker(model: model) },
                           name: "repository-picker-search") { window in
-            let search = try XCTUnwrap(window.firstView(UITextField.self))
+            let search = try await Self.mounted(UITextField.self, in: window)
             XCTAssertTrue(search.becomeFirstResponder())
             search.insertText("experiments")
         }
@@ -333,11 +332,8 @@ final class MobileWorkCreationTests: XCTestCase {
             try? feed.forget()
         }
         await feed.start()
-        let deadline = ContinuousClock.now + .seconds(5)
         let workID = WorkId(HeldServer.task(3))
-        while (!feed.loaded || feed.submissions.note(for: workID) == nil) && ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await Self.until { feed.loaded && feed.submissions.note(for: workID) != nil }
         XCTAssertEqual(feed.submissions.note(for: workID), client.explanation)
         XCTAssertEqual(feed.submissions.rows.count, 2)
         let send = try feed.submissions.start(client.request("Review the new sidebar"))
@@ -587,7 +583,7 @@ final class MobileWorkCreationTests: XCTestCase {
                     .environment(\.theme, theme).environment(\.palette, theme.palette)
                     .environment(\.colorScheme, theme.colorScheme).environment(\.dynamicTypeSize, size)
                 try await capture(sheet, name: "agent-choice-\(theme.name)-\(size)") { window in
-                    let instructions = try XCTUnwrap(window.firstView(UITextView.self) { $0.isEditable })
+                    let instructions = try await Self.mounted(UITextView.self, in: window) { $0.isEditable }
                     assertTyping(instructions, .prose)
                     await model.submit { _ in XCTFail() }
                     XCTAssertEqual(model.agentChoices, client.agents)

@@ -12,14 +12,6 @@ import XCTest
 /// operation each button sends.
 @MainActor
 final class WorkActionsTests: XCTestCase {
-    private func until(_ condition: () async -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while await !condition() {
-            guard ContinuousClock.now < deadline else { return XCTFail("condition did not hold in time") }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-    }
-
     /// Opens `LOO-1`, taps `button` in its menu and answers what the Machine was sent.
     private func sent(by button: String, paused: Bool = false,
                       run: String? = nil, attended: Bool = false) async throws -> JSONValue {
@@ -28,7 +20,7 @@ final class WorkActionsTests: XCTestCase {
         let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         try await tap(button, in: feed)
-        try await until { await !server.commands.isEmpty }
+        try await Self.until { await !server.commands.isEmpty }
         let commands = await server.commands
         return try XCTUnwrap(commands.first)
     }
@@ -37,7 +29,7 @@ final class WorkActionsTests: XCTestCase {
         let root = MobileDeckView(feed: feed, machineMenu: .fixture)
         try root.inspect().find(button: "Work").tap()
         await feed.start()
-        try await until { feed.loaded }
+        try await Self.until { feed.loaded }
         let row = try XCTUnwrap(feed.row(WorkId(HeldServer.task(1))))
         root.deck.select(MobileWork(row))
         try root.inspect().find(WorkPanelsView.self).find(button: button).tap()
@@ -127,12 +119,12 @@ final class WorkActionsTests: XCTestCase {
         let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
-        try await until { feed.loaded }
+        try await Self.until { feed.loaded }
         let row = try XCTUnwrap(feed.row(WorkId(HeldServer.task(title == nil ? 2 : 5))))
         feed.complete(row)
         let completed = try XCTUnwrap(feed.notices.event)
         XCTAssertEqual(completed.text, "Completed \(title ?? "LOO-2")")
-        try await until { feed.notices.event?.id != completed.id }
+        try await Self.until { feed.notices.event?.id != completed.id }
         let failure = try XCTUnwrap(feed.notices.event)
         XCTAssertEqual(failure.machine, machine)
 
@@ -150,7 +142,7 @@ final class WorkActionsTests: XCTestCase {
         let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
-        try await until { feed.loaded }
+        try await Self.until { feed.loaded }
         let root = MobileDeckView(feed: feed, machineMenu: .fixture)
         let repository = try XCTUnwrap(feed.shown(in: nil).rows.first)
         root.deck.select(MobileWork(repository))
@@ -166,7 +158,7 @@ final class WorkActionsTests: XCTestCase {
         let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
-        try await until { feed.loaded }
+        try await Self.until { feed.loaded }
         let root = MobileDeckView(feed: feed, machineMenu: .fixture)
         let work = WorkId(HeldServer.task(1))
         let row = try XCTUnwrap(feed.row(work))
@@ -176,7 +168,7 @@ final class WorkActionsTests: XCTestCase {
         let workspace = try root.inspect().find(WorkPanelsView.self).actualView()
         try await ViewHosting.host(workspace) {
             // Proof is only read once the brief has rendered.
-            try await until { await server.requestCounts["work.proof"] == 1 }
+            try await Self.until { await server.requestCounts["work.proof"] == 1 }
             XCTAssertNoThrow(try workspace.inspect().find(button: "Pause"))
             feed.pendingChanges.linkLost()
             let unread = try XCTUnwrap(feed.row(work)?.unread)
@@ -188,9 +180,9 @@ final class WorkActionsTests: XCTestCase {
             XCTAssertThrowsError(try workspace.inspect().find(TaskStartFromMenu.self))
 
             root.deck.mode = .workflow
-            try await until { await server.requestCounts["run.ls"] != nil }
+            try await Self.until { await server.requestCounts["run.ls"] != nil }
             root.deck.mode = .brief
-            try await until { await server.requestCounts["work.proof"] == 2 }
+            try await Self.until { await server.requestCounts["work.proof"] == 2 }
             let counts = await server.requestCounts
             XCTAssertEqual(counts["work.show"], 1)
             XCTAssertEqual(counts["run.show"], 1)
@@ -204,7 +196,7 @@ final class WorkActionsTests: XCTestCase {
         let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         try await tap("Pause", in: feed)
-        try await until { feed.notices.event != nil }
+        try await Self.until { feed.notices.event != nil }
         XCTAssertEqual(feed.notices.event?.text, "sync may not have been paused. Check the Run.")
     }
 

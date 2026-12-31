@@ -84,3 +84,10 @@ The removed-checkout test saw a missing rename after_oid under concurrent
 build load. Both served tests now publish retained refs with git commit-tree
 and update-ref, preserving HEAD for the fork check. The recorder's deadline
 and its own capture tests remain unchanged.
+
+## Compress
+
+Kept the Session wire types and prompt file type separate. The shared Git
+parser now builds either directly. Desktop resolves the checkout for toolbar
+and preview together during rendering, and looks up the current note owner
+again when an asynchronous patch finishes.

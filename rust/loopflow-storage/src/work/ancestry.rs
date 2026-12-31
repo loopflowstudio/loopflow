@@ -47,10 +47,10 @@ pub(crate) fn full_lineage(start: &str) -> String {
 /// All descendants, including ended Work whose records still belong here.
 pub(crate) fn subtree(root: &str) -> String {
     format!(
-        "WITH RECURSIVE subtree(id,repository,depth,parent) AS (
-            SELECT id,repository_id,0,parent_task_id FROM tasks WHERE id={root}
+        "WITH RECURSIVE subtree(id,repository,depth) AS (
+            SELECT id,repository_id,0 FROM tasks WHERE id={root}
             UNION ALL
-            SELECT t.id,t.repository_id,b.depth+1,t.parent_task_id FROM subtree b
+            SELECT t.id,t.repository_id,b.depth+1 FROM subtree b
             CROSS JOIN tasks t ON t.parent_task_id=b.id WHERE t.repository_id=b.repository
         )"
     )

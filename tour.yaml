@@ -1,0 +1,12 @@
+at: 46439eb80dda7bfd80ea05a7eaeb54765b8e8e40
+first:
+  - path: scripts/check_migrations.py
+    why: shared executor with DROP NOT NULL fallback
+  - path: scripts/check_architecture.py
+    why: uses the shared executor
+  - path: python/tests/test_check_migrations.py
+    why: fallback and parity tests
+  - path: python/tests/test_architecture.py
+  - path: .github/workflows/ci.yml
+    why: comment rewording only
+  - path: scripts/due_removals.py

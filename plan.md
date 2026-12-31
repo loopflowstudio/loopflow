@@ -2,7 +2,7 @@
 
 ## Outcome & demo
 
-Every page on `loopflow.studio` (`/`, `/studio`, `/etude`, `/fantasia`, `/about`, `/download`, `/docs/*`, `/architecture/*`, and 404) loads without `@picocss/pico@latest`, without Pico's inline `--pico-font-size` `<style>`, without `data-theme="light"` on `<html>`, and without the CSS resets that existed only to undo Pico. The 5 base styles Pico previously supplied (`h4` in docs, `code` font inside `.install-code`, `.copy-btn` font/color, `.install-option h2` line-height, and `.docs-content pre code` block layout) are defined directly in `website/static/style.css`, and the portable architecture export (`docs/dev/index.html`) is regenerated to match.
+Every page on `loopflow.studio` (`/`, `/studio`, `/etude`, `/fantasia`, `/about`, `/download`, `/docs/*`, `/architecture/*`, and 404) requests nothing outside its own origin: no `@picocss/pico@latest` stylesheet and none of FastHTML's four default jsDelivr scripts (`htmx.org@2.0.7`, `fasthtml-js@1.0.12`, `surreal@main`, `css-scope-inline@main` — the last two as unpinned as Pico, and executable). Gone with them: Pico's inline `--pico-font-size` `<style>`, `data-theme="light"` on `<html>`, and the CSS resets that existed only to undo Pico. The 5 base styles Pico previously supplied (`h4` in docs, `code` font inside `.install-code`, `.copy-btn` font/color, `.install-option h2` line-height, and `.docs-content pre code` block layout) are defined directly in `website/static/style.css`, and the portable architecture export (`docs/dev/index.html`) is regenerated to match.
 
 **Demo (headless acceptance check):**
 
@@ -13,7 +13,7 @@ cd website \
   && uv run python dev.py test
 ```
 
-The suite passes end-to-end under `scripts/test_network.py`, including a new assertion in `website/tests/e2e/test_faces.py` confirming zero `pico`/`picocss` `<link>` tags, inline `--pico-*` styles, `data-theme` attributes, or network requests across `/`, `/studio`, `/docs`, `/docs/work`, `/architecture`, `/download`, and `/no-such-page`, alongside `test_os_dark_mode_shows_the_light_site`, `test_keyboard_focus_shows_one_ring`, `test_axe_accessibility`, and `test_portable_architecture_matches_the_internal_surface`.
+The suite passes end-to-end under `scripts/test_network.py`, with `test_faces_load_from_the_site` in `website/tests/e2e/test_faces.py` now asserting every browser request is same-origin across `/`, `/studio`, `/docs`, `/docs/work`, `/architecture`, `/download`, and `/no-such-page` (it fails on today's `main`: the sandbox denies the jsDelivr fetches but the browser still attempts them), alongside `test_os_dark_mode_shows_the_light_site`, `test_keyboard_focus_shows_one_ring`, `test_axe_accessibility`, and `test_portable_architecture_matches_the_internal_surface`.
 
 ## Probe findings
 
@@ -45,7 +45,10 @@ Running Playwright against `website/main.py` with live Pico from jsDelivr vs. Pi
 | `docs/dev/index.html` | `survives` | Regenerated via `scripts/render_architecture_html.py` because it inlines `style.css`. |
 | `test_os_dark_mode_shows_the_light_site` (`test_faces.py`) | `survives` | Still proves OS dark mode leaves all rendered colors unchanged without `data-theme="light"`. |
 | `test_keyboard_focus_shows_one_ring` (`test_accessibility.py`) | `survives` | Still proves ≥2px focus outline and no stray focus shadow; drop stale Pico comment. |
-| No-Pico request/DOM test (`test_faces.py`) | `survives` | New guard asserting no `pico`/`picocss` stylesheet, `--pico` style, `data-theme` attr, or request on any key route. |
+| No-Pico request/DOM test (`test_faces.py`) | `collapsed` | A second host denylist beside `GOOGLE_FONT_HOSTS`, plus assertions that deleted markup stays deleted. Both denylists become one rule in `test_faces_load_from_the_site`: every request URL starts with `base_url`. |
+| `GOOGLE_FONT_HOSTS` (`test_faces.py`) | `deleted` | Subsumed by the same-origin assertion. |
+| FastHTML default scripts (`htmx`, `fasthtml.js`, `surreal`, `css-scope-inline`) | `deleted` | `FastHTML(htmx=False, surreal=False)`. No page uses `hx-*`, `me()`, or scoped inline `<style>`; the suite already passes with all four blocked by `scripts/test_network.py`. `charset` and `viewport` metas stay (`def_hdrs(False, False)`). |
+| `button` base rule (`style.css`) | `survives` | One `button { font: inherit; color: inherit; }` beside `*`/`html`/`body`; `.copy-btn` adds only `font-size: var(--t-small)`. Not repeated per class. |
 
 ## Source of truth & affected surfaces
 
@@ -55,11 +58,11 @@ Running Playwright against `website/main.py` with live Pico from jsDelivr vs. Pi
   - Live site (`website/main.py`): all 40 HTML routes (`/`, `/studio`, `/etude`, `/fantasia`, `/about`, `/download`, `/docs/*`, `/architecture/*`, 404).
   - Portable architecture file (`docs/dev/index.html`): built by `scripts/render_architecture_html.py`, checked by `website/tests/test_portable_architecture.py`.
   - Website test suite (`website/tests/`): Playwright + axe under `scripts/test_network.py`.
-- **Absent / error states:** No external CSS CDN dependency remains; if a static asset fails, the server returns 404 from its own origin rather than silently restyling from jsDelivr.
+- **Absent / error states:** No CDN dependency of any kind remains; if a static asset fails, the server returns 404 from its own origin rather than silently restyling from jsDelivr.
 
 ## Boundaries & security
 
-- Removes an unpinned third-party stylesheet (`https://cdn.jsdelivr.net/npm/@picocss/pico@latest/css/pico.min.css`) fetched on every page load without SRI.
+- Removes an unpinned third-party stylesheet (`https://cdn.jsdelivr.net/npm/@picocss/pico@latest/css/pico.min.css`) and four third-party scripts (two tracking `@main`) fetched on every page load without SRI. After this change the site executes only `/static/docs.js` and its own inline copy script.
 - No auth, credentials, secrets, or outbound telemetry changes; `lf security-review` is not needed.
 
 ## What goes
@@ -80,27 +83,33 @@ Running Playwright against `website/main.py` with live Pico from jsDelivr vs. Pi
 - `website/tests/test_accessibility.py`: remove the stale Pico comment on `box_shadow` in `test_keyboard_focus_shows_one_ring`.
 
 **Exclusions (not in scope for LOO-1048):**
-- FastHTML's default JS CDN scripts (`htmx.js`, `fasthtml.js`, `surreal.js`, `css-scope-inline` from `FastHTML(htmx=True, surreal=True)`) — unused on the site, but separate from Pico and left untouched.
 - `website/static/theme.css` (generated from Loopflow Light) and copy edits in `website/content.yaml` / `website/home.html`.
 
 ## Passes
 
 ### Pass 1 — Drop Pico, delete its CSS resets, fill exposed base styles, regenerate portable docs, and verify
 
-1. **`website/main.py`**: Remove `picolink` import and `hdrs` entry, remove `data-theme="light"` from `htmlkw` (leaving `htmlkw={"lang": "en"}`), and clean up the stale Pico/`fast_app` comments.
+1. **`website/main.py`**: Pass `htmx=False, surreal=False` to `FastHTML(...)`; remove `picolink` import and `hdrs` entry, remove `data-theme="light"` from `htmlkw` (leaving `htmlkw={"lang": "en"}`), and clean up the stale Pico/`fast_app` comments.
 2. **`website/static/style.css`**:
    - Delete every Pico-only reset listed in **What goes**.
    - Add the five missing base styles found by the probe:
-     - `button { font-family: inherit; color: inherit; }` and `font-size: var(--t-small); color: var(--text);` on `.copy-btn`.
+     - `button { font: inherit; color: inherit; }` next to the `*`/`html`/`body` base rules, and `font-size: var(--t-small);` on `.copy-btn`.
      - `font-family: inherit;` on `.install-code code`.
      - `line-height: 1.15;` on `.install-option h2`.
      - `display: block;` on `.docs-content pre code`.
      - `.docs-content h4` typography/margins (`font-family: var(--font-sans); font-size: var(--t-text); font-weight: 600; color: var(--text); margin: var(--space-24) 0 var(--space-8); line-height: 1.4;`) plus `h4:hover .anchor-link`.
 3. **Regenerate portable export**: Run `cd website && uv run python dev.py sync-docs && uv run python ../scripts/render_architecture_html.py`.
 4. **Tests**:
-   - In `website/tests/e2e/test_faces.py`, add a test across `/`, `/studio`, `/docs`, `/docs/work`, `/architecture`, `/download`, `/no-such-page` asserting no `pico`/`picocss` network requests, no Pico `<link>` or `--pico` inline `<style>`, and no `data-theme` attribute on `<html>`.
+   - In `website/tests/e2e/test_faces.py`, widen `test_faces_load_from_the_site` to `/`, `/studio`, `/docs`, `/docs/work`, `/architecture`, `/download`, `/no-such-page` and replace the `GOOGLE_FONT_HOSTS` filter with `assert not [url for url in requests if not url.startswith(base_url)]` (allow `data:`/`blob:` only if a page really issues one). Delete `GOOGLE_FONT_HOSTS`. No assertions about absent `<link>`, `--pico` or `data-theme` markup.
    - In `website/tests/e2e/test_download.py`, assert `.install-code code` computes `"Spline Sans Mono"` and `.copy-btn` computes `--text` (`rgb(23, 22, 21)`) with `"Atkinson Hyperlegible Next"` after clicking Copy.
    - In `website/tests/test_accessibility.py`, update the stale Pico comment in `test_keyboard_focus_shows_one_ring`.
 5. **Verify**:
    - Run `cd website && uv run python dev.py test` (all Playwright + axe + portable-architecture checks under `scripts/test_network.py`).
    - Run a computed-style & visual check (desktop `1440×900` and mobile `390×844`) across `/`, `/studio`, `/docs`, `/docs/work`, `/architecture`, `/download`, and `/no-such-page` verifying every element renders cleanly with zero Pico rules and zero overflow/layout regressions.
+
+## Deferred findings
+
+- **`design/prototypes/homepage-next/index.html` still carries the jsDelivr script tags.** A saved prototype render, not served. Note only.
+- **`test_os_dark_mode_shows_the_light_site` now guards a claim nothing can break by accident.** With Pico gone, no stylesheet reacts to `prefers-color-scheme`. Kept: it states a product fact ("the site has no dark scheme") in three cheap page loads. Alternative: delete it with `data-theme`.
+- **`docs/dev/index.html` is a checked-in build of `style.css`.** Every stylesheet edit needs a regenerate step that `test_portable_architecture_matches_the_internal_surface` enforces. Separate outcome if it should be built at release instead (touches release packaging).
+- **No `Content-Security-Policy` header.** Once the site is same-origin, `SecurityHeadersMiddleware` could say so (`default-src 'self'` plus a hash for `COPY_SCRIPT`), which would enforce in browsers what the test asserts. Separate outcome, small.

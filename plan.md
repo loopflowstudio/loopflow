@@ -91,14 +91,7 @@ Migration-only pieces: none (no SQLite schema changes; PR touches no `.sql` file
 
 ## Passes
 
-### Pass 1 — Refresh packaged order, harden Git-free/shallow `build.rs`, prove Git-free build
-1. Run `uv run python scripts/check_migrations.py --write-package-order` to refresh `rust/loopflow-storage/migration-order.txt` to all 90 merged slugs.
-2. Update `rust/loopflow-storage/build.rs`, `rust/loopflow-storage/src/migration_build.rs`, and `rust/loopflow/build.rs`:
-   - Scope `.git` lookup to workspace root (`manifest.parent().and_then(Path::parent)`).
-   - Reduce `emit_migration_catalog` to two order sources (override file or packaged file through one `migration_build::parse_order`; full Git history through `merged_order`). Delete `merged_order_with_packaged`; a shallow repository takes the packaged-file branch.
-   - Name unlisted slugs and both remedies when a file-ordered catalog fails to apply.
-   - Add unit tests in `migration_build.rs` for `parse_order` and for a depth-1 clone: a complete file gives merge order with every slug merged; a file missing its last slug reports that slug unmerged.
-3. Run the headless acceptance check (demo): build `lf` from `git archive HEAD` (and inside a subdir of a disposable outer Git repo) with `LOOPFLOW_MIGRATION_ORDER` unset and `LOOPFLOW_BUILD_PROVENANCE=release LOOPFLOW_RELEASE_TAG=v0.0.1`, plus a depth-1 shallow clone check.
+Pass 1 complete in e648e8135. All 90 slugs refreshed, 7 migration tests and nested package provenance passed. The storage build script emitted byte-identical catalogs without an override in a nested archive and depth-1 clone, and flagged drop_cached_error_answers when omitted. Full stamped lf archive demo remains for QA under the narrow implement check rule.
 
 ### Pass 2 — Enforce freshness in migration checks, release planning, and source packaging
 1. `scripts/check_migrations.py`:
@@ -108,7 +101,7 @@ Migration-only pieces: none (no SQLite schema changes; PR touches no `.sql` file
    - Call `check_migrations.check_package_order_at(commit, root=ROOT)` in `plan_release` for `candidate`, `promote`, and `final`.
 3. `scripts/test_task_installation.py`:
    - Write the shared `Catalog` slug order to `source/rust/loopflow-storage/migration-order.txt` in the tarball (skipping the checkout's copy), delete `_migration_order`, and drop `source/migration-order.txt` + `LOOPFLOW_MIGRATION_ORDER=/source/migration-order.txt`. A checkout without `origin/main` still yields every slug by name.
-4. Add unit tests in `python/tests/test_check_migrations.py`, `python/tests/test_ci_release.py`, `python/tests/test_task_installation.py`, and `python/tests/test_build_provenance.py` (extracted tree nested under an outer Git repo).
+4. Add unit tests in `python/tests/test_check_migrations.py`, `python/tests/test_ci_release.py`, `python/tests/test_task_installation.py` (nested provenance covered in pass 1).
 5. Docs updated in place before implementation (keep in sync if any command/signature changes):
    - `release/README.md`
    - `rust/loopflow-storage/src/MIGRATIONS.md`

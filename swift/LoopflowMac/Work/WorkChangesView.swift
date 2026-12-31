@@ -3,12 +3,34 @@ import Loopflow
 import LoopflowDesign
 import SwiftUI
 
+enum ChangesSource {
+    case workspace(WorkspaceAddress)
+    case turn(ViewAddress.Turn)
+
+    var machine: String {
+        switch self {
+        case .workspace(let files): files.machine
+        case .turn(let turn): turn.machine
+        }
+    }
+}
+
+private extension ViewAddress.Turn {
+    var address: WorkTreeProjection.SessionAddress { .init(machine: machine, id: session) }
+}
+
+private struct ChangesFileRow: Identifiable {
+    let path: String
+    let lines: ChangedLines?
+    var id: String { path }
+}
+
 struct DiffPosition {
     var path: String?
     var row: Int?
     var whole = false
 
-    mutating func moveFile(_ offset: Int, in files: [WorkspaceChangedFile]) {
+    fileprivate mutating func moveFile(_ offset: Int, in files: [ChangesFileRow]) {
         guard let index = files.firstIndex(where: { $0.path == path }), files.indices.contains(index + offset) else { return }
         self = .init(path: files[index + offset].path)
     }
@@ -76,12 +98,23 @@ struct CompanionPatch: Sendable {
 struct WorkChangesView: View {
     let window: WorkWindow
     let companion: WorkCompanionStore
-    let files: WorkspaceAddress
-    let comments: ReviewComments?
-    let turn: ViewAddress.Turn?
+    let source: ChangesSource
     let focused: Bool
     private var query: RegistryQuery { window.deck.query }
-    @State private var changes: Reading<WorkspaceChangesSnapshot> = .loading
+    private var live: WorkspaceAddress? {
+        switch source {
+        case .workspace(let files): files
+        case .turn(let turn): window.store.projection.checkout(for: turn.address)
+        }
+    }
+
+    var comments: ReviewComments? {
+        let projection = window.store.projection
+        let owner = projection.pageOwner(live, asking: projection.workID(for: window.canvas))
+        return owner.map { window.deck.transcripts.reviewQueues[$0] }
+    }
+
+    @State private var changes: Reading<[ChangesFileRow]> = .loading
     @State private var patch: Reading<CompanionPatch> = .loading
     @State private var attempt = 0
     @FocusState private var navigating: Bool
@@ -92,22 +125,24 @@ struct WorkChangesView: View {
     }
 
     var body: some View {
-        let failure = window.store.machineUnavailability(files.machine)
+        let failure = window.store.machineUnavailability(source.machine)
         let listing = failure.map(changes.failed) ?? changes
         VStack(alignment: .leading, spacing: Spacing.sm) {
-            if let turn {
+            if case .turn(let turn) = source {
                 HStack {
                     MetaLine([.init("\(turn.before.prefix(8)) → \(turn.after.prefix(8))")])
-                    Button("Workspace changes") {
-                        window.navigate(to: .init(place: window.canvas, target: .changes(checkout: files)))
-                    }.buttonStyle(LoopflowButtonStyle(.quiet))
+                    if !window.store.projection.checkouts(for: window.canvas, including: live).isEmpty {
+                        Button("Workspace changes") {
+                            window.navigate(to: .init(place: window.canvas, target: .changes(checkout: live)))
+                        }.buttonStyle(LoopflowButtonStyle(.quiet))
+                    }
                 }
             }
             ReadingView(listing, loading: "Reading changes…", unavailable: "Changes unavailable",
-                        retry: { attempt += 1 }) { snapshot in
-                if snapshot.files.isEmpty { StateView("No changes") { Button("Refresh") { attempt += 1 } } }
+                        retry: { attempt += 1 }) { files in
+                if files.isEmpty { StateView("No changes") { Button("Refresh") { attempt += 1 } } }
                 else {
-                    toolbar(snapshot.files)
+                    toolbar(files)
                     if let path = companion.diff.path {
                         preview()
                             .task(id: attempt) { await load(path) }
@@ -118,7 +153,7 @@ struct WorkChangesView: View {
         }
         .padding(Spacing.md)
         .onKeyPress(phases: [.down, .repeat]) { key in
-            guard key.modifiers.isEmpty, navigating, let files = changes.value?.files else { return .ignored }
+            guard key.modifiers.isEmpty, navigating, let files = changes.value else { return .ignored }
             switch key.characters {
             case "j", "k": companion.diff.moveFile(key.characters == "j" ? 1 : -1, in: files)
             case "n", "p":
@@ -132,19 +167,28 @@ struct WorkChangesView: View {
         }
         .task(id: attempt) {
             do {
-                let value = try await query.workspaceChanges(files, base: turn?.before ?? "parent", head: turn?.after)
-                try Task.checkCancellation()
-                if !value.files.contains(where: { $0.path == companion.diff.path }) {
-                    companion.diff = .init(path: value.files.first?.path)
+                let files: [ChangesFileRow]
+                switch source {
+                case .workspace(let address):
+                    files = try await query.workspaceChanges(address).files.map { .init(path: $0.path, lines: $0.lines) }
+                case .turn(let turn):
+                    let key = window.deck.transcriptKey(for: turn.address, in: window.store.projection)
+                    files = try await query.sessionTurnChanges(session: key.sessionId, task: key.task, machine: key.machineId,
+                                                               before: turn.before, after: turn.after)
+                        .map { .init(path: $0.path, lines: $0.lines) }
                 }
-                changes = .available(value)
+                try Task.checkCancellation()
+                if !files.contains(where: { $0.path == companion.diff.path }) {
+                    companion.diff = .init(path: files.first?.path)
+                }
+                changes = .available(files)
             } catch {
                 if !Task.isCancelled { changes = changes.failed(FailureText(error)) }
             }
         }
     }
 
-    private func toolbar(_ paths: [WorkspaceChangedFile]) -> some View {
+    private func toolbar(_ paths: [ChangesFileRow]) -> some View {
         HStack(spacing: Spacing.sm) {
             DropdownMenu(companion.diff.path ?? "Choose a file", truncates: true) {
                 ForEach(paths) { file in
@@ -158,8 +202,10 @@ struct WorkChangesView: View {
                 MetaLine([.init("+\(counts.added) −\(counts.removed)")])
             }
             Spacer(minLength: 0)
-            Button(companion.diff.whole ? "Back to diff" : "Whole file") { companion.diff.whole.toggle() }
-                .disabled(selectedPatch.value == nil)
+            if live != nil {
+                Button(companion.diff.whole ? "Back to diff" : "Whole file") { companion.diff.whole.toggle() }
+                    .disabled(selectedPatch.value == nil)
+            }
             RexIconButton("arrow.clockwise", "Refresh changes") { attempt += 1 }
         }
         .buttonStyle(LoopflowButtonStyle(.quiet))
@@ -168,7 +214,7 @@ struct WorkChangesView: View {
     @ViewBuilder private func preview() -> some View {
         ReadingView(selectedPatch, loading: "Reading diff…", unavailable: "Diff unavailable",
                     retry: { attempt += 1 }) { value in
-            if companion.diff.whole {
+            if companion.diff.whole, let files = live {
                 let source = value.source(at: companion.diff.row)
                 WorkSourceView(files: files, query: query, path: source.path, line: source.line, revision: source.revision,
                                generation: attempt)
@@ -211,8 +257,15 @@ struct WorkChangesView: View {
     private func load(_ path: String) async {
         if patch.value?.snapshot.path != path { patch = .loading }
         do {
-            let snapshot = try await query.workspaceDiff(files, path: path, base: turn?.before ?? "parent",
-                                                          head: turn?.after)
+            let snapshot: WorkspaceDiffSnapshot
+            switch source {
+            case .workspace(let address):
+                snapshot = try await query.workspaceDiff(address, path: path)
+            case .turn(let turn):
+                let key = window.deck.transcriptKey(for: turn.address, in: window.store.projection)
+                snapshot = try await query.sessionTurnPatch(session: key.sessionId, task: key.task, machine: key.machineId,
+                                                            before: turn.before, after: turn.after, path: path)
+            }
             let value = await Task.detached { CompanionPatch(snapshot) }.value
             guard !Task.isCancelled, companion.diff.path == path else { return }
             comments?.reconcile(path: value.file?.oldPath ?? path, revision: snapshot.baseCommit, file: value.file)

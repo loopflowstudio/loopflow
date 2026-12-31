@@ -656,16 +656,15 @@ public struct RegistryQuery: Sendable {
             .decode(WorkspaceDirectory.self)
     }
 
-    public func workspaceChanges(_ address: WorkspaceAddress, base: String = "parent",
-                                 head: String? = nil) async throws -> WorkspaceChangesSnapshot {
-        try await serve(.workspaceChanges(address.workspace, machine: address.machine, base: base, head: head))
+    public func workspaceChanges(_ address: WorkspaceAddress, base: String = "parent") async throws -> WorkspaceChangesSnapshot {
+        try await serve(.workspaceChanges(address.workspace, machine: address.machine, base: base, head: nil))
             .decode(WorkspaceChangesSnapshot.self)
     }
 
     public func workspaceDiff(_ address: WorkspaceAddress, path: String? = nil, base: String = "parent",
-                              head: String? = nil, draft: String? = nil) async throws -> WorkspaceDiffSnapshot {
+                              draft: String? = nil) async throws -> WorkspaceDiffSnapshot {
         try await serve(.workspaceDiff(address.workspace, machine: address.machine, path: path,
-                                       base: base, head: head, draft: draft))
+                                       base: base, head: nil, draft: draft))
             .decode(WorkspaceDiffSnapshot.self)
     }
 

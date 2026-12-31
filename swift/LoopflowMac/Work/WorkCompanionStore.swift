@@ -18,7 +18,7 @@ extension ViewAddress.Target {
         switch self {
         case .brief: .brief
         case .files, .file: .files
-        case .changes: .changes
+        case .changes, .turn: .changes
         case .workflow: .workflow
         case .review, .page, .retainedPage, .landed: .review
         }
@@ -29,6 +29,11 @@ extension WorkTreeProjection {
     // A Session can belong to a Work while its Workspace remains unbound.
     func pageOwner(_ files: WorkspaceAddress?, asking: WorkId?) -> WorkId? {
         files.flatMap { workID(for: $0.place) } ?? asking
+    }
+
+    func checkout(for session: SessionAddress) -> WorkspaceAddress? {
+        let choices = checkouts(for: session.place).filter { $0.machine == session.machine }
+        return choices.count == 1 ? choices.first : nil
     }
 
     func checkouts(for place: ViewAddress.Place, including requested: WorkspaceAddress?) -> [WorkspaceAddress] {
@@ -81,7 +86,7 @@ final class WorkCompanionStore {
     }
 
     func select(_ target: ViewAddress.Target) {
-        if case .changes = target, target != last[.changes] { diff = DiffPosition() }
+        if target.mode == .changes, target != last[.changes] { diff = DiffPosition() }
         mode = target.mode
         last[mode] = target
     }
@@ -112,7 +117,7 @@ final class WorkCompanionStore {
         switch target {
         case .file(let machine, let id, _, _, _):
             return choices.first { $0.workspace == id && $0.machine == machine }
-        case .changes(let requested?, _) where choices.contains(requested):
+        case .changes(let requested?) where choices.contains(requested):
             return requested
         default:
             if let checkout, choices.contains(checkout) { return checkout }

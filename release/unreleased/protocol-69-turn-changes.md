@@ -12,7 +12,9 @@ at handshake. No SQLite migration or manual cleanup is required.
   whole-turn patch, or a relative file path for one file’s patch).
 - Desktop **Open in Changes** reads turns through `session.turn_changes` and
   `session.turn_patch`, so it works after checkout removal and when several
-  live Workspaces exist.
+  live Workspaces exist. Turn comparisons saved by an older Desktop reopen
+  as Workspace changes. To pin the turn again, choose **Open in Changes**
+  on its Chat card.
 - `workspace.changes` and `workspace.diff` with `head` set (including
   `lf work diff --head`) compare commits literally again, including tracked
   `.lf/` paths.

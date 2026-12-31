@@ -1,0 +1,41 @@
+[0/1] Planning build
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Design catalog snapshots" started.
+◇ Test captureRequestedCatalog() started.
+✔ Test captureRequestedCatalog() passed after 14.263 seconds.
+✔ Suite "Design catalog snapshots" passed after 14.263 seconds.
+✔ Test run with 1 test in 1 suite passed after 14.263 seconds.
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Loopflow Dark/companion-loopflow-dark-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Loopflow Dark/companion-loopflow-dark-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Loopflow Dark/controls-loopflow-dark-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Loopflow Dark/controls-loopflow-dark-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Loopflow Dark/foundations-loopflow-dark-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Loopflow Dark/foundations-loopflow-dark-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Loopflow Dark/frame-and-chrome-loopflow-dark-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Loopflow Dark/frame-and-chrome-loopflow-dark-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Loopflow Dark/repositories-loopflow-dark-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Loopflow Dark/repositories-loopflow-dark-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Loopflow Dark/shelf-loopflow-dark-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Loopflow Dark/shelf-loopflow-dark-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Loopflow Dark/theme-contact-sheet-loopflow-dark-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Loopflow Dark/theme-contact-sheet-loopflow-dark-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Loopflow Dark/work-degraded-collapsed-narrow-loopflow-dark-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Loopflow Dark/work-degraded-collapsed-narrow-loopflow-dark-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Loopflow Dark/work-degraded-collapsed-wide-loopflow-dark-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Loopflow Dark/work-degraded-collapsed-wide-loopflow-dark-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Loopflow Dark/work-degraded-expanded-narrow-loopflow-dark-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Loopflow Dark/work-degraded-expanded-narrow-loopflow-dark-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Loopflow Dark/work-degraded-expanded-wide-loopflow-dark-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Loopflow Dark/work-degraded-expanded-wide-loopflow-dark-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Loopflow Dark/work-healthy-collapsed-narrow-loopflow-dark-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Loopflow Dark/work-healthy-collapsed-narrow-loopflow-dark-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Loopflow Dark/work-healthy-collapsed-wide-loopflow-dark-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Loopflow Dark/work-healthy-collapsed-wide-loopflow-dark-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Loopflow Dark/work-healthy-expanded-narrow-loopflow-dark-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Loopflow Dark/work-healthy-expanded-narrow-loopflow-dark-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Loopflow Dark/work-healthy-expanded-wide-loopflow-dark-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Loopflow Dark/work-healthy-expanded-wide-loopflow-dark-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Loopflow Dark/manifest.json
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Loopflow Dark/index.html

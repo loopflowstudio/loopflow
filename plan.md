@@ -187,46 +187,9 @@ No migration-only pieces. No SQL, storage, or wire DTO changes.
 
 ## Passes
 
-1. **Desktop narrow refusal capture & inline margin alignment (riskiest first).**
-   - In the macOS `NoticePresentation.body`
-     (`swift/Loopflow/Services/NoticePresentation.swift`), pad the fallback:
-     `if !hasWindow { content.padding(.horizontal, Spacing.xl) }`.
-   - Add a `workNoticeRefusal` scene (`desktop-work-notice-refusal`, viewport
-     `("narrow", 840, 560)`) to `Surface.all` in
-     `swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift` that clears
-     `short_name` and sets a realistic 64-char title on a fixture Work, fails
-     `completeWork` via `handleTriageWrites` with a real refusal sentence
-     exceeding 772 pt, invokes `WorkWindow.triage(.complete, works:)` (hitting
-     `WorkStore.triageFailure`), and waits for the Notice AX text.
-   - Capture before changing `lineLimit` to visually verify the 1-line clip at
-     840 pt.
-2. **Unify line limit and drop `NoticeHold` guards + tests.**
-   - In `NoticePill` (`Notice.swift`): collapse `#if os(iOS)` to shared
-     `.lineLimit(3)` and move `.layoutPriority(1)` out of `#if os(iOS)`.
-   - In `NoticeHold` (`NoticePresentation.swift`): remove `if notice.machine != nil`
-     on both macOS (`content.onHover { center.setHeld($0, for: notice.id) }`)
-     and iOS (`content.gesture(self)`).
-   - Update `WorkPaletteTests.noticeSize`: verify a long plain Notice at
-     `widthLimit: 520` is taller than a short one, and 4 lines are no taller
-     than 3 lines both with and without a diagnostic (updating `full` to 3 lines).
-   - Rename `PendingChangesTests.diagnosticHoverRestartsExpiryOnlyForTheCurrentEvent`
-     to `noticeHoldRestartsExpiryOnlyForTheCurrentEvent` and run it over both
-     plain (`machine: nil`) and diagnostic Notices.
-   - In `swift/LoopflowiOSTests/WorkActionsTests.swift`: rename the two
-     `testDiagnosticHold…` tests, cover both plain and diagnostic Notices in
-     release/cancellation, and add a test hosting a plain `NoticePill` in a
-     `UIWindow` to assert a `NoticeTouchHoldRecognizer` is present in the view
-     tree (failing if the `machine != nil` guard returns; if SwiftUI's
-     `UIGestureRecognizerRepresentable` hides the recognizer from
-     `UIView.gestureRecognizers`, verify via a live touch sequence in the test
-     window rather than adding a test-only production hook).
-   - Confirm the updated hold/wrapping paragraph in `docs/surfaces.md` (outcome 4) still matches what shipped.
-3. **Full verification and screenshot inspection.**
-   - Run `scripts/test_desktop.sh --filter 'WorkPaletteTests|PendingChangesTests|DesignDisciplineTests|DesignRatchetTests|OffscreenSnapshotHarnessTests'`.
-   - Run `uv run python scripts/test_ios.py --screenshots -only-testing:LoopflowiOSTests/WorkActionsTests`.
-   - Run `uv run python scripts/loopflow-dev.py screenshots` and `--catalog`;
-     read and inspect every affected PNG across Loopflow Dark, Loopflow Light,
-     and Terracotta.
+1. Built in `67281869d8`. The 840 × 560 capture in `.lf/scratch/before/` clips mid-ID and hides the entire open-children reason. The live stage already clears `short_name`, so the fixture edits only its title.
+2. Built in `1a15001b14`. `NoticeHold` receives only the Notice ID and center. WorkActionsTests exercises the modifier from each plain and diagnostic pill via ViewInspector. The earlier `docs/surfaces.md` edit in `4148c1d4fa` matches the behavior.
+3. Verified `67281869d8` and `1a15001b14` with 70 Desktop tests, 90 screenshot cases, and 13 WorkActions tests. Inspected the 840 pt refusal, Memory sheet, catalog controls in both densities, and all 15 iPhone images in `.lf/scratch/screenshots/`. The Desktop refusal wraps to two complete lines. The longest iPhone guidance still ends with an ellipsis at line three. Native Mac hover remains for interactive QA.
 
 ## Deferred findings
 
@@ -245,3 +208,9 @@ From the plan-stage concept review (`.lf/scratch/concept-review.html`), for
 - **Notice appearing under a resting pointer (note, for `qa`).** Any event now
   holds once the pointer moves inside the pill, including "Completed X · Undo".
   Try once in the Work window; no change proposed.
+
+## Implementation observations
+
+- The static iOS view-tree probe fails with and without the diagnostic guard on iOS 26.5. A missing recognizer in `UIView.gestureRecognizers` at mount cannot establish whether SwiftUI handles touch. Verify a live Simulator touch instead.
+- The combined catalog render exceeded its 60-second bound during concurrent builds. Separate `screenshots --catalog --skip-build --themes "$theme"` invocations all passed. Both densities are in `.lf/scratch/screenshots/catalog/<theme>/`.
+- A temporary `NoticeView` test in a disposable Simulator and `axe touch --down --up --delay 9` confirmed the plain refusal remained through expiry and disappeared 5.996 seconds after release (`.lf/scratch/touch3.log`). The temporary target source and device were removed. Final iOS captures in `.lf/scratch/screenshots/verified-ios/` match the 15 inspected PNGs byte for byte.

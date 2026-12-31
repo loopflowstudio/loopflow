@@ -1,0 +1,13 @@
+[
+  {
+    "density" : "compact",
+    "file" : "desktop-work-notice-refusal-narrow-loopflow-light.png",
+    "group" : "desktop",
+    "height" : 1120,
+    "host" : "appkit",
+    "surface" : "desktop-work-notice-refusal",
+    "theme" : "Loopflow Light",
+    "view" : "LoopflowMac.WorkWindowView · Refused completion",
+    "width" : 1680
+  }
+]

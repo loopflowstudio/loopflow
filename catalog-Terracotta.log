@@ -1,0 +1,41 @@
+Another instance of SwiftPM (PID: 72128) is already running using '/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/swift/.build', waiting until that process has finished execution...[0/1] Planning build
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Design catalog snapshots" started.
+◇ Test captureRequestedCatalog() started.
+✔ Test captureRequestedCatalog() passed after 31.837 seconds.
+✔ Suite "Design catalog snapshots" passed after 31.837 seconds.
+✔ Test run with 1 test in 1 suite passed after 31.837 seconds.
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Terracotta/companion-terracotta-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Terracotta/companion-terracotta-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Terracotta/controls-terracotta-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Terracotta/controls-terracotta-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Terracotta/foundations-terracotta-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Terracotta/foundations-terracotta-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Terracotta/frame-and-chrome-terracotta-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Terracotta/frame-and-chrome-terracotta-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Terracotta/repositories-terracotta-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Terracotta/repositories-terracotta-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Terracotta/shelf-terracotta-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Terracotta/shelf-terracotta-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Terracotta/theme-contact-sheet-loopflow-dark-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Terracotta/theme-contact-sheet-loopflow-dark-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Terracotta/work-degraded-collapsed-narrow-terracotta-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Terracotta/work-degraded-collapsed-narrow-terracotta-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Terracotta/work-degraded-collapsed-wide-terracotta-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Terracotta/work-degraded-collapsed-wide-terracotta-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Terracotta/work-degraded-expanded-narrow-terracotta-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Terracotta/work-degraded-expanded-narrow-terracotta-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Terracotta/work-degraded-expanded-wide-terracotta-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Terracotta/work-degraded-expanded-wide-terracotta-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Terracotta/work-healthy-collapsed-narrow-terracotta-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Terracotta/work-healthy-collapsed-narrow-terracotta-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Terracotta/work-healthy-collapsed-wide-terracotta-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Terracotta/work-healthy-collapsed-wide-terracotta-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Terracotta/work-healthy-expanded-narrow-terracotta-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Terracotta/work-healthy-expanded-narrow-terracotta-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Terracotta/work-healthy-expanded-wide-terracotta-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Terracotta/work-healthy-expanded-wide-terracotta-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Terracotta/manifest.json
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/.lf/scratch/screenshots/catalog/Terracotta/index.html

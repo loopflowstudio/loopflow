@@ -1,0 +1,265 @@
+Another instance of SwiftPM (PID: 63378) is already running using '/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/swift/.build', waiting until that process has finished execution...[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-30 21:37:45.265.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-30 21:37:45.266.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-30 21:37:45.266.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-30 21:37:45.266.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Design discipline" started.
+◇ Test "The design module owns visuals independently of app and renderer modules" started.
+✔ Test "The design module owns visuals independently of app and renderer modules" passed after 0.053 seconds.
+◇ Test "No view draws a leading-edge stripe" started.
+✔ Test "No view draws a leading-edge stripe" passed after 1.766 seconds.
+◇ Test "Shared and app views set every font from the ramp" started.
+✔ Test "Shared and app views set every font from the ramp" passed after 0.638 seconds.
+◇ Test "Failure callouts preserve guidance and diagnostics" started.
+✔ Test "Failure callouts preserve guidance and diagnostics" passed after 7.628 seconds.
+◇ Test "Plain UI strings omit Markdown backticks" started.
+✔ Test "Plain UI strings omit Markdown backticks" passed after 0.209 seconds.
+◇ Test "LoopflowMac draws every empty or failed pane as StateView" started.
+✔ Test "LoopflowMac draws every empty or failed pane as StateView" passed after 0.066 seconds.
+◇ Test "Font sizes, padding, spacing and radii use design tokens" started.
+✔ Test "Font sizes, padding, spacing and radii use design tokens" passed after 0.668 seconds.
+◇ Test "Shared and app views draw buttons from LoopflowButtonStyle" started.
+✔ Test "Shared and app views draw buttons from LoopflowButtonStyle" passed after 0.161 seconds.
+◇ Test "Desktop and Mobile Work views compose strictly from shared Design controls" started.
+✔ Test "Desktop and Mobile Work views compose strictly from shared Design controls" passed after 0.128 seconds.
+◇ Test "InputField owns SwiftUI text input with one external Mobile selection tint caller" started.
+✔ Test "InputField owns SwiftUI text input with one external Mobile selection tint caller" passed after 1.976 seconds.
+◇ Test "Work frame composition uses the scaffold and framed panes" started.
+✔ Test "Work frame composition uses the scaffold and framed panes" passed after 1.843 seconds.
+◇ Test "Serif is reserved for reading pages and repository titles" started.
+✔ Test "Serif is reserved for reading pages and repository titles" passed after 0.303 seconds.
+◇ Test "Ghostty routes terminal focus through GhosttyMetalView.requestFocus" started.
+✔ Test "Ghostty routes terminal focus through GhosttyMetalView.requestFocus" passed after 0.029 seconds.
+◇ Test "Phone views draw buttons, states and spacing from the shared design" started.
+✔ Test "Phone views draw buttons, states and spacing from the shared design" passed after 0.113 seconds.
+✔ Suite "Design discipline" passed after 15.593 seconds.
+◇ Suite DesignRatchetTests started.
+◇ Test countsMatchReviewedBaselines() started.
+✔ Test countsMatchReviewedBaselines() passed after 0.055 seconds.
+✔ Suite DesignRatchetTests passed after 0.055 seconds.
+◇ Suite PendingChangesTests started.
+◇ Test completeThenUndo(commitBeforeDrop:) started.
+◇ Test case passing 1 argument commitBeforeDrop → false to completeThenUndo(commitBeforeDrop:) started.
+◇ Test case passing 1 argument commitBeforeDrop → true to completeThenUndo(commitBeforeDrop:) started.
+✔ Test completeThenUndo(commitBeforeDrop:) with 2 test cases passed after 0.538 seconds.
+◇ Test retirementHidesOnlyTheSelectedNoteUntilAReadingOrRefusal() started.
+✔ Test retirementHidesOnlyTheSelectedNoteUntilAReadingOrRefusal() passed after 0.001 seconds.
+◇ Test forgettingQueuedReadingsTreatsMachineIDsAsOpaque() started.
+✔ Test forgettingQueuedReadingsTreatsMachineIDsAsOpaque() passed after 0.004 seconds.
+◇ Test cancellingRefreshWhileAwayKeepsTheNextWorkReading() started.
+✔ Test cancellingRefreshWhileAwayKeepsTheNextWorkReading() passed after 0.002 seconds.
+◇ Test pauseOnlyLabelsTheVisibleRun() started.
+✔ Test pauseOnlyLabelsTheVisibleRun() passed after 0.001 seconds.
+◇ Test pauseRollsBackOrWaitsForBothPartsOfThePhoneReading(reply:) started.
+◇ Test case passing 1 argument reply → .accepted to pauseRollsBackOrWaitsForBothPartsOfThePhoneReading(reply:) started.
+◇ Test case passing 1 argument reply → .refused to pauseRollsBackOrWaitsForBothPartsOfThePhoneReading(reply:) started.
+◇ Test case passing 1 argument reply → .refusedAfterPlanningAdvanced to pauseRollsBackOrWaitsForBothPartsOfThePhoneReading(reply:) started.
+✔ Test pauseRollsBackOrWaitsForBothPartsOfThePhoneReading(reply:) with 3 test cases passed after 0.016 seconds.
+◇ Test aChangeWaitsForEveryLiveReadingOfItsMachine() started.
+✔ Test aChangeWaitsForEveryLiveReadingOfItsMachine() passed after 0.001 seconds.
+◇ Test refusedCompleteDropsQueuedUndoEvenWithARevision(advanced:) started.
+◇ Test case passing 1 argument advanced → false to refusedCompleteDropsQueuedUndoEvenWithARevision(advanced:) started.
+◇ Test case passing 1 argument advanced → true to refusedCompleteDropsQueuedUndoEvenWithARevision(advanced:) started.
+✔ Test refusedCompleteDropsQueuedUndoEvenWithARevision(advanced:) with 2 test cases passed after 0.001 seconds.
+◇ Test unconfirmedSaveRestoresDraftThenRereads(cancelled:) started.
+◇ Test case passing 1 argument cancelled → false to unconfirmedSaveRestoresDraftThenRereads(cancelled:) started.
+◇ Test case passing 1 argument cancelled → true to unconfirmedSaveRestoresDraftThenRereads(cancelled:) started.
+✔ Test unconfirmedSaveRestoresDraftThenRereads(cancelled:) with 2 test cases passed after 0.001 seconds.
+◇ Test refusalsKeepTheDiagnosticOutOfTheLead() started.
+✔ Test refusalsKeepTheDiagnosticOutOfTheLead() passed after 0.001 seconds.
+◇ Test unknownCompleteChecksWorkWithoutSendingUndo(code:) started.
+◇ Test case passing 1 argument code → "outcome_unknown" to unknownCompleteChecksWorkWithoutSendingUndo(code:) started.
+◇ Test case passing 1 argument code → "new_code" to unknownCompleteChecksWorkWithoutSendingUndo(code:) started.
+✔ Test unknownCompleteChecksWorkWithoutSendingUndo(code:) with 2 test cases passed after 0.001 seconds.
+◇ Test undoSettlesWhileTheFirstRefreshIsStillPending(refused:) started.
+◇ Test case passing 1 argument refused → false to undoSettlesWhileTheFirstRefreshIsStillPending(refused:) started.
+◇ Test case passing 1 argument refused → true to undoSettlesWhileTheFirstRefreshIsStillPending(refused:) started.
+✔ Test undoSettlesWhileTheFirstRefreshIsStillPending(refused:) with 2 test cases passed after 0.002 seconds.
+◇ Test completionUsesWorkIdentityForOrderingAndPreviews() started.
+✔ Test completionUsesWorkIdentityForOrderingAndPreviews() passed after 0.001 seconds.
+◇ Test unassignClearsLocalControlsUntilRefreshed() started.
+✔ Test unassignClearsLocalControlsUntilRefreshed() passed after 0.001 seconds.
+◇ Test recoveryRunsOncePerReturnUntilForget() started.
+✔ Test recoveryRunsOncePerReturnUntilForget() passed after 0.001 seconds.
+◇ Test forgetDuringBackoffStopsRetryAndUndo() started.
+✔ Test forgetDuringBackoffStopsRetryAndUndo() passed after 0.017 seconds.
+◇ Test refusedLaunchRollsBackInlineEvenWithARevision(auto:) started.
+◇ Test case passing 1 argument auto → false to refusedLaunchRollsBackInlineEvenWithARevision(auto:) started.
+◇ Test case passing 1 argument auto → true to refusedLaunchRollsBackInlineEvenWithARevision(auto:) started.
+✔ Test refusedLaunchRollsBackInlineEvenWithARevision(auto:) with 2 test cases passed after 0.002 seconds.
+◇ Test unknownLaunchOutcomeStillPostsANotice() started.
+✔ Test unknownLaunchOutcomeStillPostsANotice() passed after 0.001 seconds.
+◇ Test aRunWaitsForTheFirstPlanningReadingThatCoversIt() started.
+✔ Test aRunWaitsForTheFirstPlanningReadingThatCoversIt() passed after 0.001 seconds.
+◇ Test aLostLinkSendsAgainUnderTheSameRequestID(_:) started.
+◇ Test case passing 1 argument error → RegistryQueryError(failure: Loopflow.FailureText.sentence("Server disconnected; refresh state before retrying a command", machine: Optional("Connection reset by peer")), loss: Optional(Loopflow.LinkLoss.disconnected)) to aLostLinkSendsAgainUnderTheSameRequestID(_:) started.
+◇ Test case passing 1 argument error → Error Domain=NSPOSIXErrorDomain Code=54 "Connection reset by peer" to aLostLinkSendsAgainUnderTheSameRequestID(_:) started.
+◇ Test case passing 1 argument error → Error Domain=NSURLErrorDomain Code=-1005 "(null)" to aLostLinkSendsAgainUnderTheSameRequestID(_:) started.
+◇ Test case passing 1 argument error → Error Domain=NSURLErrorDomain Code=-1009 "(null)" to aLostLinkSendsAgainUnderTheSameRequestID(_:) started.
+◇ Test case passing 1 argument error → Error Domain=NSURLErrorDomain Code=-1004 "(null)" to aLostLinkSendsAgainUnderTheSameRequestID(_:) started.
+◇ Test case passing 1 argument error → Error Domain=NSURLErrorDomain Code=-1003 "(null)" to aLostLinkSendsAgainUnderTheSameRequestID(_:) started.
+◇ Test case passing 1 argument error → Error Domain=NSURLErrorDomain Code=-1006 "(null)" to aLostLinkSendsAgainUnderTheSameRequestID(_:) started.
+◇ Test case passing 1 argument error → Error Domain=NSURLErrorDomain Code=-1001 "(null)" to aLostLinkSendsAgainUnderTheSameRequestID(_:) started.
+✔ Test aLostLinkSendsAgainUnderTheSameRequestID(_:) with 8 test cases passed after 2.331 seconds.
+◇ Test aURLRefusalDoesNotResend(_:) started.
+◇ Test case passing 1 argument code → Code(rawValue: -999) to aURLRefusalDoesNotResend(_:) started.
+◇ Test case passing 1 argument code → Code(rawValue: -1000) to aURLRefusalDoesNotResend(_:) started.
+◇ Test case passing 1 argument code → Code(rawValue: -1202) to aURLRefusalDoesNotResend(_:) started.
+◇ Test case passing 1 argument code → Code(rawValue: -1013) to aURLRefusalDoesNotResend(_:) started.
+✔ Test aURLRefusalDoesNotResend(_:) with 4 test cases passed after 0.004 seconds.
+◇ Test revisionsCoverOnlyWhenEveryDomainIsReached() started.
+✔ Test revisionsCoverOnlyWhenEveryDomainIsReached() passed after 0.001 seconds.
+◇ Test aReadingNeverGivesWayToOneReadEarlier() started.
+✔ Test aReadingNeverGivesWayToOneReadEarlier() passed after 0.001 seconds.
+◇ Test noticeHoldRestartsExpiryOnlyForTheCurrentEvent(diagnostic:) started.
+◇ Test case passing 1 argument diagnostic → nil to noticeHoldRestartsExpiryOnlyForTheCurrentEvent(diagnostic:) started.
+◇ Test case passing 1 argument diagnostic → "database is locked" to noticeHoldRestartsExpiryOnlyForTheCurrentEvent(diagnostic:) started.
+✔ Test noticeHoldRestartsExpiryOnlyForTheCurrentEvent(diagnostic:) with 2 test cases passed after 0.001 seconds.
+◇ Test aNewEventReplacesTheLastAndARefreshedOneRestarts() started.
+✔ Test aNewEventReplacesTheLastAndARefreshedOneRestarts() passed after 0.001 seconds.
+◇ Test aReadPostsOnlyWhenItTurnsIntoAFailureOverALiveLink() started.
+✔ Test aReadPostsOnlyWhenItTurnsIntoAFailureOverALiveLink() passed after 0.001 seconds.
+◇ Test aFailureThatOutlastsALostLinkPostsOnceItReturns() started.
+✔ Test aFailureThatOutlastsALostLinkPostsOnceItReturns() passed after 0.001 seconds.
+◇ Test aConditionStandsUnderEventsUntilItEnds() started.
+✔ Test aConditionStandsUnderEventsUntilItEnds() passed after 0.001 seconds.
+✔ Suite PendingChangesTests passed after 2.933 seconds.
+◇ Suite "Desktop semantic colors" started.
+◇ Test "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Loopflow Dark" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Loopflow Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Arcade" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Arcade Day" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Contrast" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Contrast Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Fig" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Fig Leaf" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Fjord" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Fjord Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Folio" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Folio Night" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Graphite" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Graphite Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Moss" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Moss Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Signal" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Signal Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Sorbet" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Sorbet Day" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Tannin" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Tannin Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Terracotta" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Terracotta Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "171924/CAD2EF" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "FFF4DF/34291F" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "330909/FFEEDD" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "404040/808080" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "747474/FFFFFF" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "888888/000000" to "Text and indicators retain contrast on actual composited surfaces" started.
+✔ Test "Text and indicators retain contrast on actual composited surfaces" with 30 test cases passed after 0.072 seconds.
+◇ Test "Terminal and app failures name both colors and show the measured contrast before the minimum" started.
+✔ Test "Terminal and app failures name both colors and show the measured contrast before the minimum" passed after 0.001 seconds.
+◇ Test "A raised surface that matches body text names every failing ink" started.
+✔ Test "A raised surface that matches body text names every failing ink" passed after 0.001 seconds.
+◇ Test "Unreadable headings name shared grounds once in surface order" started.
+◇ Test case passing 2 arguments theme → "Loopflow Light", stageNames → "stage, background, surface" to "Unreadable headings name shared grounds once in surface order" started.
+◇ Test case passing 2 arguments theme → "Loopflow Dark", stageNames → "stage, background" to "Unreadable headings name shared grounds once in surface order" started.
+◇ Test case passing 2 arguments theme → "Folio", stageNames → "stage, surface" to "Unreadable headings name shared grounds once in surface order" started.
+✔ Test "Unreadable headings name shared grounds once in surface order" with 3 test cases passed after 0.001 seconds.
+◇ Test "Link failures name only link grounds and group matching colors" started.
+✔ Test "Link failures name only link grounds and group matching colors" passed after 0.001 seconds.
+◇ Test "Only the selected row on a sheet or bordered surface fails contrast" started.
+◇ Test case passing 1 argument dark → false to "Only the selected row on a sheet or bordered surface fails contrast" started.
+◇ Test case passing 1 argument dark → true to "Only the selected row on a sheet or bordered surface fails contrast" started.
+✔ Test "Only the selected row on a sheet or bordered surface fails contrast" with 2 test cases passed after 0.001 seconds.
+◇ Test "A stage shared with a sheet or bordered surface reports each failure once" started.
+◇ Test case passing 1 argument dark → false to "A stage shared with a sheet or bordered surface reports each failure once" started.
+◇ Test case passing 1 argument dark → true to "A stage shared with a sheet or bordered surface reports each failure once" started.
+✔ Test "A stage shared with a sheet or bordered surface reports each failure once" with 2 test cases passed after 0.001 seconds.
+◇ Test "An opaque row merges distinct grounds while keeping each failing status ink" started.
+✔ Test "An opaque row merges distinct grounds while keeping each failing status ink" passed after 0.001 seconds.
+◇ Test "Tertiary text names both insets and groups matching blends" started.
+✔ Test "Tertiary text names both insets and groups matching blends" passed after 0.001 seconds.
+◇ Test "Selection visibility groups identical stages and tints in surface order" started.
+✔ Test "Selection visibility groups identical stages and tints in surface order" passed after 0.001 seconds.
+◇ Test "An opaque selection reports one selected ink failure across all Desktop backgrounds" started.
+✔ Test "An opaque selection reports one selected ink failure across all Desktop backgrounds" passed after 0.001 seconds.
+◇ Test "Invalid opacity reports an error and clamps row and cursor colors" started.
+◇ Test case passing 2 arguments invalid → -0.2, limit → 0.0 to "Invalid opacity reports an error and clamps row and cursor colors" started.
+◇ Test case passing 2 arguments invalid → 1.5, limit → 1.0 to "Invalid opacity reports an error and clamps row and cursor colors" started.
+✔ Test "Invalid opacity reports an error and clamps row and cursor colors" with 2 test cases passed after 0.001 seconds.
+◇ Test "Matching diff fills report each unreadable ink once" started.
+✔ Test "Matching diff fills report each unreadable ink once" passed after 0.001 seconds.
+◇ Test "A selected diff line groups identical stages and keeps the well separate" started.
+✔ Test "A selected diff line groups identical stages and keeps the well separate" passed after 0.001 seconds.
+◇ Test "Composer publishes the well over its inherited ground only when focused" started.
+◇ Test case passing 1 argument focused → false to "Composer publishes the well over its inherited ground only when focused" started.
+◇ Test case passing 1 argument focused → true to "Composer publishes the well over its inherited ground only when focused" started.
+✔ Test "Composer publishes the well over its inherited ground only when focused" with 2 test cases passed after 0.028 seconds.
+◇ Test "A list row inherits the list ground or publishes its own surface" started.
+✔ Test "A list row inherits the list ground or publishes its own surface" passed after 0.001 seconds.
+◇ Test "Raising and lowering a row changes its ground without resetting its label" started.
+✔ Test "Raising and lowering a row changes its ground without resetting its label" passed after 0.003 seconds.
+◇ Test "A clear shape leaves the stage fallback relative to the inner palette" started.
+✔ Test "A clear shape leaves the stage fallback relative to the inner palette" passed after 0.001 seconds.
+◇ Test "The Notice panel wraps messages and diagnostics to three lines within its window" started.
+✔ Test "The Notice panel wraps messages and diagnostics to three lines within its window" passed after 0.016 seconds.
+◇ Test "A notice in a separate host paints the presenting window’s palette" started.
+✔ Test "A notice in a separate host paints the presenting window’s palette" passed after 0.011 seconds.
+◇ Test "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Loopflow Dark" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Loopflow Light" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Arcade" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Arcade Day" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Contrast" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Contrast Light" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Fig" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Fig Leaf" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Fjord" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Fjord Light" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Folio" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Folio Night" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Graphite" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Graphite Light" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Moss" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Moss Light" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Signal" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Signal Light" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Sorbet" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Sorbet Day" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Tannin" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Tannin Light" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Terracotta" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Terracotta Light" to "Neutral buttons step farther from rest on hover and press" started.
+✔ Test "Neutral buttons step farther from rest on hover and press" with 24 test cases passed after 0.002 seconds.
+◇ Test "Contrast dark distinguishes pane focus by its outline" started.
+✔ Test "Contrast dark distinguishes pane focus by its outline" passed after 0.001 seconds.
+◇ Test "Loopflow Dark and Terracotta retain the measured pane lift" started.
+◇ Test case passing 1 argument name → "Loopflow Dark" to "Loopflow Dark and Terracotta retain the measured pane lift" started.
+◇ Test case passing 1 argument name → "Terracotta" to "Loopflow Dark and Terracotta retain the measured pane lift" started.
+✔ Test "Loopflow Dark and Terracotta retain the measured pane lift" with 2 test cases passed after 0.001 seconds.
+◇ Test "Reference themes retain selection contrast and link ink" started.
+◇ Test case passing 1 argument name → "Loopflow Dark" to "Reference themes retain selection contrast and link ink" started.
+◇ Test case passing 1 argument name → "Loopflow Light" to "Reference themes retain selection contrast and link ink" started.
+◇ Test case passing 1 argument name → "Terracotta" to "Reference themes retain selection contrast and link ink" started.
+✔ Test "Reference themes retain selection contrast and link ink" with 3 test cases passed after 0.001 seconds.
+◇ Test "Selection, focus, links and failures have independent roles" started.
+◇ Test case passing 1 argument dark → false to "Selection, focus, links and failures have independent roles" started.
+◇ Test case passing 1 argument dark → true to "Selection, focus, links and failures have independent roles" started.
+✔ Test "Selection, focus, links and failures have independent roles" with 2 test cases passed after 0.001 seconds.
+◇ Test workListRowsUseTheReportedWordAndOmitIdleStatus() started.
+✔ Test workListRowsUseTheReportedWordAndOmitIdleStatus() passed after 0.020 seconds.
+◇ Test "Status wording, selection and focus survive every appearance" started.
+◇ Test case passing 1 argument theme → .light to "Status wording, selection and focus survive every appearance" started.
+◇ Test case passing 1 argument theme → .dark to "Status wording, selection and focus survive every appearance" started.
+◇ Test case passing 1 argument theme → .lightImport to "Status wording, selection and focus survive every appearance" started.
+◇ Test case passing 1 argument theme → .darkImport to "Status wording, selection and focus survive every appearance" started.
+◇ Test case passing 1 argument theme → .bundled to "Status wording, selection and focus survive every appearance" started.
+✔ Test "Status wording, selection and focus survive every appearance" with 5 test cases passed after 0.157 seconds.
+✔ Suite "Desktop semantic colors" passed after 0.327 seconds.
+✔ Test run with 70 tests in 4 suites passed after 18.909 seconds.

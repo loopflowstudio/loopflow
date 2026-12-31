@@ -1,0 +1,54 @@
+Test Simulator: BEDC53C8-CE4D-417A-BBF8-31AA771CCBBC
+Command line invocation:
+    /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild test-without-building -project swift/LoopflowMobile.xcodeproj -scheme LoopflowiOS -destination "platform=iOS Simulator,id=BEDC53C8-CE4D-417A-BBF8-31AA771CCBBC" -derivedDataPath swift/.build/ios -skipPackagePluginValidation -parallel-testing-enabled NO -jobs 4 ARCHS=arm64 CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- "-only-testing:LoopflowiOSTests/WorkActionsTests/testLivePlainNotice" "-only-testing:LoopflowiOSTests/WorkActionsTests/testPlainNoticeRecognizesTouchDown"
+
+Build settings from command line:
+    ARCHS = arm64
+    CODE_SIGN_IDENTITY = -
+    CODE_SIGNING_ALLOWED = YES
+
+Resolve Package Graph
+
+
+Resolved source packages:
+  Sparkle: https://github.com/sparkle-project/Sparkle @ 2.11.2
+  ViewInspector: https://github.com/nalexn/ViewInspector.git @ 0.10.5
+
+objc[84001]: Class AKAlertImageURLProvider is implemented in both /Library/Developer/CoreSimulator/Volumes/iOS_23F73/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 26.5.simruntime/Contents/Resources/RuntimeRoot/System/Library/PrivateFrameworks/AuthKit.framework/AuthKit (0x1235c1dd0) and /Library/Developer/CoreSimulator/Volumes/iOS_23F73/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 26.5.simruntime/Contents/Resources/RuntimeRoot/System/Library/PrivateFrameworks/AuthKitUI.framework/AuthKitUI (0x17971da08). This may cause spurious casting failures and mysterious crashes. One of the duplicates must be removed or renamed.
+objc[84001]: Class AKBiometricRatchetUtility is implemented in both /Library/Developer/CoreSimulator/Volumes/iOS_23F73/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 26.5.simruntime/Contents/Resources/RuntimeRoot/System/Library/PrivateFrameworks/AuthKit.framework/AuthKit (0x1235c3dd8) and /Library/Developer/CoreSimulator/Volumes/iOS_23F73/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 26.5.simruntime/Contents/Resources/RuntimeRoot/System/Library/PrivateFrameworks/AuthKitUI.framework/AuthKitUI (0x17971da80). This may cause spurious casting failures and mysterious crashes. One of the duplicates must be removed or renamed.
+Test Suite 'Selected tests' started at 2026-12-30 21:44:18.010.
+Test Suite 'LoopflowiOSTests.xctest' started at 2026-12-30 21:44:18.010.
+Test Suite 'WorkActionsTests' started at 2026-12-30 21:44:18.011.
+Test Case '-[LoopflowiOSTests.WorkActionsTests testLivePlainNotice]' started.
+BEGIN-NOTICE-TOUCH 195 792
+objc[84001]: Class UIAccessibilityLoaderWebShared is implemented in both /Library/Developer/CoreSimulator/Volumes/iOS_23F73/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 26.5.simruntime/Contents/Resources/RuntimeRoot/System/Library/AccessibilityBundles/WebCore.axbundle/WebCore (0x33ddc4310) and /Library/Developer/CoreSimulator/Volumes/iOS_23F73/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 26.5.simruntime/Contents/Resources/RuntimeRoot/System/Library/AccessibilityBundles/WebKit.axbundle/WebKit (0x33cc8c398). This may cause spurious casting failures and mysterious crashes. One of the duplicates must be removed or renamed.
+NOTICE-RESULT held false
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/swift/LoopflowiOSTests/WorkActionsTests.swift:71: error: -[LoopflowiOSTests.WorkActionsTests testLivePlainNotice] : XCTAssertEqual failed: ("nil") is not equal to ("Optional(72DBC805-690C-4A06-A187-DCF8504DEF05)")
+2026-12-30 21:44:28.879958-0800 LoopflowiOS[84001:49764294] [SystemGestureGate] <0x3094fbe80> Gesture: System gesture gate timed out.
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/swift/LoopflowiOSTests/WorkActionsTests.swift:18: error: -[LoopflowiOSTests.WorkActionsTests testLivePlainNotice] : failed - condition did not hold in time
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/swift/LoopflowiOSTests/WorkActionsTests.swift:74: error: -[LoopflowiOSTests.WorkActionsTests testLivePlainNotice] : XCTAssertEqual failed: ("nil") is not equal to ("Optional(72DBC805-690C-4A06-A187-DCF8504DEF05)")
+Test Case '-[LoopflowiOSTests.WorkActionsTests testLivePlainNotice]' failed (24.983 seconds).
+Test Case '-[LoopflowiOSTests.WorkActionsTests testPlainNoticeRecognizesTouchDown]' started.
+hit test Optional(<_TtGC7SwiftUI14_UIHostingViewV8Loopflow10NoticePill_: 0x177311400; frame = (0 0; 390 844); autoresize = W+H; gestureRecognizers = <NSArray: 0x177356660>; backgroundColor = <UIDynamicSystemColor: 0x177376580; name = systemBackgroundColor>; layer = <CALayer: 0x317018ed0>>)
+mounted UIWindow ["_UISystemGestureGateGestureRecognizer", "_UISystemGestureGateGestureRecognizer", "_UIHomeAffordanceGateGestureRecognizer", "UITapGestureRecognizer"]
+mounted UITransitionView []
+mounted UIDropShadowView []
+mounted _UIHostingView<NoticePill> ["UIKitHoverGestureRecognizer"]
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/swift/LoopflowiOSTests/WorkActionsTests.swift:92: error: -[LoopflowiOSTests.WorkActionsTests testPlainNoticeRecognizesTouchDown] : XCTAssertNotNil failed
+Test Case '-[LoopflowiOSTests.WorkActionsTests testPlainNoticeRecognizesTouchDown]' failed (0.294 seconds).
+Test Suite 'WorkActionsTests' failed at 2026-12-30 21:44:43.289.
+	 Executed 2 tests, with 4 failures (0 unexpected) in 25.277 (25.278) seconds
+Test Suite 'LoopflowiOSTests.xctest' failed at 2026-12-30 21:44:43.289.
+	 Executed 2 tests, with 4 failures (0 unexpected) in 25.277 (25.278) seconds
+Test Suite 'Selected tests' failed at 2026-12-30 21:44:43.289.
+	 Executed 2 tests, with 4 failures (0 unexpected) in 25.277 (25.279) seconds
+2026-12-30 21:45:18.293 xcodebuild[83664:49760537] [MT] IDETestOperationsObserverDebug: 72.400 elapsed -- Testing started completed.
+2026-12-30 21:45:18.293 xcodebuild[83664:49760537] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
+2026-12-30 21:45:18.293 xcodebuild[83664:49760537] [MT] IDETestOperationsObserverDebug: 72.400 sec, +72.400 sec -- end
+
+Test session results, code coverage, and logs:
+	/Users/jack/.lf/workspaces/loopflow-306e2db2/e37833-hold-non-diagnostic/swift/.build/ios/Logs/Test/Test-LoopflowiOS-2026.12.30_21-44-01--0800.xcresult
+
+** TEST EXECUTE FAILED **
+
+Testing started

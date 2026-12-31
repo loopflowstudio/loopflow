@@ -62,3 +62,5 @@ reversible) or resolved by code probes.
    reply can never be misread as a freeform answer to a same-labeled question.
 
 9. To check just the retained page across three themes, temporarily filter the Desktop snapshot test's Surface.all arguments locally and restore the harness after capture. The screenshots command otherwise captures every surface.
+
+10. During compression, read the selected home's replies only when there are pages to keep. Take the snapshot under the existing destination lock so overlapping merge and prune writers read replies in publication order. Keep the stamp format and the separate unavailable and empty states.

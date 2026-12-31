@@ -243,22 +243,15 @@ struct SessionChatViewTests {
         }
         let interval = try turnDiffInterval(at: 10, turn: rows[10].key)
         model.apply(.available(ChatTranscript(source: .read, turns: rows.map { turn([$0]) })))
-        // In the short transcript the passage is already visible at the tail.
-        // Start detached with the card in place so a queued jump to Latest
-        // cannot scroll it away while the patch loads.
+        // Start detached so a queued jump to Latest can't move the short transcript during expansion.
         model.apply(turnDiffs: .available([interval]))
         model.setFollowingLatest(false)
         var patchReads = 0
-        var refresh: CheckedContinuation<Void, Never>?
-        defer { refresh?.resume() }
-        let actions = actions(readTurnDiffs: {
-            if patchReads > 0 { await withCheckedContinuation { refresh = $0 } }
-            return [interval]
-        }, readPatch: { _, _ in
+        let readPatch: ChatTurnDiffCard.ReadPatch = { _, _ in
             patchReads += 1
             return try checkoutPatch(lines: 80)
-        })
-        let window = host(SessionChatView(model: model, actions: actions, session: endedSession))
+        }
+        let window = host(SessionChatView(model: model, actions: actions(readPatch: readPatch), session: endedSession))
         defer { window.contentView = nil }
         try await settle(window, "the tail") { model.lastVisibleKey == rows.last?.key }
         let scroll = try #require(model.transcriptScroll.scrollView(in: window))
@@ -314,6 +307,11 @@ struct SessionChatViewTests {
         window.contentView = nil
         model.enteredTerminal(offset: 12, atBottom: false)
         model.returnToChat(offset: 12, atBottom: false) { nil }
+        var refresh: CheckedContinuation<[SessionTurnDiff], Never>?
+        defer { refresh?.resume(returning: [interval]) }
+        let actions = actions(readTurnDiffs: {
+            await withCheckedContinuation { refresh = $0 }
+        }, readPatch: readPatch)
         let restored = host(SessionChatView(model: model, actions: actions, session: endedSession))
         defer { restored.contentView = nil }
         try await settle(restored, "same diff line while checkout snapshots reload", showing: {

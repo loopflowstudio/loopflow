@@ -2996,6 +2996,124 @@ mod tests {
     }
 
     #[test]
+    fn unique_project_wave_collapses_released_chapters_and_preserves_delivery() {
+        let conn = open();
+        let slug = "unique_project_wave";
+        apply_before_migration(&observers(), &build(), &conn, slug);
+        conn.execute_batch(r#"
+            INSERT INTO repository_plans(id,repo,selected)
+                VALUES('repo_11111111111111111111111111111111','/repo',1);
+            INSERT INTO waves(id,name,repo,created_at) VALUES
+                ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','platform','/repo',1),
+                ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','runtime','/repo',1);
+            INSERT INTO projects(id,wave_id,created_at,external_project_id) VALUES
+                ('proj_aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',3,NULL),
+                ('proj_11111111111111111111111111111111','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',1,NULL),
+                ('proj_33333333333333333333333333333333','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',1,NULL),
+                ('proj_22222222222222222222222222222222','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',2,'cccccccc-cccc-4ccc-8ccc-cccccccccccc');
+            INSERT INTO tasks(id,repository_id,created_at)
+                SELECT id,'repo_11111111111111111111111111111111',1 FROM waves;
+            INSERT INTO tasks(id,repository_id,project_id,created_at)
+                VALUES('task_11111111111111111111111111111111','repo_11111111111111111111111111111111',
+                       'proj_22222222222222222222222222222222',1);
+            INSERT INTO task_creation_intents(task_id,repository_id,project_id,title,description)
+                SELECT id,repository_id,project_id,'Task','' FROM tasks WHERE project_id IS NOT NULL;
+            UPDATE waves SET current_project_id='proj_22222222222222222222222222222222' WHERE name='runtime';
+            INSERT INTO steers(id,project_id,source,revision,author,text,created_at)
+                VALUES('11111111-1111-4111-8111-111111111111','proj_22222222222222222222222222222222','local','1','lf','go',1);
+            INSERT INTO tracker_actions(id,project_id,work_id,kind,value_json,phase,tracker)
+                SELECT '22222222-2222-4222-8222-222222222222',id,wave_id,'order','[]','sent','linear'
+                FROM projects WHERE external_project_id IS NOT NULL;
+            INSERT INTO tracker_actions(id,task_id,kind,subject,value_json,phase,tracker) VALUES
+                ('33333333-3333-4333-8333-333333333333','task_11111111111111111111111111111111','create',NULL,
+                 '[{"field":"task_project","value":"proj_22222222222222222222222222222222"}]','queued','linear'),
+                ('44444444-4444-4444-8444-444444444444','task_11111111111111111111111111111111','field','task_project',
+                 '{"field":"task_project","value":"proj_22222222222222222222222222222222"}','conflicted','linear');
+            INSERT INTO project_changes(id,project_id,value_json)
+                VALUES('55555555-5555-4555-8555-555555555555','proj_22222222222222222222222222222222','[]');
+            INSERT INTO project_events(project_id,kind_json,created_at) VALUES('proj_22222222222222222222222222222222','{}',1);
+            INSERT INTO plan_stamps(owner_id,field,at,machine_id)
+                VALUES('proj_22222222222222222222222222222222','project_name',1,'home_11111111111111111111111111111111');
+            INSERT INTO plan_changes(repo,owner_table,owner_id)
+                VALUES('/repo','projects','proj_22222222222222222222222222222222');
+            INSERT INTO plan_unsent(repo,owner_table,owner_id,field)
+                VALUES('/repo','projects','proj_22222222222222222222222222222222','project_name');
+        "#).unwrap();
+        apply_through(&conn, slug);
+        validate_foreign_keys(&conn).unwrap();
+        let scalar = |sql: &str| {
+            conn.query_row(sql, [], |row| row.get::<_, String>(0))
+                .unwrap()
+        };
+        assert_eq!(
+            scalar("SELECT id FROM projects WHERE wave_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'"),
+            "proj_aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa"
+        );
+        for sql in [
+            "SELECT id FROM projects WHERE wave_id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'",
+            "SELECT project_id FROM tasks WHERE id='task_11111111111111111111111111111111'",
+            "SELECT project_id FROM task_creation_intents",
+            "SELECT project_id FROM steers",
+            "SELECT current_project_id FROM waves WHERE name='runtime'",
+        ] {
+            assert_eq!(
+                scalar(sql),
+                "proj_33333333333333333333333333333333",
+                "{sql}"
+            );
+        }
+        assert_eq!(
+            scalar(
+                "SELECT remote_id FROM tracker_actions WHERE phase='sent'
+                    AND project_id IS NULL AND work_id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'"
+            ),
+            "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+        );
+        for sql in [
+            "SELECT json_extract(value_json,'$[0].value') FROM tracker_actions WHERE kind='create'",
+            "SELECT json_extract(value_json,'$.value') FROM tracker_actions WHERE phase='conflicted'",
+        ] {
+            assert_eq!(scalar(sql), "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb");
+        }
+        for table in [
+            "project_events",
+            "project_changes",
+            "plan_stamps",
+            "plan_changes",
+            "plan_unsent",
+        ] {
+            let key = if table.starts_with("plan_") {
+                "owner_id"
+            } else {
+                "project_id"
+            };
+            let sql = format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE {key}='proj_22222222222222222222222222222222')");
+            assert!(
+                !conn
+                    .query_row(&sql, [], |row| row.get::<_, bool>(0))
+                    .unwrap(),
+                "{table}"
+            );
+        }
+        let error = conn.execute(
+            "INSERT INTO projects(id,wave_id,created_at)
+             VALUES('proj_11111111111111111111111111111111','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',4)",
+            [],
+        ).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("UNIQUE constraint failed: projects.wave_id"),
+            "{error}"
+        );
+        assert_eq!(
+            recorded_floor(&conn, slug).as_deref(),
+            Some("remove_chapters")
+        );
+        super::refuse_unmet_reader_floor(None, &conn, prefix_before(slug)).unwrap();
+    }
+
+    #[test]
     fn work_owned_project_actions_preserve_outstanding_moves_and_one_project_queue() {
         use crate::sqlite::{tracker_actions::ActionOwner, SqliteStore};
         let conn = upgrade_work_tree(

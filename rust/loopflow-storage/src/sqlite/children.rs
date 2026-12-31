@@ -2120,19 +2120,14 @@ pub(crate) fn wave_project_in(conn: &Connection, wave: &WaveId) -> StoreResult<P
     Ok(id)
 }
 
-/// The Wave's Project, once one is made. A released writer can still add a
-/// second Project to a Wave until the unique index on `projects.wave_id`
-/// ships; the Wave's own record (`ProjectId::for_wave`) wins, else the oldest.
+/// The Wave's Project, once one is made.
 pub(crate) fn held_wave_project_in(
     conn: &Connection,
     wave: &WaveId,
 ) -> StoreResult<Option<ProjectId>> {
     Ok(conn
-        .prepare_cached(
-            "SELECT id FROM projects WHERE wave_id=?1
-             ORDER BY id=?2 DESC, created_at, id LIMIT 1",
-        )?
-        .query_row(params![wave, ProjectId::for_wave(wave)], |row| row.get(0))
+        .prepare_cached("SELECT id FROM projects WHERE wave_id=?1")?
+        .query_row([wave], |row| row.get(0))
         .optional()?)
 }
 

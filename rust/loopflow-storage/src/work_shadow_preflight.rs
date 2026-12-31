@@ -313,7 +313,7 @@ mod tests {
             "platform"
         );
         assert_eq!(scalar::<String>(&conn, "SELECT issue_title FROM tasks WHERE id=repository_id AND id='repo_11111111111111111111111111111111'"), "repo");
-        assert_eq!(scalar::<i64>(&conn, "SELECT count(*) FROM projects WHERE wave_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'"), 2);
+        assert_eq!(scalar::<i64>(&conn, "SELECT count(*) FROM projects WHERE wave_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'"), 1);
         assert_eq!(
             scalar::<String>(
                 &conn,

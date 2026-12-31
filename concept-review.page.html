@@ -4,14 +4,14 @@
   Area: checkout diffs and turn diffs, from the wire (<code>workspace.diff</code> / <code>workspace.changes</code>)
   through <code>lf work diff</code>, Desktop Chat and Companion <strong>Changes</strong>, and Mobile.
   Setup: one laptop running Desktop, one always-on Machine holding most checkouts, a phone.
-  This is a built review of the branch at <code>c002dd2064</code> (four implement passes plus compress).
+  This is a built review of the branch at <code>6d2bf3ba9d</code> (four implement passes, two compress passes, a merge of <code>main</code> and one CI follow-up).
 </p>
 
 <p>
   Verdict: <strong>advance</strong>. The code now says what the domain says: a diff is a fact about one checkout,
   and a checkout has one address. The plan carried no <code>## Review targets</code>, and nothing found here
-  blocks the outcome, contradicts recorded direction, or proves the model wrong. Three small leftovers go to
-  <code>ship-review</code>.
+  blocks the outcome, contradicts recorded direction, or proves the model wrong. One small leftover and the notes
+  already recorded go to <code>ship-review</code>.
 </p>
 
 <h2>Domain vs code concepts</h2>
@@ -44,6 +44,11 @@
     <tr>
       <td><strong>A turn interval is two commit OIDs.</strong></td>
       <td><code>ViewAddress.Turn</code> stays <code>(before, after)</code>; the checkout sits beside it on the target.</td>
+      <td>Match</td>
+    </tr>
+    <tr>
+      <td><strong>A draft is a body, not a command line.</strong></td>
+      <td><code>lf work diff --draft</code> reads stdin and sends it as <code>draft</code> on <code>workspace.diff</code>. <code>Read::input</code> is gone, since no Workspace read has an <code>lf</code> argv to replay it through.</td>
       <td>Match</td>
     </tr>
     <tr>
@@ -88,32 +93,32 @@
   <code>rust/loopflow/tests/served_reads.rs</code> is the plan's regression test. It registers a checkout, sets its
   <code>work_id</code> to <code>NULL</code>, binds a Session to a Work, writes two <code>refs/lf/turns/</code> snapshots, then reads
   <code>session.turn_diffs</code>, <code>workspace.diff</code> and <code>workspace.changes</code> through a live server. The patch
-  contains the interval and excludes the later edit. It passed in the last compress run
-  (<code>.lf/scratch/compress-served.log</code>). <code>tests/fixtures/dto/server_schema.json</code> lists both new operations,
+  contains the interval and excludes the later edit. It passed in the first compress run
+  (<code>.lf/scratch/compress-served.log</code>, before <code>6d2bf3ba9d</code>). <code>tests/fixtures/dto/server_schema.json</code> lists both new operations,
   omits both old ones, and pins <code>x-revision</code> and <code>x-min-revision</code> at 66.
 </p>
 
 <h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="1. Saved Changes visits decode a shape that only this branch ever wrote" recommendation="Drop">
+<p>
+  Two findings from the previous pass are closed in code: <code>db4ef66177</code> dropped the flat
+  <code>machineId</code> + <code>workspace</code> decode that only this branch ever wrote, and <code>9b59fa2f6d</code>
+  renamed the read in <code>.lf/qa/iphone-simulator.md</code>. Nothing below meets the bar for another implement pass.
+</p>
+
+<lf-component name="decision" id="f1" title="1. The prompt summary borrows a wire type and leaves two fields unset" recommendation="Drop">
   <p><em>This work, below the bar. Deferred to ship-review.</em>
-    <code>ViewAddress.Target.changes</code> now encodes <code>checkout</code> as a nested <code>WorkspaceAddress</code>, and still decodes the
-    flat <code>machineId</code> + <code>workspace</code> pair that pass 2 wrote before compress changed the encoder. That pair never
-    reached <code>main</code>; the only saved visits holding it are on Machines that ran this branch. Removing the branch costs
-    four lines and those visits reopen as a fresh Changes visit. Pre-66 visits with <code>machineId</code> alone already decode
-    to <code>checkout: nil</code> either way.
+    The last compress commit (<code>6d2bf3ba9d</code>) lets the launch prompt skip per-file counts.
+    <code>checkout_summary</code> returns <code>WorkspaceChangedFile</code> rows with <code>changes: 0</code> and
+    <code>lines: None</code>; only <code>CheckoutComparison::changes</code> fills them. On the wire <code>lines: null</code>
+    means "Git cannot count this file", so inside the crate the same value has a second meaning: "nobody counted".
+    The one caller reads <code>path</code> and <code>states()</code> and the function is <code>pub(in crate::ops)</code>, so
+    no reader can see the placeholder today. If a second caller appears, return paths and states instead of the wire row.
   </p>
-  <lf-file path="swift/Loopflow/Models/ViewAddress.swift" lines="106-113"></lf-file>
+  <lf-file path="rust/loopflow-execution/src/ops/workspace/files/diff.rs" lines="335-344"></lf-file>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="2. The iPhone QA guide still names work.diff" recommendation="Fix here">
-  <p><em>This work, one word. Deferred to ship-review.</em>
-    <code>.lf/qa/iphone-simulator.md</code> line 44 tells the next person to "wait for the <code>work.diff</code> revisions in
-    <code>patchReads</code>". The harness now records <code>workspace.diff</code>.
-  </p>
-</lf-component>
-
-<lf-component name="decision" id="f3" title="3. Mobile resolves a turn checkout in three small steps" recommendation="Drop">
+<lf-component name="decision" id="f2" title="2. Mobile resolves a turn checkout in three small steps" recommendation="Drop">
   <p><em>Note.</em>
     <code>WorkPanelsView.turnCheckout</code> → <code>MobileWorkRow.turnCheckout</code> → <code>Placement.turnCheckout</code> each add one
     fallback. Together they are the Desktop rule; apart they read as three. Each layer owns data the others cannot see
@@ -122,7 +127,7 @@
   </p>
 </lf-component>
 
-<lf-component name="decision" id="f4" title="4. Carried from the plan review, unchanged by the build" recommendation="Drop">
+<lf-component name="decision" id="f3" title="3. Carried from the plan review, unchanged by the build" recommendation="Drop">
   <p><em>Separate outcomes, already under Deferred findings.</em>
     Three places pick a Work's Workspace (0 Works with two live Workspaces in the live store);
     <code>base: "parent"</code> is a Task-era word on a read that knows no parent; a turn patch has no address once every
@@ -138,11 +143,12 @@
   <li><strong><code>lf work diff</code> survives.</strong> Its distinct behavior is the Work → Workspace hop. <code>--difftool</code> on another Machine's Work refuses, as before.</li>
 </ul>
 
-<h2>Not verified here</h2>
+<h2>Verified here and left to CI</h2>
 
 <p>
-  This pass read code, fixtures and the logs of earlier runs; it ran no suites. The two-Machine
-  <code>MobileRemoteWorkTests</code> and the full affected suites stay with gate and CI, as the plan records.
+  This pass read code and fixtures at HEAD and ran <code>cargo test -p loopflow-execution --lib workspace</code> at <code>6d2bf3ba9d</code>: 44 passed, 0 failed, including <code>task_workspace_context_covers_committed_staged_unstaged_and_untracked_bytes</code>. The served-read regression test was not rerun here; its log predates the last compress commit.
+  The two-Machine <code>MobileRemoteWorkTests</code>, <code>task-installation</code>, <code>swift-test</code> and
+  <code>loopflow-ui-test</code> were pending on PR #2485 when this page was written; they stay with gate and CI, as the plan records.
 </p>
 
 <h2>Open questions</h2>

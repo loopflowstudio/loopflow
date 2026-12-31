@@ -237,6 +237,12 @@ For `ship-review`; none blocks the outcome.
   → `MobileWorkRow.turnCheckout` → `Placement.turnCheckout` together are the
   Desktop `files` rule. Each owns data the others cannot see and
   `MobileReadyView` calls the innermost directly. Note, not a fix.
+- **Prompt summary borrows the wire row.** `checkout_summary`
+  (`ops/workspace/files/diff.rs`) returns `WorkspaceChangedFile` with
+  `changes: 0` and `lines: None` uncounted; on the wire `lines: null` means
+  "Git cannot count this file". Its one caller (`task_workspace_context`) reads
+  only `path` and `states()`. If a second caller appears, return paths and
+  states instead. Note, not a fix.
 
 ## Visual Intent
 

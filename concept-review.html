@@ -1157,14 +1157,14 @@ button.lf-mark-number {
   Area: checkout diffs and turn diffs, from the wire (<code>workspace.diff</code> / <code>workspace.changes</code>)
   through <code>lf work diff</code>, Desktop Chat and Companion <strong>Changes</strong>, and Mobile.
   Setup: one laptop running Desktop, one always-on Machine holding most checkouts, a phone.
-  This is a built review of the branch at <code>c002dd2064</code> (four implement passes plus compress).
+  This is a built review of the branch at <code>6d2bf3ba9d</code> (four implement passes, two compress passes, a merge of <code>main</code> and one CI follow-up).
 </p>
 
 <p>
   Verdict: <strong>advance</strong>. The code now says what the domain says: a diff is a fact about one checkout,
   and a checkout has one address. The plan carried no <code>## Review targets</code>, and nothing found here
-  blocks the outcome, contradicts recorded direction, or proves the model wrong. Three small leftovers go to
-  <code>ship-review</code>.
+  blocks the outcome, contradicts recorded direction, or proves the model wrong. One small leftover and the notes
+  already recorded go to <code>ship-review</code>.
 </p>
 
 <h2>Domain vs code concepts</h2>
@@ -1197,6 +1197,11 @@ button.lf-mark-number {
     <tr>
       <td><strong>A turn interval is two commit OIDs.</strong></td>
       <td><code>ViewAddress.Turn</code> stays <code>(before, after)</code>; the checkout sits beside it on the target.</td>
+      <td>Match</td>
+    </tr>
+    <tr>
+      <td><strong>A draft is a body, not a command line.</strong></td>
+      <td><code>lf work diff --draft</code> reads stdin and sends it as <code>draft</code> on <code>workspace.diff</code>. <code>Read::input</code> is gone, since no Workspace read has an <code>lf</code> argv to replay it through.</td>
       <td>Match</td>
     </tr>
     <tr>
@@ -1332,38 +1337,47 @@ button.lf-mark-number {
   <code>rust/loopflow/tests/served_reads.rs</code> is the plan's regression test. It registers a checkout, sets its
   <code>work_id</code> to <code>NULL</code>, binds a Session to a Work, writes two <code>refs/lf/turns/</code> snapshots, then reads
   <code>session.turn_diffs</code>, <code>workspace.diff</code> and <code>workspace.changes</code> through a live server. The patch
-  contains the interval and excludes the later edit. It passed in the last compress run
-  (<code>.lf/scratch/compress-served.log</code>). <code>tests/fixtures/dto/server_schema.json</code> lists both new operations,
+  contains the interval and excludes the later edit. It passed in the first compress run
+  (<code>.lf/scratch/compress-served.log</code>, before <code>6d2bf3ba9d</code>). <code>tests/fixtures/dto/server_schema.json</code> lists both new operations,
   omits both old ones, and pins <code>x-revision</code> and <code>x-min-revision</code> at 66.
 </p>
 
 <h2>Findings</h2>
 
+<p>
+  Two findings from the previous pass are closed in code: <code>db4ef66177</code> dropped the flat
+  <code>machineId</code> + <code>workspace</code> decode that only this branch ever wrote, and <code>9b59fa2f6d</code>
+  renamed the read in <code>.lf/qa/iphone-simulator.md</code>. Nothing below meets the bar for another implement pass.
+</p>
+
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. Saved Changes visits decode a shape that only this branch ever wrote</span>
+    <span class="lf-decision-title">1. The prompt summary borrows a wire type and leaves two fields unset</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
   <p><em>This work, below the bar. Deferred to ship-review.</em>
-    <code>ViewAddress.Target.changes</code> now encodes <code>checkout</code> as a nested <code>WorkspaceAddress</code>, and still decodes the
-    flat <code>machineId</code> + <code>workspace</code> pair that pass 2 wrote before compress changed the encoder. That pair never
-    reached <code>main</code>; the only saved visits holding it are on Machines that ran this branch. Removing the branch costs
-    four lines and those visits reopen as a fresh Changes visit. Pre-66 visits with <code>machineId</code> alone already decode
-    to <code>checkout: nil</code> either way.
+    The last compress commit (<code>6d2bf3ba9d</code>) lets the launch prompt skip per-file counts.
+    <code>checkout_summary</code> returns <code>WorkspaceChangedFile</code> rows with <code>changes: 0</code> and
+    <code>lines: None</code>; only <code>CheckoutComparison::changes</code> fills them. On the wire <code>lines: null</code>
+    means "Git cannot count this file", so inside the crate the same value has a second meaning: "nobody counted".
+    The one caller reads <code>path</code> and <code>states()</code> and the function is <code>pub(in crate::ops)</code>, so
+    no reader can see the placeholder today. If a second caller appears, return paths and states instead of the wire row.
   </p>
-  <div class="lf-codeblock" data-path="swift/Loopflow/Models/ViewAddress.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Models/ViewAddress.swift</span><span class="lf-codeblock-range">:106-113</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="106"><td class="lf-ln lf-ln-single">106</td><td>            case .changes:</td></tr>
-<tr class="lf-code-row" data-line="107"><td class="lf-ln lf-ln-single">107</td><td>                let checkout: WorkspaceAddress?</td></tr>
-<tr class="lf-code-row" data-line="108"><td class="lf-ln lf-ln-single">108</td><td>                if let id = try payload.decodeIfPresent(WorkspaceId.self, forKey: .workspace) {</td></tr>
-<tr class="lf-code-row" data-line="109"><td class="lf-ln lf-ln-single">109</td><td>                    checkout = try WorkspaceAddress(workspace: id, machine: payload.decode(String.self, forKey: .machineId))</td></tr>
-<tr class="lf-code-row" data-line="110"><td class="lf-ln lf-ln-single">110</td><td>                } else {</td></tr>
-<tr class="lf-code-row" data-line="111"><td class="lf-ln lf-ln-single">111</td><td>                    checkout = try payload.decodeIfPresent(WorkspaceAddress.self, forKey: .checkout)</td></tr>
-<tr class="lf-code-row" data-line="112"><td class="lf-ln lf-ln-single">112</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="113"><td class="lf-ln lf-ln-single">113</td><td>                self = try .changes(checkout: checkout, turn: payload.decodeIfPresent(Turn.self, forKey: .turn))</td></tr>
+  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/workspace/files/diff.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/workspace/files/diff.rs</span><span class="lf-codeblock-range">:335-344</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="335"><td class="lf-ln lf-ln-single">335</td><td>pub(in crate::ops) fn checkout_summary(</td></tr>
+<tr class="lf-code-row" data-line="336"><td class="lf-ln lf-ln-single">336</td><td>    worktree: &amp;Path,</td></tr>
+<tr class="lf-code-row" data-line="337"><td class="lf-ln lf-ln-single">337</td><td>    base: &amp;str,</td></tr>
+<tr class="lf-code-row" data-line="338"><td class="lf-ln lf-ln-single">338</td><td>) -&gt; OpsResult&lt;(String, Vec&lt;WorkspaceChangedFile&gt;, CheckoutDiff)&gt; {</td></tr>
+<tr class="lf-code-row" data-line="339"><td class="lf-ln lf-ln-single">339</td><td>    let comparison = CheckoutComparison::working_tree(worktree, base);</td></tr>
+<tr class="lf-code-row" data-line="340"><td class="lf-ln lf-ln-single">340</td><td>    let untracked = comparison.untracked()?;</td></tr>
+<tr class="lf-code-row" data-line="341"><td class="lf-ln lf-ln-single">341</td><td>    let (head, files) = comparison.inventory(&amp;untracked)?;</td></tr>
+<tr class="lf-code-row" data-line="342"><td class="lf-ln lf-ln-single">342</td><td>    let patch = comparison.patch(None, &amp;untracked)?;</td></tr>
+<tr class="lf-code-row" data-line="343"><td class="lf-ln lf-ln-single">343</td><td>    Ok((head, files, patch))</td></tr>
+<tr class="lf-code-row" data-line="344"><td class="lf-ln lf-ln-single">344</td><td>}</td></tr>
 </tbody></table></div></div>
 </div>
-  <div data-choice="f1" data-label="1. Saved Changes visits decode a shape that only this branch ever wrote">
+  <div data-choice="f1" data-label="1. The prompt summary borrows a wire type and leaves two fields unset">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1373,26 +1387,7 @@ button.lf-mark-number {
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. The iPhone QA guide still names work.diff</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>This work, one word. Deferred to ship-review.</em>
-    <code>.lf/qa/iphone-simulator.md</code> line 44 tells the next person to "wait for the <code>work.diff</code> revisions in
-    <code>patchReads</code>". The harness now records <code>workspace.diff</code>.
-  </p>
-</div>
-  <div data-choice="f2" data-label="2. The iPhone QA guide still names work.diff">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f3">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">3. Mobile resolves a turn checkout in three small steps</span>
+    <span class="lf-decision-title">2. Mobile resolves a turn checkout in three small steps</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
@@ -1403,7 +1398,7 @@ button.lf-mark-number {
     directly, so collapsing them buys little. No failing case.
   </p>
 </div>
-  <div data-choice="f3" data-label="3. Mobile resolves a turn checkout in three small steps">
+  <div data-choice="f2" data-label="2. Mobile resolves a turn checkout in three small steps">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1411,9 +1406,9 @@ button.lf-mark-number {
 </div>
 
 
-<div class="lf-decision" data-decision-id="f4">
+<div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">4. Carried from the plan review, unchanged by the build</span>
+    <span class="lf-decision-title">3. Carried from the plan review, unchanged by the build</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
@@ -1423,7 +1418,7 @@ button.lf-mark-number {
     checkout of its repository is gone; Files and Changes each remember a checkout.
   </p>
 </div>
-  <div data-choice="f4" data-label="4. Carried from the plan review, unchanged by the build">
+  <div data-choice="f3" data-label="3. Carried from the plan review, unchanged by the build">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1439,18 +1434,19 @@ button.lf-mark-number {
   <li><strong><code>lf work diff</code> survives.</strong> Its distinct behavior is the Work → Workspace hop. <code>--difftool</code> on another Machine's Work refuses, as before.</li>
 </ul>
 
-<h2>Not verified here</h2>
+<h2>Verified here and left to CI</h2>
 
 <p>
-  This pass read code, fixtures and the logs of earlier runs; it ran no suites. The two-Machine
-  <code>MobileRemoteWorkTests</code> and the full affected suites stay with gate and CI, as the plan records.
+  This pass read code and fixtures at HEAD and ran <code>cargo test -p loopflow-execution --lib workspace</code> at <code>6d2bf3ba9d</code>: 44 passed, 0 failed, including <code>task_workspace_context_covers_committed_staged_unstaged_and_untracked_bytes</code>. The served-read regression test was not rerun here; its log predates the last compress commit.
+  The two-Machine <code>MobileRemoteWorkTests</code>, <code>task-installation</code>, <code>swift-test</code> and
+  <code>loopflow-ui-test</code> were pending on PR #2485 when this page was written; they stay with gate and CI, as the plan records.
 </p>
 
 <h2>Open questions</h2>
 
 <p>None.</p>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"24ab2c"},"steer":{"kind":"work","work_id":"24ab2c2a-41ba-8b53-bea2-7f326c667700"},"operations":[],"images":[],"base":"33faabda3e4aa9b2c83c3914fb31be4e808427e2","head":"c002dd2064","path":".lf/scratch/concept-review.html","build_id":"85ba569da1a27971","controls":[{"kind":"choice","id":"f1","label":"1. Saved Changes visits decode a shape that only this branch ever wrote","reference":"`.lf/scratch/concept-review.html` § 1. Saved Changes visits decode a shape that only this branch ever wrote: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. The iPhone QA guide still names work.diff","reference":"`.lf/scratch/concept-review.html` § 2. The iPhone QA guide still names work.diff: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Mobile resolves a turn checkout in three small steps","reference":"`.lf/scratch/concept-review.html` § 3. Mobile resolves a turn checkout in three small steps: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. Carried from the plan review, unchanged by the build","reference":"`.lf/scratch/concept-review.html` § 4. Carried from the plan review, unchanged by the build: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":65,"min_revision":65}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"24ab2c"},"steer":{"kind":"work","work_id":"24ab2c2a-41ba-8b53-bea2-7f326c667700"},"operations":[],"images":[],"base":"a23d6370bfea59dd0344d8ae86e29db02a3c135c","head":"6d2bf3ba9d","path":".lf/scratch/concept-review.html","build_id":"fdba88b09e94839e","controls":[{"kind":"choice","id":"f1","label":"1. The prompt summary borrows a wire type and leaves two fields unset","reference":"`.lf/scratch/concept-review.html` § 1. The prompt summary borrows a wire type and leaves two fields unset: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. Mobile resolves a turn checkout in three small steps","reference":"`.lf/scratch/concept-review.html` § 2. Mobile resolves a turn checkout in three small steps: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Carried from the plan review, unchanged by the build","reference":"`.lf/scratch/concept-review.html` § 3. Carried from the plan review, unchanged by the build: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":65,"min_revision":65}}</script>
 <script>
 (function () {
   "use strict";

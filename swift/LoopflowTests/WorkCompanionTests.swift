@@ -290,7 +290,14 @@ struct WorkCompanionTests {
     }
 
     @Test func pinnedTurnSurvivesZeroOneAndMultipleCheckouts() async throws {
-        try await withLiveFixture(query: Fixture.query()) { window, transport in
+        let log = CheckoutReadLog()
+        let query = Fixture.query { read in
+            switch read {
+            case .sessionTurnFile, .workspaceFileRead: await log.append(read)
+            default: break
+            }
+        }
+        try await withLiveFixture(query: query) { window, transport in
             let machine = await transport.localMachine()
             let state = try #require(window.store.machines[machine]?.state)
             let work = try #require(state.works.first)
@@ -303,22 +310,35 @@ struct WorkCompanionTests {
             let (pane, host) = Fixture.mount(WorkDetailView(window: window, selection: address.place))
             defer { pane.contentView = nil }
             try await host.waitForAX(Fixture.signature)
-            #expect(host.axElement("Whole file") == nil)
+            try await host.pressAX("Whole file")
+            try await host.waitForAX("Back to diff")
+            try await host.waitForAX(Fixture.outsideHunk)
+            #expect(await log.reads.last == .sessionTurnFile(session: session.id, task: nil, machine: machine,
+                before: "base", after: "head", side: .new, path: Fixture.path, maxBytes: 1_048_576))
+            try await host.pressAX("Back to diff")
             #expect(host.axElement("Workspace changes") == nil)
             #expect(host.axElement("No Workspace yet") == nil)
 
             try await transport.bindSession(session.id, on: machine, to: work.workId)
             try await awaitWorkChange { window.store.projection.work(for: address) == work.workId }
             try await host.waitForAX("Whole file")
+            let key = window.deck.transcriptKey(for: address, in: window.store.projection)
+            let patch = try await query.sessionTurnPatch(session: session.id, task: key.task, machine: key.machineId,
+                                                         before: "base", after: "head", path: Fixture.path)
+            let removed = try #require(CompanionPatch(patch).rows.firstIndex { $0.old != nil && $0.new == nil })
+            window.companion(for: address.place).diff.row = removed
             try await host.pressAX("Whole file")
             try await host.waitForAX("Back to diff")
+            try await host.waitForAX("    try await machine.connect()")
+            #expect(await log.reads.last == .sessionTurnFile(session: session.id, task: work.workId, machine: key.machineId,
+                before: "base", after: "head", side: .old, path: Fixture.path, maxBytes: 1_048_576))
 
             try await transport.reportWorkspace(sibling, on: machine, for: work.workId)
             try await awaitWorkChange { window.store.projection.checkouts(for: address.place).count == 2 }
-            try await eventually("The diff replaces Whole file when no checkout is unique") {
-                pane.layoutIfNeeded()
-                return host.axElement("Back to diff") == nil && host.axElement(Fixture.signature) != nil
-            }
+            pane.layoutIfNeeded()
+            try await host.waitForAX("Back to diff")
+            try await host.waitForAX("    try await machine.connect()")
+            #expect(host.axElement("    return try await connection.handshake()") == nil)
             #expect(host.axElement("Choose a Workspace") == nil)
             try await host.pressAX("Workspace changes")
             try await host.waitForAX("Choose a Workspace")
@@ -880,11 +900,13 @@ struct WorkCompanionTests {
         #expect(position.row == 0)
         let removed = try #require(patch.rows.firstIndex { $0.old != nil && $0.new == nil })
         #expect(patch.source(at: removed).revision == "abc")
+        #expect(patch.source(at: removed).side == .old)
         let added = try #require(patch.rows.firstIndex { $0.old == nil && $0.new != nil })
         position.row = added
         position.whole = true
         let source = patch.source(at: position.row)
         #expect(source.revision == "def" && source.line == patch.rows[added].new)
+        #expect(source.side == .new)
         position.whole = false
         #expect(position.row == added)
         let comments = ReviewComments()
@@ -1011,6 +1033,7 @@ enum CompanionFixture {
     static let path = "Sources/Transport.swift"
 
     static let signature = "func reconnect(to machine: Machine) async throws -> Connection {"
+    static let outsideHunk = "enum ConnectionError: Error {"
     static let source = """
         import Foundation
 
@@ -1099,6 +1122,22 @@ enum CompanionFixture {
                     <p>Send once from the laptop. Both machines show the same message, with a single receipt.</p>
                     """
                 return try textFile(path, content: html)
+            case .sessionTurnFile(_, _, _, _, _, let side, path, _):
+                let before = """
+                    import Foundation
+
+                    \(signature)
+                        try await machine.connect()
+                    }
+                    """
+                return try textFile(path, content: """
+                    \(side == .old ? before : source)
+
+                    \(outsideHunk)
+                        case handshakeTimedOut
+                        case disconnected
+                    }
+                    """)
             case .workspaceFileRead(_, _, path, _, _):
                 return try textFile(path, content: source)
             case .workspaceChanges where stage == .kickoff:

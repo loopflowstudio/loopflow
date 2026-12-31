@@ -667,6 +667,10 @@ pub fn retained_pair<'a>(
 }
 
 impl RetainedPair<'_> {
+    pub fn repo(&self) -> &Path {
+        &self.repo
+    }
+
     pub fn files(&self) -> Result<Vec<SessionTurnFile>> {
         files(&self.repo, self.before, self.after)
     }

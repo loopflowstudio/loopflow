@@ -29,7 +29,7 @@ use loopflow_execution::session::SessionFilter;
 use loopflow_execution::transport::registry::Registry;
 use loopflow_model::contract::{
     CheckpointOutcome, FleetState, MachineState, SessionContinuity, SessionLiveTail,
-    SessionTurnDiff, SessionTurnFile, WorkExecutionStatus,
+    SessionTurnDiff, SessionTurnFile, TurnSide, WorkExecutionStatus,
 };
 use loopflow_model::durable::{Machine, MachineId, RepositoryId};
 use loopflow_model::id::{LfSessionId, RunStepId, SteerId, WorkId, WorkspaceId};
@@ -163,6 +163,22 @@ pub enum Read {
         /// Null reads the whole turn.
         #[serde(deserialize_with = "Option::deserialize")]
         path: Option<String>,
+    },
+    /// One file from either side of a retained turn.
+    #[serde(rename = "session.turn_file")]
+    #[schemars(extend("x-result" = generator.subschema_for::<files::WorkspaceFileSnapshot>()))]
+    SessionTurnFile {
+        session_id: LfSessionId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        work_id: Option<WorkId>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+        before_oid: String,
+        after_oid: String,
+        side: TurnSide,
+        path: String,
+        #[serde(deserialize_with = "Option::deserialize")]
+        max_bytes: Option<usize>,
     },
     /// Live scratch pages, landed Work and follow-ups under this Work.
     #[serde(rename = "work.review")]
@@ -615,6 +631,9 @@ macro_rules! address_of {
             | Read::SessionTurnPatch {
                 work_id, machine, ..
             }
+            | Read::SessionTurnFile {
+                work_id, machine, ..
+            }
             | Read::SessionContinuity {
                 work_id, machine, ..
             }
@@ -677,6 +696,7 @@ impl Read {
             | Self::SessionTurnDiffs { .. }
             | Self::SessionTurnChanges { .. }
             | Self::SessionTurnPatch { .. }
+            | Self::SessionTurnFile { .. }
             | Self::WorkCompletion { .. }
             | Self::WorkProof { .. }
             | Self::WorkLinkList { .. }
@@ -1019,6 +1039,10 @@ impl Read {
             | Self::SessionTurnPatch {
                 session_id: session,
                 ..
+            }
+            | Self::SessionTurnFile {
+                session_id: session,
+                ..
             } => {
                 use loopflow_execution::{git::turn_snapshots, store::read_existing_registry};
                 let missing = || {
@@ -1039,6 +1063,11 @@ impl Read {
                     ..
                 }
                 | Self::SessionTurnPatch {
+                    before_oid,
+                    after_oid,
+                    ..
+                }
+                | Self::SessionTurnFile {
                     before_oid,
                     after_oid,
                     ..
@@ -1066,6 +1095,23 @@ impl Read {
                         path.clone(),
                         &pair.patch(path.as_deref())?,
                     ))
+                } else if let Self::SessionTurnFile {
+                    side,
+                    path,
+                    max_bytes,
+                    ..
+                } = self
+                {
+                    let commit = match side {
+                        TurnSide::Before => before_oid,
+                        TurnSide::After => after_oid,
+                    };
+                    value(&files::read_committed(
+                        pair.repo(),
+                        commit,
+                        path,
+                        *max_bytes,
+                    )?)
                 } else {
                     value(&pair.files()?)
                 }
@@ -1447,6 +1493,7 @@ impl Read {
             | Self::SessionTurnDiffs { .. }
             | Self::SessionTurnChanges { .. }
             | Self::SessionTurnPatch { .. }
+            | Self::SessionTurnFile { .. }
             | Self::WorkReview { .. }
             | Self::WorkReviewPage { .. }
             | Self::WorkReviewPr { .. }

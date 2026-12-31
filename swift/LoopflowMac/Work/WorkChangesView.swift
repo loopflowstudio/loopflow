@@ -55,12 +55,12 @@ struct CompanionPatch: Sendable {
     private var path: String { snapshot.path ?? file?.path ?? "" }
     var after: String { snapshot.headCommit ?? "working tree" }
 
-    func source(at index: Int?) -> (path: String, line: Int?, revision: String?) {
+    func source(at index: Int?) -> (path: String, line: Int?, revision: String?, side: ReviewSelection.Side) {
         let row = index.flatMap { rows.indices.contains($0) ? rows[$0] : nil }
         let old = file?.status == .deleted || (row?.old != nil && row?.new == nil)
         let span = row.flatMap { $0.isHunk ? ReviewDiff.hunkSpan($0.text) : nil }
-        if old { return (file?.oldPath ?? path, row?.old ?? span?.old, snapshot.baseCommit) }
-        return (path, row?.new ?? span?.new, snapshot.headCommit)
+        if old { return (file?.oldPath ?? path, row?.old ?? span?.old, snapshot.baseCommit, .old) }
+        return (path, row?.new ?? span?.new, snapshot.headCommit, .new)
     }
 
     func anchor(at index: Int) -> DiffLineAnchor? {
@@ -137,9 +137,9 @@ struct WorkChangesView: View {
                         retry: { attempt += 1 }) { files in
                 if files.isEmpty { StateView("No changes") { Button("Refresh") { attempt += 1 } } }
                 else {
-                    toolbar(files, canReadFile: live != nil)
+                    toolbar(files)
                     if let path = companion.diff.path {
-                        preview(checkout: live)
+                        preview
                             .task(id: attempt) { await load(path) }
                             .id(path)
                     }
@@ -183,7 +183,7 @@ struct WorkChangesView: View {
         }
     }
 
-    private func toolbar(_ paths: [ChangesFileRow], canReadFile: Bool) -> some View {
+    private func toolbar(_ paths: [ChangesFileRow]) -> some View {
         HStack(spacing: Spacing.sm) {
             DropdownMenu(companion.diff.path ?? "Choose a file", truncates: true) {
                 ForEach(paths) { file in
@@ -197,23 +197,30 @@ struct WorkChangesView: View {
                 MetaLine([.init("+\(counts.added) −\(counts.removed)")])
             }
             Spacer(minLength: 0)
-            if canReadFile {
-                Button(companion.diff.whole ? "Back to diff" : "Whole file") { companion.diff.whole.toggle() }
-                    .disabled(selectedPatch.value == nil)
-            }
+            Button(companion.diff.whole ? "Back to diff" : "Whole file") { companion.diff.whole.toggle() }
+                .disabled(selectedPatch.value == nil)
             RexIconButton("arrow.clockwise", "Refresh changes") { attempt += 1 }
         }
         .buttonStyle(LoopflowButtonStyle(.quiet))
     }
 
-    @ViewBuilder private func preview(checkout: WorkspaceAddress?) -> some View {
+    private var preview: some View {
         ReadingView(selectedPatch, loading: "Reading diff…", unavailable: "Diff unavailable",
                     retry: { attempt += 1 }) { value in
-            if companion.diff.whole, let files = checkout {
-                let source = value.source(at: companion.diff.row)
-                WorkSourceView(files: files, query: query, path: source.path, line: source.line, revision: source.revision,
-                               generation: attempt)
-                    .id(source.path).id(source.revision)
+            if companion.diff.whole {
+                let file = value.source(at: companion.diff.row)
+                WorkSourceView(path: file.path, line: file.line, generation: attempt) { maxBytes in
+                    switch source {
+                    case .workspace(let address):
+                        return try await query.workspaceFile(address, path: file.path, at: file.revision, maxBytes: maxBytes)
+                    case .turn(let turn):
+                        let key = window.deck.transcriptKey(for: turn.address, in: window.store.projection)
+                        return try await query.sessionTurnFile(session: key.sessionId, task: key.task, machine: key.machineId,
+                                                               before: turn.before, after: turn.after, side: file.side,
+                                                               path: file.path, maxBytes: maxBytes)
+                    }
+                }
+                .id(file.path).id(file.revision)
             } else if value.snapshot.binary || value.file?.status == .binary {
                 StateView("Binary file")
             } else {

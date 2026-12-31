@@ -208,6 +208,7 @@ pub(crate) const CATALOG: &[OperationSpec] = &[
     read("session.turn_diffs").runs(OnMachineOrWork),
     answer("session.turn_changes").runs(OnMachineOrWork),
     answer("session.turn_patch").runs(OnMachineOrWork),
+    answer("session.turn_file").runs(OnMachineOrWork),
     answer("work.review").runs(OnMachine),
     answer("work.review.page").runs(OnMachine),
     answer("work.review.pr").runs(OnMachine),

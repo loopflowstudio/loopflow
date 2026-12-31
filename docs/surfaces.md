@@ -503,16 +503,23 @@ workflow alongside it.
   scope, pane, and scroll position.
   Web views keep their gestures, as do native panes with room to scroll in that
   direction.
-- **Batch triage and scoped Undo.** **⌘-click** to toggle rows or **⇧-click**
-  to select a range in the sidebar. A quiet bottom bar offers **Unattend**,
-  **Pause**, **Complete**, and **Clear**. **Unattend** lets idle, unviewed Task
+- **Batch triage and scoped Undo.** **⌘-click** to toggle rows (or press
+  `Space` on a focused sidebar row), or **⇧-click** to select a range in the
+  sidebar. A quiet bottom bar offers **Unattend**, **Pause**, **Complete**,
+  **Abandon…**, and **Clear**. **Unattend** lets idle, unviewed Task
   conversations shut down cleanly and leaves branches and PRs intact.
+  **Abandon…** checks the Machine for open children and always opens a
+  confirmation sheet before canceling open non-repository Work, closing its
+  PRs, and deleting its branches.
   Press **⌘Z** outside a text field, terminal, or web view to undo the most
-  recent **Unattend** or **Complete** action (from sidebar triage or Review).
-  Undoing **Unattend** restores attendance without changing pages. Undoing
-  **Complete** reopens the Task's planning state. Loopflow manages its checkout
-  and execution separately. If you [chose what to do with open children](#changes-show-at-once),
-  use **Reopen** in the completion Notice.
+  recent **Unattend** or childless **Complete** action (from sidebar triage or
+  Review). Undoing **Unattend** restores attendance without changing pages.
+  Undoing **Complete** reopens the Task's planning state. Loopflow manages its
+  checkout and execution separately. If you
+  [chose what to do with open children](#changes-show-at-once) while
+  completing, use **Reopen** in the completion Notice. **Abandon…** is not in
+  **⌘Z** and posts no **Reopen** Notice; use `lf work reopen` to restore
+  planning state (closed PRs and deleted branches stay gone).
 - **Drop onto any sidebar row.** Drop text, a URL, a file, or an image onto a
   Work row to append it to that Work’s focused Chat composer. If Chat isn’t
   open, Desktop uses the primary conversation reported by the Machine.
@@ -1280,39 +1287,61 @@ Machine refuses, the row returns and a Notice explains why for six seconds.
 Use **⌘Z** on Desktop or **Undo** on iOS to reopen a Task completed without
 settling children.
 
-In the Desktop sidebar or Review’s **Open merged** list, **Complete** checks
-the Machine for open children. If the check fails, Desktop posts a Notice,
-keeps the selection and writes nothing.
+In the Desktop sidebar, **Complete** and **Abandon…** both check the Machine
+for open children first (as does **Complete** in Review’s **Open merged**
+list). If the check fails, Desktop posts a Notice, keeps the selection and
+writes nothing.
 
-One sheet groups children outside the selection by parent. It skips parents
-whose PR is recorded as unmerged. Your choice applies to the batch.
+For **Complete**, one sheet appears only when a selected parent has open
+children outside the selection, skipping parents whose PR is recorded as
+unmerged. For **Abandon…**, Desktop always opens the confirmation sheet—even
+for childless Work or a parent with an open PR—and warns that abandoning
+cancels the Work, closes its PRs and deletes its branches. For example,
+**⌘-click** `LOO-12` (with an open PR and two open children) and click
+**Abandon…**: the sheet asks `Abandon LOO-12? 2 children are open`, lists the
+two children outside the selection, and waits for your choice.
 
+The sheet groups children outside the selection by parent (and lists each
+selected Work when abandoning a batch). Your choice applies to the batch.
+
+- **Abandon Work** (when abandoning Work with no open children) cancels the
+  selected Work on confirmation.
 - **Move Children** keeps children and their subtrees open. The button names
   the nearest open ancestor outside the selection, **Top Level** if there
   is none, or **Move Children Up** for multiple destinations.
-- **Finish Children** is the default when every open descendant in the
-  preview has a merged PR. It marks them done.
-- Otherwise, **Move Children** is the default. **Abandon Children** marks
-  merged descendants done and abandons the rest, including open grandchildren.
-  The Machine refuses if any descendant it would abandon has live work.
-- **Cancel** keeps the selection and writes nothing.
+- **Finish Children** appears when every open descendant in the preview has
+  a merged PR and marks them done.
+- Otherwise, **Abandon Children** marks merged descendants done and abandons
+  the rest, including open grandchildren. The Machine refuses if any
+  descendant it would abandon has live work.
+- **Cancel** (`Esc`) keeps the selection and writes nothing.
 
-Desktop completes selected children first. For a skipped parent, the Machine
-checks any published PR with GitHub. If it still blocks completion, Desktop
-posts a Notice without asking about children. If the PR just merged, a child
-failed to complete, or a new child arrived, Desktop checks the affected
-parents again and shows any remaining choices. Earlier completions stand.
+Under **Complete**, **Finish Children** (when every open descendant is merged)
+or **Move Children** (otherwise) is the Return default. Under **Abandon…**,
+every proceeding button is destructive and Return does not confirm.
 
-After a successful batch, the Notice offers **Reopen** for parents whose
-children moved or ended. **⌘Z** reopens the other Tasks completed in that
-batch. If a write fails, the Notice shows the failure. Use `lf work reopen`
-for any completed parent.
+Desktop settles selected children before their parents. For a parent skipped
+during **Complete**, the Machine checks any published PR with GitHub; if it
+still blocks completion, Desktop posts a Notice without asking about children.
+For either action, if a newly arrived child, a failed selected child, or (for
+**Complete**) a freshly merged PR causes an `open_children` refusal, Desktop
+checks the affected parents again and reopens the sheet with any remaining
+choices—or posts the refusal Notice without retrying if no open children
+remain. Earlier settled rows stand.
+
+After a successful **Complete** batch, the Notice offers **Reopen** for
+parents whose children moved or ended, and **⌘Z** reopens the other Tasks
+completed in that batch. **Abandon…** never adds to **⌘Z** and posts no
+**Reopen** Notice—closed PRs and deleted branches stay gone. Use
+`lf work reopen` to restore an abandoned Work’s planning state, or for any
+completed parent. If a write fails, the Notice shows the failure and leaves
+that row selected.
 
 On Loopflow Mobile, swipe left and tap **Complete**, choose **Complete Work**
 in `···`, or tap **Complete** in Review’s **Open merged** list. Choose
 **Abandon Work…** in `···` to cancel the Work, close its PRs and delete its
-branches. Mobile always asks before abandoning, even if you move the children
-or the Work has none.
+branches. Like Desktop, Mobile always asks before abandoning, even if you move
+the children or the Work has none.
 
 When the phone shows open children, both actions check the Machine first.
 Only completion skips the question for a recorded unmerged PR. The dialog

@@ -415,11 +415,11 @@ impl NativeOutcome {
     /// The status a bare launch exits with: the provider's own, as its shell
     /// would see it alone. lf names a failure the person did not cause.
     pub(crate) fn bare_exit_code(&self, kind: loopflow_harness::HarnessKind) -> u8 {
-        let program = kind.as_str();
+        let code = crate::transport::provider_exit_code(self.status);
         if !self.status.success() && !self.interrupted {
-            eprintln!("{program} exited with {}", self.status);
+            eprintln!("{}", super::exit::exit_line(kind.as_str(), code));
         }
-        crate::transport::provider_exit_code(self.status)
+        code
     }
 
     /// A bare launch ends as its provider would alone, with the provider's

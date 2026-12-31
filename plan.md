@@ -180,3 +180,11 @@ Compression verified the served checkout removal and committed file tests and fi
 - Implementation finding: the bracket probe missed Git pathspec magic. `git ls-tree -l HEAD -- ':AGENTS.md'` listed `AGENTS.md`. Use `--literal-pathspecs` in the shared committed reader and check `:source.txt` returns Missing.
 
 - First screenshot pass caught “Reading file…” because the Chat card already contained the signature. Wait for `CompanionFixture.outsideHunk` in whole-file captures.
+
+- **Concept review (built, `48d2af05d6`), note not a fix:** `CompanionPatch.source(at:)`
+  returns `revision` and `side`, one fact twice. The Workspace read wants the
+  commit, the turn read wants the side, and `.id(file.revision)` keys the view.
+  Deriving one from the other saves a tuple field and costs a lookup per caller.
+- **Concept review, checked sound:** captures in `turn-snapshot-misses.git`
+  carry `missed_reason`, so `Capture::tree()` is `None` and no retained pair
+  names a commit outside `RetainedPair.repo`.

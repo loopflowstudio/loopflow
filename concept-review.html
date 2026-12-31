@@ -1152,189 +1152,167 @@ button.lf-mark-number {
 <body>
 <main class="lf-page">
 <h1>Concept review: Whole file for a pinned turn</h1>
-<p>Area: turn reads in Desktop Companion <strong>Changes</strong> — one laptop running Desktop against one Machine, a Chat turn pinned after <code>lf ws rm</code> removed its checkout. Task <code>a7521b</code>. The branch has no code yet, so this reviews the plan against <code>HEAD</code>. Verdict: the plan's central concept is right; three nouns it proposed were duplicates and are now collapsed in <code>.lf/scratch/plan.md</code>. Nothing blocks the first implement pass.</p>
+<p>Area: turn reads in Desktop Companion <strong>Changes</strong> — one laptop running Desktop against one Machine, a Chat turn pinned after <code>lf ws rm</code> removed its checkout, or with two live Workspaces for the same Work. Task <code>a7521b</code>, built review at <code>48d2af05d6</code>. Verdict: the code now matches the domain model. A turn's whole file has the same owner as the diff beside it. Nothing blocks; two notes wait for <code>ship-review</code>.</p>
 
 <h2>Domain vs code concepts</h2>
 <table>
 <thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Aligned?</th></tr></thead>
 <tbody>
-<tr><td>A turn's changes belong to the Session: two retained captures under <code>refs/lf/turns/&lt;session&gt;/*</code></td><td><code>session.turn_changes</code> and <code>session.turn_patch</code> go through <code>turn_snapshots::retained_pair</code></td><td>Yes</td></tr>
-<tr><td>A turn's whole file is one side of that same pair</td><td>Desktop reads it with <code>workspace.file.read(at: oid)</code> through whichever live Workspace it can find</td><td><strong>No</strong> — a Session fact borrows a Workspace owner, so it vanishes with zero checkouts and is ambiguous with two</td></tr>
-<tr><td>A diff row is on the before or the after side</td><td><code>ReviewSelection.Side</code> (<code>old = "before"</code>, <code>new = "after"</code>) in shared <code>Loopflow</code></td><td>Yes — and the plan was about to add a second Swift enum for it</td></tr>
-<tr><td>Reading one file at a commit</td><td>private <code>committed_file_snapshot</code> in <code>files/read.rs</code></td><td>Yes — the plan exports it rather than writing a second reader</td></tr>
+<tr><td>A turn's changes belong to the Session: two retained captures under <code>refs/lf/turns/&lt;session&gt;/*</code></td><td><code>session.turn_changes</code>, <code>session.turn_patch</code> and <code>session.turn_file</code> all go through one <code>retained_turn</code> → <code>turn_snapshots::retained_pair</code></td><td>Yes</td></tr>
+<tr><td>A turn's whole file is one side of that same pair</td><td><code>RetainedPair::side</code> hands the reader a repository and one of the two proven commits; the request cannot name a third</td><td>Yes — this was the mismatch, now closed</td></tr>
+<tr><td>A diff row is on the before or the after side</td><td>Swift sends <code>ReviewSelection.Side.rawValue</code>; Rust has one wire enum <code>TurnSide</code></td><td>Yes</td></tr>
+<tr><td>Reading one file at a commit</td><td>One private <code>committed_file_snapshot</code> serves <code>workspace.file.read(at:)</code> and <code>session.turn_file</code></td><td>Yes</td></tr>
+<tr><td>A source pane shows one file from wherever its caller says</td><td><code>WorkSourceView(line:generation:read:)</code> — no address, no query, no origin enum</td><td>Yes</td></tr>
+<tr><td>A checkout owns review notes and the way back to live changes</td><td><code>location.checkout</code> feeds only <code>comments</code> and the <strong>Workspace changes</strong> button</td><td>Yes</td></tr>
 </tbody>
 </table>
 
 <h2>Review targets</h2>
-<p><code>plan.md</code> had no <code>## Review targets</code> section, and none is added: no finding blocks the outcome.</p>
+<p><code>plan.md</code> has no <code>## Review targets</code> section and this pass adds none. The outcome's headless check holds at <code>HEAD</code>: <code>cargo test -p loopflow --test served_reads turn_patch_and_fork_survive_removing_the_last_workspace</code> passed again after the compress commit (1 passed, 6.23s). It reads before, after, unchanged, renamed, bracket-named, binary, capped, missing, invalid and unretained files after <code>git worktree remove --force</code>.</p>
 
-<h2>Biggest mismatch and recommendation</h2>
-<p>Whole file is the only turn read that still needs a checkout. The plan's <code>session.turn_file</code> fixes that by giving it the same owner as the diff beside it. This is what exists and what replaces it:</p>
+<h2>Biggest mismatch, and what replaced it</h2>
+<p>Whole file was the only turn read that borrowed a Workspace. It hid with zero checkouts and fell back to the diff with two.</p>
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p>Existing code. The button hides without a checkout, and the preview falls back to the diff.</p>
-<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkChangesView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkChangesView.swift</span><span class="lf-codeblock-range">:98-103</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="98"><td class="lf-ln lf-ln-single">98</td><td>    private var location: (machine: String, checkout: WorkspaceAddress?) {</td></tr>
-<tr class="lf-code-row" data-line="99"><td class="lf-ln lf-ln-single">99</td><td>        switch source {</td></tr>
-<tr class="lf-code-row" data-line="100"><td class="lf-ln lf-ln-single">100</td><td>        case .workspace(let files): (files.machine, files)</td></tr>
-<tr class="lf-code-row" data-line="101"><td class="lf-ln lf-ln-single">101</td><td>        case .turn(let turn): (turn.machine, window.store.projection.checkout(for: turn.address))</td></tr>
-<tr class="lf-code-row" data-line="102"><td class="lf-ln lf-ln-single">102</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="103"><td class="lf-ln lf-ln-single">103</td><td>    }</td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkChangesView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkChangesView.swift</span><span class="lf-codeblock-range">:209-216</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="209"><td class="lf-ln lf-ln-single">209</td><td>    @ViewBuilder private func preview(checkout: WorkspaceAddress?) -&gt; some View {</td></tr>
-<tr class="lf-code-row" data-line="210"><td class="lf-ln lf-ln-single">210</td><td>        ReadingView(selectedPatch, loading: &quot;Reading diff…&quot;, unavailable: &quot;Diff unavailable&quot;,</td></tr>
-<tr class="lf-code-row" data-line="211"><td class="lf-ln lf-ln-single">211</td><td>                    retry: { attempt += 1 }) { value in</td></tr>
-<tr class="lf-code-row" data-line="212"><td class="lf-ln lf-ln-single">212</td><td>            if companion.diff.whole, let files = checkout {</td></tr>
-<tr class="lf-code-row" data-line="213"><td class="lf-ln lf-ln-single">213</td><td>                let source = value.source(at: companion.diff.row)</td></tr>
-<tr class="lf-code-row" data-line="214"><td class="lf-ln lf-ln-single">214</td><td>                WorkSourceView(files: files, query: query, path: source.path, line: source.line, revision: source.revision,</td></tr>
-<tr class="lf-code-row" data-line="215"><td class="lf-ln lf-ln-single">215</td><td>                               generation: attempt)</td></tr>
-<tr class="lf-code-row" data-line="216"><td class="lf-ln lf-ln-single">216</td><td>                    .id(source.path).id(source.revision)</td></tr>
+<p>Base. The button needs a checkout and the preview takes one.</p>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkChangesView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkChangesView.swift</span><span class="lf-codeblock-range">:186-216 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="186"><td class="lf-ln lf-ln-single">186</td><td>    private func toolbar(_ paths: [ChangesFileRow], canReadFile: Bool) -&gt; some View {</td></tr>
+<tr class="lf-code-row" data-old-line="187"><td class="lf-ln lf-ln-single">187</td><td>        HStack(spacing: Spacing.sm) {</td></tr>
+<tr class="lf-code-row" data-old-line="188"><td class="lf-ln lf-ln-single">188</td><td>            DropdownMenu(companion.diff.path ?? &quot;Choose a file&quot;, truncates: true) {</td></tr>
+<tr class="lf-code-row" data-old-line="189"><td class="lf-ln lf-ln-single">189</td><td>                ForEach(paths) { file in</td></tr>
+<tr class="lf-code-row" data-old-line="190"><td class="lf-ln lf-ln-single">190</td><td>                    Button(file.path + (file.lines.map { &quot;  +\($0.added) −\($0.removed)&quot; } ?? &quot;&quot;)) {</td></tr>
+<tr class="lf-code-row" data-old-line="191"><td class="lf-ln lf-ln-single">191</td><td>                        companion.diff = .init(path: file.path)</td></tr>
+<tr class="lf-code-row" data-old-line="192"><td class="lf-ln lf-ln-single">192</td><td>                    }</td></tr>
+<tr class="lf-code-row" data-old-line="193"><td class="lf-ln lf-ln-single">193</td><td>                }</td></tr>
+<tr class="lf-code-row" data-old-line="194"><td class="lf-ln lf-ln-single">194</td><td>            }</td></tr>
+<tr class="lf-code-row" data-old-line="195"><td class="lf-ln lf-ln-single">195</td><td>            .help(&quot;Previous or next file (k / j)&quot;)</td></tr>
+<tr class="lf-code-row" data-old-line="196"><td class="lf-ln lf-ln-single">196</td><td>            if let counts = paths.first(where: { $0.path == companion.diff.path })?.lines {</td></tr>
+<tr class="lf-code-row" data-old-line="197"><td class="lf-ln lf-ln-single">197</td><td>                MetaLine([.init(&quot;+\(counts.added) −\(counts.removed)&quot;)])</td></tr>
+<tr class="lf-code-row" data-old-line="198"><td class="lf-ln lf-ln-single">198</td><td>            }</td></tr>
+<tr class="lf-code-row" data-old-line="199"><td class="lf-ln lf-ln-single">199</td><td>            Spacer(minLength: 0)</td></tr>
+<tr class="lf-code-row" data-old-line="200"><td class="lf-ln lf-ln-single">200</td><td>            if canReadFile {</td></tr>
+<tr class="lf-code-row" data-old-line="201"><td class="lf-ln lf-ln-single">201</td><td>                Button(companion.diff.whole ? &quot;Back to diff&quot; : &quot;Whole file&quot;) { companion.diff.whole.toggle() }</td></tr>
+<tr class="lf-code-row" data-old-line="202"><td class="lf-ln lf-ln-single">202</td><td>                    .disabled(selectedPatch.value == nil)</td></tr>
+<tr class="lf-code-row" data-old-line="203"><td class="lf-ln lf-ln-single">203</td><td>            }</td></tr>
+<tr class="lf-code-row" data-old-line="204"><td class="lf-ln lf-ln-single">204</td><td>            RexIconButton(&quot;arrow.clockwise&quot;, &quot;Refresh changes&quot;) { attempt += 1 }</td></tr>
+<tr class="lf-code-row" data-old-line="205"><td class="lf-ln lf-ln-single">205</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="206"><td class="lf-ln lf-ln-single">206</td><td>        .buttonStyle(LoopflowButtonStyle(.quiet))</td></tr>
+<tr class="lf-code-row" data-old-line="207"><td class="lf-ln lf-ln-single">207</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="208"><td class="lf-ln lf-ln-single">208</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="209"><td class="lf-ln lf-ln-single">209</td><td>    @ViewBuilder private func preview(checkout: WorkspaceAddress?) -&gt; some View {</td></tr>
+<tr class="lf-code-row" data-old-line="210"><td class="lf-ln lf-ln-single">210</td><td>        ReadingView(selectedPatch, loading: &quot;Reading diff…&quot;, unavailable: &quot;Diff unavailable&quot;,</td></tr>
+<tr class="lf-code-row" data-old-line="211"><td class="lf-ln lf-ln-single">211</td><td>                    retry: { attempt += 1 }) { value in</td></tr>
+<tr class="lf-code-row" data-old-line="212"><td class="lf-ln lf-ln-single">212</td><td>            if companion.diff.whole, let files = checkout {</td></tr>
+<tr class="lf-code-row" data-old-line="213"><td class="lf-ln lf-ln-single">213</td><td>                let source = value.source(at: companion.diff.row)</td></tr>
+<tr class="lf-code-row" data-old-line="214"><td class="lf-ln lf-ln-single">214</td><td>                WorkSourceView(files: files, query: query, path: source.path, line: source.line, revision: source.revision,</td></tr>
+<tr class="lf-code-row" data-old-line="215"><td class="lf-ln lf-ln-single">215</td><td>                               generation: attempt)</td></tr>
+<tr class="lf-code-row" data-old-line="216"><td class="lf-ln lf-ln-single">216</td><td>                    .id(source.path).id(source.revision)</td></tr>
 </tbody></table></div></div>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p><em>Proposed, not built.</em> The turn reads through its Session; <code>checkout</code> stays only for review-note ownership and the <strong>Workspace changes</strong> button.</p>
-<pre><code>if companion.diff.whole {
-    let source = value.source(at: companion.diff.row)
-    WorkSourceView(path: source.path, line: source.line, generation: attempt) {
-        switch self.source {
-        case .workspace(let address):
-            try await query.workspaceFile(address, path: source.path,
-                                          at: source.revision, maxBytes: 1_048_576)
-        case .turn(let turn):
-            let key = window.deck.transcriptKey(for: turn.address, in: window.store.projection)
-            try await query.sessionTurnFile(session: key.sessionId, task: key.task, machine: key.machineId,
-                                            before: turn.before, after: turn.after,
-                                            side: source.side, path: source.path, maxBytes: 1_048_576)
-        }
-    }
-    .id(source.path).id(source.revision)
-}</code></pre>
+<p>HEAD. The turn reads through its Session; the Workspace case keeps <code>workspace.file.read</code>.</p>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkChangesView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkChangesView.swift</span><span class="lf-codeblock-range">:200-224</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="200"><td class="lf-ln lf-ln-single">200</td><td>            Button(companion.diff.whole ? &quot;Back to diff&quot; : &quot;Whole file&quot;) { companion.diff.whole.toggle() }</td></tr>
+<tr class="lf-code-row" data-line="201"><td class="lf-ln lf-ln-single">201</td><td>                .disabled(selectedPatch.value == nil)</td></tr>
+<tr class="lf-code-row" data-line="202"><td class="lf-ln lf-ln-single">202</td><td>            RexIconButton(&quot;arrow.clockwise&quot;, &quot;Refresh changes&quot;) { attempt += 1 }</td></tr>
+<tr class="lf-code-row" data-line="203"><td class="lf-ln lf-ln-single">203</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="204"><td class="lf-ln lf-ln-single">204</td><td>        .buttonStyle(LoopflowButtonStyle(.quiet))</td></tr>
+<tr class="lf-code-row" data-line="205"><td class="lf-ln lf-ln-single">205</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="206"><td class="lf-ln lf-ln-single">206</td><td></td></tr>
+<tr class="lf-code-row" data-line="207"><td class="lf-ln lf-ln-single">207</td><td>    private var preview: some View {</td></tr>
+<tr class="lf-code-row" data-line="208"><td class="lf-ln lf-ln-single">208</td><td>        ReadingView(selectedPatch, loading: &quot;Reading diff…&quot;, unavailable: &quot;Diff unavailable&quot;,</td></tr>
+<tr class="lf-code-row" data-line="209"><td class="lf-ln lf-ln-single">209</td><td>                    retry: { attempt += 1 }) { value in</td></tr>
+<tr class="lf-code-row" data-line="210"><td class="lf-ln lf-ln-single">210</td><td>            if companion.diff.whole {</td></tr>
+<tr class="lf-code-row" data-line="211"><td class="lf-ln lf-ln-single">211</td><td>                let file = value.source(at: companion.diff.row)</td></tr>
+<tr class="lf-code-row" data-line="212"><td class="lf-ln lf-ln-single">212</td><td>                WorkSourceView(line: file.line, generation: attempt) { maxBytes in</td></tr>
+<tr class="lf-code-row" data-line="213"><td class="lf-ln lf-ln-single">213</td><td>                    switch source {</td></tr>
+<tr class="lf-code-row" data-line="214"><td class="lf-ln lf-ln-single">214</td><td>                    case .workspace(let address):</td></tr>
+<tr class="lf-code-row" data-line="215"><td class="lf-ln lf-ln-single">215</td><td>                        return try await query.workspaceFile(address, path: file.path, at: file.revision, maxBytes: maxBytes)</td></tr>
+<tr class="lf-code-row" data-line="216"><td class="lf-ln lf-ln-single">216</td><td>                    case .turn(let turn):</td></tr>
+<tr class="lf-code-row" data-line="217"><td class="lf-ln lf-ln-single">217</td><td>                        let key = window.deck.transcriptKey(for: turn.address, in: window.store.projection)</td></tr>
+<tr class="lf-code-row" data-line="218"><td class="lf-ln lf-ln-single">218</td><td>                        return try await query.sessionTurnFile(session: key.sessionId, task: key.task, machine: key.machineId,</td></tr>
+<tr class="lf-code-row" data-line="219"><td class="lf-ln lf-ln-single">219</td><td>                                                               before: turn.before, after: turn.after, side: file.side,</td></tr>
+<tr class="lf-code-row" data-line="220"><td class="lf-ln lf-ln-single">220</td><td>                                                               path: file.path, maxBytes: maxBytes)</td></tr>
+<tr class="lf-code-row" data-line="221"><td class="lf-ln lf-ln-single">221</td><td>                    }</td></tr>
+<tr class="lf-code-row" data-line="222"><td class="lf-ln lf-ln-single">222</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="223"><td class="lf-ln lf-ln-single">223</td><td>                .id(file.path).id(file.revision)</td></tr>
+<tr class="lf-code-row" data-line="224"><td class="lf-ln lf-ln-single">224</td><td>            } else if value.snapshot.binary || value.file?.status == .binary {</td></tr>
+</tbody></table></div></div>
 
   </div>
 </div>
 
-<p>What someone sees: after removing the Workspace, the pinned turn still shows <strong>Whole file</strong>; pressing it on an added line shows the file as the turn left it, on a removed line the file as the turn found it. With two live Workspaces it no longer snaps back to the diff.</p>
+<p>The server side is the same idea in three lines: prove the pair, pick a side, read.</p>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/read.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/read.rs</span><span class="lf-codeblock-range">:1058-1069</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -1008,67 +1030,42 @@ impl Read {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1058"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1058</td><td class="lf-sign">+</td><td>            Self::SessionTurnFile {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1059"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1059</td><td class="lf-sign">+</td><td>                session_id,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1060"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1060</td><td class="lf-sign">+</td><td>                before_oid,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1061"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1061</td><td class="lf-sign">+</td><td>                after_oid,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1062"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1062</td><td class="lf-sign">+</td><td>                side,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1063"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1063</td><td class="lf-sign">+</td><td>                path,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1064"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1064</td><td class="lf-sign">+</td><td>                max_bytes,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1021" data-line="1065"><td class="lf-ln lf-ln-old">1021</td><td class="lf-ln lf-ln-new">1065</td><td class="lf-sign"> </td><td>                ..</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1022" data-line="1066"><td class="lf-ln lf-ln-old">1022</td><td class="lf-ln lf-ln-new">1066</td><td class="lf-sign"> </td><td>            } =&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1058"><td class="lf-ln lf-ln-old">1058</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                };</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1059"><td class="lf-ln lf-ln-old">1059</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                let pair =</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1060"><td class="lf-ln lf-ln-old">1060</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    turn_snapshots::retained_pair(&amp;store.sqlite, &amp;record, before_oid, after_oid)?</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1061"><td class="lf-ln lf-ln-old">1061</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        .ok_or_else(unretained)?;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1062"><td class="lf-ln lf-ln-old">1062</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                if let Self::SessionTurnPatch { path, .. } = self {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1063"><td class="lf-ln lf-ln-old">1063</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    value(&amp;files::WorkspaceDiffSnapshot::from_patch_bytes(</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1064"><td class="lf-ln lf-ln-old">1064</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        before_oid.clone(),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1065"><td class="lf-ln lf-ln-old">1065</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        after_oid.clone(),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1066"><td class="lf-ln lf-ln-old">1066</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        path.clone(),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1067"><td class="lf-ln lf-ln-old">1067</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        &amp;pair.patch(path.as_deref())?,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1068"><td class="lf-ln lf-ln-old">1068</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    ))</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1069"><td class="lf-ln lf-ln-old">1069</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                } else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1067"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1067</td><td class="lf-sign">+</td><td>                let pair = retained_turn(session_id, before_oid, after_oid)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1068"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1068</td><td class="lf-sign">+</td><td>                value(&amp;files::read_turn(&amp;pair, *side, path, *max_bytes)?)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1072" data-line="1069"><td class="lf-ln lf-ln-old">1072</td><td class="lf-ln lf-ln-new">1069</td><td class="lf-sign"> </td><td>            }</td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/git/turn_snapshots.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/git/turn_snapshots.rs</span><span class="lf-codeblock-range">:669-677</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -667,6 +667,14 @@ pub fn retained_pair&lt;&#39;a&gt;(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="669" data-line="669"><td class="lf-ln lf-ln-old">669</td><td class="lf-ln lf-ln-new">669</td><td class="lf-sign"> </td><td>impl RetainedPair&lt;&#39;_&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="670"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">670</td><td class="lf-sign">+</td><td>    pub(crate) fn side(&amp;self, side: TurnSide) -&gt; (&amp;Path, &amp;str) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="671"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">671</td><td class="lf-sign">+</td><td>        let commit = match side {</td></tr>
+<tr class="lf-add lf-code-row" data-line="672"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">672</td><td class="lf-sign">+</td><td>            TurnSide::Before =&gt; self.before,</td></tr>
+<tr class="lf-add lf-code-row" data-line="673"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">673</td><td class="lf-sign">+</td><td>            TurnSide::After =&gt; self.after,</td></tr>
+<tr class="lf-add lf-code-row" data-line="674"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">674</td><td class="lf-sign">+</td><td>        };</td></tr>
+<tr class="lf-add lf-code-row" data-line="675"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">675</td><td class="lf-sign">+</td><td>        (&amp;self.repo, commit)</td></tr>
+<tr class="lf-add lf-code-row" data-line="676"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">676</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="677"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">677</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="670" data-line="678"><td class="lf-ln lf-ln-old">670</td><td class="lf-ln lf-ln-new">678</td><td class="lf-sign"> </td><td>    pub fn files(&amp;self) -&gt; Result&lt;Vec&lt;SessionTurnFile&gt;&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="671" data-line="679"><td class="lf-ln lf-ln-old">671</td><td class="lf-ln lf-ln-new">679</td><td class="lf-sign"> </td><td>        files(&amp;self.repo, self.before, self.after)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="672" data-line="680"><td class="lf-ln lf-ln-old">672</td><td class="lf-ln lf-ln-new">680</td><td class="lf-sign"> </td><td>    }</td></tr>
+</tbody></table></div></div>
+<p>What someone sees: after removing the Workspace, the pinned turn still shows <strong>Whole file</strong>. On an added line it opens the file as the turn left it, on a removed line the file as the turn found it. With two live Workspaces it stays open.</p>
 
 <h2>Findings</h2>
 
-<div class="lf-decision" data-decision-id="f1">
+<div class="lf-decision" data-decision-id="n1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Swift TurnSide duplicates ReviewSelection.Side</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><strong>This work — applied to plan.md.</strong> The plan added a Swift <code>TurnSide</code> in <code>SessionTurnDiff.swift</code>. The same enum already exists with the wire's exact raw values, and every diff row already carries it:</p>
-<div class="lf-codeblock" data-path="swift/Loopflow/Models/ReviewComments.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Models/ReviewComments.swift</span><span class="lf-codeblock-range">:4-6</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="4"><td class="lf-ln lf-ln-single">4</td><td>/// A line range keeps its diff side and revision, even after switching comparisons.</td></tr>
-<tr class="lf-code-row" data-line="5"><td class="lf-ln lf-ln-single">5</td><td>public struct ReviewSelection: Equatable, Sendable {</td></tr>
-<tr class="lf-code-row" data-line="6"><td class="lf-ln lf-ln-single">6</td><td>    public enum Side: String, Sendable { case old = &quot;before&quot;, new = &quot;after&quot; }</td></tr>
-</tbody></table></div></div>
-<p><code>CompanionPatch.source(at:)</code> now returns <code>side: ReviewSelection.Side</code>, and <code>sessionTurnFile(side:)</code> sends <code>side.rawValue</code>. Rust keeps a <code>TurnSide</code> wire enum because Rust has no diff-side type to reuse. Wire JSON is unchanged from the plan (<code>"side":"before|after"</code>).</p>
-</div>
-  <div data-choice="f1" data-label="Swift TurnSide duplicates ReviewSelection.Side">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f2">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">SourceOrigin restates ChangesSource</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><strong>This work — applied to plan.md.</strong> The plan introduced <code>SourceOrigin { .workspace(address, at:), .turn(key, before:after:side:) }</code> plus a dispatch helper so <code>WorkSourceView</code> could read from either. <code>WorkChangesView</code> already switches on <code>ChangesSource</code> for the file list and the patch; a second enum of the same two cases is that switch written twice. <code>WorkSourceView</code> uses its address for exactly one call:</p>
-<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkFilesView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkFilesView.swift</span><span class="lf-codeblock-range">:223-252</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="223"><td class="lf-ln lf-ln-single">223</td><td>struct WorkSourceView: View {</td></tr>
-<tr class="lf-code-row" data-line="224"><td class="lf-ln lf-ln-single">224</td><td>    let files: WorkspaceAddress</td></tr>
-<tr class="lf-code-row" data-line="225"><td class="lf-ln lf-ln-single">225</td><td>    let query: RegistryQuery</td></tr>
-<tr class="lf-code-row" data-line="226"><td class="lf-ln lf-ln-single">226</td><td>    let path: String</td></tr>
-<tr class="lf-code-row" data-line="227"><td class="lf-ln lf-ln-single">227</td><td>    let line: Int?</td></tr>
-<tr class="lf-code-row" data-line="228"><td class="lf-ln lf-ln-single">228</td><td>    let revision: String?</td></tr>
-<tr class="lf-code-row" data-line="229"><td class="lf-ln lf-ln-single">229</td><td>    var generation = 0</td></tr>
-<tr class="lf-code-row" data-line="230"><td class="lf-ln lf-ln-single">230</td><td>    @State private var reading: Reading&lt;WorkspaceFileSnapshot&gt; = .loading</td></tr>
-<tr class="lf-code-row" data-line="231"><td class="lf-ln lf-ln-single">231</td><td>    @State private var attempt = 0</td></tr>
-<tr class="lf-code-row" data-line="232"><td class="lf-ln lf-ln-single">232</td><td></td></tr>
-<tr class="lf-code-row" data-line="233"><td class="lf-ln lf-ln-single">233</td><td>    var body: some View {</td></tr>
-<tr class="lf-code-row" data-line="234"><td class="lf-ln lf-ln-single">234</td><td>        VStack(alignment: .leading, spacing: Spacing.sm) {</td></tr>
-<tr class="lf-code-row" data-line="235"><td class="lf-ln lf-ln-single">235</td><td>            ReadingView(reading, loading: &quot;Reading file…&quot;, unavailable: &quot;File unavailable&quot;,</td></tr>
-<tr class="lf-code-row" data-line="236"><td class="lf-ln lf-ln-single">236</td><td>                        retry: { attempt += 1 }) { snapshot in</td></tr>
-<tr class="lf-code-row" data-line="237"><td class="lf-ln lf-ln-single">237</td><td>                if snapshot.state != .text { StateView(snapshot.state.title) }</td></tr>
-<tr class="lf-code-row" data-line="238"><td class="lf-ln lf-ln-single">238</td><td>                else if let source = snapshot.content, !source.isEmpty {</td></tr>
-<tr class="lf-code-row" data-line="239"><td class="lf-ln lf-ln-single">239</td><td>                    CodeSurface(source: source, path: path, line: line)</td></tr>
-<tr class="lf-code-row" data-line="240"><td class="lf-ln lf-ln-single">240</td><td>                } else { StateView(snapshot.content == nil ? &quot;No readable text&quot; : &quot;This file is empty&quot;) }</td></tr>
-<tr class="lf-code-row" data-line="241"><td class="lf-ln lf-ln-single">241</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="242"><td class="lf-ln lf-ln-single">242</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="243"><td class="lf-ln lf-ln-single">243</td><td>        .task(id: [attempt, generation]) {</td></tr>
-<tr class="lf-code-row" data-line="244"><td class="lf-ln lf-ln-single">244</td><td>            do {</td></tr>
-<tr class="lf-code-row" data-line="245"><td class="lf-ln lf-ln-single">245</td><td>                let value = try await query.workspaceFile(files, path: path,</td></tr>
-<tr class="lf-code-row" data-line="246"><td class="lf-ln lf-ln-single">246</td><td>                                                          at: revision, maxBytes: 1_048_576)</td></tr>
-<tr class="lf-code-row" data-line="247"><td class="lf-ln lf-ln-single">247</td><td>                if !Task.isCancelled { reading = .available(value) }</td></tr>
-<tr class="lf-code-row" data-line="248"><td class="lf-ln lf-ln-single">248</td><td>            } catch {</td></tr>
-<tr class="lf-code-row" data-line="249"><td class="lf-ln lf-ln-single">249</td><td>                if !Task.isCancelled { reading = reading.failed(FailureText(error)) }</td></tr>
-<tr class="lf-code-row" data-line="250"><td class="lf-ln lf-ln-single">250</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="251"><td class="lf-ln lf-ln-single">251</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="252"><td class="lf-ln lf-ln-single">252</td><td>    }</td></tr>
-</tbody></table></div></div>
-<p>It now takes that call as a <code>read</code> closure. Both callers already set <code>.id(path).id(revision)</code>, so view identity needs no new Hashable type. Reversible: the enum can return if a later surface needs to compare origins.</p>
-</div>
-  <div data-choice="f2" data-label="SourceOrigin restates ChangesSource">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f3">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">RetainedPair does not need commit(side)</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><strong>This work — applied to plan.md.</strong> The command arm already holds <code>before_oid</code> and <code>after_oid</code> and asks <code>retained_pair</code> to prove them:</p>
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/read.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/read.rs</span><span class="lf-codeblock-range">:1058-1070</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1058"><td class="lf-ln lf-ln-single">1058</td><td>                };</td></tr>
-<tr class="lf-code-row" data-line="1059"><td class="lf-ln lf-ln-single">1059</td><td>                let pair =</td></tr>
-<tr class="lf-code-row" data-line="1060"><td class="lf-ln lf-ln-single">1060</td><td>                    turn_snapshots::retained_pair(&amp;store.sqlite, &amp;record, before_oid, after_oid)?</td></tr>
-<tr class="lf-code-row" data-line="1061"><td class="lf-ln lf-ln-single">1061</td><td>                        .ok_or_else(unretained)?;</td></tr>
-<tr class="lf-code-row" data-line="1062"><td class="lf-ln lf-ln-single">1062</td><td>                if let Self::SessionTurnPatch { path, .. } = self {</td></tr>
-<tr class="lf-code-row" data-line="1063"><td class="lf-ln lf-ln-single">1063</td><td>                    value(&amp;files::WorkspaceDiffSnapshot::from_patch_bytes(</td></tr>
-<tr class="lf-code-row" data-line="1064"><td class="lf-ln lf-ln-single">1064</td><td>                        before_oid.clone(),</td></tr>
-<tr class="lf-code-row" data-line="1065"><td class="lf-ln lf-ln-single">1065</td><td>                        after_oid.clone(),</td></tr>
-<tr class="lf-code-row" data-line="1066"><td class="lf-ln lf-ln-single">1066</td><td>                        path.clone(),</td></tr>
-<tr class="lf-code-row" data-line="1067"><td class="lf-ln lf-ln-single">1067</td><td>                        &amp;pair.patch(path.as_deref())?,</td></tr>
-<tr class="lf-code-row" data-line="1068"><td class="lf-ln lf-ln-single">1068</td><td>                    ))</td></tr>
-<tr class="lf-code-row" data-line="1069"><td class="lf-ln lf-ln-single">1069</td><td>                } else {</td></tr>
-<tr class="lf-code-row" data-line="1070"><td class="lf-ln lf-ln-single">1070</td><td>                    value(&amp;pair.files()?)</td></tr>
-</tbody></table></div></div>
-<p>After that proof it can pick one by <code>side</code> itself. <code>RetainedPair</code> gains only <code>repo()</code>, and <code>git::turn_snapshots</code> stays unaware of a wire enum.</p>
-</div>
-  <div data-choice="f3" data-label="RetainedPair does not need commit(side)">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f4">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">A capture is described as a committed version</span>
+    <span class="lf-decision-title">source(at:) returns the side twice</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><strong>Note, not a fix.</strong> <code>read_committed</code> stamps every result with "A committed version is read-only." A turn capture is a snapshot of the checkout that nobody committed. No view on the turn path shows the sentence, so a second reason string would be a parameter with no reader. Recorded under <code>## Deferred findings</code>.</p>
+<p><strong>Note for ship-review, not a fix.</strong> <code>CompanionPatch.source(at:)</code> returns both <code>revision</code> and <code>side</code>. They are one fact: <code>revision</code> is <code>baseCommit</code> or <code>headCommit</code> chosen by the side.</p>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkChangesView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkChangesView.swift</span><span class="lf-codeblock-range">:58-64</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>    func source(at index: Int?) -&gt; (path: String, line: Int?, revision: String?, side: ReviewSelection.Side) {</td></tr>
+<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>        let row = index.flatMap { rows.indices.contains($0) ? rows[$0] : nil }</td></tr>
+<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>        let old = file?.status == .deleted || (row?.old != nil &amp;&amp; row?.new == nil)</td></tr>
+<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>        let span = row.flatMap { $0.isHunk ? ReviewDiff.hunkSpan($0.text) : nil }</td></tr>
+<tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td>        if old { return (file?.oldPath ?? path, row?.old ?? span?.old, snapshot.baseCommit, .old) }</td></tr>
+<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>        return (path, row?.new ?? span?.new, snapshot.headCommit, .new)</td></tr>
+<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>    }</td></tr>
+</tbody></table></div></div>
+<p>The Workspace read wants the commit and the turn read wants the side, and <code>.id(file.revision)</code> keys the view. Deriving one from the other would save one tuple field and cost a lookup at each caller. Leave it.</p>
 </div>
-  <div data-choice="f4" data-label="A capture is described as a committed version">
+  <div data-choice="n1" data-label="source(at:) returns the side twice">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1342,19 +1320,53 @@ button.lf-mark-number {
 </div>
 
 
-<h2>Assumptions checked and kept</h2>
-<ol>
-<li><strong><code>side</code>, not a third OID.</strong> Kept. A request can name only the two commits <code>retained_pair</code> proved; <code>workspace.file.read</code>'s <code>at</code> accepts any 40-hex SHA and is the wrong model to mirror here.</li>
-<li><strong>Any path in the capture is readable.</strong> Kept. The capture holds tracked files plus untracked files Git does not ignore, capped at 500 files, 2 MiB each and 16 MiB total — the same reach <code>workspace.file.read</code> had while the checkout lived. A changed-files filter would cost a diff per read and protect nothing.</li>
-<li><strong>Turns always read through the Session.</strong> Kept. One path for zero, one or many checkouts. Cost: a turn whose captures are not kept on this Machine (older than 14 days, beyond 64 captures) fails Whole file with the same "not kept" error as its diff, which could not open either.</li>
-<li><strong>Protocol <code>70 → 71</code> with exact match.</strong> Kept. #2506 and #2499 bumped the revision the same way for the sibling reads.</li>
-<li><strong>Mobile UI untouched.</strong> Kept. Mobile does not pin turns into Changes; its Whole file opens only from a Workspace diff.</li>
-</ol>
+<div class="lf-decision" data-decision-id="n2">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">A capture is called a committed version</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+<p><strong>Note carried from the plan review.</strong> A turn file's <code>read_only_reason</code> says "A committed version is read-only." Nobody committed a capture. No Desktop or Mobile view on the turn path shows the sentence, so the shared reader stays one function. Revisit only if a surface renders it.</p>
+</div>
+  <div data-choice="n2" data-label="A capture is called a committed version">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="n3">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">Turns read through the Session even with a live checkout</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+<p><strong>Constraint kept, cost recorded.</strong> One path means zero, one and many checkouts behave alike. The cost: a turn whose captures are not kept on this Machine (older than 14 days, past 64 captures, or another Machine) loses Whole file together with its diff, with the same "not kept on this Machine" error. The diff could not open either, so nothing regresses.</p>
+</div>
+  <div data-choice="n3" data-label="Turns read through the Session even with a live checkout">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<h2>Checked and found sound</h2>
+<ul>
+<li><strong>Skipped-capture repository.</strong> <code>checkout_captures</code> merges captures from <code>turn-snapshot-misses.git</code>, but those carry <code>missed_reason</code> and <code>Capture::tree()</code> returns <code>None</code>, so no retained pair ever points at a commit outside <code>RetainedPair.repo</code>.</li>
+<li><strong>Pathspec magic.</strong> The shared reader passes <code>--literal-pathspecs</code>; <code>:source.txt</code> reads as Missing and <code>[id].txt</code> matches only itself. This also hardens <code>workspace.file.read(at:)</code>.</li>
+<li><strong>Git read outside the SQLite snapshot.</strong> <code>with_turn_session</code> holds the read snapshot only while proving retention; the blob read runs after it. Git objects are immutable, so the answer cannot tear.</li>
+<li><strong>Mobile.</strong> Its only <strong>Whole file</strong> button pushes a Workspace file sheet (<code>MobileSheetContainerView.swift:41</code>); Mobile never pins a turn into Changes. It takes protocol 71 from shared <code>Loopflow</code> and needs no UI change.</li>
+</ul>
 
 <h2>Open questions</h2>
-<p>None that cannot be undone. The wire shape ships under an exact-match revision and can change with the next bump. Findings 1–3 are recorded as assumptions 4–5 in <code>.lf/scratch/questions.md</code>.</p>
+<p>None that cannot be undone. Protocol 71 is an exact-match revision, so <code>side</code> versus an <code>at_oid</code> (questions.md 1) is the one wire choice that hardens on release; recorded direction keeps <code>side</code> because it cannot name a commit outside the turn.</p>
+
+<h2>Deferred to gate and CI</h2>
+<p>Full <code>served_reads</code>, schema and Swift suites, and workspace-wide clippy. Screenshots for <code>work-turn-changes</code> and <code>work-turn-whole-file</code> were inspected in the implement pass across Loopflow Dark, Loopflow Light and Terracotta; compress did not change layout.</p>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"a7521b"},"steer":{"kind":"work","work_id":"a7521b5f-ff66-820b-9af6-db5c6c667700"},"operations":[],"images":[],"base":"4dbf19b7245edb8418fb3810b384343d27753495","head":"4dbf19b724","path":".lf/scratch/concept-review.html","build_id":"d4d451843d626b13","controls":[{"kind":"choice","id":"f1","label":"Swift TurnSide duplicates ReviewSelection.Side","reference":"`.lf/scratch/concept-review.html` § Swift TurnSide duplicates ReviewSelection.Side: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"SourceOrigin restates ChangesSource","reference":"`.lf/scratch/concept-review.html` § SourceOrigin restates ChangesSource: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"RetainedPair does not need commit(side)","reference":"`.lf/scratch/concept-review.html` § RetainedPair does not need commit(side): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"A capture is described as a committed version","reference":"`.lf/scratch/concept-review.html` § A capture is described as a committed version: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":70,"min_revision":70}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"a7521b"},"steer":{"kind":"work","work_id":"a7521b5f-ff66-820b-9af6-db5c6c667700"},"operations":[],"images":[],"base":"aeec5ab47568f8bf0db1eab9dbc6d6a1a72b848b","head":"48d2af05d6","path":".lf/scratch/concept-review.html","build_id":"4cecd0ea7a59beb0","controls":[{"kind":"choice","id":"n1","label":"source(at:) returns the side twice","reference":"`.lf/scratch/concept-review.html` § source(at:) returns the side twice: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"n2","label":"A capture is called a committed version","reference":"`.lf/scratch/concept-review.html` § A capture is called a committed version: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"n3","label":"Turns read through the Session even with a live checkout","reference":"`.lf/scratch/concept-review.html` § Turns read through the Session even with a live checkout: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":70,"min_revision":70}}</script>
 <script>
 (function () {
   "use strict";

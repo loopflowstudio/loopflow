@@ -1,0 +1,11 @@
+<h1>QA: session.turn_file (a7521b)</h1>
+<h2>Walked</h2>
+<ul>
+<li>Served read after <code>git worktree remove --force</code>: before/after/missing/renamed/binary/truncated/invalid/unretained files through <code>session.turn_file</code> — <code>turn_patch_and_fork_survive_removing_the_last_workspace</code> and <code>turn_pair_matches_chat_for_a_bound_session_in_an_unbound_checkout</code> pass.</li>
+<li>Schema tests: 28 pass; one (<code>graph_steps_use_explicit_binary…</code>) failed once on an sccache compile error, passed on rerun in isolation.</li>
+<li>Screenshots <code>desktop-work-turn-*.png</code> (Dark, Light, Terracotta) from the earlier pass cover the unchanged layout.</li>
+</ul>
+<h2>Not reached</h2>
+<p>Interactive Desktop click-through (headless run); fixture screenshots stand in.</p>
+<h2>Broken</h2>
+<p>Nothing found. No fixes made in this pass.</p>

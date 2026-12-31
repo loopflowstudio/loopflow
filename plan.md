@@ -36,7 +36,7 @@ No SQLite migration and no migration-only nouns.
 | --- | --- | --- |
 | `session.turn_patch` (`Read::SessionTurnPatch`, `ServedRead.sessionTurnPatch`) | **survives** (new) | One-shot Session-addressed read returning the patch between one retained capture pair of that Session from the repository object store, independent of live Workspaces. |
 | `WorkspaceDiffSnapshot` / `SessionChatModel.TurnPatch` | **collapsed** | Reused directly as `session.turn_patch`'s wire result (`base_commit` = `before_oid`, `head_commit` = `Some(after_oid)`, `path: null`) via a new `WorkspaceDiffSnapshot::from_patch_bytes` constructor over `CheckoutDiff::from_bytes`. No new patch DTO. |
-| `turn_snapshots::RetainedTurn` + `retained_turn(store, record, after_oid)` | **survives** (new) | The one answer to "is this OID a turn this Session still keeps, and where": `{ repo, before: Option<String>, after: String, recorded_at }` from `checkout_captures` + `pairs`, or `None`. `turn_patch` and `turn_fork` both go through it, so a turn is resolved one way. No transcript join, no 32 KiB card cap. |
+| `turn_snapshots::RetainedTurn` + `retained_turn(store, record, before_oid, after_oid)` | **survives** (new) | The one answer to "is this OID a turn this Session still keeps, and where": `{ repo, before: Option<String>, after: String, recorded_at }` from `checkout_captures` + `pairs`, or `None`. `turn_patch` and `turn_fork` both go through it, so a turn is resolved one way. No transcript join, no 32 KiB card cap. |
 | `turn_snapshots::TurnPatch` (enum `Patch` / `Unretained` / `NoRepository`) | **deleted** (never added) | `turn_patch` returns `Result<Option<Vec<u8>>>`. A missing repository leaves no retained pair with trees, so it is already `None`; `session.turn_diffs` shows no expandable card in that state, so a separate wire answer has no caller. Also avoids a second `TurnPatch` beside Swift's `SessionChatModel.TurnPatch`. |
 | `turn_snapshots::capture_repo` | **deleted** (never added) | `checkout_captures` already returns the repository it resolved; `RetainedTurn.repo` carries it to `turn_fork`. No second resolver to keep in step. |
 | `turn_snapshots::retained_end_capture` | **collapsed** | Into `retained_turn`. |
@@ -49,36 +49,10 @@ No SQLite migration and no migration-only nouns.
 
 ## Source of truth & affected surfaces
 
-**Canonical record & store:**
-- Session record in SQLite (`agent_sessions.cwd`, `agent_sessions.repo`) + Git refs `refs/lf/turns/<session>/<seq>` in the repository's common Git directory.
-- `checkout_captures` keeps its existing resolution (`worktree_root(&record.cwd)`, else `record.repo` via `worktree_root`) and stays the only place that picks the repository.
-- `retained_turn(store, record, after_oid) -> Result<Option<RetainedTurn>>`: load `checkout_captures(store, record)?`, find the pair in `pairs(&snapshots)` whose `last.tree().as_deref() == Some(after_oid)`, and return `RetainedTurn { repo, before: first.tree(), after: last.oid, recorded_at }`. `None` when no repository resolves or no pair matches.
-- `turn_patch(store, record, before_oid, after_oid) -> Result<Option<Vec<u8>>>`:
-  1. `retained_turn(store, record, after_oid)?`; return `None` unless `turn.before.as_deref() == Some(before_oid)`.
-  2. Run `git diff --find-renames --no-textconv <PINNED_PATCH_FLAGS> <turn.before> <turn.after> -- . <NON_SOURCE_PATHSPECS>` via `run_git` (`observe::git`), passing the OIDs from `RetainedTurn` — never the raw request strings.
-  3. Return `Some(bytes)`.
-- `stats`, `latest_edit`, and `turn_patch` share one private pathspec helper (`-- .` + `NON_SOURCE_PATHSPECS`) so card counts and rendered patches always cover the exact same files.
-
-**Wire API (`rust/loopflow/src/lf/commands/read.rs`, `server/catalog.rs`, `server/schema.rs`):**
-```rust
-/// The patch between one turn's two checkout captures.
-#[serde(rename = "session.turn_patch")]
-#[schemars(extend("x-result" = generator.subschema_for::<files::WorkspaceDiffSnapshot>()))]
-SessionTurnPatch {
-    session_id: LfSessionId,
-    #[serde(deserialize_with = "Option::deserialize")]
-    work_id: Option<WorkId>,
-    #[serde(deserialize_with = "Option::deserialize")]
-    machine: Option<MachineId>,
-    before_oid: String,
-    after_oid: String,
-}
-```
-- Catalog: `answer("session.turn_patch").runs(OnMachineOrWork)` beside `session.turn_diffs` (one-shot `x-subscribable: false`, since a pair of commit OIDs is immutable). Same `address_of!` arm as `SessionTurnDiffs`; `argv()` and `directory_mut()` return `None`.
-- Protocol: bump `REVISION` and `MIN_REVISION` 67 → 68 in `rust/loopflow-execution/src/machine/wire.rs` and `swift/Loopflow/Services/ServerProtocol.swift`, update `hello`/`welcome`/`status`/`readiness` fixtures and `rust/loopflow/src/server/README.md`, add `release/unreleased/protocol-68-turn-patch.md`, pin `rust/loopflow-execution/tests/fixtures/dto/server/session_turn_patch.json` (and optional response example or reuse `WorkspaceDiffSnapshot`), register in `server/schema.rs`, and regenerate `tests/fixtures/dto/server_schema.json`.
+**Built server contract.** See `docs/server.md#reading-turn-patches` and `tests/fixtures/dto/server_schema.json`. Route `session.turn_patch` exactly like `session.turn_diffs`, with required-nullable Work and Machine, plus both OIDs. The read is one-shot and returns `WorkspaceDiffSnapshot`.
 
 **Consumers:**
-- **Rust `ops/turn_fork.rs`:** uses `turn_snapshots::retained_turn(&store.sqlite, &record, after_oid)`, then passes `&turn.repo` to `snapshot_head`, `task_create`, `task_checkout`, and `main_repo_root`. `None` keeps today's `"<oid> is not a turn capture of Session <id>"` refusal.
+- **Rust `ops/turn_fork.rs`:** uses `turn_snapshots::retained_turn(&store.sqlite, &record, None, after_oid)`, then passes `&turn.repo` to `snapshot_head`, `task_create`, `task_checkout`, and `main_repo_root`. `None` keeps today's `"<oid> is not a turn capture of Session <id>"` refusal.
 - **Swift shared (`RegistryQuery.swift`):** adds `ServedRead.sessionTurnPatch(session:task:machine:before:after:)` and `RegistryQuery.sessionTurnPatch(...) -> WorkspaceDiffSnapshot`.
 - **Desktop (`WorkSessionDeckView.swift`):** `readPatch` always calls `query.sessionTurnPatch(session: key.sessionId, task: key.task, machine: key.machineId, before: before, after: after)`; no `files` guard. `openChanges` keeps `files.map { ... }` so "Open in Changes" stays present only when a live checkout resolves.
 - **Mobile (`SessionTranscriptStream.swift`, `SessionChatContainerView.swift`, `WorkPanelsView.swift`, `MobileReadyView.swift`):** adds `SessionTranscriptStream.loadTurnPatch(before:after:)` (routing on `(session: sessionID, task: work, machine: route.machine)`); `SessionChatContainerView` calls it unconditionally and drops `checkout`.
@@ -134,23 +108,18 @@ SessionTurnPatch {
 
 ## Passes
 
-1. **Store read + shared pathspecs (`loopflow-execution`) — proves the core mechanism.**
-   Lift `PINNED_PATCH_FLAGS` to `git/mod.rs`, share the `NON_SOURCE_PATHSPECS` tail between `stats`, `latest_edit`, and `turn_patch`, add `RetainedTurn` + `retained_turn` + `turn_patch` in `git/turn_snapshots.rs`, and expose `WorkspaceDiffSnapshot::from_patch_bytes` in `ops/workspace/files/diff.rs`. Add unit tests covering linked-worktree removal, `.lf` exclusion agreement between `stats` and `turn_patch`, foreign-OID and missing-repository refusal (both `None`), a `before_oid` that belongs to a different turn (`None`), and 1 MB truncation.
-2. **Wire operation & protocol 68 (`loopflow`, fixtures, docs).**
-   Add `Read::SessionTurnPatch`, `answer("session.turn_patch").runs(OnMachineOrWork)` in `catalog.rs`, handler mapping `None` to the structured `not_found`, `session_turn_patch.json` fixture + `server/schema.rs` registration + regenerated `tests/fixtures/dto/server_schema.json`, protocol bump 67 → 68 (`machine/wire.rs`, `hello`/`welcome`/`status`/`readiness` fixtures, `server/README.md`), `release/unreleased/protocol-68-turn-patch.md`, `docs/server.md`, and the `served_reads` removed-worktree integration test.
-3. **Fork after cleanup (`ops/turn_fork.rs`).**
-   Switch `turn_fork` to `retained_turn`, keeping the existing not-a-turn-capture refusal for `None`, and add a removed-worktree test in `ops/turn_fork.rs` verifying child Work + checkout creation and restored uncommitted edits.
+1–3. **Built in 4efbeed5f9.** Protocol 68 (including Swift constants), retained Session patch and Fork passed the zero-live-Workspace socket demo, live Changes, pair validation, truncation, fixture and schema checks. The Swift request fixture is `rust/loopflow-execution/tests/fixtures/dto/server/session_turn_patch.json` (id `tp-1`, Machine null).
+
 4. **Swift clients, deletions, tests & visual verification (`swift/`).**
-   Bump `ServerProtocol` 67 → 68, add `ServedRead.sessionTurnPatch` and `RegistryQuery.sessionTurnPatch`, wire `WorkSessionDeckView` (Desktop) and `SessionTranscriptStream` / `SessionChatContainerView` (Mobile), delete Mobile's `turnCheckout` / `SessionChatContainerView.checkout` / `TaskSession.checkout`, update `ServerProtocolTests`, `ChatTurnDiffTests`, `WorkCompanionTests`, `WorkScopesTests`, `DTOFixtureTests`, `WorkFeedTests`, and `SessionChatTests` (including no-checkout expansion), and capture + inspect Desktop and Mobile screenshots across `Loopflow Dark`, `Loopflow Light`, and `Terracotta`.
+   Add `ServedRead.sessionTurnPatch` and `RegistryQuery.sessionTurnPatch`, wire `WorkSessionDeckView` (Desktop) and `SessionTranscriptStream` / `SessionChatContainerView` (Mobile), delete Mobile's `turnCheckout` / `SessionChatContainerView.checkout` / `TaskSession.checkout`, update `ServerProtocolTests`, `ChatTurnDiffTests`, `WorkCompanionTests`, `WorkScopesTests`, `DTOFixtureTests`, `WorkFeedTests`, and `SessionChatTests` (including no-checkout expansion), and capture + inspect Desktop and Mobile screenshots across `Loopflow Dark`, `Loopflow Light`, and `Terracotta`.
 
 ## Deferred findings
 
 For `ship-review`; none blocks the outcome.
 
-- **A turn has two addresses on the wire.** `session.turn_fork` names it by `after_oid`; `session.turn_patch` by `(before_oid, after_oid)`. Kept: the pair is what the card holds, what `workspace.diff` takes, and it makes the answer a pure function of the request, which is the reason the read is one-shot. Server-side both resolve through `retained_turn(after_oid)`; `before_oid` is only checked. Alternative: drop `before_oid` from `session.turn_patch`. Cheap to change at the next protocol bump.
+- **A turn has two addresses on the wire.** `session.turn_fork` names it by `after_oid`; `session.turn_patch` by `(before_oid, after_oid)`. Kept: the pair is what the card holds, what `workspace.diff` takes, and it makes the answer a pure function of the request, which is the reason the read is one-shot. The server checks both OIDs while finding a matching pair and accepts just the end OID for Fork. Alternative: drop `before_oid` from `session.turn_patch`. Cheap to change at the next protocol bump.
 - **A turn card and "Open in Changes" can disagree about `.lf`.** The card's counts and patch exclude `.lf`; Changes reads `workspace.changes` / `workspace.diff` for the same OIDs and lists a committed `.lf` file. Before this change the card's patch and Changes agreed and the card's header was the odd one out. Making Changes exclude `.lf` for a turn is a separate outcome (small: one pathspec in `CheckoutComparison` when `head` is set, plus Desktop screenshots).
 - **`WorkspaceDiffSnapshot` now answers a Session read with no Workspace.** Reused because `ChatTurnDiffCard` already parses it and `path` is already nullable. A rename to something like `PatchSnapshot` touches Rust, Swift, and four fixtures for no behavior; not filed.
-- **Note (speculative):** two End captures in the same second with identical tree, HEAD, and `turn_id` share one commit OID. `retained_turn` returns the first pair; the `before_oid` check then refuses the other. No observed case.
 
 ## Docs written
 

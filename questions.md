@@ -48,3 +48,8 @@ Assumptions taken headless; each is reversible.
    `before_oid` / `after_oid`; the doc sentence and the `served_reads` call
    stay. Alternative: move Changes-for-a-turn onto a Session read too, which
    needs a per-file Session patch and a file inventory — separate work.
+
+10. **Match the full interval while searching.** Checking the start only after
+    selecting an end could reject a second interval sharing that end commit.
+    Fork still supplies just the end. The socket test covers both operations
+    against the same removed checkout so they cannot diverge on the fixture.

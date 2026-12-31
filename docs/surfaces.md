@@ -511,7 +511,9 @@ workflow alongside it.
   recent **Unattend** or **Complete** action (from sidebar triage or Review).
   Undoing **Unattend** restores attendance without changing pages. Undoing
   **Complete** reopens the Task's planning state. Loopflow manages its checkout
-  and execution separately.
+  and execution separately. When a selected parent has open children not also
+  being completed, **Complete** [asks what to do with them](#changes-show-at-once)
+  before writing and offers **Reopen** in its Notice instead of **⌘Z**.
 - **Drop onto any sidebar row.** Drop text, a URL, a file, or an image onto a
   Work row to append it to that Work’s focused Chat composer. If Chat isn’t
   open, Desktop uses the primary conversation reported by the Machine.
@@ -592,11 +594,11 @@ workflow alongside it.
       first. The section disappears when empty. Click the **Complete**
       checkmark to move a row into **Landed** in all Desktop windows.
       Selection and detail stay put. Use **Show earlier** for older merges.
-      Reopen with **⌘Z** or `lf work reopen` and the row returns to **Open
-      merged** in all windows without a reload.
+      Reopen with **⌘Z**, the Notice's **Reopen** button, or `lf work reopen`
+      and the row returns to **Open merged** in all windows without a reload.
       The checkmark is disabled during triage or when Work is unavailable.
-      If open children block completion, Desktop explains why. Use
-      [`lf work complete`](work.md#finish) to choose what happens to them.
+      If the Work has open children, Desktop [asks whether to move or abandon
+      them](#changes-show-at-once) before completing it.
       With **Done** off in every window, Work completed outside Desktop
       can stay here with a disabled checkmark until Review reloads.
     - **Landed** lists the remaining merged PRs, newest merge first
@@ -1259,17 +1261,35 @@ update the UI on the click, including for remote Machines and the phone. If the
 Machine refuses, the row returns and a Notice explains why for six seconds.
 After **Complete**, choose **Undo** to reopen the Task.
 
-Completing a parent with open children asks before writing. In Desktop,
-**Complete Work…** opens a dialog naming the open children: when any open
-descendant would be abandoned, **Complete & Move Children to \<ancestor\>** (or
-**Complete & Move Children to Top Level**) is the default action and
-**Complete & Abandon Children** is destructive; when every open descendant
-already has a merged PR, **Complete & Finish Children** is the default with
-**Complete & Move Children to …** beside it. On iOS, swiping a parent left and
-tapping **Complete** keeps the row in place and asks between **Move Children
-Up** and **Abandon Children**. The Notice then offers **Reopen** for the
-parent only. Children stay moved or abandoned. **Reopen Work** works on both
-done and abandoned Work.
+Completing a parent with open children asks before writing. On Desktop,
+clicking **Complete** in the sidebar batch bar or Review’s **Open merged**
+list—for example, on `Retry budget` under `Platform` with three open
+children—opens a sheet reading `Complete Retry budget? 3 children are open`,
+lists its direct open children, and notes when abandoning would also end open
+grandchildren. Nothing is written until you choose:
+
+- **Move Children to Platform** (default; **Move Children to Top Level** when
+  no open ancestor remains, or **Move Children Up** in a multi-parent batch
+  with mixed destinations) completes `Retry budget` and moves its direct open
+  children up so they stay open with their subtrees intact.
+- **Abandon Children** (destructive) completes `Retry budget`, marks open
+  descendants with merged PRs done, and abandons the rest—refusing without
+  writing if any descendant it would abandon has live work.
+- **Cancel** closes the sheet without writing anything, keeping the whole
+  selection intact (including any childless Work in the same batch).
+
+Selecting several parents opens one sheet grouped by parent and applies the
+chosen action to the batch; open children selected alongside their parent are
+completed first and don’t trigger a prompt unless one fails or has unselected
+open children of its own. After completing with a child choice, the Notice
+(`Completed Retry budget` or `Completed 2 parents`) offers **Reopen** for the
+parent only—children stay moved or abandoned—and keeps those parents off **⌘Z**
+(childless Work completed in the same batch stays undoable with **⌘Z**).
+
+On iOS, swiping a parent left and tapping **Complete** keeps the row in place
+and asks between **Move Children Up** and **Abandon Children**. The Notice then
+offers **Reopen** for the parent only. Children stay moved or abandoned.
+**Reopen Work** works on both done and abandoned Work.
 
 If the Machine disconnects briefly, Loopflow retries edits when it reconnects.
 Desktop retries Task edits for up to a minute. Mobile and Desktop’s Memory

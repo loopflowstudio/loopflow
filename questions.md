@@ -17,7 +17,9 @@ Assumptions taken headless; each is reversible.
    destructive role without an attributed title; assumed plain ink in both.
 
 4. **Disabled, not hidden, when the Machine is not live.** No reason is shown
-   because Desktop has no shared sentence for it. If the Machine's refusal reason
+   because Desktop has no sentence for a refused triage (it does have per-item
+   reasons elsewhere: `attendanceHelp(id)` on the table's Attend item,
+   `PageAway.machine` in Review), and the batch bar is silent the same way. If the Machine's refusal reason
    should travel on the wire (Mobile shows one), that is a Rust change and its own Task.
 
 5. **After abandoning the Work on the canvas, the page stays on it.** Unchanged

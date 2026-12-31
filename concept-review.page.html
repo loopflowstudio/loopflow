@@ -1,0 +1,147 @@
+<h1>Concept review: abandoning one Work on Desktop</h1>
+
+<p><strong>Area:</strong> how a person ends Work from Loopflow Desktop (sidebar, All Work table, Command Palette, Review), for one laptop running Desktop against its own Machine and one always-on Machine. <strong>Stage:</strong> plan review. The branch has no code yet, so this page judges <code>.lf/scratch/plan.md</code> against the code on <code>main</code>.</p>
+
+<p><strong>Verdict:</strong> the plan patches the right concept. Abandoning one Work is not a new action; it is a new door to the existing <code>triage(.abandon, works: [id])</code> and <code>EndWorkSheet</code>, which Review already uses for single-Work Complete. Three names in the plan were heavier than the idea they carried. All three are fixed in <code>plan.md</code>; nothing waits on a decision.</p>
+
+<section data-region="domain-vs-code">
+<h2>Domain vs code concepts</h2>
+<table>
+<thead><tr><th>Domain concept</th><th>Code today</th><th>Plan as written</th><th>Verdict</th></tr></thead>
+<tbody>
+<tr>
+  <td>End Work (Complete or Abandon), for one or many, behind one question</td>
+  <td><code>WorkWindow.triage</code>, <code>asking</code>, <code>EndWorkSheet</code></td>
+  <td>Reused unchanged with <code>[id]</code></td>
+  <td>Aligned. One write path, one sheet, three doors.</td>
+</tr>
+<tr>
+  <td>What you can do to this row</td>
+  <td><code>windowActions(for:)</code> tuples, plus Attend built by hand in the table, plus the hover bell in the sidebar</td>
+  <td><code>WorkRowAction</code> with a <code>group</code> enum, Attend still by hand</td>
+  <td><strong>Mismatch, fixed.</strong> The enum existed only to place a divider. See below.</td>
+</tr>
+<tr>
+  <td>Work that triage can act on (open, not a repository, inside a repository)</td>
+  <td>Inline guard in <code>WorkStore.canApply</code></td>
+  <td><code>canEnd(_:)</code>, also called for Pause</td>
+  <td><strong>Misnamed, fixed.</strong> Pause ends nothing. Now <code>triageSubject(_:) -&gt; Work?</code>.</td>
+</tr>
+<tr>
+  <td>Can this happen right now (Machine live, nothing else in flight)</td>
+  <td><code>canApply</code>, <code>canTriage</code></td>
+  <td>Reused: row item disabled, palette row absent</td>
+  <td>Aligned. Hidden means "this verb never applies here"; disabled means "not now". Mobile draws the same line.</td>
+</tr>
+<tr>
+  <td>The Work on the page</td>
+  <td><code>canvas</code> / <code>projection.workID(for:)</code></td>
+  <td>New <code>abandonableCanvasWork</code> property</td>
+  <td><strong>Wrapper, removed.</strong> One caller, two conditions; inlined in the palette.</td>
+</tr>
+<tr>
+  <td>A palette command</td>
+  <td><code>WorkAction</code> (requires a key binding), <code>Destination.repositories</code> for the one keyless command</td>
+  <td><code>Destination.abandon(WorkId)</code></td>
+  <td>Aligned. <code>WorkAction</code> cannot exist without a default key, and a destructive command should not have one.</td>
+</tr>
+</tbody>
+</table>
+</section>
+
+<section data-region="biggest-mismatch">
+<h2>Biggest mismatch: a row menu described by an enum instead of its shape</h2>
+
+<p>A row's context menu is a list of sections with dividers between them. The plan modelled it as a flat list where each item carries a <code>group</code>, and both renderers (SwiftUI and AppKit) watch for the group to change. That puts the same divider logic in two places and needs a new enum case for every future section. Attend/Unattend, which the table already draws above a separator, would need a third.</p>
+
+<p>Today's source, which both menus read:</p>
+<lf-file path="swift/LoopflowMac/Work/WorkActions.swift" lines="100-111"></lf-file>
+
+<p>And the table, where Attend is already a hand-built first section:</p>
+<lf-file path="swift/LoopflowMac/Work/WorkOutlinerTable.swift" lines="280-300"></lf-file>
+
+<lf-component name="before-after">
+<div slot="before">
+<h4>Plan as written</h4>
+<pre><code>struct WorkRowAction {
+    enum Group { case window, ending }
+    let title: String
+    let group: Group
+    let enabled: Bool
+    let perform: @MainActor () -> Void
+}
+func rowActions(for:) -> [WorkRowAction]
+var abandonableCanvasWork: Work?      // palette only
+func canEnd(_ id: WorkId) -> Bool     // also gates Pause</code></pre>
+<p>Each renderer compares neighbouring groups to decide where a divider goes.</p>
+</div>
+<div slot="after">
+<h4>Plan now</h4>
+<pre><code>struct WorkRowAction {
+    let title: String
+    let enabled: Bool
+    let perform: @MainActor () -> Void
+}
+func rowMenu(for:) -> [[WorkRowAction]]   // sections
+func triageSubject(_ id: WorkId) -> Work? // canApply binds `work` from it</code></pre>
+<p>Each renderer puts one divider between sections. An ineligible row simply returns one section. The palette checks <code>canvas</code> and <code>canTriage</code> inline.</p>
+</div>
+</lf-component>
+
+<p>What a person sees is identical under both: <strong>Open in New Window</strong>, optionally <strong>Scope Window to “name”</strong>, a divider, <strong>Abandon Work…</strong>. The difference is that the next section costs no new type.</p>
+
+<p>The structural guard that becomes <code>triageSubject</code>:</p>
+<lf-file path="swift/LoopflowMac/Work/WorkStore.swift" lines="312-320"></lf-file>
+</section>
+
+<section data-region="walk">
+<h2>One Work, followed from right-click to gone</h2>
+<ol>
+<li>Right-click an open Task in the sidebar. <code>rowMenu</code> returns two sections because <code>triageSubject(id)</code> finds it. If its Machine is offline the item is grey.</li>
+<li>Choose <strong>Abandon Work…</strong>. <code>triage</code> re-checks <code>canTriage</code>, so a menu left open across a refresh does nothing rather than something stale. It asks the Machine for open children.</li>
+<li><code>EndWorkSheet</code> names the one Task. Return does not confirm. Cancel leaves any marked rows marked.</li>
+<li>Confirm. <code>abandonWork</code> writes, <code>store.confirm(id, ended: true, …)</code> holds the result behind the revision fence, and the row leaves the sidebar.</li>
+<li>Right-click the same row in All Work before the stream catches up: no Abandon item, because <code>triageSubject</code> reads <code>ended(id)</code> through the fence. With the old <code>work.ended == nil</code> check this would have offered a second Abandon and ended in a refusal Notice.</li>
+<li>If the Task was the page on the canvas, the page stays on it and <code>⌘K</code> no longer lists the command.</li>
+</ol>
+<p>Checked claims that held: <code>PaletteShell</code> applies <code>.fixedSize()</code> to <code>detail</code> and tail-truncates <code>note</code>, and its accessibility label is <code>"title, note"</code>; the table menu already sets <code>autoenablesItems = false</code>; the sheet is attached to the window, so it opens from any canvas including All Work.</p>
+<p>One claim that did not hold, corrected in the plan: the palette row was promised "below the 10-row initial viewport". Its position depends on how many commands are enabled. What is true is that it is never the first row, and choosing it only opens the sheet.</p>
+</section>
+
+<section data-region="findings">
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="Row menu as sections, not a group enum" recommendation="Fix here">
+<p><em>This work.</em> Applied to <code>plan.md</code>: <code>rowMenu(for:) -&gt; [[WorkRowAction]]</code>, no <code>group</code>. Reversible.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="canEnd renamed to triageSubject, returning the Work" recommendation="Fix here">
+<p><em>This work.</em> Applied. <code>canApply(.pause)</code> calling <code>canEnd</code> read wrong, and <code>canApply</code> needs the <code>Work</code> for its owner check. Reversible.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="abandonableCanvasWork inlined in the palette" recommendation="Fix here">
+<p><em>This work.</em> Applied. Palette tests assert on the palette's rows instead of a helper.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="Attend/Unattend still lives outside the row menu" recommendation="File Task">
+<p><em>Separate outcome, about half a day.</em> Fold it in as the first section so the sidebar's right-click gains Attend and the table drops its hand-built item. Needs a <code>help</code> string on <code>WorkRowAction</code>. The sections shape makes this additive.</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="Disabled Abandon gives no reason" recommendation="File Task">
+<p><em>Separate outcome, small once f4 lands.</em> Mobile shows a refusal reason; Desktop's batch bar and this item are silent. With <code>help</code> on the row action the offline sentence is one line. If the sentence should be shared with Mobile it belongs in Rust and travels on the wire.</p>
+</lf-component>
+
+<lf-component name="decision" id="f6" title="Right-click on a marked row abandons only that row" recommendation="Drop">
+<p><em>Note.</em> Kept as planned. The other items in the same menu already act on the clicked row, and the sheet names what ends. Revisit only if the demo surprises.</p>
+</lf-component>
+
+<lf-component name="decision" id="f7" title="The page stays on an abandoned Work" recommendation="Drop">
+<p><em>Note.</em> Same as Review's single-Work Complete today. Watch it in the demo before adding navigation.</p>
+</lf-component>
+</section>
+
+<section data-region="open-questions">
+<h2>Open questions</h2>
+<p>None that cannot be undone. No wire shape, schema or CLI changes. The five assumptions in <code>.lf/scratch/questions.md</code> stand; item 4 was corrected to say Desktop lacks a sentence for refused triage specifically, since it does have per-item reasons for Attend and for Review pages.</p>
+<p>No <code>## Review targets</code> section exists in the plan, so there is nothing to mark met or unmet. Findings f4 to f7 are recorded under <code>## Deferred findings</code>.</p>
+</section>

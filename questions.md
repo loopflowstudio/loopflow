@@ -40,3 +40,8 @@
    Exercised navigation with an offscreen Work window reporting visible occlusion
    so the real Store projects fresh reads. The existing guide change in 75ae9e92ca
    already covers the requested behavior.
+
+8. **Interrupted restore in CI.** Use a tail-only transcript for the intermediate
+   mount so the saved passage remains unavailable until after unmount. This
+   keeps the teardown regression in the test without assuming that a layout
+   call runs before SwiftUI starts restoring.

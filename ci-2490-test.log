@@ -1,0 +1,19 @@
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-31 01:49:42.607.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-31 01:49:42.608.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-31 01:49:42.608.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-31 01:49:42.608.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite SessionChatViewTests started.
+◇ Test unmountingChatRestoresTheExactOffset(_:) started.
+◇ Test case passing 1 argument change → .removed to unmountingChatRestoresTheExactOffset(_:) started.
+◇ Test case passing 1 argument change → .reidentified to unmountingChatRestoresTheExactOffset(_:) started.
+◇ Test case passing 1 argument change → .interrupted to unmountingChatRestoresTheExactOffset(_:) started.
+◇ Test case passing 1 argument change → .terminal to unmountingChatRestoresTheExactOffset(_:) started.
+✔ Test unmountingChatRestoresTheExactOffset(_:) with 4 test cases passed after 1.221 seconds.
+✔ Suite SessionChatViewTests passed after 1.221 seconds.
+✔ Test run with 1 test in 1 suite passed after 1.221 seconds.

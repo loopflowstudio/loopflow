@@ -1,0 +1,22 @@
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-31 01:49:18.503.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-31 01:49:18.504.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-31 01:49:18.504.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-31 01:49:18.504.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite SessionChatViewTests started.
+◇ Test unmountingChatRestoresTheExactOffset(_:) started.
+◇ Test case passing 1 argument change → .removed to unmountingChatRestoresTheExactOffset(_:) started.
+◇ Test case passing 1 argument change → .reidentified to unmountingChatRestoresTheExactOffset(_:) started.
+◇ Test case passing 1 argument change → .interrupted to unmountingChatRestoresTheExactOffset(_:) started.
+✘ Test unmountingChatRestoresTheExactOffset(_:) recorded an issue with 1 argument change → .interrupted at SessionChatViewTests.swift:443:21: Expectation failed: (model.pendingRestore?.viewport?.target → .row(Loopflow.ChatTimelineProjection.Row.ID.item(Loopflow.TranscriptItemKey(sourceGen: "test", recordLocator: "75", partOrdinal: 0)))) == (original.target → .row(Loopflow.ChatTimelineProjection.Row.ID.item(Loopflow.TranscriptItemKey(sourceGen: "test", recordLocator: "44", partOrdinal: 0))))
+◇ Test case passing 1 argument change → .terminal to unmountingChatRestoresTheExactOffset(_:) started.
+✘ Test unmountingChatRestoresTheExactOffset(_:) recorded an issue with 1 argument change → .terminal at SessionChatViewTests.swift:1735:29: Expectation failed: (ContinuousClock.now → Instant(_value: 1240600.910198333 seconds)) < (deadline → Instant(_value: 1240600.8070529578 seconds))
+↳ Timed out: exact detached Chat offset SavedViewport(target: Loopflow.ChatTimelineTarget.row(Loopflow.ChatTimelineProjection.Row.ID.item(Loopflow.TranscriptItemKey(sourceGen: "test", recordLocator: "44", partOrdinal: 0))), deltaY: 20.0) Restored viewport Optional(Loopflow.SessionChatModel.SavedViewport(target: Loopflow.ChatTimelineTarget.row(Loopflow.ChatTimelineProjection.Row.ID.item(Loopflow.TranscriptItemKey(sourceGen: "test", recordLocator: "60", partOrdinal: 0))), deltaY: 0.0))
+✘ Test unmountingChatRestoresTheExactOffset(_:) with 4 test cases failed after 3.950 seconds with 2 issues.
+✘ Suite SessionChatViewTests failed after 3.951 seconds with 2 issues.
+✘ Test run with 1 test in 1 suite failed after 3.951 seconds with 2 issues.

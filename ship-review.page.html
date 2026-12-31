@@ -1,0 +1,183 @@
+<title>Ship review — Serve turn diffs from repository store after Workspace removal</title>
+
+<h1>Ship review: turn patches read from the Session, not a Workspace</h1>
+<p>Task <code>84454f</code> · PR <a href="https://github.com/loopflowstudio/loopflow/pull/2499">#2499</a> · Protocol <code>68</code> (no SQLite migration). Reading order in <code>.lf/scratch/tour.yaml</code>.</p>
+
+<h2>What changes for the person</h2>
+<p>Chat turn cards on Desktop and Mobile now expand to their patch — and <strong>Fork</strong> creates a child Work and checkout at that turn's tree — for as long as the Machine retains the Session's <code>refs/lf/turns/&lt;session&gt;/*</code> snapshots (64 captures / 14 days), whether the Session's worktree still stands, was removed after landing, or shares a Work with multiple live Workspaces.</p>
+<ul>
+  <li><strong>Chat turn cards:</strong> previously showed a bare non-expandable summary line once the worktree was pruned (97% of Sessions with retained turn refs on this Machine — 3,160 of 3,256). Cards now show the disclosure chevron, expand from the repository's object store, and exclude <code>.lf/</code> paths to match their own header counts.</li>
+  <li><strong>Fork:</strong> works after checkout removal by creating the child Work and checkout from the repository's main checkout at the turn's captured <code>HEAD</code> and restoring its tree as uncommitted edits.</li>
+  <li><strong>Open in Changes (Desktop):</strong> unchanged — stays available only when a live Workspace resolves, since it compares files in a live checkout and includes committed <code>.lf/</code> paths.</li>
+  <li><strong>Protocol 68:</strong> exact match (<code>x-revision: 68</code>, <code>x-min-revision: 68</code>). Desktop, Mobile, the CLI, and connected Machine servers ship together; older clients receive <code>incompatible</code> at handshake.</li>
+</ul>
+
+<h3>Try it</h3>
+<p>Headless socket acceptance check (creates a linked worktree, records Start/End turn captures with tracked, untracked, and tracked <code>.lf/</code> edits, force-removes the worktree and retires all Workspace rows, then verifies <code>session.turn_patch</code>, error contracts, and <code>session.turn_fork</code>):</p>
+<pre><code>env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
+  cargo test -p loopflow --test served_reads turn_patch &lt; /dev/null</code></pre>
+<p>Real wire request (<code>rust/loopflow-execution/tests/fixtures/dto/server/session_turn_patch.json</code>) and <code>WorkspaceDiffSnapshot</code> response shape:</p>
+<pre><code data-no-check>{"type":"request","id":"tp-1","idempotency_key":null,"operation":{"kind":"session.turn_patch","session_id":"session_00000000000000000000000000000001","work_id":"task_00000000000040008000000000000015","machine":null,"before_oid":"0123456789012345678901234567890123456789","after_oid":"9876543210987654321098765432109876543210"}}</code></pre>
+<pre><code data-no-check>{"base_commit":"0123…","head_commit":"9876…","path":null,"patch":"diff --git a/source.txt b/source.txt\n…","binary":false,"truncated":false}</code></pre>
+
+<h3>Rendered UI verification (Desktop &amp; iOS)</h3>
+<p>Inspected rendered captures across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and <strong>Terracotta</strong> (non-default bundled theme):</p>
+<ul>
+  <li><strong>Pane alignment &amp; hierarchy:</strong> 3-pane Desktop layout (sidebar, Chat, Companion) keeps aligned 32pt headers and clean 6pt gutters; iOS Chat keeps its header, transcript, 2-row composer, and 3-tab bottom bar aligned. Transcript prose stays primary; turn cards stay secondary ink until expanded into <code>codeWell</code>.</li>
+  <li><strong>Control styling &amp; actions:</strong> all buttons (<strong>Open in Changes</strong> on Desktop when a live checkout exists, <strong>Fork</strong> on iOS) and diff wells come directly from <code>Design/</code> with zero added chrome or pill clutter. In the no-checkout Desktop scene, the card expands and omits <strong>Open in Changes</strong>; in the live-checkout scene, <strong>Open in Changes</strong> opens the pinned <code>before → after</code> diff in Companion → Changes.</li>
+  <li><strong>Clean text:</strong> no leaked internal IDs (<code>session_*</code>, <code>ws_*</code>, <code>task_*</code>) or raw filesystem paths appear in any theme.</li>
+  <li><strong>Unverified live:</strong> clicking a real landed Task's Session in the shipped Desktop and Mobile apps after its worktree was pruned still requires a person's live Machine data.</li>
+</ul>
+
+<p><strong>Desktop — expanded turn card with no live checkout</strong> (disclosure expands into <code>codeWell</code>; no <strong>Open in Changes</strong>):</p>
+<div data-region="desktop-no-checkout">
+  <p>Loopflow Dark</p>
+  <img src="screenshots/desktop/desktop-work-unbound-patch-wide-loopflow-dark.png" alt="Desktop Chat expanded turn card without a live checkout in Loopflow Dark">
+  <p>Loopflow Light</p>
+  <img src="screenshots/desktop/desktop-work-unbound-patch-wide-loopflow-light.png" alt="Desktop Chat expanded turn card without a live checkout in Loopflow Light">
+  <p>Terracotta</p>
+  <img src="screenshots/desktop/desktop-work-unbound-patch-wide-terracotta.png" alt="Desktop Chat expanded turn card without a live checkout in Terracotta">
+</div>
+
+<p><strong>Desktop — live unbound checkout with Open in Changes</strong> (same turn opened side-by-side in Companion → Changes):</p>
+<div data-region="desktop-live-changes">
+  <p>Loopflow Dark</p>
+  <img src="screenshots/desktop/desktop-work-unbound-changes-wide-loopflow-dark.png" alt="Desktop Chat and Companion Changes pinned to turn snapshots in Loopflow Dark">
+  <p>Loopflow Light</p>
+  <img src="screenshots/desktop/desktop-work-unbound-changes-wide-loopflow-light.png" alt="Desktop Chat and Companion Changes pinned to turn snapshots in Loopflow Light">
+  <p>Terracotta</p>
+  <img src="screenshots/desktop/desktop-work-unbound-changes-wide-terracotta.png" alt="Desktop Chat and Companion Changes pinned to turn snapshots in Terracotta">
+</div>
+
+<p><strong>iOS — expanded turn card after removing the Work's checkout</strong> (renders diff and <strong>Fork</strong> from <code>session.turn_patch</code>):</p>
+<div data-region="ios-no-checkout">
+  <p>Loopflow Dark</p>
+  <img src="screenshots/ios/chat-checkout-patch-Loopflow-Dark.png" alt="iOS Chat expanded turn card with Fork button after checkout removal in Loopflow Dark">
+  <p>Loopflow Light</p>
+  <img src="screenshots/ios/chat-checkout-patch-Loopflow-Light.png" alt="iOS Chat expanded turn card with Fork button after checkout removal in Loopflow Light">
+  <p>Terracotta</p>
+  <img src="screenshots/ios/chat-checkout-patch-Terracotta.png" alt="iOS Chat expanded turn card with Fork button after checkout removal in Terracotta">
+</div>
+
+<h2>How it works</h2>
+<p>A Session owns its captures in the repository's common Git directory, so reads and forks go through the Session instead of looking up a live Workspace.</p>
+
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map group="node">
+      <lf-node key="desktop" title="Desktop Chat" kicker="Swift · Mac" delta="Drops files guard" diff="changed">WorkSessionDeckView calls session.turn_patch directly; keeps files only for Open in Changes.</lf-node>
+      <lf-node key="mobile" title="Mobile Chat" kicker="Swift · iOS" delta="Deletes turnCheckout" diff="changed">SessionChatContainerView calls stream.loadTurnPatch unconditionally and drops checkout plumbing.</lf-node>
+      <lf-node key="wire" title="Protocol 68" kicker="Server · read.rs" delta="+session.turn_patch" diff="added">One-shot answer routed on_machine_or_work returning WorkspaceDiffSnapshot.</lf-node>
+      <lf-node key="snapshots" title="turn_snapshots &amp; Fork" kicker="Rust · git + ops" delta="+turn_patch, ForkPoint" diff="changed">Matches retained pairs in repo store, diffs with pinned flags excluding .lf/, and restores forks from ForkPoint.</lf-node>
+      <lf-tier label="Clients">desktop mobile</lf-tier>
+      <lf-tier label="Server">wire</lf-tier>
+      <lf-tier label="Git store">snapshots</lf-tier>
+      <lf-edge from="desktop" to="wire"></lf-edge>
+      <lf-edge from="mobile" to="wire"></lf-edge>
+      <lf-edge from="wire" to="snapshots"></lf-edge>
+    </lf-map>
+  </div>
+
+  <div>
+    <section data-panel="node:desktop">
+      <h3>Desktop Chat</h3>
+      <p><code>WorkSessionPane</code> always wires <code>readPatch</code> to <code>query.sessionTurnPatch</code> on the Session's route. Its sole-live-Workspace lookup (<code>files</code>) stays narrowed to <strong>Open in Changes</strong>, pages, and file completions.</p>
+      <lf-diff path="swift/LoopflowMac/Work/WorkSessionDeckView.swift">
+        <lf-note line="753">No <code>files.map</code> guard: every turn card now gets an expandable disclosure chevron even with 0 or 2+ live Workspaces.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:mobile">
+      <h3>Mobile Chat</h3>
+      <p>Mobile removes its entire workspace-resolution fallback (<code>MobileWorkRow.turnCheckout</code>, <code>Placement.turnCheckout</code>, <code>WorkPanelsView.turnCheckout</code>, <code>SessionChatContainerView.checkout</code>, <code>TaskSession.checkout</code>, and <code>SessionWorkspace.address</code>) and reads patches directly through <code>SessionTranscriptStream.loadTurnPatch</code>.</p>
+      <lf-diff path="swift/LoopflowiOS/SessionChatContainerView.swift">
+        <lf-note line="81">Calls <code>stream.loadTurnPatch</code> unconditionally; the <code>checkout: WorkspaceAddress?</code> parameter is deleted.</lf-note>
+      </lf-diff>
+      <lf-diff path="swift/LoopflowMobile/MobileWorkList.swift"></lf-diff>
+    </section>
+
+    <section data-panel="node:wire">
+      <h3>Protocol 68 · server contract</h3>
+      <p><code>session.turn_patch</code> is registered as a one-shot <code>answer(...)</code> routed <code>OnMachineOrWork</code> (identical to <code>session.turn_diffs</code>) and reuses <code>WorkspaceDiffSnapshot</code> (<code>path: null</code>) via <code>WorkspaceDiffSnapshot::from_patch_bytes</code>.</p>
+      <table>
+        <thead><tr><th>State</th><th>Wire response</th></tr></thead>
+        <tbody>
+          <tr><td>Session unknown (or no store)</td><td><code>not_found</code>, <code>data: {"id": "&lt;session_id&gt;"}</code></td></tr>
+          <tr><td>Pair expired, pruned, foreign OID, or repository folder gone</td><td><code>not_found</code>, <code>data: {"session_id", "before_oid", "after_oid"}</code></td></tr>
+          <tr><td>Patch &gt; 1 MB (<code>MAX_FILE_BYTES</code>)</td><td>First 1 MB with <code>truncated: true</code></td></tr>
+          <tr><td>Binary edit</td><td><code>WorkspaceDiffSnapshot</code> with <code>binary: true</code></td></tr>
+        </tbody>
+      </table>
+      <lf-diff path="rust/loopflow/src/lf/commands/read.rs" lines="135-155"></lf-diff>
+      <lf-diff path="rust/loopflow/src/lf/commands/read.rs" lines="988-1035">
+        <lf-note line="1019">Every unservable pair (expired, foreign, or missing repo) maps to one <code>not_found</code> shape carrying the session and both OIDs.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:snapshots">
+      <h3>Repository snapshot lookup &amp; Turn Fork</h3>
+      <p><code>checkout_captures</code> resolves <code>observed_worktree_root(&amp;record.cwd)</code> and falls back to <code>record.repo</code>, reading up to 64 retained refs in <code>refs/lf/turns/&lt;session&gt;/*</code>. Both <code>stats</code> and <code>turn_patch</code> share <code>diff_args</code> (using shared <code>git::PINNED_PATCH_FLAGS</code> and <code>NON_SOURCE_PATHSPECS</code> to exclude <code>.lf/</code>). <code>ops::turn_fork</code> uses <code>fork_point</code> and <code>ForkPoint::restore</code> instead of reading <code>record.cwd</code> or calling <code>session_turn_diffs</code>.</p>
+      <lf-diff path="rust/loopflow-execution/src/git/turn_snapshots.rs" lines="620-675">
+        <lf-note line="657">Request OIDs are compared against retained <code>pairs(&amp;snapshots)</code> and never passed directly to <code>git</code>.</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow-execution/src/ops/turn_fork.rs">
+        <lf-note line="36">Replaces <code>session_turn_diffs</code> + <code>record.cwd</code> with <code>fork_point</code>, avoiding the transcript join, 32 KiB cap, and dead worktree paths.</lf-note>
+      </lf-diff>
+    </section>
+  </div>
+</div>
+
+<h2>Trade-offs &amp; security</h2>
+<ul>
+  <li><strong>Session-keyed over repository-keyed:</strong> keying by Session lets the server prove the OID pair belongs to a retained Start/End capture of that Session and distinguishes unknown Sessions from expired captures. A repository-keyed read would expose arbitrary commit pairs.</li>
+  <li><strong>Unconditional <code>session.turn_patch</code> for every turn card:</strong> switching all cards off <code>workspace.diff</code> (rather than adding a fallback) deletes Mobile's checkout-lookup plumbing and makes every card's patch match its header counts by excluding <code>.lf/</code>.</li>
+  <li><strong>Reused <code>WorkspaceDiffSnapshot</code>:</strong> avoids a second near-identical DTO across Rust, Swift, and fixtures (<code>path</code> is already required-nullable and set to <code>null</code>).</li>
+  <li><strong>Exact-match protocol 68:</strong> follows revisions 66 and 67 (<code>REVISION</code> and <code>MIN_REVISION</code> bumped together); release note added at <code>release/unreleased/protocol-68-turn-patch.md</code>.</li>
+  <li><strong>Retention &amp; rentals unchanged:</strong> 64 captures / 14 days per Session; returned rentals still discard their turn refs at give-back (preserving them across rental return is separate work).</li>
+  <li><strong>Security:</strong> <code>before_oid</code> and <code>after_oid</code> arrive over local, SSH peer, and Tailscale carriers, but are never passed to <code>git</code> — only verified commit SHAs from <code>refs/lf/turns/&lt;session&gt;/*</code> reach <code>git diff --no-textconv --no-ext-diff</code>, blocking option injection, external textconv execution, and arbitrary commit disclosure. No auth, credential, telemetry, or release-publishing code changed (<code>lf security-review</code> not needed). Because protocol 68 adds a shared wire read across Rust, Desktop, and Mobile, run <code>lf tech-review</code> if you want a broader map of the wire contract.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="Chat turn cards exclude .lf/ while Desktop 'Open in Changes' includes it" recommendation="File Task">
+  <p>A turn committing a tracked <code>.lf/</code> file now shows matching counts and patch on the Chat card (excluding <code>.lf/</code>), while clicking <strong>Open in Changes</strong> on Desktop sends the same OIDs to <code>workspace.changes</code> / <code>workspace.diff</code>, which includes <code>.lf/</code>. Before this change the card's own header and expanded patch disagreed; now Changes is the odd one out. Fix is small: add <code>NON_SOURCE_PATHSPECS</code> in <code>CheckoutComparison</code> when <code>head</code> is set, plus Desktop screenshots.</p>
+  <button data-lf='{"kind":"work.create","title":"Exclude .lf/ paths when Changes compares a turn commit pair"}'>File Task</button>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="scripts/check_architecture.py fails locally on sqlite3 3.51.0" recommendation="File Task">
+  <p>Running <code>scripts/check_architecture.py</code> locally passes public API (21/21) and process boundary (5/5), then fails with <code>near "ALTER": syntax error</code>. The same error reproduces on base <code>1599cd3309</code> with local <code>sqlite3</code> 3.51.0, while CI's <code>architecture-check</code> passes. Unrelated to turn patches; worth fixing so local checks work.</p>
+  <button data-lf='{"kind":"work.create","title":"Fix scripts/check_architecture.py sqlite3 3.51.0 ALTER syntax error"}'>File Task</button>
+</lf-component>
+
+<h3>Dropped</h3>
+<ul>
+  <li><strong>Buffer full patch before 1 MB cut:</strong> <code>turn_patch</code> buffers <code>git diff</code> stdout before <code>from_patch_bytes</code> truncates at 1 MB, matching <code>workspace.diff</code> (no regression); cap stdout once for both if huge turns ever surface.</li>
+  <li><strong>Two turn addresses on the wire:</strong> <code>session.turn_patch</code> takes <code>(before_oid, after_oid)</code> while <code>session.turn_fork</code> takes <code>after_oid</code>; keeping the pair matches what cards hold and keeps the read one-shot and pure.</li>
+  <li><strong><code>WorkspaceDiffSnapshot</code> naming on a Session read:</strong> renaming to a Workspace-neutral type touches Rust, Swift, and four fixtures for no behavior change.</li>
+  <li><strong><code>"Two intervals can share an End commit"</code> comment in <code>turn_snapshots.rs</code>:</strong> matching both OIDs in <code>pairs</code> is required to validate the requested interval regardless; code is correct as written.</li>
+</ul>
+
+<h3>Open choices</h3>
+<ol>
+  <li>
+    <div data-choice="q1" data-label="Changes .lf/ parity">
+      <p><strong>1. Desktop "Open in Changes" vs Chat card on <code>.lf/</code> files</strong> — file a follow-up Task to exclude <code>.lf/</code> when Changes compares a commit pair?</p>
+      <button data-value="1a">1a · File Task (recommended)</button>
+      <button data-value="1b">1b · Drop — keep Changes showing all committed files</button>
+    </div>
+  </li>
+  <li>
+    <div data-choice="q2" data-label="Local check_architecture.py fix">
+      <p><strong>2. Local <code>scripts/check_architecture.py</code> sqlite3 3.51.0 failure</strong> — file a follow-up Task?</p>
+      <button data-value="2a">2a · File Task (recommended)</button>
+      <button data-value="2b">2b · Drop — rely on CI</button>
+    </div>
+  </li>
+  <li>
+    <div data-choice="q3" data-label="Live landed-Task spot check">
+      <p><strong>3. Live landed-Task verification</strong> — expanding a pruned Task's turn card in the shipped Desktop and Mobile apps hasn't been tried yet (all socket tests and 15 rendered fixture PNGs passed).</p>
+      <button data-value="3a">3a · Deliver once CI finishes and spot-check on a pruned Task</button>
+      <button data-value="3b">3b · Hold merge until verified live on Mac and iPhone</button>
+    </div>
+  </li>
+</ol>

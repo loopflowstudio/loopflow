@@ -177,8 +177,9 @@ Read commands print concise plain text by default. Use `--json` for structured o
 - `lf work review <work> [--limit N] [--after WORK_ID] [--json]` lists
   [review pages and landed work](work.md#review-pages-and-landed-work) across
   the subtree. The answering Machine (`--machine`) supplies live pages from
-  bound Workspaces and unbound Workspaces hosting bound Sessions. Merged PRs
-  include retained pages after pruning and synced follow-ups or reverts.
+  bound Workspaces and unbound Workspaces hosting Sessions listed in the
+  subtree. Merged PRs include retained pages after pruning and synced
+  follow-ups or reverts.
 - `lf work review <landed-work> --page <path> [--json]` reads the retained
   HTML from the same Machine using the path listed under the landed PR.
 - `lf work review <landed-work> --pr [--json]` reads the PR summary and merge

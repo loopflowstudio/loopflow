@@ -807,6 +807,12 @@ impl Producer {
     }
 
     async fn files(&self, workspace: WorkspaceId) -> Result<()> {
+        use loopflow_execution::ops::workspace::files::{
+            WorkspaceFilesReading, WorkspaceFilesWatch,
+        };
+        use loopflow_execution::read_stream::retry_delay;
+        use tokio::time::{sleep_until, Instant};
+
         let wake = self.wake.clone();
         let mut revisions = match self.registry.upgrade() {
             Some(registry) => registry.revisions(&self.key.database).as_ref().clone(),
@@ -814,15 +820,10 @@ impl Producer {
         };
         let mut last_planning = revisions.borrow_and_update().map(|rev| rev.planning);
         let mut files = tokio::task::spawn_blocking(move || {
-            loopflow_execution::ops::task::WorkspaceFilesWatch::open(workspace, move || {
-                wake.notify_one()
-            })
+            WorkspaceFilesWatch::open(workspace, move || wake.notify_one())
         })
         .await??;
         self.latest.send_modify(|latest| latest.ready = true);
-        use loopflow_execution::ops::task::WorkspaceFilesReading;
-        use loopflow_execution::read_stream::retry_delay;
-        use tokio::time::{sleep_until, Instant};
 
         const WATCH_INSTALL_WAIT: Duration = Duration::from_secs(2);
         let mut failures = 0u32;

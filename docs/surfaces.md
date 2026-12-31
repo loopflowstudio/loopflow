@@ -580,8 +580,8 @@ workflow alongside it.
     stays beside the detail. In a narrower pane, use **‹ All N** to go back.
     - **Review pages** lists compiled HTML from live Workspaces’ `.lf/scratch`
       newest first, including [pages from unbound Workspaces](work.md#review-pages-and-landed-work)
-      with a Session bound to a Task or Wave in the subtree. Titled
-      pages show the H1 above the filename. Untitled pages show the filename.
+      hosting a Session listed in the subtree. Titled pages show the H1 above
+      the filename. Untitled pages show the filename.
       Comments, choices and confirmed actions go to the page’s Work. Each row
       counts queued notes, marks and answers (`2 notes`). On a descendant page,
       click **Open** in the footer to switch to the owning Work in the same
@@ -847,9 +847,10 @@ Checkpoint · ship-review                         Steer instead
   note on the same Work.
 
   On Desktop, the Workspace’s Work owns the page. In an unbound Workspace,
-  the Session’s Task or Wave owns it. Find the page again in
-  **Companion → Review** while the Session stays listed and the Workspace stays live.
-  If neither is bound, Chat shows no card.
+  the Session’s Work owns it. For a repository conversation, that’s the
+  selected Repository Work. If neither has an owner, Chat shows no card.
+  Find the page again in **Companion → Review** while the Session stays
+  listed and the Workspace stays live.
 
   If the Session belongs to the page’s Work, your next Chat message sends
   the note. Otherwise, once a note is queued, the card names the destination,

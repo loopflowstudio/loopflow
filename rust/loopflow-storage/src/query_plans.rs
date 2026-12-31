@@ -612,7 +612,7 @@ mod tests {
         let conn = store.conn.lock().unwrap();
         let scoped = traced
             .iter()
-            .find(|sql| sql.contains("COALESCE(s.task_id,s.wave_id)=?1"))
+            .find(|sql| sql.contains("work_id=?1"))
             .unwrap();
         assert_session_seeks(&super::query_plan(&conn, scoped));
     }
@@ -637,16 +637,19 @@ mod tests {
     }
 
     fn assert_session_seeks(plan: &[String]) {
-        assert_eq!(
-            plan.iter()
-                .filter(|line| line.contains("SEARCH ws USING INDEX workspaces_live_path (path=?)"))
-                .count(),
-            2,
-            "active and dormant Sessions must seek by path: {plan:?}"
-        );
+        for (seek, count) in [
+            ("SEARCH ws USING INDEX workspaces_live_path (path=?)", 3),
+            ("SEARCH s USING INDEX machine_session_candidates", 2),
+        ] {
+            assert_eq!(
+                plan.iter().filter(|line| line.contains(seek)).count(),
+                count,
+                "{seek}: {plan:?}"
+            );
+        }
         assert!(
             plan.iter()
-                .any(|line| line.contains("SEARCH s USING INDEX machine_session_candidates")),
+                .any(|line| line.contains("repository_selected_plan (repo=?)")),
             "{plan:?}"
         );
     }

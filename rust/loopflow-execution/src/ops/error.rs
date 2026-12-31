@@ -53,3 +53,9 @@ pub enum OpsError {
     )]
     UnsafeSyncBase { base: String },
 }
+
+impl OpsError {
+    pub(super) fn message(message: impl std::fmt::Display) -> Self {
+        Self::Message(message.to_string())
+    }
+}

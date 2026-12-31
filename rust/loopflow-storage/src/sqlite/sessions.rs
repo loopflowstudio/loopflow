@@ -114,7 +114,7 @@ pub struct SessionProcessIdentity {
 
 const SESSION_PROCESS_IDENTITY: &str =
     "s.agent_process_id,s.agent_pid,s.agent_os_started_at,s.agent_started_at,
-     s.attached_lf_process_id IS NOT NULL,s.attached_pid,s.attached_os_started_at";
+     s.attached_lf_process_id IS NOT NULL AS attached,s.attached_pid,s.attached_os_started_at";
 
 fn session_process_identity(
     row: &rusqlite::Row<'_>,
@@ -518,23 +518,30 @@ pub struct MachineSession {
     pub available_at: Option<i64>,
 }
 
-// Machine state and Review share the same open and parked Sessions.
-pub(super) fn listed_sessions_sql(scope: &str, active: &str, dormant: &str) -> String {
-    let identity = format!(
-        "s.id AS id, COALESCE(s.task_id,s.wave_id) AS work_id, {} AS workspace_id",
-        session_workspace_sql("s")
-    );
+// Split open Sessions so SQLite can push the caller's work_id filter down
+// to the Task/Wave expression index and seek unbound rows by NULL.
+pub(super) fn listed_sessions_sql(active: &str, dormant: &str) -> String {
+    let identity = format!("s.id AS id, {} AS workspace_id", session_workspace_sql("s"));
+    let binding = "COALESCE(s.task_id,s.wave_id)";
+    let repository = "LEFT JOIN repository_plans r
+        ON s.primary_scope='repository' AND r.repo=s.repo AND r.selected=1";
+    let open = "s.completed_at IS NULL AND s.agent_ended_at IS NULL";
     format!(
-        "SELECT {active}, {identity}
+        "SELECT {active}, {identity}, {binding} AS work_id
          FROM agent_sessions s INDEXED BY machine_session_candidates
-         WHERE s.completed_at IS NULL AND s.agent_ended_at IS NULL {scope}
+         WHERE {open} AND {binding} IS NOT NULL
          UNION ALL
-         SELECT {dormant}, {identity}
+         SELECT {active}, {identity}, r.id AS work_id
+         FROM agent_sessions s INDEXED BY machine_session_candidates
+         {repository}
+         WHERE {open} AND {binding} IS NULL
+         UNION ALL
+         SELECT {dormant}, {identity}, COALESCE(s.task_id,s.wave_id,r.id) AS work_id
          FROM agent_sessions s INDEXED BY agent_sessions_dormant
          LEFT JOIN tasks t ON t.id=s.task_id
+         {repository}
          WHERE {DORMANT_SESSION} AND s.agent_ended_at IS NOT NULL
-           AND ({attended} OR {scope_kind} IS NOT 'task')
-           {scope}",
+           AND ({attended} OR {scope_kind} IS NOT 'task')",
         attended = super::session_recovery::attended_task_conversation_sql("s", "t"),
         scope_kind = primary_scope_sql("s"),
     )
@@ -543,13 +550,7 @@ pub(super) fn listed_sessions_sql(scope: &str, active: &str, dormant: &str) -> S
 impl SqliteStore {
     pub fn machine_sessions(&self, work: Option<&WorkId>) -> StoreResult<Vec<MachineSession>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        let scope = if work.is_some() {
-            "AND COALESCE(s.task_id,s.wave_id)=?1"
-        } else {
-            ""
-        };
         let listed = listed_sessions_sql(
-            scope,
             &format!(
                 "{SESSION_PROCESS_IDENTITY},s.title,s.interactive,
                  {} AS unviewed,{} AS available_at,0 AS dormant",
@@ -558,7 +559,13 @@ impl SqliteStore {
             ),
             "NULL,NULL,NULL,NULL,0,NULL,NULL,s.title,s.interactive,0,NULL,1",
         );
-        let mut query = conn.prepare_cached(&format!("{listed} ORDER BY title,id"))?;
+        let scope = work.map_or("", |_| "WHERE work_id=?1");
+        let mut query = conn.prepare_cached(&format!(
+            "SELECT agent_process_id,agent_pid,agent_os_started_at,agent_started_at,
+                    attached,attached_pid,attached_os_started_at,
+                    title,interactive,unviewed,available_at,dormant,id,workspace_id,work_id
+             FROM ({listed}) {scope} ORDER BY title,id"
+        ))?;
         let rows = query.query_map(rusqlite::params_from_iter(work), |row| {
             Ok(MachineSession {
                 agent: session_process_identity(row)?,
@@ -2875,6 +2882,46 @@ impl SqliteStore {
 
 #[cfg(test)]
 mod metadata_tests {
+    #[test]
+    fn machine_sessions_list_only_repository_primaries_with_a_selected_plan() {
+        let (_dir, store, task, _) = crate::test_fixture::task();
+        let repo = super::WorkId::from(task.repository_id);
+        let earlier = loopflow_model::durable::RepositoryId::new();
+        assert!(store.locate_repository("/repo", &earlier).unwrap());
+        let earlier = super::WorkId::from(earlier);
+        let update = |sql: &str| store.conn.lock().unwrap().execute_batch(sql).unwrap();
+        update(
+            "INSERT INTO agent_sessions(id,title,title_source,created_at,cwd,repo,primary_scope,interactive,input_published)
+             VALUES('plain','Plain','human',1,'/repo','/repo',NULL,1,1),
+                   ('primary','Primary','human',1,'/repo','/repo','repository',1,1),
+                   ('unknown','Unknown','human',1,'/other','/other','repository',1,1)",
+        );
+        let listed = |work| {
+            store
+                .machine_sessions(work)
+                .unwrap()
+                .into_iter()
+                .map(|s| (s.id, s.work, s.dormant))
+                .collect::<Vec<_>>()
+        };
+        let check = |dormant| {
+            let primary = ("primary".into(), Some(repo.clone()), dormant);
+            assert_eq!(
+                listed(None),
+                [
+                    ("plain".into(), None, dormant),
+                    primary.clone(),
+                    ("unknown".into(), None, dormant),
+                ]
+            );
+            assert_eq!(listed(Some(&repo)), [primary]);
+            assert!(listed(Some(&earlier)).is_empty());
+        };
+        check(false);
+        update("UPDATE agent_sessions SET agent_ended_at=2,idle_stopped_at=2");
+        check(true);
+    }
+
     #[test]
     fn machine_sessions_follow_the_closest_live_workspace() {
         let (_dir, store, task, _) = crate::test_fixture::task();

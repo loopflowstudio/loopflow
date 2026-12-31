@@ -383,20 +383,20 @@ fn tracker_connect_requires_the_key_even_for_asana() {
 
 #[test]
 fn task_files_share_exact_bases_rename_paths_and_lossless_revisions() {
-    use loopflow_execution::ops::task;
+    use loopflow_execution::ops::{task, workspace::files};
 
     #[derive(serde::Serialize, serde::Deserialize)]
     struct Files {
-        symbols: task::WorkspaceSymbols,
-        grep: task::WorkspaceGrepResults,
-        find: task::WorkspaceFileInventory,
-        directory: task::WorkspaceDirectory,
+        symbols: files::WorkspaceSymbols,
+        grep: files::WorkspaceGrepResults,
+        find: files::WorkspaceFileInventory,
+        directory: files::WorkspaceDirectory,
         changes: task::TaskChangesSnapshot,
         diff: task::TaskDiffSnapshot,
-        file: task::WorkspaceFileSnapshot,
-        image: task::WorkspaceFileSnapshot,
-        save: task::WorkspaceFileSave,
-        watch: task::WorkspaceFilesRevision,
+        file: files::WorkspaceFileSnapshot,
+        image: files::WorkspaceFileSnapshot,
+        save: files::WorkspaceFileSave,
+        watch: files::WorkspaceFilesRevision,
     }
     let json = include_str!("../../../tests/fixtures/dto/task_files.json");
     let files: Files = serde_json::from_str(json).unwrap();

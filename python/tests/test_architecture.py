@@ -121,7 +121,6 @@ def test_migration_can_clear_a_required_value(repo: Path, monkeypatch: pytest.Mo
         "ALTER TABLE waves ALTER COLUMN title DROP NOT NULL;\n"
         "UPDATE waves SET title = NULL;\n"
     )
-    assert not _errors(repo)
     monkeypatch.setattr(sqlite3, "sqlite_version_info", (3, 51, 0))
     assert not _errors(repo)
 

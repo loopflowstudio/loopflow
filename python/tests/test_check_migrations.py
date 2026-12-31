@@ -71,12 +71,18 @@ def merge(repo: Path, name: str, sql: str, days_ago: int) -> None:
 CONTRACT = "-- expand: add_title\n-- exports: ~/.lf/exports/waves-name.json\n"
 
 
-def test_drop_not_null_preserves_data_and_dependents(monkeypatch: pytest.MonkeyPatch):
+@pytest.fixture
+def replay(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(sqlite3, "sqlite_version_info", (3, 51, 0))
-    with closing(sqlite3.connect(":memory:")) as conn:
-        check_migrations.execute_migration_sql(
-            conn,
-            """
+    with closing(check_migrations.migration_connection()) as conn:
+        yield conn
+
+
+def test_drop_not_null_preserves_data_and_dependents(replay):
+    check_migrations.apply_migration(
+        replay,
+        "nullable_label.sql",
+        """
 PRAGMA foreign_keys = ON;
 CREATE TABLE items (
     id INTEGER PRIMARY KEY,
@@ -92,65 +98,57 @@ INSERT INTO items VALUES (1, 'abc', 'me');
 ALTER TABLE items ALTER COLUMN label DROP NOT NULL;
 INSERT INTO items VALUES (2, NULL, 'you');
 """,
-        )
-        assert conn.execute("SELECT * FROM items ORDER BY id").fetchall() == [
-            (1, "abc", "me", 3),
-            (2, None, "you", None),
-        ]
-        assert conn.execute("SELECT * FROM log ORDER BY item").fetchall() == [(1,), (2,)]
-        with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
-            conn.execute("INSERT INTO items VALUES (3, 'abc', 'you')")
-        with pytest.raises(sqlite3.IntegrityError, match="NOT NULL"):
-            conn.execute("INSERT INTO items VALUES (3, NULL, NULL)")
-        with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
-            conn.execute("INSERT INTO log VALUES (99)")
+    )
+    assert replay.execute("SELECT * FROM items ORDER BY id").fetchall() == [
+        (1, "abc", "me", 3),
+        (2, None, "you", None),
+    ]
+    assert replay.execute("SELECT * FROM log ORDER BY item").fetchall() == [(1,), (2,)]
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+        replay.execute("INSERT INTO items VALUES (3, 'abc', 'you')")
+    with pytest.raises(sqlite3.IntegrityError, match="NOT NULL"):
+        replay.execute("INSERT INTO items VALUES (3, NULL, NULL)")
+    with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
+        replay.execute("INSERT INTO log VALUES (99)")
 
 
-def test_drop_not_null_keeps_an_independent_check(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(sqlite3, "sqlite_version_info", (3, 51, 0))
-    with closing(sqlite3.connect(":memory:")) as conn:
-        conn.execute("CREATE TABLE items (label TEXT CHECK (label IS NOT NULL) NOT NULL)")
-        check_migrations.execute_migration_sql(
-            conn, "ALTER TABLE items ALTER COLUMN label DROP NOT NULL;"
-        )
-        with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
-            conn.execute("INSERT INTO items VALUES (NULL)")
+def test_drop_not_null_keeps_an_independent_check(replay):
+    replay.execute("CREATE TABLE items (label TEXT CHECK (label IS NOT NULL) NOT NULL)")
+    check_migrations.apply_migration(
+        replay, "nullable_label.sql", "ALTER TABLE items ALTER COLUMN label DROP NOT NULL;"
+    )
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        replay.execute("INSERT INTO items VALUES (NULL)")
 
 
 @pytest.mark.parametrize(
-    "target, error", [("missing.label", "no such table"), ("items.missing", "no such column")]
+    "table, column, error",
+    [("missing", "label", "no such table"), ("items", "missing", "no such column")],
 )
-def test_drop_not_null_rejects_unknown_target(target, error, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(sqlite3, "sqlite_version_info", (3, 51, 0))
-    table, column = target.split(".")
-    with closing(sqlite3.connect(":memory:")) as conn:
-        conn.execute("CREATE TABLE items (label TEXT)")
-        with pytest.raises(sqlite3.OperationalError, match=error):
-            check_migrations.execute_migration_sql(
-                conn, f"ALTER TABLE {table} ALTER COLUMN {column} DROP NOT NULL;"
-            )
+def test_drop_not_null_rejects_unknown_target(replay, table, column, error):
+    replay.execute("CREATE TABLE items (label TEXT)")
+    sql = f"ALTER TABLE {table} ALTER COLUMN {column} DROP NOT NULL;"
+    with pytest.raises(ValueError, match=error):
+        check_migrations.apply_migration(replay, "broken.sql", sql)
 
 
 @pytest.mark.skipif(sqlite3.sqlite_version_info >= (3, 53, 0), reason="native SET NOT NULL")
-def test_old_sqlite_still_rejects_other_alter_statements():
-    with closing(sqlite3.connect(":memory:")) as conn:
-        conn.execute("CREATE TABLE items (label TEXT)")
-        with pytest.raises(sqlite3.OperationalError, match="syntax error"):
-            check_migrations.execute_migration_sql(
-                conn, "ALTER TABLE items ALTER COLUMN label SET NOT NULL;"
-            )
+def test_old_sqlite_still_rejects_other_alter_statements(replay):
+    replay.execute("CREATE TABLE items (label TEXT)")
+    with pytest.raises(ValueError, match="syntax error"):
+        check_migrations.apply_migration(
+            replay, "required.sql", "ALTER TABLE items ALTER COLUMN label SET NOT NULL;"
+        )
 
 
 @pytest.mark.skipif(sqlite3.sqlite_version_info < (3, 53, 0), reason="needs native DROP NOT NULL")
 def test_rebuilt_schema_matches_native_migration_history(monkeypatch: pytest.MonkeyPatch):
-    paths = check_architecture._ordered_migrations(ROOT)
-    catalog = check_migrations.Catalog(
-        {path.name: path.read_bytes() for path in paths},
-        dict.fromkeys((path.name for path in paths), dt.datetime.min),
-    )
+    migrations = [(p.name, p.read_text()) for p in check_architecture._ordered_migrations(ROOT)]
 
     def snapshot():
-        with closing(catalog.replay()) as conn:
+        with closing(check_migrations.migration_connection()) as conn:
+            for name, sql in migrations:
+                check_migrations.apply_migration(conn, name, sql)
             assert conn.execute("PRAGMA quick_check").fetchall() == [("ok",)]
             assert not conn.execute("PRAGMA foreign_key_check").fetchall()
             objects = conn.execute(

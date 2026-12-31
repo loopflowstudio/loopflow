@@ -34,7 +34,7 @@ nc -U ~/.lf/machine.sock
 ## Operation catalog & authority
 
 `catalog.rs` has one row per operation kind. `lf server describe --json`
-publishes revision 70 and each row's `x-effect`, `x-subscribable`, `x-callers`,
+publishes revision 71 and each row's `x-effect`, `x-subscribable`, `x-callers`,
 `x-audience`, `x-replay`, and `x-runs`. Schema tests check the routing fields
 against each wire type.
 
@@ -78,10 +78,11 @@ non-ID strings with `invalid` at decode). `RepositoryId` fields (`repository` on
 
 [`workspace.changes` and `workspace.diff`](../../../../docs/server.md#reading-workspace-diffs)
 run on the Machine hosting `workspace_id`. Both accept unbound Workspaces.
-[`session.turn_changes` and `session.turn_patch`](../../../../docs/server.md#reading-turn-changes-and-patches)
+[`session.turn_changes`, `session.turn_patch`, and `session.turn_file`](../../../../docs/server.md#reading-turn-changes-patches-and-files)
 are one-shot reads (`on_machine_or_work`) that serve a Session’s retained turn
-file list and whole-turn or per-file patches from the repository object store
-without requiring a live Workspace.
+file list, whole-turn or per-file patches, and `before`/`after` whole-file
+snapshots (`WorkspaceFileSnapshot`) from the repository object store without
+requiring a live Workspace.
 
 `work.create` returns `CreationAnswer<CreationTask>`. If `run: true` filed
 the Task but conversation launch failed, `launch_error` explains why so the

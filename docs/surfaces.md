@@ -550,11 +550,11 @@ workflow alongside it.
   - **Changes (⌥⌘2)** compares any live Workspace—bound or unbound—to its base.
     It shows edits to tracked files and new files Git does not ignore, even
     under `.lf/`. **Open in Changes** pins a Chat turn’s snapshots so you can
-    review the same files as the turn card, even after the checkout is gone.
-    **Whole file** needs the Session’s checkout or a single live Workspace
-    for its Work on the same Machine. If that checkout disappears, the diff
-    returns. Choose **Workspace changes** to return to the live Workspace
-    comparison.
+    review the same files as the turn card—including **Whole file**—even after
+    the checkout is gone or when several Workspaces are live. On an added or
+    context line, **Whole file** opens the turn’s after snapshot; on a removed
+    line or deleted file, it opens the before snapshot. Choose **Workspace
+    changes** to return to the live Workspace comparison.
     Unknown line counts stay blank. Use `j`/`k` for files and `n`/`p` for hunks.
     Line notes go to the Workspace’s Work. If the Workspace is unbound or
     removed, they go to the Work you opened or the Session’s Work. With

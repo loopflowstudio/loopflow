@@ -28,7 +28,8 @@ No SQLite migration, no wire or DTO change (`work.completion { ending }` and `wo
 
 | Noun | Disposition | Reason / target |
 |---|---|---|
-| `WorkTriageAction.abandon` | survives | Fourth triage case (`"Abandon…"`, verb `"abandoned"`, `ending: .abandon`, `init(_ ending: WorkEnding)`). |
+| `WorkTriageAction.end(WorkEnding)` | survives | One case carries both endings, so "does this action ask first" is a pattern match, not a derived `ending` property. `.complete` / `.abandon` are static aliases for call sites. Built review: matches the domain (an ending is one concept with two values). |
+| `WorkTriageAction` raw-value titles / `CaseIterable` | deleted | The sidebar names its four buttons directly; `verb` stays for Notices. |
 | `WorkWindow.ChildQuestion` | deleted | Replaced by `WorkWindow.EndingQuestion`. |
 | `WorkWindow.completing` | deleted | Replaced by `WorkWindow.asking` (matches Mobile's `WorkFeed.asking`). |
 | `WorkWindow.canCompleteWithoutAsking` | deleted | Replaced by `preview(_ ending:for:) -> CompletionPreview?` (nil after posting the failed-check Notice). |
@@ -55,7 +56,7 @@ Migration-only pieces: none.
 - `swift/Loopflow/Models/WorkScopes.swift` — add `WorkEnding.consequence: String?`.
 - `swift/Loopflow/Services/WorkTransport.swift` — thread `ending: WorkEnding` onto `completionPreview`; add `abandonWork(_:children:) async throws -> Revisions?`.
 - `swift/LoopflowMac/Work/LiveWorkTransport.swift` — pass `ending` in `completionPreview`; implement `abandonWork` via `answer(.workAbandon(work:children:), requestID: UUID().uuidString).revisions`.
-- `swift/LoopflowMac/Work/WorkStore.swift` — add `.abandon` case, `verb`, `ending`, and `init(_ ending: WorkEnding)` on `WorkTriageAction`. `canApply(.abandon, to:)` reuses the existing open / non-repository / live-Machine check with no new branch.
+- `swift/LoopflowMac/Work/WorkStore.swift` — `WorkTriageAction` is `unattend`, `pause`, `end(WorkEnding)` with `verb`. `canApply(.abandon, to:)` reuses the existing open / non-repository / live-Machine check with no new branch.
 - `swift/LoopflowMac/Work/WorkWindow.swift` — replace `ChildQuestion` / `completing` / `canCompleteWithoutAsking` with `EndingQuestion` / `asking` / `preview(_:for:)`.
   - Ask and write are separate steps; no `confirmed` flag. Both hold `triaging` for their duration.
   - `triage(_ action:, works:)` (ask): when `action.ending` is set, filter `eligible = works.filter { store.canApply(action, to: $0) }.compactMap(store.projection.work)` and call `preview(ending, for: eligible.map(\.id))`. A nil preview returns (Notice already posted). If `ending == .abandon || !preview.parents.isEmpty`, set `asking` and return. Otherwise fall through to `write(action, works: works, children: nil)`.
@@ -78,7 +79,7 @@ Migration-only pieces: none.
     - Open children, `allMerged`: **Move Children to …** + **Finish Children**. Under `.complete`: `.neutral` + `.accent` (`.defaultAction`). Under `.abandon`: both `.destructive`, no `.defaultAction`.
     - Open children, `!allMerged`: **Abandon Children** + **Move Children to …**. Under `.complete`: `.destructive` + `.accent` (`.defaultAction`). Under `.abandon`: both `.destructive`, no `.defaultAction`.
 - `swift/LoopflowMac/Work/WorkWindowView.swift` — bind `.sheet(item: $window.asking)` to `EndWorkSheet`.
-- `swift/LoopflowMac/Work/WorkSidebarView.swift` — triage bar renders all four `WorkTriageAction` cases plus **Clear** (disabled when `window.triaging || window.asking != nil`). Width probe: at Compact (244 pt, 228 pt inner) and Comfortable (268 pt, 252 pt inner), five `LoopflowButtonStyle(.quiet)` buttons (`Spacing.sm` horizontal padding each) need ~294 pt and clip in a single `HStack`. Wrap the bar in `ViewThatFits(in: .horizontal)` with `.fixedSize()` on each button: single-row fallback when wide, two-row layout (`Unattend · Pause · Complete` over `Abandon…` + `Spacer` + `Clear`) at sidebar width.
+- `swift/LoopflowMac/Work/WorkSidebarView.swift` — triage bar renders all four `WorkTriageAction` cases plus **Clear** (disabled when `window.triaging || window.asking != nil`). Width probe: at Compact (244 pt, 228 pt inner) and Comfortable (268 pt, 252 pt inner), five `LoopflowButtonStyle(.quiet)` buttons (`Spacing.sm` horizontal padding each) need ~294 pt and clip in a single `HStack`. Built as the two-row layout directly (`Unattend · Pause · Complete` over `Abandon…` + `Spacer` + `Clear`) with `.fixedSize()` buttons, since both supported widths wrap; no `ViewThatFits`.
 - `swift/LoopflowiOS/WorkListView.swift` — replace the private consequence string literal with `ending.consequence`.
 - `swift/LoopflowTests/WorkFixtureTransport.swift` — update `completionPreview(_:ending:)` (`ending == .abandon || !hasUnmergedPR(id)`), add `abandonWork(_:children:)` recording `("abandon", work, children)` and ending the Work with `reason: "abandoned"`.
 - `docs/surfaces.md` and `docs/work.md` — update Desktop triage bar, End Work / open-children sheet behavior, and remove stale statements that only Mobile abandons Work or asks before abandoning.
@@ -92,7 +93,7 @@ Migration-only pieces: none.
 
 ## Visual Intent
 
-- **Chrome budget.** Zero new chrome outside the existing triage bar and modal sheet. At sidebar width (244 pt Compact / 268 pt Comfortable), the existing triage bar wraps cleanly into two quiet rows (`Unattend · Pause · Complete` / `Abandon…` … `Clear`) via `ViewThatFits(in: .horizontal)` with `.fixedSize()` buttons so no label truncates; no pane header, window header, or composer chrome changes.
+- **Chrome budget.** Zero new chrome outside the existing triage bar and modal sheet. At sidebar width (244 pt Compact / 268 pt Comfortable), the existing triage bar is two quiet rows (`Unattend · Pause · Complete` / `Abandon…` … `Clear`) of `.fixedSize()` buttons so no label truncates; no pane header, window header, or composer chrome changes.
 - **Hierarchy.** Inside `EndWorkSheet`: `Typography.lede` question dominates, followed by `Typography.textStrong`/`Typography.text` names, `MetaText` consequence and child notes, then trailing action buttons. In the sidebar triage bar, **Abandon…** stays `.quiet` like its neighbors so the sidebar remains neutral; failure ink (`.destructive`) appears only inside the confirmation sheet on buttons that end Work, and no `.accent` or Return default appears on destructive sheets.
 - **Surfaces and themes.** Composes strictly from `SheetSurface`, `LoopflowButtonStyle` (`.quiet`, `.neutral`, `.destructive`, `.accent` on complete only), `MetaText`, `Typography.lede/textStrong/text`, `Spacing`, and `Mark.hairline`. No new primitives, no leading stripes, no pills/badges, no hardcoded colors or sizes.
 - **Visual verification.** Rename the three complete scenes (`end-work-complete`, `end-work-complete-finish`, `end-work-complete-batch`) and add four new scenes:
@@ -129,6 +130,10 @@ Migration-only pieces: none.
 
 Passes 1–3 built together in `c23502c994`. 103 focused tests passed across six suites. Inspected all 42 PNGs of the seven changed scenes in `.lf/scratch/screenshots/` and `.lf/scratch/screenshots-comfortable/`. Grouping sidebar controls preserved their accessibility names. See deferred finding 1 for retained checkouts.
 
+## Review targets
+
+None open. Built concept review at `232b3cdfb4` (`.lf/scratch/concept-review.page.html`): ask (`triage`) and write (`answer` → `write`) are separate, a nil policy means only "no children to settle", every abandon opens `EndWorkSheet`, abandon adds nothing to ⌘Z or the Reopen Notice, and Mobile and Desktop read one `WorkEnding.consequence`.
+
 ## Edited docs
 
 - `docs/surfaces.md` — Desktop sidebar triage bar (**Abandon…**), confirmation and open-children sheet behavior, non-undoable abandon semantics, and aligned Mobile comparison.
@@ -143,3 +148,5 @@ For `ship-review`. None blocks this Task.
 3. **Child notes are written twice.** Mobile's `EndingQuestion.message` and Desktop's sheet each spell out the all-merged and open-grandchildren notes, already with different wording. They could sit beside `CompletionPreview.moveTitle` in `WorkScopes.swift`. Note; not needed for this outcome.
 4. **Two-row bar vs. icon controls.** Recorded direction prefers icon buttons over text buttons in sidebars. The plan keeps text labels because four lifecycle verbs have no unambiguous glyphs, and the wrap puts **Abandon…** on its own row away from **Complete**. Alternative if the screenshots look heavy: `RexIconButton("xmark", "Clear selection")` for **Clear**. Decide on `sidebar-triage` (questions.md 6).
 5. **Complete with an ineligible row in the selection** posts a failure Notice when no sheet is needed and silently drops the row when a sheet is. Abandon always asks, so it always drops. Existing inconsistency, note only.
+6. **`undo(_:works:)` reopens for every action that is not `.unattend`.** Only `.complete` ever reaches it (abandon and pause never enter `undoBatches`), so nothing misbehaves; the `else` is wider than the concept. Note only.
+7. **Mobile still says "Abandoning also ends their open children."** Desktop now names the button ("Abandon Children also ends…"); inside Mobile's abandon dialog the old wording reads as the parent's abandonment. Folds into finding 3 if the notes move to `WorkScopes.swift`. Note only.

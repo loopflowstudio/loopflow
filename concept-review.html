@@ -1153,115 +1153,149 @@ button.lf-mark-number {
 <main class="lf-page">
 <h1>Concept review: ending Work from the Desktop sidebar</h1>
 
-<p>Area: how Loopflow Desktop ends Work (complete or abandon) from the sidebar triage bar, for one Mac running Desktop against its own Machine and possibly a second always-on one. This is a plan review: the branch has no code yet, so every excerpt below is <code>main</code> as it stands and every change is marked proposed. Clear fixes are already applied to <code>.lf/scratch/plan.md</code>.</p>
+<p>Area: how Loopflow Desktop ends Work (complete or abandon) from the sidebar triage bar, for one Mac running Desktop against its own Machine and possibly a second always-on one. This is a built review at <code data-no-check>232b3cdfb4</code>: every excerpt is committed code. Nothing here blocks the outcome; the decision is <strong>advance</strong>.</p>
 
 <section data-region="concepts">
 <h2>Domain vs code concepts</h2>
 <table>
-<thead><tr><th>Domain concept</th><th>Code today</th><th>Plan</th><th>Verdict</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Verdict</th></tr></thead>
 <tbody>
-<tr><td>An ending (complete or abandon)</td><td><code>WorkEnding</code> on the wire and in Mobile; Desktop hardcodes <code>.complete</code> in <code>LiveWorkTransport.completionPreview</code> and the sheet headline</td><td><code>ending</code> threaded through preview, question and sheet</td><td>Aligned. One type, already shared.</td></tr>
-<tr><td>The question asked before an ending</td><td>Desktop <code>ChildQuestion</code> / <code>completing</code>; Mobile <code>EndingQuestion</code> / <code>asking</code></td><td>Desktop renames to <code>EndingQuestion</code> / <code>asking</code>, sheet to <code>EndWorkSheet</code></td><td>Aligned. The old names said "children" and "complete"; neither is true for a childless abandon.</td></tr>
-<tr><td>The answer to that question</td><td><code>TaskChildChoice?</code> where nil means "not asked yet"</td><td>Was: <code>confirmed: Bool</code> beside <code>answer: TaskChildChoice?</code></td><td><strong>Mismatch, fixed in the plan.</strong> See below.</td></tr>
-<tr><td>What abandoning does</td><td>Machine: cancels, then tries to close PRs and delete branches, and reports <code>cleaned</code></td><td>One shared sentence, <code>WorkEnding.consequence</code></td><td>Sentence is shared correctly but promises more than the wire can confirm. Deferred, finding 1.</td></tr>
-<tr><td>Who decides which children are open</td><td>The Machine: <code>work.completion</code> preview plus an in-transaction <code>seen</code> recheck</td><td>Unchanged; Desktop never infers</td><td>Aligned. The preview already leaves selected children out of each parent's list, so a batch sheet never offers to "move" a row that is itself being abandoned.</td></tr>
-<tr><td>Undo</td><td>⌘Z and Reopen Notice for completion</td><td>None for abandon</td><td>Aligned with what <code>work.reopen</code> can restore (planning state, not the branch).</td></tr>
+<tr><td>An ending (complete or abandon)</td><td><code>WorkEnding</code> on the wire, in Mobile, and now in Desktop as <code>WorkTriageAction.end(WorkEnding)</code></td><td>Aligned. One type end to end; Desktop no longer hardcodes <code>.complete</code> in the preview or the headline.</td></tr>
+<tr><td>The question asked before an ending</td><td><code>WorkWindow.EndingQuestion</code> / <code>asking</code>, shown by <code>EndWorkSheet</code></td><td>Aligned, and now the same names as Mobile's <code>WorkFeed.EndingQuestion</code> / <code>asking</code>.</td></tr>
+<tr><td>The answer to that question</td><td><code>answer(_:with: TaskChildPolicy?)</code>; nil means "no children to settle"</td><td>Aligned. Asking and writing are separate functions; no flag records which visit this is.</td></tr>
+<tr><td>What abandoning does</td><td>One sentence, <code>WorkEnding.consequence</code>, read by both apps</td><td>Shared correctly. Still promises cleanup the wire cannot confirm; the docs now say so. Finding 1.</td></tr>
+<tr><td>Who decides which children are open</td><td>The Machine: <code>work.completion { ending }</code> plus the in-transaction <code>seen</code> recheck</td><td>Aligned. Desktop never infers; an <code>open_children</code> refusal re-previews only the refused parents.</td></tr>
+<tr><td>Undo</td><td>⌘Z and Reopen Notice for completion only</td><td>Aligned with what <code>work.reopen</code> restores (planning state, not the branch).</td></tr>
 </tbody>
 </table>
-<p>No <code>## Review targets</code> were recorded in the plan, so there are none to mark.</p>
+</section>
+
+<section data-region="targets">
+<h2>Review targets</h2>
+<p>The plan recorded none before this pass. The five behaviors the plan review asked for all hold in the code:</p>
+<table>
+<thead><tr><th>Behavior</th><th>Evidence</th><th></th></tr></thead>
+<tbody>
+<tr><td>Ask and write are separate; a childless abandon cannot loop back into the sheet</td><td><code>triage</code> previews, <code>answer</code> calls <code>write</code>, <code>write</code> never previews first. <code>childlessAbandonWritesOnlyEligibleWorkWithoutAnotherPreview</code></td><td>met</td></tr>
+<tr><td>Every abandon confirms, even with no children</td><td><code>ending == .abandon || !parents.isEmpty</code>. <code>sidebarAbandonAsksEvenWithoutChildren</code>, live <code>abandonLeafRequiresConfirmation</code></td><td>met</td></tr>
+<tr><td>Abandon never enters ⌘Z or posts Reopen</td><td><code>.end(.abandon)</code> appends to neither <code>undoable</code> nor <code>parents</code>; the live test asserts <code>!canUndoTriage</code> and no Notice</td><td>met</td></tr>
+<tr><td>A refusal re-asks, or reports once and stops</td><td><code>refusedAbandonWithoutRemainingChildrenDoesNotRetry</code> and the two <code>[.complete, .abandon]</code> recheck tests</td><td>met</td></tr>
+<tr><td>Mobile and Desktop say the same consequence</td><td><code>WorkListView.swift</code> reads <code>ending.consequence</code>; the literal is gone</td><td>met</td></tr>
+</tbody>
+</table>
 </section>
 
 <section data-region="mismatch">
-<h2>Biggest mismatch: one answer carried as two parameters</h2>
-<p>Today one function both asks and writes. It tells the two visits apart by whether <code>answer</code> is nil:</p>
-<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkWindow.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkWindow.swift</span><span class="lf-codeblock-range">:133-151</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="133"><td class="lf-ln lf-ln-single">133</td><td>    func answer(_ question: ChildQuestion, with policy: TaskChildPolicy) async {</td></tr>
-<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>        guard completing?.id == question.id else { return }</td></tr>
-<tr class="lf-code-row" data-line="135"><td class="lf-ln lf-ln-single">135</td><td>        completing = nil</td></tr>
-<tr class="lf-code-row" data-line="136"><td class="lf-ln lf-ln-single">136</td><td>        let choice = TaskChildChoice(policy: policy, seen: question.preview.descendants)</td></tr>
-<tr class="lf-code-row" data-line="137"><td class="lf-ln lf-ln-single">137</td><td>        await applyTriage(.complete, works: question.works, answer: choice)</td></tr>
-<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td></td></tr>
-<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>    func triage(_ action: WorkTriageAction, works: [WorkId]) async {</td></tr>
-<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>        guard canTriage(action, selection: works) else { return }</td></tr>
-<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>        await applyTriage(action, works: works, answer: nil)</td></tr>
-<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td></td></tr>
-<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>    private func applyTriage(_ action: WorkTriageAction, works: [WorkId], answer: TaskChildChoice?) async {</td></tr>
-<tr class="lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td>        triaging = true</td></tr>
-<tr class="lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td>        defer { triaging = false }</td></tr>
-<tr class="lf-code-row" data-line="148"><td class="lf-ln lf-ln-single">148</td><td>        if action == .complete, answer == nil {</td></tr>
-<tr class="lf-code-row" data-line="149"><td class="lf-ln lf-ln-single">149</td><td>            let eligible = works.filter { store.canApply(action, to: $0) }</td></tr>
-<tr class="lf-code-row" data-line="150"><td class="lf-ln lf-ln-single">150</td><td>            guard await canCompleteWithoutAsking(eligible) else { return }</td></tr>
-<tr class="lf-code-row" data-line="151"><td class="lf-ln lf-ln-single">151</td><td>        }</td></tr>
-</tbody></table></div></div>
-<p>That works for completion because a childless complete never opens a sheet. A childless abandon does open one, and its answer is "yes, no child policy" — also nil. The plan's first draft patched this with a <code>confirmed: Bool</code> so the second visit would skip the preview. The flag is derived state: it only records which caller you are.</p>
+<h2>Biggest mismatch, now closed: one action type for two endings</h2>
+<p>The plan asked for a fourth sibling case, <code>.abandon</code>, with a derived <code>ending</code> property to tell which cases ask first. The compress pass built the ending into the type instead, so "does this action ask" is a pattern match and the write loop has one catch for both endings.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p><strong>Plan as drafted (proposed, not built)</strong></p>
-<pre><code>func triage(_ action, works) async {
-    await applyTriage(action, works: works,
-                      confirmed: false, answer: nil)
-}
-
-func answer(_ question, with policy: TaskChildPolicy?) async {
-    asking = nil
-    await applyTriage(WorkTriageAction(question.ending),
-                      works: ..., confirmed: true,
-                      answer: policy.map { ... })
-}
-
-private func applyTriage(_ action, works,
-                         confirmed: Bool,
-                         answer: TaskChildChoice?) async {
-    if let ending = action.ending, !confirmed {
-        // preview, maybe set asking, return
-    }
-    // write loop
-}</code></pre>
+<p><strong>Base</strong></p>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkStore.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkStore.swift</span><span class="lf-codeblock-range">:7-19 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="7"><td class="lf-ln lf-ln-single">7</td><td>enum WorkTriageAction: String, CaseIterable {</td></tr>
+<tr class="lf-code-row" data-old-line="8"><td class="lf-ln lf-ln-single">8</td><td>    case unattend = &quot;Unattend&quot;</td></tr>
+<tr class="lf-code-row" data-old-line="9"><td class="lf-ln lf-ln-single">9</td><td>    case pause = &quot;Pause&quot;</td></tr>
+<tr class="lf-code-row" data-old-line="10"><td class="lf-ln lf-ln-single">10</td><td>    case complete = &quot;Complete&quot;</td></tr>
+<tr class="lf-code-row" data-old-line="11"><td class="lf-ln lf-ln-single">11</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="12"><td class="lf-ln lf-ln-single">12</td><td>    var verb: String {</td></tr>
+<tr class="lf-code-row" data-old-line="13"><td class="lf-ln lf-ln-single">13</td><td>        switch self {</td></tr>
+<tr class="lf-code-row" data-old-line="14"><td class="lf-ln lf-ln-single">14</td><td>        case .unattend: &quot;unattended&quot;</td></tr>
+<tr class="lf-code-row" data-old-line="15"><td class="lf-ln lf-ln-single">15</td><td>        case .pause: &quot;paused&quot;</td></tr>
+<tr class="lf-code-row" data-old-line="16"><td class="lf-ln lf-ln-single">16</td><td>        case .complete: &quot;completed&quot;</td></tr>
+<tr class="lf-code-row" data-old-line="17"><td class="lf-ln lf-ln-single">17</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="18"><td class="lf-ln lf-ln-single">18</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="19"><td class="lf-ln lf-ln-single">19</td><td>}</td></tr>
+</tbody></table></div></div>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p><strong>Plan as revised (proposed, not built)</strong></p>
-<pre><code>func triage(_ action, works) async {
-    if let ending = action.ending {
-        guard let preview = await preview(ending, for: eligible)
-        else { return }
-        if ending == .abandon || !preview.parents.isEmpty {
-            asking = EndingQuestion(ending, eligible, preview)
-            return
-        }
-    }
-    await write(action, works: works, children: nil)
-}
-
-func answer(_ question, with policy: TaskChildPolicy?) async {
-    guard asking?.id == question.id else { return }
-    asking = nil
-    await write(WorkTriageAction(question.ending),
-                works: question.works.map(\.id),
-                children: policy.map { ... })
-}
-
-private func write(_ action, works,
-                   children: TaskChildChoice?) async {
-    // write loop; never previews first
-}</code></pre>
+<p><strong>HEAD</strong></p>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkStore.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkStore.swift</span><span class="lf-codeblock-range">:7-23</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="7"><td class="lf-ln lf-ln-single">7</td><td>enum WorkTriageAction: Equatable {</td></tr>
+<tr class="lf-code-row" data-line="8"><td class="lf-ln lf-ln-single">8</td><td>    case unattend</td></tr>
+<tr class="lf-code-row" data-line="9"><td class="lf-ln lf-ln-single">9</td><td>    case pause</td></tr>
+<tr class="lf-code-row" data-line="10"><td class="lf-ln lf-ln-single">10</td><td>    case end(WorkEnding)</td></tr>
+<tr class="lf-code-row" data-line="11"><td class="lf-ln lf-ln-single">11</td><td></td></tr>
+<tr class="lf-code-row" data-line="12"><td class="lf-ln lf-ln-single">12</td><td>    static let complete = Self.end(.complete)</td></tr>
+<tr class="lf-code-row" data-line="13"><td class="lf-ln lf-ln-single">13</td><td>    static let abandon = Self.end(.abandon)</td></tr>
+<tr class="lf-code-row" data-line="14"><td class="lf-ln lf-ln-single">14</td><td></td></tr>
+<tr class="lf-code-row" data-line="15"><td class="lf-ln lf-ln-single">15</td><td>    var verb: String {</td></tr>
+<tr class="lf-code-row" data-line="16"><td class="lf-ln lf-ln-single">16</td><td>        switch self {</td></tr>
+<tr class="lf-code-row" data-line="17"><td class="lf-ln lf-ln-single">17</td><td>        case .unattend: &quot;unattended&quot;</td></tr>
+<tr class="lf-code-row" data-line="18"><td class="lf-ln lf-ln-single">18</td><td>        case .pause: &quot;paused&quot;</td></tr>
+<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>        case .end(.complete): &quot;completed&quot;</td></tr>
+<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>        case .end(.abandon): &quot;abandoned&quot;</td></tr>
+<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>}</td></tr>
+</tbody></table></div></div>
 
   </div>
 </div>
 
 
-<p>Asking belongs to <code>triage</code>, writing to <code>answer</code>. A nil policy now means exactly one thing (no children to settle), the same shape Mobile already uses in <code>feed.answer(question, with: nil)</code>. The <code>open_children</code> recheck at the end of the write loop keeps calling <code>preview</code> directly, as it does today.</p>
+<p>The two steps as built. <code>triage</code> asks; <code>answer</code> writes:</p>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkWindow.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkWindow.swift</span><span class="lf-codeblock-range">:134-156</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -105,56 +105,65 @@ final class WorkWindow {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="134"><td class="lf-ln lf-ln-old">134</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        guard completing?.id == question.id else { return }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="135"><td class="lf-ln lf-ln-old">135</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        completing = nil</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="136"><td class="lf-ln lf-ln-old">136</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        let choice = TaskChildChoice(policy: policy, seen: question.preview.descendants)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="137"><td class="lf-ln lf-ln-old">137</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        await applyTriage(.complete, works: question.works, answer: choice)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="138" data-line="132"><td class="lf-ln lf-ln-old">138</td><td class="lf-ln lf-ln-new">132</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="139" data-line="133"><td class="lf-ln lf-ln-old">139</td><td class="lf-ln lf-ln-new">133</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="140" data-line="134"><td class="lf-ln lf-ln-old">140</td><td class="lf-ln lf-ln-new">134</td><td class="lf-sign"> </td><td>    func triage(_ action: WorkTriageAction, works: [WorkId]) async {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="141" data-line="135"><td class="lf-ln lf-ln-old">141</td><td class="lf-ln lf-ln-new">135</td><td class="lf-sign"> </td><td>        guard canTriage(action, selection: works) else { return }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="142"><td class="lf-ln lf-ln-old">142</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        await applyTriage(action, works: works, answer: nil)</td></tr>
+<tr class="lf-add lf-code-row" data-line="136"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">136</td><td class="lf-sign">+</td><td>        triaging = true</td></tr>
+<tr class="lf-add lf-code-row" data-line="137"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">137</td><td class="lf-sign">+</td><td>        defer { triaging = false }</td></tr>
+<tr class="lf-add lf-code-row" data-line="138"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">138</td><td class="lf-sign">+</td><td>        if case .end(let ending) = action {</td></tr>
+<tr class="lf-add lf-code-row" data-line="139"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">139</td><td class="lf-sign">+</td><td>            let eligible = works.filter { store.canApply(action, to: $0) }.compactMap(store.projection.work)</td></tr>
+<tr class="lf-add lf-code-row" data-line="140"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">140</td><td class="lf-sign">+</td><td>            guard let question = await preview(ending, for: eligible) else { return }</td></tr>
+<tr class="lf-add lf-code-row" data-line="141"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">141</td><td class="lf-sign">+</td><td>            if ending == .abandon || !question.preview.parents.isEmpty {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">The only place that decides whether to ask. Complete keeps skipping the sheet for childless Work.</td></tr>
+<tr class="lf-add lf-code-row" data-line="142"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">142</td><td class="lf-sign">+</td><td>                asking = question</td></tr>
+<tr class="lf-add lf-code-row" data-line="143"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">143</td><td class="lf-sign">+</td><td>                return</td></tr>
+<tr class="lf-add lf-code-row" data-line="144"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">144</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="145"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">145</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="146"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">146</td><td class="lf-sign">+</td><td>        await write(action, works: works, children: nil)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="143" data-line="147"><td class="lf-ln lf-ln-old">143</td><td class="lf-ln lf-ln-new">147</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="144" data-line="148"><td class="lf-ln lf-ln-old">144</td><td class="lf-ln lf-ln-new">148</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="145"><td class="lf-ln lf-ln-old">145</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    private func applyTriage(_ action: WorkTriageAction, works: [WorkId], answer: TaskChildChoice?) async {</td></tr>
+<tr class="lf-add lf-code-row" data-line="149"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">149</td><td class="lf-sign">+</td><td>    func answer(_ question: EndingQuestion, with policy: TaskChildPolicy?) async {</td></tr>
+<tr class="lf-add lf-code-row" data-line="150"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">150</td><td class="lf-sign">+</td><td>        guard asking?.id == question.id else { return }</td></tr>
+<tr class="lf-add lf-code-row" data-line="151"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">151</td><td class="lf-sign">+</td><td>        asking = nil</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="146" data-line="152"><td class="lf-ln lf-ln-old">146</td><td class="lf-ln lf-ln-new">152</td><td class="lf-sign"> </td><td>        triaging = true</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="147" data-line="153"><td class="lf-ln lf-ln-old">147</td><td class="lf-ln lf-ln-new">153</td><td class="lf-sign"> </td><td>        defer { triaging = false }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="148"><td class="lf-ln lf-ln-old">148</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        if action == .complete, answer == nil {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="149"><td class="lf-ln lf-ln-old">149</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            let eligible = works.filter { store.canApply(action, to: $0) }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="150"><td class="lf-ln lf-ln-old">150</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            guard await canCompleteWithoutAsking(eligible) else { return }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="151"><td class="lf-ln lf-ln-old">151</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="154"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">154</td><td class="lf-sign">+</td><td>        let choice = policy.map { TaskChildChoice(policy: $0, seen: question.preview.descendants) }</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">A nil policy stays nil: the childless <strong>Abandon Work</strong> confirmation.</td></tr>
+<tr class="lf-add lf-code-row" data-line="155"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">155</td><td class="lf-sign">+</td><td>        await write(.end(question.ending), works: question.works.map(\.id), children: choice)</td></tr>
+<tr class="lf-add lf-code-row" data-line="156"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">156</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="152" data-line="159"><td class="lf-ln lf-ln-old">152</td><td class="lf-ln lf-ln-new">159</td><td class="lf-sign"> </td><td>        var undoable: [WorkId] = []</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="153" data-line="160"><td class="lf-ln lf-ln-old">153</td><td class="lf-ln lf-ln-new">160</td><td class="lf-sign"> </td><td>        var parents: [Work] = []</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="154"><td class="lf-ln lf-ln-old">154</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        var unanswered: [(id: WorkId, error: ServerError)] = []</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="155" data-line="162"><td class="lf-ln lf-ln-old">155</td><td class="lf-ln lf-ln-new">162</td><td class="lf-sign"> </td><td>        var failed = false</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="156" data-line="163"><td class="lf-ln lf-ln-old">156</td><td class="lf-ln lf-ln-new">163</td><td class="lf-sign"> </td><td>        // The sidebar is in preorder. Resolve selected children before their parent.</td></tr>
+</tbody></table></div></div>
+
+<p>What you see. Two rows at sidebar width, <strong>Abandon…</strong> away from <strong>Complete</strong>:</p>
+<img width="1680" height="1120" data-lf-src="compress-compact/desktop-sidebar-triage-window-loopflow-dark.png"  alt="Sidebar with two rows selected and a two-row triage bar: Unattend, Pause, Complete over Abandon… and Clear">
+<p>A batch with open children names every Work being abandoned, children under their parent, and both proceeding buttons are destructive with no Return default:</p>
+<img width="960" height="720" data-lf-src="compress-compact/desktop-end-work-abandon-batch-sheet-loopflow-light.png"  alt="Sheet: Abandon 2 selected Work? 2 children are open, with Cancel, Abandon Children and Move Children to connections">
+<img width="960" height="360" data-lf-src="compress-compact/desktop-end-work-abandon-sheet-terracotta.png"  alt="Sheet: Abandon Retain queued drafts? with Cancel and Abandon Work">
 </section>
 
 <section data-region="findings">
 <h2>Findings</h2>
+<p>None is in this work. All sit in <code>plan.md</code> under Deferred findings for ship-review.</p>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
@@ -1269,7 +1303,7 @@ private func write(_ action, works,
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Separate outcome.</em> Abandon commits the cancellation first, then attempts cleanup. A dirty checkout or a still-live Run leaves the checkout, branch and PR in place:</p>
+<p><em>Separate outcome; a wire shape, so the one hard-to-undo choice nearby.</em> Abandon commits the cancellation, then attempts cleanup. A dirty checkout or a live Run leaves the checkout, branch and PR in place:</p>
 <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task/lifecycle.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task/lifecycle.rs</span><span class="lf-codeblock-range">:126-136</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="126"><td class="lf-ln lf-ln-single">126</td><td>    // Failed cleanup cannot undo the decision or grant control over live work.</td></tr>
 <tr class="lf-code-row" data-line="127"><td class="lf-ln lf-ln-single">127</td><td>    let cleanup = finish_abandon(&amp;store, &amp;task, force).await;</td></tr>
@@ -1283,7 +1317,7 @@ private func write(_ action, works,
 <tr class="lf-code-row" data-line="135"><td class="lf-ln lf-ln-single">135</td><td>        cleaned: cleanup.is_ok(),</td></tr>
 <tr class="lf-code-row" data-line="136"><td class="lf-ln lf-ln-single">136</td><td>    })</td></tr>
 </tbody></table></div></div>
-<p>The CLI reports it (<code>canceled; checkout and branches retained</code>). The served write throws the fact away:</p>
+<p>The served write keeps only the label:</p>
 <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/write.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/write.rs</span><span class="lf-codeblock-range">:434-443</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="434"><td class="lf-ln lf-ln-single">434</td><td>    /// `lf work abandon`: cancels the Work and attempts checkout and PR cleanup.</td></tr>
 <tr class="lf-code-row" data-line="435"><td class="lf-ln lf-ln-single">435</td><td>    #[serde(rename = &quot;work.abandon&quot;)]</td></tr>
@@ -1296,7 +1330,7 @@ private func write(_ action, works,
 <tr class="lf-code-row" data-line="442"><td class="lf-ln lf-ln-single">442</td><td>        &amp;work_repository(work_id)?, work_id.as_str(), false, children.as_ref(), None,</td></tr>
 <tr class="lf-code-row" data-line="443"><td class="lf-ln lf-ln-single">443</td><td>    )?.label,</td></tr>
 </tbody></table></div></div>
-<p>So on Desktop you would confirm "Cancels the Work, closes its PRs and deletes its branches", the row would vanish, and the PR could still be open. Mobile ships this way today. The fix is a wire shape change (<code>String</code> to <code>{ label, cleaned }</code>): protocol bump, DTO fixture, Swift mirror, one Notice per surface. That is the one hard-to-undo choice near this work, which is why it stays out of a Swift-only Task.</p>
+<p>You confirm "closes its PRs and deletes its branches", the row vanishes, and the PR can still be open. This branch made the docs honest about it ("neither app reports retained checkouts"). The fix changes <code>work.abandon</code> from <code>String</code> to <code>{ label, cleaned }</code>: protocol bump, DTO fixture, Swift mirror, one Notice per surface.</p>
 <button data-lf='{"kind":"work.create","follows":null,"creation_id":"__LF_CREATION_ID__","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","title":"Report retained checkout and PR on work.abandon to Desktop and Mobile","request":null,"flow":null,"session_id":null,"run":false}'>File Task now</button>
 </div>
   <div data-choice="f1" data-label="1. The sheet says branches are deleted; the Machine may keep them">
@@ -1309,26 +1343,13 @@ private func write(_ action, works,
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. “Abandoning…” is ambiguous inside an abandon sheet</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">2. Abandoning one Work means multi-selecting it first</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work; applied to the plan.</em> The existing notes read "Abandoning also ends their open children." Under a complete sheet "abandoning" can only mean the <strong>Abandon Children</strong> button. Under an abandon sheet it reads as the parent's abandonment, and is then false if you choose <strong>Move Children</strong>.</p>
-<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/CompleteChildrenSheet.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/CompleteChildrenSheet.swift</span><span class="lf-codeblock-range">:24-33</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>            if question.preview.allMerged {</td></tr>
-<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>                MetaText(&quot;Every open child’s PR has merged. Finishing marks them done.&quot;)</td></tr>
-<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>            } else {</td></tr>
-<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>                VStack(alignment: .leading, spacing: Spacing.xs) {</td></tr>
-<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>                    if question.preview.openGrandchildren {</td></tr>
-<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>                        MetaText(&quot;Abandoning also ends their open children.&quot;)</td></tr>
-<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>                    }</td></tr>
-<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>                    MetaText(&quot;Abandoning marks merged children done and abandons the rest.&quot;)</td></tr>
-<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>            }</td></tr>
-</tbody></table></div></div>
-<p>The plan now has both notes name the button ("Abandon Children also ends their open children."), in both endings, matching how <code>docs/surfaces.md</code> already words it. Reversible; recorded as question 8.</p>
+<p><em>Separate outcome, small.</em> The triage bar appears only after ⌘-click, ⇧-click or Space. A row's context menu has no lifecycle actions and neither does the Work page. Mobile has <strong>Abandon Work…</strong> in <code>···</code>. One context-menu item calling <code>triage(.abandon, works: [id])</code> closes the gap.</p>
 </div>
-  <div data-choice="f2" data-label="2. “Abandoning…” is ambiguous inside an abandon sheet">
+  <div data-choice="f2" data-label="2. Abandoning one Work means multi-selecting it first">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1338,13 +1359,13 @@ private func write(_ action, works,
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">3. Abandoning one Work means multi-selecting it first</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
+    <span class="lf-decision-title">3. Child notes are worded twice, and Mobile&#39;s is now the ambiguous one</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Separate outcome, small.</em> The triage bar only appears after ⌘- or ⇧-click. A row's context menu offers only window actions, and the Work page has no lifecycle menu. Mobile has <strong>Abandon Work…</strong> in <code>···</code>. One context-menu item calling <code>triage(.abandon, works: [id])</code> would close the gap; the brief asks only for the triage action, so it stays out.</p>
+<p><em>Note.</em> Desktop's notes name the button ("Abandon Children also ends their open children."). Mobile's abandon dialog still says "Abandoning also ends their open children.", which reads as the parent. Moving both notes beside <code>CompletionPreview.moveTitle</code> would fix the wording and the duplication together.</p>
 </div>
-  <div data-choice="f3" data-label="3. Abandoning one Work means multi-selecting it first">
+  <div data-choice="f3" data-label="3. Child notes are worded twice, and Mobile&#39;s is now the ambiguous one">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1354,13 +1375,13 @@ private func write(_ action, works,
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">4. A fifth text button makes the bar two rows</span>
+    <span class="lf-decision-title">4. Two text rows where direction prefers icons</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Note.</em> Recorded direction prefers icon buttons over text in sidebars. Four lifecycle verbs have no unambiguous glyphs, and the wrap happens to put <strong>Abandon…</strong> on its own row away from <strong>Complete</strong>. If the <code>sidebar-triage</code> screenshots look heavy, swap <strong>Clear</strong> for an <code>xmark</code> icon button. Decide on the screenshots (question 6).</p>
+<p><em>Note.</em> Four lifecycle verbs have no unambiguous glyphs. The screenshot above is calm at both densities. If it reads heavy, swap <strong>Clear</strong> for an <code>xmark</code> icon button.</p>
 </div>
-  <div data-choice="f4" data-label="4. A fifth text button makes the bar two rows">
+  <div data-choice="f4" data-label="4. Two text rows where direction prefers icons">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1370,13 +1391,13 @@ private func write(_ action, works,
 
 <div class="lf-decision" data-decision-id="f5">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">5. Child notes are spelled out separately on Mobile and Desktop</span>
+    <span class="lf-decision-title">5. undo() reopens for anything that is not Unattend</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Note.</em> Only the consequence sentence becomes shared. The all-merged and open-grandchildren notes stay duplicated, already with different wording. They could live beside <code>CompletionPreview.moveTitle</code>. Not needed for this outcome.</p>
+<p><em>Note.</em> Only <code>.complete</code> reaches it, because abandon and pause never enter <code>undoBatches</code>. The <code>else</code> is wider than the concept and nothing misbehaves.</p>
 </div>
-  <div data-choice="f5" data-label="5. Child notes are spelled out separately on Mobile and Desktop">
+  <div data-choice="f5" data-label="5. undo() reopens for anything that is not Unattend">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1387,18 +1408,18 @@ private func write(_ action, works,
 
 <section data-region="questions">
 <h2>Open questions</h2>
-<p>All reversible, all with an assumed answer in <code>.lf/scratch/questions.md</code>; none blocks implementation.</p>
-<ol>
-<li>Questions 3 and 6 (two red buttons; two-row bar) are decided on screenshots.</li>
-<li>Question 8 is new: child notes name the button in both endings (a), or only under abandon (b).</li>
-</ol>
-<div data-choice="q8" data-label="Child note wording">
-<button data-value="a">8a: both endings</button>
-<button data-value="b">8b: abandon only</button>
+<p>All reversible, each with an assumed answer in <code>.lf/scratch/questions.md</code>. The screenshot-dependent ones (two red buttons, two-row bar) were built as assumed and are shown above.</p>
+<div data-choice="q3" data-label="3. Buttons under abandon with open children">
+<button data-value="a">3a: both red (built)</button>
+<button data-value="b">3b: Move Children neutral</button>
+</div>
+<div data-choice="q5" data-label="5. Batch headline">
+<button data-value="a">5a: "Abandon 3 selected Work?" (built)</button>
+<button data-value="b">5b: "3 Tasks" when all are Tasks</button>
 </div>
 </section>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"261ec0"},"steer":{"kind":"work","work_id":"261ec03c-7b1a-8d6a-ad87-51bf6c667700"},"operations":[{"creation_id":"__LF_CREATION_ID__","flow":null,"follows":null,"kind":"work.create","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","request":null,"run":false,"session_id":null,"title":"Report retained checkout and PR on work.abandon to Desktop and Mobile"}],"images":[],"base":"64336b4030bedc49ea11bcb101e66f95e7f7b160","head":"64336b4030","path":".lf/scratch/concept-review.html","build_id":"0e42f2c74e761bf5","controls":[{"kind":"choice","id":"f1","label":"1. The sheet says branches are deleted; the Machine may keep them","reference":"`.lf/scratch/concept-review.html` § 1. The sheet says branches are deleted; the Machine may keep them: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. “Abandoning…” is ambiguous inside an abandon sheet","reference":"`.lf/scratch/concept-review.html` § 2. “Abandoning…” is ambiguous inside an abandon sheet: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Abandoning one Work means multi-selecting it first","reference":"`.lf/scratch/concept-review.html` § 3. Abandoning one Work means multi-selecting it first: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. A fifth text button makes the bar two rows","reference":"`.lf/scratch/concept-review.html` § 4. A fifth text button makes the bar two rows: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. Child notes are spelled out separately on Mobile and Desktop","reference":"`.lf/scratch/concept-review.html` § 5. Child notes are spelled out separately on Mobile and Desktop: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"q8","label":"Child note wording","reference":"`.lf/scratch/concept-review.html` § Child note wording: ","options":[{"value":"a","label":"8a: both endings","reply":"a"},{"value":"b","label":"8b: abandon only","reply":"b"}]}],"protocol":{"revision":69,"min_revision":69}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"261ec0"},"steer":{"kind":"work","work_id":"261ec03c-7b1a-8d6a-ad87-51bf6c667700"},"operations":[{"creation_id":"__LF_CREATION_ID__","flow":null,"follows":null,"kind":"work.create","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","request":null,"run":false,"session_id":null,"title":"Report retained checkout and PR on work.abandon to Desktop and Mobile"}],"images":[{"src":"compress-compact/desktop-end-work-abandon-batch-sheet-loopflow-light.png","path":".lf/scratch/compress-compact/desktop-end-work-abandon-batch-sheet-loopflow-light.png","sha256":"57d2a3adad80604c6320d5ac5138c8619e66acc29e73de9fce04cf2b48844557","width":960,"height":720,"mime":"image/png"},{"src":"compress-compact/desktop-end-work-abandon-sheet-terracotta.png","path":".lf/scratch/compress-compact/desktop-end-work-abandon-sheet-terracotta.png","sha256":"4db3c8522dfb4831821055522f2386ed0d47385702182eebf1725967ad7541b2","width":960,"height":360,"mime":"image/png"},{"src":"compress-compact/desktop-sidebar-triage-window-loopflow-dark.png","path":".lf/scratch/compress-compact/desktop-sidebar-triage-window-loopflow-dark.png","sha256":"27dacc32d29df0831749a0249296ed19503e0d120b88d02506d1aeb4a820a93d","width":1680,"height":1120,"mime":"image/png"}],"base":"cff674050dafdc2f59d868c002e954fd83ba38b5","head":"232b3cdfb4","path":".lf/scratch/concept-review.html","build_id":"c52c5152b585d8ac","controls":[{"kind":"choice","id":"f1","label":"1. The sheet says branches are deleted; the Machine may keep them","reference":"`.lf/scratch/concept-review.html` § 1. The sheet says branches are deleted; the Machine may keep them: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. Abandoning one Work means multi-selecting it first","reference":"`.lf/scratch/concept-review.html` § 2. Abandoning one Work means multi-selecting it first: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Child notes are worded twice, and Mobile's is now the ambiguous one","reference":"`.lf/scratch/concept-review.html` § 3. Child notes are worded twice, and Mobile's is now the ambiguous one: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. Two text rows where direction prefers icons","reference":"`.lf/scratch/concept-review.html` § 4. Two text rows where direction prefers icons: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. undo() reopens for anything that is not Unattend","reference":"`.lf/scratch/concept-review.html` § 5. undo() reopens for anything that is not Unattend: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"q3","label":"3. Buttons under abandon with open children","reference":"`.lf/scratch/concept-review.html` § 3. Buttons under abandon with open children: ","options":[{"value":"a","label":"3a: both red (built)","reply":"a"},{"value":"b","label":"3b: Move Children neutral","reply":"b"}]},{"kind":"choice","id":"q5","label":"5. Batch headline","reference":"`.lf/scratch/concept-review.html` § 5. Batch headline: ","options":[{"value":"a","label":"5a: \"Abandon 3 selected Work?\" (built)","reply":"a"},{"value":"b","label":"5b: \"3 Tasks\" when all are Tasks","reply":"b"}]}],"protocol":{"revision":69,"min_revision":69}}</script>
 <script>
 (function () {
   "use strict";

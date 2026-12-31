@@ -1,0 +1,15 @@
+<h1>QA: Abandon Work in Desktop</h1>
+<p>Headless run, so no live app session. I checked rendered PNGs and ran the Swift suites.</p>
+<h2>Works</h2>
+<ul>
+<li>Sidebar triage bar shows two rows: Unattend, Pause, Complete, then Abandon… and Clear. This holds in Dark, Light and Terracotta, at both densities.</li>
+<li>The Abandon children sheet lists the open children, says what abandoning does, and names the Abandon Children button in its note.</li>
+<li><code>WorkReviewTests</code>: 35 tests pass. <code>WorkDesktopNavigationTests</code> and the live-transport tests passed in the earlier run (<code>triage.log</code>).</li>
+</ul>
+<h2>Not reached</h2>
+<ul>
+<li>I did not drive a built Desktop app against a private server, because no GUI session was available.</li>
+<li>A dirty worktree or a live Run keeps the checkout, branch and PR after an abandon. The sheet still says "closes its PRs and deletes its branches". The served answer cannot report this yet (questions.md #7).</li>
+</ul>
+<h2>Open judgment</h2>
+<ul><li>Both child buttons are red under Abandon, matching Mobile (questions.md #3).</li></ul>

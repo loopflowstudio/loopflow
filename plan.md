@@ -154,20 +154,15 @@ The implement step runs focused checks only. Full 174-test repetition, full scre
 
 ## Review targets
 
-For the built review; each is checkable at `HEAD` without judgment.
+Built review at `0f9cc6b8fb`: targets 1–4 and 6 met (evidence in `.lf/scratch/concept-review.page.html`). One remains, and it belongs to gate, not to another implement pass.
 
-1. `rg -n 'func until|milliseconds\(250\)|inputView = UIView\(\)' swift/LoopflowiOSTests` shows one `func until` (in `SimulatorCapture.swift`), no 250 ms sleep, and the stub only inside the two focus observers. `SessionTerminalTests.wait(_:until:)` is the one other waiter.
-2. `rg -n 'ContinuousClock.now \+' swift/LoopflowiOSTests` matches only `until` and `settledFrame`.
-3. No `XCTUnwrap(…firstView(…))` is the first statement to read the view tree in an `interact` closure; lookups after an earlier wait in the same closure may stay.
-4. A timed-out wait prints the caller's `file:line` once and stops the test (two failure records, nothing after).
-5. Full non-screenshot run passes 5/5 iterations; full `--screenshots` is `0 differ` run-to-run and against base `33faabda3e`, or each differing name is explained by a field that mounted after the old 250 ms walk.
-6. `swift/LoopflowiOS/` is untouched.
+1. Full non-screenshot run passes 5/5 iterations; full `--screenshots` is `0 differ` run-to-run and against base `33faabda3e`, or each differing name is explained by a field that mounted after the old 250 ms walk. Focused evidence so far: 115 passes over 5 iterations, 18 consumer tests, 12 after compress, `0 of 36 differ`.
 
 ## Deferred findings
 
 For `ship-review`; none blocks this PR.
 
-- **`mounted` is `until` returning a value.** A generic `until<T>(_: () async -> T?) -> T` would remove the noun and also serve non-view waits (`feed.ready.readyTarget(for:)`, `feed.notices.event`). Not taken: a closure of type `Bool?` would silently bind to it and return on `false`, and `mounted(T.self, in:)` reads shorter at ~25 sites. Its `matching:` predicates do wait on state (`!isLoading`, `contentSize.height > bounds.height`), so the name undersells it.
+- **`mounted` is `until` returning a value.** A generic `until<T>(_: () async -> T?) -> T` would remove the noun and also serve non-view waits (`feed.ready.readyTarget(for:)`, `feed.notices.event`). Not taken: a closure of type `Bool?` would silently bind to it and return on `false`, and `mounted(T.self, in:)` reads shorter at ~25 sites. Its `matching:` predicates do wait on state (`!isLoading`, `contentSize.height > bounds.height`), and since compress one carries feed state inside a navigation-bar matcher (`SessionChatTests.swift:1236`), so the name undersells it. If that spreads, rename rather than add an overload.
 - **Production `.task(id: scenePhase == .active)` calls `feed.stop()` on an inactive first mount** (`MobileDeckView.swift:158-159`), stopping a feed nothing in that view started. Harmless on a phone, where nothing else starts the feed in that window; it is what made the test race. Separate outcome, production code, small.
 - **`SessionChatTests.swift:1438` is ordered by an RPC round trip, not by a signal.** `until { root.deck.resting == .chat }` outlasts the first `.task`, so its later `await feed.start()` is safe in practice. If it ever flakes, this is the first place to look.
 - **`SessionTerminalTests.wait(_:until:)`** stays a second, synchronous waiter with its own 5 s limit. Making the 9 Ghostty tests `async` would remove it. Separate outcome, about 9 test signatures.

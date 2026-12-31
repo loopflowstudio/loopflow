@@ -1,0 +1,10 @@
+<h1>QA: iOS until helper, no mount pause</h1>
+<h2>Ran</h2>
+<p>Demo from the plan on a disposable Simulator: build-for-testing, then MachineThemeTests plus the three named SessionChatTests, 5 iterations until failure. No 250 ms sleep remains in SimulatorCapture.swift.</p>
+<ul>
+<li>MachineThemeTests: 5/5 pass.</li>
+<li>testReviewLinkDownHidesBannerAndRestoresPeerAway: 5/5 pass. testModelFilterTakesKeyboardFocus: 5/5 pass.</li>
+<li>testWorkScopesAcrossThemes: iteration 1 passed (8 s); iteration 2 failed at line 1372 (<code>feed.reading &gt; 0</code> not reached in 10 s), taking 203 s. Another workspace's <code>xcodebuild test</code> was running on the same Mac at the time. Rerun alone on a fresh Simulator: 8/8 pass (2–8 s each).</li>
+</ul>
+<h2>Not fixed / open</h2>
+<p>The one failure is not reproduced and coincides with machine contention; the failure now reports the caller line and stops, as intended. If it recurs on an idle Mac, <code>feed.reading</code> in an active deck needs a closer look. No screenshots captured in this pass (test harness only; no rendered UI changed).</p>

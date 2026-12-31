@@ -4931,7 +4931,7 @@ fn work_completion_refuses_a_child_filed_after_the_preview() {
         .unwrap()
     };
     let before = preview();
-    assert_eq!(before.descendants, [first.clone()]);
+    assert_eq!(before.descendants, std::slice::from_ref(&first));
     let second = file("Announcement", Some(&parent));
     let complete = |children| {
         Operation::Write(Write::WorkComplete {

@@ -3131,7 +3131,7 @@ mod completion_tests {
         let pruned = store
             .completion_preview(&[parent.id.clone(), grandchild.id.clone()])
             .unwrap();
-        assert_eq!(pruned.descendants, [child.id.clone()]);
+        assert_eq!(pruned.descendants, [child.id]);
         assert!(pruned.all_merged && !pruned.open_grandchildren);
         merge(&grandchild, 2);
         let finish = preview();

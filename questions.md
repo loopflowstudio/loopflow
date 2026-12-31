@@ -6,17 +6,22 @@ Assumptions taken headless; each is reversible.
    Session. A repository-keyed read would serve any commit pair in the store
    and could not tell an expired capture from a wrong one.
 
-2. **Name `session.turn_patch`.** `session.turn_diff` differs from the
-   existing `session.turn_diffs` by one letter. Swift already calls the value
-   `TurnPatch`.
+2. **Name `session.turn_patch`, one-shot (`answer(...)`).** `session.turn_diff`
+   differs from `session.turn_diffs` by one letter; Swift already calls the
+   value `TurnPatch`. Marked `answer(...)` (`x-subscribable: false`, matching
+   `work.review.page` / `work.review.pr` / `work.completion`) because two commit
+   OIDs are immutable.
 
-3. **Every card uses the new read, live checkout or not.** This drops
-   `workspace.diff` as the card's source instead of adding a fallback. It also
-   makes the patch exclude `.lf`, matching the card's counts; today the two can
-   disagree.
+3. **Every card uses `session.turn_patch`, live checkout or not.** Drops
+   `workspace.diff` as the card's source instead of adding a fallback, deletes
+   Mobile's `turnCheckout` / `SessionChatContainerView.checkout` /
+   `TaskSession.checkout` plumbing, and makes the patch exclude `.lf` to match
+   the card's counts.
 
-4. **Fork is in scope (slice 4).** Once cards expand after cleanup, the Fork
-   button shows and would fail on the missing `cwd`. Alternative: leave
+4. **Fork is in scope (pass 3), reading retained captures directly.** Once
+   cards expand after cleanup, Fork appears and would fail on the missing `cwd`.
+   Looking up `after_oid` directly in `checkout_captures` + `pairs` also avoids
+   `session_turn_diffs`'s transcript join and 32 KiB cap. Alternative: leave
    `turn_fork` alone and hide Fork when no checkout resolves.
 
 5. **Retention stays 64 captures / 14 days.** "Historical" therefore means two
@@ -28,5 +33,18 @@ Assumptions taken headless; each is reversible.
    separate work, not filed.
 
 7. **Protocol bump to 68 for an added read.** Follows the exact-match
-   convention of 66 and 67. If added operations no longer need a bump, drop it
-   and the release note.
+   convention of 66 and 67 (`REVISION` and `MIN_REVISION` together).
+
+8. **One absence answer for an unservable pair (concept review).** Expired,
+   pruned, foreign, and repository-folder-gone all return the same `not_found`
+   ("not kept on this Machine"). With no repository `session.turn_diffs` yields
+   no expandable card, so the separate "repository is not on this Machine"
+   answer had no reachable caller. Unknown Session stays its own answer.
+   Alternative: restore the third row if a stale client turns up showing the
+   wrong sentence.
+
+9. **`workspace.diff` keeps accepting turn OIDs.** Desktop's "Open in Changes"
+   for a turn still reads `workspace.changes` / `workspace.diff` with
+   `before_oid` / `after_oid`; the doc sentence and the `served_reads` call
+   stay. Alternative: move Changes-for-a-turn onto a Session read too, which
+   needs a per-file Session patch and a file inventory — separate work.

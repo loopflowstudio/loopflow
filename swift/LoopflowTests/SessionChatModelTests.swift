@@ -137,8 +137,7 @@ struct SessionChatModelTests {
         #expect(model.lastSeenKey == latest.key)
         #expect(model.terminalReadingMatch()?("Passage before the checkout changes") == true)
         #expect(model.terminalReadingMatch()?("The very last reply") == false)
-        model.enteredTerminal(offset: 12, atBottom: false)
-        model.returnToChat(offset: 12, atBottom: false) { nil }
+        model.holdReadingPlace(in: nil)
         #expect(model.continuityScrollTarget == .item(passage.key))
 
         model.jumpToLatest()

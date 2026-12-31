@@ -41,7 +41,7 @@ final class SessionTranscriptStoreTests {
             defer { window.contentView = nil }
 
             @MainActor func viewport() -> SessionChatModel.SavedViewport? {
-                model.transcriptScroll.scrollView(in: window).flatMap(model.transcriptScroll.viewport)
+                model.transcriptScroll.scrollView(in: window).flatMap { model.transcriptScroll.viewport(in: $0) }
             }
             try await eventually("live Chat", timeout: .seconds(3)) {
                 window.layoutIfNeeded()

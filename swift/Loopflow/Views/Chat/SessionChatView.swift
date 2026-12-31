@@ -265,6 +265,7 @@ public struct SessionChatView: View {
         .chatReadingShortcuts(model: model)
         .onChange(of: windowID, initial: true) {
             joining = model.joinTarget(in: windowID) != nil
+            model.holdReadingPlace(in: windowID)
         }
         .onChange(of: activity, initial: true) { _, activity in model.activity = activity }
         .onChange(of: liveTailEnabled, initial: true) { _, enabled in model.liveTailEnabled = enabled }
@@ -426,12 +427,13 @@ public struct SessionChatView: View {
         let diffs = turnDiffs
         let targets = timeline.scrollTargets(diffs, hasOlder: hasOlder, includePages: pages != nil)
         // Wait for the initial bottom layout before asking the lazy stack to jump.
-        let viewport = model.pendingRestore?.viewport
+        let restore = model.pendingRestore
         let join = joining ? model.joinTarget(in: windowID) : nil
-        let waitingForLayout = (viewport != nil || join != nil) && visible.targets.isEmpty
+        let waitingForLayout = (restore != nil || join != nil) && visible.targets.isEmpty
         let target = waitingForLayout ? nil : (model.continuityScrollTarget ?? join)
-        let saved = viewport.flatMap { targets.contains($0.target) ? $0 : nil }
-        let materialize = saved.flatMap { visible.targets.contains($0.target) ? nil : $0.target }
+        let saved = restore?.viewport.flatMap { targets.contains($0.target) ? $0 : nil }
+        let anchor: UnitPoint = restore != nil && saved == nil ? .bottom : .top
+        let materialize = restore == nil ? nil : visible.scrollTarget(for: target, viewport: saved, in: targets)
         return ScrollView {
             let commands = actions.commands()
             let copyShortcut = commands.first { $0.id == "chat-copy-turn" }?.keys
@@ -509,7 +511,7 @@ public struct SessionChatView: View {
         }
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         // Keep the binding aligned with the requested edge until the row lands.
-        .scrollPosition($position, anchor: joining ? .bottom : .top)
+        .scrollPosition($position, anchor: joining ? .bottom : anchor)
         .onScrollTargetVisibilityChange(idType: ChatTimelineTarget.self, threshold: 0.01) {
             visible.targets = $0
         }
@@ -534,20 +536,14 @@ public struct SessionChatView: View {
             }
             guard target == model.continuityScrollTarget else { return }
             joining = false
-            // Let the lazy stack lay out the saved card before measuring it.
-            if case .item = target, let materialize {
-                position.scrollTo(id: materialize, anchor: .top)
+            // Keep the saved place authoritative until its row is visible.
+            if let materialize {
+                position.scrollTo(id: materialize, anchor: anchor)
                 return
             }
             model.followContinuity(to: target)
-            if case .item = target {
-                restoredViewport = saved
-                if saved == nil {
-                    position.scrollTo(id: ChatTimelineTarget.row(target), anchor: .bottom)
-                }
-            } else {
-                position.scrollTo(id: ChatTimelineTarget.row(target), anchor: .top)
-            }
+            if case .item = target { restoredViewport = saved }
+            else { position.scrollTo(id: ChatTimelineTarget.row(target), anchor: .top) }
         }
         .onChange(of: position.point) { _, point in
             if point == nil { restoredViewport = nil }
@@ -742,6 +738,20 @@ public struct SessionChatView: View {
 private final class ChatVisibleRows {
     var targets: [ChatTimelineTarget] = []
     private var workItems: Set<ChatItemKey> = []
+
+    func scrollTarget(for target: ChatTimelineProjection.Row.ID?, viewport: SessionChatModel.SavedViewport?,
+                      in timelineOrder: [ChatTimelineTarget]) -> ChatTimelineTarget? {
+        guard let target, case .item = target else { return nil }
+        if let viewport { return targets.contains(viewport.target) ? nil : viewport.target }
+        // A passage peeking out at the top still needs bottom alignment unless history runs out.
+        let row = ChatTimelineTarget.row(target)
+        let visible = Set(targets)
+        guard visible.contains(row) else { return row }
+        // Use the timeline's order to locate the viewport edges.
+        if let first = timelineOrder.first, visible.contains(first) { return nil }
+        if timelineOrder.last(where: visible.contains) == row { return nil }
+        return row
+    }
 
     func updateWorkItemVisibility(_ key: ChatItemKey, _ isVisible: Bool) {
         if isVisible { workItems.insert(key) } else { workItems.remove(key) }

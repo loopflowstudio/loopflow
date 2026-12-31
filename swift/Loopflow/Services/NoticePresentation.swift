@@ -20,7 +20,7 @@ struct NoticePresentation: ViewModifier {
 
     func body(content: Content) -> some View {
         ZStack(alignment: .bottom) {
-            if !hasWindow { content }
+            if !hasWindow { content.padding(.horizontal, Spacing.xl) }
             NoticeWindowHost(pill: pill, hasWindow: $hasWindow)
                 .allowsHitTesting(false)
         }

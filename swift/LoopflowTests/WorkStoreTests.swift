@@ -544,8 +544,8 @@ struct WorkStoreTests {
         #expect(report.unavailability == .sentence("unreachable", machine: "offline"))
     }
 
-    @Test(.timeLimit(.minutes(1)))
-    func unconfirmedUnattendKeepsTheGuessUntilTheOwnerReports() async throws {
+    @Test(.timeLimit(.minutes(1)), arguments: [true, false])
+    func unconfirmedUnattendKeepsTheGuessUntilTheOwnerReports(local: Bool) async throws {
         let fixture = try WorkFixtureTransport()
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -556,7 +556,9 @@ struct WorkStoreTests {
         let opened = try state(initial, attended: true, at: initial.observedAt)
         let fresh = try state(opened, attended: true, at: UnixSeconds(rawValue: opened.observedAt.rawValue + 1))
         await fixture.publishState(.live(value: opened), to: owner)
-        let unconfirmed = ServerError(code: "outcome_unknown", failure: .sentence("Owner did not confirm Close"), data: .null)
+        let unconfirmed: any Error = local
+            ? UnconfirmedWrite("The link was lost.")
+            : ServerError(code: "outcome_unknown", failure: .sentence("Owner did not confirm Close"), data: .null)
         await fixture.handleAttendWrites { _, _, _ in throw unconfirmed }
         let store = WorkStore(transport: fixture, directory: directory)
         let window = store.window()

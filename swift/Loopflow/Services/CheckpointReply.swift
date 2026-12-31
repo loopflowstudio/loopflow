@@ -207,20 +207,17 @@ extension CheckpointParty {
 extension CheckpointReplyResult {
     /// A lost or unreadable answer leaves the outcome unknown.
     public static func read(_ perform: @Sendable () async throws -> ServerAnswer) async throws -> CheckpointReplyResult {
+        let unconfirmed = UnconfirmedWrite("The Machine did not confirm your reply.")
         let answer: ServerAnswer
         do {
             answer = try await perform()
         } catch where ServerLink.lostLink(error) {
-            throw unconfirmedCheckpoint
+            throw unconfirmed
         }
         do {
             return try answer.result.decode()
         } catch {
-            throw unconfirmedCheckpoint
+            throw unconfirmed
         }
-    }
-
-    private static var unconfirmedCheckpoint: ServerError {
-        ServerError(code: "outcome_unknown", failure: .sentence("The Machine did not confirm your reply"), data: .null)
     }
 }

@@ -17,6 +17,11 @@ final class MachinePairingTests: XCTestCase {
                        .sentence("This address belongs to another Machine"))
     }
 
+    func testUnconfirmedWriteKeepsItsLocalExplanation() {
+        let error = UnconfirmedWrite("The Machine did not confirm your reply.")
+        XCTAssertEqual(machineConnectionMessage(error), error.failure)
+    }
+
     func testOlderServerNamesTheInstallationToUpdate() throws {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "error", withExtension: "json", subdirectory: "server"))
         guard case .error(nil, let error) = try ServerMessage(line: Data(contentsOf: url)) else {

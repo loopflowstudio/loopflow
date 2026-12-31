@@ -117,7 +117,7 @@ public final class PendingChanges {
                 guard !invalidated else { return }
                 let server = error as? ServerError
                 let cancelled = error is CancellationError
-                let unconfirmed = server?.mayHaveHappened == true || cancelled
+                let unconfirmed = error.leavesWriteUnconfirmed || cancelled
                 let shownInline = write.launchWork.flatMap { refusals?.take(error, for: $0) }
                 if shownInline != true {
                     let detail = cancelled ? nil : failureText(for: error)
@@ -172,7 +172,7 @@ public final class PendingChanges {
         while true {
             try Task.checkCancellation()
             guard ContinuousClock.now < expires else {
-                throw ServerError(code: "outcome_unknown", failure: .sentence("The retry window expired"), data: .null)
+                throw UnconfirmedWrite("Loopflow stopped retrying after a day.")
             }
             do {
                 let revisions = try await send(write, requestID)

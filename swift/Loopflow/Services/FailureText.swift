@@ -1,11 +1,18 @@
 import Foundation
 
-protocol StructuredError: LocalizedError {
+public protocol StructuredError: LocalizedError {
     var failure: FailureText { get }
 }
 
 extension StructuredError {
     public var errorDescription: String? { failure.line }
+}
+
+/// The app stopped waiting for a write without receiving a conclusive answer.
+public struct UnconfirmedWrite: StructuredError, Equatable, Sendable {
+    public let failure: FailureText
+
+    public init(_ sentence: String) { failure = .sentence(sentence) }
 }
 
 /// Keep recovery copy separate from the diagnostic someone may need to copy.

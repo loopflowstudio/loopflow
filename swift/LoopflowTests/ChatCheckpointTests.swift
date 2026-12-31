@@ -4,6 +4,16 @@ import Testing
 
 @MainActor
 struct ChatCheckpointTests {
+    @Test func aLostOrUnreadableReplyLeavesTheWriteLocallyUnconfirmed() async {
+        let unconfirmed = UnconfirmedWrite("The Machine did not confirm your reply.")
+        await #expect(throws: unconfirmed) {
+            try await CheckpointReplyResult.read { throw URLError(.networkConnectionLost) }
+        }
+        await #expect(throws: unconfirmed) {
+            try await CheckpointReplyResult.read { ServerAnswer(result: RawJSON(Data("null".utf8)), revisions: nil) }
+        }
+    }
+
     @Test func aHeldAnswerUsesItsOriginalGenerationOnceAndShowsTheWinner() async throws {
         let checkpoint = try stop()
         let target = WaitingStop(machine: "Mini", work: WorkId("task_fixture"), checkpoint: checkpoint)

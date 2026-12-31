@@ -117,9 +117,16 @@ public struct ServerError: StructuredError, Sendable, Equatable {
         self.revisions = revisions
     }
 
-    /// Only `outcome_unknown` means the effect may have happened: read state
-    /// before retrying. Every other code means nothing changed.
+    /// The Machine explicitly reported an unknown outcome.
     public var mayHaveHappened: Bool { code == .outcomeUnknown }
+}
+
+extension Error {
+    /// A resend loop stopped waiting, or a Machine answered without establishing a refusal.
+    public var leavesWriteUnconfirmed: Bool {
+        if let server = self as? ServerError { return !server.isDefiniteRefusal }
+        return self is UnconfirmedWrite
+    }
 }
 
 /// The Machine that refused the action may be a peer of the connected server.

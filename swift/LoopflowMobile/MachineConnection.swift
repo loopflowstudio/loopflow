@@ -190,7 +190,7 @@ extension ServerEndpoint {
 }
 
 public func machineConnectionMessage(_ error: any Error) -> FailureText {
-    if error is RegistryQueryError || error is ServerError { return FailureText(error) }
+    if let structured = error as? any StructuredError { return structured.failure }
     if let error = error as? URLError {
         switch error.code {
         case .cannotFindHost, .dnsLookupFailed:

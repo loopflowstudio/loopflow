@@ -12,6 +12,17 @@ struct FailureTextTests {
         #expect(FailureText(error) == .machine(error.localizedDescription))
     }
 
+    @Test func onlyLocalUncertaintyOrAnInconclusiveMachineAnswerLeavesAWriteUnconfirmed() {
+        let local = UnconfirmedWrite("Loopflow stopped retrying after a day.")
+        #expect(local.leavesWriteUnconfirmed)
+        #expect(FailureText(local) == .sentence("Loopflow stopped retrying after a day."))
+        #expect(!URLError(.notConnectedToInternet).leavesWriteUnconfirmed)
+        for code in ["conflict", "outcome_unknown", "new_code"] {
+            let error = ServerError(code: code, failure: .sentence("Check Work."), data: .null)
+            #expect(error.leavesWriteUnconfirmed == (code != "conflict"))
+        }
+    }
+
     @Test func unavailableWatchPreservesRegistryGuidance() {
         let registry = RegistryQueryError("Open Loopflow.", machine: "Connection refused")
         let watch = ServerWatchUnavailable(FailureText(registry))

@@ -401,12 +401,13 @@ struct PendingChangesTests {
         }
     }
 
-    @Test func unknownCompleteChecksWorkWithoutSendingUndo() async {
+    @Test(arguments: ["outcome_unknown", "new_code"])
+    func unknownCompleteChecksWorkWithoutSendingUndo(code: String) async {
         var writes: [ServedWrite] = []
         var refreshed = false
         let changes = PendingChanges { write, _ in
             writes.append(write)
-            throw ServerError(code: "outcome_unknown", failure: .sentence("Answer lost"), data: .null)
+            throw ServerError(code: code, failure: .sentence("Answer lost"), data: .null)
         }
         let submit = complete(changes, answered: { refreshed = true })
         let reopenTask = undo(changes)

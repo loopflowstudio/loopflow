@@ -470,7 +470,7 @@ final class WorkStore {
                 return receipt.attendance.execution.attended == attended
             } catch {
                 guard pendingAttendance[id]?.phase == .sending(requestID) else { return false }
-                if (error as? ServerError)?.mayHaveHappened == true {
+                if error.leavesWriteUnconfirmed {
                     if change.machines.isEmpty { pendingAttendance.restore(nil, for: id, requestID: requestID) }
                     else { pendingAttendance.markUnconfirmed(id, requestID: requestID) }
                 } else {

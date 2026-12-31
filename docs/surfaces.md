@@ -746,13 +746,23 @@ pointer or scrolling dismisses the hint immediately.
   checkout diff, when you hide a pane, switch Sessions, use **Open beside**,
   or switch Work via the sidebar, **⌘K**, or rapid **⌘[** / **⌘]** presses.
   If the row or snapshot disappears, Chat returns to the last message you saw.
-  If you were following the latest reply, Chat keeps following it. Switching
-  away in one window keeps the same Session in place in another.
+  If you were following the latest reply, Chat keeps following it.
 - Press **⌘⇧G** and **TUI** looks for the nearby passage in recent scrollback.
   Press **⌘⇧G** again without scrolling to return to the same spot in Chat.
   Scroll elsewhere in TUI to open the matching turn in Chat, or scroll to
   the bottom to follow the latest reply. Switching back to a scrolled-up TUI
   or focusing it keeps your place.
+- **Two windows on one Session.** Open the same Session in two windows and
+  scroll window B up to an earlier reply. In window A, switch to **TUI**,
+  scroll to the bottom, and return to **Chat** (via **⌘⇧G**, the mode toggle,
+  a checkpoint pointer, or opening a staged drop): window B stays put on that
+  earlier reply, and window A joins it there instead of matching TUI scrollback
+  or jumping either window to the bottom. Open windows share one reading
+  place (the last window you scroll sets it): switching away in one leaves the
+  other in place, and opening or returning to the Session in a second window
+  joins that reply—or follows the latest reply if the other window is following
+  it. **Latest** (`G`) and a Mac–iPhone handoff still move every open window on
+  that Session.
 - After a quit or crash, Desktop restores each Session’s saved message,
   unsent draft, local attachments, and unconfirmed or failed steers.
   Exact line offsets last only during the current Desktop session.

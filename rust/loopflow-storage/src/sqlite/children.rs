@@ -1172,7 +1172,7 @@ impl SqliteStore {
             &crate::work::edit::WorkEdit::for_target(
                 project.id.as_str(),
                 &[
-                    Edit::ProjectWave(project.wave_id.to_string()),
+                    Edit::ProjectWave((&project.wave_id).into()),
                     Edit::ProjectLinearId(
                         project.tracker_id.as_ref().map(|id| id.as_str().to_owned()),
                     ),
@@ -1225,29 +1225,32 @@ impl SqliteStore {
 
     /// Tracker actions compare membership by local Project ID (even after retirement)
     /// or, for a Project never linked here, by the observed ID.
-    pub fn observed_project_id(
+    pub fn observed_project(
         &self,
         repo: &str,
         tracker: crate::planning_sync::TrackerKind,
         external: &str,
-    ) -> StoreResult<String> {
+    ) -> StoreResult<crate::planning::rules::ObservedProject> {
+        use crate::planning::rules::ObservedProject;
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut query = conn.prepare_cached(
-            "SELECT COALESCE((
-                 SELECT l.work_id FROM repository_plans r JOIN work_links l ON l.repo_id=r.id
-                 WHERE r.repo=?1 AND r.selected=1 AND l.provider=?2 AND l.external_id=?3
-                   AND l.domain='tracker' AND l.external_kind='project' AND l.unlinked_at IS NULL
-             ),?4)",
+            "SELECT l.work_id FROM repository_plans r JOIN work_links l ON l.repo_id=r.id
+             WHERE r.repo=?1 AND r.selected=1 AND l.provider=?2 AND l.external_id=?3
+               AND l.domain='tracker' AND l.external_kind='project' AND l.unlinked_at IS NULL",
         )?;
-        Ok(query.query_row(
-            params![
-                repo,
-                tracker.as_str(),
-                loopflow_model::id::canonical_uuid(external),
-                external
-            ],
-            |row| row.get(0),
-        )?)
+        let work = query
+            .query_row(
+                params![
+                    repo,
+                    tracker.as_str(),
+                    loopflow_model::id::canonical_uuid(external)
+                ],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(work
+            .map(ObservedProject::Work)
+            .unwrap_or_else(|| ObservedProject::Unlinked(external.to_owned())))
     }
 
     /// The Wave's Project, which its Tasks are in; for a Wave whose Project
@@ -1475,8 +1478,8 @@ fn insert_task_row(conn: &Connection, task: &Task) -> StoreResult<()> {
         &crate::work::edit::WorkEdit::for_target(
             task.id.as_str(),
             &[
-                Edit::TaskProject(task.project_id.as_ref().map(ToString::to_string)),
-                Edit::TaskParent(task.parent_task_id.as_ref().map(ToString::to_string)),
+                Edit::TaskProject(task.project_id.as_ref().map(WorkId::from)),
+                Edit::TaskParent(task.parent_task_id.clone()),
                 Edit::TaskLinearId(task.tracker_id.as_ref().map(|id| id.as_str().to_owned())),
                 Edit::TaskIdentifier(task.tracker_id.as_ref().map(|_| task.identifier.clone())),
                 Edit::TaskTitle(Some(task.title.clone())),
@@ -2016,7 +2019,7 @@ pub(crate) fn wave_project_in(conn: &Connection, wave: &WaveId) -> StoreResult<P
         &crate::work::edit::WorkEdit::for_target(
             id.as_str(),
             &[
-                Edit::ProjectWave(wave.to_string()),
+                Edit::ProjectWave(wave.into()),
                 Edit::ProjectSlug(Some(name.clone())),
                 Edit::ProjectName(Some(name)),
                 Edit::ProjectStatus(loopflow_model::plan::ProjectStatus::Started),

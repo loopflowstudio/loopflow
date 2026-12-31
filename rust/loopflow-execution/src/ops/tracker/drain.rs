@@ -231,9 +231,7 @@ fn parents_named(action: &TrackerAction) -> Vec<ActionOwner> {
     values
         .into_iter()
         .filter_map(|value| match value {
-            WorkValue::TaskParent(Some(parent)) => loopflow_model::id::WorkId::parse(&parent)
-                .ok()
-                .map(ActionOwner::Task),
+            WorkValue::TaskParent(Some(parent)) => Some(ActionOwner::Task(parent)),
             _ => None,
         })
         .collect()

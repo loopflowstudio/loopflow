@@ -1468,13 +1468,13 @@ pub(super) fn apply_comment(
         .map(|field| WorkEdit {
             target: id.into(),
             change: match field {
-                PlanField::CommentTask(task) => WorkValue::CommentTask(task.to_string()),
+                PlanField::CommentTask(task) => WorkValue::CommentTask(task.clone()),
                 PlanField::CommentContent(content) => WorkValue::CommentContent(content.clone()),
                 _ => unreachable!("validated comment field"),
             },
         })
         .collect::<Vec<_>>();
-    planning_write::create_records(conn, repo, &planning_write::grouped(&edits), origin)?;
+    planning_write::create(conn, repo, &edits, origin)?;
     Ok(edits)
 }
 

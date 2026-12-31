@@ -498,7 +498,7 @@ fn connecting_after_an_offline_rename_keeps_the_linear_projects_name() {
 
 #[test]
 fn a_lost_reply_distinguishes_retired_and_unlinked_projects_from_no_project() {
-    use loopflow_model::plan::WorkValue;
+    use loopflow_storage::planning::rules::ObservedProject;
 
     with_planning_task(|runtime, fixture, repo, task, _| {
         let mut item = fixture.retained_task(repo, "FIX-1").item;
@@ -514,10 +514,13 @@ fn a_lost_reply_distinguishes_retired_and_unlinked_projects_from_no_project() {
             for (external, expected) in [
                 (
                     Some("project-1"),
-                    Some(task.wave_id.as_ref().unwrap().to_string()),
+                    ObservedProject::Work(task.wave_id.as_ref().unwrap().into()),
                 ),
-                (Some("unlinked"), Some("unlinked".into())),
-                (None, None),
+                (
+                    Some("unlinked"),
+                    ObservedProject::Unlinked("unlinked".into()),
+                ),
+                (None, ObservedProject::Absent),
             ] {
                 item.project_id = external.map(str::to_owned);
                 let observed = crate::ops::tracker::observed_task(
@@ -528,7 +531,7 @@ fn a_lost_reply_distinguishes_retired_and_unlinked_projects_from_no_project() {
                 )
                 .await
                 .unwrap();
-                assert!(observed.values.contains(&WorkValue::TaskProject(expected)));
+                assert_eq!(observed.project, Some(expected));
             }
         });
     });

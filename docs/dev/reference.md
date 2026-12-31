@@ -286,5 +286,6 @@ when it was created. A Graph run records its Task by the same rule, then the Tas
 the Session that started it; a Task's work is those Sessions and runs, read by
 `task_id` and never by path. A Task can have any number; repo and Wave Sessions retain their
 explicit scopes. This term does not restore the retired Task Session controller
-or a second conversation store. `session list --orphan` selects Sessions without
-a Task.
+or a second conversation store. `session ls --orphan` selects open Sessions
+owned by no Work (no Task or Wave binding, and not a repository primary for a
+checkout's selected Repository Work).

@@ -329,9 +329,27 @@ To adopt a raw conversation into Loopflow, pass its provider ID to `lf resume`:
 lf resume 0199a213-81c0-7800…      # becomes a tracked Session you can rename, bind, and resume
 ```
 
-Filter flags include `--work <selector>` for a Work subtree and `--primary [task|wave|repository]`,
-`--orphan`, `--on claude[:opus]`, `--search <text>`, and `--page --json` /
-`--after <cursor>` for stable pagination.
+Filter open conversations by Work or scope with `--work <selector>`,
+`--orphan`, `--primary [task|wave|repository]`, `--on claude[:opus]`,
+`--search <text>`, and `--page --json` / `--after <cursor>` for stable
+pagination:
+
+```text
+$ lf session ls --work loopflow
+session_21fe…   active    Repository  Agent platform craft   turn running 2m14s
+session_675c…   detached  LOO-472     CI under five          last turn ended 3m ago · 41.2k in (38.0k cached) · 1.1k out
+
+$ lf session ls --orphan
+0199a213-81c0…  active    raw claude  ~/src/app              turn running 41s
+```
+
+`--work` and `--orphan` follow the same [Session ownership](server.md#session-ownership)
+rule as `lf machine state` and `lf work show`: Task and Wave bindings take
+precedence, and a repository's primary conversation (`lf session resume --repository`)
+belongs to the checkout's selected Repository Work whether active or dormant.
+Plain unbound chats, raw sessions outside a Task checkout, and a repository
+primary in a checkout with no selected Repository Work appear under `--orphan`
+and stay out of `--work <repo>`.
 
 Transcripts show whether a turn is running and for how long, when the
 last turn ended or was interrupted, and its model and tokens. Transcripts

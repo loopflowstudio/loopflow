@@ -375,8 +375,7 @@ mod tests {
     use std::process::{Command, Stdio};
 
     use loopflow_model::id::LfProcessId;
-    use loopflow_storage::graph::CompiledGraph;
-    use loopflow_storage::graph_process::{Execution, ExecutionResult, ExecutionStart, RunOwner};
+    use loopflow_storage::graph_process::{ExecutionResult, ExecutionStart, RunOwner};
     use loopflow_storage::rows::now_unix;
 
     #[test]
@@ -400,36 +399,21 @@ mod tests {
             ),
             caller_session: None,
         };
-        store
-            .record_graph(
-                &id,
-                &CompiledGraph {
-                    name: "gate".into(),
-                    steps: vec![],
-                },
-                None,
-                &start,
-                None,
-                None,
-                None,
-                None,
-            )
-            .unwrap();
-        let (graph, _) = store
-            .graph_process(id.as_str(), Execution::result)
-            .unwrap()
-            .unwrap();
+        let mut launch = loopflow_storage::test_fixture::graph_launch(&id, "gate");
+        launch.started = start;
+        store.record_graph(&launch, None, None).unwrap();
+        let attempt = store.execution(RunOwner::GraphRun, &id).unwrap().unwrap();
         store
             .finish_run(RunOwner::GraphRun, &id, now_unix(), Some(0), None)
             .unwrap();
         assert!(child.wait().unwrap().success());
 
         assert_eq!(
-            loopflow_execution::process::os_process::observed_result(&graph.run),
+            loopflow_execution::process::os_process::observed_result(&attempt),
             ExecutionResult::Unknown
         );
         assert_eq!(
-            super::graph_result(&store, &graph.run).unwrap(),
+            super::graph_result(&store, &attempt).unwrap(),
             ExecutionResult::Succeeded
         );
     }

@@ -8,7 +8,7 @@ use std::num::NonZeroU32;
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::execution::{GraphProcessFilter, GraphProcessInventoryEntry, GraphProcessPage};
-use crate::graph::{CompiledGraph, GraphPosition};
+use crate::graph::GraphPosition;
 use crate::graph_process::{
     Execution, ExecutionResult, ExecutionStart, GraphExecution, GraphLaunch, GraphStep, RunOwner,
 };
@@ -19,21 +19,32 @@ use loopflow_model::id::{LfProcessId, RunId, WaveId, WorkId};
 
 use super::SqliteStore;
 
-const INSERT_ATTEMPT: &str =
-    "INSERT INTO run_attempts(lf_process_id,run_id,graph,compiled,task_id,started_at,pid,os_started_at,
-                              repo,cwd,held_terminal_id,caller_session_id)
-     VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)";
+impl RunOwner {
+    fn table(self) -> &'static str {
+        match self {
+            Self::GraphRun => "run_attempts",
+            Self::GraphStep => "run_steps",
+        }
+    }
+}
 
 impl GraphLaunch {
-    pub(super) fn insert_in(&self, conn: &Connection, task: &WorkId, run: &str) -> StoreResult<()> {
+    pub(super) fn insert_in(
+        &self,
+        conn: &Connection,
+        task: Option<&WorkId>,
+        run: &str,
+    ) -> StoreResult<()> {
         conn.execute(
-            INSERT_ATTEMPT,
+            "INSERT INTO run_attempts(lf_process_id,run_id,graph,compiled,task_id,started_at,pid,os_started_at,
+                                      repo,cwd,held_terminal_id,caller_session_id)
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
             params![
                 self.id,
                 run,
                 self.compiled.name,
                 serde_json::to_string(&self.compiled)?,
-                task.as_str(),
+                task.map(WorkId::as_str),
                 self.started.started_at,
                 self.started.pid,
                 self.started.os_started_at,
@@ -497,10 +508,7 @@ impl SqliteStore {
 
     /// A single process exit or live PID without loading the Flow and step history.
     pub fn execution(&self, owner: RunOwner, id: &LfProcessId) -> StoreResult<Option<Execution>> {
-        let table = match owner {
-            RunOwner::GraphRun => "run_attempts",
-            RunOwner::GraphStep => "run_steps",
-        };
+        let table = owner.table();
         let conn = self.conn.lock().expect("store mutex poisoned");
         Ok(conn
             .query_row(
@@ -581,29 +589,19 @@ impl SqliteStore {
         )?)
     }
 
-    /// A Graph run's record of itself as it starts: the graph it launched
-    /// with, the Task it belongs to ([`super::task_work::starting_task_in`]),
-    /// the OS process it runs as and the held terminal it runs in.
-    /// Starting from a parked run claims that run in the same transaction.
-    #[allow(clippy::too_many_arguments)]
+    /// Start a standalone Graph, claiming its previous attempt on continuation.
     pub fn record_graph(
         &self,
-        graph_process: &LfProcessId,
-        compiled: &CompiledGraph,
+        launch: &GraphLaunch,
         task: Option<&WorkId>,
-        start: &ExecutionStart,
-        repo: Option<&str>,
-        cwd: Option<&str>,
-        held_terminal: Option<&loopflow_model::id::TerminalId>,
         previous: Option<&LfProcessId>,
     ) -> StoreResult<()> {
-        let compiled_json = serde_json::to_string(compiled)?;
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let task = super::task_work::starting_task_in(
             &conn,
             task,
-            cwd.map(std::path::Path::new),
-            start.caller_session.as_ref(),
+            launch.cwd.as_deref().map(std::path::Path::new),
+            launch.started.caller_session.as_ref(),
         )?;
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let run_id = if let Some(previous) = previous {
@@ -613,7 +611,7 @@ impl SqliteStore {
                    AND continued_by IS NULL
                    AND EXISTS(SELECT 1 FROM runs WHERE run_id=run_attempts.run_id AND is_primary=0)
                  RETURNING run_id",
-                params![previous, graph_process],
+                params![previous, launch.id],
                 |row| row.get::<_, String>(0),
             )
             .optional()?
@@ -623,23 +621,7 @@ impl SqliteStore {
         } else {
             RunId::new().to_string()
         };
-        tx.execute(
-            INSERT_ATTEMPT,
-            params![
-                graph_process,
-                run_id,
-                compiled.name,
-                compiled_json,
-                task.as_ref().map(WorkId::as_str),
-                start.started_at,
-                start.pid,
-                start.os_started_at,
-                repo,
-                cwd,
-                held_terminal,
-                start.caller_session.as_ref()
-            ],
-        )?;
+        launch.insert_in(&tx, task.as_ref(), &run_id)?;
         tx.commit()?;
         Ok(())
     }
@@ -885,12 +867,14 @@ impl SqliteStore {
         };
         process(&graph_process, None, graph_outcome);
         self.record_graph(
-            &graph_process,
-            &compiled,
-            None,
-            &start,
-            Some(cwd),
-            Some(cwd),
+            &GraphLaunch {
+                id: graph_process.clone(),
+                compiled,
+                started: start.clone(),
+                repo: Some(cwd.into()),
+                cwd: Some(cwd.into()),
+                held_terminal: None,
+            },
             None,
             None,
         )
@@ -924,17 +908,14 @@ pub(super) fn finish_run_in(
     exit_code: Option<i32>,
     error: Option<&str>,
 ) -> StoreResult<()> {
-    let sql = match owner {
-        RunOwner::GraphRun => {
-            "UPDATE run_attempts SET ended_at=?2,exit_code=?3,error=?4,pid=NULL,os_started_at=NULL
-             WHERE lf_process_id=?1 AND ended_at IS NULL"
-        }
-        RunOwner::GraphStep => {
-            "UPDATE run_steps SET ended_at=?2,exit_code=?3,error=?4,pid=NULL,os_started_at=NULL
-             WHERE lf_process_id=?1 AND ended_at IS NULL"
-        }
-    };
-    conn.execute(sql, params![id, ended_at, exit_code, error])?;
+    conn.execute(
+        &format!(
+            "UPDATE {} SET ended_at=?2,exit_code=?3,error=?4,pid=NULL,os_started_at=NULL
+             WHERE lf_process_id=?1 AND ended_at IS NULL",
+            owner.table()
+        ),
+        params![id, ended_at, exit_code, error],
+    )?;
     Ok(())
 }
 

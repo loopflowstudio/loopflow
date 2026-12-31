@@ -91,7 +91,7 @@ impl Execution {
     }
 }
 
-/// Launch facts captured before claiming a primary Run.
+/// One Graph attempt, captured before its first step.
 #[derive(Debug)]
 pub struct GraphLaunch {
     pub id: LfProcessId,

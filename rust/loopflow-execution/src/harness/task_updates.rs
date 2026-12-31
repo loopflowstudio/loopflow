@@ -1113,30 +1113,12 @@ mod tests {
             },
         )
         .unwrap();
-        let attempt = LfProcessId::new();
-        {
-            let conn = store.conn.lock().unwrap();
-            conn.execute(
-                "INSERT INTO processes(id,trace_id,started_at) VALUES(?1,'fixture',1)",
-                [&attempt],
-            )
-            .unwrap();
-            conn.execute(
-                "UPDATE runs SET lf_process_id=?2,run_start='{\"index\":0}' WHERE task_id=?1",
-                rusqlite::params![child.as_str(), attempt.as_str()],
-            )
-            .unwrap();
-        }
-        let record =
-            serde_json::json!({"id": attempt.as_str(), "cursor": {"index": 1}}).to_string();
-        store
-            .arrive_task_graph(
-                &child,
-                &attempt,
-                "after-explore",
-                Some((&record, "Compare layouts")),
-            )
-            .unwrap();
+        loopflow_storage::test_fixture::park_breakpoint(
+            &store,
+            &child,
+            "after-explore",
+            "Compare layouts",
+        );
         let (notices, updates) = unread(&store, "reader");
         assert_eq!(
             notices,

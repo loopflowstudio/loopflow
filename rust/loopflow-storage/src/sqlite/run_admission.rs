@@ -341,7 +341,7 @@ impl SqliteStore {
                 None,
                 None,
             )?;
-            launch.insert_in(&tx, task, run.as_str())?;
+            launch.insert_in(&tx, Some(task), run.as_str())?;
         }
         tx.commit()?;
         Ok(changed)

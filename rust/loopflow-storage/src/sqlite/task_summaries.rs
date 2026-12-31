@@ -188,18 +188,9 @@ mod tests {
                 paths: Vec::new(),
             }],
         };
-        store
-            .record_graph(
-                &graph,
-                &compiled,
-                Some(&task),
-                &start,
-                None,
-                None,
-                None,
-                None,
-            )
-            .unwrap();
+        let mut launch = crate::test_fixture::graph_launch(&graph, "polish");
+        launch.compiled = compiled;
+        store.record_graph(&launch, Some(&task), None).unwrap();
         for pass in 0..=2 {
             store
                 .record_graph_step(

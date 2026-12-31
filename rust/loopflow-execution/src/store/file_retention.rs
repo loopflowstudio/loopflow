@@ -916,31 +916,15 @@ mod tests {
         // Seed one active Graph and one ended Graph, one active Session with live agent and one ended Session.
         let active_graph = LfProcessId::new();
         let ended_graph = LfProcessId::new();
-        let compiled = loopflow_execution_compiled();
-        store
-            .record_graph(
-                &active_graph,
-                &compiled,
-                None,
-                &ExecutionStart::reserved(now - 100),
-                None,
-                Some("/active/checkout"),
-                None,
-                None,
-            )
-            .unwrap();
-        store
-            .record_graph(
-                &ended_graph,
-                &compiled,
-                None,
-                &ExecutionStart::reserved(now - 500),
-                None,
-                Some("/ended/checkout"),
-                None,
-                None,
-            )
-            .unwrap();
+        for (id, started, cwd) in [
+            (&active_graph, now - 100, "/active/checkout"),
+            (&ended_graph, now - 500, "/ended/checkout"),
+        ] {
+            let mut launch = loopflow_storage::test_fixture::graph_launch(id, "probe");
+            launch.started = ExecutionStart::reserved(started);
+            launch.cwd = Some(cwd.into());
+            store.record_graph(&launch, None, None).unwrap();
+        }
         store
             .finish_run(
                 loopflow_storage::graph_process::RunOwner::GraphRun,
@@ -1120,9 +1104,5 @@ mod tests {
         assert!(!stale_creation.exists());
         assert!(!stale_admission.exists());
         assert!(active_admission.exists());
-    }
-
-    fn loopflow_execution_compiled() -> loopflow_storage::graph::CompiledGraph {
-        crate::graph::compiled::compile("probe", &[])
     }
 }

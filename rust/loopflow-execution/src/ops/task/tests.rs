@@ -221,24 +221,13 @@ fn task_decision_preserves_unknown_history_and_live_process_protection() {
         .unwrap();
     // A Graph run in the checkout that recorded no OS process: its liveness is unknown.
     let graph = loopflow_model::id::LfProcessId::new();
+    let mut launch = loopflow_storage::test_fixture::graph_launch(&graph, "historical");
+    launch.started.started_at = time::OffsetDateTime::now_utc().unix_timestamp();
+    launch.cwd = Some(fixture.task.worktree().unwrap().display().to_string());
     fixture
         .store
         .sqlite
-        .record_graph(
-            &graph,
-            &loopflow_storage::graph::CompiledGraph {
-                name: "historical".into(),
-                steps: vec![],
-            },
-            None,
-            &loopflow_storage::graph_process::ExecutionStart::reserved(
-                time::OffsetDateTime::now_utc().unix_timestamp(),
-            ),
-            None,
-            Some(&fixture.task.worktree.as_ref().unwrap().to_string_lossy()),
-            None,
-            None,
-        )
+        .record_graph(&launch, None, None)
         .unwrap();
     let session = fixture.store.sqlite.test_session(
         "reserved-session",
@@ -709,22 +698,13 @@ fn a_dead_graph_is_history_while_a_live_graph_process_retains_the_checkout() {
     // A reboot proves stale execution exited without settling the Graph.
     let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let stale = loopflow_model::id::LfProcessId::new();
+    let mut launch = loopflow_storage::test_fixture::graph_launch(&stale, "code");
+    launch.started.started_at = now - 100;
+    launch.cwd = Some(worktree);
     fixture
         .store
         .sqlite
-        .record_graph(
-            &stale,
-            &loopflow_storage::graph::CompiledGraph {
-                name: "code".into(),
-                steps: vec![],
-            },
-            None,
-            &loopflow_storage::graph_process::ExecutionStart::reserved(now - 100),
-            None,
-            Some(&worktree),
-            None,
-            None,
-        )
+        .record_graph(&launch, None, None)
         .unwrap();
     let session = fixture
         .store

@@ -8,12 +8,12 @@ pub fn graph_log_path(id: &str) -> std::path::PathBuf {
 
 /// A detached launch's output after releasing its launcher.
 #[derive(Debug)]
-pub struct PendingLog {
-    pub file: std::fs::File,
+pub struct LaunchLog {
+    file: std::fs::File,
     pub path: std::path::PathBuf,
 }
 
-impl PendingLog {
+impl LaunchLog {
     pub fn open(name: &str) -> Result<Self> {
         use std::os::unix::fs::OpenOptionsExt;
         let path = graph_log_path(name);
@@ -27,16 +27,15 @@ impl PendingLog {
             .with_context(|| format!("could not open the Graph log {}", path.display()))?;
         Ok(Self { file, path })
     }
-}
 
-/// Hand the launcher its last lines, keep this run's own output in the log
-/// from here on, and let the launcher go.
-pub fn release_launcher(log: &std::fs::File) -> Result<()> {
-    use std::io::Write;
-    std::io::stdout().flush()?;
-    std::io::stderr().flush()?;
-    crate::terminal_output::redirect(log, 1)?;
-    crate::terminal_output::redirect(log, 2)?;
-    crate::os_process::detached::release();
-    Ok(())
+    /// Flush the announcement before redirecting further output to the log.
+    pub fn release_launcher(self) -> Result<()> {
+        use std::io::Write;
+        std::io::stdout().flush()?;
+        std::io::stderr().flush()?;
+        crate::terminal_output::redirect(&self.file, 1)?;
+        crate::terminal_output::redirect(&self.file, 2)?;
+        crate::os_process::detached::release();
+        Ok(())
+    }
 }

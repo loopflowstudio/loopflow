@@ -696,10 +696,8 @@ pub enum TaskGraphPosition {
         #[serde(deserialize_with = "Option::deserialize")]
         blocker: Option<String>,
     },
-    /// `lf task run` (`lf_process_id`) carries the Task on from `step`, and
-    /// runs `at`. `running` is read from that Process: a run that ended
-    /// without arriving stopped, and the next `lf work run` starts it again
-    /// at `at`; the steps before it stay done.
+    /// `lf_process_id` names the cursor claim. Open attempts and launched
+    /// steps determine `running`. A stopped Run resumes at `at`.
     Run {
         step: String,
         at: String,

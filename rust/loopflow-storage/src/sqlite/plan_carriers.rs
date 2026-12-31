@@ -4802,21 +4802,10 @@ mod tests {
             .unwrap();
         let owner = WorkId::from(&shared);
         let graph = loopflow_model::id::LfProcessId::new();
-        laptop
-            .record_graph(
-                &graph,
-                &crate::graph::CompiledGraph {
-                    name: "code".into(),
-                    steps: Vec::new(),
-                },
-                Some(&mine),
-                &crate::graph_process::ExecutionStart::reserved(1),
-                Some(REPO),
-                Some(REPO),
-                None,
-                None,
-            )
-            .unwrap();
+        let mut launch = crate::test_fixture::graph_launch(&graph, "code");
+        launch.repo = Some(REPO.into());
+        launch.cwd = Some(REPO.into());
+        laptop.record_graph(&launch, Some(&mine), None).unwrap();
         let graph_summary = |store: &SqliteStore| {
             store
                 .graph_process(graph.as_str(), crate::graph_process::Execution::result)

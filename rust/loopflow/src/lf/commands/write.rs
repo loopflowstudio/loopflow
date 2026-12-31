@@ -1374,11 +1374,8 @@ fn update(
     )?)
 }
 
-/// The generation this answer lands on, and where the process carrying the
-/// answered Run starts: the Task's checkout repository here. With no waiting
-/// checkpoint there is nothing to carry, and the answer is read from wherever
-/// this process is. A named generation passes through unread, for the carrier
-/// to refuse; an unnamed one must be found here.
+/// Resolve a waiting checkpoint in its Task checkout. An explicit generation
+/// passes through for the Run process to verify even if the lookup fails.
 fn answer_target(
     work: Option<&WorkId>,
     reply: &CheckpointReplyRequest,
@@ -1433,7 +1430,7 @@ fn carry_checkpoint_reply(
     .chain(["--".into(), reply.run_step_id.to_string()])
     .collect::<Vec<_>>();
     // A continuation uses the owner's settings. Only the answer's attribution
-    // comes from the sender, even if the carrier inherits a caller's environment.
+    // comes from the sender, even if the Run inherits a caller's environment.
     let from = from.map_or_else(String::new, |from| from.to_string());
     Ok(launch::start_with(
         &directory,

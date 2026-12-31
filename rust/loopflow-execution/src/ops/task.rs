@@ -982,16 +982,9 @@ fn continue_from_breakpoint(
         .map(|place| RunStart { place, cursor }))
 }
 
-/// The run this process carried ended; settle a completion its arrival at
-/// `end` requested. A failed request is retried alone with `lf task complete`.
-pub fn task_run_finished(task: &Task) -> OpsResult<()> {
-    block_on_task(async {
-        let store = task_store().await?;
-        settle_pending_completion(&store, &mut task.clone()).await
-    })
-}
-
-async fn settle_pending_completion(store: &SharedStore, task: &mut Task) -> OpsResult<()> {
+/// Settle a completion requested at `end`. A failed request can be retried
+/// independently with `lf work complete`.
+pub async fn settle_pending_completion(store: &SharedStore, task: &mut Task) -> OpsResult<()> {
     if let Some((request, _)) = store
         .sqlite
         .task_completion_pending(&task.id)

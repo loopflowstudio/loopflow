@@ -341,29 +341,19 @@ mod tests {
         let flow = CapturedGraph::load("feature", home.path())
             .unwrap()
             .unwrap();
-        let compiled = crate::graph::compiled::compile("feature", &flow.steps);
         let attempt = LfProcessId::new();
         let step = LfProcessId::new();
         let start = ExecutionStart::reserved(1);
-        store
-            .record_graph(
-                &attempt,
-                &compiled,
-                Some(&work),
-                &start,
-                None,
-                None,
-                None,
-                None,
-            )
-            .unwrap();
+        let mut launch = loopflow_storage::test_fixture::graph_launch(&attempt, "feature");
+        launch.compiled = crate::graph::compiled::compile("feature", &flow.steps);
+        store.record_graph(&launch, Some(&work), None).unwrap();
         let run = store.run_id_for_attempt(&attempt).unwrap().unwrap();
         store
             .record_graph_step(
                 &attempt,
                 &step,
                 &GraphPosition {
-                    key: compiled.steps[0].key,
+                    key: launch.compiled.steps[0].key,
                     iterations: vec![vec![1]],
                 },
                 &start,
@@ -391,7 +381,7 @@ mod tests {
             assert_eq!(detail.status.state, RunState::Running);
             assert_eq!(
                 detail.steps[0].name,
-                format!("{} · pass 2", compiled.steps[0].label)
+                format!("{} · pass 2", launch.compiled.steps[0].label)
             );
         }
         // A reused PID belongs to another process.

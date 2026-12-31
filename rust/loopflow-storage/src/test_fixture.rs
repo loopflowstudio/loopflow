@@ -749,10 +749,7 @@ pub fn seed_adoption_projects(conn: &rusqlite::Connection, repo: &str) {
             SELECT 'task_33333333333333333333333333333333',id,'issue','OPS-1',4,'ops-1' FROM projects WHERE external_project_id='first';").unwrap();
 }
 
-pub fn graph_launch(
-    id: &loopflow_model::id::LfProcessId,
-    name: &str,
-) -> crate::graph_process::GraphLaunch {
+pub fn graph_launch(id: &LfProcessId, name: &str) -> crate::graph_process::GraphLaunch {
     crate::graph_process::GraphLaunch {
         id: id.clone(),
         compiled: crate::graph::CompiledGraph {
@@ -764,4 +761,24 @@ pub fn graph_launch(
         cwd: None,
         held_terminal: None,
     }
+}
+
+/// Simulate a breakpoint arrival, including during a pause that is still draining.
+pub fn park_breakpoint(store: &SqliteStore, task: &WorkId, step: &str, text: &str) -> LfProcessId {
+    let attempt = LfProcessId::new();
+    store
+        .conn
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE runs SET lf_process_id=?2,run_start=json_object('index',0)
+         WHERE task_id=?1 AND is_primary=1 AND replaced_at IS NULL",
+            rusqlite::params![task.as_str(), attempt],
+        )
+        .unwrap();
+    let record = serde_json::json!({"id": attempt, "cursor": {"index": 1}}).to_string();
+    store
+        .arrive_task_graph(task, &attempt, step, Some((&record, text)))
+        .unwrap();
+    attempt
 }

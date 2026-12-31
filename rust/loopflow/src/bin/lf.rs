@@ -2602,7 +2602,7 @@ fn dispatch_here(
             .context("No Work selected")?;
         let directory = loopflow_execution::repo::working_directory()?;
         let repo = selected_task_repository(&cli, &directory, Some(issue))?;
-        return loopflow::lf::commands::graph::carry_task_run(
+        return loopflow::lf::commands::graph::run_task(
             &cli,
             &repo,
             issue,

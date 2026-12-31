@@ -6,7 +6,6 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use loopflow_model::contract::{FlowSelector, RunAdmitRequest, RunAdmitResult, RunState};
 use loopflow_model::id::WorkId;
-use loopflow_storage::graph_process::{GraphLaunch, RunOwner};
 use loopflow_storage::sqlite::creation::{CreationReceipt, RecoveryDisposition};
 use loopflow_storage::sqlite::run_admission::{
     InitialRun, PreparedRunAdmission, PrimaryRun, RunAdmissionIds, KIND,
@@ -15,7 +14,7 @@ use loopflow_storage::sqlite::{Auto, SqliteStore};
 use loopflow_storage::work::task::Task;
 
 use crate::engine::{creation, Error, ErrorCode};
-use crate::journal;
+use crate::ops::graph_process;
 use crate::ops::task::{self, definitions::DefinitionRoot, pause, TaskProcessOptions};
 use crate::ops::workspace::{self, CheckoutSource};
 use crate::store::task_work::decode_row;
@@ -35,7 +34,7 @@ pub struct Admission {
 }
 
 impl Admission {
-    pub fn registered(&self) -> Result<RunAdmitResult> {
+    pub fn complete(&self) -> Result<RunAdmitResult> {
         self.store
             .sqlite
             .advance_creation(&self.request, "complete", None)?;
@@ -45,26 +44,6 @@ impl Admission {
     pub fn answer(&self) -> Result<RunAdmitResult> {
         project(&self.store.sqlite, &self.request, &self.task.id, &self.ids)
     }
-}
-
-fn launch(
-    graph: &crate::task_graph::CapturedGraph,
-    repo: &Path,
-    cwd: &Path,
-) -> Result<GraphLaunch> {
-    let (id, started) = journal::current_lf_process_id()
-        .zip(journal::current_execution_start())
-        .context("a Run requires a registered Process")?;
-    let compiled = crate::graph::compiled::compile(&graph.name, &graph.steps);
-    journal::mark_run_owner(RunOwner::GraphRun);
-    Ok(GraphLaunch {
-        id,
-        started,
-        compiled,
-        repo: Some(repo.display().to_string()),
-        cwd: Some(cwd.display().to_string()),
-        held_terminal: crate::transport::held_in(),
-    })
 }
 
 /// Resolve the same target before launch and under its creation lock.
@@ -314,8 +293,13 @@ fn recover(sqlite: &SqliteStore, repo: &Path, task: &Task, ids: &RunAdmissionIds
         return Ok(false);
     }
     let ownership = crate::store::ownership::acquire(sqlite, sqlite.task_scope(&task.id)?)?;
-    let graph = serde_json::from_str(&primary.graph)?;
-    let attempt = launch(&graph, repo, task.worktree()?)?;
+    let graph: crate::task_graph::CapturedGraph = serde_json::from_str(&primary.graph)?;
+    let attempt = graph_process::launch(
+        &graph.name,
+        &graph.steps,
+        Some(repo.display().to_string()),
+        task.worktree()?,
+    )?;
     if !sqlite.reattach_admitted_run(&task.id, &ids.run_id, &old.id, &attempt, &ownership)? {
         return Err(replaced().into());
     }
@@ -452,6 +436,11 @@ pub(super) fn initial_run(
     };
     Ok(InitialRun::Attempt {
         cursor: serde_json::to_string(&start.cursor)?,
-        launch: Box::new(launch(graph, repo, cwd)?),
+        launch: Box::new(graph_process::launch(
+            &graph.name,
+            &graph.steps,
+            Some(repo.display().to_string()),
+            cwd,
+        )?),
     })
 }

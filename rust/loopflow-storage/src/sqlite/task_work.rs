@@ -272,7 +272,7 @@ pub(super) fn start_run_in(
     else {
         return Ok(false);
     };
-    launch.insert_in(tx, task, &run)?;
+    launch.insert_in(tx, Some(task), &run)?;
     if let Some(previous) = previous {
         tx.execute(
             "UPDATE run_attempts SET continued_by=?2
@@ -1215,17 +1215,12 @@ mod tests {
             session.cwd = cwd.into();
             store.create_session_prepared(session, None).unwrap().id
         };
-        let graph = crate::graph::CompiledGraph {
-            name: "proof".into(),
-            steps: vec![],
-        };
         let run = |cwd: &str, started_by: Option<&LfSessionId>| {
             let id = LfProcessId::new();
-            let mut start = crate::graph_process::ExecutionStart::reserved(1);
-            start.caller_session = started_by.cloned();
-            store
-                .record_graph(&id, &graph, None, &start, None, Some(cwd), None, None)
-                .unwrap();
+            let mut launch = crate::test_fixture::graph_launch(&id, "proof");
+            launch.started.caller_session = started_by.cloned();
+            launch.cwd = Some(cwd.into());
+            store.record_graph(&launch, None, None).unwrap();
             id
         };
         checkout(&first);
@@ -1353,24 +1348,11 @@ mod tests {
         };
         assert_eq!(session(&claude.join("src")), None);
         assert_eq!(session(&shared_src), Some(lower.clone()));
-        let graph = crate::graph::CompiledGraph {
-            name: "proof".into(),
-            steps: vec![],
-        };
         let run = |cwd: &std::path::Path| {
             let id = LfProcessId::new();
-            store
-                .record_graph(
-                    &id,
-                    &graph,
-                    None,
-                    &crate::graph_process::ExecutionStart::reserved(1),
-                    None,
-                    Some(cwd.to_str().unwrap()),
-                    None,
-                    None,
-                )
-                .unwrap();
+            let mut launch = crate::test_fixture::graph_launch(&id, "proof");
+            launch.cwd = Some(cwd.to_str().unwrap().into());
+            store.record_graph(&launch, None, None).unwrap();
             store
                 .graph_process(id.as_str(), crate::graph_process::Execution::result)
                 .unwrap()
@@ -1706,15 +1688,10 @@ mod tests {
                 graphs.push((LfProcessId::new(), cwd, owner));
             }
         }
-        let graph = crate::graph::CompiledGraph {
-            name: "proof".into(),
-            steps: vec![],
-        };
         for (id, cwd, owner) in &graphs {
-            let start = crate::graph_process::ExecutionStart::reserved(1);
-            store
-                .record_graph(id, &graph, *owner, &start, None, Some(cwd), None, None)
-                .unwrap();
+            let mut launch = crate::test_fixture::graph_launch(id, "proof");
+            launch.cwd = Some((*cwd).into());
+            store.record_graph(&launch, *owner, None).unwrap();
         }
         let latest = store.latest_task_graphs(&[&task, &sibling, &idle]).unwrap();
         for id in [&task, &sibling, &idle] {

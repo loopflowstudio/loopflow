@@ -1605,23 +1605,7 @@ fn breakpoint_arrival_scoping_lifecycle_and_query_plans() {
         .take_up_task_graph(&task, r#"{"name":"feature","steps":[]}"#)
         .unwrap();
 
-    let park = |step: &str, text: &str| -> LfProcessId {
-        let attempt = LfProcessId::new();
-        {
-            let conn = store.conn.lock().unwrap();
-            conn.execute(
-                "UPDATE runs SET lf_process_id=?2,run_start='{\"index\":0}' WHERE task_id=?1",
-                params![task.as_str(), attempt.as_str()],
-            )
-            .unwrap();
-        }
-        let record =
-            serde_json::json!({"id": attempt.as_str(), "cursor": {"index": 1}}).to_string();
-        store
-            .arrive_task_graph(&task, &attempt, step, Some((&record, text)))
-            .unwrap();
-        attempt
-    };
+    let park = |step, text| crate::test_fixture::park_breakpoint(&store, &task, step, text);
 
     // 1. Arrival before primary creation.
     let first = park("after-explore", "First visit: scratch/explore.html");

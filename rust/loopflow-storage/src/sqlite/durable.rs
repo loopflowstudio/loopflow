@@ -13,13 +13,6 @@ use loopflow_model::id::{WaveId, WorkId};
 use super::SqliteStore;
 
 impl SqliteStore {
-    /// A carrier may launch only after its Task's hold was lifted.
-    pub fn require_task_launch(&self, task: &WorkId) -> StoreResult<()> {
-        let mut connection = self.conn.lock().expect("store mutex poisoned");
-        let conn = connection.savepoint()?;
-        require_task_launch_in(&conn, task)
-    }
-
     /// An explicit run can take up a settled hold.
     pub fn require_task_run(&self, task: &WorkId) -> StoreResult<()> {
         let mut connection = self.conn.lock().expect("store mutex poisoned");

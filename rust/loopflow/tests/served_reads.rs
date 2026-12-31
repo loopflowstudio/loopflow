@@ -4348,6 +4348,74 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
 }
 
 #[test]
+fn work_review_finds_the_repository_conversations_page_in_its_unbound_workspace() {
+    use loopflow::lf::commands::read::Read;
+    use loopflow_model::contract::{FleetState, WorkDetail, WorkReview};
+
+    let home = tempfile::tempdir().unwrap();
+    let _env = EnvGuard::with_home(&[], Some(home.path()));
+    std::env::set_var("LF_HOME", home.path().canonicalize().unwrap());
+    let repo = TestRepo::new();
+    repo.create_file(".lf/config.yaml", "default_agent: codex\n");
+    repo.stage_all();
+    repo.commit("Repository conversation");
+    let cli = |args: &[&str]| read(repo.path(), home.path(), args, None);
+    let session: Value = serde_json::from_str(&cli(&[
+        "session",
+        "resume",
+        "--repository",
+        "--prepare",
+        "--json",
+    ]))
+    .unwrap();
+    let repository = repository_work(home.path(), repo.path());
+    let cwd = Path::new(session["cwd"].as_str().unwrap());
+    let source = ".lf/scratch/overview.page.html";
+    fs::create_dir_all(cwd.join(".lf/scratch")).unwrap();
+    fs::write(cwd.join(source), "<h1>Repository overview</h1>").unwrap();
+    read(
+        cwd,
+        home.path(),
+        &["page", "build", source, "--base", "HEAD"],
+        None,
+    );
+
+    let _server = Server::start(repo.path(), home.path());
+    let fleet: FleetState = serde_json::from_str(&cli(&["machine", "state", "--json"])).unwrap();
+    let machine = fleet.machines[0].reading.held().unwrap();
+    assert!(machine.unbound_sessions.is_empty());
+    let execution = machine
+        .works
+        .iter()
+        .find(|w| w.work_id == repository)
+        .unwrap();
+    assert_eq!(execution.sessions.len(), 1);
+    assert_eq!(
+        execution.sessions[0].id.as_str(),
+        session["id"].as_str().unwrap()
+    );
+    let workspace = &machine.unbound_workspaces[0];
+    assert_eq!(
+        execution.sessions[0].workspace_id.as_ref(),
+        Some(&workspace.id)
+    );
+    let detail: WorkDetail = serde_json::from_value(server_read(Read::WorkShow {
+        work_id: repository.clone(),
+    }))
+    .unwrap();
+    assert_eq!(detail.execution.unwrap().sessions, execution.sessions);
+
+    let review: WorkReview =
+        serde_json::from_str(&cli(&["work", "review", repository.as_str(), "--json"])).unwrap();
+    assert_eq!(review.pages.len(), 1);
+    let page = &review.pages[0];
+    assert_eq!(page.work_id, repository);
+    assert_eq!(page.workspace_id, workspace.id);
+    assert_eq!(page.path, ".lf/scratch/overview.html");
+    assert_eq!(page.title.as_deref(), Some("Repository overview"));
+}
+
+#[test]
 fn work_review_joins_live_pages_synced_landings_and_filed_follow_ups() {
     use loopflow::lf::commands::{read::Read, write::Write};
     use loopflow_model::contract::{FollowUpKind, WorkFollows, WorkReview};

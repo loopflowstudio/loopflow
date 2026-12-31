@@ -257,6 +257,26 @@ struct WorkStoreTests {
 
     }
 
+    @Test func repositoryConversationAppearsOnItsWorkAndLeavesUnboundSessions() async throws {
+        let fixture = try WorkFixtureTransport()
+        let local = await fixture.localMachine()
+        let before = await fixture.snapshot()
+        let works = try #require(before.work?.works)
+        let repo = try #require(works.first(where: \.isRepository)?.id)
+        let state = try #require(before.machines[local]?.state)
+        let session = try #require(state.unboundSessions.first)
+        let workspace = try #require(state.unboundWorkspaces.first)
+        let address = WorkTreeProjection.SessionAddress(machine: local, id: session.id)
+
+        try await fixture.setSessionWorkspace(workspace.id, for: session.id, on: local)
+        try await fixture.bindSession(session.id, on: local, to: repo)
+        let tree = WorkTreeProjection(works: works, machines: await fixture.snapshot().machines)
+        #expect(tree.chatSessions(for: .work(repo)) == [address])
+        let files = try #require(tree.checkouts(for: .session(machineId: local, id: session.id)).first)
+        #expect(tree.pageOwner(files, asking: tree.work(for: address)) == repo)
+        #expect(!tree.unboundSessions.contains { $0.machine == local && $0.value.id == session.id })
+    }
+
     @Test(.timeLimit(.minutes(1)))
     func cachedAndPreparedSessionsAreReadableWithoutCountingAsLive() async throws {
         let fixture = try WorkFixtureTransport()

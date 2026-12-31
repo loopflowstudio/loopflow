@@ -61,6 +61,27 @@ public final class SessionChatModel {
         }
     }
 
+    struct SavedViewport {
+        let target: ChatTimelineTarget
+        let deltaY: CGFloat
+    }
+
+    struct TurnPatch: Equatable, Sendable {
+        let baseCommit: String
+        let headCommit: String?
+        let binary: Bool
+        let truncated: Bool
+        let files: [ReviewFile]
+
+        init(_ snapshot: TaskDiffSnapshot) {
+            baseCommit = snapshot.baseCommit
+            headCommit = snapshot.headCommit
+            binary = snapshot.binary
+            truncated = snapshot.truncated
+            files = ReviewDiff.parse(snapshot.patch).files
+        }
+    }
+
     /// The displayed transcript. A served unreadable source also leaves its last usable rows here.
     public private(set) var reading: Reading<ChatTranscript> = .loading
     /// A live answer can update Session metadata even when its provider rows are unreadable.
@@ -145,7 +166,7 @@ public final class SessionChatModel {
         didSet { if oldValue != lastVisibleKey { reportReadingPlace() } }
     }
     var restoringPlace: ChatItemKey?
-    @ObservationIgnored var chatViewport: (offset: CGFloat, contentSize: CGSize)?
+    @ObservationIgnored var chatViewport: SavedViewport?
     @ObservationIgnored var tuiEntry: (offset: Int, atBottom: Bool)?
     @ObservationIgnored private var localReadingSavedAt: Date?
     @ObservationIgnored private var lastReportedPlace: ChatItemKey?
@@ -157,8 +178,9 @@ public final class SessionChatModel {
     private(set) var timelineRevision = UUID()
     private(set) var disclosureRevision = UUID()
     private(set) var expandedKeys: Set<ChatItemKey> = []
-    private var expandedDiffs: Set<SessionTurnDiff.ID> = []
     private var expandedWorkKeys: Set<ChatItemKey> = []
+    private(set) var turnDiffs = Reading<[SessionTurnDiff]>.loading
+    private(set) var openDiffs: [SessionTurnDiff.ID: Reading<TurnPatch>] = [:]
     @ObservationIgnored private var presentKeys: Set<ChatItemKey> = []
 
     private(set) var find: ChatFindState?
@@ -468,14 +490,34 @@ public final class SessionChatModel {
         }
     }
 
-    func toggleExpanded(_ id: SessionTurnDiff.ID) {
-        disclose {
-            if expandedDiffs.remove(id) == nil { expandedDiffs.insert(id) }
+    func apply(turnDiffs next: Reading<[SessionTurnDiff]>) {
+        guard !next.isLoading else { return }
+        let resolved: Reading<[SessionTurnDiff]>
+        if let reason = next.failure, next.value == nil {
+            resolved = turnDiffs.failed(reason)
+        } else {
+            resolved = next
+        }
+        if resolved != turnDiffs { turnDiffs = resolved }
+
+        // An interval outside the loaded transcript page can still be open.
+        guard let intervals = next.current, !openDiffs.isEmpty else { return }
+        let retained = Set(intervals.map(\.id))
+        for id in openDiffs.keys where !retained.contains(id) {
+            openDiffs.removeValue(forKey: id)
         }
     }
 
-    func isExpanded(_ id: SessionTurnDiff.ID) -> Bool {
-        expandedDiffs.contains(id)
+    func toggleExpanded(_ id: SessionTurnDiff.ID) {
+        disclose {
+            openDiffs[id] = openDiffs[id] == nil ? .loading : nil
+        }
+    }
+
+    func apply(_ patch: Reading<TurnPatch>, for id: SessionTurnDiff.ID) {
+        guard let existing = openDiffs[id] else { return }
+        let resolved = patch.failure.map(existing.failed) ?? patch
+        if resolved != existing { openDiffs[id] = resolved }
     }
 
     func isExpanded(_ burst: ChatTimelineProjection.WorkBurst) -> Bool {

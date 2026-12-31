@@ -3,22 +3,57 @@ import LoopflowDesign
 import AppKit
 import SwiftUI
 
-struct TranscriptScroll: NSViewRepresentable {
-    private let markers = NSHashTable<NSView>.weakObjects()
+@MainActor
+struct TranscriptScroll {
+    private let markers = NSHashTable<MarkerView>.weakObjects()
 
-    func makeNSView(context: Context) -> NSView {
-        let marker = NSView()
-        markers.add(marker)
-        return marker
+    private final class MarkerView: NSView {
+        var target: ChatTimelineTarget?
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 
-    func updateNSView(_ view: NSView, context: Context) {}
+    func marker(for target: ChatTimelineTarget? = nil) -> some View {
+        Marker(target: target, markers: markers)
+    }
+
+    private struct Marker: NSViewRepresentable {
+        let target: ChatTimelineTarget?
+        let markers: NSHashTable<MarkerView>
+
+        func makeCoordinator() -> NSHashTable<MarkerView> { markers }
+
+        func makeNSView(context: Context) -> MarkerView {
+            let view = MarkerView()
+            markers.add(view)
+            return view
+        }
+
+        func updateNSView(_ view: MarkerView, context: Context) { view.target = target }
+
+        static func dismantleNSView(_ view: MarkerView, coordinator: NSHashTable<MarkerView>) {
+            coordinator.remove(view)
+        }
+    }
+
+    var viewport: SessionChatModel.SavedViewport? {
+        guard let scroll = mountedScrollView else { return nil }
+        scroll.layoutSubtreeIfNeeded()
+        let clip = scroll.contentView
+        // The topmost visible row has the largest distance from its top to the clip's top.
+        return markers.allObjects.lazy.compactMap { view -> SessionChatModel.SavedViewport? in
+            guard view.enclosingScrollView === scroll, let target = view.target else { return nil }
+            let row = view.convert(view.bounds, to: clip)
+            guard clip.bounds.intersects(row) else { return nil }
+            let deltaY = clip.isFlipped ? clip.bounds.minY - row.minY : row.maxY - clip.bounds.maxY
+            return .init(target: target, deltaY: deltaY)
+        }.max { $0.deltaY < $1.deltaY }
+    }
 
     func scrollView(in window: NSWindow) -> NSScrollView? {
         markers.allObjects.first { $0.window === window }?.enclosingScrollView
     }
 
-    var mountedScrollView: NSScrollView? {
+    private var mountedScrollView: NSScrollView? {
         if let window = NSApp?.keyWindow, let scroll = scrollView(in: window) { return scroll }
         return markers.allObjects.lazy.first { $0.window != nil && $0.enclosingScrollView != nil }?.enclosingScrollView
     }
@@ -26,23 +61,8 @@ struct TranscriptScroll: NSViewRepresentable {
 
 extension SessionChatModel {
     public func saveChatViewport() {
-        chatViewport = nil
         tuiEntry = nil
-        guard !isFollowingLatest, let scroll = transcriptScroll.mountedScrollView,
-              let contentSize = scroll.documentView?.frame.size else { return }
-        let clip = scroll.contentView
-        let offset = clip.isFlipped
-            ? clip.bounds.minY - clip.documentRect.minY
-            : clip.documentRect.maxY - clip.bounds.maxY
-        chatViewport = (offset, contentSize)
-    }
-
-    /// The raw item key is still the reading place if the Chat layout changes.
-    func takeChatOffset() -> CGFloat? {
-        defer { chatViewport = nil }
-        guard let chatViewport,
-              transcriptScroll.mountedScrollView?.documentView?.frame.size == chatViewport.contentSize else { return nil }
-        return chatViewport.offset
+        chatViewport = isFollowingLatest ? nil : transcriptScroll.viewport
     }
 
     public func terminalReadingMatch() -> ((String) -> Bool)? {
@@ -73,7 +93,6 @@ extension SessionChatModel {
                 return
             }
             if let text = viewport(), let key = itemMatchingViewport(text) {
-                chatViewport = nil
                 setFollowingLatest(false)
                 restoringPlace = key
                 return
@@ -144,11 +163,7 @@ extension SessionChatModel {
 #else
 import SwiftUI
 
-struct TranscriptScroll: View {
-    var body: some View { EmptyView() }
-}
-
-extension SessionChatModel {
-    func takeChatOffset() -> CGFloat? { nil }
+struct TranscriptScroll {
+    func marker(for target: ChatTimelineTarget? = nil) -> some View { EmptyView() }
 }
 #endif

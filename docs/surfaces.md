@@ -739,10 +739,11 @@ pointer or scrolling dismisses the hint immediately.
   preview keeps everything above the tapped trigger pinned in place—expanding
   while following latest pauses auto-follow instead of snapping back down, and
   **Load more** continues the text from where its button sat.
-- Scroll up to a reply in **Chat** and press **⌘⇧G**. **TUI** looks for
-  that passage in recent scrollback. Press **⌘⇧G** again without scrolling
-  to return to the same spot. If a collapsed diff or another layout change
-  moved the text, Chat returns to the last message you saw.
+- Scroll up to a reply or an open checkout diff in **Chat** and press **⌘⇧G**.
+  **TUI** looks for the nearby passage in recent scrollback. Press **⌘⇧G**
+  again without scrolling to return to the same spot—open checkout diffs stay
+  loaded and return to the same lines. If that row or snapshot is no longer in
+  the loaded list, Chat returns to the last message you saw.
   Scroll elsewhere in TUI to open the matching turn in Chat, or scroll
   to the bottom to follow the latest reply. Switching back to a scrolled-up
   TUI or focusing it keeps your place.
@@ -752,11 +753,11 @@ pointer or scrolling dismisses the hint immediately.
   has aged past the loaded tail, Chat opens detached with **Latest**). Primary
   Desktop windows open each Session back in **Chat**; repository windows also
   restore their saved Chat-or-TUI mode. Headless Sessions always
-  open in Chat and still restore their reading place. Expanded rows and stashed
-  drafts stay in memory for the current Desktop session, surviving pane zoom,
-  hide, and Work switches. If every Desktop window showing a Chat is minimized
-  or covered, Chat stays connected and draws the newest transcript when you
-  return.
+  open in Chat and still restore their reading place. Expanded rows, open
+  checkout diffs, and stashed drafts stay in memory for the current Desktop
+  session, surviving pane zoom, hide, and Work switches. If every Desktop
+  window showing a Chat is minimized or covered, Chat stays connected and draws
+  the newest transcript when you return.
 - Switch transcript **Activity** between **Grouped**, **Full**, and **Essential**
   in the pane’s **…** menu, **Settings → General**, the **View → Activity**
   menu, **⌘⇧D**, or `v` while reading (the setting applies across Sessions and

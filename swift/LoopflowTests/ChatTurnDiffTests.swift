@@ -191,3 +191,13 @@ func turnDiffInterval(at time: Int, turn: ChatItemKey? = nil, files: Int = 1, re
     "turn":\(String(decoding: turnData, as: UTF8.self))}
     """.utf8))
 }
+
+func checkoutPatch(lines: Int) throws -> TaskDiffSnapshot {
+    let patch = "diff --git a/main.swift b/main.swift\n--- a/main.swift\n+++ b/main.swift\n@@ -0,0 +1,\(lines) @@\n"
+        + (1...lines).map { "+let value\($0) = \($0)\n" }.joined()
+    let data = try JSONSerialization.data(withJSONObject: [
+        "base_commit": "base", "head_commit": "head", "identifier": "LOO-1", "work_id": "task_1",
+        "path": "main.swift", "patch": patch, "binary": false, "truncated": false,
+    ])
+    return try JSONDecoder().decode(TaskDiffSnapshot.self, from: data)
+}

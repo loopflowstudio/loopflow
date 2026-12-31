@@ -187,11 +187,7 @@ struct NoticePill: View {
         return VStack(alignment: .leading, spacing: Spacing.xs) {
             HStack(spacing: Spacing.md) {
                 Text(notice.text)
-                    #if os(iOS)
                     .lineLimit(3)
-                    #else
-                    .lineLimit(notice.machine == nil ? 1 : 2)
-                    #endif
                     .accessibilityIdentifier("notice")
                 if let action = notice.action {
                     Button(action.title) {
@@ -200,12 +196,12 @@ struct NoticePill: View {
                     }
                     #if os(iOS)
                     .buttonStyle(LoopflowButtonStyle(.quiet))
-                    .layoutPriority(1)
                     #else
                     .buttonStyle(.plain)
                     .fontWeight(.semibold)
                     .foregroundStyle(palette.success)
                     #endif
+                    .layoutPriority(1)
                     .help(action.help ?? action.title)
                     .accessibilityIdentifier("notice-action")
                 }
@@ -231,7 +227,7 @@ struct NoticePill: View {
         .ground(.surfaceElement, in: shape)
         .overlay(shape.strokeBorder(palette.border, lineWidth: 1))
         .environment(\.palette, palette) // The Desktop panel has its own hosting view.
-        .modifier(NoticeHold(notice: notice, center: center))
+        .modifier(NoticeHold(id: notice.id, center: center))
         .onDisappear { center.setHeld(false, for: notice.id) }
     }
 }

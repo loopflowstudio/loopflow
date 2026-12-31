@@ -1,0 +1,87 @@
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-31 01:15:26.515.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-31 01:15:26.519.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-31 01:15:26.519.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-31 01:15:26.519.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.005) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Design discipline" started.
+◇ Test "The design module owns visuals independently of app and renderer modules" started.
+✔ Test "The design module owns visuals independently of app and renderer modules" passed after 0.196 seconds.
+◇ Test "No view draws a leading-edge stripe" started.
+✔ Test "No view draws a leading-edge stripe" passed after 2.394 seconds.
+◇ Test "Shared and app views set every font from the ramp" started.
+✔ Test "Shared and app views set every font from the ramp" passed after 12.711 seconds.
+◇ Test "Failure callouts preserve guidance and diagnostics" started.
+✔ Test "Failure callouts preserve guidance and diagnostics" passed after 6.230 seconds.
+◇ Test "Plain UI strings omit Markdown backticks" started.
+✔ Test "Plain UI strings omit Markdown backticks" passed after 0.725 seconds.
+◇ Test "LoopflowMac draws every empty or failed pane as StateView" started.
+✔ Test "LoopflowMac draws every empty or failed pane as StateView" passed after 0.233 seconds.
+◇ Test "Font sizes, padding, spacing and radii use design tokens" started.
+✔ Test "Font sizes, padding, spacing and radii use design tokens" passed after 3.056 seconds.
+◇ Test "Shared and app views draw buttons from LoopflowButtonStyle" started.
+✔ Test "Shared and app views draw buttons from LoopflowButtonStyle" passed after 0.884 seconds.
+◇ Test "Desktop and Mobile Work views compose strictly from shared Design controls" started.
+✔ Test "Desktop and Mobile Work views compose strictly from shared Design controls" passed after 0.544 seconds.
+◇ Test "InputField owns SwiftUI text input with one external Mobile selection tint caller" started.
+✔ Test "InputField owns SwiftUI text input with one external Mobile selection tint caller" passed after 5.603 seconds.
+◇ Test "Work frame composition uses the scaffold and framed panes" started.
+✔ Test "Work frame composition uses the scaffold and framed panes" passed after 4.994 seconds.
+◇ Test "Serif is reserved for reading pages and repository titles" started.
+✔ Test "Serif is reserved for reading pages and repository titles" passed after 0.584 seconds.
+◇ Test "Ghostty routes terminal focus through GhosttyMetalView.requestFocus" started.
+✔ Test "Ghostty routes terminal focus through GhosttyMetalView.requestFocus" passed after 0.098 seconds.
+◇ Test "Phone views draw buttons, states and spacing from the shared design" started.
+✔ Test "Phone views draw buttons, states and spacing from the shared design" passed after 0.259 seconds.
+✔ Suite "Design discipline" passed after 38.520 seconds.
+◇ Suite DesignRatchetTests started.
+◇ Test countsMatchReviewedBaselines() started.
+✔ Test countsMatchReviewedBaselines() passed after 0.232 seconds.
+✔ Suite DesignRatchetTests passed after 0.233 seconds.
+◇ Suite LiveWorkTransportTests started.
+◇ Test batchCompleteAndUndoReopenWorkWithACheckout() started.
+✔ Test batchCompleteAndUndoReopenWorkWithACheckout() passed after 17.284 seconds.
+◇ Test completeParentWithOpenChild(policy:) started.
+◇ Test case passing 1 argument policy → .rehome to completeParentWithOpenChild(policy:) started.
+◇ Test case passing 1 argument policy → .abandon to completeParentWithOpenChild(policy:) started.
+✔ Test completeParentWithOpenChild(policy:) with 2 test cases passed after 28.929 seconds.
+◇ Test completeParentRefreshesAStaleSheetWithoutSettlingAnyChildren() started.
+✔ Test completeParentRefreshesAStaleSheetWithoutSettlingAnyChildren() passed after 14.982 seconds.
+✔ Suite LiveWorkTransportTests passed after 61.200 seconds.
+◇ Suite "Work on another Machine through the phone" started.
+◇ Test thePhoneChangesWorkAnotherMachineOwnsByItsID() started.
+✔ Test thePhoneChangesWorkAnotherMachineOwnsByItsID() passed after 22.175 seconds.
+✔ Suite "Work on another Machine through the phone" passed after 22.176 seconds.
+◇ Suite WorkDesktopNavigationTests started.
+◇ Test batchLifecycleKeepsOnlySuccessfulCompletionsForUndo() started.
+✔ Test batchLifecycleKeepsOnlySuccessfulCompletionsForUndo() passed after 0.050 seconds.
+◇ Test parentQuestionHoldsWholeSelectionAndOnlyLeavesAreUndoable() started.
+✔ Test parentQuestionHoldsWholeSelectionAndOnlyLeavesAreUndoable() passed after 0.010 seconds.
+◇ Test nestedRehomeUsesTheSameAnswerForBothWrites() started.
+✔ Test nestedRehomeUsesTheSameAnswerForBothWrites() passed after 0.011 seconds.
+◇ Test selectedChildCompletesFirstOrPromptsOnFailure(fail:) started.
+◇ Test case passing 1 argument fail → false to selectedChildCompletesFirstOrPromptsOnFailure(fail:) started.
+◇ Test case passing 1 argument fail → true to selectedChildCompletesFirstOrPromptsOnFailure(fail:) started.
+✔ Test selectedChildCompletesFirstOrPromptsOnFailure(fail:) with 2 test cases passed after 0.017 seconds.
+◇ Test mixedDestinationsShareOneChoiceAndKeepTheFailureNotice() started.
+✔ Test mixedDestinationsShareOneChoiceAndKeepTheFailureNotice() passed after 0.020 seconds.
+◇ Test abandonNeedsANewAnswerForAnUnseenChild() started.
+✔ Test abandonNeedsANewAnswerForAnUnseenChild() passed after 0.016 seconds.
+◇ Test failedCompletionPreviewKeepsTheSelectionAndWritesNothing() started.
+✔ Test failedCompletionPreviewKeepsTheSelectionAndWritesNothing() passed after 0.032 seconds.
+◇ Test unseenGrandchildReopensOnlyTheParentAndKeepsLeafUndo() started.
+✔ Test unseenGrandchildReopensOnlyTheParentAndKeepsLeafUndo() passed after 0.008 seconds.
+✔ Suite WorkDesktopNavigationTests passed after 0.169 seconds.
+◇ Suite WorkReviewTests started.
+◇ Test inlineCompletionAsksBeforeSettlingOpenChildren(merged:) started.
+◇ Test case passing 1 argument merged → false to inlineCompletionAsksBeforeSettlingOpenChildren(merged:) started.
+◇ Test case passing 1 argument merged → true to inlineCompletionAsksBeforeSettlingOpenChildren(merged:) started.
+✔ Test inlineCompletionAsksBeforeSettlingOpenChildren(merged:) with 2 test cases passed after 0.928 seconds.
+◇ Test inlineCompletionKeepsSelectionAndUndoRestoresTheOpenGroup() started.
+✔ Test inlineCompletionKeepsSelectionAndUndoRestoresTheOpenGroup() passed after 0.501 seconds.
+✔ Suite WorkReviewTests passed after 1.430 seconds.
+✔ Test run with 29 tests in 6 suites passed after 123.732 seconds.

@@ -147,16 +147,9 @@ In `LiveWorkTransportTests` against a live local `lf` (`LOOPFLOW_TEST_LF`):
 ## Passes
 
 1. **Built in f0789b95ea.** Protocol 67 write, atomic seen check, typed refusal, CLI and leaf behavior. Focused storage, ops and wire tests passed.
-2. **Built in 184b2be472.** Machine read and schema. Four storage tests, 26 schema tests and the isolated served preview → stale refusal → refresh → Move test passed. Shared examples live in `rust/loopflow-execution/tests/fixtures/dto/server/`. Swift still speaks 66. Include `swift/LoopflowMobile/MobileWorkList.swift` and `swift/LoopflowTests/MobileRemoteWorkTests.swift` in the consumer search.
-3. **Swift wire, transports & iOS compilation.**
-   - Bump `ServerProtocol.revision`/`minRevision` 66 → 67; add `ServerError.openChildren`, `CompletionPreview`/`CompletionParent` (with strict `contractFields`), `TaskChildChoice`, `ServedRead.workCompletion`, and updated `ServedWrite.workComplete`.
-   - Update `WorkTransport` (`completionPreview(_:)`, `completeWork(_:children:) -> (revisions: Revisions?, settledChildren: Bool)`), `LiveWorkTransport`, `WorkFixtureTransport` (with `seen` enforcement + `setMerged` helper), iOS call sites (`WorkListView.swift`, `PendingChangesTests.swift`), and `ServerProtocolTests` round-trips for all new/updated fixtures.
-4. **Desktop `WorkWindow`, `CompleteChildrenSheet` (Finish variant), deletions, live tests, snapshots & docs.**
-   - Rewrite `WorkWindow.triage(.complete, ...)` and `applyTriage` around `completionPreview` and `ServerError.openChildren`; delete `WorkTreeProjection.openChildren` / `rehomeDestination` and `WorkWindow`'s local mirrors.
-   - Update `CompleteChildrenSheet` to read `question.preview` and render the **Finish Children** variant when `preview.allMerged`.
-   - Update `WorkDesktopNavigationTests`, `WorkReviewTests`, and `LiveWorkTransportTests` (adding the live stale-tree preview + unseen-child refusal reopen test); add `complete-children-finish` scene to `OffscreenSnapshotHarnessTests`.
-   - Update `docs/surfaces.md`, `docs/server.md`, and add `release/unreleased/protocol-67-completion-preview.md`.
-   - Run `DesignDisciplineTests|DesignRatchetTests`, `WorkDesktopNavigationTests|ServerProtocolTests|WorkReviewTests`, `LiveWorkTransportTests/completeParent`, and `uv run python scripts/loopflow-dev.py screenshots`, then inspect all three sheet scenes across Loopflow Dark, Loopflow Light, and Terracotta.
+2. **Built in 184b2be472.** Machine read and schema. Four storage tests, 26 schema tests and the isolated served preview → stale refusal → refresh → Move test passed. Shared examples live in `rust/loopflow-execution/tests/fixtures/dto/server/`.
+3. **Built in b7390a489a.** Swift protocol 67 and Mobile choices. All 53 protocol and pending-change tests passed, plus both iOS WorkFeed swipe tests in a disposable Simulator.
+4. **Built in b7390a489a.** Desktop completion and Finish Children. All 29 focused Desktop, design and remote-work tests passed, including a frozen window with two unseen CLI additions and a typed refusal. Inspected all nine standard, batch and Finish sheets under `.lf/scratch/screenshots/desktop-complete-children*.png` across Loopflow Dark, Loopflow Light and Terracotta. Docs and upgrade note were already in e3afe0e04a.
 
 ## Deliberate constraints
 

@@ -2427,11 +2427,6 @@ pub fn task_complete(
                 return Err(refused(reason.clone()));
             }
             if task_work_status(&store, &task).await? == WorkStatus::Done {
-                task = store
-                    .get_task(&task.id)
-                    .await
-                    .map_err(task_error)?
-                    .ok_or_else(|| task_error("completed Task is missing"))?;
                 return Ok(TaskCompletion::Done {
                     task,
                     label,
@@ -2814,8 +2809,20 @@ pub fn completion_pending_text(label: &str, pr: Option<&TaskPr>, error: Option<&
     }
 }
 
-/// Run end and merge observations settle the same durable request.
+enum CompletionTrigger {
+    RunEnd,
+    Merged,
+}
+
 pub async fn settle_pending_completion(store: &SharedStore, task: &mut Task) -> OpsResult<()> {
+    settle_request(store, task, CompletionTrigger::RunEnd).await
+}
+
+async fn settle_request(
+    store: &SharedStore,
+    task: &mut Task,
+    trigger: CompletionTrigger,
+) -> OpsResult<()> {
     let Some((request, _)) = store
         .sqlite
         .task_completion_pending(&task.id)
@@ -2823,7 +2830,7 @@ pub async fn settle_pending_completion(store: &SharedStore, task: &mut Task) -> 
     else {
         return Ok(());
     };
-    let result = settle_completion(store, task, request).await;
+    let result = settle_completion(store, task, request, trigger).await;
     if let Err(error) = &result {
         store
             .sqlite
@@ -2833,29 +2840,43 @@ pub async fn settle_pending_completion(store: &SharedStore, task: &mut Task) -> 
     result
 }
 
-async fn settle_completion(store: &SharedStore, task: &mut Task, request: i64) -> OpsResult<()> {
+async fn settle_completion(
+    store: &SharedStore,
+    task: &mut Task,
+    request: i64,
+    trigger: CompletionTrigger,
+) -> OpsResult<()> {
     use loopflow_storage::sqlite::children::CompletionSettlement;
 
-    if task_work_status(store, task).await? == WorkStatus::Abandoned {
-        return Err(task_error("An abandoned Task cannot be completed"));
-    }
-    let pr =
-        delivery::observe_task_pr(store, task, crate::ops::pr::PrReadFreshness::Cached).await?;
-    if let Some(reason) = store
-        .sqlite
-        .stacked_completion_refusal(pr.as_ref())
-        .map_err(task_error)?
-    {
-        return Err(task_error(reason));
-    }
-    if let Some(hold) = pr.as_ref().and_then(TaskPr::completion_hold) {
-        if matches!(hold, loopflow_model::delivery::CompletionHold::Closed(_)) {
-            return Err(task_error(hold.refusal()));
+    let status = task_work_status(store, task).await?;
+    match trigger {
+        // The caller already observed delivery. The write rechecks it under lock.
+        CompletionTrigger::Merged if status != WorkStatus::Ready => return Ok(()),
+        CompletionTrigger::Merged => {}
+        CompletionTrigger::RunEnd => {
+            if status == WorkStatus::Abandoned {
+                return Err(task_error("An abandoned Task cannot be completed"));
+            }
+            let pr =
+                delivery::observe_task_pr(store, task, crate::ops::pr::PrReadFreshness::Cached)
+                    .await?;
+            if let Some(reason) = store
+                .sqlite
+                .stacked_completion_refusal(pr.as_ref())
+                .map_err(task_error)?
+            {
+                return Err(task_error(reason));
+            }
+            if let Some(hold) = pr.as_ref().and_then(TaskPr::completion_hold) {
+                if matches!(hold, loopflow_model::delivery::CompletionHold::Closed(_)) {
+                    return Err(task_error(hold.refusal()));
+                }
+                return store
+                    .sqlite
+                    .set_completion_error(&task.id, request, None)
+                    .map_err(task_error);
+            }
         }
-        return store
-            .sqlite
-            .set_completion_error(&task.id, request, None)
-            .map_err(task_error);
     }
     match store
         .complete_task(task, request)
@@ -2870,11 +2891,13 @@ async fn settle_completion(store: &SharedStore, task: &mut Task, request: i64) -
             ));
         }
     }
-    *task = store
+    let mut completed = store
         .get_task(&task.id)
         .await
         .map_err(task_error)?
         .ok_or_else(|| task_error("completed Task is missing"))?;
+    completed.observation = task.observation.clone();
+    *task = completed;
     finish_completion(store, task).await
 }
 

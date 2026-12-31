@@ -5,15 +5,18 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
 
-use loopflow_execution::durable::WorkStatus;
+use loopflow_execution::durable::{TaskState, WorkStatus};
 use loopflow_execution::engine::{Error, ErrorCode};
-use loopflow_execution::ops::task::{task_complete, task_snapshot, task_status};
+use loopflow_execution::ops::task::{
+    reconcile_checkout_pr, reconcile_task_pr, task_complete, task_snapshot, task_status,
+    TaskCompletion,
+};
 use loopflow_execution::ops::{
     commit_workflow, current_pr, CommitOptions, CommitPush, NullProgress, OpsError, PrOptions,
 };
 use loopflow_execution::work::task::{
-    GithubObservation, GithubObservationResult, GithubPr, PrMergeMode, PrMergeRequest, PrPhase,
-    PrPresentation, PrPublication,
+    GithubObservation, GithubObservationResult, GithubPr, Observation, PrMergeMode, PrMergeRequest,
+    PrPhase, PrPresentation, PrPublication, TaskEventKind,
 };
 use loopflow_test_support::TestRepo;
 use support::{
@@ -824,7 +827,7 @@ fn manual_merge_observation_preserves_the_task_and_sole_pr() {
         .block_on(task.store.update_task_pr(&pr))
         .expect("mark PR as published");
 
-    loopflow_execution::ops::task::reconcile_checkout_pr(repo.path())
+    reconcile_checkout_pr(repo.path())
         .expect("read PR from GitHub")
         .expect("registered checkout PR");
     let persisted_task = task_status(
@@ -837,10 +840,7 @@ fn manual_merge_observation_preserves_the_task_and_sole_pr() {
     .expect("execution");
     assert!(!persisted_task.status.is_terminal());
     assert!(
-        matches!(
-            persisted_task.observation,
-            loopflow_execution::work::task::Observation::NotRequired
-        ),
+        matches!(persisted_task.observation, Observation::NotRequired),
         "status must not repeat merge reconciliation: {persisted_task:?}"
     );
     let cached_task = task_status(
@@ -852,10 +852,7 @@ fn manual_merge_observation_preserves_the_task_and_sole_pr() {
     .execution
     .expect("execution");
     assert!(
-        matches!(
-            cached_task.observation,
-            loopflow_execution::work::task::Observation::NotRequired
-        ),
+        matches!(cached_task.observation, Observation::NotRequired),
         "partial timing evidence must not degrade Task correctness: {cached_task:?}"
     );
 
@@ -913,7 +910,7 @@ fn changed_head_revokes_auto_merge_and_clears_the_stale_request() {
         .block_on(task.store.update_task_pr(&pr))
         .expect("store auto-merge request");
 
-    loopflow_execution::ops::task::reconcile_checkout_pr(repo.path())
+    reconcile_checkout_pr(repo.path())
         .expect("read PR from GitHub")
         .expect("registered checkout PR");
     task_status(
@@ -1170,13 +1167,20 @@ fn task_complete_observes_a_manual_merge_despite_a_warm_open_pr_cache() {
     assert!(output.status.success(), "{output:?}");
     let receipt: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(receipt.get("pending"), Some(&serde_json::Value::Null));
-    assert_eq!(
-        store.task_state(&task.task.id).unwrap(),
-        loopflow_execution::durable::TaskState::Done
-    );
+    assert_eq!(store.task_state(&task.task.id).unwrap(), TaskState::Done);
     let prs = store.task_prs(&task.task.id).expect("read completing PR");
     assert_eq!(prs.len(), 1);
     assert_eq!(prs[0].phase(), PrPhase::Merged);
+}
+
+fn queued_open_pr(home: &std::path::Path, repo: &TestRepo) -> support::RegisteredTask {
+    let task = warm_open_pr(home, repo);
+    task.store
+        .sqlite
+        .request_task_completion(&task.task.id, None)
+        .unwrap()
+        .unwrap();
+    task
 }
 
 #[test]
@@ -1184,20 +1188,14 @@ fn checkout_observes_a_manual_merge_and_settles_queued_completion() {
     let home = tempfile::tempdir().unwrap();
     let _env = EnvGuard::with_lf_home(&[("gh", gh_merged_pr_script())], home.path());
     let repo = TestRepo::new();
-    let task = warm_open_pr(home.path(), &repo);
+    let task = queued_open_pr(home.path(), &repo);
     let store = &task.store.sqlite;
     let id = &task.task.id;
-    store.request_task_completion(id, None).unwrap().unwrap();
 
-    let (observed, pr, state) = loopflow_execution::ops::task::reconcile_checkout_pr(repo.path())
-        .unwrap()
-        .unwrap();
-    assert!(matches!(
-        observed.observation,
-        loopflow_execution::work::task::Observation::Fresh { .. }
-    ));
+    let (observed, pr, state) = reconcile_checkout_pr(repo.path()).unwrap().unwrap();
+    assert!(matches!(observed.observation, Observation::Fresh { .. }));
     assert_eq!(pr.phase(), PrPhase::Merged);
-    assert_eq!(state, loopflow_execution::durable::TaskState::Done);
+    assert_eq!(state, TaskState::Done);
     assert_eq!(store.task_completion_pending(id).unwrap(), None);
     assert!(store.task_retirement(id).unwrap().is_some());
 
@@ -1223,23 +1221,16 @@ fn task_complete_settles_a_queued_manual_merge_once() {
     let home = tempfile::tempdir().unwrap();
     let _env = EnvGuard::with_lf_home(&[("gh", gh_merged_pr_script())], home.path());
     let repo = TestRepo::new();
-    let task = warm_open_pr(home.path(), &repo);
+    let task = queued_open_pr(home.path(), &repo);
     let store = &task.store.sqlite;
     let id = &task.task.id;
-    store.request_task_completion(id, None).unwrap().unwrap();
 
     let receipt = task_complete(repo.path(), "INF-123", None, None).unwrap();
-    assert!(matches!(
-        receipt,
-        loopflow_execution::ops::task::TaskCompletion::Done { .. }
-    ));
+    assert!(matches!(receipt, TaskCompletion::Done { .. }));
     let events = store.task_events_after(id, 0).unwrap();
-    let completed = events.iter().filter(|event| {
-        matches!(
-            event.kind,
-            loopflow_execution::work::task::TaskEventKind::Completed { .. }
-        )
-    });
+    let completed = events
+        .iter()
+        .filter(|event| matches!(event.kind, TaskEventKind::Completed { .. }));
     assert_eq!(completed.count(), 1);
     assert_eq!(store.task_completion_pending(id).unwrap(), None);
 }
@@ -1249,23 +1240,19 @@ fn stacked_parent_observation_retries_a_failed_completion_on_the_saved_merge() {
     let home = tempfile::tempdir().unwrap();
     let _env = EnvGuard::with_lf_home(&[("gh", gh_merged_pr_script())], home.path());
     let repo = TestRepo::new();
-    let mut task = warm_open_pr(home.path(), &repo);
+    let mut task = queued_open_pr(home.path(), &repo);
     let shared = std::sync::Arc::new(task.store);
     let store = &shared.sqlite;
     task.pr.github_observation = None;
     store.update_task_pr(&task.pr).unwrap();
     let id = task.task.id.clone();
-    store.request_task_completion(&id, None).unwrap().unwrap();
     let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
     db.execute_batch("CREATE TRIGGER reject_completion BEFORE UPDATE OF planning_state ON tasks
         WHEN NEW.planning_state='completed' BEGIN SELECT RAISE(ABORT, 'completion unavailable'); END;").unwrap();
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let mut observe = || {
         runtime
-            .block_on(loopflow_execution::ops::task::reconcile_task_pr(
-                &shared,
-                &mut task.task,
-            ))
+            .block_on(reconcile_task_pr(&shared, &mut task.task))
             .unwrap()
             .unwrap()
     };
@@ -1278,10 +1265,7 @@ fn stacked_parent_observation_retries_a_failed_completion_on_the_saved_merge() {
     db.execute_batch("DROP TRIGGER reject_completion").unwrap();
     assert_eq!(observe(), saved);
     assert_eq!(store.task_completion_pending(&id).unwrap(), None);
-    assert_eq!(
-        store.task_state(&id).unwrap(),
-        loopflow_execution::durable::TaskState::Done
-    );
+    assert_eq!(store.task_state(&id).unwrap(), TaskState::Done);
 }
 
 #[test]
@@ -1316,7 +1300,7 @@ fn observed_auto_merge_waits_for_an_explicit_completion_request() {
         .block_on(task.store.update_task_pr(&pr))
         .expect("mark PR as completing");
 
-    loopflow_execution::ops::task::reconcile_checkout_pr(repo.path())
+    reconcile_checkout_pr(repo.path())
         .expect("read PR from GitHub")
         .expect("registered checkout PR");
     let persisted_task = task_status(
@@ -1413,12 +1397,7 @@ fn repeated_status_of_merged_task_never_completes_work() {
     );
     let completion_count = second_events
         .iter()
-        .filter(|event| {
-            matches!(
-                event.kind,
-                loopflow_execution::work::task::TaskEventKind::Completed { .. }
-            )
-        })
+        .filter(|event| matches!(event.kind, TaskEventKind::Completed { .. }))
         .count();
     assert_eq!(completion_count, 0);
 }
@@ -1485,14 +1464,10 @@ fi
         store.task_completion_pending(&task.task.id).unwrap(),
         Some(pending)
     );
+    let completion = format!("  completion: {waiting}");
     for command in ["show", "status"] {
         let status = work(&[command, "INF-123"]);
-        assert!(
-            status
-                .lines()
-                .any(|line| line == format!("  completion: {waiting}")),
-            "{status}"
-        );
+        assert!(status.lines().any(|line| line == completion), "{status}");
         assert!(!status.contains("  error:"), "{status}");
     }
 

@@ -38,7 +38,7 @@ the Work: **Whole file** stays open instead of snapping back to the diff.
 | `WorkspaceFileSnapshot` / `WorkspaceFileState` | **collapsed (reused)** | Existing file-snapshot wire DTO returned unchanged by `session.turn_file` (`read_only_reason: "A committed version is read-only."`). |
 | `turn_snapshots::RetainedPair` | **survives (extended)** | Already resolves the Session repo (`cwd`, else `record.repo`) and proves pair retention; gains only `repo(&self) -> &Path`. The command already holds both OIDs and picks one by `side` after `retained_pair` proves them, so `git::turn_snapshots` never learns `TurnSide`. |
 | `files::read_committed` | **collapsed (exported)** | Exports existing private `committed_file_snapshot` (`ls-tree -l -z`, `git_blob_prefix`, binary sniff, 1 MB text cap) so `workspace.file.read(at:)` and `session.turn_file` share one reader. |
-| `SourceOrigin` (`LoopflowMac`) | **deleted (never built)** | It would restate `ChangesSource` plus a side. `WorkSourceView` instead drops `files`/`query`/`revision` for one `read: () async throws -> WorkspaceFileSnapshot` closure; each caller already knows its address and already sets `.id(…)`. No enum, no dispatch helper. |
+| `SourceOrigin` (`LoopflowMac`) | **deleted (never built)** | It would restate `ChangesSource` plus a side. `WorkSourceView` instead drops `files`/`query`/`revision` for one `read: (UInt64) async throws -> WorkspaceFileSnapshot` closure; each caller already knows its address and already sets `.id(…)`. No enum, no dispatch helper. |
 | `WorkChangesView.toolbar(_:canReadFile:)` `canReadFile` | **deleted** | Whole file is unconditionally shown once the selected patch loads for both `.workspace` and `.turn`. |
 | `WorkChangesView.preview(checkout:)` `checkout` param & fallback | **deleted** | Turns read via `query.sessionTurnFile` and never fall back to the diff when checkouts are 0 or >1. |
 | `WorkChangesView.location.checkout` | **survives (narrowed)** | Kept only for review-note ownership (`comments`) and the **Workspace changes** button. |
@@ -162,58 +162,7 @@ updates clients and servers together).
 
 ## Passes
 
-1. **Rust `session.turn_file` end-to-end + served read tests.**
-   - Add `TurnSide` to `loopflow-model::contract`, `RetainedPair::repo`
-     in `turn_snapshots.rs`, export `files::read_committed` in
-     `ops/workspace/files/{mod→files.rs, read.rs}`, wire `Read::SessionTurnFile`
-     in `commands/read.rs` and `server/catalog.rs`, and update the exhaustive
-     `Read` match in `tests/served_reads.rs`.
-   - Extend `turn_patch_and_fork_survive_removing_the_last_workspace` (after
-     `git worktree remove --force`) to assert: after side of `source.txt` is
-     `after\n` with `read_only_reason` and `revision`; before side is
-     `before\n`; before side of `new.txt` is `Missing`; rename turn reads
-     `new.txt` on `Before` and `[id].txt` on `After` (not `i.txt`);
-     `binary.dat` is `Binary`; `max_bytes: 0` returns `Truncated` with
-     `size_bytes`; unknown Session → `NotFound {id}`; swapped/unretained OIDs →
-     `NotFound {session_id, before_oid, after_oid}`; invalid path (`../x`)
-     errors.
-   - Run `cargo test -p loopflow --test served_reads turn_patch_and_fork_survive_removing_the_last_workspace`.
-
-2. **Protocol 71, schema, fixtures, release note, and docs.**
-   - Bump `REVISION`/`MIN_REVISION` `70 → 71` in `machine/wire.rs` and
-     `ServerProtocol.swift`; update `hello.json`, `welcome.json`, `status.json`,
-     `readiness.json`.
-   - Add `rust/loopflow-execution/tests/fixtures/dto/server/session_turn_file.json`,
-     register it in `server/schema.rs` (including required-field omission test),
-     and regenerate `tests/fixtures/dto/server_schema.json`.
-   - Add `release/unreleased/protocol-71-turn-file.md` and update
-     `docs/server.md`, `docs/surfaces.md`, `docs/view-ontology.md`, and
-     `rust/loopflow/src/server/README.md`.
-   - Run `cargo test -p loopflow schema`.
-
-3. **Swift wire, `WorkSourceView(read:)` / `WorkChangesView`, tests, and Desktop screenshots.**
-   - Add `ServedRead.sessionTurnFile` (taking `ReviewSelection.Side`) and
-     `RegistryQuery.sessionTurnFile(...)` (`RegistryQuery.swift`), and wire
-     parity test in `ServerProtocolTests.swift`.
-   - Give `WorkSourceView` a `read` closure in place of `files`/`query`/`revision`;
-     `WorkFilesView` passes `query.workspaceFile(files, path:, at: revision, …)`,
-     `WorkChangesView.preview` passes `query.workspaceFile(address, …, at: source.revision)`
-     for `.workspace` and `query.sessionTurnFile(…, side: source.side, …)` for
-     `.turn` (`CompanionPatch.source(at:)` returns `side: ReviewSelection.Side`;
-     remove `canReadFile` and `preview(checkout:)`; keep
-     `.id(source.path).id(source.revision)`).
-   - Update `CompanionFixture.query()` to serve `.sessionTurnFile`, invert
-     `WorkCompanionTests.pinnedTurnSurvivesZeroOneAndMultipleCheckouts` (Whole
-     file present with 0 checkouts, stays open as **Back to diff** with 2
-     checkouts, logs `.sessionTurnFile`), and assert `.side` in
-     `wholeFileFollowsTheSelectedSideAndReviewNotesReanchor`.
-   - Update `OffscreenSnapshotHarnessTests.swift` (`.fileSource` passes a
-     `read` closure, `.turnChanges` expects `Whole file` enabled, add
-     `.turnWholeFile` → `work-turn-whole-file` showing open Whole file without a
-     checkout).
-   - Run Swift unit tests (`ServerProtocolTests`, `WorkCompanionTests`) and
-     `uv run python scripts/loopflow-dev.py screenshots --themes "Loopflow Dark,Loopflow Light,Terracotta"`,
-     then inspect every `work-turn-changes*` and `work-turn-whole-file*` PNG.
+1–3 completed in `c112176ce1` with docs from `3672987729`. Protocol 71, the retained turn file read, Desktop and fixtures passed the checkout removal test, committed file test, 27 schema tests and 14 focused Swift tests. Inspected all six `.lf/scratch/screenshots/desktop-work-turn-*.png` in Dark, Light and Terracotta.
 
 ## Deferred findings
 
@@ -225,3 +174,7 @@ updates clients and servers together).
 - **Constraint kept, cost recorded:** turns read through the Session even when a
   checkout is live (questions.md 3). A turn whose captures are not kept on this
   Machine loses Whole file together with its diff.
+
+- Implementation finding: the bracket probe missed Git pathspec magic. `git ls-tree -l HEAD -- ':AGENTS.md'` listed `AGENTS.md`. Use `--literal-pathspecs` in the shared committed reader and check `:source.txt` returns Missing.
+
+- First screenshot pass caught “Reading file…” because the Chat card already contained the signature. Wait for `CompanionFixture.outsideHunk` in whole-file captures.

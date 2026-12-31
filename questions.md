@@ -22,3 +22,5 @@ Concept review (plan pass) kept 1–3 and added:
    Alternative: a separate wire enum in `SessionTurnDiff.swift`.
 5. **`WorkSourceView` takes a `read` closure** instead of a `SourceOrigin`
    enum. Alternative: the enum, if a later surface needs to compare origins.
+
+6. **The read closure takes the byte limit.** Keep 1,048,576 in WorkSourceView so Files and both Changes sources share it.

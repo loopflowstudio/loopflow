@@ -1,0 +1,16 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a7521b-serve-whole-turn/rust/loopflow-storage)
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a7521b-serve-whole-turn/rust/loopflow-model)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a7521b-serve-whole-turn/rust/loopflow-execution)
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a7521b-serve-whole-turn/rust/loopflow-definitions)
+   Compiling loopflow-test-support v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a7521b-serve-whole-turn/rust/loopflow-test-support)
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a7521b-serve-whole-turn/rust/loopflow-harness)
+   Compiling loopflow-terminal v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a7521b-serve-whole-turn/rust/loopflow-terminal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 59.92s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-a875ce42a99a1668)
+
+running 1 test
+test ops::workspace::files::read::tests::read_committed_versions_and_carry_binary_bytes ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2089 filtered out; finished in 0.40s
+

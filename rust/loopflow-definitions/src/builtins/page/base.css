@@ -547,7 +547,7 @@ html.lf-retained .lf-code-table tr.lf-code-row td.lf-ln { cursor: default; }
 
 /* Draw `data-label` as a heading only when the control has no selectable prompt child;
    a decision card shows its title instead. */
-:is([data-choice], [data-multiselect], [data-question])[data-label]:not(:has(> p, > label, > h3, > h4, > legend))::before {
+:is([data-choice], [data-multiselect], [data-question])[data-label]:not(:has(> p:not(.lf-answer), > label, > h3, > h4, > legend))::before {
   content: attr(data-label);
   display: block;
   flex-basis: 100%;
@@ -579,6 +579,7 @@ button:hover { background: var(--lf-surface-muted); }
 
 button.is-selected,
 button[aria-pressed="true"],
+html.lf-retained button[aria-pressed="true"]:disabled,
 button.lf-btn-accent {
   background: var(--lf-accent);
   border-color: var(--lf-accent);
@@ -605,6 +606,7 @@ button.lf-btn-quiet[aria-pressed="true"] {
 }
 
 [data-question] { margin: 14px 0; }
+.lf-answer { margin: 6px 0 0; overflow-wrap: anywhere; }
 
 [data-question] textarea, [data-question] input[type="text"] {
   width: 100%;

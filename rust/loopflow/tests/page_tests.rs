@@ -1494,8 +1494,8 @@ fn page_build_expands_diffs_components_data_lf_and_rejects_broken_references() {
         "missing runtime JS"
     );
     assert!(
-        html.contains(":not(:has(> p, > label, > h3, > h4, > legend))::before"),
-        "missing guarded data-label pseudo-element selector"
+        html.contains(":not(:has(> p:not(.lf-answer), > label, > h3, > h4, > legend))::before"),
+        "data-label heading must remain visible alongside a recorded answer"
     );
     assert!(
         !html.contains("revision: 10"),

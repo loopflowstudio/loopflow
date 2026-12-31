@@ -196,6 +196,12 @@ compiled pages open read-only. You can still explore panels and maps, follow
 hash links, and toggle diff notes. A short explanation replaces each skipped
 capture.
 
+Only answers sent from page controls through the browser dock, **Chat**, or
+**Steer** appear on the retained page. For example, **File Task** stays
+highlighted and disabled after you select it and send your reply. A prose
+comment or a reply pasted into **TUI** with **Insert** leaves the card
+unanswered.
+
 To author or customize review pages and components, see
 [Build and customize review pages](orchestration.md#build-and-customize-review-pages)
 or run `lf help page`.
@@ -636,8 +642,8 @@ workflow alongside it.
       time, then undated Work). **Show earlier** loads more. Select a row in
       **Open merged** or **Landed** to read its summary, retained review pages,
       and verification receipts. Retained pages open read-only from their
-      source Machine with embedded screenshots intact. Choose **Back to
-      landed Work** to return. When no local PR summary exists
+      source Machine with embedded screenshots and recorded answers.
+      Choose **Back to landed Work** to return. When no local PR summary exists
       (for example, on a PR merged from a rental or an offline Machine),
       Review fetches the PR body and merge commit from GitHub on demand and
       supplies that merge commit to **Revert…**. If GitHub has no body, Review

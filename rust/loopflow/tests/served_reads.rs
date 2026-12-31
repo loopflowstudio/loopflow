@@ -5009,8 +5009,23 @@ fn work_review_joins_live_pages_synced_landings_and_filed_follow_ups() {
 fn work_review_retains_review_pages_and_fetches_remote_pr_body() {
     use loopflow::lf::commands::read::Read;
     use loopflow_execution::ops::{task, workspace};
+    use loopflow_model::comment::{TaskComment, TaskCommentAuthor};
     use loopflow_model::id::WorkId;
     use std::os::unix::fs::PermissionsExt;
+
+    let preview = std::process::Command::new("node")
+        .args([
+            "tests/fixtures/page_retained.mjs",
+            "../loopflow-definitions/src/builtins/page/runtime.js",
+            "preview",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        preview.status.success(),
+        "{}",
+        String::from_utf8_lossy(&preview.stderr)
+    );
 
     let home = tempfile::tempdir().unwrap();
     let gh = r#"#!/bin/sh
@@ -5058,6 +5073,8 @@ echo "{\"number\":$n,\"html_url\":\"https://github.com/loopflowstudio/loopflow/p
         scratch.join("qa.page.html"),
         r#"<h1>QA &amp; checks</h1>
 <div data-choice="result"><button>Accept</button></div>
+<div data-multiselect="areas"><button>UI</button><button>Store</button></div>
+<div data-question="why" data-label="QA: why?"></div>
 <button data-lf='{"kind":"work.create","title":"Follow up"}'>File follow-up</button>
 <img src="shot.png"><img src="shot.png"><img src="gone.png" alt="Before">"#,
     )
@@ -5082,6 +5099,21 @@ echo "{\"number\":$n,\"html_url\":\"https://github.com/loopflowstudio/loopflow/p
     );
     let live_html = fs::read_to_string(checkout.join(path)).unwrap();
     assert_eq!(live_html.matches(r#"data-lf-src="shot.png""#).count(), 2);
+    fixture
+        .store
+        .sqlite
+        .append_task_comment(
+            &root,
+            &TaskComment {
+                id: uuid::Uuid::new_v4().to_string(),
+                author: TaskCommentAuthor::Person {
+                    name: Some("Reviewer".into()),
+                },
+                body: String::from_utf8(preview.stdout).unwrap(),
+                created_at: Some("2026-01-01T00:00:00Z".into()),
+            },
+        )
+        .unwrap();
     fs::remove_file(scratch.join("gone.png")).unwrap();
     let origin = |url: &str| {
         assert!(std::process::Command::new("git")
@@ -5108,7 +5140,12 @@ echo "{\"number\":$n,\"html_url\":\"https://github.com/loopflowstudio/loopflow/p
         )
         .replacen(
             r#"id="lf-page">{"#,
-            r#"id="lf-page">{"retained":{"unkept":{"gone.png":"Its file was gone when this page was kept."}},"#,
+            concat!(
+                r#"id="lf-page">{"retained":{"unkept":{"gone.png":"Its file was gone when this page was kept."},"answers":["#,
+                r#"{"kind":"choice","id":"result","values":["Accept"]},"#,
+                r#"{"kind":"multiselect","id":"areas","values":["UI","Store"]},"#,
+                r#"{"kind":"question","id":"why","values":["No duplicate replies."]}]},"#,
+            ),
             1,
         );
     assert_eq!(fs::read_to_string(&retained).unwrap(), html);

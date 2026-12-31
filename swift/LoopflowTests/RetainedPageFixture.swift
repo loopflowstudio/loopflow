@@ -28,15 +28,24 @@ enum RetainedPageFixture {
             <p>Confirmed one reply after reconnecting.</p>
             <img data-lf-src="composer.png" alt="Offline draft">
             <div data-choice="result" data-label="Keep this behavior?"><button>Keep</button><button>Revise</button></div>
+            <div data-question="why" data-label="Why?"><textarea></textarea></div>
             <button data-lf="{}">File follow-up</button>
             </main>
-            <script type="application/json" id="lf-page">{"retained":{"unkept":{"composer.png":"Its file was gone when this page was kept."}}}</script>
+            <script type="application/json" id="lf-page">{"retained":{
+              "unkept":{"composer.png":"Its file was gone when this page was kept."},
+              "answers":[{"kind":"choice","id":"result","values":["Keep"]},
+                         {"kind":"question","id":"why","values":["The draft survived reconnecting."]}]
+            }}</script>
             <script>\(try asset("runtime.js"))</script>
             """
     }
 
     static let readsAsRecord = """
-        document.querySelector('[data-choice] button:disabled') !== null &&
+        document.querySelector('[data-choice] button:disabled[aria-pressed="true"]')?.textContent === 'Keep' &&
+        document.querySelector('[data-choice] button:disabled[aria-pressed="false"]')?.textContent === 'Revise' &&
+        document.querySelector('[data-question] .lf-answer')?.textContent === 'The draft survived reconnecting.' &&
+        !document.querySelector('[data-question] textarea') &&
+        getComputedStyle(document.querySelector('[data-question]'), '::before').content.includes('Why?') &&
         document.querySelector('[data-lf]:disabled') !== null &&
         document.querySelector('.lf-image-error')?.textContent === 'Offline draft: Its file was gone when this page was kept.' &&
         getComputedStyle(document.querySelector('main')).paddingBottom === '44px' &&

@@ -3,8 +3,8 @@
     uv run python scripts/test_ios.py -only-testing:LoopflowiOSTests/SessionTerminalTests
     uv run python scripts/test_ios.py --screenshots -only-testing:LoopflowiOSTests/SessionChatTests
 
-Use --screenshots to export PNG test attachments into .lf/scratch/screenshots
-(or --output DIR). Use --action to build and test in separate steps. In CI,
+Use a new or empty directory for each screenshot run. Use --action to
+build and test in separate steps. In CI,
 prepare-simulator prints the booted device's ID. Pass it to
 test-without-building with --simulator and delete it after the test step. Other
 arguments go to xcodebuild.
@@ -22,7 +22,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_SCREENSHOTS_DIR = ROOT / ".lf/scratch/screenshots"
+DEFAULT_SCREENSHOTS_DIR = Path(".lf/scratch/screenshots/ios")
 _XCRESULT_SUFFIX = re.compile(
     r"_\d+_[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"
 )
@@ -187,17 +187,18 @@ def main() -> int:
     parser.add_argument(
         "--screenshots",
         action="store_true",
-        help="Export PNG test attachments into .lf/scratch/screenshots (or --output)",
+        help="Export PNG test attachments",
     )
     parser.add_argument(
         "--output",
         type=Path,
-        default=None,
-        help="Destination directory for --screenshots (default: .lf/scratch/screenshots)",
+        metavar="DIR",
+        help=f"New or empty directory for --screenshots (default: {DEFAULT_SCREENSHOTS_DIR})",
     )
     options, arguments = parser.parse_known_args()
     if options.output is not None and not options.screenshots:
         parser.error("--output requires --screenshots")
+    output = None
     if options.screenshots:
         if options.action not in ("test", "test-without-building"):
             parser.error("--screenshots requires a test action")
@@ -205,9 +206,14 @@ def main() -> int:
             arg == "-resultBundlePath" or arg.startswith("-resultBundlePath=") for arg in arguments
         ):
             parser.error("--screenshots manages -resultBundlePath")
+        requested = (options.output or ROOT / DEFAULT_SCREENSHOTS_DIR).expanduser()
+        output = requested.resolve()
+        if requested.is_symlink() or output.exists():
+            if not output.is_dir() or any(output.iterdir()):
+                parser.error(f"--output {requested} must be a new or empty directory")
 
     env = {key: value for key, value in os.environ.items() if not key.startswith("LF_")}
-    if options.screenshots:
+    if output is not None:
         env["TEST_RUNNER_LOOPFLOW_TEST_SCREENSHOTS"] = "1"
     signal.signal(signal.SIGTERM, _terminate)
 
@@ -232,7 +238,7 @@ def main() -> int:
     device = options.simulator or _boot_device(env)
     print(f"Test Simulator: {device}", flush=True)
     try:
-        if not options.screenshots:
+        if output is None:
             return subprocess.run(
                 _test_command(options.action, f"platform=iOS Simulator,id={device}", arguments),
                 cwd=ROOT,
@@ -240,9 +246,6 @@ def main() -> int:
                 stdin=subprocess.DEVNULL,
             ).returncode
 
-        output = (
-            options.output.expanduser().resolve() if options.output else DEFAULT_SCREENSHOTS_DIR
-        )
         with tempfile.TemporaryDirectory(prefix="loopflow-ios-screens-") as directory:
             bundle = Path(directory) / "screens.xcresult"
             result = subprocess.run(

@@ -51,11 +51,19 @@ def _describe(delta: Image.Image) -> str:
 
 
 def _compare(a: Path, b: Path, write: Path | None) -> tuple[list[str], int]:
+    if write is not None:
+        destination = write.resolve()
+        if destination.is_relative_to(a.resolve()) or destination.is_relative_to(b.resolve()):
+            raise ValueError(f"--write {write} must be outside both input directories")
+        if write.is_symlink() or destination.exists():
+            if not destination.is_dir() or any(destination.iterdir()):
+                raise ValueError(f"--write {write} must be a new or empty directory")
+        write = destination
+
     left, right = _pngs(a), _pngs(b)
     names = left | right
     if not names:
         raise ValueError(f"No PNGs in {a} or {b}")
-    inputs = {a.resolve(), b.resolve()}
     lines = []
     for name in sorted(names):
         if name not in left or name not in right:
@@ -79,8 +87,6 @@ def _compare(a: Path, b: Path, write: Path | None) -> tuple[list[str], int]:
 
         if write is not None:
             path = write / name
-            if inputs.intersection(path.resolve().parents):
-                raise ValueError(f"Write diff sheets outside the input directories: {path}")
             path.parent.mkdir(parents=True, exist_ok=True)
             _sheet(before, after, delta).save(path)
     return lines, len(names)
@@ -90,7 +96,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("a", type=Path)
     parser.add_argument("b", type=Path)
-    parser.add_argument("--write", type=Path, metavar="DIR", help="Save comparison sheets in DIR")
+    parser.add_argument(
+        "--write",
+        type=Path,
+        metavar="DIR",
+        help="Save comparison sheets in a new or empty directory outside both inputs",
+    )
     args = parser.parse_args(argv)
     try:
         lines, total = _compare(args.a, args.b, args.write)

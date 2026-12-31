@@ -64,23 +64,26 @@ def test_failed_native_test_removes_only_its_disposable_device(monkeypatch):
     assert devices == {"personal-phone"}
 
 
-@pytest.mark.parametrize("test_status", [0, 65])
+@pytest.mark.parametrize(
+    "test_status, destination", [(0, "default"), (0, "empty"), (65, "missing")]
+)
 def test_screenshots_exports_normalized_pngs_and_cleans_up(
-    monkeypatch, tmp_path, capsys, test_status
+    monkeypatch, tmp_path, capsys, test_status, destination
 ):
-    output_dir = tmp_path / "screenshots"
+    monkeypatch.setattr(test_ios, "ROOT", tmp_path)
+    argv = ["test_ios.py", "--screenshots"]
+    if destination == "default":
+        output_dir = tmp_path / ".lf/scratch/screenshots/ios"
+        output_dir.parent.mkdir(parents=True)
+        (output_dir.parent / "desktop.png").touch()
+    else:
+        output_dir = tmp_path / "screenshots"
+        if destination == "empty":
+            output_dir.mkdir()
+        argv.extend(["--output", str(output_dir)])
+    argv.append("-only-testing:LoopflowiOSTests/SessionChatTests/testSample")
+    monkeypatch.setattr(sys, "argv", argv)
     bundle_paths: list[Path] = []
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "test_ios.py",
-            "--screenshots",
-            "--output",
-            str(output_dir),
-            "-only-testing:LoopflowiOSTests/SessionChatTests/testSample",
-        ],
-    )
     monkeypatch.setattr(test_ios.signal, "signal", lambda *_args: None)
 
     def run(command, **options):
@@ -161,6 +164,27 @@ def test_screenshots_fails_when_run_produces_no_pngs(monkeypatch, tmp_path, caps
     monkeypatch.setattr(test_ios.subprocess, "run", run)
     assert test_ios.main() == 1
     assert "no PNG attachments" in capsys.readouterr().err
+    assert not output_dir.exists()
+
+
+@pytest.mark.parametrize("path", ["shots", "shots/stale.png", "missing/../shots"])
+def test_screenshots_rejects_used_output_before_build(monkeypatch, tmp_path, capsys, path):
+    stale = tmp_path / "shots/stale.png"
+    stale.parent.mkdir()
+    stale.write_bytes(b"previous capture")
+    output = tmp_path / path
+    monkeypatch.setattr(sys, "argv", ["test_ios.py", "--screenshots", "--output", str(output)])
+    monkeypatch.setattr(test_ios.signal, "signal", lambda *_args: None)
+
+    def unexpected_run(command, **options):
+        pytest.fail(f"Started {command} with an invalid output path")
+
+    monkeypatch.setattr(test_ios.subprocess, "run", unexpected_run)
+    with pytest.raises(SystemExit) as exc:
+        test_ios.main()
+    assert exc.value.code == 2
+    assert str(output) in capsys.readouterr().err
+    assert stale.read_bytes() == b"previous capture"
 
 
 @pytest.mark.parametrize(

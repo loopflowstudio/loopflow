@@ -1,0 +1,192 @@
+<h1>Ship review: sibling files in hand-written Review pages</h1>
+
+<p>Branch <code>jack-heart/2e4a72-decide-sibling-asset</code> at <code>76fbd65afc</code> (base <code>1521878558</code>, PR #2508). Reading order in <code>.lf/scratch/tour.yaml</code>.</p>
+
+<h2>What changes for the person</h2>
+
+<p>Native Review on Desktop and Mobile keeps one <code>about:blank</code> policy with no sibling-file bridge for unstamped pages. Whenever a rendered Review page references sibling files beside it that fail to load, one neutral <code>InlineCallout</code> appears directly above the page:</p>
+
+<blockquote>
+  <p><strong>Files beside this page did not load</strong><br>
+  Embed files directly or use data: URIs. For PNG and JPEG files under .lf/scratch/, use lf page build.</p>
+</blockquote>
+
+<p>Pages whose assets all load show nothing. Rewriting the page to embed its files clears the notice on reload (after Desktop's 800&nbsp;ms rewrite debounce). The notice covers Desktop Companion → Review, Desktop retained pages, Mobile Review, and Mobile Chat/Files sheets (where <code>WorkFileView</code> now adds a matching <code>Spacing.sm</code> inset).</p>
+
+<p><strong>Try it locally:</strong> write a hand-written page with a relative image into <code>.lf/scratch/</code> and open it in Desktop <strong>Companion → Review</strong>, or run the headless WebKit check:</p>
+
+<pre><code>printf '&lt;title&gt;Sibling test&lt;/title&gt;&lt;img src="missing.png" alt="Missing shot"&gt;\n' &gt; .lf/scratch/sibling-test.html
+scripts/test_desktop.sh --filter WorkReviewTests/reviewPageReports</code></pre>
+
+<h3>Rendered UI verification (Dark, Light, Terracotta)</h3>
+
+<p>Inspected all nine rendered PNGs in <code>.lf/scratch/screenshots/{desktop,ios}/</code> across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and <strong>Terracotta</strong> (Desktop narrow 520×720, Desktop wide 1000×720, and iPhone Simulator 375&nbsp;pt):</p>
+
+<ul>
+  <li><strong>Pane alignment:</strong> the callout aligns edge-to-edge with the Review browser frame directly beneath it, separated by <code>Spacing.sm</code>, below <code>&lt; All 3</code> on narrow Desktop, flush with the detail pane beside the Review sidebar on wide Desktop, and inset by <code>Spacing.sm</code> on Mobile.</li>
+  <li><strong>Control styling from <code>Design/</code>:</strong> reuses <code>InlineCallout(_, detail:, tone: .neutral)</code> untouched — <code>.surface</code> ground, 1&nbsp;pt <code>palette.border</code>, <code>CornerRadius.container</code>, <code>Typography.textStrong</code> sentence + <code>Typography.meta</code> muted detail, zero leading stripe, zero icon, zero accent hue. Terracotta adapts surface, border, and ink cleanly without hard-coded colors.</li>
+  <li><strong>Hierarchy:</strong> the rendered page dominates the viewport; the notice sits quietly above without obscuring page content or recreating the web view.</li>
+  <li><strong>No leaked internal IDs or raw paths:</strong> copy names only the conceptual <code>.lf/scratch/</code> path and <code>lf page build</code>; no Work/Session IDs, absolute paths, or raw asset filenames leak into the callout.</li>
+</ul>
+
+<div data-region="theme-switcher">
+  <p>
+    <button data-show="theme:dark">Loopflow Dark</button>
+    <button data-show="theme:light">Loopflow Light</button>
+    <button data-show="theme:terracotta">Terracotta</button>
+  </p>
+</div>
+
+<section data-panel="theme:dark" data-region="screenshots-dark">
+  <figure>
+    <img src="screenshots/desktop/desktop-work-review-missed-files-wide-loopflow-dark.png" alt="Desktop wide Review in Loopflow Dark showing the neutral missing-files callout above the rendered page">
+    <figcaption>Desktop wide (1000×720), Loopflow Dark.</figcaption>
+  </figure>
+  <lf-component name="before-after">
+    <div slot="before">
+      <p><strong>Desktop narrow (520×720)</strong></p>
+      <img src="screenshots/desktop/desktop-work-review-missed-files-narrow-loopflow-dark.png" alt="Desktop narrow Review in Loopflow Dark showing the callout under the back link">
+    </div>
+    <div slot="after">
+      <p><strong>iPhone Simulator (375&nbsp;pt)</strong></p>
+      <img src="screenshots/ios/review-missed-files-Loopflow-Dark.png" alt="Mobile Review in Loopflow Dark showing the callout above the web view">
+    </div>
+  </lf-component>
+</section>
+
+<section data-panel="theme:light" data-region="screenshots-light">
+  <figure>
+    <img src="screenshots/desktop/desktop-work-review-missed-files-wide-loopflow-light.png" alt="Desktop wide Review in Loopflow Light showing the neutral missing-files callout above the rendered page">
+    <figcaption>Desktop wide (1000×720), Loopflow Light.</figcaption>
+  </figure>
+  <lf-component name="before-after">
+    <div slot="before">
+      <p><strong>Desktop narrow (520×720)</strong></p>
+      <img src="screenshots/desktop/desktop-work-review-missed-files-narrow-loopflow-light.png" alt="Desktop narrow Review in Loopflow Light showing the callout under the back link">
+    </div>
+    <div slot="after">
+      <p><strong>iPhone Simulator (375&nbsp;pt)</strong></p>
+      <img src="screenshots/ios/review-missed-files-Loopflow-Light.png" alt="Mobile Review in Loopflow Light showing the callout above the web view">
+    </div>
+  </lf-component>
+</section>
+
+<section data-panel="theme:terracotta" data-region="screenshots-terracotta">
+  <figure>
+    <img src="screenshots/desktop/desktop-work-review-missed-files-wide-terracotta.png" alt="Desktop wide Review in Terracotta showing the neutral missing-files callout above the rendered page">
+    <figcaption>Desktop wide (1000×720), Terracotta.</figcaption>
+  </figure>
+  <lf-component name="before-after">
+    <div slot="before">
+      <p><strong>Desktop narrow (520×720)</strong></p>
+      <img src="screenshots/desktop/desktop-work-review-missed-files-narrow-terracotta.png" alt="Desktop narrow Review in Terracotta showing the callout under the back link">
+    </div>
+    <div slot="after">
+      <p><strong>iPhone Simulator (375&nbsp;pt)</strong></p>
+      <img src="screenshots/ios/review-missed-files-Terracotta.png" alt="Mobile Review in Terracotta showing the callout above the web view">
+    </div>
+  </lf-component>
+</section>
+
+<h2>How it works</h2>
+
+<p>The live main-frame DOM in WebKit is the sole source of truth. One shared type, <code>ReviewPageFileNotice</code>, owns the injected <code>.defaultClient</code> script, the <code>reviewMissedFile</code> message handler, the private <code>isVisible</code> flag, and the <code>above(_:)</code> callout layout. Each loaded document owns its own <code>ReviewPageFileNotice</code> instance, so rewrites and document switches start clean without resets, controller identity checks, or uninstall plumbing.</p>
+
+<lf-diff path="swift/Loopflow/Views/ReviewPageRules.swift">
+  <lf-note line="31">Private per-document boolean: hosts place <code>above(_:)</code> and never mutate or reset the flag.</lf-note>
+  <lf-note line="52">Rejects empty strings, <code>#</code> anchors, protocol-relative <code>//</code>, and any URI scheme so only relative sibling paths trigger.</lf-note>
+  <lf-note line="54">Aborts both listeners and posts once with a bare boolean — caps synthetic error events at one message and passes zero authored strings.</lf-note>
+  <lf-note line="60">Skips <code>img[data-lf-src]</code> so already-compiled retained pages keep <code>runtime.js</code>'s inline error without a conflicting banner.</lf-note>
+  <lf-note line="65">Catches static stylesheets, frames, objects, and audio/video sources that fail silently on <code>about:blank</code> without firing <code>error</code>.</lf-note>
+</lf-diff>
+
+<h3>Host wiring (per-document lifetime)</h3>
+
+<p>Desktop bundles <code>page</code>, <code>bridge</code>, and <code>fileNotice</code> into one <code>TaskHTMLView.Document</code> struct replaced atomically in <code>show(_:)</code>. Mobile creates one <code>ReviewPageFileNotice</code> in <code>MobileReviewPage.Document</code> under <code>.id(html)</code>, and <code>WorkFileView</code> adds <code>.padding(Spacing.sm)</code> so Mobile Chat/Files sheets match the inset of <code>MobileReviewView</code> and <code>WorkReviewView</code>.</p>
+
+<lf-diff path="swift/LoopflowMac/Views/TaskHTMLView.swift">
+  <lf-note line="95">One value per loaded document; a late message from a replaced WebPage only flips an instance no view reads.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/LoopflowiOS/MobileReviewPage.swift">
+  <lf-note line="79">Same lifetime as <code>Browser</code> via <code>.id(html)</code>.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/LoopflowiOS/WorkPanelsView.swift"></lf-diff>
+
+<h3>Surface contracts &amp; schema</h3>
+
+<p>No SQLite migrations, wire DTOs, CLI commands, or public Rust APIs change. The stale module comment in <code>rust/loopflow-execution/src/ops/review_evidence.rs</code> (line 1) was corrected to state that retention copies HTML only, and <code>docs/surfaces.md</code> / <code>docs/work.md</code> document the notice and its boundaries.</p>
+
+<table>
+  <thead>
+    <tr><th>Surface</th><th>Behavior after this change</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Desktop live Review</td><td>Neutral callout above <code>WebView</code> (stacked below <em>Machine is away</em> with <code>Spacing.sm</code>); clears after 800&nbsp;ms rewrite debounce.</td></tr>
+    <tr><td>Desktop retained Review</td><td>Flags hand-written retained pages with relative assets; skips <code>img[data-lf-src]</code> so compiled retained pages keep <code>runtime.js</code>'s inline error.</td></tr>
+    <tr><td>Mobile live &amp; retained Review</td><td>Identical callout and detection on <code>WKWebView</code>.</td></tr>
+    <tr><td>Mobile Chat/Files sheet (<code>WorkFileView</code>)</td><td>Inherits <code>MobileReviewPage</code> notice with matching <code>Spacing.sm</code> inset.</td></tr>
+    <tr><td>Browser loopback (<code>lf page show</code>)</td><td>Unchanged: serves hand-written HTML verbatim and returns <code>404</code> for unstamped siblings.</td></tr>
+  </tbody>
+</table>
+
+<lf-diff path="docs/surfaces.md"></lf-diff>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Hint, not sibling-file bridge:</strong> a survey of this Machine found 107 hand-written pages with relative <code>&lt;img&gt;</code> tags — 101 of them SVG galleries with custom <code>&lt;style&gt;</code>, <code>&lt;script&gt;</code>, <code>&lt;iframe&gt;</code>, and runtime <code>img.src</code>. Bridging unstamped siblings would work on only one host of four (live checkout via <code>workspace.file.read</code>, leaving browser loopback and retained pages broken) and would reconstruct the <code>file:</code> origin PR #2386 removed.</li>
+  <li><strong>Fact, not a count:</strong> no sibling ever loads on <code>about:blank</code>, while CSS <code>url(...)</code> and post-load <code>&lt;link&gt;</code>/<code>&lt;video&gt;</code>/<code>&lt;iframe&gt;</code> tags are invisible to the sweep — so a numeric count would present a floor as a total. Yes/no removes sets, caps, and plural copy.</li>
+  <li><strong>Intentional limits (documented):</strong> CSS <code>url(...)</code>, late-inserted non-image/non-script elements, and remote <code>https:</code>/<code>//</code> assets blocked by offline rules do not raise the notice.</li>
+  <li><strong>Security:</strong> trust boundaries do not change — <code>about:blank</code>, <code>ReviewPageRules.offline()</code>, and <code>docs/security.md</code>'s SHA-256 stamped-capture invariant hold verbatim. The script executes in <code>.defaultClient</code> (<code>forMainFrameOnly: true</code>), the handler checks <code>message.frameInfo.isMainFrame</code>, and only a single boolean is sent. Neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<section data-region="findings">
+  <lf-component name="decision" id="f1" title="1. Move screenshot catalog index to lf page build" recommendation="File Task">
+    <p><code>_catalog_index</code> in <code>scripts/loopflow-dev.py</code> is the only Loopflow-owned producer of unstamped sibling-image pages (37 retained catalogs referencing 2,992 missing PNGs). Measure Desktop and Mobile open latency on a 78-PNG (~24&nbsp;MiB) stamped catalog, then switch <code>screenshots --catalog</code> to <code>lf page build</code> under LOO-1270.</p>
+    <p><button data-lf='{"kind":"work.create","title":"Move screenshot catalog index to lf page build after measuring 78-PNG open latency","parent_id":"task_a80074415fa642f6b74ebbda211093b6"}'>File Task under LOO-1270</button></p>
+  </lf-component>
+
+  <lf-component name="decision" id="f2" title="2. Decide capture retention for landed Review pages" recommendation="File Task">
+    <p>Retention (<code>rust/loopflow-execution/src/ops/review_evidence.rs</code>) copies HTML only (64&nbsp;MiB per Work cap). After merge, compiled pages show <em>unavailable. Rebuild with lf page build.</em> inline and hand-written retained pages (such as the 37 catalogs) show this PR's notice even though no checkout remains to edit. Copying captures on retention resolves both together, gated on a size budget decision (one catalog is 24&nbsp;MiB).</p>
+    <p><button data-lf='{"kind":"work.create","title":"Decide capture retention and size budget for landed Review pages","parent_id":"task_a80074415fa642f6b74ebbda211093b6"}'>File Task under LOO-1270</button></p>
+  </lf-component>
+
+  <lf-component name="decision" id="f3" title="3. Rename is_compiled_page / CompiledPage in Rust to review page" recommendation="File Task">
+    <p>The docs now distinguish hand-written and compiled Review pages, while Rust still calls every non-<code>.page.html</code> HTML file a "compiled page" (about an hour, pure rename, zero behavior change):</p>
+    <lf-file path="rust/loopflow-execution/src/git/scratch.rs" lines="61-68"></lf-file>
+    <p><button data-lf='{"kind":"work.create","title":"Rename is_compiled_page and CompiledPage to review page terminology","parent_id":"task_a80074415fa642f6b74ebbda211093b6"}'>File Task under LOO-1270</button></p>
+  </lf-component>
+</section>
+
+<h3>Dropped</h3>
+<ul>
+  <li><strong>Unparsed asset forms (<code>srcset</code>, <code>&lt;picture&gt;</code>, <code>&lt;embed&gt;</code>, SVG <code>&lt;image href&gt;</code>, <code>onerror</code> <code>data:</code> fallback):</strong> no page on this Machine uses them; wait for a real case.</li>
+  <li><strong>Static detector in <code>lf page show</code>:</strong> duplicates the live DOM as source of truth; the selectable notice copy and <code>docs/surfaces.md</code> already cover author guidance.</li>
+  <li><strong>Include remote <code>https:</code> / <code>//</code> network-blocked assets in the notice:</strong> excluded to keep the notice about one cause (sibling files).</li>
+  <li><strong>Add SVG to <code>lf page build</code> stamps:</strong> 485 of 523 sibling refs are SVG, but those 101 galleries also carry custom <code>&lt;style&gt;</code> and <code>&lt;script&gt;</code> that <code>lf page build</code> rejects, so SVG stamps alone would not compile them.</li>
+</ul>
+
+<h2>Open questions</h2>
+
+<div data-choice="q1" data-label="1. Hint vs. sibling-file bridge">
+  <p><strong>1. Keep the notice and strict stamped-capture policy?</strong></p>
+  <button data-value="1a">1a. Keep the neutral notice and single stamped-capture rule (Recommended)</button>
+  <button data-value="1b">1b. Reopen bridging unstamped relative files in live Review (changes security rule; browser loopback &amp; retained copies still differ)</button>
+</div>
+
+<div data-choice="q2" data-label="2. Multi-file mini-sites on disk">
+  <p><strong>2. Keep listing all <code>.lf/scratch/**/*.html</code> in Review as-is, or add Open in Browser?</strong></p>
+  <button data-value="2a">2a. Keep Review as-is with no Open in Browser button (Recommended)</button>
+  <button data-value="2b">2b. File a follow-up for a local-Machine Open in Browser action for scripted SVG galleries</button>
+</div>
+
+<div data-choice="q3" data-label="3. Follow-up Tasks f1–f3">
+  <p><strong>3. Which outside follow-ups should become Tasks?</strong></p>
+  <button data-value="3a">3a. File f1 (catalog → lf page build), f2 (retained capture budget), and f3 (Rust rename) (Recommended)</button>
+  <button data-value="3b">3b. File f1 and f2 only; drop the f3 Rust rename</button>
+  <button data-value="3c">3c. Drop all three follow-ups for now</button>
+</div>

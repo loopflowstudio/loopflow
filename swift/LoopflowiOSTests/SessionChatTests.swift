@@ -332,25 +332,44 @@ final class SessionChatTests: XCTestCase {
     }
 
     func testMobileReviewPageShowsMissedSiblingFilesNotice() async throws {
-        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())")
-        let html = """
-            <meta name="viewport" content="width=device-width, initial-scale=1">
-            <style>html {color-scheme:light dark} body {margin:20px;font:16px/1.5 system-ui}</style>
-            <h2>Reconnect review</h2>
-            <p>The draft stays in the composer until the laptop reconnects.</p>
-            <img alt="Composer while offline">
-            """
+        let fixture = try await Fixture()
+        defer { fixture.forget() }
+        let target = ViewAddress.Target.retainedPage(machineId: fixture.client.machineID, work: WorkId("merged"), path: "qa.html")
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        let html = RetainedPageFixture.handwritten
+        await fixture.server.showRetainedPage(html)
+        for theme in [ThemeDefinition.light, .dark, terracotta] {
+            @MainActor func noticeHeight(_ view: some View, name: String) async throws -> CGFloat {
+                var height: CGFloat = 0
+                try await capture(view.ground(.stage).scene(theme), name: "\(name)-\(theme.name)", width: 375) { window in
+                    let page = try await Self.reviewPage(in: window)
+                    let top = page.convert(page.bounds, to: window).minY
+                    _ = try await page.evaluateJavaScript(RetainedPageFixture.loadSibling)
+                    try await Self.until { page.convert(page.bounds, to: window).minY > top + Spacing.sm }
+                    XCTAssertTrue(window.firstView(WKWebView.self) === page)
+                    height = page.convert(page.bounds, to: window).minY - top
+                }
+                return height
+            }
+            let live = MobileReviewPage(html: html, path: ".lf/scratch/preview.html", client: fixture.client,
+                                        interaction: nil, openLink: { _ in XCTFail() }).padding(Spacing.sm)
+            let guidance = try await noticeHeight(live, name: "review-missed-files")
+            let notice = try await noticeHeight(fixture.review(.constant(target)), name: "review-retained-missed-files")
+            XCTAssertLessThan(notice, guidance, "A landed page omits the embed and rebuild instructions")
+        }
+    }
+
+    func testRetainedReviewPages() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.forget() }
+        let target = ViewAddress.Target.retainedPage(machineId: fixture.client.machineID, work: WorkId("merged"), path: "qa.html")
         let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
         for theme in [ThemeDefinition.light, .dark, terracotta] {
-            let view = MobileReviewPage(html: html, path: ".lf/scratch/preview.html", client: server.client(),
-                                        interaction: nil, openLink: { _ in XCTFail() })
-                .padding(Spacing.sm).ground(.stage).scene(theme)
-            try await capture(view, name: "review-missed-files-\(theme.name)", width: 375) { window in
+            let view = fixture.review(.constant(target)).ground(.stage).scene(theme)
+            try await capture(view, name: "review-retained-page-\(theme.name)", width: 375) { window in
                 let page = try await Self.reviewPage(in: window)
-                let top = page.convert(page.bounds, to: window).minY
-                _ = try await page.evaluateJavaScript("document.images[0].src = 'composer.png'")
-                try await Self.until { page.convert(page.bounds, to: window).minY > top + Spacing.sm }
-                XCTAssertTrue(window.firstView(WKWebView.self) === page)
+                let record = try await page.evaluateJavaScript(RetainedPageFixture.readsAsRecord)
+                XCTAssertEqual(record as? Bool, true)
             }
         }
     }

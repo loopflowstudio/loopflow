@@ -178,9 +178,9 @@ pages in **Companion → Review** and Mobile Chat/Files sheets, a tag like
 `<img src="shot.png">` can trigger **Files beside this page did not load**.
 Embed styles and scripts directly and use `data:` URIs for images, then reload
 the self-contained page to clear the notice. For PNG and JPEG captures under
-`.lf/scratch/`, `lf page build` can stamp them for display in live Review. On
-a retained hand-written page after merge, the notice instead reads **Files
-beside this page were not kept.** with no rebuild prompt.
+`.lf/scratch/`, `lf page build` can stamp them for display in live Review.
+After merge, the retained page shows only **Files beside this page were
+not kept.**
 
 Review detects failed relative image and script loads, even after the page
 opens. At `DOMContentLoaded` it also checks stylesheets, frames, objects and
@@ -191,14 +191,12 @@ serves hand-written HTML unchanged. Unstamped sibling files return `404`.
 Passing a raw `*.page.html` source to `lf page show` exits with the
 `lf page build` command instead of serving uncompiled tags. When a Task's PR
 merges, Loopflow [retains pages and verified captures](work.md#review-pages-and-landed-work)
-for **Companion → Review** and `lf work review`. Retained compiled pages open
-as read-only records in Desktop, Mobile, and a browser (`lf work review <ID>
---page <path>`): panels, maps, hash links, and diff-note toggles still work,
-authored choices, multiselects, questions, and `data-lf` buttons stay visible
-and disabled, unkept captures state why they were skipped instead of asking to
-rebuild, and the reply dock, selection comments, Mark/Comments tools, gutter
-`+` buttons, and reply shortcuts are omitted. In hand-written pages, embed
-images as `data:` URIs to keep them visible after merge.
+for **Companion → Review** and `lf work review`. Newly compiled pages open
+read-only after merge in Desktop, Mobile, and a browser
+(`lf work review <ID> --page <path>`). Panels, maps, hash links, and diff-note
+toggles still work. Reply tools disappear and authored controls stay visible
+but disabled. A short explanation replaces each skipped capture. In hand-written
+pages, embed images as `data:` URIs to keep them visible after merge.
 
 To author or customize review pages and components, see
 [Build and customize review pages](orchestration.md#build-and-customize-review-pages)

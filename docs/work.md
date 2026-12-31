@@ -438,27 +438,31 @@ For pages built with `lf page build`, Loopflow marks `#lf-page` as retained
 and embeds PNG and JPEG captures as `data:` URIs in the retained HTML. Each
 capture must be a regular file under `.lf/scratch/` whose format, dimensions
 and SHA-256 match `#lf-page`. Retained compiled pages open as read-only
-records in Loopflow Desktop, Loopflow Mobile, and a browser: panels,
-architecture maps, hash links, and inline diff-note toggles still work, while
-authored choices, multiselects, questions, and `data-lf` buttons stay visible
-and disabled, and the reply dock, selection comment pill, Mark/Comments tools,
+records in Loopflow Desktop, Loopflow Mobile, and a browser. Panels,
+architecture maps, hash links, and inline diff-note toggles still work.
+Choices, multiselects, questions, and `data-lf` buttons stay visible and
+disabled. The reply dock, selection comment pill, Mark/Comments tools,
 code-gutter `+` buttons, and reply shortcuts (`m`, `c`, `⌘↩`) are omitted.
+Each page carries the scripts it was built with. Older pages can still show
+reply controls and rebuild prompts after merge.
+
 For hand-written pages, Loopflow copies only the HTML. Embed screenshots as
-`data:` URIs yourself to keep them visible after pruning; otherwise Desktop
-and Mobile show **Files beside this page were not kept.** above the page.
+`data:` URIs to keep them visible after pruning. When a sibling file fails
+to load, Desktop and Mobile show **Files beside this page were not kept.**
+above the page.
 
 Loopflow retains up to 64 MiB per Work and 8 MiB per page (about 6 MiB of raw
 captures before base64 encoding). It skips pages whose HTML alone exceeds
 either limit. Before embedding captures, Loopflow reserves room in `#lf-page`
-for the retained marker and any skip reasons; if the HTML plus that reserve
+for the retained marker and any skip reasons. If the HTML plus that reserve
 exceeds the limit, the page is kept untouched. Otherwise it processes captures
 in stamp order, counting every use. If a capture is missing, fails
 verification, or cannot fit all its uses, Loopflow logs a warning, records the
-reason in `#lf-page`, and tries the next capture. Where each unkept capture
-stood, the retained page renders one line naming the image and why it was
-skipped—for example, `QA screenshot: Its file was gone when this page was kept.`,
-`It was too large to keep with this page.`, or
-`Its file changed after this page was built.`.
+reason in `#lf-page`, and tries the next capture. In place of each skipped
+capture, the page names the image and explains why it was skipped. For example,
+a missing screenshot might read `QA screenshot: Its file was gone when this page was kept.`
+The other reasons are `It was too large to keep with this page.` and
+`Its file changed after this page was built.`
 
 [History retention](config.md#loopflow-history-retention) expires the page
 and its images together based on the page’s original modification time.

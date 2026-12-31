@@ -519,6 +519,9 @@ actor WorkFixtureTransport: WorkTransport {
 
     private(set) var reviewReads: [ServedRead] = []
     private var reviewPr: LandedPr?
+    private var retainedHTML: String?
+
+    func showRetainedPage(_ html: String) { retainedHTML = html }
 
     func setReviewPr(_ pr: LandedPr) {
         reviewPr = pr
@@ -527,7 +530,9 @@ actor WorkFixtureTransport: WorkTransport {
     func workReviewPage(_ work: WorkId, path: String, on machine: String) throws -> RetainedReviewPage {
         reviewReads.append(.workReviewPage(work: work, path: path, machine: machine))
         guard isAvailable(machine) else { throw FixtureError.offline }
-        return try Self.decode(loadFixture("contract_work_review_page.json"))
+        var fields = try loadFixture("contract_work_review_page.json")
+        if let retainedHTML { fields["html"] = retainedHTML }
+        return try Self.decode(fields)
     }
 
     func workReviewPr(_ work: WorkId, on machine: String?) throws -> LandedPr {

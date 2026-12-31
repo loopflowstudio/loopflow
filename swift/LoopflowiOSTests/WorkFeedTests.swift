@@ -41,6 +41,8 @@ actor HeldServer: ServerCarrier {
     private(set) var completionReads: [JSONValue] = []
     private var completion: [String: Any]?
     private(set) var reviewReads: [JSONValue] = []
+    private var retainedHTML: String?
+    func showRetainedPage(_ html: String) { retainedHTML = html }
     private var briefFailure: String?
     private var waitingFailure: FailureText?
     private var archivePaths: [String] = []
@@ -628,12 +630,7 @@ actor HeldServer: ServerCarrier {
         case "request" where kind == "work.review.page":
             reviewReads.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
             answer(id, result: ["work_id": "merged", "path": "qa.html", "modified_at": 1796506800,
-                                "html": """
-                                    <meta name="viewport" content="width=device-width,initial-scale=1">
-                                    <h1>Retained QA</h1>
-                                    <p>Confirmed one reply after reconnecting.</p>
-                                    \(ReviewPageBridge.stamp){}</script>
-                                    """] as [String: Any])
+                                "html": try retainedHTML ?? RetainedPageFixture.compiled()] as [String: Any])
         case "request" where kind == "work.show":
             if let briefFailure {
                 return deliver(["type": "error", "id": id as Any, "code": "unavailable", "sentence": NSNull(), "machine": briefFailure,

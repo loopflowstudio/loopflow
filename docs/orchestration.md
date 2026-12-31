@@ -577,8 +577,8 @@ and expands:
   The stylesheet scales the image to fit. If you replace a capture, rebuild
   the page. Loopback and the apps refuse changed or missing images. At merge,
   Loopflow [embeds verified captures](work.md#review-pages-and-landed-work)
-  in the retained HTML. Missing, changed, or over-budget captures render as a
-  single line naming the image and why it was not kept.
+  in the retained HTML. For a missing, changed, or over-budget capture, the
+  page names the image and explains why it was skipped.
 - `data-region="<name>"` labels an element and its descendants. Marking one
   includes the nearest region name alongside the CSS selector in the reply.
 - `data-choice`, `data-multiselect`, `data-question`: interactive controls

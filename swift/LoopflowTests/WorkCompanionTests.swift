@@ -930,7 +930,7 @@ struct PeerReview {
     let name: String
     private let outage: CheckoutOutage
 
-    init(_ fixture: WorkWindowSnapshotFixture) async throws {
+    init(_ fixture: WorkWindowSnapshotFixture, retainedHTML: String? = nil) async throws {
         let store = try #require(fixture.page?.store)
         let transport = try #require(store.transport as? WorkFixtureTransport)
         let local = try #require(store.localMachineId)
@@ -942,7 +942,13 @@ struct PeerReview {
         let workspace = try #require(store.projection.workspace(.workspace(machineId: local, id: page.workspaceId)))
         try await transport.reportWorkspace(workspace.value, on: peer, for: page.workId)
         try await awaitWorkChange { store.projection.workspace(.workspace(machineId: peer, id: page.workspaceId)) != nil }
-        let target = ViewAddress.Target.page(machineId: peer, workspace: page.workspaceId, path: page.path)
+        let target: ViewAddress.Target
+        if let retainedHTML {
+            await transport.showRetainedPage(retainedHTML)
+            target = .retainedPage(machineId: peer, work: row.workId, path: try #require(row.pages.first).path)
+        } else {
+            target = .page(machineId: peer, workspace: page.workspaceId, path: page.path)
+        }
         let localReview = try WorkFixtureTransport.reviewWindow { $0["pages"] = [] }
         await transport.onReview { _, _, machine in machine == peer ? sample : localReview }
         let outage = CheckoutOutage()

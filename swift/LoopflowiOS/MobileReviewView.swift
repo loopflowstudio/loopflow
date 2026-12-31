@@ -134,7 +134,7 @@ struct MobileReviewView: View {
             PageReader(path: path, attempt: $pageAttempt, away: pageAway(machine), message: machineConnectionMessage, load: {
                 try await query.workReviewPage(owner, path: path, on: machine).html
             }) { path, html in
-                MobileReviewPage(html: html, path: path, client: feed.client, interaction: nil,
+                MobileReviewPage(html: html, path: path, retained: true, client: feed.client, interaction: nil,
                                  openLink: landedLinks.open)
             }
             .id(selected)

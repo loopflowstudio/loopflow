@@ -27,15 +27,18 @@ public enum ReviewPageRules {
 /// Each loaded document owns its own result, including during a live rewrite.
 @MainActor @Observable
 public final class ReviewPageFileNotice: NSObject, WKScriptMessageHandler {
-    static let sentence = "Files beside this page did not load"
     private var isVisible = false
 
-    public func above(_ browser: some View) -> some View {
+    public func above(_ browser: some View, retained: Bool) -> some View {
         VStack(spacing: Spacing.sm) {
             if isVisible {
-                InlineCallout(Self.sentence,
-                              detail: "Embed files directly or use data: URIs. For PNG and JPEG files under .lf/scratch/, use lf page build.",
-                              tone: .neutral)
+                if retained {
+                    InlineCallout("Files beside this page were not kept.", tone: .neutral)
+                } else {
+                    InlineCallout("Files beside this page did not load",
+                                  detail: "Embed files directly or use data: URIs. For PNG and JPEG files under .lf/scratch/, use lf page build.",
+                                  tone: .neutral)
+                }
             }
             browser
         }

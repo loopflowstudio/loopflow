@@ -1,0 +1,10 @@
+at: 696d2851766f791c75f1bf6853a7c1d0557a5114
+first:
+  - path: docs/work.md
+    why: the wording contract
+  - path: rust/loopflow-execution/src/ops/task.rs
+    why: completion_refusal by PR phase
+  - path: rust/loopflow-execution/src/ops/task/snapshot.rs
+  - path: rust/loopflow-execution/src/ops/task_actions.rs
+  - path: rust/loopflow/src/lf/commands/waves.rs
+  - path: rust/loopflow-execution/src/ops/task/tests.rs

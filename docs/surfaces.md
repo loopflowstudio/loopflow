@@ -540,14 +540,18 @@ workflow alongside it.
     [memory](work.md#memory). In a Session’s **Brief**, click the branch to
     open its Workspace. A local unbound Session offers **Bind to Work…**.
   - **Changes (⌥⌘2)** compares any live Workspace—bound or unbound—to its base.
-    **Open in Changes** pins the comparison to a Chat turn’s snapshots and
-    excludes `.lf/` paths to match the turn card. **Workspace changes** returns
-    to the full comparison, including tracked `.lf/` edits.
+    **Open in Changes** pins the comparison to a Chat turn’s retained snapshots
+    and excludes `.lf/` paths to match the turn card, even after the checkout
+    is removed or when several Workspaces are live. While a turn is pinned,
+    **Whole file** appears when the Session still has a live checkout (falling
+    back to the diff if it is removed), and **Workspace changes** appears when
+    a live Workspace is available for the current place, returning to the full
+    comparison including tracked `.lf/` edits.
     Unknown line counts stay blank. Use `j`/`k` for files and `n`/`p` for hunks.
-    Line notes go to the Workspace’s Work. If the Workspace is unbound,
-    they go to the Work you opened or the Session’s Work. With neither,
-    the diff is read-only. To pin a note, click a line, Shift-click the end
-    of the range, write a note, and choose **Pin note**.
+    Line notes go to the Workspace’s Work. If the Workspace is unbound or
+    removed, they go to the Work you opened or the Session’s Work. With
+    neither, the diff is read-only. To pin a note, click a line, Shift-click
+    the end of the range, write a note, and choose **Pin note**.
     Every Desktop window on this Work shares the line selection, note draft,
     pinned notes, and tints. Pin a note in one window and it appears above
     the Chat composer in the others. Sending from any window clears the queue.
@@ -560,9 +564,10 @@ workflow alongside it.
     and clear if the lines were rewritten or their new location is ambiguous.
     Changed words stay highlighted, and long lines scroll horizontally and copy
     in full. The grey cursor marks your place across **Whole file** and **Back
-    to diff**. When several live Workspaces are available—across Machines or on
-    the same Machine—choose a Workspace from the header menu (switching
-    Workspaces clears any pinned turn and stays in step with **Files**).
+    to diff**. In Workspace changes, when several live Workspaces are
+    available—across Machines or on the same Machine—choose a Workspace from
+    the header menu (it stays in step with **Files**). No Workspace picker
+    appears above a pinned turn.
   - **Files (⌥⌘3)** works in any live Workspace, including one opened from
     an unbound Session. Expand folders to browse, press **⌘P** or **⌘K** to
     find a file, or follow a file reference in Chat. **⌘-click** a checkout
@@ -881,8 +886,7 @@ Checkpoint · ship-review                         Steer instead
   highlighted in each hunk. Chat shortens lines over 1,000 UTF-16 units
   with ` …` and skips word highlights on those lines. Pinned notes still
   quote the full lines. On Mac, **Open in Changes** pins **Companion → Changes**
-  to the turn’s snapshots. It needs the Session’s live Workspace or a single
-  live Workspace for its Work on the same Machine.
+  to the turn’s snapshots.
   In a Session bound to Work, select a line, then Shift-click a second line
   on Mac or touch and hold it on iPhone and choose **Extend range**.
   Write a note and choose **Pin note**. It joins the pending notes from
@@ -891,8 +895,9 @@ Checkpoint · ship-review                         Steer instead
   **Steer** message, or **Inserted HH:MM** when a terminal accepts a paste.
   If a snapshot was skipped (non-Git directory, missing checkout,
   or untracked budget exceeded), the card reads **Snapshot skipped: \<reason\>**.
-  Cards expand even after checkout removal or when several Workspaces are
-  live. Each Machine keeps up to 64 captures per Session for up to 14 days.
+  Cards expand and open in Changes even after checkout removal or when several
+  Workspaces are live. Each Machine keeps up to 64 captures per Session for up
+  to 14 days.
   If a pair expires while the card is visible, the card shows the error
   inline with **Retry patch**.
 - **Insert queued notes in TUI.** Mark a screenshot in **Companion → Review**

@@ -15,15 +15,17 @@ def trees(tmp_path: Path):
     return a, b
 
 
-def test_matches_nested_paths_and_ignores_other_files(trees, capsys):
+def test_matches_nested_paths_and_ignores_other_files(trees, tmp_path, capsys):
     a, b = trees
+    output = tmp_path / "diff"
     for root in trees:
         (root / "dark").mkdir()
         Image.new("RGB", (2, 2), "white").save(root / "chat.png")
         Image.new("RGB", (2, 2), "black").save(root / "dark/chat.png")
     (a / "manifest.json").write_text("{}")
-    assert main([str(a), str(b)]) == 0
+    assert main([str(a), str(b), "--write", str(output)]) == 0
     assert capsys.readouterr().out == "0 of 2 differ\n"
+    assert not output.exists()
 
 
 @pytest.mark.parametrize("pixel", [(80, 60, 60, 255), (60, 60, 60, 235)])
@@ -66,6 +68,7 @@ def test_low_bits_and_metadata_count_even_when_previews_match(trees, capsys):
 def test_extras_and_resizes_share_a_sorted_report(trees, tmp_path, capsys):
     a, b = (root / "screens" for root in trees)
     output = tmp_path / "diff"
+    output.mkdir()
     for root, size, color, extra in [(a, (3, 1), "red", "old"), (b, (2, 4), "blue", "new")]:
         root.mkdir()
         image = Image.new("RGB", size, color)
@@ -109,3 +112,30 @@ def test_write_cannot_replace_the_original(trees):
     original = (a / "chat.png").read_bytes()
     assert main([str(a), str(b), "--write", str(a)]) == 2
     assert (a / "chat.png").read_bytes() == original
+
+
+@pytest.mark.parametrize("color, path", [("red", "diff"), ("blue", "diff"), ("blue", "x/../diff")])
+def test_write_refuses_stale_sheets_even_on_a_match(trees, tmp_path, capsys, color, path):
+    a, b = trees
+    Image.new("RGB", (1, 1), "red").save(a / "chat.png")
+    Image.new("RGB", (1, 1), color).save(b / "chat.png")
+    output = tmp_path / "diff"
+    output.mkdir()
+    stale = output / "old.png"
+    stale.write_bytes(b"previous sheet")
+    requested = tmp_path / path
+    assert main([str(a), str(b), "--write", str(requested)]) == 2
+    captured = capsys.readouterr()
+    assert str(requested) in captured.err
+    assert not captured.out
+    assert list(output.iterdir()) == [stale]
+    assert stale.read_bytes() == b"previous sheet"
+
+
+def test_write_refuses_paths_inside_or_above_matching_inputs(trees, tmp_path, capsys):
+    a, b = trees
+    for root in trees:
+        Image.new("RGB", (1, 1)).save(root / "chat.png")
+    for output in (a / "diff", b / "diff", tmp_path):
+        assert main([str(a), str(b), "--write", str(output)]) == 2
+        assert str(output) in capsys.readouterr().err

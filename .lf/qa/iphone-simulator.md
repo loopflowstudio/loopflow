@@ -2,9 +2,10 @@ Read when the change reaches the iOS app's screens and a Simulator on the Machin
 
 # Fixture screens on a disposable iPhone
 
-For synthetic captures without pairing a Machine, run the native snapshot test
-with `--screenshots`. It runs headlessly on a disposable Simulator and writes
-the PNGs into `.lf/scratch/screenshots/` (override with `--output`).
+Run `--screenshots` headlessly without pairing a Machine. PNGs go to
+`.lf/scratch/screenshots/ios/`. For another capture, pass `--output DIR`
+or empty the directory first. The runner exits `2` before building if the
+destination isn't empty.
 
 ```sh
 uv run python scripts/test_ios.py --screenshots \
@@ -13,8 +14,8 @@ uv run python scripts/test_ios.py --screenshots \
   -only-testing:LoopflowiOSTests/SessionChatTests/testChatShowsCheckoutSnapshots
 ```
 
-Use fresh output directories because the exporter keeps old PNGs. Expect
-`0 of 6 differ` for collapsed and open patches in Light, Dark and Terracotta.
+To check repeatability, build once and capture twice. Expect `0 of 6 differ`
+for collapsed and open patches in Light, Dark and Terracotta.
 
 ```sh
 ( set -e; runs=$(mktemp -d .lf/scratch/screens.XXXXXX)
@@ -26,10 +27,11 @@ Use fresh output directories because the exporter keeps old PNGs. Expect
   uv run python scripts/diff_screenshots.py "$runs/a" "$runs/b" )
 ```
 
-For visual review (iOS or Desktop), `--write` saves sheets outside both input
-trees (base, head, dimmed head with magenta diffs; side by side if resized).
-Exits `0` match, `1` diff/missing, `2` error; 16-bit changes count even when
-8-bit previews match:
+For iOS or Desktop review, point `--write` at a new or empty directory outside
+both input trees. Sheets show base, head and a dimmed head with changes in
+magenta. Resized images appear side by side. The command exits `0` for a match,
+`1` for changed or missing files and `2` for errors. Changes to 16-bit pixels
+count even when the 8-bit previews match.
 
 ```sh
 uv run python scripts/diff_screenshots.py .lf/scratch/base .lf/scratch/head --write .lf/scratch/diff

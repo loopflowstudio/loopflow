@@ -1,0 +1,265 @@
+<h1>Ship review — resolved agent order &amp; Desktop routing preferences</h1>
+
+<p>
+  PR <a href="https://github.com/loopflowstudio/loopflow/pull/2526">#2526</a>
+  (Task <code>b1d56c</code>, HEAD <code>14be060437</code>).
+  Exposes the resolved launch order (<code>order</code>, <code>pinned</code>) on
+  <code>Inspection</code> and moves both <code>lf config</code> and Loopflow Desktop's
+  <strong>Settings &amp; Routing</strong> table onto one engine route table
+  (<code>config.routes</code>, protocol revision 74) and one atomic preference write
+  (<code>config.prefer</code>).
+</p>
+
+<h2>What changes for the person</h2>
+
+<p>
+  <code>lf config show --json</code> and served <code>config.show</code> now include
+  <code>agent_order</code> directly instead of computing it in the CLI renderer.
+  <code>lf config</code> marks pinned rows with <code>(pinned)</code>, names the
+  deciding layer in <strong>Source</strong>, and opens <code>x</code> detail with the full
+  fallback chain. One command to inspect both on this branch:
+</p>
+
+<pre><code>$ lf config show --skill implement --json | jq -c '.[0].agent_order'
+{"order":["codex:gpt-6.3-astra","claude:sonnet","claude:opus"],"pinned":false}
+
+$ lf config --work b1d56c --json | jq -c '{implement: .routes.implement, count: (.routes | length)}'
+{"implement":{"kind":"resolved","agent_order":{"order":["codex:gpt-6.3-astra","claude:sonnet","claude:opus"],"pinned":false},"source":{"kind":"personal_root"}},"count":67}</code></pre>
+
+<p>
+  In Loopflow Desktop, expanding <strong>Settings &amp; Routing</strong> in a Work's Brief
+  fetches all catalog Skills in one <code>config.routes</code> request (down from 68
+  sequential reads), showing the first choice in <strong>Agent</strong>, the fallback chain
+  or plain <code>Pinned</code> in <strong>Then</strong>, and the actual deciding layer in
+  <strong>Set by</strong>. Clicking <strong>Edit…</strong> opens the route sheet with a
+  plain-sentence outcome, a warning when a pin applies (either replaced on save or still
+  winning from another layer), and <strong>Save Preference</strong>, which writes
+  <code>default_agent</code> and clears any same-scope <code>agent</code> pin in one
+  transaction.
+</p>
+
+<h3>Rendered Desktop QA captures</h3>
+
+<p>
+  Verified all nine rendered PNGs from <code>.lf/scratch/screenshots/</code> across
+  <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and
+  <strong>Terracotta</strong>:
+</p>
+<ul>
+  <li><strong>Pane alignment &amp; hierarchy:</strong> Grid columns align cleanly across all six fixture states (invalid, pinned, preferred with fallback, single agent, usage-only without Edit…, unselected); Skill names lead in <code>Typography.textStrong</code>, agents stay in <code>Typography.mono</code>, and <strong>Then</strong> / <strong>Set by</strong> recede in <code>MetaText</code> (plain <code>Pinned</code> with no pill or badge chrome).</li>
+  <li><strong>Controls from <code>LoopflowDesign</code>:</strong> <code>Scope · Delivery</code>, row <code>Edit…</code> buttons, sheet <code>InputField</code>, <code>Inherit</code> / <code>Cancel</code> / <code>Save Preference</code> buttons, and failure <code>InlineCallout</code> cards with <code>Retry</code> all render with consistent borders, spacing, and contrast across all three themes.</li>
+  <li><strong>No leaked internals:</strong> Zero raw Work UUIDs or filesystem paths appear in the table, sheet, or layer grid (only human titles such as <code>Record one Run</code>, <code>Studio personal</code>, and <code>.lf/config.yaml</code>).</li>
+</ul>
+
+<p>
+  <button data-show="theme:dark">Loopflow Dark</button>
+  <button data-show="theme:light">Loopflow Light</button>
+  <button data-show="theme:terracotta">Terracotta</button>
+</p>
+
+<section data-panel="theme:dark">
+  <h4>Loopflow Dark — table, shared-pin edit sheet, and unavailable callouts</h4>
+  <img src="screenshots/desktop-routing-pane-loopflow-dark.png" alt="Settings and Routing table in Loopflow Dark">
+  <img src="screenshots/desktop-routing-edit-sheet-loopflow-dark.png" alt="Route design edit sheet in Loopflow Dark">
+  <img src="screenshots/desktop-routing-failure-pane-loopflow-dark.png" alt="Routing and spend unavailable callouts in Loopflow Dark">
+</section>
+
+<section data-panel="theme:light">
+  <h4>Loopflow Light — table, shared-pin edit sheet, and unavailable callouts</h4>
+  <img src="screenshots/desktop-routing-pane-loopflow-light.png" alt="Settings and Routing table in Loopflow Light">
+  <img src="screenshots/desktop-routing-edit-sheet-loopflow-light.png" alt="Route design edit sheet in Loopflow Light">
+  <img src="screenshots/desktop-routing-failure-pane-loopflow-light.png" alt="Routing and spend unavailable callouts in Loopflow Light">
+</section>
+
+<section data-panel="theme:terracotta">
+  <h4>Terracotta — table, shared-pin edit sheet, and unavailable callouts</h4>
+  <img src="screenshots/desktop-routing-pane-terracotta.png" alt="Settings and Routing table in Terracotta">
+  <img src="screenshots/desktop-routing-edit-sheet-terracotta.png" alt="Route design edit sheet in Terracotta">
+  <img src="screenshots/desktop-routing-failure-pane-terracotta.png" alt="Routing and spend unavailable callouts in Terracotta">
+</section>
+
+<h2>How it works</h2>
+
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map group="sub">
+      <lf-node key="model" title="AgentOrder &amp; SkillRoute" kicker="loopflow-model · Swift" delta="+2 wire types" diff="added">
+        Shared contract types and DTO fixtures for resolved order, pin flag, and deciding source.
+      </lf-node>
+      <lf-node key="config" title="Config &amp; settings" kicker="loopflow-execution" delta="1 resolver" diff="changed">
+        Config::agent_order computes the wire value once; ResolvedSettings::skill_route pairs it with the selected candidate's layer.
+      </lf-node>
+      <lf-node key="engine" title="Engine &amp; server (rev 74)" kicker="engine::config" delta="+routes, +prefer" diff="changed">
+        One route table per Destination, atomic preference write clearing sibling pins, and Inspection.agent_order.
+      </lf-node>
+      <lf-node key="cli" title="lf config &amp; show" kicker="loopflow CLI" delta="-Route loop" diff="changed">
+        Matrix::read and config show read the engine types directly; private CLI Route struct deleted.
+      </lf-node>
+      <lf-node key="desktop" title="Desktop routing UI" kicker="LoopflowMac" delta="68→1 reads" diff="changed">
+        LiveWorkTransport calls config.routes / config.prefer; table adds Then; sheet warns on pins and saves preferences.
+      </lf-node>
+
+      <lf-tier label="Wire contract">model</lf-tier>
+      <lf-tier label="Resolver">config</lf-tier>
+      <lf-tier label="Engine &amp; server">engine</lf-tier>
+      <lf-tier label="Clients">cli desktop</lf-tier>
+
+      <lf-edge from="model" to="config"></lf-edge>
+      <lf-edge from="config" to="engine"></lf-edge>
+      <lf-edge from="engine" to="cli"></lf-edge>
+      <lf-edge from="engine" to="desktop"></lf-edge>
+    </lf-map>
+  </div>
+
+  <div>
+    <section data-panel="sub:model">
+      <h3>Wire contract (protocol revision 74, min 73)</h3>
+      <p>
+        Two new strict DTOs in <code>loopflow-model::contract::system</code>, mirrored in
+        <code>swift/Loopflow/Models/Contract/SystemContract.swift</code> and pinned in
+        <code>tests/fixtures/dto/contract_agent_order.json</code>,
+        <code>contract_config_routes.json</code>, and <code>server_schema.json</code>.
+      </p>
+      <lf-diff path="rust/loopflow-model/src/contract/system.rs" lines="60-84">
+        <lf-note line="63">Zero defaults and deny_unknown_fields on both Rust and Swift mirrors; Swift also rejects an empty order array.</lf-note>
+        <lf-note line="72">source lives on SkillRoute::Resolved (required-nullable), not AgentOrder, so Inspection does not duplicate settings.agent.candidates.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="sub:config">
+      <h3>Single launch-order and source computation</h3>
+      <p>
+        The authored-entries iterator was renamed to <code>Config::agent_entries</code> so
+        <code>Config::agent_order</code> can own the wire calculation.
+        <code>ResolvedSettings::skill_route</code> pairs that order with the deciding
+        <code>settings["agent"].selected()</code> candidate via
+        <code>candidate_layer_source</code> (the same lookup <code>explain</code> uses).
+      </p>
+      <lf-diff path="rust/loopflow-execution/src/config.rs" lines="428-460">
+        <lf-note line="443">AgentSelection maps to Ok(None) (unselected); malformed agents still surface as Err so per-Skill invalid routes report the real error.</lf-note>
+      </lf-diff>
+      <lf-file path="rust/loopflow-execution/src/config/settings.rs" lines="200-232"></lf-file>
+    </section>
+
+    <section data-panel="sub:engine">
+      <h3>Shared route table and atomic preference write</h3>
+      <p>
+        <code>engine::config::routes</code> loads <code>FileLayers</code> and
+        <code>Outside</code> once for a <code>Destination</code>, then resolves every
+        catalog Skill (or built-in Skills when a Work has no local checkout, such as
+        <code>My Work</code>). <code>engine::config::prefer</code> quotes plain agent strings
+        in Rust and clears any same-scope pin in both SQLite and personal YAML files via
+        <code>SettingEdit::pin_to_clear</code>.
+      </p>
+      <lf-diff path="rust/loopflow-execution/src/engine/config.rs" lines="85-175">
+        <lf-note line="89">JSON-quoting in Rust lets Swift send plain strings while keeping YAML metacharacters (:, #, true, null) safe.</lf-note>
+        <lf-note line="132">Per-Skill errors become SkillRoute::Invalid for that row alone; a missing Work still fails the read.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="sub:cli">
+      <h3>CLI matrix and inspection</h3>
+      <p>
+        <code>Inspection.config</code> (the serde-skipped field read only by
+        <code>lf config show</code>) is deleted; <code>render</code> formats
+        <code>item.agent_order</code> with the same helper the matrix's <code>x</code> detail
+        uses. <code>Matrix::read</code> drops its private <code>Route</code> loop and calls
+        <code>engine::config::routes</code> directly.
+      </p>
+      <lf-file path="rust/loopflow/src/lf/commands/config/matrix.rs" lines="165-184"></lf-file>
+      <lf-file path="rust/loopflow/src/lf/commands/config.rs" lines="287-291"></lf-file>
+    </section>
+
+    <section data-panel="sub:desktop">
+      <h3>Loopflow Desktop transport, table, and edit sheet</h3>
+      <p>
+        <code>LiveWorkTransport</code> drops the <code>agents.&lt;skill&gt;</code> pseudo-key
+        mapping and N+3 sequential requests in favor of one <code>config.routes</code> read
+        and one <code>config.prefer</code> write. The edit sheet still reads
+        <code>config.explain</code> on open to populate the layer grid.
+      </p>
+      <lf-diff path="swift/LoopflowMac/Work/LiveWorkTransport.swift" lines="92-104">
+        <lf-note line="94">Replaces workDetail + repositoryPath + skillLs + 67× config.explain with one request (~10 KB).</lf-note>
+      </lf-diff>
+      <lf-diff path="swift/LoopflowMac/Work/WorkRoutingMatrixView.swift" lines="208-235">
+        <lf-note line="217">Explicitly tells the person whether saving replaces a local pin or waits behind a pin from another layer.</lf-note>
+      </lf-diff>
+    </section>
+  </div>
+</div>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>One <code>config.routes</code> read instead of N× <code>config.show</code>:</strong> <code>Inspection</code> carries ~31 KB of settings metadata per Skill (~2.1 MB across 67 Skills), while <code>config.routes</code> is ~10 KB in one round-trip. No Swift <code>Inspection</code> mirror was added because nothing in Swift reads <code>config.show</code>.</li>
+  <li><strong>Desktop writes preferences only:</strong> one <strong>Save Preference</strong> action keeps fallbacks active; exact pinning stays in <code>lf config</code> (<code>p</code>) and YAML files rather than adding a second button in the sheet.</li>
+  <li><strong>Additive wire bump (73 → 74, <code>MIN_REVISION = 73</code>):</strong> revision-73 clients continue to negotiate cleanly; a revision-74 Desktop against a revision-73 server shows the existing <strong>Routing unavailable</strong> callout with <strong>Retry</strong> instead of refusing the connection.</li>
+  <li><strong>Input handling &amp; read-only boundaries:</strong> <code>config.prefer</code> adds no custom Skill-name allowlist (a served client can already <code>config.set</code> any key; dotted names fail the existing <code>["skills", skill, "default_agent"]</code> destructure). Agent strings are quoted in Rust before YAML insertion, validated against known harnesses/models, and <code>Destination::SharedRepository</code> (<code>.lf/config.yaml</code>) rejects writes as read-only.</li>
+  <li><strong>Security &amp; tech review:</strong> <code>lf security-review</code> is not needed here (no credential forwarding, auth, telemetry, outbound data, or release publishing changes). If a broader contract audit of <code>config.*</code> destinations and client-side source labels is wanted later, run <code>lf tech-review</code>.</li>
+</ul>
+
+<h2>Fixed here</h2>
+
+<ul>
+  <li><code>rust/loopflow-execution/src/machine/client.rs</code> (<code>14be060437</code>): updated <code>work_readiness_launch_refusals_keep_the_cause</code> and <code>work_readiness_legacy_status_is_unknown_and_keeps_the_responders_identity</code> to test incompatible servers with <code>MIN_REVISION - 1</code> (72) instead of <code>REVISION - 1</code> (73, which is compatible under <code>MIN_REVISION = 73</code>). Both failed in CI before this fix and pass locally now.</li>
+</ul>
+
+<lf-diff path="rust/loopflow-execution/src/machine/client.rs" lines="1522-1529"></lf-diff>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Bare-harness pin hides its model ladder in Desktop" recommendation="File Task">
+  <p>
+    <code>pinned</code> means an <code>agent</code> key decided, not that the order has one entry:
+    <code>agent: claude</code> still resolves
+    <code>claude, claude:opus, claude:sonnet, claude:haiku</code> with <code>pinned: true</code>.
+    The terminal's <code>x</code> detail prints all four with <code>(pinned)</code>, whereas Desktop's
+    <strong>Then</strong> column prints <code>Pinned</code> and drops the remaining rungs (and the
+    sheet says <code>Pinned to claude by …</code>). A row with a nonzero <strong>Fallbacks</strong>
+    count therefore has no explanation in Desktop. Exact-model pins lose nothing.
+  </p>
+  <p>
+    <strong>1a (Recommended — File Task):</strong> list the remaining rungs in <strong>Then</strong>
+    even when pinned, and let the sheet's outcome sentence carry the pin status (one Swift function,
+    one test, three PNGs).<br>
+    <strong>1b (Drop):</strong> keep plain <code>Pinned</code> in <strong>Then</strong>.
+  </p>
+  <button data-lf='{"kind":"work.create","title":"Show model ladder in Desktop Then column for bare-harness pins"}'>File Task</button>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. lf config repository scope reads a file destination and writes synced Work settings" recommendation="Drop">
+  <p>
+    Pre-existing split in <code>rust/loopflow/src/lf/commands/config/matrix.rs</code>:
+    <code>Scope::Repository</code> reads via <code>Destination::PersonalRepository</code> while
+    <code>Scope::edit</code> writes the repository Work's synced settings via
+    <code>work_declaration(repo, None, …)</code>. Both feed the same launch, so the table stays
+    accurate after an edit. <code>Scope::Work</code> had the same split and lost it here by switching
+    to <code>Destination::Work</code>.
+  </p>
+  <p>
+    <strong>2a (File Task):</strong> move <code>Scope::Repository</code> reads onto the repository
+    Work destination so read and write targets match.<br>
+    <strong>2b (Recommended — Drop):</strong> leave as-is unless it misreports.
+  </p>
+  <button data-lf='{"kind":"work.create","title":"Align lf config repository scope reads with repository Work destination"}'>File Task</button>
+</lf-component>
+
+<h3>Dropped (no Task needed)</h3>
+<ul>
+  <li><strong>Pin-here predicate in Swift &amp; client source labels:</strong> <code>WorkRoutingEditSheet</code> is the only reader checking whether saving replaces a local pin; <code>layer_label</code> (Rust) and <code>routingSource</code> (Swift) intentionally differ on repository Work (<code>&lt;repo&gt; personal</code> in Desktop vs title in terminal). Move to a wire fact only if the terminal grows the same notice.</li>
+  <li><strong><code>ConfigExplain</code> layers merge pin, preference, and list:</strong> explicitly excluded; the sheet's outcome sentence above the layer grid carries the pin fact.</li>
+  <li><strong>Unregistered checkout prints <code>—</code> in Source (<code>source: null</code>):</strong> now matches <code>lf config explain</code> without inventing a second source vocabulary; registered repositories show <code>.lf/config.yaml</code>.</li>
+</ul>
+
+<h3>Open question</h3>
+
+<div data-choice="q3" data-label="3. lf config --json .routes shape change">
+  <p>
+    <strong>3.</strong> <code>lf config --json</code> changed <code>.routes.&lt;skill&gt;</code>
+    from <code>{agent, source}</code> to the tagged <code>SkillRoute</code> union
+    (<code>{kind: "resolved", agent_order, source}</code>). Nothing in this repository reads it;
+    do any external scripts or dashboards parse <code>lf config --json</code>?
+  </p>
+  <button data-value="3a">3a — No external readers; ship the new SkillRoute shape</button>
+  <button data-value="3b">3b — External readers exist; keep compatibility or document migration</button>
+</div>

@@ -3,7 +3,7 @@ use std::collections::{btree_map::Entry, BTreeMap};
 use std::path::{Path, PathBuf};
 
 use anyhow::{ensure, Context, Result};
-use loopflow_execution::{git::scratch, ops::task::MAX_BINARY_DATA_BYTES};
+use loopflow_execution::{git::scratch, ops::workspace::files::MAX_BINARY_DATA_BYTES};
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

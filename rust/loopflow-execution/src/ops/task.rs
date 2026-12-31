@@ -3,10 +3,6 @@ pub mod limit_recovery;
 pub use adoption::TaskAdoptionOptions;
 pub mod remote;
 pub use remote::TASK_SOURCE_ENV;
-mod workspace;
-pub use workspace::{
-    WorkspaceFilesReading, WorkspaceFilesRevision, WorkspaceFilesWatch, WorkspaceScratchFile,
-};
 mod planning_explain;
 pub use planning_explain::{
     explain_task_planning, TaskPlanningAction, TaskPlanningExplanation, TaskPlanningRequest,
@@ -18,13 +14,6 @@ pub use checkout_explain::{
 pub(super) mod definitions;
 mod explain;
 pub use explain::{explain_task_run, TaskRunAction, TaskRunExplanation};
-mod directory;
-mod find;
-mod grep;
-mod symbols;
-pub use find::{workspace_find, WorkspaceFileInventory};
-pub use grep::{workspace_grep, WorkspaceGrepHit, WorkspaceGrepResults};
-pub use symbols::{workspace_symbols, WorkspaceSymbol, WorkspaceSymbols};
 mod handoff;
 mod lifecycle;
 #[cfg(test)]
@@ -44,27 +33,20 @@ pub use delivery::{
     task_diff_base, TaskPrContext,
 };
 pub(super) mod snapshot;
+use snapshot::read_task_snapshot;
 pub use snapshot::task_workspace_context;
-pub use snapshot::{
-    checkout_file_diff, task_changes, task_diff, task_snapshot, workspace_file,
-    MAX_BINARY_DATA_BYTES, MAX_FILE_BYTES,
-};
-use snapshot::{
-    file_snapshot, git_output, read_task_snapshot, resolve_file_base,
-    validate_workspace_relative_path,
-};
+pub use snapshot::{checkout_file_diff, task_changes, task_diff, task_snapshot};
 pub mod auto;
-mod file_save;
 pub mod pause;
 pub mod run_recovery;
 pub(super) mod unassign;
-pub use directory::{workspace_files, WorkspaceDirectory, WorkspaceFileEntry, WorkspaceFileKind};
-pub use file_save::{workspace_file_save, WorkspaceFileRecovery, WorkspaceFileSave};
 
 use loopflow_model::comment::TaskComments;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use super::util::git_output;
+use super::workspace::files::resolve_file_base;
 #[cfg(test)]
 use super::workspace::prepare_task_placement;
 use super::workspace::{
@@ -341,68 +323,35 @@ pub struct TaskDiffSnapshot {
     pub truncated: bool,
 }
 
-#[derive(
-    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum WorkspaceFileState {
-    Text,
-    Binary,
-    UnsupportedEncoding,
-    Truncated,
-    Missing,
-}
-
-#[derive(
-    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
-)]
-pub struct WorkspaceFileSnapshot {
-    pub path: String,
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub content: Option<String>,
-    /// A `binary` file's bytes, base64, up to `MAX_BINARY_DATA_BYTES`.
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub data: Option<String>,
-    pub state: WorkspaceFileState,
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub revision: Option<String>,
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub read_only_reason: Option<String>,
-    pub size_bytes: u64,
-}
-
 #[derive(Debug, Clone, Copy)]
-struct TaskWorkspace<'a> {
+struct TaskComparison<'a> {
     issue_identifier: &'a str,
     task_id: &'a WorkId,
     worktree: &'a Path,
-}
-
-impl<'a> From<&'a TaskCheckout> for TaskWorkspace<'a> {
-    fn from(checkout: &'a TaskCheckout) -> Self {
-        Self {
-            issue_identifier: &checkout.issue_identifier,
-            task_id: &checkout.task_id,
-            worktree: &checkout.worktree,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy)]
-struct TaskComparison<'a> {
-    checkout: TaskWorkspace<'a>,
     base_commit: &'a str,
     head_commit: Option<&'a str>,
 }
 
 impl<'a> TaskComparison<'a> {
+    fn from_checkout(
+        checkout: &'a TaskCheckout,
+        base_commit: &'a str,
+        head_commit: Option<&'a str>,
+    ) -> Self {
+        Self {
+            issue_identifier: &checkout.issue_identifier,
+            task_id: &checkout.task_id,
+            worktree: &checkout.worktree,
+            base_commit,
+            head_commit,
+        }
+    }
+
     fn new(task: &'a Task) -> OpsResult<Self> {
         Ok(Self {
-            checkout: TaskWorkspace {
-                issue_identifier: &task.identifier,
-                task_id: &task.id,
-                worktree: task.worktree()?,
-            },
+            issue_identifier: &task.identifier,
+            task_id: &task.id,
+            worktree: task.worktree()?,
             base_commit: &task.base_commit,
             head_commit: None,
         })
@@ -477,7 +426,7 @@ fn ownership_error(error: crate::store::StoreError) -> OpsError {
 }
 
 pub(super) fn task_error(message: impl std::fmt::Display) -> OpsError {
-    OpsError::Message(message.to_string())
+    OpsError::message(message)
 }
 
 pub(super) fn block_on_task<T>(

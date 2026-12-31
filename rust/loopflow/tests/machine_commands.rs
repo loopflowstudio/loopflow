@@ -12146,7 +12146,7 @@ fn served_workspace_files_read_and_save_on_the_owning_machine() {
     let refused = client.request(save).unwrap().result;
     assert_eq!(refused["published"], false);
     assert_eq!(refused.get("recovery"), Some(&Value::Null));
-    let reply: loopflow_execution::ops::task::WorkspaceFileSave =
+    let reply: loopflow_execution::ops::workspace::files::WorkspaceFileSave =
         serde_json::from_value(refused.clone()).unwrap();
     assert_eq!(serde_json::to_value(reply).unwrap(), refused);
 

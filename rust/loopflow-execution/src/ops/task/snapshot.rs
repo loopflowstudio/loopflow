@@ -1,26 +1,26 @@
-//! Task status, changes and diffs, and Workspace file contents.
+//! Task status, changes and diffs.
 
 use super::{
     block_on_task, comparison_context, completion_pending, completion_refusal, repository_for_task,
     resolve_task_agent, task_configuration_refusal, task_error, task_event_process_refusal,
     task_store, task_worktree_blocker, ChangedLines, TaskChangedFile, TaskChangesSnapshot,
-    TaskCommit, TaskComparison, TaskDiffSnapshot, TaskSnapshot, TaskWorkspace,
-    WorkspaceFileSnapshot, WorkspaceFileState,
+    TaskCommit, TaskComparison, TaskDiffSnapshot, TaskSnapshot,
+};
+use crate::ops::util::{git_output, git_output_bytes};
+use crate::ops::workspace::files::{
+    resolve_file_base, validate_workspace_relative_path, MAX_FILE_BYTES,
 };
 use std::collections::BTreeMap;
-use std::path::{Component, Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
-use crate::engine::{Error, ErrorCode};
 use crate::ops::error::OpsResult;
 use crate::ops::task_actions::{
     derive_task_actions, paused_task_reason, TaskActionEvidence, TaskActionModel,
 };
 use crate::store::SharedStore;
-use base64::Engine as _;
 use loopflow_model::durable::MachineId;
 use loopflow_storage::work::task::{PrPhase, Task, TaskPr};
-use sha2::{Digest, Sha256};
 
 pub fn task_snapshot(task: &Task, merges: fn(&[String]) -> bool) -> OpsResult<TaskSnapshot> {
     block_on_task(async {
@@ -251,73 +251,70 @@ pub(super) async fn snapshot_here(
     })
 }
 
-/// Maximum byte length for Workspace file content, drafts and returned patches.
-pub const MAX_FILE_BYTES: usize = 1_000_000;
-
 pub fn task_changes(issue: &str, base: &str, head: Option<&str>) -> OpsResult<TaskChangesSnapshot> {
     let (checkout, base) = comparison_context(issue, base)?;
     let head = head
         .map(|head| resolve_file_base(&checkout.worktree, &base, head))
         .transpose()?;
-    changes_snapshot(TaskComparison {
-        checkout: TaskWorkspace::from(&checkout),
-        base_commit: &base,
-        head_commit: head.as_deref(),
-    })
+    changes_snapshot(TaskComparison::from_checkout(
+        &checkout,
+        &base,
+        head.as_deref(),
+    ))
 }
 
-pub(super) fn changes_snapshot(workspace: TaskComparison<'_>) -> OpsResult<TaskChangesSnapshot> {
+pub(super) fn changes_snapshot(comparison: TaskComparison<'_>) -> OpsResult<TaskChangesSnapshot> {
     let mut files = BTreeMap::<String, TaskChangedFile>::new();
     record_changed_paths(
-        workspace.checkout.worktree,
+        comparison.worktree,
         &[
             "diff",
             "--name-only",
             "-z",
             &format!(
                 "{}..{}",
-                workspace.base_commit,
-                workspace.head_commit.unwrap_or("HEAD")
+                comparison.base_commit,
+                comparison.head_commit.unwrap_or("HEAD")
             ),
         ],
         &mut files,
         |file| file.committed = true,
     )?;
-    if workspace.head_commit.is_none() {
+    if comparison.head_commit.is_none() {
         record_changed_paths(
-            workspace.checkout.worktree,
+            comparison.worktree,
             &["diff", "--cached", "--name-only", "-z"],
             &mut files,
             |file| file.staged = true,
         )?;
         record_changed_paths(
-            workspace.checkout.worktree,
+            comparison.worktree,
             &["diff", "--name-only", "-z"],
             &mut files,
             |file| file.unstaged = true,
         )?;
         record_changed_paths(
-            workspace.checkout.worktree,
+            comparison.worktree,
             &["ls-files", "--others", "--exclude-standard", "-z"],
             &mut files,
             |file| file.untracked = true,
         )?;
     }
     let head_commit = git_output(
-        workspace.checkout.worktree,
-        &["rev-parse", workspace.head_commit.unwrap_or("HEAD")],
+        comparison.worktree,
+        &["rev-parse", comparison.head_commit.unwrap_or("HEAD")],
     )?
     .trim()
     .to_string();
     let commits = git_output(
-        workspace.checkout.worktree,
+        comparison.worktree,
         &[
             "log",
             "--reverse",
             "--first-parent",
             "--no-merges",
             "--format=%H%x1f%P%x1f%s",
-            &format!("{}..{head_commit}", workspace.base_commit),
+            &format!("{}..{head_commit}", comparison.base_commit),
         ],
     )?
     .lines()
@@ -330,28 +327,28 @@ pub(super) fn changes_snapshot(workspace: TaskComparison<'_>) -> OpsResult<TaskC
         })
     })
     .collect();
-    let net = net_changed_paths(workspace)?;
-    let counts = change_counts(workspace)?;
+    let net = net_changed_paths(comparison)?;
+    let counts = change_counts(comparison)?;
     files.retain(|path, file| {
         file.old_path = net.get(path).cloned().flatten();
         let counts = match counts.get(path) {
             Some(count) => *count,
-            None if file.untracked => untracked_changes(&workspace.checkout.worktree.join(path)),
+            None if file.untracked => untracked_changes(&comparison.worktree.join(path)),
             None => PatchCount::empty(),
         };
         file.changes = counts.stops;
         file.lines = counts.lines;
         net.contains_key(path) || file.untracked
     });
-    let (scratch, scratch_truncated) = if workspace.head_commit.is_none() {
-        crate::git::scratch::paths(workspace.checkout.worktree)?
+    let (scratch, scratch_truncated) = if comparison.head_commit.is_none() {
+        crate::git::scratch::paths(comparison.worktree)?
     } else {
         (Vec::new(), false)
     };
     Ok(TaskChangesSnapshot {
-        identifier: workspace.checkout.issue_identifier.to_string(),
-        work_id: workspace.checkout.task_id.clone(),
-        base_commit: workspace.base_commit.to_string(),
+        identifier: comparison.issue_identifier.to_string(),
+        work_id: comparison.task_id.clone(),
+        base_commit: comparison.base_commit.to_string(),
         head_commit,
         commits,
         files: files.into_values().collect(),
@@ -381,10 +378,10 @@ impl PatchCount {
 /// Each tracked file's runs of changed lines, from the patch the Diff reads:
 /// with its usual context, since Git aligns some changes differently without.
 /// A file with no hunks (binary, a pure rename) is absent.
-fn change_counts(workspace: TaskComparison<'_>) -> OpsResult<BTreeMap<String, PatchCount>> {
+fn change_counts(comparison: TaskComparison<'_>) -> OpsResult<BTreeMap<String, PatchCount>> {
     Ok(count_changes(&git_output_bytes(
-        workspace.checkout.worktree,
-        &comparison_diff_args(workspace),
+        comparison.worktree,
+        &comparison_diff_args(comparison),
     )?))
 }
 
@@ -400,11 +397,11 @@ const PINNED_PATCH_FLAGS: [&str; 4] = [
 
 /// `git diff` over the comparison, renames found whatever `diff.renames` says.
 /// Pathspecs follow.
-fn comparison_diff_args<'a>(workspace: TaskComparison<'a>) -> Vec<&'a str> {
+fn comparison_diff_args<'a>(comparison: TaskComparison<'a>) -> Vec<&'a str> {
     let mut args = vec!["diff", "--find-renames"];
     args.extend(PINNED_PATCH_FLAGS);
-    args.push(workspace.base_commit);
-    args.extend(workspace.head_commit);
+    args.push(comparison.base_commit);
+    args.extend(comparison.head_commit);
     args.push("--");
     args
 }
@@ -562,18 +559,14 @@ pub fn task_diff(
     let head = head
         .map(|head| resolve_file_base(&checkout.worktree, &base, head))
         .transpose()?;
-    let workspace = TaskComparison {
-        checkout: TaskWorkspace::from(&checkout),
-        base_commit: &base,
-        head_commit: head.as_deref(),
-    };
+    let comparison = TaskComparison::from_checkout(&checkout, &base, head.as_deref());
     match draft {
         Some(draft) => draft_snapshot(
-            workspace,
+            comparison,
             path.ok_or_else(|| task_error("Draft diff requires a path"))?,
             draft,
         ),
-        None => diff_snapshot(workspace, path),
+        None => diff_snapshot(comparison, path),
     }
 }
 
@@ -585,28 +578,26 @@ pub fn checkout_file_diff(
     path: &str,
 ) -> OpsResult<TaskDiffSnapshot> {
     let task_id = loopflow_model::id::WorkId::new();
-    let workspace = TaskComparison {
-        checkout: TaskWorkspace {
-            issue_identifier: "",
-            task_id: &task_id,
-            worktree,
-        },
+    let comparison = TaskComparison {
+        issue_identifier: "",
+        task_id: &task_id,
+        worktree,
         base_commit,
         head_commit: None,
     };
-    diff_snapshot(workspace, Some(path))
+    diff_snapshot(comparison, Some(path))
 }
 
 pub(super) fn diff_snapshot(
-    workspace: TaskComparison<'_>,
+    comparison: TaskComparison<'_>,
     path: Option<&str>,
 ) -> OpsResult<TaskDiffSnapshot> {
     let relative = path.map(validate_workspace_relative_path).transpose()?;
     let old_path = match &relative {
-        Some(path) => net_changed_paths(workspace)?.remove(path).flatten(),
+        Some(path) => net_changed_paths(comparison)?.remove(path).flatten(),
         None => None,
     };
-    let mut args = comparison_diff_args(workspace);
+    let mut args = comparison_diff_args(comparison);
     // Both sides of a rename are needed for Git to preserve its identity.
     if let Some(old) = &old_path {
         args.push(old);
@@ -614,9 +605,9 @@ pub(super) fn diff_snapshot(
     if let Some(path) = &relative {
         args.push(path);
     }
-    let mut patch = git_output_bytes(workspace.checkout.worktree, &args)?;
-    let untracked = if workspace.head_commit.is_none() {
-        untracked_paths(workspace.checkout.worktree)?
+    let mut patch = git_output_bytes(comparison.worktree, &args)?;
+    let untracked = if comparison.head_commit.is_none() {
+        untracked_paths(comparison.worktree)?
     } else {
         Vec::new()
     };
@@ -625,7 +616,7 @@ pub(super) fn diff_snapshot(
         .filter(|candidate| relative.as_ref().is_none_or(|path| path == candidate));
     for path in include_untracked {
         let output = crate::observe::git(
-            workspace.checkout.worktree,
+            comparison.worktree,
             &[
                 &["diff", "--no-index"][..],
                 &PINNED_PATCH_FLAGS,
@@ -642,7 +633,7 @@ pub(super) fn diff_snapshot(
         }
         patch.extend_from_slice(&output.stdout);
     }
-    patch_snapshot(workspace, relative, &patch)
+    patch_snapshot(comparison, relative, &patch)
 }
 
 pub fn task_workspace_context(task: &Task) -> OpsResult<String> {
@@ -656,9 +647,9 @@ pub fn task_workspace_context(task: &Task) -> OpsResult<String> {
             task.worktree()?.display()
         ));
     }
-    let workspace = TaskComparison::new(task)?;
-    let changes = changes_snapshot(workspace)?;
-    let diff = diff_snapshot(workspace, None)?;
+    let comparison = TaskComparison::new(task)?;
+    let changes = changes_snapshot(comparison)?;
+    let diff = diff_snapshot(comparison, None)?;
     // This inventory locates changes; it is not a content receipt. Avoid reading
     // and hashing every file again, especially when the patch is too large.
     let files = changes
@@ -694,284 +685,20 @@ pub fn task_workspace_context(task: &Task) -> OpsResult<String> {
     ))
 }
 
-/// Largest binary file whose bytes a read carries, base64, in `data`.
-pub const MAX_BINARY_DATA_BYTES: usize = 16 * 1024 * 1024;
-/// Prefix sniffed for NUL bytes before reading an oversize (>1 MB) file into `observe::Cache`.
-const BINARY_SNIFF_BYTES: usize = 8_192;
-
-/// One file of a Workspace: the working tree, or the version at `at` (`parent`,
-/// `head` or a resolved commit SHA), which is read-only.
-pub fn workspace_file(
-    record: &loopflow_storage::sqlite::workspaces::WorkspaceRecord,
-    path: &str,
-    at: Option<&str>,
-    max_bytes: Option<usize>,
-) -> OpsResult<WorkspaceFileSnapshot> {
-    if let Some(at) = at {
-        let commit = resolve_file_base(&record.path, &record.base_commit, at)?;
-        return committed_file_snapshot(&record.path, &commit, path, max_bytes);
-    }
-    file_snapshot(&record.path, path, max_bytes)
-}
-
-fn missing_snapshot(path: String) -> WorkspaceFileSnapshot {
-    WorkspaceFileSnapshot {
-        path,
-        content: None,
-        data: None,
-        state: WorkspaceFileState::Missing,
-        revision: None,
-        read_only_reason: None,
-        size_bytes: 0,
-    }
-}
-
-pub(super) fn file_snapshot(
-    worktree: &Path,
-    path: &str,
-    max_bytes: Option<usize>,
-) -> OpsResult<WorkspaceFileSnapshot> {
-    let relative = validate_workspace_relative_path(path)?;
-    let root = worktree
-        .canonicalize()
-        .map_err(|error| task_error(format!("cannot resolve Workspace checkout: {error}")))?;
-    let mut snapshot = missing_snapshot(relative.clone());
-    let absolute = match root.join(&relative).canonicalize() {
-        Ok(path) => path,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(snapshot),
-        Err(error) => {
-            return Err(task_error(format!(
-                "cannot open Workspace file {relative:?}: {error}"
-            )))
-        }
-    };
-    let not_a_file = || {
-        task_error(format!(
-            "Workspace file {relative:?} does not resolve to a file inside the Workspace checkout"
-        ))
-    };
-    if !absolute.starts_with(&root) {
-        return Err(not_a_file());
-    }
-    let metadata = absolute.metadata().map_err(|_| not_a_file())?;
-    if metadata.is_dir() {
-        return Err(Error::new(
-            ErrorCode::Invalid,
-            format!("Workspace file {relative:?} is a directory."),
-        )
-        .with(serde_json::json!({ "reason": "directory" }))
-        .into());
-    }
-    if !metadata.is_file() {
-        return Err(not_a_file());
-    }
-    let mut component_path = root.clone();
-    for component in Path::new(&relative).components() {
-        component_path.push(component);
-        if std::fs::symlink_metadata(&component_path)?
-            .file_type()
-            .is_symlink()
-        {
-            snapshot.read_only_reason =
-                Some("Files reached through a symlink are read-only.".into());
-            break;
-        }
-    }
-    if Path::new(&relative)
-        .components()
-        .any(|part| part.as_os_str() == ".git")
-    {
-        snapshot.read_only_reason = Some("Git metadata is read-only.".into());
-    }
-    let read = |limit: usize| {
-        let limit = max_bytes.map_or(limit, |max| limit.min(max.saturating_add(1)));
-        crate::observe::file_bytes(&absolute, limit).map_err(|error| {
-            task_error(format!("cannot read Workspace file {relative:?}: {error}"))
-        })
-    };
-    if max_bytes.is_some_and(|max| metadata.len() > max as u64) {
-        // Check the opened file's length in case it was replaced since stat.
-        let (size, _) = read(0)?;
-        if max_bytes.is_some_and(|max| size > max as u64) {
-            snapshot.size_bytes = size;
-            snapshot.state = WorkspaceFileState::Truncated;
-            return Ok(snapshot);
-        }
-    }
-    // Sniff only a short prefix for >1 MB files so oversize text never buffers 1 MB in observe::Cache.
-    let (size, bytes) = if metadata.len() > MAX_FILE_BYTES as u64 {
-        let (size, prefix) = read(BINARY_SNIFF_BYTES)?;
-        if size > MAX_FILE_BYTES as u64 {
-            (size, prefix)
-        } else {
-            read(MAX_FILE_BYTES + 1)?
-        }
-    } else {
-        read(MAX_FILE_BYTES + 1)?
-    };
-    snapshot.size_bytes = size;
-    read_contents(&mut snapshot, bytes, max_bytes, || {
-        read(MAX_BINARY_DATA_BYTES + 1)
-    })?;
-    Ok(snapshot)
-}
-
-pub(super) fn committed_file_snapshot(
-    worktree: &Path,
-    commit: &str,
-    path: &str,
-    max_bytes: Option<usize>,
-) -> OpsResult<WorkspaceFileSnapshot> {
-    let relative = validate_workspace_relative_path(path)?;
-    let mut snapshot = missing_snapshot(relative.clone());
-    snapshot.read_only_reason = Some("A committed version is read-only.".into());
-    // `<mode> <type> <object> <size>\t<path>`; nothing when the commit has no such path.
-    let listing = git_output_bytes(worktree, &["ls-tree", "-l", "-z", commit, "--", &relative])?;
-    let Some(entry) = listing
-        .split(|byte| *byte == 0)
-        .find(|entry| !entry.is_empty())
-    else {
-        return Ok(snapshot);
-    };
-    let header =
-        String::from_utf8_lossy(entry.split(|byte| *byte == b'\t').next().unwrap_or(entry))
-            .into_owned();
-    let fields = header.split_whitespace().collect::<Vec<_>>();
-    let [_, "blob", object, size] = fields[..] else {
-        return Err(task_error(format!(
-            "Workspace file {relative:?} is not a file at {commit}"
-        )));
-    };
-    snapshot.size_bytes = size
-        .parse()
-        .map_err(|_| task_error(format!("Git listed no size for {relative:?}")))?;
-    if max_bytes.is_some_and(|max| snapshot.size_bytes > max as u64) {
-        snapshot.state = WorkspaceFileState::Truncated;
-        return Ok(snapshot);
-    }
-    let limit = if snapshot.size_bytes > MAX_FILE_BYTES as u64 {
-        BINARY_SNIFF_BYTES
-    } else {
-        MAX_FILE_BYTES + 1
-    };
-    let bytes = git_blob_prefix(worktree, object, limit)?;
-    let committed_size = snapshot.size_bytes;
-    read_contents(&mut snapshot, bytes, max_bytes, || {
-        Ok((
-            committed_size,
-            git_output_bytes(worktree, &["cat-file", "blob", object])?,
-        ))
-    })?;
-    Ok(snapshot)
-}
-
-/// Classifies a file from its prefix (`BINARY_SNIFF_BYTES` when `size_bytes > MAX_FILE_BYTES`,
-/// else at most `MAX_FILE_BYTES + 1`). `whole` reads a binary file small enough to carry in `data`.
-fn read_contents(
-    snapshot: &mut WorkspaceFileSnapshot,
-    bytes: Vec<u8>,
-    max_bytes: Option<usize>,
-    whole: impl FnOnce() -> OpsResult<(u64, Vec<u8>)>,
-) -> OpsResult<()> {
-    if max_bytes.is_some_and(|max| snapshot.size_bytes > max as u64 || bytes.len() > max) {
-        snapshot.state = WorkspaceFileState::Truncated;
-    } else if bytes.contains(&0) {
-        snapshot.state = WorkspaceFileState::Binary;
-        if snapshot.size_bytes <= MAX_BINARY_DATA_BYTES as u64 {
-            let bytes = if bytes.len() as u64 >= snapshot.size_bytes {
-                Some(bytes)
-            } else {
-                let (full_size, full_bytes) = whole()?;
-                snapshot.size_bytes = full_size;
-                if max_bytes.is_some_and(|max| full_size > max as u64 || full_bytes.len() > max) {
-                    snapshot.state = WorkspaceFileState::Truncated;
-                    return Ok(());
-                }
-                (full_size <= MAX_BINARY_DATA_BYTES as u64
-                    && full_bytes.len() <= MAX_BINARY_DATA_BYTES)
-                    .then_some(full_bytes)
-            };
-            if let Some(bytes) = bytes {
-                snapshot.data = Some(base64::engine::general_purpose::STANDARD.encode(bytes));
-            }
-        }
-    } else if snapshot.size_bytes > MAX_FILE_BYTES as u64 || bytes.len() > MAX_FILE_BYTES {
-        snapshot.state = WorkspaceFileState::Truncated;
-    } else if let Ok(content) = String::from_utf8(bytes) {
-        snapshot.revision = Some(hex::encode(Sha256::digest(content.as_bytes())));
-        snapshot.content = Some(content);
-        snapshot.state = WorkspaceFileState::Text;
-    } else {
-        snapshot.state = WorkspaceFileState::UnsupportedEncoding;
-    }
-    Ok(())
-}
-
-/// The first `limit` bytes of a blob, without reading a large one whole.
-fn git_blob_prefix(worktree: &Path, object: &str, limit: usize) -> OpsResult<Vec<u8>> {
-    use std::io::Read as _;
-    let mut child = Command::new("git")
-        .current_dir(worktree)
-        .args(["cat-file", "blob", object])
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .spawn()?;
-    let mut bytes = Vec::new();
-    child
-        .stdout
-        .take()
-        .expect("stdout is piped")
-        .take(limit as u64)
-        .read_to_end(&mut bytes)?;
-    // A blob longer than the limit leaves git blocked on a full pipe.
-    let truncated = bytes.len() >= limit;
-    if truncated {
-        let _ = child.kill();
-    }
-    let status = child.wait()?;
-    if !truncated && !status.success() {
-        return Err(task_error(format!(
-            "git cat-file blob {object} exited with {status}"
-        )));
-    }
-    Ok(bytes)
-}
-
-pub(super) fn resolve_file_base(
-    worktree: &Path,
-    parent: &str,
-    selection: &str,
-) -> OpsResult<String> {
-    let reference = match selection {
-        "parent" => parent,
-        "head" => "HEAD",
-        sha if sha.len() == 40 && sha.bytes().all(|byte| byte.is_ascii_hexdigit()) => sha,
-        _ => {
-            return Err(task_error(
-                "A revision must be parent, head, or a resolved commit SHA",
-            ))
-        }
-    };
-    Ok(git_output(
-        worktree,
-        &["rev-parse", "--verify", &format!("{reference}^{{commit}}")],
-    )?
-    .trim()
-    .to_string())
-}
-
-fn net_changed_paths(workspace: TaskComparison<'_>) -> OpsResult<BTreeMap<String, Option<String>>> {
+fn net_changed_paths(
+    comparison: TaskComparison<'_>,
+) -> OpsResult<BTreeMap<String, Option<String>>> {
     let mut args = vec![
         "diff",
         "--name-status",
         "--no-ext-diff",
         "--find-renames",
         "-z",
-        workspace.base_commit,
+        comparison.base_commit,
     ];
-    args.extend(workspace.head_commit);
+    args.extend(comparison.head_commit);
     args.push("--");
-    let output = git_output_bytes(workspace.checkout.worktree, &args)?;
+    let output = git_output_bytes(comparison.worktree, &args)?;
     let entries = nul_paths(&output);
     let mut entries = entries.into_iter();
     let mut paths = BTreeMap::new();
@@ -992,7 +719,7 @@ fn net_changed_paths(workspace: TaskComparison<'_>) -> OpsResult<BTreeMap<String
 }
 
 fn patch_snapshot(
-    workspace: TaskComparison<'_>,
+    comparison: TaskComparison<'_>,
     path: Option<String>,
     bytes: &[u8],
 ) -> OpsResult<TaskDiffSnapshot> {
@@ -1003,10 +730,10 @@ fn patch_snapshot(
         .lines()
         .any(|line| line.starts_with("Binary files ") || line == "GIT binary patch");
     Ok(TaskDiffSnapshot {
-        identifier: workspace.checkout.issue_identifier.to_string(),
-        work_id: workspace.checkout.task_id.clone(),
-        base_commit: workspace.base_commit.to_string(),
-        head_commit: workspace.head_commit.map(str::to_owned),
+        identifier: comparison.issue_identifier.to_string(),
+        work_id: comparison.task_id.clone(),
+        base_commit: comparison.base_commit.to_string(),
+        head_commit: comparison.head_commit.map(str::to_owned),
         path,
         patch,
         binary,
@@ -1015,7 +742,7 @@ fn patch_snapshot(
 }
 
 pub(super) fn draft_snapshot(
-    workspace: TaskComparison<'_>,
+    comparison: TaskComparison<'_>,
     path: &str,
     draft: &str,
 ) -> OpsResult<TaskDiffSnapshot> {
@@ -1023,19 +750,19 @@ pub(super) fn draft_snapshot(
         return Err(task_error("Draft exceeds 1 MB"));
     }
     let path = validate_workspace_relative_path(path)?;
-    let changes = net_changed_paths(workspace)?;
+    let changes = net_changed_paths(comparison)?;
     let old_path = changes
         .get(&path)
         .and_then(Option::as_deref)
         .unwrap_or(&path);
-    let spec = format!("{}:{old_path}", workspace.base_commit);
+    let spec = format!("{}:{old_path}", comparison.base_commit);
     let exists = !git_output_bytes(
-        workspace.checkout.worktree,
-        &["ls-tree", "-z", workspace.base_commit, "--", old_path],
+        comparison.worktree,
+        &["ls-tree", "-z", comparison.base_commit, "--", old_path],
     )?
     .is_empty();
     let original = if exists {
-        git_output_bytes(workspace.checkout.worktree, &["show", &spec])?
+        git_output_bytes(comparison.worktree, &["show", &spec])?
     } else {
         Vec::new()
     };
@@ -1065,26 +792,7 @@ pub(super) fn draft_snapshot(
     if !output.status.success() && output.status.code() != Some(1) {
         return Err(task_error(String::from_utf8_lossy(&output.stderr)));
     }
-    patch_snapshot(workspace, Some(path), &output.stdout)
-}
-
-pub(super) fn validate_workspace_relative_path(path: &str) -> OpsResult<String> {
-    let path = Path::new(path);
-    if path.as_os_str().is_empty() || path.is_absolute() {
-        return Err(task_error("File paths must stay relative to the checkout"));
-    }
-    let mut normalized = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::Normal(value) => normalized.push(value),
-            Component::CurDir => {}
-            _ => return Err(task_error("File paths must stay relative to the checkout")),
-        }
-    }
-    if normalized.as_os_str().is_empty() {
-        return Err(task_error("Expected a file path"));
-    }
-    Ok(normalized.to_string_lossy().to_string())
+    patch_snapshot(comparison, Some(path), &output.stdout)
 }
 
 fn record_changed_paths(
@@ -1124,82 +832,4 @@ fn nul_paths(output: &[u8]) -> Vec<String> {
         .filter(|path| !path.is_empty())
         .map(|path| String::from_utf8_lossy(path).into_owned())
         .collect()
-}
-
-pub fn git_output(worktree: &Path, args: &[&str]) -> OpsResult<String> {
-    Ok(String::from_utf8_lossy(&git_output_bytes(worktree, args)?).into_owned())
-}
-
-pub(in crate::ops) fn git_output_bytes(worktree: &Path, args: &[&str]) -> OpsResult<Vec<u8>> {
-    let output = crate::observe::git(worktree, args)
-        .map_err(|error| task_error(format!("failed to run git {}: {error}", args.join(" "))))?;
-    if !output.status.success() {
-        return Err(task_error(format!(
-            "git {} failed: {}",
-            args.join(" "),
-            String::from_utf8_lossy(&output.stderr).trim()
-        )));
-    }
-    Ok(output.stdout)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{file_snapshot, WorkspaceFileState, MAX_FILE_BYTES};
-    use crate::engine::{Error, ErrorCode};
-    use crate::ops::error::OpsError;
-
-    #[test]
-    fn file_reads_distinguish_directories_from_missing_paths() {
-        let dir = tempfile::tempdir().unwrap();
-        let worktree = dir.path();
-        std::fs::create_dir(dir.path().join("folder")).unwrap();
-
-        let is_directory_refusal = |path| {
-            matches!(
-                file_snapshot(worktree, path, None),
-                Err(OpsError::Refused(Error { code: ErrorCode::Invalid, data: Some(data), .. }))
-                    if data == serde_json::json!({ "reason": "directory" })
-            )
-        };
-        assert!(is_directory_refusal("folder"));
-        assert_eq!(
-            file_snapshot(worktree, "missing", None).unwrap().state,
-            WorkspaceFileState::Missing
-        );
-        #[cfg(unix)]
-        {
-            std::os::unix::fs::symlink("folder", dir.path().join("alias")).unwrap();
-            assert!(is_directory_refusal("alias"));
-            std::os::unix::fs::symlink(dir.path().parent().unwrap(), dir.path().join("outside"))
-                .unwrap();
-            assert!(matches!(
-                file_snapshot(worktree, "outside", None),
-                Err(OpsError::Message(_))
-            ));
-        }
-    }
-
-    #[test]
-    fn oversize_files_classify_from_prefix_without_buffering_text() {
-        let dir = tempfile::tempdir().unwrap();
-        let worktree = dir.path();
-
-        let large_text = dir.path().join("large.log");
-        std::fs::write(&large_text, vec![b'a'; MAX_FILE_BYTES + 10_000]).unwrap();
-        let text_snap = file_snapshot(worktree, "large.log", None).unwrap();
-        assert_eq!(text_snap.state, WorkspaceFileState::Truncated);
-        assert_eq!(text_snap.size_bytes, (MAX_FILE_BYTES + 10_000) as u64);
-        assert!(text_snap.content.is_none());
-        assert!(text_snap.data.is_none());
-
-        let mut binary = vec![b'x'; MAX_FILE_BYTES + 10_000];
-        binary[16] = 0;
-        let large_bin = dir.path().join("large.bin");
-        std::fs::write(&large_bin, &binary).unwrap();
-        let bin_snap = file_snapshot(worktree, "large.bin", None).unwrap();
-        assert_eq!(bin_snap.state, WorkspaceFileState::Binary);
-        assert_eq!(bin_snap.size_bytes, binary.len() as u64);
-        assert!(bin_snap.data.is_some());
-    }
 }

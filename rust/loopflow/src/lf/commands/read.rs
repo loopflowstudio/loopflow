@@ -22,9 +22,9 @@ use crate::server::HostedSessions;
 use loopflow_execution::engine::steer::SteerDeliveryContext;
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::client::{Connection, Response};
-use loopflow_execution::ops::task::{
-    task_changes, task_diff, workspace_file, workspace_files, workspace_find, workspace_grep,
-    workspace_symbols,
+use loopflow_execution::ops::task::{task_changes, task_diff};
+use loopflow_execution::ops::workspace::files::{
+    workspace_file, workspace_files, workspace_find, workspace_grep, workspace_symbols,
 };
 use loopflow_execution::ops::{machine_state, workspace};
 use loopflow_execution::read_stream::{ReadingClock, Subscription, Transport};
@@ -330,7 +330,7 @@ pub enum Read {
     },
     /// One file of a Workspace, or its version at a commit.
     #[serde(rename = "workspace.file.read")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::WorkspaceFileSnapshot>()))]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::workspace::files::WorkspaceFileSnapshot>()))]
     WorkspaceFile {
         workspace_id: WorkspaceId,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -344,7 +344,7 @@ pub enum Read {
     },
     /// One page of a Workspace directory's immediate entries.
     #[serde(rename = "workspace.files.ls")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::WorkspaceDirectory>()))]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::workspace::files::WorkspaceDirectory>()))]
     WorkspaceFiles {
         workspace_id: WorkspaceId,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -356,7 +356,7 @@ pub enum Read {
     },
     /// Matching paths across a Workspace.
     #[serde(rename = "workspace.files.find")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::WorkspaceFileInventory>()))]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::workspace::files::WorkspaceFileInventory>()))]
     WorkspaceFind {
         workspace_id: WorkspaceId,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -368,7 +368,7 @@ pub enum Read {
     },
     /// Search a Workspace for literal text.
     #[serde(rename = "workspace.files.grep")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::WorkspaceGrepResults>()))]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::workspace::files::WorkspaceGrepResults>()))]
     WorkspaceGrep {
         workspace_id: WorkspaceId,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -378,7 +378,7 @@ pub enum Read {
     },
     /// Find declarations of a name in a Workspace.
     #[serde(rename = "workspace.files.symbols")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::WorkspaceSymbols>()))]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::workspace::files::WorkspaceSymbols>()))]
     WorkspaceSymbols {
         workspace_id: WorkspaceId,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -389,7 +389,7 @@ pub enum Read {
     },
     /// Subscribe to changes in a Workspace. A new revision invalidates the file tree.
     #[serde(rename = "workspace.files.watch")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::WorkspaceFilesRevision>()))]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::workspace::files::WorkspaceFilesRevision>()))]
     WorkspaceFilesWatch {
         workspace_id: WorkspaceId,
         #[serde(deserialize_with = "Option::deserialize")]

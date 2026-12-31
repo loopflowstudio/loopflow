@@ -180,8 +180,10 @@ fn diff_files_preserves_comparison_identity_and_draft_editing() {
         .workspace_at(&repo.path().canonicalize().unwrap())
         .unwrap()
         .unwrap();
-    let read_file =
-        || loopflow_execution::ops::task::workspace_file(&record, "edit.txt", None, None).unwrap();
+    let read_file = || {
+        loopflow_execution::ops::workspace::files::workspace_file(&record, "edit.txt", None, None)
+            .unwrap()
+    };
     let file = read_file();
     let draft = query(
         &["diff", "INF-123", "edit.txt", "--draft", "--json"],
@@ -194,7 +196,7 @@ fn diff_files_preserves_comparison_identity_and_draft_editing() {
         "working\n"
     );
     assert_eq!(file, read_file());
-    let saved = loopflow_execution::ops::task::workspace_file_save(
+    let saved = loopflow_execution::ops::workspace::files::workspace_file_save(
         &record.path,
         "edit.txt",
         file.revision.as_deref().unwrap(),
@@ -210,7 +212,7 @@ fn diff_files_preserves_comparison_identity_and_draft_editing() {
 fn workspace_files_keep_the_selected_checkout_through_binding_and_retirement() {
     use loopflow::lf::commands::read::Read;
     use loopflow_execution::engine::{Error, ErrorCode};
-    use loopflow_execution::ops::task::{
+    use loopflow_execution::ops::workspace::files::{
         workspace_file_save, WorkspaceFilesReading, WorkspaceFilesWatch,
     };
     let home = tempfile::tempdir().unwrap();

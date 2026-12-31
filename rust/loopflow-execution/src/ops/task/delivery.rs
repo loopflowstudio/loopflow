@@ -1,9 +1,8 @@
 //! Task PR delivery: managed-Task resolution, PR copy and range proofs,
 //! merge requests and GitHub observation of the Task's current PR.
 
-use super::{
-    block_on_task, git_output, reconcile_task_completion, repository_for_task, task_error,
-};
+use super::{block_on_task, reconcile_task_completion, repository_for_task, task_error};
+use crate::ops::util::git_output;
 use std::fs::{File, OpenOptions};
 use std::path::Path;
 use std::sync::Arc;

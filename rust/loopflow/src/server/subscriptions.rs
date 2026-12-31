@@ -814,13 +814,14 @@ impl Producer {
         };
         let mut last_planning = revisions.borrow_and_update().map(|rev| rev.planning);
         let mut files = tokio::task::spawn_blocking(move || {
-            loopflow_execution::ops::task::WorkspaceFilesWatch::open(workspace, move || {
-                wake.notify_one()
-            })
+            loopflow_execution::ops::workspace::files::WorkspaceFilesWatch::open(
+                workspace,
+                move || wake.notify_one(),
+            )
         })
         .await??;
         self.latest.send_modify(|latest| latest.ready = true);
-        use loopflow_execution::ops::task::WorkspaceFilesReading;
+        use loopflow_execution::ops::workspace::files::WorkspaceFilesReading;
         use loopflow_execution::read_stream::retry_delay;
         use tokio::time::{sleep_until, Instant};
 

@@ -18,8 +18,8 @@ use serde::{Deserialize, Serialize};
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
 use super::{
-    git_command, git_stdout_bytes, run_git, successful_output, NON_SOURCE_PATHSPECS,
-    PINNED_PATCH_FLAGS,
+    git_command, git_stdout, git_stdout_bytes, parse_numstat, run_git, successful_output,
+    NON_SOURCE_PATHSPECS, PINNED_PATCH_FLAGS,
 };
 
 const PREFIX: &str = "refs/lf/turns/";
@@ -467,15 +467,12 @@ fn diff_args<'a>(
     flags: &[&'a str],
     file: Option<&'a SessionTurnFile>,
 ) -> Vec<&'a str> {
-    let mut args = Vec::new();
-    if file.is_some() {
-        args.push("--literal-pathspecs");
-    }
-    args.extend(["diff", "--no-textconv"]);
+    let mut args = vec!["diff", "--no-textconv", "--find-renames"];
     args.extend(PINNED_PATCH_FLAGS);
     args.extend(flags);
     args.extend([before, after, "--"]);
     if let Some(file) = file {
+        args.insert(0, "--literal-pathspecs");
         // Git needs both sides of a rename to produce the same patch as the card.
         args.extend(file.old_path.as_deref());
         args.push(&file.path);
@@ -487,19 +484,25 @@ fn diff_args<'a>(
 }
 
 fn files(repo: &Path, before: &str, after: &str) -> Result<Vec<SessionTurnFile>> {
-    let args = diff_args(before, after, &["--numstat", "-z", "--find-renames"], None);
-    let raw = git_stdout_bytes(repo, &args)?;
-    Ok(super::parse_numstat(&String::from_utf8_lossy(&raw))?)
+    let args = diff_args(before, after, &["--numstat", "-z"], None);
+    let raw = git_stdout(repo, &args)?;
+    Ok(parse_numstat(&raw, |path, old_path, lines| {
+        SessionTurnFile {
+            path,
+            old_path,
+            lines,
+        }
+    })?)
 }
 
 fn stats(repo: &Path, before: &str, after: &str) -> Result<(u64, u64, u64)> {
     let files = files(repo, before, after)?;
-    let mut counts = (files.len() as u64, 0u64, 0u64);
-    for lines in files.into_iter().filter_map(|file| file.lines) {
-        counts.1 = counts.1.saturating_add(lines.added);
-        counts.2 = counts.2.saturating_add(lines.removed);
+    let (mut added, mut removed) = (0u64, 0u64);
+    for lines in files.iter().filter_map(|file| file.lines) {
+        added = added.saturating_add(lines.added);
+        removed = removed.saturating_add(lines.removed);
     }
-    Ok(counts)
+    Ok((files.len() as u64, added, removed))
 }
 
 #[derive(Debug)]
@@ -696,7 +699,7 @@ impl RetainedPair<'_> {
         } else {
             None
         };
-        let args = diff_args(self.before, self.after, &["--find-renames"], file.as_ref());
+        let args = diff_args(self.before, self.after, &[], file.as_ref());
         Ok(git_stdout_bytes(&self.repo, &args)?)
     }
 }
@@ -841,7 +844,7 @@ fn git_command_text(repo: &Path, args: &[&str]) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::git::{git_mutation, git_stdout};
+    use crate::git::git_mutation;
 
     fn repo() -> tempfile::TempDir {
         let repo = tempfile::tempdir().unwrap();
@@ -1008,50 +1011,7 @@ mod tests {
     }
 
     #[test]
-    fn turn_numstat_preserves_renames_binary_files_and_path_separators() {
-        use loopflow_model::contract::ChangedLines;
-        let files = crate::git::parse_numstat(concat!(
-            "2\t1\tplain\tname\0",
-            "-\t-\tbin.dat\0",
-            "1\t0\t\0old\tname\0new\nname\0",
-            "-\t-\t\0old.bin\0new.bin\0",
-        ))
-        .unwrap();
-        assert_eq!(
-            files,
-            [
-                SessionTurnFile {
-                    path: "plain\tname".into(),
-                    old_path: None,
-                    lines: Some(ChangedLines {
-                        added: 2,
-                        removed: 1
-                    })
-                },
-                SessionTurnFile {
-                    path: "bin.dat".into(),
-                    old_path: None,
-                    lines: None
-                },
-                SessionTurnFile {
-                    path: "new\nname".into(),
-                    old_path: Some("old\tname".into()),
-                    lines: Some(ChangedLines {
-                        added: 1,
-                        removed: 0
-                    })
-                },
-                SessionTurnFile {
-                    path: "new.bin".into(),
-                    old_path: Some("old.bin".into()),
-                    lines: None
-                },
-            ]
-        );
-    }
-
-    #[test]
-    fn turn_patch_requires_both_captures_from_the_same_interval() {
+    fn turn_reads_require_both_captures_from_the_same_interval() {
         let repo = repo();
         let home = tempfile::tempdir().unwrap();
         let store = crate::store::opening::open_ephemeral(&home.path().join("store.db")).unwrap();
@@ -1066,14 +1026,12 @@ mod tests {
             capture(cwd, &misses, session.id.clone(), Boundary::End, Some(id)).unwrap();
         }
         let (_, snapshots) = checkout_captures(&store, &session).unwrap();
-        let patch = |start: usize, end: usize| {
-            retained_pair(&store, &session, &snapshots[start].oid, &snapshots[end].oid)
-                .unwrap()
-                .map(|pair| pair.patch(None).unwrap())
+        let pair = |start: usize, end: usize| {
+            retained_pair(&store, &session, &snapshots[start].oid, &snapshots[end].oid).unwrap()
         };
-        assert!(patch(0, 3).is_none());
-        assert!(patch(0, 2).is_none());
-        let patch = String::from_utf8(patch(2, 3).unwrap()).unwrap();
+        assert!(pair(0, 3).is_none());
+        assert!(pair(0, 2).is_none());
+        let patch = String::from_utf8(pair(2, 3).unwrap().patch(None).unwrap()).unwrap();
         assert!(patch.contains("-first\n"));
         assert!(patch.contains("+second\n"));
     }

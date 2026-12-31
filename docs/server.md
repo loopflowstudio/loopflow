@@ -1071,7 +1071,7 @@ accept `"parent"` (the Workspace’s `base_commit`), `"head"` (`HEAD`), or a
 
 Set `head: null` to include staged, unstaged, and untracked changes. Any other
 `head` value compares the two commits literally, including tracked `.lf/` paths.
-For Chat turns—which exclude `.lf/` and outlive checkout removal—use
+For Chat turns, use
 [`session.turn_changes` and `session.turn_patch`](#reading-turn-changes-and-patches).
 
 ```json
@@ -1107,12 +1107,11 @@ The CLI passes `--head` as `head` or sends `null` when omitted.
 
 ### Reading turn changes and patches
 
-Pass both OIDs from one `session.turn_diffs` entry to `session.turn_changes`
-to list the turn’s changed source files, or to `session.turn_patch` to read the
-whole-turn or per-file patch. Both one-shot reads use the Session’s route
-(`on_machine_or_work`) and retained Git refs (`refs/lf/turns/<session_id>/*`),
-so they work after checkout removal and when several live Workspaces exist.
-`session.turn_fork` uses just `after_oid` from the same snapshots.
+Use both OIDs from one `session.turn_diffs` entry to list files with
+`session.turn_changes` or read a patch with `session.turn_patch`. Both are
+one-shot reads of the Session’s retained Git refs (`refs/lf/turns/<session_id>/*`)
+on its Machine (`on_machine_or_work`). Neither needs a live Workspace.
+`session.turn_fork` uses only `after_oid`.
 
 ```json
 {"type":"request","id":"tc-1","idempotency_key":null,"operation":{"kind":"session.turn_changes","session_id":"session_00000000000000000000000000000001","work_id":"task_00000000000040008000000000000015","machine":null,"before_oid":"0123456789012345678901234567890123456789","after_oid":"9876543210987654321098765432109876543210"}}
@@ -1126,27 +1125,25 @@ so they work after checkout removal and when several live Workspaces exist.
 ]
 ```
 
-`session.turn_changes` returns an array of `SessionTurnFile` entries matching
-the turn card’s file count and line totals (`session.turn_diffs`). Every key is
-required, including explicit `null` for `old_path` on non-renames and `lines`
-on binary files (unknown, not zero). Paths under root `.lf/` are excluded; a
-file moved out of `.lf/` appears as a plain addition with `old_path: null`, and
-a turn that changed only `.lf/` returns `[]`.
+The `SessionTurnFile` array matches the card’s file count and line totals
+even when the whole patch is truncated. Every key is required. `old_path` is
+`null` unless the file was renamed. Binary files have `lines: null`.
+Both reads exclude the root `.lf/` directory. Moving a file out of it counts
+as an addition. Changes confined to it yield an empty list.
 
-Pass `path: null` to `session.turn_patch` for the whole-turn patch, or a path
-from `session.turn_changes` for one file’s patch:
+`session.turn_patch` requires `path`. Pass `null` for the whole turn or a
+`path` from the list for one file.
 
 ```json
 {"type":"request","id":"tp-1","idempotency_key":null,"operation":{"kind":"session.turn_patch","session_id":"session_00000000000000000000000000000001","work_id":"task_00000000000040008000000000000015","machine":null,"before_oid":"0123456789012345678901234567890123456789","after_oid":"9876543210987654321098765432109876543210","path":"src/retry.rs"}}
 ```
 
-The result has the [`WorkspaceDiffSnapshot` shape above](#reading-workspace-diffs),
-echoing `path`. Patches exclude root `.lf/` to match the card’s counts.
+The [`WorkspaceDiffSnapshot`](#reading-workspace-diffs) echoes `path`.
 Binary edits set `binary: true`. Patches over 1 MB return the first 1 MB
 with `truncated: true`.
 
-- Requesting a `path` that is unchanged, under `.lf/`, missing, or malformed
-  returns an empty patch (`patch: ""`, `binary: false`, `truncated: false`).
+- A path absent from the list returns an empty patch
+  (`patch: ""`, `binary: false`, `truncated: false`).
 - An unknown Session returns `not_found` with `data.id`.
 - If the Machine lacks the repository or the pair falls outside the Session’s
   retained intervals (latest 64 captures, up to 14 days), both reads return

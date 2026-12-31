@@ -1526,18 +1526,15 @@ fn turn_pair_matches_chat_for_a_bound_session_in_an_unbound_checkout() {
         .set_read_timeout(Some(Duration::from_secs(10)))
         .unwrap();
     let mut query = |read: Read| client.query(read).unwrap().result;
-    let diffs: Vec<SessionTurnDiff> = serde_json::from_value(query(Read::SessionTurnDiffs {
+    let [diff]: [SessionTurnDiff; 1] = serde_json::from_value(query(Read::SessionTurnDiffs {
         session_id: session.id.clone(),
         work_id: Some(registered.task.id.clone()),
         machine: None,
     }))
     .unwrap();
-    let [diff] = diffs.as_slice() else {
-        panic!("expected one diff: {diffs:?}")
-    };
     assert_eq!((diff.files, diff.added, diff.removed), (2, 2, 1));
-    let before = diff.before_oid.clone().unwrap();
-    let after = diff.after_oid.clone().unwrap();
+    let before = diff.before_oid.unwrap();
+    let after = diff.after_oid.unwrap();
     let files: Vec<SessionTurnFile> = serde_json::from_value(query(Read::SessionTurnChanges {
         session_id: session.id.clone(),
         work_id: Some(registered.task.id.clone()),
@@ -1563,14 +1560,8 @@ fn turn_pair_matches_chat_for_a_bound_session_in_an_unbound_checkout() {
         .filter_map(|line| line.strip_prefix("+++ b/"))
         .collect();
     assert_eq!(card_paths, ["new.txt", "source.txt"]);
-
-    assert_eq!(
-        files
-            .iter()
-            .map(|file| file.path.as_str())
-            .collect::<Vec<_>>(),
-        card_paths
-    );
+    let paths: Vec<_> = files.iter().map(|file| file.path.as_str()).collect();
+    assert_eq!(paths, card_paths);
 
     let mut changes = |base, head| -> WorkspaceChangesSnapshot {
         serde_json::from_value(query(Read::WorkspaceChanges {
@@ -1709,28 +1700,23 @@ fn turn_patch_and_fork_survive_removing_the_last_workspace() {
     };
     let files: Vec<SessionTurnFile> =
         serde_json::from_value(client.query(changes(before, after)).unwrap().result).unwrap();
-    assert_eq!(
-        files
-            .iter()
-            .map(|file| file.path.as_str())
-            .collect::<Vec<_>>(),
-        ["new.txt", "source.txt"]
-    );
+    let paths: Vec<_> = files.iter().map(|file| file.path.as_str()).collect();
+    assert_eq!(paths, ["new.txt", "source.txt"]);
     assert_eq!(files.len() as u64, diff.files);
+    let lines = files.iter().map(|file| file.lines.unwrap());
     assert_eq!(
-        files
-            .iter()
-            .map(|file| file.lines.unwrap().added)
-            .sum::<u64>(),
+        lines.clone().map(|line| line.added).sum::<u64>(),
         diff.added
     );
-    assert_eq!(
-        files
-            .iter()
-            .map(|file| file.lines.unwrap().removed)
-            .sum::<u64>(),
-        diff.removed
-    );
+    assert_eq!(lines.map(|line| line.removed).sum::<u64>(), diff.removed);
+
+    let from = rename.before_oid.as_deref().unwrap();
+    let to = rename.after_oid.as_deref().unwrap();
+    let renamed: Vec<SessionTurnFile> =
+        serde_json::from_value(client.query(changes(from, to)).unwrap().result).unwrap();
+    let file = |path: &str| renamed.iter().find(|file| file.path == path).unwrap();
+    assert_eq!(file("[id].txt").old_path.as_deref(), Some("new.txt"));
+    assert_eq!(file("binary.dat").lines, None);
 
     let request =
         |session_id, before: &str, after: &str, path: Option<&str>| Read::SessionTurnPatch {
@@ -1741,64 +1727,37 @@ fn turn_patch_and_fork_survive_removing_the_last_workspace() {
             before_oid: before.to_owned(),
             after_oid: after.to_owned(),
         };
-    let patch: WorkspaceDiffSnapshot = serde_json::from_value(
-        client
-            .query(request(session.clone(), before, after, None))
-            .unwrap()
-            .result,
-    )
-    .unwrap();
-    assert_eq!(patch.base_commit, before);
-    assert_eq!(patch.head_commit.as_deref(), Some(after));
-    assert_eq!(patch.path, None);
-    assert!(patch.patch.contains("-before\n+after\n"));
-    assert!(patch.patch.contains("+++ b/new.txt\n"));
-    assert!(!patch.patch.contains(".lf/"));
-
-    let from = rename.before_oid.as_deref().unwrap();
-    let to = rename.after_oid.as_deref().unwrap();
-    let renamed: Vec<SessionTurnFile> =
-        serde_json::from_value(client.query(changes(from, to)).unwrap().result).unwrap();
-    assert_eq!(
-        renamed
-            .iter()
-            .find(|file| file.path == "[id].txt")
-            .unwrap()
-            .old_path
-            .as_deref(),
-        Some("new.txt")
-    );
-    assert!(renamed
-        .iter()
-        .find(|file| file.path == "binary.dat")
-        .unwrap()
-        .lines
-        .is_none());
-
-    let mut file_patch = |before, after, path| {
+    let mut patch = |before, after, path| {
         let patch: WorkspaceDiffSnapshot = serde_json::from_value(
             client
-                .query(request(session.clone(), before, after, Some(path)))
+                .query(request(session.clone(), before, after, path))
                 .unwrap()
                 .result,
         )
         .unwrap();
-        assert_eq!(patch.path.as_deref(), Some(path));
+        assert_eq!(patch.base_commit, before);
+        assert_eq!(patch.head_commit.as_deref(), Some(after));
+        assert_eq!(patch.path.as_deref(), path);
         patch
     };
-    let source = file_patch(before, after, "source.txt");
+    let whole = patch(before, after, None);
+    assert!(whole.patch.contains("-before\n+after\n"));
+    assert!(whole.patch.contains("+++ b/new.txt\n"));
+    assert!(!whole.patch.contains(".lf/"));
+
+    let source = patch(before, after, Some("source.txt"));
     assert!(source.patch.contains("-before\n+after\n"));
     assert!(!source.patch.contains("new.txt"));
     for path in [".lf/note", "untouched.txt", "../x", "/abs", ""] {
-        let empty = file_patch(before, after, path);
+        let empty = patch(before, after, Some(path));
         assert!(empty.patch.is_empty() && !empty.binary && !empty.truncated);
     }
-    let renamed = file_patch(from, to, "[id].txt");
+    let renamed = patch(from, to, Some("[id].txt"));
     assert!(renamed
         .patch
         .contains("rename from new.txt\nrename to [id].txt"));
     assert!(!renamed.patch.contains("i.txt"));
-    assert!(file_patch(from, to, "binary.dat").binary);
+    assert!(patch(from, to, Some("binary.dat")).binary);
 
     let missing = client
         .query(request("missing".into(), before, after, None))

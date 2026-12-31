@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use crate::error::GitError;
-use crate::git::git_stdout;
+use crate::git::{git_stdout, parse_numstat};
 use crate::output::format_int;
 use crate::prompt::count_tokens;
 
@@ -71,15 +71,12 @@ impl Change {
     pub fn read(repo: &Path, range: ChangeRange) -> Result<Self, GitError> {
         let range_arg = range.git_arg();
         let numstat = git_stdout(repo, &["diff", "--numstat", "-z", &range_arg])?;
-        let mut files: Vec<_> = crate::git::parse_numstat(&numstat)?
-            .into_iter()
-            .map(|file| ChangedFile {
-                path: file.path,
-                renamed_from: file.old_path,
-                lines: file.lines.map(|lines| (lines.added, lines.removed)),
-                untracked: false,
-            })
-            .collect();
+        let mut files = parse_numstat(&numstat, |path, renamed_from, lines| ChangedFile {
+            path,
+            renamed_from,
+            lines: lines.map(|lines| (lines.added, lines.removed)),
+            untracked: false,
+        })?;
         if range == ChangeRange::Uncommitted {
             files.extend(untracked_files(repo)?);
         }

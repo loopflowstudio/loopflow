@@ -15,6 +15,7 @@ use std::process::{Command, Output};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use loopflow_model::contract::ChangedLines;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
@@ -702,11 +703,10 @@ fn commit_tree(
 
 /// `--numstat -z` writes added, deleted and path separated by tabs. An
 /// empty path introduces a rename with two more NUL-terminated fields.
-pub(crate) fn parse_numstat(
+pub(crate) fn parse_numstat<T>(
     numstat: &str,
-) -> Result<Vec<loopflow_model::contract::SessionTurnFile>, GitError> {
-    use loopflow_model::contract::{ChangedLines, SessionTurnFile};
-
+    file: impl Fn(String, Option<String>, Option<ChangedLines>) -> T,
+) -> Result<Vec<T>, GitError> {
     let invalid = || GitError::Io("invalid git diff --numstat record".into());
     let mut fields = numstat.split_terminator('\0');
     let mut files = Vec::new();
@@ -726,11 +726,7 @@ pub(crate) fn parse_numstat(
         } else {
             (None, path)
         };
-        files.push(SessionTurnFile {
-            path: path.to_owned(),
-            old_path,
-            lines,
-        });
+        files.push(file(path.to_owned(), old_path, lines));
     }
     Ok(files)
 }
@@ -1477,6 +1473,29 @@ mod tests {
     use super::*;
     use std::fs;
     use tempfile::TempDir;
+
+    #[test]
+    fn numstat_preserves_path_separators_and_binary_renames() {
+        let records = parse_numstat(
+            "2\t1\tplain\tname\0-\t-\t\0old\tname\0new\nname\0",
+            |path, old_path, lines| (path, old_path, lines),
+        )
+        .unwrap();
+        assert_eq!(
+            records,
+            [
+                (
+                    "plain\tname".into(),
+                    None,
+                    Some(ChangedLines {
+                        added: 2,
+                        removed: 1
+                    })
+                ),
+                ("new\nname".into(), Some("old\tname".into()), None),
+            ]
+        );
+    }
 
     #[test]
     fn layout_read_from_disk_agrees_with_git() {

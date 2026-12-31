@@ -99,6 +99,10 @@ pub struct WorkSelection<'a> {
 }
 
 impl<'a> WorkSelection<'a> {
+    pub(super) fn is_empty(self) -> bool {
+        self.task.is_none() && self.wave.is_none()
+    }
+
     pub fn parse(selector: &'a str) -> OpsResult<Self> {
         let (kind, value) = selector.split_once(':').ok_or_else(|| {
             run_error(format!(
@@ -144,7 +148,7 @@ pub(crate) async fn select_work(
         Some(value) => Some(resolve_wave(store, cwd, value.trim()).await?),
         None => None,
     };
-    let (task, from_checkout) = if let Some(value) = selection.task {
+    let task = if let Some(value) = selection.task {
         let id = crate::store::children::resolve_task_id(&store.sqlite, value.trim(), None)
             .map_err(run_error)?
             .ok_or_else(|| run_error(format!("Task {value:?} is not registered")))?;
@@ -153,12 +157,11 @@ pub(crate) async fn select_work(
             .await
             .map_err(run_error)?
             .ok_or_else(|| run_error(format!("Task {id} is not registered")))?;
-        (Some(task), false)
+        Some(task)
     } else if selected_wave.is_some() {
-        (None, false)
+        None
     } else {
-        let task = super::task::checkout_owner(store, cwd).await?;
-        (task, true)
+        super::task::checkout_owner(store, cwd).await?
     };
     let wave =
         match &task {
@@ -188,7 +191,7 @@ pub(crate) async fn select_work(
             None => selected_wave,
         };
     Ok(Some(SelectedWork {
-        from_checkout,
+        from_checkout: selection.is_empty(),
         wave,
         task,
     }))

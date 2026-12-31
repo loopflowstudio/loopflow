@@ -273,12 +273,7 @@ impl Fixture {
     fn run_parents(&self, run_id: &str) -> (Option<String>, Option<String>) {
         self.db()
             .query_row(
-                "SELECT CASE WHEN m.seq IS NOT NULL THEN m.task_id ELSE s.task_id END,
-                    CASE WHEN m.seq IS NOT NULL THEN m.wave_id ELSE s.wave_id END
-                 FROM agent_sessions s JOIN session_inputs i ON i.session_id=s.id
-                 LEFT JOIN history.session_history m ON m.session_id=s.id
-                    AND m.receipt_key=i.receipt_key||':manifest.json'
-                 WHERE i.receipt_key=?1",
+                "SELECT task_id,wave_id FROM session_inputs WHERE receipt_key=?1",
                 [run_id],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )

@@ -229,24 +229,23 @@ async fn read_context(
         task: work.task.or(session_task.as_ref().map(WorkId::as_str)),
         wave: work.wave.or(session_wave.as_deref()),
     };
-    // Repo/Wave conversations must not acquire checkout membership merely
-    // because their retained cwd happens to be a Task checkout.
-    let selected = if session.is_some() && selection.task.is_none() && selection.wave.is_none() {
-        None
-    } else if session.is_none() && selection.task.is_none() && selection.wave.is_none() {
-        select_execution_work(store, &directory).await?
-    } else {
+    let selected = if !selection.is_empty() {
         select_work(store, &directory, selection).await?
+    } else if session.is_some() {
+        // A repository Session keeps its scope even inside a Task checkout.
+        None
+    } else {
+        select_execution_work(store, &directory).await?
     };
     let repo_path = if let Some(selected) = selected {
-        let provenance = if work.task.is_some() || work.wave.is_some() {
+        let provenance = if !work.is_empty() {
             "explicit"
-        } else if session_task.is_some() || session_wave.is_some() {
+        } else if session.is_some() {
             "session_membership"
-        } else if !selected.from_checkout {
-            "inherited_declaration"
-        } else {
+        } else if selected.from_checkout {
             source
+        } else {
+            "inherited_declaration"
         };
         report.wave = selected
             .wave

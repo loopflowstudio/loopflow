@@ -230,12 +230,14 @@ struct SessionChatViewTests {
         #expect(patchReads == 1)
     }
 
-    @Test func findAndFocusReturnFromInsideAnExpandedDiff() async throws {
+    // Remount with the patch far above the tail and with it near the bottom.
+    @Test(arguments: [80, 16])
+    func findAndFocusReturnFromInsideAnExpandedDiff(rowCount: Int) async throws {
         let model = SessionChatModel()
         var saved: ChatItemKey?
         model.restoreReadingPlace(nil, savedAt: .distantPast) { saved = $0 }
         let passage = "A unique passage before the patch"
-        let rows = (0..<80).map { index in
+        let rows = (0..<rowCount).map { index in
             let detail = index.isMultiple(of: 4) ? "\n\nMore context" : ""
             return item(index, .message(body: ChatText(index == 10 ? passage : "Message \(index)\(detail)")))
         }
@@ -310,13 +312,17 @@ struct SessionChatViewTests {
         try await settle(restored, "same diff line while checkout snapshots reload", showing: {
             "Expected \(original), got \(String(describing: lineOffset(in: restored)))"
         }) {
-            guard refresh != nil, let offset = lineOffset(in: restored) else { return false }
+            guard refresh != nil, model.chatViewport == nil, let offset = lineOffset(in: restored) else { return false }
             return abs(offset - original) <= 0.5
         }
         let reader = try #require(model.transcriptScroll.scrollView(in: restored))
         #expect(!messageIsVisible(passage, in: reader))
         #expect(model.lastSeenKey == rows[10].key)
         #expect(patchReads == 1)
+        try #require(model.scrollTranscript(for: .pageDown, in: restored))
+        try await settle(restored, "paging away from the restored line") {
+            lineOffset(in: restored) == nil
+        }
     }
 
     @Test(arguments: [true, false])

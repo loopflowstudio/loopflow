@@ -185,6 +185,7 @@ public struct SessionChatView: View {
     @AppStorage(UserDefaults.chatActivityKey) private var activity = ChatActivity.grouped
     @AppStorage(UserDefaults.chatLiveTailKey) private var liveTailEnabled = true
     @State private var position = ScrollPosition(idType: ChatTimelineTarget.self)
+    @State private var restoredViewport: SessionChatModel.SavedViewport?
     @State private var visible = ChatVisibleRows()
     @State private var turnHover = ChatTurnHover()
     @State private var userScrolling = false
@@ -405,6 +406,8 @@ public struct SessionChatView: View {
         model.setFollowingLatest(false)
     }
 
+    private enum Space { case transcript }
+
     private struct Restore: Equatable {
         let target: ChatTimelineProjection.Row.ID?
         let materialize: ChatTimelineTarget?
@@ -417,9 +420,8 @@ public struct SessionChatView: View {
         let targets = timeline.scrollTargets(diffs, hasOlder: hasOlder, includePages: pages != nil)
         // Wait for the initial bottom layout before asking the lazy stack to jump.
         let target = model.chatViewport != nil && visible.targets.isEmpty ? nil : model.continuityScrollTarget
-        let materialize = model.chatViewport.flatMap { saved in
-            targets.contains(saved.target) && !visible.targets.contains(saved.target) ? saved.target : nil
-        }
+        let saved = model.chatViewport.flatMap { targets.contains($0.target) ? $0 : nil }
+        let materialize = saved.flatMap { visible.targets.contains($0.target) ? nil : $0.target }
         return ScrollView {
             let commands = actions.commands()
             let copyShortcut = commands.first { $0.id == "chat-copy-turn" }?.keys
@@ -455,7 +457,19 @@ public struct SessionChatView: View {
                             }
                         }
                     }
-                    .background { model.transcriptScroll.marker(for: target) }
+                    .background {
+                        model.transcriptScroll.marker(for: target)
+                        // The lazy stack can revise a row's origin even after the
+                        // first aligned frame. Keep the point relative to that row.
+                        if let restoredViewport, restoredViewport.target == target {
+                            Color.clear.onGeometryChange(for: CGFloat.self) { geometry in
+                                let row = geometry.frame(in: .named(Space.transcript))
+                                return row.minY + min(restoredViewport.deltaY, row.height)
+                            } action: { offset in
+                                position.scrollTo(point: CGPoint(x: 0, y: offset))
+                            }
+                        }
+                    }
                 }
                 if link == .connected, let failure = model.turnDiffs.failure {
                     VStack(alignment: .leading, spacing: Spacing.xxs) {
@@ -477,6 +491,7 @@ public struct SessionChatView: View {
             .padding(.vertical, Spacing.md)
             .readingColumn(density)
             .background { model.transcriptScroll.marker() }
+            .coordinateSpace(name: Space.transcript)
         }
         .chatTranscriptInteraction {
             userScrolling = false
@@ -498,14 +513,17 @@ public struct SessionChatView: View {
             }
             model.followContinuity(to: target)
             if case .item = target {
-                if let offset = model.takeChatOffset() {
-                    position.scrollTo(y: offset)
-                } else {
+                model.chatViewport = nil
+                restoredViewport = saved
+                if saved == nil {
                     position.scrollTo(id: ChatTimelineTarget.row(target), anchor: .bottom)
                 }
             } else {
                 position.scrollTo(id: ChatTimelineTarget.row(target), anchor: .top)
             }
+        }
+        .onChange(of: position.point) { _, point in
+            if point == nil { restoredViewport = nil }
         }
         .onScrollPhaseChange { _, phase, context in
             let scrolling = phase.isScrolling && phase != .tracking
@@ -533,6 +551,11 @@ public struct SessionChatView: View {
                 dismissGhostHint()
             }
             let resized = old.content != new.content || old.viewport != new.viewport
+            // AppKit paging keys move the clip without clearing ScrollPosition.
+            if !resized, old.offset != new.offset, let point = position.point,
+               abs(old.offset - point.y) <= 0.5 {
+                restoredViewport = nil
+            }
             guard resized || old.nearLatest != new.nearLatest else { return }
             let collapsed = old.content >= new.content && old.viewport == new.viewport
                 && collapseRevision == model.timelineRevision

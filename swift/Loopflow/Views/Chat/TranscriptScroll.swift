@@ -65,15 +65,6 @@ extension SessionChatModel {
         chatViewport = SavedViewport(target: first.target, deltaY: clip.readingTop(clip.bounds) - clip.readingTop(first.rect))
     }
 
-    /// Lazy stacks estimate offscreen heights differently on each mount.
-    /// Only the distance into the realized target survives that estimate.
-    func takeChatOffset() -> CGFloat? {
-        defer { chatViewport = nil }
-        guard let chatViewport, let scroll = transcriptScroll.mountedScrollView,
-              let frame = transcriptScroll.frames(in: scroll).first(where: { $0.target == chatViewport.target }) else { return nil }
-        return scroll.contentView.readingTop(frame.rect) + min(chatViewport.deltaY, frame.rect.height)
-    }
-
     public func terminalReadingMatch() -> ((String) -> Bool)? {
         guard let key = detachedReadingPlace,
               let row = timeline.rowContaining(key) else { return nil }
@@ -181,9 +172,5 @@ import SwiftUI
 
 struct TranscriptScroll {
     func marker(for target: ChatTimelineTarget? = nil) -> some View { EmptyView() }
-}
-
-extension SessionChatModel {
-    func takeChatOffset() -> CGFloat? { nil }
 }
 #endif

@@ -41,7 +41,7 @@ struct Cursor {
     last: WorkspaceFileEntry,
 }
 
-pub fn workspace_files(
+pub fn list(
     worktree: &Path,
     directory: &str,
     cursor: Option<&str>,
@@ -145,7 +145,7 @@ pub fn workspace_files(
 
 #[cfg(test)]
 mod tests {
-    use super::{workspace_files, WorkspaceFileKind};
+    use super::{list, WorkspaceFileKind};
 
     #[test]
     fn workspace_files_lists_scratch_notes_even_when_git_ignores_them() {
@@ -157,7 +157,7 @@ mod tests {
             (".lf", ".lf/scratch"),
             (".lf/scratch/nested", ".lf/scratch/nested/notes.md"),
         ] {
-            let snapshot = workspace_files(repo.path(), directory, None, false).unwrap();
+            let snapshot = list(repo.path(), directory, None, false).unwrap();
             assert!(
                 snapshot.entries.iter().any(|entry| entry.path == path),
                 "missing {path} from {snapshot:?}"
@@ -177,14 +177,14 @@ mod tests {
             std::fs::write(repo.path().join(format!("file-{index:03}")), "").unwrap();
         }
         std::os::unix::fs::symlink("nested", repo.path().join("link")).unwrap();
-        let first = workspace_files(worktree, "", None, false).unwrap();
+        let first = list(worktree, "", None, false).unwrap();
         assert_eq!(first.entries.len(), 500);
         assert_eq!(first.entries[0].path, "nested");
         assert!(!first
             .entries
             .iter()
             .any(|entry| entry.path == ".git" || entry.path == "ignored"));
-        let second = workspace_files(worktree, "", first.next_cursor.as_deref(), false).unwrap();
+        let second = list(worktree, "", first.next_cursor.as_deref(), false).unwrap();
         assert!(second.next_cursor.is_none());
         assert!(second
             .entries
@@ -194,13 +194,13 @@ mod tests {
             .entries
             .iter()
             .all(|entry| !second.entries.contains(entry)));
-        let visible = workspace_files(worktree, "", None, true).unwrap();
+        let visible = list(worktree, "", None, true).unwrap();
         assert!(visible.entries.iter().any(|entry| entry.path == "ignored"));
-        assert!(workspace_files(worktree, "nested", first.next_cursor.as_deref(), false).is_err());
-        assert!(workspace_files(worktree, "", first.next_cursor.as_deref(), true).is_err());
-        assert!(workspace_files(worktree, ".git", None, true).is_err());
+        assert!(list(worktree, "nested", first.next_cursor.as_deref(), false).is_err());
+        assert!(list(worktree, "", first.next_cursor.as_deref(), true).is_err());
+        assert!(list(worktree, ".git", None, true).is_err());
         let outside = tempfile::tempdir().unwrap();
         std::os::unix::fs::symlink(outside.path(), repo.path().join("outside")).unwrap();
-        assert!(workspace_files(worktree, "outside", None, true).is_err());
+        assert!(list(worktree, "outside", None, true).is_err());
     }
 }

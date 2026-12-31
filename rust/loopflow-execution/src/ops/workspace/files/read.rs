@@ -44,7 +44,7 @@ const BINARY_SNIFF_BYTES: usize = 8_192;
 
 /// One file of a Workspace: the working tree, or the version at `at` (`parent`,
 /// `head` or a resolved commit SHA), which is read-only.
-pub fn workspace_file(
+pub fn read(
     record: &loopflow_storage::sqlite::workspaces::WorkspaceRecord,
     path: &str,
     at: Option<&str>,

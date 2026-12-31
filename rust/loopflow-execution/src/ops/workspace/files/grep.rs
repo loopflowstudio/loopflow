@@ -34,7 +34,7 @@ pub struct WorkspaceGrepResults {
     pub truncated: bool,
 }
 
-pub fn workspace_grep(
+pub fn grep(
     worktree: &Path,
     query: &str,
     whole_word: bool,

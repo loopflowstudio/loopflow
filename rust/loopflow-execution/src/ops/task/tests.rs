@@ -941,15 +941,15 @@ fn task_checkout_machine_survives_without_lifecycle_reconciliation() {
                 .workspace_at(&repo.path().canonicalize().unwrap())
                 .unwrap()
                 .unwrap();
-            let changes = files::workspace_changes(&record, "parent", None).unwrap();
+            let changes = files::changes(&record, "parent", None).unwrap();
             assert_eq!(changes.base_commit, pr.base_commit);
             assert_eq!(changes.scratch, [".lf/scratch/note.md"]);
-            let diff = files::workspace_diff(&record, None, "head", None, None).unwrap();
+            let diff = files::diff(&record, None, "head", None, None).unwrap();
             assert!(!diff.patch.contains(".lf/scratch/note.md"));
             assert!(diff.patch.contains("scratch/catalog.md"));
-            let file = files::workspace_file(&record, ".lf/scratch/note.md", None, None).unwrap();
+            let file = files::read(&record, ".lf/scratch/note.md", None, None).unwrap();
             assert_eq!(file.content.as_deref(), Some("local note\n"));
-            let saved = files::workspace_file_save(
+            let saved = files::save(
                 &record.path,
                 ".lf/scratch/note.md",
                 file.revision.as_deref().unwrap(),
@@ -990,8 +990,8 @@ fn task_checkout_machine_survives_without_lifecycle_reconciliation() {
                 .workspace_at(&repo.path().canonicalize().unwrap())
                 .unwrap()
                 .unwrap();
-            let file = files::workspace_file(&record, ".lf/scratch/note.md", None, None).unwrap();
-            let saved = files::workspace_file_save(
+            let file = files::read(&record, ".lf/scratch/note.md", None, None).unwrap();
+            let saved = files::save(
                 &record.path,
                 ".lf/scratch/note.md",
                 file.revision.as_deref().unwrap(),
@@ -1000,13 +1000,12 @@ fn task_checkout_machine_survives_without_lifecycle_reconciliation() {
             .unwrap();
             assert!(saved.published);
             assert_eq!(saved.file.content.as_deref(), Some("no PR needed\n"));
-            let directory =
-                files::workspace_files(&record.path, ".lf/scratch", None, false).unwrap();
+            let directory = files::list(&record.path, ".lf/scratch", None, false).unwrap();
             assert_eq!(directory.entries[0].path, ".lf/scratch/note.md");
-            let changes = files::workspace_changes(&record, "parent", None).unwrap();
+            let changes = files::changes(&record, "parent", None).unwrap();
             assert_eq!(changes.base_commit, pr.base_commit);
             assert_eq!(changes.scratch, [".lf/scratch/note.md"]);
-            let conflict = files::workspace_file_save(
+            let conflict = files::save(
                 &record.path,
                 ".lf/scratch/note.md",
                 file.revision.as_deref().unwrap(),

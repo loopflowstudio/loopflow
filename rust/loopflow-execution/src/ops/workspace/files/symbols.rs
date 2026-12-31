@@ -23,7 +23,7 @@ pub struct WorkspaceSymbols {
     pub truncated: bool,
 }
 
-pub fn workspace_symbols(
+pub fn symbols(
     worktree: &Path,
     name: &str,
     path: Option<&str>,

@@ -17,7 +17,7 @@ pub struct WorkspaceFileInventory {
     pub truncated: bool,
 }
 
-pub fn workspace_find(
+pub fn find(
     worktree: &Path,
     query: Option<&str>,
     limit: Option<usize>,

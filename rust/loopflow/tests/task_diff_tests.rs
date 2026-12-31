@@ -5,9 +5,7 @@ use std::os::fd::FromRawFd;
 use std::process::{Command, Stdio};
 
 use crate::isolated_lf::isolated_read as read;
-use loopflow_execution::ops::workspace::files::{
-    workspace_file, workspace_file_save, WorkspaceFilesReading, WorkspaceFilesWatch,
-};
+use loopflow_execution::ops::workspace::files::{self, WorkspaceFilesReading, WorkspaceFilesWatch};
 use loopflow_test_support::TestRepo;
 use serde_json::Value;
 use support::{register_task_with_pr, EnvGuard};
@@ -188,7 +186,7 @@ fn diff_files_and_drafts_compare_the_same_checkout_without_work_identity() {
         .workspace_at(&repo.path().canonicalize().unwrap())
         .unwrap()
         .unwrap();
-    let read_file = || workspace_file(&record, "edit.txt", None, None).unwrap();
+    let read_file = || files::read(&record, "edit.txt", None, None).unwrap();
     let file = read_file();
     let draft = query(
         &["diff", "INF-123", "edit.txt", "--draft", "--json"],
@@ -201,7 +199,7 @@ fn diff_files_and_drafts_compare_the_same_checkout_without_work_identity() {
         "working\n"
     );
     assert_eq!(file, read_file());
-    let saved = workspace_file_save(
+    let saved = files::save(
         &record.path,
         "edit.txt",
         file.revision.as_deref().unwrap(),
@@ -302,7 +300,7 @@ fn workspace_files_keep_the_selected_checkout_through_binding_and_retirement() {
         read(Some("parent".into())).unwrap()["content"],
         "fn selected() {}\n"
     );
-    let saved = workspace_file_save(
+    let saved = files::save(
         &record.path,
         "selected.rs",
         file["revision"].as_str().unwrap(),

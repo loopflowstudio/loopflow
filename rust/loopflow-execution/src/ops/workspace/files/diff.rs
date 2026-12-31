@@ -292,7 +292,7 @@ impl WorkspaceChangedFile {
     }
 }
 
-pub fn workspace_changes(
+pub fn changes(
     record: &WorkspaceRecord,
     base: &str,
     head: Option<&str>,
@@ -300,7 +300,7 @@ pub fn workspace_changes(
     CheckoutComparison::resolve(record, base, head)?.changes()
 }
 
-pub fn workspace_diff(
+pub fn diff(
     record: &WorkspaceRecord,
     path: Option<&str>,
     base: &str,

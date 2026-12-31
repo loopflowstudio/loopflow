@@ -4372,13 +4372,16 @@ fn import_claude_conversation(
         .to_string()
 }
 
-/// The Task waits at `explore` of a captured graph it took up.
+/// The Task stopped at `explore` of a captured graph it took up.
 fn at_explore(db: &Path, task: &loopflow_model::id::WorkId) {
-    let graph = serde_json::json!({"name": "feature", "steps": [{"Skill": {"skill": {"name": "explore"}, "id": null, "interactive": true, "returns": null, "sources": []}}]});
+    let graph = serde_json::json!({"name": "feature", "steps": [
+        {"Skill": {"skill": {"name": "explore"}, "id": null, "sources": []}},
+        {"Breakpoint":{"name":"after-explore","sources":[]}}
+    ]});
     let db = rusqlite::Connection::open(db).unwrap();
     db.execute(
-        "INSERT INTO runs(task_id,graph,step,updated_at) VALUES(?1,?2,'explore',1)",
-        rusqlite::params![task.as_str(), graph.to_string()],
+        "INSERT INTO runs(task_id,graph,step,run_start,lf_process_id,updated_at) VALUES(?1,?2,'explore','{\"index\":0}',?3,1)",
+        rusqlite::params![task.as_str(), graph.to_string(), loopflow_model::id::LfProcessId::new()],
     )
     .unwrap();
 }

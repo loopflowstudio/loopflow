@@ -873,6 +873,9 @@ fn upgrade_frozen_publications(conn: &rusqlite::Connection) -> StoreResult<()> {
 /// Convert stored rows whose shape a migration's SQL changes. Released
 /// migrations and drafts both run it after their SQL, keyed on that SQL.
 pub(crate) fn convert_released_data(conn: &rusqlite::Connection, sql: &str) -> StoreResult<()> {
+    if sql.contains("Expand legacy interactive graphs") {
+        crate::legacy_interactive_graphs::upgrade(conn)?;
+    }
     if sql.contains("CREATE TABLE planning_peer_changes (") {
         convert_project_content(conn)?;
         let mut query = conn.prepare(

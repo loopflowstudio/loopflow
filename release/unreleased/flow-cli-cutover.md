@@ -13,6 +13,12 @@ Use `- flow: name` to compose a Flow. Use `- checkpoint` for a stop, or
 write `- explore` followed by `- checkpoint`. The stop itself does not run
 the Skill. Legacy spellings remain readable for the cutover.
 
+The store upgrade converts legacy interactive steps in primary Runs. Historical
+Run records keep their original step numbers. If a Task was waiting at
+`explore`, it now shows `Stopped at explore`. It stays out of `lf ready` until
+you run `lf run WORK`, which runs `explore` once and stops at `after-explore`
+for review.
+
 The Loopflow repository's context and trace area now lives in
 `.lf/wave/context/`. At cutover, rename the live Work with
 `lf work update flow --name context` and rename the corresponding tracker project.

@@ -2597,7 +2597,17 @@ fn canonical_status_retains_content_and_execution_across_acquisition_states() {
     )
     .unwrap();
     db.execute("INSERT INTO processes(id,trace_id,command,cwd,started_at) VALUES('11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-222222222222','lf run code','/retained/task',2)", []).unwrap();
-    db.execute("INSERT INTO runs(task_id,graph,step,run_start,lf_process_id,updated_at) VALUES(?1,?2,'review','{\"index\":1}','11111111-1111-4111-8111-111111111111',7)", rusqlite::params![id.as_str(),json!({"name":"review","steps":[{"Skill":{"skill":{"name":"review"},"id":null,"interactive":true,"returns":null,"sources":[]}},{"Skill":{"skill":{"name":"implement"},"id":null,"interactive":false,"returns":null,"sources":[]}}]}).to_string()]).unwrap();
+    let graph = json!({"name":"review","steps":[
+        {"Skill":{"skill":{"name":"review"},"sources":[]}},
+        {"Breakpoint":{"name":"after-review","sources":[]}},
+        {"Skill":{"skill":{"name":"implement"},"sources":[]}}
+    ]});
+    db.execute(
+        "INSERT INTO runs(task_id,graph,step,run_start,lf_process_id,updated_at)
+         VALUES(?1,?2,'review','{\"index\":2}','11111111-1111-4111-8111-111111111111',7)",
+        rusqlite::params![id.as_str(), graph.to_string()],
+    )
+    .unwrap();
     let saved = store.task(&id).unwrap().unwrap();
     let read = || {
         lf(

@@ -41,7 +41,6 @@ pub enum PrimaryRun<'a> {
     Continue {
         expected: Option<&'a task_work::SavedTaskGraphRow>,
         replace: bool,
-        converted: bool,
         arrival: Option<&'a LfProcessId>,
         /// Recorded on the checkpoint `arrival` parked at, if continuing
         /// answers it.
@@ -309,15 +308,6 @@ impl SqliteStore {
         }
         if let Some((step, generation, answer)) = checkpoint {
             super::runs::record_answer_in(&tx, &step, generation, answer)?;
-        }
-        if matches!(
-            primary,
-            PrimaryRun::Continue {
-                converted: true,
-                ..
-            }
-        ) {
-            task_work::rewrite_capture_in(&tx, task, graph)?;
         }
         if let Some((mark, unset_only)) = auto {
             task_work::set_task_auto_in(&tx, task, mark, unset_only)?;
@@ -761,7 +751,6 @@ mod tests {
                     primary: PrimaryRun::Continue {
                         expected: Some(&expected),
                         replace: false,
-                        converted: false,
                         arrival: Some(&arrival),
                         answer: Some(ArrivalAnswer {
                             value: "advance",
@@ -867,7 +856,6 @@ mod tests {
                 primary: PrimaryRun::Continue {
                     expected: Some(&expected),
                     replace: false,
-                    converted: false,
                     arrival: Some(&carrier),
                     answer: None,
                 },

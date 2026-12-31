@@ -849,8 +849,6 @@ pub fn record_graph(home: &Path, cwd: &Path, graph: &str, label: &str, outcome: 
         &[ConcreteStep::Skill(ConcreteSkill {
             skill: Skill::named(label),
             id: None,
-            interactive: false,
-            interactive_name: None,
             returns: None,
             sources: Vec::new(),
         })],

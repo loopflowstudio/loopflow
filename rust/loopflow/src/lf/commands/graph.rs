@@ -1969,8 +1969,6 @@ mod tests {
             let skill = ConcreteSkill {
                 skill: Skill::named("probe"),
                 id: None,
-                interactive: false,
-                interactive_name: None,
                 returns: None,
                 sources: Vec::new(),
             };
@@ -2067,8 +2065,6 @@ mod tests {
             let skill = ConcreteStep::Skill(ConcreteSkill {
                 skill: Skill::named("probe"),
                 id: None,
-                interactive: false,
-                interactive_name: None,
                 returns: None,
                 sources: Vec::new(),
             });
@@ -2318,8 +2314,6 @@ mod tests {
         let work = ConcreteStep::Skill(ConcreteSkill {
             skill: Skill::named("work"),
             id: None,
-            interactive: false,
-            interactive_name: None,
             returns: None,
             sources: Vec::new(),
         });
@@ -2592,8 +2586,6 @@ mod tests {
             let skill = ConcreteStep::Skill(ConcreteSkill {
                 skill: Skill::named("probe"),
                 id: None,
-                interactive: false,
-                interactive_name: None,
                 returns: None,
                 sources: Vec::new(),
             });

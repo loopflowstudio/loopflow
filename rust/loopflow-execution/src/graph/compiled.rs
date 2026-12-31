@@ -559,17 +559,10 @@ mod tests {
         )
     }
 
-    fn skill(
-        name: &str,
-        id: Option<&str>,
-        interactive: bool,
-        returns: Option<usize>,
-    ) -> ConcreteStep {
+    fn skill(name: &str, id: Option<&str>, returns: Option<usize>) -> ConcreteStep {
         ConcreteStep::Skill(ConcreteSkill {
             skill: Skill::named(name),
             id: id.map(str::to_string),
-            interactive,
-            interactive_name: None,
             returns,
             sources: Vec::new(),
         })
@@ -712,12 +705,12 @@ mod tests {
     #[test]
     fn repeated_decisions_keep_independent_counts_and_a_pass_scoped_completion() {
         let steps = vec![
-            skill("design", Some("design"), false, None),
-            skill("implement", Some("implement"), false, None),
-            skill("loop-or-next", None, false, Some(1)),
-            skill("demo", Some("demo"), true, None),
-            skill("loop-or-next", None, false, Some(3)),
-            skill("land", None, false, None),
+            skill("design", Some("design"), None),
+            skill("implement", Some("implement"), None),
+            skill("loop-or-next", None, Some(1)),
+            skill("demo", Some("demo"), None),
+            skill("loop-or-next", None, Some(3)),
+            skill("land", None, None),
         ];
         let cursor = ExecutionCursor {
             index: 1,
@@ -758,8 +751,8 @@ mod tests {
                     ConcretePath {
                         description: "Fix it".into(),
                         steps: vec![
-                            skill("patch", Some("patch"), false, None),
-                            skill("check", Some("check"), false, Some(1)),
+                            skill("patch", Some("patch"), None),
+                            skill("check", Some("check"), Some(1)),
                         ],
                     },
                 ),
@@ -773,10 +766,7 @@ mod tests {
             ]),
             sources: Vec::new(),
         };
-        let steps = vec![
-            skill("kickoff", None, false, None),
-            ConcreteStep::Xor(branch),
-        ];
+        let steps = vec![skill("kickoff", None, None), ConcreteStep::Xor(branch)];
         let compiled = crate::graph::compiled::compile("routed", &steps);
         let xor = &compiled.steps[1];
         assert_eq!(xor.kind, GraphNodeKind::Xor);
@@ -844,10 +834,10 @@ mod tests {
             })
         }
         fn begin() -> ConcreteStep {
-            skill("patch", Some("begin"), false, None)
+            skill("patch", Some("begin"), None)
         }
         fn check(returns: usize) -> ConcreteStep {
-            skill("check", Some("check"), false, Some(returns))
+            skill("check", Some("check"), Some(returns))
         }
         let steps = vec![
             begin(),

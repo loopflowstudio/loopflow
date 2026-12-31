@@ -19,12 +19,14 @@ struct WorkReviewTests {
         let files = WorkspaceId(rawValue: "ws_review")
         let legacy = Data(#"{"page":{"machineId":"mini","path":"b.html"}}"#.utf8)
         #expect(try decoder.decode(Target.self, from: legacy) == .page(machineId: "mini", workspace: nil, path: "b.html"))
+        let previous = Data(#"{"changes":{"machineId":"mini","turn":{"before":"a","after":"b"}}}"#.utf8)
+        #expect(try decoder.decode(Target.self, from: previous) == .changes(turn: .init(before: "a", after: "b")))
         let targets: [Target] = [
             .page(machineId: "mini", workspace: files, path: "a.html", fragment: "node:work"),
             .retainedPage(machineId: "mini", work: WorkId("merged"), path: ".lf/scratch/qa.html"),
             .review, .landed(work: WorkId("merged")), .page(machineId: "mini", workspace: files, path: "a.html"),
             .page(machineId: "mini", workspace: nil, path: "b.html"), .brief, .workflow(), .files,
-            .changes(machineId: "mini", turn: .init(before: "a", after: "b")),
+            .changes(checkout: .init(workspace: files, machine: "mini"), turn: .init(before: "a", after: "b")),
             .file(machineId: "mini", workspace: files, path: "file", line: 3, revision: nil),
         ]
         for target in targets {

@@ -431,6 +431,13 @@ struct WorkPanelsView: View {
         showPanel(.chat)
     }
 
+    private func turnCheckout(for id: String) -> WorkspaceAddress? {
+        let sheetSession = sheet.shownSession
+        let session = taskSessions.first { $0.id == id } ?? (sheetSession?.id == id ? sheetSession : nil)
+        guard let row else { return session?.checkout }
+        return row.turnCheckout(for: id, listed: session?.checkout)
+    }
+
     private var workspace: WorkspaceIdentity? { row?.location ?? work.workspace }
 
     private func replyTitle(_ address: TerminalAddress) -> MetaText {
@@ -516,10 +523,10 @@ struct WorkPanelsView: View {
                 .refreshable { retryDetails += 1 }
             }
         case .mode(.changes):
-            WorkChangesView(client: client, work: work, machine: workspace?.machineId, sheet: sheet,
+            WorkChangesView(client: client, work: work, checkout: row?.checkout, sheet: sheet,
                             reportsAsOf: link != .connected && deck.resting == .companion,
                             connectionRetry: connectionRetry)
-                .id(workspace)
+                .id(row?.checkout)
         case .mode(.files):
             WorkFilesTreeView(tree: files, path: "", open: sheet.present)
                 .preference(key: MobilePanelAsOf.self, value: link != .connected && deck.resting == .companion
@@ -575,16 +582,15 @@ struct WorkPanelsView: View {
                     deck.mode = .review
                     showPanel(.companion)
                 }
-            }), readPatch: { before, after in
-                try await client.query.workDiff(work: work.id, base: before, head: after, machine: workspace?.machineId)
-            }, visible: visible)
+            }), checkout: turnCheckout(for: stream.sessionID), visible: visible)
     }
 
     @ViewBuilder private func sheetPage(_ page: MobileSheetStack.Page) -> some View {
         switch page {
         case .fileReference(let reference):
             SessionFileReferenceView(client: client, work: work, sheet: sheet, reference: reference,
-                                     machine: workspace?.machineId)
+                                     checkout: row?.checkout)
+                .id(row?.checkout)
         case .file(let path, let line):
             WorkFileView(client: client, work: work, path: path, line: line)
         case .reviewPage(let path, let fragment):
@@ -593,7 +599,8 @@ struct WorkPanelsView: View {
                 sheet.replace(page, with: .reviewPage(path: path, fragment: $0))
             }))
         case .diff(let path, let line):
-            WorkDiffView(client: client, work: work, path: path, line: line, sheet: sheet, machine: workspace?.machineId)
+            WorkDiffView(client: client, work: work, path: path, line: line, sheet: sheet, checkout: row?.checkout)
+                .id(row?.checkout)
         case .directory(let path):
             WorkFilesTreeView(tree: files, path: path, open: sheet.push)
         case .headlessSessions:
@@ -657,12 +664,12 @@ private extension TaskSession {
 struct WorkChangesView: View {
     let client: RemoteMobileClient
     let work: MobileWork
-    let machine: String?
+    let checkout: WorkspaceAddress?
     let sheet: MobileSheetStack
     let reportsAsOf: Bool
     let connectionRetry: Int
     @Environment(\.theme) private var theme
-    @State private var changes = Loaded<TaskChangesSnapshot?>.loading
+    @State private var changes = Loaded<WorkspaceChangesSnapshot?>.loading
     @State private var receivedAt: Date?
 
     var body: some View {
@@ -713,16 +720,16 @@ struct WorkChangesView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ground(.stage)
         .preference(key: MobilePanelAsOf.self, value: reportsAsOf ? MobileConnectionLine.asOf(receivedAt) : nil)
-        .task(id: [machine, String(connectionRetry)]) { await load() }
+        .task(id: connectionRetry) { await load() }
     }
 
     private func load() async {
         do {
-            let snapshot = try await client.query.workChanges(work: work.id, machine: machine)
+            let snapshot = try await client.changes(work: work.id, checkout: checkout)
             try Task.checkCancellation()
             changes = .value(snapshot)
             receivedAt = .now
-        } catch let refusal as ServerError where refusal.notStarted {
+        } catch is WorkNotStarted {
             guard !Task.isCancelled else { return }
             changes = .value(nil)
             receivedAt = .now
@@ -733,7 +740,7 @@ struct WorkChangesView: View {
         }
     }
 
-    private func detail(_ file: TaskChangedFile) -> String {
+    private func detail(_ file: WorkspaceChangedFile) -> String {
         let folder = (file.path as NSString).deletingLastPathComponent
         let state = file.untracked ? "new" : file.unstaged || file.staged ? "uncommitted" : "committed"
         return folder.isEmpty ? state : "\(folder) · \(state)"
@@ -797,7 +804,7 @@ struct WorkDiffView: View {
     let path: String
     let line: Int?
     let sheet: MobileSheetStack
-    let machine: String?
+    let checkout: WorkspaceAddress?
     @State private var diff = Loaded<Patch>.loading
 
     private struct Patch: Sendable {
@@ -808,7 +815,7 @@ struct WorkDiffView: View {
         let truncated: Bool
 
         @concurrent
-        init(_ snapshot: TaskDiffSnapshot, line: Int?) async {
+        init(_ snapshot: WorkspaceDiffSnapshot, line: Int?) async {
             let file = snapshot.binary ? nil : ReviewDiff.parse(snapshot.patch).files.first
             binary = snapshot.binary || file?.status == .binary
             truncated = snapshot.truncated
@@ -849,7 +856,7 @@ struct WorkDiffView: View {
 
     private func load() async {
         do {
-            let snapshot = try await client.query.workDiff(work: work.id, path: path, machine: machine)
+            let snapshot = try await client.diff(work: work.id, path: path, checkout: checkout)
             guard !Task.isCancelled else { return }
             let patch = await Patch(snapshot, line: line)
             guard !Task.isCancelled else { return }

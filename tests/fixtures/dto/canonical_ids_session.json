@@ -36,6 +36,7 @@
     "graph_lf_process_id": "CCCCCCCC-CCCC-4CCC-8CCC-CCCCCCCCCCCC"
   },
   "workspace": {
+    "id": "ws_00000000000000000000000000000001",
     "machine_id": "HOME_EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE",
     "worktree": "/Case/Worktree",
     "task_id": "TASK_BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",

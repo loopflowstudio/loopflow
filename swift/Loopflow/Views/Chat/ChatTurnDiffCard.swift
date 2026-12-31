@@ -6,7 +6,7 @@ public extension EnvironmentValues {
 }
 
 struct ChatTurnDiffCard: View {
-    typealias ReadPatch = (String, String) async throws -> TaskDiffSnapshot
+    typealias ReadPatch = (String, String) async throws -> WorkspaceDiffSnapshot
     typealias Fork = SessionChatActions.ForkTurn
 
     let interval: SessionTurnDiff

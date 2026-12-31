@@ -131,6 +131,9 @@ struct OffscreenSnapshotHarnessTests {
         case land = "LoopflowMac.WorkWindowView · Ready to land"
         case overview = "LoopflowMac.WorkWindowView · Repository Overview"
         case unboundSession = "LoopflowMac.WorkWindowView · Unbound Session"
+        case unboundTurn = "LoopflowMac.WorkWindowView · Unbound Session turn"
+        case unboundPatch = "LoopflowMac.WorkWindowView · Unbound Session patch"
+        case unboundChanges = "LoopflowMac.WorkWindowView · Unbound Session changes"
         case unboundSessionFile = "LoopflowMac.WorkWindowView · Unbound Session File"
         case unboundSessionBrief = "LoopflowMac.WorkWindowView · Unbound Session Brief"
         case boundSessionPage = "LoopflowMac.WorkWindowView · Bound Session in Unbound Workspace"
@@ -241,6 +244,11 @@ struct OffscreenSnapshotHarnessTests {
             Surface(group: "desktop", name: "work-review-" + state, scene: scene,
                     viewports: [("narrow", 520, 720), ("wide", 1000, 720)])
         }
+        static let turnSnapshots = [
+            desktop(.unboundTurn, "work-unbound-turn"),
+            desktop(.unboundPatch, "work-unbound-patch"),
+            desktop(.unboundChanges, "work-unbound-changes"),
+        ]
         static let companion: [Surface] = [
             desktop(.indexAll, "index-all"),
             desktop(.repoScope, "scope-repository", .narrow),
@@ -285,7 +293,7 @@ struct OffscreenSnapshotHarnessTests {
             desktop(.staleShell, "stale-shell"),
             desktop(.endedShell, "ended-shell"),
             desktop(.staleChanges, "stale-changes")
-        ] + reviewPages
+        ] + reviewPages + turnSnapshots
         static let cards: [Surface] = [
             (Scene.checkpoint, "checkpoint"), (.pageCard, "page-card"),
             (.pinnedDiff, "pinned-diff"), (.provenance, "provenance"),
@@ -407,11 +415,14 @@ struct OffscreenSnapshotHarnessTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var snapshots = previous
         let reviewPage = Surface.reviewPages.contains { $0.scene == surface.scene }
-        let includePage = reviewPage || surface.stage != nil
+        let showsTurn = Surface.turnSnapshots.contains { $0.scene == surface.scene }
+        let includePage = reviewPage || showsTurn || surface.stage != nil
             || [.overview, .unboundSession, .unboundSessionFile, .unboundSessionBrief, .boundSessionPage,
                 .crossBoundSessionPage, .reviewUnavailable,
                 .sessionFailure, .sessionTerminalFailure, .shellCloseFailure].contains(surface.scene)
-        try await WorkWindowSnapshotFixture.use(includePage: includePage, stage: surface.stage) { fixture in
+        let turn = showsTurn ? try Fixtures.reconnectTurn() : nil
+        try await WorkWindowSnapshotFixture.use(includePage: includePage, stage: surface.stage,
+                                                turnDiffs: turn.map { [$0.interval] } ?? []) { fixture in
             if let checkout = surface.checkout {
                 try await fixture.seedCheckouts(local: checkout.local, peer: checkout.peer, foundAt: checkout.foundAt)
             }
@@ -448,7 +459,8 @@ struct OffscreenSnapshotHarnessTests {
                 let window = try #require(fixture.page)
                 let repository = try #require(window.store.projection.catalog.first { $0.work.isRepository })
                 window.navigate(to: .init(place: .work(repository.id), target: .brief))
-            case .unboundSession, .unboundSessionFile, .unboundSessionBrief, .boundSessionPage, .crossBoundSessionPage:
+            case .unboundSession, .unboundSessionFile, .unboundSessionBrief, .boundSessionPage, .crossBoundSessionPage,
+                 .unboundTurn, .unboundPatch, .unboundChanges:
                 let window = try #require(fixture.page)
                 let transport = try #require(window.store.transport as? WorkFixtureTransport)
                 let session = try #require(window.store.projection.unboundSessions.first)
@@ -468,7 +480,7 @@ struct OffscreenSnapshotHarnessTests {
                     try await awaitWorkChange { window.store.projection.workID(for: place) == sessionWork }
                 }
                 let target: ViewAddress.Target = switch surface.scene {
-                case .unboundSessionBrief: .brief
+                case .unboundSessionBrief, .unboundTurn, .unboundPatch, .unboundChanges: .brief
                 case .unboundSessionFile: .file(machineId: session.machine, workspace: checkout.value.id,
                                                 path: CompanionFixture.path, line: 3, revision: nil)
                 default: .files
@@ -586,6 +598,28 @@ struct OffscreenSnapshotHarnessTests {
                             press: nil, visible: "api, north/api", size: size, theme: theme, density: density,
                             alsoVisible: "api, south/api")
                         workWindow.switcher.cancel()
+                    } else if let turn {
+                        let window = try #require(fixture.page)
+                        await fixture.seedTranscripts(in: window, transcript: turn.transcript)
+                        let summary = ChatTurnDiffCard.summary(turn.interval)
+                        bitmap = try await renderMounted(WorkWindowView(window: window), press: nil,
+                            visible: summary, size: size, theme: theme, density: density, capture: { host in
+                                if surface.scene != .unboundTurn {
+                                    // The same chat can still be expanded from the previous theme.
+                                    if host.axElement("Open in Changes") == nil { try await host.pressAX(summary) }
+                                    try await host.waitForAX(CompanionFixture.path)
+                                }
+                                if surface.scene == .unboundChanges {
+                                    try await host.pressAX("Open in Changes")
+                                    try await host.waitForAX("Workspace changes")
+                                    try await eventually("Companion has loaded the pinned patch") {
+                                        host.window?.layoutIfNeeded()
+                                        return host.axElement("Whole file")?.value(forKey: "accessibilityEnabled") as? Bool == true
+                                    }
+                                    try await host.waitForAX(CompanionFixture.signature)
+                                }
+                                return try OffscreenSnapshot.bitmap(of: host)
+                            })
                     } else if [.unboundSessionBrief, .boundSessionPage, .crossBoundSessionPage].contains(surface.scene) {
                         let window = try #require(fixture.page)
                         await fixture.seedTranscripts(in: window, transcript: CompanionFixture.pageTranscript)
@@ -1145,6 +1179,22 @@ struct OffscreenSnapshotHarnessTests {
                                   checkout: nil, personal: model)
         }
 
+        static func reconnectTurn() throws -> (transcript: ChatTranscript, interval: SessionTurnDiff) {
+            let chat = WorkflowStage.fresh.transcript
+            let turn = try #require(chat.turns.last)
+            let interval = try turnDiff(for: #require(turn.key))
+            return (ChatTranscript(source: .read, session: chat.session, turns: [turn]), interval)
+        }
+
+        private static func turnDiff(for request: ChatItemKey) throws -> SessionTurnDiff {
+            let key = try JSONSerialization.jsonObject(with: JSONEncoder().encode(request))
+            let intervalData = try JSONSerialization.data(withJSONObject: [
+                "before_oid": "before", "after_oid": "after", "recorded_at": 1796507000,
+                "files": 1, "added": 2, "removed": 1, "missed_reason": NSNull(), "turn": key,
+            ])
+            return try JSONDecoder().decode(SessionTurnDiff.self, from: intervalData)
+        }
+
         static func card(for scene: Scene) async throws -> CardFixture? {
             let comments = ReviewComments()
             let model = SessionChatModel(review: comments)
@@ -1155,7 +1205,7 @@ struct OffscreenSnapshotHarnessTests {
             }
             let request = item(0, .request(from: .person, body: ChatText("Review the waiting status on the Task row.")))
             func make(_ items: [ChatItem], checkpoint: Checkpoint? = nil, provenance: TranscriptTurnProvenance? = nil,
-                      page: WorkspaceFileSnapshot? = nil, interval: SessionTurnDiff? = nil, patch: TaskDiffSnapshot? = nil,
+                      page: WorkspaceFileSnapshot? = nil, interval: SessionTurnDiff? = nil, patch: WorkspaceDiffSnapshot? = nil,
                       press: String? = nil, visible: String, alsoVisible: String? = nil) -> CardFixture {
                 let turn = ChatTurn(key: request.key, conversation: conversation, state: .ended,
                                     items: items, provenance: provenance)
@@ -1263,17 +1313,9 @@ struct OffscreenSnapshotHarnessTests {
                     +let color = palette.textSecondary
                      Text(subtitle)
                     """
-                let patchData = try JSONSerialization.data(withJSONObject: [
-                    "base_commit": "before", "head_commit": "after", "identifier": "LOO-1",
-                    "work_id": "00000000-0000-4000-8000-000000000004", "path": path, "patch": rawPatch, "binary": false, "truncated": false,
-                ])
-                let patch = try decoder.decode(TaskDiffSnapshot.self, from: patchData)
-                let key = try JSONSerialization.jsonObject(with: JSONEncoder().encode(request.key))
-                let intervalData = try JSONSerialization.data(withJSONObject: [
-                    "before_oid": "before", "after_oid": "after", "recorded_at": 1796507000,
-                    "files": 1, "added": 2, "removed": 1, "missed_reason": NSNull(), "turn": key,
-                ])
-                let interval = try decoder.decode(SessionTurnDiff.self, from: intervalData)
+                let patch = WorkspaceDiffSnapshot(baseCommit: "before", headCommit: "after", path: path,
+                                                  patch: rawPatch, binary: false, truncated: false)
+                let interval = try turnDiff(for: request.key)
                 let file = try #require(ReviewDiff.parse(rawPatch).files.first)
                 comments.select(path: path, side: .old, revision: "before", line: 24, extend: false)
                 comments.draft = "Show the waiting reason here."
@@ -1419,14 +1461,16 @@ final class WorkWindowSnapshotFixture {
     private(set) var page: WorkWindow?
     private(set) var repositories: RepositoriesStore?
     private let stage: WorkflowStage?
+    private let query: RegistryQuery
 
-    private init(stage: WorkflowStage?) { self.stage = stage }
-
-    private lazy var query = CompanionFixture.query(stage: stage, subscribeRead: { _ in
-        // A mounted snapshot keeps its seeded transcript while the fixture feed stays open.
-        let (lines, continuation) = AsyncThrowingStream<ServerSubscriptionUpdate, any Error>.makeStream()
-        return ServerWatch(updates: lines, checkpoint: { _ in }, cancel: { continuation.finish() })
-    })
+    private init(stage: WorkflowStage?, turnDiffs: [SessionTurnDiff]) {
+        self.stage = stage
+        query = CompanionFixture.query(stage: stage, turnDiffs: turnDiffs, subscribeRead: { _ in
+            // A mounted snapshot keeps its seeded transcript while the fixture feed stays open.
+            let (lines, continuation) = AsyncThrowingStream<ServerSubscriptionUpdate, any Error>.makeStream()
+            return ServerWatch(updates: lines, checkpoint: { _ in }, cancel: { continuation.finish() })
+        })
+    }
 
     fileprivate func refusedAction(_ scene: OffscreenSnapshotHarnessTests.Scene) throws -> (view: AnyView, visible: String)? {
         let paths: [String]
@@ -1678,7 +1722,8 @@ final class WorkWindowSnapshotFixture {
         let work = try #require(projection.workID(for: window.canvas))
         let deck = window.deck
         let comments = deck.transcripts.reviewQueues[work]
-        let snapshot = try await deck.query.workDiff(work: work, path: CompanionFixture.path)
+        let files = try #require(projection.checkouts(for: window.canvas).first)
+        let snapshot = try await deck.query.workspaceDiff(files, path: CompanionFixture.path)
         let patch = CompanionPatch(snapshot)
         let file = try #require(patch.file)
         comments.selection = ReviewSelection(path: file.path, side: .new, revision: patch.after, first: 4, last: 5)
@@ -1754,8 +1799,9 @@ final class WorkWindowSnapshotFixture {
 
     static func use(includePage: Bool = true,
                     lowDisk: Bool = false, workListFailure: String? = nil,
-                    stage: WorkflowStage? = nil, _ body: (WorkWindowSnapshotFixture) async throws -> Void) async throws {
-        let fixture = Self(stage: stage)
+                    stage: WorkflowStage? = nil, turnDiffs: [SessionTurnDiff] = [],
+                    _ body: (WorkWindowSnapshotFixture) async throws -> Void) async throws {
+        let fixture = Self(stage: stage, turnDiffs: turnDiffs)
         do {
             if includePage { try await fixture.seed(lowDisk: lowDisk, workListFailure: workListFailure) }
             try await body(fixture)

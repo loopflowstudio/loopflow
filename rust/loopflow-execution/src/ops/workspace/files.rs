@@ -13,8 +13,11 @@ use crate::ops::util::git_output;
 use crate::ops::{OpsError, OpsResult};
 use std::path::{Component, Path, PathBuf};
 
-pub(in crate::ops) use diff::CheckoutComparison;
-pub use diff::{checkout_file_diff, CheckoutDiff};
+pub(in crate::ops) use diff::checkout_summary;
+pub use diff::{
+    checkout_file_diff, workspace_changes, workspace_diff, ChangedLines, CheckoutDiff,
+    WorkspaceChangedFile, WorkspaceChangesSnapshot, WorkspaceCommit, WorkspaceDiffSnapshot,
+};
 pub use directory::{workspace_files, WorkspaceDirectory, WorkspaceFileEntry, WorkspaceFileKind};
 pub use find::{workspace_find, WorkspaceFileInventory};
 pub use grep::{workspace_grep, WorkspaceGrepHit, WorkspaceGrepResults};
@@ -30,11 +33,7 @@ pub const MAX_FILE_BYTES: usize = 1_000_000;
 /// Largest binary file whose bytes a read carries, base64, in `data`.
 pub const MAX_BINARY_DATA_BYTES: usize = 16 * 1024 * 1024;
 
-pub(in crate::ops) fn resolve_file_base(
-    worktree: &Path,
-    parent: &str,
-    selection: &str,
-) -> OpsResult<String> {
+fn resolve_file_base(worktree: &Path, parent: &str, selection: &str) -> OpsResult<String> {
     let reference = match selection {
         "parent" => parent,
         "head" => "HEAD",
@@ -53,7 +52,7 @@ pub(in crate::ops) fn resolve_file_base(
     .to_string())
 }
 
-pub(in crate::ops) fn validate_workspace_relative_path(path: &str) -> OpsResult<String> {
+fn validate_workspace_relative_path(path: &str) -> OpsResult<String> {
     let path = Path::new(path);
     if path.as_os_str().is_empty() || path.is_absolute() {
         return Err(OpsError::message(

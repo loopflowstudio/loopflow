@@ -1,5 +1,5 @@
 import Foundation
-import Loopflow
+@testable import Loopflow
 import LoopflowMobile
 import Testing
 
@@ -36,10 +36,8 @@ struct MobileSheetStackTests {
         #expect(stack.pages == [file])
     }
 
-    @Test func onlyTheTopPageShowsAChildConversation() throws {
-        let child = try JSONDecoder().decode(TaskSession.self, from: Data("""
-            {"id":"child","title":"Review","interactive":false,"graph_lf_process_id":null,"completed_at":null}
-            """.utf8))
+    @Test func onlyTheTopPageShowsAChildConversation() {
+        let child = TaskSession(id: "child", title: "Review", interactive: false, checkout: nil, completedAt: nil)
         let stack = MobileSheetStack()
         stack.present(.headlessSessions)
         stack.push(.headlessSession(child))

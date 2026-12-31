@@ -137,23 +137,16 @@ extension TaskGraph {
     }
 }
 
-public struct TaskSession: Codable, Sendable, Hashable, Identifiable {
+public struct TaskSession: Sendable, Hashable, Identifiable {
     public let id: String
     public let title: String
     public let interactive: Bool
-    /// Graph process of the Graph whose step opened the current input.
-    public let graphLfProcessId: String?
+    public let checkout: WorkspaceAddress?
     public let completedAt: Int64?
 
     public var transcriptSession: TranscriptSession {
         TranscriptSession(interactive: interactive, title: title, skill: nil, endedAt: completedAt.map(UnixSeconds.init(rawValue:)),
             agent: nil, modelSwitch: nil)
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case id, title, interactive
-        case graphLfProcessId = "graph_lf_process_id"
-        case completedAt = "completed_at"
     }
 }
 
@@ -161,15 +154,6 @@ extension TaskSession {
     /// An unfinished Session as `session.ls` lists it.
     public init(_ record: SessionRecord) {
         self.init(id: record.id, title: record.title, interactive: record.interactive,
-                  graphLfProcessId: nil, completedAt: nil)
-    }
-
-    public init(from decoder: Decoder) throws {
-        let values = try decoder.container(keyedBy: CodingKeys.self)
-        id = StructuredIdentity.session(try values.decode(String.self, forKey: .id))
-        title = try values.decode(String.self, forKey: .title)
-        interactive = try values.decode(Bool.self, forKey: .interactive)
-        graphLfProcessId = (try values.decodeIfPresent(String.self, forKey: .graphLfProcessId)).map { StructuredIdentity.uuid($0) }
-        completedAt = try values.decodeIfPresent(Int64.self, forKey: .completedAt)
+                  checkout: record.workspace?.address, completedAt: nil)
     }
 }

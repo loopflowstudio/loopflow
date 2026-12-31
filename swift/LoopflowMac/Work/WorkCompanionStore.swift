@@ -31,6 +31,15 @@ extension WorkTreeProjection {
         files.flatMap { workID(for: $0.place) } ?? asking
     }
 
+    func checkouts(for place: ViewAddress.Place, including requested: WorkspaceAddress?) -> [WorkspaceAddress] {
+        let choices = checkouts(for: place)
+        // A turn opened on a Work page may come from a separate, unbound checkout.
+        guard let requested, !choices.contains(requested), checkouts(for: requested.place).contains(requested) else {
+            return choices
+        }
+        return [requested] + choices
+    }
+
     func checkouts(for place: ViewAddress.Place) -> [WorkspaceAddress] {
         if case .workspace(let machine, let id) = place {
             guard let report = workspace(place), report.value.endedAt == nil else { return [] }
@@ -46,32 +55,6 @@ extension WorkTreeProjection {
                 WorkspaceAddress(workspace: $0.id, machine: report.machine)
             }
         }
-    }
-}
-
-/// Work comparisons identify a Machine, even from a specific Workspace.
-struct ChangesScope {
-    enum Destination: Equatable {
-        case chooseMachine
-        case ambiguous
-        case checkout(WorkspaceAddress)
-    }
-
-    let machines: [String]
-    let machine: String?
-    let destination: Destination
-
-    init(_ choices: [WorkspaceAddress], requested: String?, preferred: String? = nil) {
-        let groups = Dictionary(grouping: choices, by: \.machine)
-        machines = groups.keys.sorted()
-        let selected = requested ?? (machines.count == 1 ? machines.first : preferred)
-        guard let selected, let matches = groups[selected], let first = matches.first else {
-            machine = nil
-            destination = .chooseMachine
-            return
-        }
-        machine = selected
-        destination = matches.count == 1 ? .checkout(first) : .ambiguous
     }
 }
 
@@ -114,13 +97,23 @@ final class WorkCompanionStore {
         }
     }
 
+    func choose(_ files: WorkspaceAddress) -> ViewAddress.Target {
+        checkout = files
+        // A saved file or turn must not override the picker when switching modes.
+        if mode == .changes {
+            last[.files] = nil
+            return .changes(checkout: files)
+        }
+        last[.changes] = nil
+        return .files
+    }
+
     func resolve(_ choices: [WorkspaceAddress]) -> WorkspaceAddress? {
         switch target {
         case .file(let machine, let id, _, _, _):
             return choices.first { $0.workspace == id && $0.machine == machine }
-        case .changes(.some(let machine), _):
-            let matching = choices.filter { $0.machine == machine }
-            return matching.count == 1 ? matching.first : nil
+        case .changes(let requested?, _) where choices.contains(requested):
+            return requested
         default:
             if let checkout, choices.contains(checkout) { return checkout }
             return choices.count == 1 ? choices.first : nil

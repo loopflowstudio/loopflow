@@ -3,7 +3,7 @@ public enum CompanionMode: String, CaseIterable, Sendable {
     case brief = "Brief", changes = "Changes", files = "Files", workflow = "Workflow", review = "Review"
 
     public static func modes(for work: WorkId?) -> [Self] {
-        guard let work else { return [.brief, .files] }
+        guard let work else { return [.brief, .changes, .files] }
         return work.isRepository ? [.brief, .review] : allCases
     }
 

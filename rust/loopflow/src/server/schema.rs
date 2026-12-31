@@ -112,8 +112,8 @@ pub(super) const REQUESTS: &[&str] = &[
         "../../../loopflow-execution/tests/fixtures/dto/server/workspace_shell_close.json"
     ),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/creation_get.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_diff.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_changes.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/workspace_diff.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/workspace_changes.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_link_ls.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/workspace_ls.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/workspace_file_read.json"),
@@ -844,6 +844,14 @@ mod tests {
 
         let mut fixtures = fixtures();
         for (name, fields) in [
+            (
+                "workspace_changes",
+                &["workspace_id", "machine", "base", "head"][..],
+            ),
+            (
+                "workspace_diff",
+                &["workspace_id", "machine", "base", "head", "path", "draft"][..],
+            ),
             ("checkpoint_get", &["work_id", "machine"][..]),
             ("harness_catalog", &["work_id", "machine"][..]),
             ("creation_get", &["work_id", "machine"][..]),

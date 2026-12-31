@@ -1,0 +1,1 @@
+{"type":"request","id":"workspace_changes","operation":{"kind":"workspace.changes","workspace_id":"ws_00000000000000000000000000000001","base":"parent","head":null,"machine":null},"idempotency_key":null}

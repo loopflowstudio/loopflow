@@ -1,0 +1,276 @@
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-31 01:02:39.282.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-31 01:02:39.283.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-31 01:02:39.283.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-31 01:02:39.283.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Design discipline" started.
+◇ Test "The design module owns visuals independently of app and renderer modules" started.
+✔ Test "The design module owns visuals independently of app and renderer modules" passed after 0.047 seconds.
+◇ Test "No view draws a leading-edge stripe" started.
+✔ Test "No view draws a leading-edge stripe" passed after 0.674 seconds.
+◇ Test "Shared and app views set every font from the ramp" started.
+✔ Test "Shared and app views set every font from the ramp" passed after 0.577 seconds.
+◇ Test "Failure callouts preserve guidance and diagnostics" started.
+✔ Test "Failure callouts preserve guidance and diagnostics" passed after 1.218 seconds.
+◇ Test "Plain UI strings omit Markdown backticks" started.
+✔ Test "Plain UI strings omit Markdown backticks" passed after 0.149 seconds.
+◇ Test "LoopflowMac draws every empty or failed pane as StateView" started.
+✔ Test "LoopflowMac draws every empty or failed pane as StateView" passed after 0.052 seconds.
+◇ Test "Font sizes, padding, spacing and radii use design tokens" started.
+✔ Test "Font sizes, padding, spacing and radii use design tokens" passed after 0.587 seconds.
+◇ Test "Shared and app views draw buttons from LoopflowButtonStyle" started.
+✔ Test "Shared and app views draw buttons from LoopflowButtonStyle" passed after 0.139 seconds.
+◇ Test "Desktop and Mobile Work views compose strictly from shared Design controls" started.
+✔ Test "Desktop and Mobile Work views compose strictly from shared Design controls" passed after 0.109 seconds.
+◇ Test "InputField owns SwiftUI text input with one external Mobile selection tint caller" started.
+✔ Test "InputField owns SwiftUI text input with one external Mobile selection tint caller" passed after 1.116 seconds.
+◇ Test "Work frame composition uses the scaffold and framed panes" started.
+✔ Test "Work frame composition uses the scaffold and framed panes" passed after 1.208 seconds.
+◇ Test "Serif is reserved for reading pages and repository titles" started.
+✔ Test "Serif is reserved for reading pages and repository titles" passed after 0.143 seconds.
+◇ Test "Ghostty routes terminal focus through GhosttyMetalView.requestFocus" started.
+✔ Test "Ghostty routes terminal focus through GhosttyMetalView.requestFocus" passed after 0.024 seconds.
+◇ Test "Phone views draw buttons, states and spacing from the shared design" started.
+✔ Test "Phone views draw buttons, states and spacing from the shared design" passed after 0.074 seconds.
+✔ Suite "Design discipline" passed after 6.126 seconds.
+◇ Suite DesignRatchetTests started.
+◇ Test countsMatchReviewedBaselines() started.
+✔ Test countsMatchReviewedBaselines() passed after 0.051 seconds.
+✔ Suite DesignRatchetTests passed after 0.051 seconds.
+◇ Suite SessionChatModelTests started.
+◇ Test cancellingHoldOrAnExplicitWakeFailureReturnsTheDraftAndAttachments(cancel:) started.
+◇ Test case passing 1 argument cancel → true to cancellingHoldOrAnExplicitWakeFailureReturnsTheDraftAndAttachments(cancel:) started.
+◇ Test case passing 1 argument cancel → false to cancellingHoldOrAnExplicitWakeFailureReturnsTheDraftAndAttachments(cancel:) started.
+✔ Test cancellingHoldOrAnExplicitWakeFailureReturnsTheDraftAndAttachments(cancel:) with 2 test cases passed after 0.001 seconds.
+◇ Test diffDisclosureSurvivesATranscriptJoinButDoesNotOpenARepeatedEdit() started.
+✔ Test diffDisclosureSurvivesATranscriptJoinButDoesNotOpenARepeatedEdit() passed after 0.001 seconds.
+◇ Test onlyASuccessfulListCanRetireAnOpenPatch() started.
+✔ Test onlyASuccessfulListCanRetireAnOpenPatch() passed after 0.001 seconds.
+◇ Test patchFailureKeepsTheLastReadAndALateReadCannotReopenTheCard() started.
+✔ Test patchFailureKeepsTheLastReadAndALateReadCannotReopenTheCard() passed after 0.001 seconds.
+◇ Test resettingOneChatKeepsOtherSessionsSentTints() started.
+✔ Test resettingOneChatKeepsOtherSessionsSentTints() passed after 0.001 seconds.
+◇ Test heldAndRejectedNotesReturnAsTextWithoutLeavingADelivery() started.
+✔ Test heldAndRejectedNotesReturnAsTextWithoutLeavingADelivery() passed after 0.001 seconds.
+◇ Test cardAloneKeepsTheDetachedPassageWithoutOfferingHandoff() started.
+✔ Test cardAloneKeepsTheDetachedPassageWithoutOfferingHandoff() passed after 0.010 seconds.
+◇ Test movingInTerminalRestoresAMatchingChatPassageOrLatest() started.
+✔ Test movingInTerminalRestoresAMatchingChatPassageOrLatest() passed after 0.001 seconds.
+◇ Test acknowledgedSwitchKeepsTheDraftAndProjectsTheEffectiveAgent(_:_:_:) started.
+◇ Test case passing 3 arguments outcome → .alreadyActive, target → HarnessModel(harness: "pi", model: Optional("anthropic/opus"), harnessLabel: "Pi", label: "Pi · anthropic/opus"), receipt → "Already on Pi · anthropic/opus" to acknowledgedSwitchKeepsTheDraftAndProjectsTheEffectiveAgent(_:_:_:) started.
+◇ Test case passing 3 arguments outcome → .switchedLive, target → HarnessModel(harness: "pi", model: Optional("anthropic/sonnet"), harnessLabel: "Pi", label: "Pi · anthropic/sonnet"), receipt → "live receipt from server" to acknowledgedSwitchKeepsTheDraftAndProjectsTheEffectiveAgent(_:_:_:) started.
+◇ Test case passing 3 arguments outcome → .restarted, target → HarnessModel(harness: "opencode", model: Optional("anthropic/sonnet"), harnessLabel: "OpenCode", label: "OpenCode · anthropic/sonnet"), receipt → "restart receipt from server" to acknowledgedSwitchKeepsTheDraftAndProjectsTheEffectiveAgent(_:_:_:) started.
+◇ Test case passing 3 arguments outcome → .afterTurn, target → HarnessModel(harness: "claude", model: Optional("sonnet"), harnessLabel: "Claude", label: "Claude · sonnet"), receipt → "after-turn receipt from server" to acknowledgedSwitchKeepsTheDraftAndProjectsTheEffectiveAgent(_:_:_:) started.
+◇ Test case passing 3 arguments outcome → .updatedForNextStart, target → HarnessModel(harness: "claude", model: Optional("sonnet"), harnessLabel: "Claude", label: "Claude · sonnet"), receipt → "next-open receipt from server" to acknowledgedSwitchKeepsTheDraftAndProjectsTheEffectiveAgent(_:_:_:) started.
+◇ Test case passing 3 arguments outcome → .restarted, target → HarnessModel(harness: "opencode", model: Optional("anthropic/sonnet"), harnessLabel: "OpenCode", label: "OpenCode · anthropic/sonnet"), receipt → nil to acknowledgedSwitchKeepsTheDraftAndProjectsTheEffectiveAgent(_:_:_:) started.
+✔ Test acknowledgedSwitchKeepsTheDraftAndProjectsTheEffectiveAgent(_:_:_:) with 6 test cases passed after 0.001 seconds.
+◇ Test rejectedSwitchLeavesTheObservedAgentAndDraftInPlace() started.
+✔ Test rejectedSwitchLeavesTheObservedAgentAndDraftInPlace() passed after 0.001 seconds.
+◇ Test foldsAdjacentWorkWithoutCrossingVisibleRowsOrTurns() started.
+✔ Test foldsAdjacentWorkWithoutCrossingVisibleRowsOrTurns() passed after 0.001 seconds.
+◇ Test settledCommandJoinsReadsWithoutChangingTheirRowIdentity() started.
+✔ Test settledCommandJoinsReadsWithoutChangingTheirRowIdentity() passed after 0.001 seconds.
+◇ Test readTimingMergesStaggeredSpansWithoutCountingIdleGaps() started.
+✔ Test readTimingMergesStaggeredSpansWithoutCountingIdleGaps() passed after 0.001 seconds.
+◇ Test missingOrUnparseableStartOmitsBurstTiming(_:) started.
+◇ Test case passing 1 argument at → nil to missingOrUnparseableStartOmitsBurstTiming(_:) started.
+◇ Test case passing 1 argument at → "not a timestamp" to missingOrUnparseableStartOmitsBurstTiming(_:) started.
+◇ Test case passing 1 argument at → "2026-12-06T12:00:00Zjunk" to missingOrUnparseableStartOmitsBurstTiming(_:) started.
+✔ Test missingOrUnparseableStartOmitsBurstTiming(_:) with 3 test cases passed after 0.001 seconds.
+◇ Test measuredZeroIsNotMissingTiming() started.
+✔ Test measuredZeroIsNotMissingTiming() passed after 0.001 seconds.
+◇ Test activityDoesNotHideFailuresOrOmittedRecords() started.
+✔ Test activityDoesNotHideFailuresOrOmittedRecords() passed after 0.001 seconds.
+◇ Test preservesDisclosuresThroughResolutionAndPrependAndPrunesRemovedKeys() started.
+✔ Test preservesDisclosuresThroughResolutionAndPrependAndPrunesRemovedKeys() passed after 0.001 seconds.
+◇ Test countsOnlyItemsAfterTheSeenKeyAndDoesNotGuessAfterReplacement() started.
+✔ Test countsOnlyItemsAfterTheSeenKeyAndDoesNotGuessAfterReplacement() passed after 0.001 seconds.
+◇ Test aSeamMeansProviderConversationChangeNotGenerationChange() started.
+✔ Test aSeamMeansProviderConversationChangeNotGenerationChange() passed after 0.001 seconds.
+◇ Test loadingTheOpeningPromptKeepsVisibleScrollTargets() started.
+✔ Test loadingTheOpeningPromptKeepsVisibleScrollTargets() passed after 0.001 seconds.
+◇ Test copyTurnKeepsMarkdownAndMarksMissingTextWithoutCopyingToolChrome() started.
+✔ Test copyTurnKeepsMarkdownAndMarksMissingTextWithoutCopyingToolChrome() passed after 0.001 seconds.
+◇ Test unreadableAndFailedReadsKeepTheLastGoodRowsAndReceiptTime() started.
+✔ Test unreadableAndFailedReadsKeepTheLastGoodRowsAndReceiptTime() passed after 0.001 seconds.
+◇ Test servedUnreadablePageAllowsSubmitAndManualResend(hasLastGood:) started.
+◇ Test case passing 1 argument hasLastGood → false to servedUnreadablePageAllowsSubmitAndManualResend(hasLastGood:) started.
+◇ Test case passing 1 argument hasLastGood → true to servedUnreadablePageAllowsSubmitAndManualResend(hasLastGood:) started.
+✔ Test servedUnreadablePageAllowsSubmitAndManualResend(hasLastGood:) with 2 test cases passed after 0.002 seconds.
+◇ Test recallsTheLastWholePersonPromptOnlyIntoAnEmptyDraft() started.
+✔ Test recallsTheLastWholePersonPromptOnlyIntoAnEmptyDraft() passed after 0.001 seconds.
+◇ Test recallsAJustSentDraftBeforeTheProviderTranscriptFlushes() started.
+✔ Test recallsAJustSentDraftBeforeTheProviderTranscriptFlushes() passed after 0.001 seconds.
+◇ Test imageImportBlocksSendAndDoesNotRestoreAnImageAfterReset() started.
+✔ Test imageImportBlocksSendAndDoesNotRestoreAnImageAfterReset() passed after 0.001 seconds.
+◇ Test oneExplicitSubmitKeepsTheExactBodyAndRefreshesDeliveryBySteerID() started.
+✔ Test oneExplicitSubmitKeepsTheExactBodyAndRefreshesDeliveryBySteerID() passed after 0.001 seconds.
+◇ Test hostReceiptSettlesAnUnconfirmedRequestWithoutResending() started.
+✔ Test hostReceiptSettlesAnUnconfirmedRequestWithoutResending() passed after 0.001 seconds.
+◇ Test rejectedSteerRestoresTheDraftUnlessThereIsNewText() started.
+✔ Test rejectedSteerRestoresTheDraftUnlessThereIsNewText() passed after 0.001 seconds.
+◇ Test completionUsesThePrefixAtTheCaretAndReplacesTheWholeToken() started.
+✔ Test completionUsesThePrefixAtTheCaretAndReplacesTheWholeToken() passed after 0.001 seconds.
+◇ Test stashSwapsWholeDraftsAndRejectedSteerRestoresAttachments() started.
+✔ Test stashSwapsWholeDraftsAndRejectedSteerRestoresAttachments() passed after 0.001 seconds.
+◇ Test pasteMeasuresUTF8AndFencesTheOriginalText() started.
+✔ Test pasteMeasuresUTF8AndFencesTheOriginalText() passed after 0.001 seconds.
+◇ Test findRevealsOnlyTheActiveMatchWithoutChangingManualDisclosures() started.
+✔ Test findRevealsOnlyTheActiveMatchWithoutChangingManualDisclosures() passed after 0.001 seconds.
+◇ Test findOnlyClaimsAbsenceWhenTheWindowIsComplete() started.
+✔ Test findOnlyClaimsAbsenceWhenTheWindowIsComplete() passed after 0.001 seconds.
+◇ Test escapePeelsTheReadingAndEditingLayersInOrder() started.
+✔ Test escapePeelsTheReadingAndEditingLayersInOrder() passed after 0.001 seconds.
+◇ Test restoredSubmissionIsUnconfirmedAndDoesNotReplaceAReceipt() started.
+✔ Test restoredSubmissionIsUnconfirmedAndDoesNotReplaceAReceipt() passed after 0.001 seconds.
+◇ Test aLateRejectionDoesNotRestoreAResetComposer() started.
+✔ Test aLateRejectionDoesNotRestoreAResetComposer() passed after 0.001 seconds.
+◇ Test uncertainSteerIsNeverReplayedOnRecoveryAndResendReusesItsID() started.
+✔ Test uncertainSteerIsNeverReplayedOnRecoveryAndResendReusesItsID() passed after 0.001 seconds.
+✔ Suite SessionChatModelTests passed after 0.028 seconds.
+◇ Suite SessionChatViewTests started.
+◇ Test interactiveComposerShowsTheAgentAndDisablesThePickerOffline() started.
+✔ Test interactiveComposerShowsTheAgentAndDisablesThePickerOffline() passed after 0.186 seconds.
+◇ Test sessionLiveTailPacesOnlyGrowthAndRespectsReduceMotion() started.
+✔ Test sessionLiveTailPacesOnlyGrowthAndRespectsReduceMotion() passed after 0.001 seconds.
+◇ Test sessionLiveTailIsInsideTheTranscriptAndFollowsTheRunningTurn() started.
+✔ Test sessionLiveTailIsInsideTheTranscriptAndFollowsTheRunningTurn() passed after 0.183 seconds.
+◇ Test savedPlacePaintsTheReaderInsteadOfTheTailUnlessANewerHandoffWins(newerHandoff:) started.
+◇ Test case passing 1 argument newerHandoff → false to savedPlacePaintsTheReaderInsteadOfTheTailUnlessANewerHandoffWins(newerHandoff:) started.
+◇ Test case passing 1 argument newerHandoff → true to savedPlacePaintsTheReaderInsteadOfTheTailUnlessANewerHandoffWins(newerHandoff:) started.
+✔ Test savedPlacePaintsTheReaderInsteadOfTheTailUnlessANewerHandoffWins(newerHandoff:) with 2 test cases passed after 0.450 seconds.
+◇ Test loadedChatRemount() started.
+✔ Test loadedChatRemount() passed after 0.117 seconds.
+◇ Test failedDiffRefreshKeepsThePreviousCardUntilRetry() started.
+✔ Test failedDiffRefreshKeepsThePreviousCardUntilRetry() passed after 0.283 seconds.
+◇ Test checkoutOnlyChatRendersBeforeRefreshAndRetriesAFailedPatchOnRemount() started.
+✔ Test checkoutOnlyChatRendersBeforeRefreshAndRetriesAFailedPatchOnRemount() passed after 0.302 seconds.
+◇ Test joiningAnOpenDiffKeepsItsLoadedPatch() started.
+✔ Test joiningAnOpenDiffKeepsItsLoadedPatch() passed after 0.352 seconds.
+◇ Test findAndFocusReturnFromInsideAnExpandedDiff(rowCount:viaTerminal:) started.
+◇ Test case passing 2 arguments rowCount → 80, viaTerminal → false to findAndFocusReturnFromInsideAnExpandedDiff(rowCount:viaTerminal:) started.
+◇ Test case passing 2 arguments rowCount → 80, viaTerminal → true to findAndFocusReturnFromInsideAnExpandedDiff(rowCount:viaTerminal:) started.
+◇ Test case passing 2 arguments rowCount → 16, viaTerminal → false to findAndFocusReturnFromInsideAnExpandedDiff(rowCount:viaTerminal:) started.
+◇ Test case passing 2 arguments rowCount → 16, viaTerminal → true to findAndFocusReturnFromInsideAnExpandedDiff(rowCount:viaTerminal:) started.
+✔ Test findAndFocusReturnFromInsideAnExpandedDiff(rowCount:viaTerminal:) with 4 test cases passed after 3.093 seconds.
+◇ Test restoringPastTheEndOfAShorterCardFallsBackToThePassageOnlyIfRemoved(removed:) started.
+◇ Test case passing 1 argument removed → true to restoringPastTheEndOfAShorterCardFallsBackToThePassageOnlyIfRemoved(removed:) started.
+◇ Test case passing 1 argument removed → false to restoringPastTheEndOfAShorterCardFallsBackToThePassageOnlyIfRemoved(removed:) started.
+✔ Test restoringPastTheEndOfAShorterCardFallsBackToThePassageOnlyIfRemoved(removed:) with 2 test cases passed after 0.354 seconds.
+◇ Test growingReplyFollowsLatestAndLeavesADetachedReaderInPlace() started.
+✔ Test growingReplyFollowsLatestAndLeavesADetachedReaderInPlace() passed after 0.194 seconds.
+◇ Test unmountingChatRestoresTheExactOffset(_:) started.
+◇ Test case passing 1 argument change → .removed to unmountingChatRestoresTheExactOffset(_:) started.
+◇ Test case passing 1 argument change → .reidentified to unmountingChatRestoresTheExactOffset(_:) started.
+◇ Test case passing 1 argument change → .interrupted to unmountingChatRestoresTheExactOffset(_:) started.
+◇ Test case passing 1 argument change → .terminal to unmountingChatRestoresTheExactOffset(_:) started.
+✔ Test unmountingChatRestoresTheExactOffset(_:) with 4 test cases passed after 1.305 seconds.
+◇ Test leavingChatKeepsTheOtherWindowInPlace() started.
+✔ Test leavingChatKeepsTheOtherWindowInPlace() passed after 0.191 seconds.
+◇ Test loadingEmptyFactsAndReadFailureSayDifferentThings() started.
+✔ Test loadingEmptyFactsAndReadFailureSayDifferentThings() passed after 0.261 seconds.
+◇ Test headlessChatSteersUntilEndedAndKeepsReceipts() started.
+✔ Test headlessChatSteersUntilEndedAndKeepsReceipts() passed after 0.428 seconds.
+◇ Test reconnectKeepsTheChatReaderAndFocusedDraft() started.
+✔ Test reconnectKeepsTheChatReaderAndFocusedDraft() passed after 0.146 seconds.
+◇ Test staleReadingRetainsRowsAndDraftButCannotSteer() started.
+✔ Test staleReadingRetainsRowsAndDraftButCannotSteer() passed after 0.415 seconds.
+◇ Test wakingChatShowsTheCachedReplyOrEmptyCanvasAndOffersRetryAfterThirtySeconds(cached:) started.
+◇ Test case passing 1 argument cached → false to wakingChatShowsTheCachedReplyOrEmptyCanvasAndOffersRetryAfterThirtySeconds(cached:) started.
+◇ Test case passing 1 argument cached → true to wakingChatShowsTheCachedReplyOrEmptyCanvasAndOffersRetryAfterThirtySeconds(cached:) started.
+✔ Test wakingChatShowsTheCachedReplyOrEmptyCanvasAndOffersRetryAfterThirtySeconds(cached:) with 2 test cases passed after 0.134 seconds.
+◇ Test waitingAndPagingInvokeTheirOwnHostActions() started.
+✔ Test waitingAndPagingInvokeTheirOwnHostActions() passed after 0.507 seconds.
+◇ Test latestOffersToCatchUpWithoutRecountingOlderRows() started.
+✔ Test latestOffersToCatchUpWithoutRecountingOlderRows() passed after 0.016 seconds.
+◇ Test toolRowsOnlyDisclosePayloadAndFailuresShowTheirOutputInline() started.
+✔ Test toolRowsOnlyDisclosePayloadAndFailuresShowTheirOutputInline() passed after 0.269 seconds.
+◇ Test composerHandoffSavesTheVisibleItemAndDraftStripTransfersText() started.
+✔ Test composerHandoffSavesTheVisibleItemAndDraftStripTransfersText() passed after 0.717 seconds.
+◇ Test continuityRulesUseExactAnchorsAtEveryActivityLevelAndHandoffWinsTheScroll() started.
+✔ Test continuityRulesUseExactAnchorsAtEveryActivityLevelAndHandoffWinsTheScroll() passed after 0.637 seconds.
+◇ Test keepsSteerReceiptVerbatimAndShowsUnconfirmedActions() started.
+✔ Test keepsSteerReceiptVerbatimAndShowsUnconfirmedActions() passed after 0.211 seconds.
+◇ Test groupedReadsAreLazyAndFailuresStayOpenInEssential() started.
+✔ Test groupedReadsAreLazyAndFailuresStayOpenInEssential() passed after 0.303 seconds.
+◇ Test groupedDisclosesThoughtAndCommandSummaryWhileShowingTheRunningCommand() started.
+✔ Test groupedDisclosesThoughtAndCommandSummaryWhileShowingTheRunningCommand() passed after 0.413 seconds.
+◇ Test toolChipOpensItsTargetWithoutExpandingAndDisclosureShowsPayload(web:) started.
+◇ Test case passing 1 argument web → false to toolChipOpensItsTargetWithoutExpandingAndDisclosureShowsPayload(web:) started.
+◇ Test case passing 1 argument web → true to toolChipOpensItsTargetWithoutExpandingAndDisclosureShowsPayload(web:) started.
+✔ Test toolChipOpensItsTargetWithoutExpandingAndDisclosureShowsPayload(web:) with 2 test cases passed after 0.505 seconds.
+◇ Test turnHoverKeepsItsSlotAndClearsWhenTheTranscriptScrolls() started.
+✔ Test turnHoverKeepsItsSlotAndClearsWhenTheTranscriptScrolls() passed after 0.268 seconds.
+◇ Test disclosureHoldsItsTopEdge(_:following:) started.
+◇ Test case passing 2 arguments disclosure → .reads, following → true to disclosureHoldsItsTopEdge(_:following:) started.
+◇ Test case passing 2 arguments disclosure → .reads, following → false to disclosureHoldsItsTopEdge(_:following:) started.
+◇ Test case passing 2 arguments disclosure → .thought, following → true to disclosureHoldsItsTopEdge(_:following:) started.
+◇ Test case passing 2 arguments disclosure → .thought, following → false to disclosureHoldsItsTopEdge(_:following:) started.
+◇ Test case passing 2 arguments disclosure → .tool, following → true to disclosureHoldsItsTopEdge(_:following:) started.
+◇ Test case passing 2 arguments disclosure → .tool, following → false to disclosureHoldsItsTopEdge(_:following:) started.
+◇ Test case passing 2 arguments disclosure → .preview, following → true to disclosureHoldsItsTopEdge(_:following:) started.
+◇ Test case passing 2 arguments disclosure → .preview, following → false to disclosureHoldsItsTopEdge(_:following:) started.
+✔ Test disclosureHoldsItsTopEdge(_:following:) with 8 test cases passed after 2.009 seconds.
+◇ Test toolPagingExtendsThePayloadBesideItsButton() started.
+✔ Test toolPagingExtendsThePayloadBesideItsButton() passed after 0.128 seconds.
+◇ Test turnEndAndFinalReplyAppearInTheSameFrame() started.
+✔ Test turnEndAndFinalReplyAppearInTheSameFrame() passed after 0.036 seconds.
+◇ Test findMakesCollapsedReadOutputVisibleAndClosingRestoresTheRows() started.
+✔ Test findMakesCollapsedReadOutputVisibleAndClosingRestoresTheRows() passed after 0.149 seconds.
+◇ Test floatingFindLeavesTheTranscriptViewportInPlace() started.
+✔ Test floatingFindLeavesTheTranscriptViewportInPlace() passed after 0.037 seconds.
+◇ Test restoringStashKeepsTheQuoteChipAndItsRemoveAction() started.
+✔ Test restoringStashKeepsTheQuoteChipAndItsRemoveAction() passed after 0.159 seconds.
+◇ Test linksRouteThroughTheView() started.
+✔ Test linksRouteThroughTheView() passed after 0.072 seconds.
+◇ Test restingComposerFitsTwoRowsAndGrowsUpToFiveLines(density:) started.
+◇ Test case passing 1 argument density → .compact to restingComposerFitsTwoRowsAndGrowsUpToFiveLines(density:) started.
+◇ Test case passing 1 argument density → .comfortable to restingComposerFitsTwoRowsAndGrowsUpToFiveLines(density:) started.
+✔ Test restingComposerFitsTwoRowsAndGrowsUpToFiveLines(density:) with 2 test cases passed after 0.040 seconds.
+◇ Test insertMenuOffersLocalShellOnlyWhenAvailableAndKeepsThePlaceholderShort() started.
+✔ Test insertMenuOffersLocalShellOnlyWhenAvailableAndKeepsThePlaceholderShort() passed after 0.106 seconds.
+◇ Test requestReplyCodeAndEditorShareTheSameRail(density:width:) started.
+◇ Test case passing 2 arguments density → .compact, width → 680.0 to requestReplyCodeAndEditorShareTheSameRail(density:width:) started.
+◇ Test case passing 2 arguments density → .compact, width → 940.0 to requestReplyCodeAndEditorShareTheSameRail(density:width:) started.
+◇ Test case passing 2 arguments density → .comfortable, width → 680.0 to requestReplyCodeAndEditorShareTheSameRail(density:width:) started.
+◇ Test case passing 2 arguments density → .comfortable, width → 940.0 to requestReplyCodeAndEditorShareTheSameRail(density:width:) started.
+✔ Test requestReplyCodeAndEditorShareTheSameRail(density:width:) with 4 test cases passed after 0.097 seconds.
+◇ Test nativeEditorCompletesAtTheCaretAndOnlySendsOnPlainEnter() started.
+✔ Test nativeEditorCompletesAtTheCaretAndOnlySendsOnPlainEnter() passed after 0.342 seconds.
+◇ Test savedActivityUpdatesTwoOpenTranscriptsAndKeepsTheirDrafts() started.
+✔ Test savedActivityUpdatesTwoOpenTranscriptsAndKeepsTheirDrafts() passed after 0.082 seconds.
+◇ Test busyEnterAndOptionEnterUseTheTwoModesAndShowFeedbackBeforeTheReceipt(preference:) started.
+◇ Test case passing 1 argument preference → .immediate to busyEnterAndOptionEnterUseTheTwoModesAndShowFeedbackBeforeTheReceipt(preference:) started.
+◇ Test case passing 1 argument preference → .afterTurn to busyEnterAndOptionEnterUseTheTwoModesAndShowFeedbackBeforeTheReceipt(preference:) started.
+✔ Test busyEnterAndOptionEnterUseTheTwoModesAndShowFeedbackBeforeTheReceipt(preference:) with 2 test cases passed after 0.809 seconds.
+◇ Test nativeComposerContinuesMarkdownAndRevealsMarkersWhileEditing() started.
+✔ Test nativeComposerContinuesMarkdownAndRevealsMarkersWhileEditing() passed after 0.016 seconds.
+◇ Test pastedAndDroppedImagesSendCheckoutPathsInOrder() started.
+✔ Test pastedAndDroppedImagesSendCheckoutPathsInOrder() passed after 0.242 seconds.
+◇ Test nativePasteStripsRichTextBeforeApplyingComposerStyles() started.
+✔ Test nativePasteStripsRichTextBeforeApplyingComposerStyles() passed after 0.018 seconds.
+◇ Test nativePasteAttachesLargeTextUnlessRawWasRequested() started.
+✔ Test nativePasteAttachesLargeTextUnlessRawWasRequested() passed after 0.032 seconds.
+◇ Test shellRunAttachesWithoutSteeringAndUnavailableRunDoesNothing() started.
+✔ Test shellRunAttachesWithoutSteeringAndUnavailableRunDoesNothing() passed after 0.200 seconds.
+◇ Test runningShellOffersCancelAndKeepsTheCommandDraft() started.
+✔ Test runningShellOffersCancelAndKeepsTheCommandDraft() passed after 0.293 seconds.
+◇ Test nativeAgentSelectionCitesOnlyTheSelectedTextAndItsSource() started.
+✔ Test nativeAgentSelectionCitesOnlyTheSelectedTextAndItsSource() passed after 0.051 seconds.
+✔ Suite SessionChatViewTests passed after 17.190 seconds.
+◇ Suite SessionTranscriptStoreTests started.
+◇ Test switchingWorkOrSessionRestoresTheChatOffsetAfterRestartingTheRead(switchSession:) started.
+◇ Test case passing 1 argument switchSession → false to switchingWorkOrSessionRestoresTheChatOffsetAfterRestartingTheRead(switchSession:) started.
+◇ Test case passing 1 argument switchSession → true to switchingWorkOrSessionRestoresTheChatOffsetAfterRestartingTheRead(switchSession:) started.
+✔ Test switchingWorkOrSessionRestoresTheChatOffsetAfterRestartingTheRead(switchSession:) with 2 test cases passed after 0.982 seconds.
+✔ Suite SessionTranscriptStoreTests passed after 0.982 seconds.
+◇ Suite WorkCanvasIdentityTests started.
+◇ Test resizingZoomAndDockNeverRecreateANativeView() started.
+✔ Test resizingZoomAndDockNeverRecreateANativeView() passed after 0.010 seconds.
+✔ Suite WorkCanvasIdentityTests passed after 0.010 seconds.
+✔ Test run with 103 tests in 6 suites passed after 24.390 seconds.

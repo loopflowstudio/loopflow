@@ -37,3 +37,11 @@
    functions. Side effect taken as correct: a handoff naming the same item
    keeps the offset. The alternative, one `(place, viewport?)` value, renames
    about ten sites for the same behavior.
+
+7. **Implementation and verification.** Kept the viewport reader scoped to an explicit
+   NSScrollView. After deleting the host save, the only consumers of the
+   key-window lookup and forced layout were tests. Markers join the weak table
+   only on window attachment, so never-attached markers need no teardown.
+   Exercised navigation with an offscreen Work window reporting visible occlusion
+   so the real Store projects fresh reads. The existing guide change in 75ae9e92ca
+   already covers the requested behavior.

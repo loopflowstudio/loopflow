@@ -1,0 +1,111 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.79s
+Another instance of SwiftPM (PID: 89113) is already running using '/Users/jack/.lf/workspaces/loopflow-306e2db2/eb3867-save-chat-viewport/swift/.build', waiting until that process has finished execution...[0/1] Planning build
+Building for debugging...
+[0/6] Write sources
+[1/6] Write swift-version--58304C5D6DBC2206.txt
+[2/5] Linking LoopflowMac
+[3/5] Applying LoopflowMac
+[5/7] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/eb3867-save-chat-viewport/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1634:24: warning: no calls to throwing functions occur within 'try' expression
+1632 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1633 |             }
+1634 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1635 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1636 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/eb3867-save-chat-viewport/swift/LoopflowTests/TerminalFeedbackTests.swift:146:13: warning: no calls to throwing functions occur within 'try' expression
+144 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+145 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+146 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+147 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+148 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/eb3867-save-chat-viewport/swift/LoopflowTests/TerminalFeedbackTests.swift:151:13: warning: no calls to throwing functions occur within 'try' expression
+149 |         }
+150 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+151 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+152 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+153 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/eb3867-save-chat-viewport/swift/LoopflowTests/TerminalFeedbackTests.swift:239:13: warning: no calls to throwing functions occur within 'try' expression
+237 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+238 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+239 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+240 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+241 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/eb3867-save-chat-viewport/swift/LoopflowTests/TerminalFeedbackTests.swift:244:13: warning: no calls to throwing functions occur within 'try' expression
+242 |         }
+243 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+244 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+245 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+246 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[6/7] Compiling LoopflowTests SessionTranscriptStoreTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/eb3867-save-chat-viewport/swift/LoopflowTests/SessionTranscriptStoreTests.swift:42:40: error: call to main actor-isolated instance method 'scrollView(in:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 40 | 
+ 41 |             func viewport() -> SessionChatModel.SavedViewport? {
+ 42 |                 model.transcriptScroll.scrollView(in: window).flatMap(model.transcriptScroll.viewport)
+    |                                        `- error: call to main actor-isolated instance method 'scrollView(in:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 43 |             }
+ 44 |             try await eventually("live Chat", timeout: .seconds(3)) {
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/eb3867-save-chat-viewport/swift/Loopflow/Views/Chat/TranscriptScroll.swift:74:10: note: calls to instance method 'scrollView(in:)' from outside of its actor context are implicitly asynchronous
+ 72 |     }
+ 73 | 
+ 74 |     func scrollView(in window: NSWindow) -> NSScrollView? {
+    |          `- note: calls to instance method 'scrollView(in:)' from outside of its actor context are implicitly asynchronous
+ 75 |         markers.allObjects.first { $0.window === window }?.enclosingScrollView
+ 76 |     }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/eb3867-save-chat-viewport/swift/LoopflowTests/SessionTranscriptStoreTests.swift:42:23: error: main actor-isolated property 'transcriptScroll' can not be referenced from a nonisolated context
+ 40 | 
+ 41 |             func viewport() -> SessionChatModel.SavedViewport? {
+ 42 |                 model.transcriptScroll.scrollView(in: window).flatMap(model.transcriptScroll.viewport)
+    |                       `- error: main actor-isolated property 'transcriptScroll' can not be referenced from a nonisolated context
+ 43 |             }
+ 44 |             try await eventually("live Chat", timeout: .seconds(3)) {
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/eb3867-save-chat-viewport/swift/Loopflow/Views/Chat/SessionChatModel.swift:198:29: note: property declared here
+ 196 |     public var hasReadingOverlay: Bool { commandListOpen || find != nil }
+ 197 |     public var acceptsFindShortcuts: Bool { !commandListOpen }
+ 198 |     @ObservationIgnored let transcriptScroll = TranscriptScroll()
+     |                             `- note: property declared here
+ 199 |     public private(set) var isFollowingLatest = true
+ 200 |     private(set) var latestJump = UUID()
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/eb3867-save-chat-viewport/swift/LoopflowTests/SessionTranscriptStoreTests.swift:42:77: error: main actor-isolated property 'transcriptScroll' can not be referenced from a nonisolated context
+ 40 | 
+ 41 |             func viewport() -> SessionChatModel.SavedViewport? {
+ 42 |                 model.transcriptScroll.scrollView(in: window).flatMap(model.transcriptScroll.viewport)
+    |                                                                             `- error: main actor-isolated property 'transcriptScroll' can not be referenced from a nonisolated context
+ 43 |             }
+ 44 |             try await eventually("live Chat", timeout: .seconds(3)) {
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/eb3867-save-chat-viewport/swift/Loopflow/Views/Chat/SessionChatModel.swift:198:29: note: property declared here
+ 196 |     public var hasReadingOverlay: Bool { commandListOpen || find != nil }
+ 197 |     public var acceptsFindShortcuts: Bool { !commandListOpen }
+ 198 |     @ObservationIgnored let transcriptScroll = TranscriptScroll()
+     |                             `- note: property declared here
+ 199 |     public private(set) var isFollowingLatest = true
+ 200 |     private(set) var latestJump = UUID()
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/eb3867-save-chat-viewport/swift/LoopflowTests/SessionTranscriptStoreTests.swift:42:94: error: converting function value of type '@MainActor (NSScrollView) -> SessionChatModel.SavedViewport?' to '(NSScrollView) -> SessionChatModel.SavedViewport?' loses global actor 'MainActor'
+ 40 | 
+ 41 |             func viewport() -> SessionChatModel.SavedViewport? {
+ 42 |                 model.transcriptScroll.scrollView(in: window).flatMap(model.transcriptScroll.viewport)
+    |                                                                                              `- error: converting function value of type '@MainActor (NSScrollView) -> SessionChatModel.SavedViewport?' to '(NSScrollView) -> SessionChatModel.SavedViewport?' loses global actor 'MainActor'
+ 43 |             }
+ 44 |             try await eventually("live Chat", timeout: .seconds(3)) {
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>

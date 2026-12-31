@@ -10,7 +10,7 @@ Scrolling up in a Chat (into messages or an expanded checkout diff), leaving it 
 
 **Headless acceptance check:**
 ```bash
-scripts/test_desktop.sh --filter SessionChatViewTests
+scripts/test_desktop.sh --filter 'SessionChatViewTests|SessionTranscriptStoreTests.switchingWorkOrSession'
 ```
 Passes new SwiftUI unmount/remount tests (`if` removal and `.id` replacement, tail-following unmount, unmount before a pending restore lands, read stopped and restarted between unmount and remount, two-window isolation, newer-handoff precedence) and the rewritten TUI/expanded-diff round-trip tests.
 
@@ -125,9 +125,7 @@ func chatUnmounted(at viewport: SavedViewport?) {
 
 ## Passes
 
-1. **Core unmount hook & failing-first test (riskiest pass).** Add `unmountingChatRestoresTheExactOffset(arguments: [.removed, .reidentified])`, a tail-following unmount test, and a test that unmounts a remounted Chat before its restore settles and expects the original offset on the next mount, in `SessionChatViewTests` (confirming failure at HEAD). Implement `MarkerView.viewDidMoveToWindow()` cleanup, `viewport(in:layout:)`, `marker(for:unmounting:)`, `SessionChatModel.chatUnmounted(at:)`, and wire `SessionChatView`. Verify green via `scripts/test_desktop.sh --filter SessionChatViewTests`.
-2. **Delete `saveChatViewport`, harden edge cases, and update docs.** Delete `SessionChatModel.saveChatViewport()` and its `WorkSessionDeckStore.setMode(.tui)` call; add `hasOtherWindow(excluding:)` skip; move the `chatViewport` clear into `restoringPlace`'s `didSet` and delete the manual clears; rewrite `findAndFocusReturnFromInsideAnExpandedDiff` and `terminalRoundTripRestoresTheExactChatOffset` to unmount through SwiftUI; add two-window isolation and newer-handoff tests; add one required test where the transcript read stops and restarts between unmount and remount (through `SessionTranscriptStore.deactivate`/`activate` with a fake query, or a `WorkPage` Session switch if fixtures carry a transcript) and the offset is still exact; update `docs/surfaces.md`.
-3. **Verification & visual check.** Run `scripts/test_desktop.sh --filter 'SessionChatViewTests|SessionChatModelTests|DesignDisciplineTests|DesignRatchetTests'`, run `scripts/check_swift_multiplatform_boundaries.py`, render and inspect Desktop screenshots (`uv run python scripts/loopflow-dev.py screenshots`) across Loopflow Dark, Loopflow Light, and Terracotta, and verify the interactive demo behavior.
+1–3. Built and verified in `63a69b14a1`. The outgoing scroll view supplies the only viewport measurement. Without the pending-restore guard, rapid navigation replaced row 44 at 20 pt with row 60 at 16 pt. Both Work history and Session switching passed through a real offscreen WorkWindowView with a fixture read restart. All 103 focused checks passed (`.lf/scratch/viewport-final.log`), as did Swift platform boundaries. Inspected `.lf/scratch/screenshots/desktop-chat-narrow-*.png` across all three themes. Expanded diff and TUI return were exercised headlessly, with native interactive walkthrough left to review. Guide already updated in `75ae9e92ca`.
 
 ## Visual Intent
 
@@ -142,5 +140,4 @@ From concept review (plan stage, `.lf/scratch/concept-review.html`). None blocks
 
 - **Teardown capture depends on undocumented SwiftUI ordering.** Rows stay attached during `dismantleNSView` in the spike, but nothing documents it. Alternative: capture at scroll idle and after paging keys, with no teardown hook, which would also cover `⌘W` but goes stale when layout moves the clip without a scroll. Kept the probed approach; failure mode is passage-level restore. The `if` and `.id` unmount tests are the tripwire.
 - **Two answers to "mounted elsewhere".** `hasOtherWindow(excluding:)` reads marker windows; `SessionTranscriptStore.hosts` already counts hosts. Not merged: the model does not know its store, and `onDisappear` vs `dismantleNSView` order is unprobed. Separate outcome, about a day.
-- **Stale comment or stale probe.** `SessionTranscriptStore.swift:105` says zoom mounts a replacement host; the probe in this plan says zoom keeps the pane mounted. Check during the Desktop walkthrough and fix whichever is wrong.
 - **`⌘W` and reopen lands on the tail while detached.** Arming the restore on mount (unmount only records pixels) would give passage-level restore after window close and make a failed capture harmless. The shared view also mounts on iOS, so that path needs its own check. Separate outcome.

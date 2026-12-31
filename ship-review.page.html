@@ -1,0 +1,150 @@
+<h1>Ship review: top air and edge-aware entrance for iPhone Notices (9c661d)</h1>
+
+<p>PR <a href="https://github.com/loopflowstudio/loopflow/pull/2492">#2492</a> at <code>0f60d3d7ae</code> (base <code>6390b986ee</code>, follow-up to #2488). Six Swift files changed; no code fixes were needed here, and <code>.lf/scratch/tour.yaml</code> was refreshed to match each file's role.</p>
+
+<section data-region="what-changes">
+<h2>What changes for the person</h2>
+
+<p>Top-anchored iPhone Notices (Work panel sheets and Work panels) now float <code>Spacing.md</code> (12 pt) below the sheet divider or 44 pt panel header with zero dead padding beneath them, glide only their own air distance on entrance and exit (12 pt down from top, 20 pt up from bottom) instead of crossing header chrome, and composite before casting their shadow so text and inner borders render crisply without shadow ghosting. Bottom-anchored iPhone Notices (Work list, Waiting detail sheet) and Desktop Notices keep their resting positions unchanged.</p>
+
+<lf-component name="before-after">
+<div slot="before">
+<p><strong>Before (<code>6390b986ee</code>):</strong> Flush against the sheet header divider; shadow bleeds into the header; dark inner vignette and ghosted drop shadows behind text.</p>
+<img src="screenshots/base-notice-sheet-Loopflow-Light.png" alt="Base Light sheet capture: Notice sits flush under the header divider with shadow bleeding into the header and ghosted text">
+</div>
+<div slot="after">
+<p><strong>After (<code>0f60d3d7ae</code>):</strong> 12 pt of sheet ground between divider and pill (matches 12 pt side insets); crisp text and clean inner border; header clear above the divider.</p>
+<img src="screenshots/qa/notice-sheet-Loopflow-Light.png" alt="QA Light sheet capture: Notice floats 12 pt below the header divider with crisp text and no inner vignette">
+</div>
+</lf-component>
+
+<h3>Rendered QA captures across Dark, Light, and Terracotta</h3>
+
+<p>Verified in rendered iOS Simulator PNGs from <code>.lf/scratch/screenshots/qa/</code> across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and <strong>Terracotta</strong>:</p>
+<ul>
+<li><strong>Pane alignment &amp; spacing:</strong> Sheet Notices moved down 36 px at 3&times; (12 pt air below the header divider, pill top at <code>y = 355 px</code>); deck panel Notices (new capture) float 12 pt below the 44 pt panel header (<code>y = 354 px</code> = 62 pt safe area + 44 pt header + 12 pt air); Review landing Notices sit 12 pt lower below <code>&lt; All 3</code> (<code>y = 354 px</code>); Waiting sheet and Work list bottom Notices keep identical resting coordinates (<code>y = 2049..2457 px</code>).</li>
+<li><strong>Design/ controls &amp; surfaces:</strong> Unchanged <code>NoticePill</code> (<code>.surfaceElement</code> ground, <code>palette.border</code>, <code>CornerRadius.row</code>, <code>LoopflowButtonStyle(.quiet)</code> on actions). <code>.compositingGroup()</code> eliminates the inner border vignette and text shadow ghosting across all three themes.</li>
+<li><strong>Hierarchy &amp; copy:</strong> Sheet and panel headers remain the primary heading above the floating pill; Work panel checkpoint controls and bottom tabs are untouched; zero leaked internal IDs or raw filesystem paths.</li>
+</ul>
+
+<div data-region="qa-sheet-themes">
+<h4>Work panel sheet (top-anchored)</h4>
+<img src="screenshots/qa/notice-sheet-Loopflow-Dark.png" alt="QA Dark sheet capture: Notice floats 12 pt below Headless Sessions header">
+<img src="screenshots/qa/notice-sheet-Loopflow-Light.png" alt="QA Light sheet capture: Notice floats 12 pt below Headless Sessions header">
+<img src="screenshots/qa/notice-sheet-Terracotta.png" alt="QA Terracotta sheet capture: Notice floats 12 pt below Headless Sessions header">
+</div>
+
+<div data-region="qa-panel-themes">
+<h4>Work deck panel (top-anchored, new capture)</h4>
+<img src="screenshots/qa/notice-panel-Loopflow-Dark.png" alt="QA Dark Work panel capture: Notice floats 12 pt below the 44 pt panel header">
+<img src="screenshots/qa/notice-panel-Loopflow-Light.png" alt="QA Light Work panel capture: Notice floats 12 pt below the 44 pt panel header">
+<img src="screenshots/qa/notice-panel-Terracotta.png" alt="QA Terracotta Work panel capture: Notice floats 12 pt below the 44 pt panel header">
+</div>
+
+<div data-region="qa-bottom-and-review">
+<h4>Waiting sheet (bottom-anchored, resting position unchanged) &amp; Review landing (top-anchored)</h4>
+<img src="screenshots/qa/notice-ready-sheet-Loopflow-Dark.png" alt="QA Dark Waiting sheet capture: bottom-anchored Notice unchanged at 20 pt above bottom">
+<img src="screenshots/qa/notice-ready-sheet-Loopflow-Light.png" alt="QA Light Waiting sheet capture: bottom-anchored Notice with crisp text and clean inner border">
+<img src="screenshots/qa/notice-ready-sheet-Terracotta.png" alt="QA Terracotta Waiting sheet capture: bottom-anchored Notice unchanged at 20 pt above bottom">
+<img src="screenshots/qa/mobile-review-landing-Loopflow-Dark.png" alt="QA Dark Review landing capture: link Notice floats 12 pt below back header clearance">
+<img src="screenshots/qa/mobile-review-landing-Loopflow-Light.png" alt="QA Light Review landing capture: link Notice floats 12 pt below back header clearance">
+<img src="screenshots/qa/mobile-review-landing-Terracotta.png" alt="QA Terracotta Review landing capture: link Notice floats 12 pt below back header clearance">
+</div>
+
+<p>Re-run the placement check and captures on Simulator:</p>
+<pre><code>uv run python scripts/test_ios.py --screenshots --output .lf/scratch/screenshots/qa \
+  -only-testing:LoopflowiOSTests/WorkActionsTests/testNoticeViewAnchorsToItsEdgeOnPhone \
+  -only-testing:LoopflowiOSTests/WorkActionsTests/testSheetNoticesInsetAcrossThemes \
+  -only-testing:LoopflowiOSTests/SessionChatTests/testMobileReviewScreens</code></pre>
+
+<p><strong>Not exercised in headless QA (check on device / interactive Simulator):</strong> live 0.18 s top and bottom entrance/exit motion, tapping host content outside the pill under the full-height overlay frame (no background or <code>.contentShape</code>, so SwiftUI passes empty-area touches through), and diagnostic text selection/copy with <code>.compositingGroup()</code>. CI jobs <code>macos / swift-test</code> and <code>macos / loopflow-ui-test</code> are still queued on PR #2492.</p>
+</section>
+
+<section data-region="how-it-works">
+<h2>How it works</h2>
+
+<p>Previously, an iPhone host chose the edge via <code>.overlay(alignment:)</code> while <code>NoticeView</code> unconditionally padded and animated from <code>.bottom</code>. Now the host names the edge once on <code>NoticeView(center:edge:)</code> (default <code>.bottom</code>), and <code>NoticeView</code> owns its vertical frame alignment, edge air, composited shadow, and entrance offset.</p>
+
+<lf-diff path="swift/Loopflow/Services/Notice.swift">
+<lf-note line="146">Single edge parameter (default <code>.bottom</code>); uses SwiftUI's standard <code>VerticalEdge</code> rather than a custom enum.</lf-note>
+<lf-note line="158">Flattens <code>NoticePill</code> (ground fill, border stroke, and text) before <code>.shadow</code> so individual glyphs and inner borders stop casting shadows onto <code>.surfaceElement</code>.</lf-note>
+<lf-note line="161">Glides only the air distance (<code>-12 pt</code> from top, <code>+20 pt</code> from bottom) combined with opacity, instead of full pill height through header chrome.</lf-note>
+<lf-note line="166">Fills host height and anchors to <code>edge</code>, matching what macOS's <code>NoticePresentation</code> already did for <code>.bottom</code>.</lf-note>
+</lf-diff>
+
+<p>Each iPhone host drops its overlay <code>alignment:</code> argument and states its edge at most once:</p>
+
+<lf-diff path="swift/LoopflowiOS/MobileDeckView.swift">
+<lf-note line="87">Keeps the deck's <code>.task(id: center.posted)</code> expiry timer alive while a Work sheet is presented, without painting a second pill behind the native sheet edge.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/LoopflowiOS/WorkPanelsView.swift"></lf-diff>
+<lf-diff path="swift/LoopflowiOS/MobileReadyView.swift"></lf-diff>
+
+<p>The unit test replaces the old vertical-hug assertion with rendered row bounds from <code>ImageRenderer</code> at 1&times; across both edges, and adds the missing <code>notice-panel-&lt;theme&gt;</code> capture:</p>
+
+<lf-diff path="swift/LoopflowiOSTests/WorkActionsTests.swift">
+<lf-note line="125">Samples the opaque center column at 1&times; so rounded corners and translucent shadow fringes cannot skew measured pill bounds.</lf-note>
+</lf-diff>
+
+<table>
+<thead><tr><th>Surface</th><th>Edge</th><th>Header clearance</th></tr></thead>
+<tbody>
+<tr><td>Work panel sheets (<code>WorkPanelsView</code>)</td><td><code>.top</code></td><td>None (sheet divider sits at top of sheet content)</td></tr>
+<tr><td>Work deck on Work / Chat / Companion (<code>MobileDeckView</code>)</td><td><code>.top</code></td><td><code>.padding(.top, HitTarget.touch)</code> (44 pt)</td></tr>
+<tr><td>Work deck on Work list (<code>MobileDeckView</code>)</td><td><code>.bottom</code></td><td>None</td></tr>
+<tr><td>Waiting detail sheet (<code>MobileReadyView</code>)</td><td><code>.bottom</code> (default)</td><td>None</td></tr>
+<tr><td>Desktop windows (<code>WorkWindowView</code>, <code>RepositoriesWindowView</code>, <code>WorkMemoryView</code>, <code>SettingsWindow</code>)</td><td><code>.bottom</code> (default; <code>NoticePresentation</code> pins <code>NSPanel</code> to bottom)</td><td>Unchanged</td></tr>
+</tbody>
+</table>
+</section>
+
+<section data-region="tradeoffs">
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+<li><strong>12 pt top air (<code>Spacing.md</code>) over 20 pt (<code>Spacing.xl</code>):</strong> Measured on the base Light capture, the heavy shadow body spans ~9 pt above the pill and tapers to ~4% tint at 12 pt. 12 pt matches the 12 pt horizontal inset from #2488 so the pill sits evenly inside its top corner without wasting vertical space.</li>
+<li><strong>Air-distance offset (<code>.offset(y: &plusmn;inset)</code>) over <code>.move(edge:)</code>:</strong> Full-height <code>.move(edge: .top)</code> slides a 60–130 pt pill straight across the sheet or panel header. Using <code>&plusmn;inset</code> keeps travel inside the gap. <em>Intentional side effect:</em> bottom-anchored Notices also shorten their slide from full pill height to 20 pt (reversible in one line; see question 4 below).</li>
+<li><strong><code>.compositingGroup()</code> over exposing <code>surfaceElement</code> color:</strong> Keeps ground painting closed behind <code>.ground(_:in:)</code> while fixing text and inner-border ghosting at the only <code>.shadow(</code> callsite in <code>swift/</code>.</li>
+<li><strong>Self-anchoring <code>NoticeView</code> over host <code>alignment:</code> or a new <code>.notices(_:edge:)</code> modifier:</strong> Prevents host alignment and Notice padding from drifting apart without introducing a new wrapper noun that would still need a side door for <code>MobileDeckView</code>'s 44 pt header padding.</li>
+<li><strong>Security &amp; tech review:</strong> Neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed — this touches local SwiftUI layout, compositing, and transitions with no auth, secrets, outbound data, storage schema, or wire DTO changes.</li>
+</ul>
+</section>
+
+<section data-region="outside-findings">
+<h2>Outside findings &amp; open questions</h2>
+
+<p>Reply with numbered choices (for example, <code>1a 2a 3a 4a</code>) or use a direct button on a card.</p>
+
+<lf-component name="decision" id="f1" title="1. Work panel 44 pt header clearance is a guess kept outside WorkPanelsView" recommendation="Drop">
+<p><code>MobileDeckView</code> reserves <code>HitTarget.touch</code> (44 pt) above the deck's top Notice, and <code>SessionChatTests</code> copies that number by hand. If a Work panel header wraps to two lines or shows an <code>On &lt;machine&gt;</code> / checkout callout, the pill would overlap it. Moving the overlay under <code>panelHeader</code> in <code>WorkPanelsView</code> would measure the real header height, at the cost of choosing which sliding panel owns the Notice.</p>
+<p><strong>1a (Recommended):</strong> Drop until a taller panel header is seen in use. &middot; <strong>1b:</strong> File a Task to move the panel Notice overlay under <code>WorkPanelsView.panelHeader</code>.</p>
+<button data-lf='{"kind":"work.create","title":"Anchor Work panel Notice below measured panelHeader height in WorkPanelsView"}'>File Task (1b)</button>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Light-theme palette.shadow reads heavy under floating Notices" recommendation="File Task">
+<p>Even with 12 pt top air and <code>.compositingGroup()</code>, opaque <code>#000000</code> at <code>radius: 8, y: 2</code> casts a visibly dark halo on <code>Loopflow Light</code> (see <code>notice-sheet-Loopflow-Light.png</code> and <code>notice-panel-Loopflow-Light.png</code>). <code>Notice.swift</code> is currently the only <code>.shadow(</code> in <code>swift/</code>, so softening Light's shadow token in <code>Design/</code> is a small, high-leverage visual polish.</p>
+<p><strong>2a (Recommended):</strong> File a Task to soften <code>palette.shadow</code> on light themes. &middot; <strong>2b:</strong> Drop and keep the current shadow token.</p>
+<button data-lf='{"kind":"work.create","title":"Soften palette.shadow opacity on light themes for floating Notices"}'>File Task (2a)</button>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. Four Desktop hosts still pass inert alignment: .bottom" recommendation="Drop">
+<p><code>WorkWindowView.swift:34</code>, <code>RepositoriesWindowView.swift:31</code>, <code>WorkMemoryView.swift:111</code>, and <code>SettingsWindow.swift:83</code> still pass <code>.overlay(alignment: .bottom)</code>, which macOS <code>NoticePresentation</code> already overrides. Left untouched so this <code>mobile</code> PR stays off Desktop views; removing them is a ~4-line parity cleanup on the <code>desktop</code> flow.</p>
+<p><strong>3a (Recommended):</strong> Drop (zero behavioral effect; clean up next time Desktop Notices change). &middot; <strong>3b:</strong> File a small <code>desktop</code> cleanup Task.</p>
+<button data-lf='{"kind":"work.create","title":"Drop inert overlay alignment: .bottom from Desktop NoticeView hosts"}'>File Task (3b)</button>
+</lf-component>
+
+<div data-choice="q4" data-label="4. Bottom Notice entrance distance">
+<p><strong>4. Bottom-anchored Notice entrance travel:</strong> bottom Notices (Work list, Waiting sheet, Desktop pre-window fallback) now glide 20 pt instead of their full 60–130 pt pill height.</p>
+<button data-value="4a">4a. Keep 20 pt glide on bottom Notices (Recommended)</button>
+<button data-value="4b">4b. Restore full-height .move(edge: .bottom) for bottom Notices only</button>
+</div>
+
+<h3>Dropped (not worth a Task)</h3>
+<ul>
+<li><code>edge: .top</code> is ignored on Desktop's <code>NSPanel</code> — documented on <code>NoticeView</code>, and no Desktop host wants top Notices.</li>
+<li><code>Spacing.xl</code> bottom air appears in both <code>NoticeView</code> and <code>NoticePresentation.swift:126</code> — pre-existing; both agree at 20 pt.</li>
+<li>A visible Notice jumps from bottom to top without animation if the deck leaves the Work list within its 6 s lifetime — pre-existing (animation keys on <code>Notice.id</code>).</li>
+<li><code>MobileDeckView</code> hides its covered Notice with <code>.opacity(sheet.top == nil ? 1 : 0)</code> — avoids painting behind native sheets while preserving the timer; a single window-level presenter above sheets is not worth the complexity for one host.</li>
+</ul>
+</section>

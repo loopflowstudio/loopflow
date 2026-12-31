@@ -1,11 +1,14 @@
 at: 0f60d3d7aef375053a0fecea1fae556f9aa675c9
 first:
   - path: swift/Loopflow/Services/Notice.swift
-    why: NoticeView anchors itself and animates by edge
+    why: NoticeView anchors to its edge, composites shadow, slides by inset
   - path: swift/LoopflowiOS/MobileDeckView.swift
-    why: Host drops alignment, adds top air
+    why: Picks edge by resting pane and hides copy behind open sheets
   - path: swift/LoopflowiOS/WorkPanelsView.swift
+    why: Work sheets pass edge .top without overlay alignment
   - path: swift/LoopflowiOS/MobileReadyView.swift
+    why: Waiting detail sheet relies on default bottom edge
   - path: swift/LoopflowiOSTests/WorkActionsTests.swift
-    why: Placement tests from rendered rows
+    why: Measures rendered pill rows for both edges and captures panel Notice
   - path: swift/LoopflowiOSTests/SessionChatTests.swift
+    why: Review harness matches MobileDeckView top-anchored Notice overlay

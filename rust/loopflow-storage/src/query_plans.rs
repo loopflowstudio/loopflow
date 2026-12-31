@@ -599,6 +599,36 @@ mod tests {
     }
 
     #[test]
+    fn session_inventory_seeks_owners_before_paging() {
+        let (_home, store, task, _) = crate::test_fixture::task();
+        let repo = WorkId::from(task.repository_id);
+        let inputs = store.session_projection_inputs(1, None).unwrap();
+        let projection = crate::sqlite::sessions::SessionProjection::empty(1);
+        let traced = statements(&store, || {
+            for orphan in [false, true] {
+                for headless in [false, true] {
+                    for after in [None, Some(String::new())] {
+                        let filter = crate::session::SessionFilter {
+                            orphan,
+                            work: (!orphan).then(|| repo.clone()),
+                            headless,
+                            after,
+                            limit: 20,
+                            ..Default::default()
+                        };
+                        store
+                            .projected_session_summaries(&filter, &inputs, &projection)
+                            .unwrap()
+                            .unwrap();
+                    }
+                }
+            }
+        });
+        let scans = growing_scans(&store, &traced);
+        assert!(scans.is_empty(), "{}", scans.join("\n"));
+    }
+
+    #[test]
     fn machine_sessions_plan_over_candidates_and_seek_by_work() {
         let (_home, store, task, _viewer) = fixture();
         let traced = statements(&store, || {

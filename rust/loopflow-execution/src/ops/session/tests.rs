@@ -2205,7 +2205,16 @@ impl ListFilters {
             [],
         )
         .unwrap();
-        db.execute("UPDATE agent_sessions SET primary_scope='repository', repo=id WHERE id IN ('repository-primary','repository-in-task')", []).unwrap();
+        db.execute(
+            "UPDATE agent_sessions SET primary_scope='repository', repo=?1 WHERE id='repository-primary'",
+            [&path],
+        )
+        .unwrap();
+        db.execute(
+            "UPDATE agent_sessions SET primary_scope='repository', repo=id WHERE id='repository-in-task'",
+            [],
+        )
+        .unwrap();
         db.execute(
             "UPDATE agent_sessions SET task_id=?1 WHERE id IN ('task-primary','former')",
             [task.as_str()],
@@ -2373,7 +2382,7 @@ fn list_task_keeps_each_session_with_its_task_after_a_move_and_path_reuse() {
 }
 
 #[test]
-fn list_orphan_means_no_task_and_no_wave_including_raw_conversations() {
+fn list_orphan_includes_only_unowned_sessions_and_raw_conversations() {
     let _lock = crate::journal::test_env_lock();
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let fixture = runtime.block_on(ListFilters::new());
@@ -2395,12 +2404,7 @@ fn list_orphan_means_no_task_and_no_wave_including_raw_conversations() {
             };
             assert_eq!(
                 fixture.ids(filter.clone()).await,
-                [
-                    "outside",
-                    "raw-outside",
-                    "repository-in-task",
-                    "repository-primary"
-                ]
+                ["outside", "raw-outside", "repository-in-task"]
             );
             assert_eq!(
                 fixture
@@ -2409,7 +2413,7 @@ fn list_orphan_means_no_task_and_no_wave_including_raw_conversations() {
                         ..filter
                     })
                     .await,
-                ["outside", "repository-in-task", "repository-primary"]
+                ["outside", "repository-in-task"]
             );
         })
     });

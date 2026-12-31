@@ -126,7 +126,6 @@ public struct SessionAction: Codable, Sendable, Hashable {
 
 public struct SessionWorkspace: Codable, Sendable, Hashable {
     public let id: WorkspaceId?
-    public var address: WorkspaceAddress? { id.map { WorkspaceAddress(workspace: $0, machine: machineId) } }
     public var identity: WorkspaceIdentity { WorkspaceIdentity(machineId: machineId, worktree: worktree) }
     public let machineId: String
     public let worktree: String

@@ -496,8 +496,10 @@ struct OffscreenSnapshotHarnessTests {
                     try await transport.reportWorkspace(checkout.value, on: session.machine, for: owner)
                 }
                 let place = ViewAddress.Place.session(machineId: session.machine, id: session.value.id)
-                try await transport.setSessionWorkspace(checkout.value.id, for: session.value.id, on: session.machine)
-                try await awaitWorkChange { window.store.projection.session(place)?.value.workspaceId == checkout.value.id }
+                if surface.scene != .unboundPatch {
+                    try await transport.setSessionWorkspace(checkout.value.id, for: session.value.id, on: session.machine)
+                    try await awaitWorkChange { window.store.projection.session(place)?.value.workspaceId == checkout.value.id }
+                }
                 if surface.scene == .boundSessionPage || surface.scene == .crossBoundSessionPage {
                     let task = surface.scene == .boundSessionPage ? window.companionWork
                         : window.store.projection.catalog.first { $0.work.shortName == "fixture-4" }?.id
@@ -638,8 +640,11 @@ struct OffscreenSnapshotHarnessTests {
                             visible: summary, size: size, theme: theme, density: density, capture: { host in
                                 if surface.scene != .unboundTurn {
                                     // The same chat can still be expanded from the previous theme.
-                                    if host.axElement("Open in Changes") == nil { try await host.pressAX(summary) }
+                                    if host.axElement(CompanionFixture.path) == nil { try await host.pressAX(summary) }
                                     try await host.waitForAX(CompanionFixture.path)
+                                    if surface.scene == .unboundPatch {
+                                        #expect(host.axElement("Open in Changes") == nil)
+                                    }
                                 }
                                 if surface.scene == .unboundChanges {
                                     try await host.pressAX("Open in Changes")

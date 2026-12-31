@@ -2168,6 +2168,8 @@ mod tests {
                 "tracked" => fs::write(path.join("work.txt"), "unfinished").unwrap(),
                 "untracked" => fs::write(path.join("notes.txt"), "unfinished").unwrap(),
                 "symlink" => {
+                    // Ignore the symlink itself so prune reaches scratch backup.
+                    crate::git::exclude(&path, "/.lf/scratch").unwrap();
                     fs::create_dir_all(path.join(".lf")).unwrap();
                     std::os::unix::fs::symlink(fixture.path(), path.join(".lf/scratch")).unwrap();
                 }

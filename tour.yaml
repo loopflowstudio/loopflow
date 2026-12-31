@@ -1,0 +1,11 @@
+at: 0f60d3d7aef375053a0fecea1fae556f9aa675c9
+first:
+  - path: swift/Loopflow/Services/Notice.swift
+    why: NoticeView anchors itself and animates by edge
+  - path: swift/LoopflowiOS/MobileDeckView.swift
+    why: Host drops alignment, adds top air
+  - path: swift/LoopflowiOS/WorkPanelsView.swift
+  - path: swift/LoopflowiOS/MobileReadyView.swift
+  - path: swift/LoopflowiOSTests/WorkActionsTests.swift
+    why: Placement tests from rendered rows
+  - path: swift/LoopflowiOSTests/SessionChatTests.swift

@@ -1628,8 +1628,14 @@ fn turn_patch_and_fork_survive_removing_the_last_workspace() {
     use loopflow::lf::commands::{read::Read, write::Write};
     use loopflow_execution::engine::{Error, ErrorCode};
     use loopflow_execution::machine::client::Connection;
-    use loopflow_execution::ops::{turn_fork::TurnFork, workspace::files::WorkspaceDiffSnapshot};
-    use loopflow_model::contract::{SessionTurnDiff, SessionTurnFile};
+    use loopflow_execution::ops::{
+        turn_fork::TurnFork,
+        workspace::files::{WorkspaceDiffSnapshot, WorkspaceFileSnapshot, WorkspaceFileState},
+    };
+    use loopflow_model::contract::{
+        SessionTurnDiff, SessionTurnFile,
+        TurnSide::{After, Before},
+    };
     use serde_json::json;
 
     let home = tempfile::tempdir().unwrap();
@@ -1780,17 +1786,67 @@ fn turn_patch_and_fork_survive_removing_the_last_workspace() {
     assert!(!renamed.patch.contains("i.txt"));
     assert!(patch(from, to, Some("binary.dat")).binary);
 
-    let missing = client
-        .query(request("missing".into(), before, after, None))
-        .unwrap_err()
-        .downcast::<Error>()
-        .unwrap();
-    assert_eq!(missing.code, ErrorCode::NotFound);
-    assert_eq!(missing.data, Some(json!({"id": "missing"})));
+    let turn_file = |session_id, before: &str, after: &str, side, path: &str, max_bytes| {
+        Read::SessionTurnFile {
+            session_id,
+            work_id: Some(task.id.clone()),
+            machine: None,
+            before_oid: before.to_owned(),
+            after_oid: after.to_owned(),
+            side,
+            path: path.to_owned(),
+            max_bytes,
+        }
+    };
+    let mut read = |before, after, side, path, cap| -> WorkspaceFileSnapshot {
+        let result = client
+            .query(turn_file(session.clone(), before, after, side, path, cap))
+            .unwrap();
+        serde_json::from_value(result.result).unwrap()
+    };
+    for (start, end, side, path, expected) in [
+        (before, after, Before, "source.txt", "before\n"),
+        (before, after, After, "source.txt", "after\n"),
+        (before, after, After, "untouched.txt", "unchanged\n"),
+        (from, to, Before, "new.txt", "new\n"),
+        (from, to, After, "[id].txt", "new\n"),
+    ] {
+        let file = read(start, end, side, path, None);
+        assert_eq!(file.content.as_deref(), Some(expected), "{side:?} {path}");
+        assert!(file.read_only_reason.is_some() && file.revision.is_some());
+    }
+    for path in ["new.txt", ":source.txt"] {
+        assert_eq!(
+            read(before, after, Before, path, None).state,
+            WorkspaceFileState::Missing
+        );
+    }
+    assert_eq!(
+        read(from, to, After, "binary.dat", None).state,
+        WorkspaceFileState::Binary
+    );
+    let capped = read(before, after, After, "source.txt", Some(0));
+    assert_eq!(capped.state, WorkspaceFileState::Truncated);
+    assert_eq!(capped.size_bytes, 6);
+    assert!(capped.content.is_none());
+    for path in ["../x", "/abs", "", ".lf"] {
+        assert!(client
+            .query(turn_file(session.clone(), before, after, After, path, None))
+            .is_err());
+    }
+    for read in [
+        request("missing".into(), before, after, None),
+        turn_file("missing".into(), before, after, After, "source.txt", None),
+    ] {
+        let missing = client.query(read).unwrap_err().downcast::<Error>().unwrap();
+        assert_eq!(missing.code, ErrorCode::NotFound);
+        assert_eq!(missing.data, Some(json!({"id": "missing"})));
+    }
     let unretained = |client: &mut Connection, before: &str, after: &str| {
         for read in [
             request(session.clone(), before, after, None),
             changes(before, after),
+            turn_file(session.clone(), before, after, After, "source.txt", None),
         ] {
             let error = client.query(read).unwrap_err().downcast::<Error>().unwrap();
             assert_eq!(error.code, ErrorCode::NotFound);
@@ -1802,6 +1858,7 @@ fn turn_patch_and_fork_survive_removing_the_last_workspace() {
             );
         }
     };
+    unretained(&mut client, after, before);
     unretained(&mut client, &base, after);
     unretained(&mut client, before, head.trim());
     unretained(&mut client, "unknown", "--stat");
@@ -3601,7 +3658,8 @@ fn server_operations_match_their_lf_commands() {
         | Read::SessionLiveTail { .. }
         | Read::SessionTurnDiffs { .. }
         | Read::SessionTurnChanges { .. }
-        | Read::SessionTurnPatch { .. } => {
+        | Read::SessionTurnPatch { .. }
+        | Read::SessionTurnFile { .. } => {
             unreachable!("ephemeral Session state is exercised over the wire")
         }
         Read::WorkReviewPage { .. } | Read::WorkReviewPr { .. } => unreachable!("compared after pruning a landed checkout"),

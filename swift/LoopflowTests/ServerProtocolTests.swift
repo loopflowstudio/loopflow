@@ -204,6 +204,24 @@ struct ServerProtocolTests {
         #expect(try request("src/retry.rs")["operation"]["path"] == .string("src/retry.rs"))
     }
 
+    @Test func sessionTurnFileRequestMatchesTheWire() throws {
+        func request(_ side: ReviewSelection.Side, maxBytes: UInt64?) throws -> JSONValue {
+            let read = ServedRead.sessionTurnFile(
+                session: "session_00000000000000000000000000000001",
+                task: WorkId("task_00000000000040008000000000000015"), machine: nil,
+                before: "0123456789012345678901234567890123456789",
+                after: "9876543210987654321098765432109876543210", side: side, path: "src/retry.rs", maxBytes: maxBytes)
+            return try encoded(.request(id: "tf-1", operation: .read(read), idempotencyKey: nil))
+        }
+        #expect(try request(.new, maxBytes: 1_048_576) == value("session_turn_file"))
+        guard case .object(let before) = try request(.old, maxBytes: nil)["operation"] else {
+            Issue.record("Missing turn file operation")
+            return
+        }
+        #expect(before["side"] == .string("before"))
+        #expect(before["max_bytes"] == .null)
+    }
+
     @Test func sessionTurnForkRequestAndAnswerMatchTheWire() throws {
         let write = ServedWrite.sessionTurnFork(
             session: "session_00000000000000000000000000000001",

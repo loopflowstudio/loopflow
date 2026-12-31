@@ -21,7 +21,7 @@ pub use diff::{
 pub use directory::{list, WorkspaceDirectory, WorkspaceFileEntry, WorkspaceFileKind};
 pub use find::{find, WorkspaceFileInventory};
 pub use grep::{grep, WorkspaceGrepHit, WorkspaceGrepResults};
-pub use read::{read, WorkspaceFileSnapshot, WorkspaceFileState};
+pub use read::{read, read_turn, WorkspaceFileSnapshot, WorkspaceFileState};
 pub use save::{save, WorkspaceFileRecovery, WorkspaceFileSave};
 pub use symbols::{symbols, WorkspaceSymbol, WorkspaceSymbols};
 pub use watch::{

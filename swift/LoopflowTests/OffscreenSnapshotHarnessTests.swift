@@ -138,6 +138,7 @@ struct OffscreenSnapshotHarnessTests {
         case unboundTurn = "LoopflowMac.WorkWindowView · Unbound Session turn"
         case unboundPatch = "LoopflowMac.WorkWindowView · Unbound Session patch"
         case turnChanges = "LoopflowMac.WorkWindowView · Turn changes without a checkout"
+        case turnWholeFile = "LoopflowMac.WorkWindowView · Whole turn file without a checkout"
         case unboundChanges = "LoopflowMac.WorkWindowView · Unbound Session changes"
         case unboundSessionFile = "LoopflowMac.WorkWindowView · Unbound Session File"
         case unboundSessionBrief = "LoopflowMac.WorkWindowView · Unbound Session Brief"
@@ -255,6 +256,7 @@ struct OffscreenSnapshotHarnessTests {
             desktop(.unboundTurn, "work-unbound-turn"),
             desktop(.unboundPatch, "work-unbound-patch"),
             desktop(.turnChanges, "work-turn-changes"),
+            desktop(.turnWholeFile, "work-turn-whole-file"),
             desktop(.unboundChanges, "work-unbound-changes"),
         ]
         static let companion: [Surface] = [
@@ -492,7 +494,7 @@ struct OffscreenSnapshotHarnessTests {
                 let repository = try #require(window.store.projection.catalog.first { $0.work.isRepository })
                 window.navigate(to: .init(place: .work(repository.id), target: .brief))
             case .unboundSession, .unboundSessionFile, .unboundSessionBrief, .boundSessionPage, .crossBoundSessionPage,
-                 .unboundTurn, .unboundPatch, .turnChanges, .unboundChanges:
+                 .unboundTurn, .unboundPatch, .turnChanges, .turnWholeFile, .unboundChanges:
                 let window = try #require(fixture.page)
                 let transport = try #require(window.store.transport as? WorkFixtureTransport)
                 let session = try #require(window.store.projection.unboundSessions.first)
@@ -502,7 +504,7 @@ struct OffscreenSnapshotHarnessTests {
                     try await transport.reportWorkspace(checkout.value, on: session.machine, for: owner)
                 }
                 let place = ViewAddress.Place.session(machineId: session.machine, id: session.value.id)
-                if surface.scene != .unboundPatch && surface.scene != .turnChanges {
+                if ![.unboundPatch, .turnChanges, .turnWholeFile].contains(surface.scene) {
                     try await transport.setSessionWorkspace(checkout.value.id, for: session.value.id, on: session.machine)
                     try await awaitWorkChange { window.store.projection.session(place)?.value.workspaceId == checkout.value.id }
                 }
@@ -514,7 +516,7 @@ struct OffscreenSnapshotHarnessTests {
                     try await awaitWorkChange { window.store.projection.workID(for: place) == sessionWork }
                 }
                 let target: ViewAddress.Target = switch surface.scene {
-                case .unboundSessionBrief, .unboundTurn, .unboundPatch, .turnChanges, .unboundChanges: .brief
+                case .unboundSessionBrief, .unboundTurn, .unboundPatch, .turnChanges, .turnWholeFile, .unboundChanges: .brief
                 case .unboundSessionFile: .file(machineId: session.machine, workspace: checkout.value.id,
                                                 path: CompanionFixture.path, line: 3, revision: nil)
                 default: .files
@@ -608,8 +610,9 @@ struct OffscreenSnapshotHarnessTests {
                         bitmap = try await memorySave(size: size, theme: theme, density: density)
                     } else if surface.scene == .fileSource {
                         let files = WorkspaceAddress(workspace: CompanionFixture.workspace, machine: CompanionFixture.machine)
-                        let view = WorkSourceView(files: files, query: CompanionFixture.query(),
-                                                  path: CompanionFixture.path, line: nil, revision: nil)
+                        let view = WorkSourceView(line: nil) { maxBytes in
+                            try await CompanionFixture.query().workspaceFile(files, path: CompanionFixture.path, maxBytes: maxBytes)
+                        }
                         bitmap = try await renderMounted(view.padding(Spacing.md), press: nil, visible: "import Foundation",
                                                          size: size, theme: theme, density: density)
                     } else if let checkout = surface.checkout {
@@ -640,6 +643,7 @@ struct OffscreenSnapshotHarnessTests {
                         workWindow.switcher.cancel()
                     } else if let turn {
                         let window = try #require(fixture.page)
+                        if surface.scene == .turnWholeFile { window.companion(for: window.canvas).diff.whole = false }
                         await fixture.seedTranscripts(in: window, transcript: turn.transcript)
                         let summary = ChatTurnDiffCard.summary(turn.interval)
                         bitmap = try await renderMounted(WorkWindowView(window: window), press: nil,
@@ -650,23 +654,27 @@ struct OffscreenSnapshotHarnessTests {
                                     try await host.waitForAX(CompanionFixture.path)
                                     try await host.waitForAX("Open in Changes")
                                 }
-                                if surface.scene == .turnChanges {
+                                if [.turnChanges, .turnWholeFile, .unboundChanges].contains(surface.scene) {
                                     try await host.pressAX("Open in Changes")
                                     try await host.waitForAX("before → after")
                                     try await host.waitForAX("+2 −1")
-                                    try await host.waitForAX(CompanionFixture.signature)
-                                    #expect(host.axElement("Workspace changes") == nil)
-                                    #expect(host.axElement("Whole file") == nil)
-                                    #expect(host.axElement("No Workspace yet") == nil)
-                                }
-                                if surface.scene == .unboundChanges {
-                                    try await host.pressAX("Open in Changes")
-                                    try await host.waitForAX("Workspace changes")
+                                    if surface.scene == .unboundChanges {
+                                        try await host.waitForAX("Workspace changes")
+                                    } else {
+                                        #expect(host.axElement("Workspace changes") == nil)
+                                        #expect(host.axElement("No Workspace yet") == nil)
+                                    }
                                     try await eventually("Companion has loaded the pinned patch") {
                                         host.window?.layoutIfNeeded()
                                         return host.axElement("Whole file")?.value(forKey: "accessibilityEnabled") as? Bool == true
                                     }
-                                    try await host.waitForAX(CompanionFixture.signature)
+                                    if surface.scene == .turnWholeFile {
+                                        try await host.pressAX("Whole file")
+                                        try await host.waitForAX("Back to diff")
+                                        try await host.waitForAX(CompanionFixture.outsideHunk)
+                                    } else {
+                                        try await host.waitForAX(CompanionFixture.signature)
+                                    }
                                 }
                                 return try OffscreenSnapshot.bitmap(of: host)
                             })

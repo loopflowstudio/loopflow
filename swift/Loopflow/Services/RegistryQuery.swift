@@ -34,6 +34,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case sessionTurnDiffs(session: String, task: WorkId?, machine: String? = nil)
     case sessionTurnChanges(session: String, task: WorkId?, machine: String?, before: String, after: String)
     case sessionTurnPatch(session: String, task: WorkId?, machine: String?, before: String, after: String, path: String?)
+    case sessionTurnFile(session: String, task: WorkId?, machine: String?, before: String, after: String,
+                         side: ReviewSelection.Side, path: String, maxBytes: UInt64?)
     case workReviewPage(work: WorkId, path: String, machine: String?)
     case workReviewPr(work: WorkId, machine: String?)
     case workReview(work: WorkId, limit: Int?, after: WorkId?, machine: String?)
@@ -102,6 +104,10 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .sessionTurnPatch(let session, let task, let machine, let before, let after, let path):
             TaggedFields("session.turn_patch", ["session_id": session, "work_id": task, "machine": machine,
                                                 "before_oid": before, "after_oid": after, "path": path])
+        case .sessionTurnFile(let session, let task, let machine, let before, let after, let side, let path, let maxBytes):
+            TaggedFields("session.turn_file", ["session_id": session, "work_id": task, "machine": machine,
+                                               "before_oid": before, "after_oid": after, "side": side.rawValue,
+                                               "path": path, "max_bytes": maxBytes])
         case .workReviewPage(let work, let path, let machine):
             TaggedFields("work.review.page", ["work_id": work, "path": path, "machine": machine])
         case .workReviewPr(let work, let machine):
@@ -521,6 +527,13 @@ public struct RegistryQuery: Sendable {
         try await serve(.sessionTurnPatch(session: session, task: task, machine: machine,
                                           before: before, after: after, path: path))
             .decode(WorkspaceDiffSnapshot.self)
+    }
+
+    public func sessionTurnFile(session: String, task: WorkId?, machine: String?, before: String, after: String,
+                                side: ReviewSelection.Side, path: String, maxBytes: UInt64?) async throws -> WorkspaceFileSnapshot {
+        try await serve(.sessionTurnFile(session: session, task: task, machine: machine, before: before, after: after,
+                                         side: side, path: path, maxBytes: maxBytes))
+            .decode(WorkspaceFileSnapshot.self)
     }
 
     public func workCompletion(_ works: [WorkId], ending: WorkEnding) async throws -> CompletionPreview {

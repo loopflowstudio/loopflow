@@ -439,7 +439,9 @@ SHA-256) and inlines it as a `data:` URI inside the retained HTML so landed
 pages stay self-contained without the checkout.
 
 Each retained page must stay within 8 MiB after inlining (about 6 MiB of raw
-captures after base64 encoding), inside a 64 MiB total budget per Work. Pages
+captures after base64 encoding), inside a 64 MiB total budget per Work. Each
+use of a screenshot counts toward both limits. Loopflow processes captures in
+stamp order and embeds all uses of a capture only if they fit together. Pages
 whose HTML already exceeds the remaining budget are skipped. If an individual
 capture is missing, changed since build, invalid, or would exceed the page or
 Work budget, Loopflow logs a warning and leaves that capture un-inlined while

@@ -411,13 +411,7 @@ pub(super) fn extract_title(document: &Html) -> Option<String> {
     loopflow_execution::git::scratch::page_title_text(&heading.text().collect::<String>())
 }
 
-pub(super) fn escape_html(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&#39;")
-}
+pub(super) use loopflow_execution::git::scratch::images::escape_html;
 
 pub(super) fn escape_single_quoted_attr(text: &str) -> String {
     text.replace('&', "&amp;")

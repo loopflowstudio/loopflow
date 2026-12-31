@@ -5,8 +5,8 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::lf::commands::page::images::StampedImage;
 use crate::lf::commands::write::Write;
+use loopflow_execution::git::scratch::images::StampedImage;
 use loopflow_model::contract::SteerTarget;
 use loopflow_model::durable::RepositoryId;
 use loopflow_model::id::WorkId;

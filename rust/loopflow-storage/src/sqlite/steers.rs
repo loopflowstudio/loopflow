@@ -573,6 +573,39 @@ const PARENTS: &str = "UNION SELECT t.parent_task_id FROM work_ancestors a
 const LATEST: &str = "NOT EXISTS(SELECT 1 FROM steers newer
     WHERE newer.source=p.source AND newer.seq>p.seq)";
 
+/// Recorded replies to this Work or its Sessions, oldest first, including
+/// delivered replies. A Task Session's Wave does not own its replies.
+pub fn read_work_replies_at(database: &Path, work: &WorkId) -> StoreResult<Vec<String>> {
+    if !database.try_exists().map_err(invalid)? {
+        return Ok(Vec::new());
+    }
+    let mut conn = super::open_unmigrated(database)?;
+    let snapshot = conn.savepoint()?;
+    let available: bool = snapshot.query_row(
+        "SELECT count(*)=2 FROM sqlite_schema
+         WHERE type='table' AND name IN ('steers','agent_sessions')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !available {
+        return Ok(Vec::new());
+    }
+    // Unary + keeps SQLite on agent_sessions_wave instead of scanning every
+    // Session without a Task.
+    let mut query = snapshot.prepare(&format!(
+        "SELECT p.text FROM steers p
+         WHERE (p.task_id=?1 OR p.wave_id=?1 OR p.session_id IN (
+             SELECT id FROM agent_sessions WHERE task_id=?1
+             UNION ALL SELECT id FROM agent_sessions WHERE wave_id=?1 AND +task_id IS NULL
+         )) AND p.retracted_at IS NULL AND {LATEST} AND {SHARED_SOURCE}
+         AND p.source NOT LIKE 'task-definition:%' AND p.source NOT LIKE 'ownership:%'
+         AND p.source NOT LIKE 'checkpoint:%' AND p.source NOT LIKE 'ci-fix:%'
+         ORDER BY p.seq"
+    ))?;
+    let rows = query.query_map([work], |row| row.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 // A sibling's receipt counts only for Tasks created after the direction.
 // Direct Task steers and readers outside a Task retain their shared history.
 const READ_FOR_TASK: &str = "(p.task_id IS NOT NULL OR t.id IS NULL

@@ -25,6 +25,66 @@ fn read(store: &SqliteStore, adapter: &SteerAdapter, thread: &str) -> Vec<Steer>
 const TASK: &str = "task_00000000000040008000000000000001";
 const CLEAR: NativeBoundary<'static> = NativeBoundary::Select { source: "clear" };
 
+#[test]
+fn work_replies_follow_ownership_and_keep_only_current_replies() {
+    let (home, store, _) = fixture();
+    crate::test_fixture::start_steer_session(&store, "parent");
+    let conn = store.conn.lock().unwrap();
+    let task_id = super::WorkId::new();
+    let wave = super::WorkId::new();
+    conn.execute_batch(&format!(
+        "INSERT INTO repository_plans(id,repo,selected) VALUES('repo_00000000000040008000000000000001','/repo',1);
+         INSERT INTO waves(id,name,repo,created_at) VALUES('{wave}','Review','/repo',1);
+         INSERT INTO projects(id,wave_id,created_at) VALUES('project','{wave}',1);
+         INSERT INTO tasks(id,repository_id,project_id,issue_identifier,created_at)
+         VALUES('{task_id}','repo_00000000000040008000000000000001','project','T-1',1);
+         UPDATE agent_sessions SET wave_id='{wave}', task_id=CASE WHEN id='session' THEN '{task_id}' END;"
+    )).unwrap();
+    let save = |owner, source: &str, text: &str| {
+        save_in(
+            &conn,
+            owner,
+            source,
+            text,
+            &Author::Named("Author".into()),
+            SteerMessage::unkeyed(text, SteerDeliveryMode::Immediate),
+        )
+        .unwrap()
+    };
+    let task = ("task", task_id.as_str());
+    save(task, "comment", "before edit");
+    save(("session", "session"), "chat", "task chat");
+    save(("wave", wave.as_str()), "direct", "wave reply");
+    save(("session", "parent"), "parent", "wave chat");
+    save(task, "comment", "after edit");
+    save(task, "withdrawn", "retracted");
+    conn.execute(
+        "UPDATE steers SET retracted_at=1 WHERE source='withdrawn'",
+        [],
+    )
+    .unwrap();
+    for source in [
+        "update:",
+        "notice:",
+        "breakpoint:",
+        "task-definition:",
+        "ownership:",
+        "checkpoint:",
+        "ci-fix:",
+    ] {
+        save(task, source, "generated");
+    }
+    let db = home.path().join("store.db");
+    assert_eq!(
+        super::read_work_replies_at(&db, &task_id).unwrap(),
+        ["task chat", "after edit"]
+    );
+    assert_eq!(
+        super::read_work_replies_at(&db, &wave).unwrap(),
+        ["wave reply", "wave chat"]
+    );
+}
+
 /// The retention of a held terminal after `setup` changes its store.
 fn retention_after(
     setup: impl FnOnce(&rusqlite::Connection, &loopflow_model::id::TerminalId),

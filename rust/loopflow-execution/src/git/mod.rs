@@ -741,9 +741,6 @@ pub(crate) const PINNED_PATCH_FLAGS: [&str; 4] = [
     "--dst-prefix=b/",
 ];
 
-/// Agent notes and Loopflow state; changes here are never a checkout's source work.
-pub(crate) const NON_SOURCE_PATHSPECS: [&str; 1] = [":(exclude).lf"];
-
 /// Commit a checkout's source changes, untracked included, onto HEAD without
 /// touching its index, worktree or branch. Returns the commit.
 pub(crate) fn snapshot_source_changes(path: &Path) -> Result<String, GitError> {
@@ -753,17 +750,13 @@ pub(crate) fn snapshot_source_changes(path: &Path) -> Result<String, GitError> {
         path,
         &["rev-parse", "--path-format=absolute", "--git-path", "index"],
     )?;
-    if fs::copy(current.trim(), &index).is_err() {
-        git_stdout_inheriting(path, &["read-tree", "HEAD"], &|command: &mut Command| {
-            command.env("GIT_INDEX_FILE", &index);
-        })?;
-    }
     let with_index = |command: &mut Command| {
         command.env("GIT_INDEX_FILE", &index);
     };
-    let mut add = vec!["add", "-A", "--", "."];
-    add.extend(NON_SOURCE_PATHSPECS);
-    git_stdout_inheriting(path, &add, &with_index)?;
+    if fs::copy(current.trim(), &index).is_err() {
+        git_stdout_inheriting(path, &["read-tree", "HEAD"], &with_index)?;
+    }
+    git_stdout_inheriting(path, &["add", "-A"], &with_index)?;
     let tree = git_stdout_inheriting(path, &["write-tree"], &with_index)?;
     let message = format!("lf worktree prune: source changes in {}", path.display());
     commit_tree(path, tree.trim(), Some("HEAD"), &message)

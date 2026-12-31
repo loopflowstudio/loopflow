@@ -112,11 +112,7 @@ fn merged_task_status(checkout: &Path) -> anyhow::Result<Option<String>> {
     if pr.phase() != PrPhase::Merged {
         return Ok(None);
     }
-    let changes = crate::git::git_stdout(
-        checkout,
-        &["status", "--porcelain", "--", ".", ":(exclude)scratch"],
-    )?;
-    if !changes.trim().is_empty() {
+    if !crate::git::is_clean(checkout)? {
         return Ok(None);
     }
     let head = crate::git::rev_parse(checkout, "HEAD")?;

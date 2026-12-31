@@ -135,7 +135,7 @@ pub enum WorktreeKeepReason {
     DormantSession {
         session: String,
     },
-    /// Changes outside `.lf/`.
+    /// Tracked and non-ignored changes.
     Dirty {
         files: usize,
     },
@@ -217,7 +217,7 @@ pub struct WorktreePruneTarget {
     pub head: String,
     #[serde(flatten)]
     pub reason: WorktreePruneReason,
-    /// Changes outside `.lf/` when listed; only `--all` removes them.
+    /// Tracked and non-ignored changes when listed; only `--all` removes them.
     pub source_changes: usize,
     /// The ref recording unpushed commits or source changes, once removed.
     pub saved_ref: Option<String>,
@@ -1014,17 +1014,17 @@ fn prune_stale_worktree_metadata(repo: &Path) -> Result<(), GitError> {
 const STALE_DAYS: u64 = 7;
 
 fn source_changes(path: &Path) -> Result<usize, GitError> {
-    let mut args = vec![
-        "--no-optional-locks",
-        "status",
-        "--porcelain",
-        "-z",
-        "--no-renames",
-        "--",
-        ".",
-    ];
-    args.extend(crate::git::NON_SOURCE_PATHSPECS);
-    let status = git_stdout(path, &args)?;
+    let status = git_stdout(
+        path,
+        &[
+            "--no-optional-locks",
+            "status",
+            "--porcelain",
+            "-z",
+            "--no-renames",
+            "--untracked-files=all",
+        ],
+    )?;
     Ok(status.split('\0').filter(|entry| !entry.is_empty()).count())
 }
 
@@ -2168,6 +2168,8 @@ mod tests {
                 "tracked" => fs::write(path.join("work.txt"), "unfinished").unwrap(),
                 "untracked" => fs::write(path.join("notes.txt"), "unfinished").unwrap(),
                 "symlink" => {
+                    // Ignore the symlink itself so prune reaches scratch backup.
+                    crate::git::exclude(&path, "/.lf/scratch").unwrap();
                     fs::create_dir_all(path.join(".lf")).unwrap();
                     std::os::unix::fs::symlink(fixture.path(), path.join(".lf/scratch")).unwrap();
                 }

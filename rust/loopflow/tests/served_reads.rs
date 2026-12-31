@@ -1511,12 +1511,17 @@ fn turn_pair_matches_chat_for_a_bound_session_in_an_unbound_checkout() {
     repo.create_file("source.txt", "before\n");
     repo.create_file(".lf/note", "old note\n");
     publish_turn_snapshot(&cwd, &session.id, Boundary::Start);
+    loopflow_execution::git::scratch::ensure(&cwd).unwrap();
+    repo.create_file(".lf/scratch/plan.md", "local notes");
     repo.create_file(".lf/note", "new note\n");
     repo.stage_all();
     repo.commit("Update the tracked Loopflow note");
     repo.create_file("source.txt", "after\n");
+    repo.create_file(".lf/new.md", "new skill\n");
     repo.create_file("new.txt", "new\n");
     publish_turn_snapshot(&cwd, &session.id, Boundary::End);
+    // The fixture stages the tree. Leave the new file untracked for the live read.
+    git_stdout(&cwd, &["reset", "-q", "--", ".lf/new.md"]).unwrap();
     repo.create_file("later.txt", "outside the interval\n");
     drop(store);
 
@@ -1532,7 +1537,7 @@ fn turn_pair_matches_chat_for_a_bound_session_in_an_unbound_checkout() {
         machine: None,
     }))
     .unwrap();
-    assert_eq!((diff.files, diff.added, diff.removed), (2, 2, 1));
+    assert_eq!((diff.files, diff.added, diff.removed), (4, 4, 2));
     let before = diff.before_oid.unwrap();
     let after = diff.after_oid.unwrap();
     let files: Vec<SessionTurnFile> = serde_json::from_value(query(Read::SessionTurnChanges {
@@ -1559,7 +1564,10 @@ fn turn_pair_matches_chat_for_a_bound_session_in_an_unbound_checkout() {
         .lines()
         .filter_map(|line| line.strip_prefix("+++ b/"))
         .collect();
-    assert_eq!(card_paths, ["new.txt", "source.txt"]);
+    assert_eq!(
+        card_paths,
+        [".lf/new.md", ".lf/note", "new.txt", "source.txt"]
+    );
     let paths: Vec<_> = files.iter().map(|file| file.path.as_str()).collect();
     assert_eq!(paths, card_paths);
 
@@ -1583,7 +1591,15 @@ fn turn_pair_matches_chat_for_a_bound_session_in_an_unbound_checkout() {
         .iter()
         .any(|file| file.path == "later.txt" && file.untracked));
 
-    // The same commits compared as a Workspace include the tracked note.
+    assert!(all
+        .files
+        .iter()
+        .any(|file| file.path == ".lf/new.md" && file.untracked));
+    assert!(!all
+        .files
+        .iter()
+        .any(|file| file.path.starts_with(".lf/scratch/")));
+
     let fixed = changes(before.clone(), Some(after.clone()));
     assert_eq!(
         fixed
@@ -1591,7 +1607,7 @@ fn turn_pair_matches_chat_for_a_bound_session_in_an_unbound_checkout() {
             .iter()
             .map(|file| file.path.as_str())
             .collect::<Vec<_>>(),
-        [".lf/note", "new.txt", "source.txt"]
+        card_paths
     );
     let note = query(Read::WorkspaceDiff {
         workspace_id: workspace.id,
@@ -1650,7 +1666,8 @@ fn turn_patch_and_fork_survive_removing_the_last_workspace() {
     .unwrap();
 
     publish_turn_snapshot(&cwd, &session, Boundary::Start);
-    // Commit the note so the two captured trees really differ inside .lf.
+    let scratch = loopflow_execution::git::scratch::ensure(&cwd).unwrap();
+    fs::write(scratch.join("local.md"), "local notes").unwrap();
     fs::write(cwd.join(".lf/note"), "new note\n").unwrap();
     git_stdout(&cwd, &["commit", "-qm", "Update note", "--", ".lf/note"]).unwrap();
     let head = git_stdout(&cwd, &["rev-parse", "HEAD"]).unwrap();
@@ -1688,7 +1705,7 @@ fn turn_patch_and_fork_survive_removing_the_last_workspace() {
             .result,
     )
     .unwrap();
-    assert_eq!((diff.files, diff.added, diff.removed), (2, 2, 1));
+    assert_eq!((diff.files, diff.added, diff.removed), (3, 3, 2));
     let before = diff.before_oid.as_deref().unwrap();
     let after = diff.after_oid.as_deref().unwrap();
     let changes = |before: &str, after: &str| Read::SessionTurnChanges {
@@ -1701,7 +1718,7 @@ fn turn_patch_and_fork_survive_removing_the_last_workspace() {
     let files: Vec<SessionTurnFile> =
         serde_json::from_value(client.query(changes(before, after)).unwrap().result).unwrap();
     let paths: Vec<_> = files.iter().map(|file| file.path.as_str()).collect();
-    assert_eq!(paths, ["new.txt", "source.txt"]);
+    assert_eq!(paths, [".lf/note", "new.txt", "source.txt"]);
     assert_eq!(files.len() as u64, diff.files);
     let lines = files.iter().map(|file| file.lines.unwrap());
     assert_eq!(
@@ -1743,12 +1760,16 @@ fn turn_patch_and_fork_survive_removing_the_last_workspace() {
     let whole = patch(before, after, None);
     assert!(whole.patch.contains("-before\n+after\n"));
     assert!(whole.patch.contains("+++ b/new.txt\n"));
-    assert!(!whole.patch.contains(".lf/"));
+    assert!(whole.patch.contains("-old\n+new note\n"));
+    assert!(!whole.patch.contains(".lf/scratch/"));
+    assert!(patch(before, after, Some(".lf/note"))
+        .patch
+        .contains("-old\n+new note\n"));
 
     let source = patch(before, after, Some("source.txt"));
     assert!(source.patch.contains("-before\n+after\n"));
     assert!(!source.patch.contains("new.txt"));
-    for path in [".lf/note", "untouched.txt", "../x", "/abs", ""] {
+    for path in [".lf/scratch/local.md", "untouched.txt", "../x", "/abs", ""] {
         let empty = patch(before, after, Some(path));
         assert!(empty.patch.is_empty() && !empty.binary && !empty.truncated);
     }
@@ -1801,6 +1822,11 @@ fn turn_patch_and_fork_survive_removing_the_last_workspace() {
     assert_eq!(child.parent_task_id.as_ref(), Some(&task.id));
     assert_eq!(child.repository_id, task.repository_id);
     let checkout = child.worktree().unwrap();
+    assert!(!checkout.join(".lf/scratch/local.md").exists());
+    assert_eq!(
+        fs::read_to_string(checkout.join(".lf/note")).unwrap(),
+        "new note\n"
+    );
     assert_eq!(git_stdout(checkout, &["rev-parse", "HEAD"]).unwrap(), head);
     assert_eq!(
         fs::read_to_string(checkout.join("source.txt")).unwrap(),
@@ -4962,7 +4988,7 @@ echo "{\"number\":$n,\"html_url\":\"https://github.com/loopflowstudio/loopflow/p
         github_url='https://github.com/loopflowstudio/loopflow/pull/42',pr_title='Local detail',pr_body='Local summary',pr_copy_head_sha='def' WHERE task_id=?1",[&root]).unwrap();
     let path = ".lf/scratch/qa.html";
     let html = r#"<title>QA &amp; checks</title><img src="data:image/png;base64,aGVsbG8=">"#;
-    fs::create_dir_all(checkout.join(".lf/scratch")).unwrap();
+    loopflow_execution::git::scratch::ensure(&checkout).unwrap();
     fs::write(checkout.join(path), html).unwrap();
     let origin = |url: &str| {
         assert!(std::process::Command::new("git")

@@ -87,7 +87,7 @@ struct LiveWorkTransportTests {
         let parent = try await fixture.createWork("Retry budget", under: ancestor)
         let child = try await fixture.createWork("Track attempts", under: parent)
         try await withLiveWindow(fixture, showing: child) { window in
-            await window.triage(WorkTriageAction(ending), works: [parent])
+            await window.triage(.end(ending), works: [parent])
             let question = try #require(window.asking)
             #expect(question.preview.moveTitle == "Move Children to Platform")
             #expect(question.preview.descendants == [child])
@@ -134,7 +134,7 @@ struct LiveWorkTransportTests {
             let window = store.window()
             let second = try await fixture.createWork("Limit retries", under: parent)
             #expect(store.projection.work(second) == nil)
-            await window.triage(WorkTriageAction(ending), works: [parent])
+            await window.triage(.end(ending), works: [parent])
             let original = try #require(window.asking)
             #expect(Set(original.preview.parents.flatMap(\.children).map(\.id)) == [first, second])
             let third = try await fixture.createWork("Report exhaustion", under: parent)

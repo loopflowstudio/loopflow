@@ -446,6 +446,7 @@ struct OffscreenSnapshotHarnessTests {
             if let checkout = surface.checkout {
                 try await fixture.seedCheckouts(local: checkout.local, peer: checkout.peer, foundAt: checkout.foundAt)
             }
+            var endWorkSheet: EndWorkSheet?
             switch surface.scene {
             case .repositories, .repositoriesEmpty:
                 try await fixture.seedRepositories(empty: surface.scene == .repositoriesEmpty)
@@ -493,6 +494,8 @@ struct OffscreenSnapshotHarnessTests {
                         throw RegistryQueryError("LOO-14 is still running; stop with `lf work interrupt LOO-14` or use --children rehome:\n  LOO-14 is running: retry the handshake")
                     }
                     await window.answer(try #require(window.asking), with: .abandon)
+                } else {
+                    endWorkSheet = EndWorkSheet(window: window, question: try #require(window.asking))
                 }
             case .shellCloseFailure:
                 let window = try #require(fixture.page)
@@ -606,15 +609,12 @@ struct OffscreenSnapshotHarnessTests {
                 }
                 for theme in themes {
                     let bitmap: NSBitmapImageRep
-                    if [.endWorkComplete, .endWorkCompleteFinish, .endWorkCompleteBatch,
-                        .endWorkAbandon, .endWorkAbandonChildren, .endWorkAbandonBatch].contains(surface.scene) {
-                        let window = try #require(fixture.page)
-                        let sheet = EndWorkSheet(window: window, question: try #require(window.asking))
+                    if let sheet = endWorkSheet {
                         let childless = surface.scene == .endWorkAbandon
                         let settle = surface.scene == .endWorkCompleteFinish ? "Finish Children" : "Abandon Children"
-                        bitmap = try await renderMounted(sheet, press: nil, visible: childless ? "Abandon Work" : sheet.question.preview.moveTitle,
-                                                         size: size, theme: theme, density: density,
-                                                         alsoVisible: childless ? "Cancel" : settle)
+                        bitmap = try await renderMounted(sheet, press: nil,
+                            visible: childless ? "Abandon Work" : sheet.question.preview.moveTitle,
+                            size: size, theme: theme, density: density, alsoVisible: childless ? "Cancel" : settle)
                     } else if surface.scene == .sessionTerminalFailure {
                         let window = try #require(fixture.page)
                         let transport = try #require(window.store.transport as? WorkFixtureTransport)

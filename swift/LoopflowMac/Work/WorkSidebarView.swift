@@ -79,23 +79,21 @@ struct WorkSidebarView: View {
 
             if !selection.isEmpty {
                 Rectangle().fill(palette.stageEdge).frame(height: Mark.hairline)
-                let actions = HStack(spacing: Spacing.xxs) {
-                    triageButton(.unattend, selection)
-                    triageButton(.pause, selection)
-                    triageButton(.complete, selection)
+                VStack(alignment: .leading, spacing: Spacing.xxs) {
+                    HStack(spacing: Spacing.xxs) {
+                        triageButton("Unattend", .unattend, selection)
+                        triageButton("Pause", .pause, selection)
+                        triageButton("Complete", .complete, selection)
+                    }
+                    HStack(spacing: Spacing.xxs) {
+                        triageButton("Abandon…", .abandon, selection)
+                        Spacer(minLength: 0)
+                        Button("Clear") { window.clearSidebarSelection() }
+                            .fixedSize()
+                            .disabled(!window.canStartTriage)
+                    }
                 }
-                let remaining = HStack(spacing: Spacing.xxs) {
-                    triageButton(.abandon, selection)
-                    Spacer(minLength: 0)
-                    Button("Clear") { window.clearSidebarSelection() }
-                        .buttonStyle(LoopflowButtonStyle(.quiet))
-                        .fixedSize()
-                        .disabled(window.triaging || window.asking != nil)
-                }
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: Spacing.xxs) { actions; remaining }
-                    VStack(alignment: .leading, spacing: Spacing.xxs) { actions; remaining }
-                }
+                .buttonStyle(LoopflowButtonStyle(.quiet))
                 .padding(.horizontal, Spacing.sm)
                 .padding(.vertical, Spacing.xs)
                 .accessibilityElement(children: .contain)
@@ -133,9 +131,8 @@ struct WorkSidebarView: View {
         }
     }
 
-    private func triageButton(_ action: WorkTriageAction, _ selection: [WorkId]) -> some View {
-        Button(action.rawValue) { Task { await window.triage(action, works: selection) } }
-            .buttonStyle(LoopflowButtonStyle(.quiet))
+    private func triageButton(_ title: String, _ action: WorkTriageAction, _ selection: [WorkId]) -> some View {
+        Button(title) { Task { await window.triage(action, works: selection) } }
             .fixedSize()
             .disabled(!window.canTriage(action, selection: selection))
     }

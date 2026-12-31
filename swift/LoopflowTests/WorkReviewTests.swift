@@ -838,7 +838,7 @@ struct WorkReviewTests {
             } else {
                 try await content.pressAX("Abandon Work")
             }
-            try await eventually("Confirmation closed") { window.asking == nil && !window.triaging }
+            try await eventually("Confirmation closed") { window.canStartTriage }
             #expect(window.sidebarSelection == (cancel ? works : []))
             #expect(await transport.triageWrites.map(\.work) == (cancel ? [] : Array(works.reversed())))
         }
@@ -864,7 +864,7 @@ struct WorkReviewTests {
             let enter = try terminalKeyEvent("\r", 36, windowNumber: panel.windowNumber)
             #expect(!panel.performKeyEquivalent(with: enter))
             try await content.pressAX(merged ? "Finish Children" : "Move Children to delivery")
-            try await eventually("Batch abandoned") { window.asking == nil && !window.triaging }
+            try await eventually("Batch abandoned") { window.canStartTriage }
             let choice = TaskChildChoice(policy: merged ? .abandon : .rehome, seen: [child])
             #expect(await transport.triageWrites.map(\.children) == [choice, choice])
             #expect(window.notices.current == nil)

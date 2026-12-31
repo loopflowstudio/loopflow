@@ -1015,14 +1015,14 @@ enum CompanionFixture {
         return ReadOutput(try JSONSerialization.data(withJSONObject: diff))
     }
 
-    static func query(stage: WorkflowStage? = nil, binary: Bool = false, truncated: Bool = false,
+    static func query(stage: WorkflowStage? = nil, turnDiffs: [SessionTurnDiff] = [], binary: Bool = false, truncated: Bool = false,
                       willRead: @escaping @Sendable (ServedRead) async throws -> Void = { _ in },
                       subscribeRead: (@Sendable (ServedRead) -> ServerWatch<ServerSubscriptionUpdate>)? = nil) -> RegistryQuery {
         RegistryQuery(serve: { read in
             try await willRead(read)
             switch read {
             case .runLs: return earlierRuns
-            case .sessionTurnDiffs: return ReadOutput("[]")
+            case .sessionTurnDiffs: return ReadOutput(try JSONEncoder().encode(turnDiffs))
             case .workspaceFilesLs(_, _, ".", nil, _) where stage != nil:
                 return ReadOutput("""
                     {"path":"","next_cursor":null,"entries":[{"path":".lf","kind":"directory"},

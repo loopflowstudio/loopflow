@@ -1019,9 +1019,11 @@ just before the exchange.
 ### Reading Workspace diffs
 
 `workspace.changes` and `workspace.diff` serve any live Workspace on its
-hosting Machine, whether bound to Work or unbound. Pass `"parent"` (the
-Workspace’s `base_commit`), `"head"` (`HEAD`), or a 40-hex commit SHA—such as
-two `refs/lf/turns/` snapshots from `session.turn_diffs`—for `base` and `head`.
+hosting Machine, whether bound to Work or unbound. Both `base` and `head`
+accept `"parent"` (the Workspace’s `base_commit`), `"head"` (`HEAD`), or a
+40-hex commit SHA. Set `head: null` to include staged, unstaged, and untracked
+changes. To compare one turn’s snapshots, pass `before_oid` as `base` and
+`after_oid` as `head` from the same `session.turn_diffs` entry.
 
 ```json
 {"type":"request","id":"wd-1","idempotency_key":null,"operation":{"kind":"workspace.diff","workspace_id":"ws_00000000000000000000000000000001","machine":null,"path":null,"base":"1111111111111111111111111111111111111111","draft":null,"head":"2222222222222222222222222222222222222222"}}
@@ -1044,9 +1046,10 @@ two `refs/lf/turns/` snapshots from `session.turn_diffs`—for `base` and `head`
 `head_commit` and `path` in `workspace.diff`.
 
 - An unknown or ended Workspace returns `not_found` with `data.workspace_id`.
-- Setting `draft` requires a file `path` and `head: null`; the server diffs the
-  unsaved text without touching the worktree or index.
-- Patches and drafts cap at 1 MB (`truncated: true`).
+- Setting `draft` requires a file `path` and `head: null`. The server compares
+  the unsaved text to the base without touching the worktree or index.
+- The server rejects drafts over 1 MB. It returns the first 1 MB of longer
+  patches with `truncated: true`.
 - `lf work diff <ID>` resolves the Work’s owning Machine and live Workspace via
   `workspace.ls`, then calls `workspace.changes` or `workspace.diff`.
 

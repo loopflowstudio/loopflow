@@ -28,7 +28,7 @@ Each surface has one role.
 |---|---|---|---|
 | **Place** | Where a window or scene is. Holds a `ViewAddress.Place` (paired with `scope: WorkId?` in each Desktop visit) and joins Back/Forward history when navigable. | One active scope and Place per Work window. `lf open` or a `loopflow://` URL routes to a matching window. | **All repositories** / **All Work**, a selected Work, an unbound Workspace or Session, Mobile pairing setup |
 | **Pane** | A framed region inside a Place that can hold keyboard focus. | Always framed (`stage` + `1 pt paneFocusedBorder` focused; `stageUnfocused` + `1 pt border` unfocused) with at most one `PaneHeader`. Parked offscreen panes stay mounted with `isVisible: false` so they publish no ghost stage anchors. Desktop presents panes inline; Mobile may host nested readers in a detented sheet. | Session, Companion, Shell |
-| **Mode** | Local view state inside a Pane. | Switching modes keeps the history entry. Companion remembers the target per Place and shows Brief (Overview on repositories) when the saved mode is unavailable. | Session has Chat and TUI. Companion shows Overview and Review on repositories, Brief and Files on unbound Desktop Workspaces and Sessions, and all modes on other Work. |
+| **Mode** | Local view state inside a Pane. | Switching modes keeps the history entry. Companion remembers the target per Place and shows Brief (Overview on repositories) when the saved mode is unavailable. | Session has Chat and TUI. Companion shows Overview and Review on repositories, Brief, Changes and Files on unbound Desktop Workspaces and Sessions, and all modes on other Work. |
 | **Layer** | Transient surface above the Place. | Explicit draft, dirty-state, cancel, save, conflict, and return-focus semantics. `Esc` restores `previousFirstResponder` (through `GhosttyMetalView.requestFocus()` for terminals) and never silently drops unsaved input without a draft store or explicit discard. | `PaletteShell` (`⌘K` Command Palette, `⌃Tab` held MRU switcher and Shell Workspace picker), `WaitingPopover`, `MachineHealthPopover`, New Work sheet, destructive action confirmation, `NoticeView` |
 | **Signal** | A statement rendered inside a declared slot of another construct. | `WindowHeader.alert` and trailing header triggers preserve header height and top-row stage anchors. Local notices occupy their own slot with an explicit content and scroll policy. | `WindowHeader.alert`, header `● N` / warning triggers, `CheckpointCard`, `InlineCallout`, `StateView`, `StatusDot` |
 
@@ -175,7 +175,7 @@ A Signal renders in the slot of the smallest scope that contains its cause. Seve
 an optional Companion target. A file target identifies its Machine and
 Workspace. A review target addresses either a compiled page (`machine`,
 `workspace`, `path`, and optional `fragment`) or a landed Work (`work`).
-A turn comparison keeps the original before and after revisions.
+A turn comparison keeps the Machine, Workspace and both snapshot revisions.
 Each `WorkVisit` pairs that Place with a scope. An open Work keeps its existing
 window scope when its last child ends. If the scope itself ends or disappears,
 resolve to the nearest eligible Work on the Place's path or **All repositories**,

@@ -529,9 +529,9 @@ workflow alongside it.
 
   Repositories show **Overview** (**⌥⌘1**) and **Review** (**⌥⌘5**).
   Unbound Workspaces and Sessions show **Brief** (**⌥⌘1**), **Changes**
-  (**⌥⌘2**), and **Files** (**⌥⌘3**). Tasks and Areas have all five modes. Hidden modes keep their
-  shortcut numbers, but their commands are disabled. If your saved mode
-  becomes available again, Companion restores it.
+  (**⌥⌘2**), and **Files** (**⌥⌘3**). Tasks and Areas have all five modes.
+  Hidden modes keep their shortcut numbers, but their commands are disabled.
+  If your saved mode becomes available again, Companion restores it.
   - **Brief / Overview (⌥⌘1)** shows the brief, children (as a single-line list defaulting
     to **All children**, with a **Reporting here │ All children** switch on
     attended Work), Run status, Workspaces, Sessions, verification receipts and
@@ -542,10 +542,10 @@ workflow alongside it.
     **Open in Changes** from Chat pins the comparison to that turn’s snapshots
     in that Workspace, and **Workspace changes** returns to the full comparison.
     Unknown line counts stay blank. Use `j`/`k` for files and `n`/`p` for hunks.
-    When the checkout has an owning Work, click a line, Shift-click the end of
-    the range, write a note, and choose **Pin note** (on unbound Workspaces and
-    Sessions without an owning Work, the diff is read-only and line notes are
-    disabled).
+    Line notes go to the Workspace’s Work. If the Workspace is unbound,
+    they go to the Work you opened or the Session’s Work. With neither,
+    the diff is read-only. To pin a note, click a line, Shift-click the end
+    of the range, write a note, and choose **Pin note**.
     Every Desktop window on this Work shares the line selection, note draft,
     pinned notes, and tints. Pin a note in one window and it appears above
     the Chat composer in the others. Sending from any window clears the queue.
@@ -873,20 +873,18 @@ Checkpoint · ship-review                         Steer instead
   with ` …` and skips word highlights on those lines. Pinned notes still
   quote the full lines. On Mac, **Open in Changes** pins **Companion → Changes**
   to that turn's snapshots so you can scroll and copy full lines.
-  Select a line, then Shift-click a second line on Mac or touch and hold
-  it on iPhone and choose **Extend range**.
+  In a Session bound to Work, select a line, then Shift-click a second line
+  on Mac or touch and hold it on iPhone and choose **Extend range**.
   Write a note and choose **Pin note**. It joins the pending notes from
   **Diff** and review pages. Every Chat for this Work
   shows **Sent HH:MM** under the lines once the Machine saves a **Chat** or
   **Steer** message, or **Inserted HH:MM** when a terminal accepts a paste.
   If a snapshot was skipped (non-Git directory, missing checkout,
   or untracked budget exceeded), the card reads **Snapshot skipped: \<reason\>**.
-  Any Session with a live Workspace—bound or unbound, on a Work, Workspace, or
-  Session page (or whose Work has a single live Workspace on that Machine)—can
-  expand the card inline and open it in **Companion → Changes**; on unbound
-  pages without an owning Work, both stay read-only without **Pin note**.
-  Sessions with no available live Workspace on their Machine show the summary
-  header only.
+  Desktop looks for the Session’s own live Workspace, even if it’s unbound.
+  If there’s none, Desktop can use the sole live Workspace of the Session’s
+  Work on that Machine. Without a unique checkout, the card shows only the
+  summary.
 - **Insert queued notes in TUI.** Mark a screenshot in **Companion → Review**
   and pin a line in **Changes**. The terminal footer counts both notes across
   the Work.

@@ -1,0 +1,43 @@
+Test Simulator: 2ABA4A27-E45C-4EBA-8593-499248D2A799
+Command line invocation:
+    /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild test-without-building -project swift/LoopflowMobile.xcodeproj -scheme LoopflowiOS -destination "platform=iOS Simulator,id=2ABA4A27-E45C-4EBA-8593-499248D2A799" -derivedDataPath swift/.build/ios -skipPackagePluginValidation -parallel-testing-enabled NO -jobs 4 ARCHS=arm64 CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- "-only-testing:LoopflowiOSTests/UntilProbe/testStopsAtCaller"
+
+Build settings from command line:
+    ARCHS = arm64
+    CODE_SIGN_IDENTITY = -
+    CODE_SIGNING_ALLOWED = YES
+
+Resolve Package Graph
+
+
+Resolved source packages:
+  Sparkle: https://github.com/sparkle-project/Sparkle @ 2.11.2
+  ViewInspector: https://github.com/nalexn/ViewInspector.git @ 0.10.5
+
+objc[84210]: Class AKAlertImageURLProvider is implemented in both /Library/Developer/CoreSimulator/Volumes/iOS_23F73/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 26.5.simruntime/Contents/Resources/RuntimeRoot/System/Library/PrivateFrameworks/AuthKit.framework/AuthKit (0x122721dd0) and /Library/Developer/CoreSimulator/Volumes/iOS_23F73/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 26.5.simruntime/Contents/Resources/RuntimeRoot/System/Library/PrivateFrameworks/AuthKitUI.framework/AuthKitUI (0x178031a08). This may cause spurious casting failures and mysterious crashes. One of the duplicates must be removed or renamed.
+objc[84210]: Class AKBiometricRatchetUtility is implemented in both /Library/Developer/CoreSimulator/Volumes/iOS_23F73/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 26.5.simruntime/Contents/Resources/RuntimeRoot/System/Library/PrivateFrameworks/AuthKit.framework/AuthKit (0x122723dd8) and /Library/Developer/CoreSimulator/Volumes/iOS_23F73/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 26.5.simruntime/Contents/Resources/RuntimeRoot/System/Library/PrivateFrameworks/AuthKitUI.framework/AuthKitUI (0x178031a80). This may cause spurious casting failures and mysterious crashes. One of the duplicates must be removed or renamed.
+Test Suite 'Selected tests' started at 2026-12-30 21:44:42.286.
+Test Suite 'LoopflowiOSTests.xctest' started at 2026-12-30 21:44:42.286.
+Test Suite 'UntilProbe' started at 2026-12-30 21:44:42.286.
+Test Case '-[LoopflowiOSTests.UntilProbe testStopsAtCaller]' started.
+/Users/jack/.lf/workspaces/loopflow-306e2db2/ceae35-unify-ios-test/swift/LoopflowiOSTests/SimulatorCapture.swift:235: error: -[LoopflowiOSTests.UntilProbe testStopsAtCaller] : failed - Condition did not hold within 0.05 seconds
+/Users/jack/.lf/workspaces/loopflow-306e2db2/ceae35-unify-ios-test/swift/LoopflowiOSTests/SimulatorCapture.swift:53: error: -[LoopflowiOSTests.UntilProbe testStopsAtCaller] : failed: caught error: "UntilTimeout()"
+Test Case '-[LoopflowiOSTests.UntilProbe testStopsAtCaller]' failed (0.997 seconds).
+Test Suite 'UntilProbe' failed at 2026-12-30 21:44:43.284.
+	 Executed 1 test, with 2 failures (1 unexpected) in 0.997 (0.998) seconds
+Test Suite 'LoopflowiOSTests.xctest' failed at 2026-12-30 21:44:43.285.
+	 Executed 1 test, with 2 failures (1 unexpected) in 0.997 (0.999) seconds
+Test Suite 'Selected tests' failed at 2026-12-30 21:44:43.285.
+	 Executed 1 test, with 2 failures (1 unexpected) in 0.997 (0.999) seconds
+Resolve Package Graph
+
+2026-12-30 21:45:18.084 xcodebuild[84178:49766059] [MT] IDETestOperationsObserverDebug: 39.490 elapsed -- Testing started completed.
+2026-12-30 21:45:18.084 xcodebuild[84178:49766059] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
+2026-12-30 21:45:18.084 xcodebuild[84178:49766059] [MT] IDETestOperationsObserverDebug: 39.491 sec, +39.490 sec -- end
+
+Test session results, code coverage, and logs:
+	/Users/jack/.lf/workspaces/loopflow-306e2db2/ceae35-unify-ios-test/swift/.build/ios/Logs/Test/Test-LoopflowiOS-2026.12.30_21-44-38--0800.xcresult
+
+** TEST EXECUTE FAILED **
+
+Testing started

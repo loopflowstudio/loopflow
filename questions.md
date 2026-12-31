@@ -13,3 +13,4 @@ Assumptions taken headless; each is reversible.
 9. **`mounted` stays a separate name rather than a value-returning `until` overload.** See plan `## Deferred findings`.
 10. **The pause's lifecycle job becomes a rule, not a wait.** A test does not start a feed its mounted `.active` view also starts. Alternative: change `MobileDeckView` so an inactive first mount does not call `feed.stop()`; that is production code and outside this Task.
 
+11. The implement step limits local checks to focused tests. Use the five-iteration demo, a selection covering the other migrated callers, and two sets of the same 36 screenshots compared with base. Leave the full suite, full screenshot diff and whole-suite timing for gate or review.

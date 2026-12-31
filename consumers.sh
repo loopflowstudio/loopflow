@@ -1,0 +1,20 @@
+set -e
+uv run python scripts/test_ios.py --action test-without-building --simulator "$(cat .lf/scratch/sim)" \
+-only-testing:LoopflowiOSTests/WorkFeedTests/testARefusedCompleteReturnsTheRowAndItsNoticeShowsTheTask \
+-only-testing:LoopflowiOSTests/WorkActionsTests/testARunningRunIsPausedByItsID \
+-only-testing:LoopflowiOSTests/MobileWorkCreationTests/testReconnectSecondMatchReloadsPickerWithoutRetargetingDraft \
+-only-testing:LoopflowiOSTests/MobileWorkCreationTests/testCreationSheetAndRowsAcrossThemesAndLargeText \
+-only-testing:LoopflowiOSTests/MobileWorkCreationTests/testRepositoryPickerRendersPathsErrorsAndEmptyState \
+-only-testing:LoopflowiOSTests/MobileWorkCreationTests/testAgentChoiceAcrossThemesAndLargeText \
+-only-testing:LoopflowiOSTests/SessionTerminalTests/testTerminalTapChoosesFileOrDiffFromTheReportedDirectory \
+-only-testing:LoopflowiOSTests/SessionTerminalTests/testTerminalLinkNoticeAndFileSheet \
+-only-testing:LoopflowiOSTests/SessionTerminalTests/testReplyFieldDisablesAutocorrectionAndAutocapitalization \
+-only-testing:LoopflowiOSTests/SessionChatTests/testFindAndCommandFieldsKeepTypedWords \
+-only-testing:LoopflowiOSTests/SessionChatTests/testFindEarlierHistoryAndFollowAHandoffInLongChat \
+-only-testing:LoopflowiOSTests/SessionChatTests/testAgentsJumpScrollsToActiveTile \
+-only-testing:LoopflowiOSTests/SessionChatTests/testJumpWithoutAnActiveTileScrollsOnlyIfThereIsAnAgentsHeading \
+-only-testing:LoopflowiOSTests/SessionChatTests/testLinkBeforeWorkListRestoresAncestorsAndBackUpdatesScope \
+-only-testing:LoopflowiOSTests/SessionChatTests/testPageCardQuestionFieldUsesProseTyping \
+-only-testing:LoopflowiOSTests/SessionChatTests/testWorkListScrollsAtLargeText \
+-only-testing:LoopflowiOSTests/SessionChatTests/testReturningToReviewWhilePeerIsAway \
+-only-testing:LoopflowiOSTests/SessionChatTests/testReviewReaderKeepsItsPageAcrossReconnect

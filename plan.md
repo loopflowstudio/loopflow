@@ -145,21 +145,12 @@ extension XCTestCase {
 
 ## Passes
 
-### Pass 1 — Core harness, pause removal, `mounted`, and race fixes
+- Pass 1 built in `d794d1ba5f`. All 23 demo tests passed 5/5 iterations. A temporary 50 ms timeout failed at the caller line, threw `UntilTimeout` and skipped the next assertion (two XCTest records). Probe removed.
+- Pass 2 built in `3e08bac9a5`. The remaining waits use the shared helper. All 18 additional consumer tests passed and the QA guide matches. Both focused screenshot comparisons returned `0 of 36 differ` (repeat and base `33faabda3e`). The disposable Simulator was deleted.
 
-1. Edit `SimulatorCapture.swift`: add `UntilTimeout`, make `XCTestCase.until` throw with 10 s default, add `XCTestCase.mounted(_:in:for:file:line:matching:)`, collapse `reviewPage`, install focus-time keyboard observers before `makeKeyAndVisible()`, remove the 250 ms sleep and upfront `inputView` walk.
-2. Convert all first-lookup `interact` sites in `SessionChatTests.swift`, `MachineThemeTests.swift`, `MobileWorkCreationTests.swift`, and `SessionTerminalTests.swift` to `Self.mounted`; fix `testWorkScopesAcrossThemes` (`root.scene(theme)` without redundant `await feed.start()`).
-3. Run the **Outcome & demo** check (5 iterations of affected tests) and verify throwing behavior locally with a temporary uncommitted `try await Self.until(for: .milliseconds(50)) { false }` + `XCTFail("reached")` check (confirm exactly two failure lines — the caller's line with the message, then `caught error: "UntilTimeout()"` — and that `"reached"` never executes, then revert the temp test).
+## Deferred to gate or review
 
-### Pass 2 — Unify remaining `until` sites, verify QA doc, and full verification
-
-1. Rewrite all private `until` calls in `SessionTerminalTests.swift`, `WorkFeedTests.swift`, and `WorkActionsTests.swift` and the two inline loops in `MobileWorkCreationTests.swift` to `Self.until`; delete the three private helpers and two inline loops.
-2. Verify `.lf/qa/iphone-simulator.md` (written in `write-docs`) still matches the built `Self.until` / `Self.mounted` signatures and behavior.
-3. Run full headless verification on one disposable Simulator (deleting it when done):
-   - **Races:** `uv run python scripts/test_ios.py --action test-without-building --simulator "$SIM" -test-iterations 5 -run-tests-until-failure` (expect 5/5 clean passes across all 174 tests).
-   - **Repeatability:** capture full `--screenshots` twice into `.lf/scratch/screens/{a,b}` and run `uv run python scripts/diff_screenshots.py .lf/scratch/screens/a .lf/scratch/screens/b` (expect `0 differ`).
-   - **No drift from base:** capture full `--screenshots` on base `33faabda3e` into `.lf/scratch/screens/base` (or clean worktree/stash) and diff against `a` with `--write .lf/scratch/screens/diff` (expect `0 differ`; inspect and explain or fix any diff).
-   - **Measurement:** record single-run non-screenshot wall time before (`33faabda3e`) vs after on the same booted Simulator, plus the observed `withWindow` invocation count.
+The implement step runs focused checks only. Full 174-test repetition, full screenshot comparisons, single-run wall times and the total window count still need verification. Focused commands and logs are in `.lf/scratch/{focused,consumers,capture}.sh`, `.lf/scratch/*.log` and `.lf/scratch/screens/{base,a,b}`.
 
 ## Review targets
 

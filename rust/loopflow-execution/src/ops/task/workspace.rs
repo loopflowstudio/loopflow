@@ -15,7 +15,7 @@ use loopflow_storage::sqlite::SqliteStore;
 /// A scratch page or the review tour with a metadata stamp
 /// derived from modification time and byte length.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct TaskScratchFile {
+pub struct WorkspaceScratchFile {
     pub path: String,
     pub stamp: String,
 }
@@ -24,37 +24,37 @@ pub struct TaskScratchFile {
 /// clears both checkout and revision. Scratch stamps track pages independently
 /// of the working tree and Git metadata revision.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct TaskFilesRevision {
+pub struct WorkspaceFilesRevision {
     pub machine_id: MachineId,
     #[serde(deserialize_with = "Option::deserialize")]
     pub checkout: Option<PathBuf>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub revision: Option<String>,
-    pub scratch_files: Vec<TaskScratchFile>,
+    pub scratch_files: Vec<WorkspaceScratchFile>,
 }
 
 /// Follow the requested Workspace, even if its Work has other checkouts.
-pub struct TaskFilesWatch {
+pub struct WorkspaceFilesWatch {
     workspace: WorkspaceId,
     store: SqliteStore,
     observations: Arc<Cache>,
     wake: Arc<dyn Fn() + Send + Sync>,
     checkout: Checkout,
-    current: TaskFilesRevision,
+    current: WorkspaceFilesRevision,
 }
 
-impl std::fmt::Debug for TaskFilesWatch {
+impl std::fmt::Debug for WorkspaceFilesWatch {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("TaskFilesWatch")
+        f.debug_struct("WorkspaceFilesWatch")
             .field("current", &self.current)
             .finish_non_exhaustive()
     }
 }
 
 #[derive(Debug)]
-pub enum TaskFilesReading<'a> {
-    Current(&'a TaskFilesRevision),
-    Missing(&'a TaskFilesRevision, PathBuf),
+pub enum WorkspaceFilesReading<'a> {
+    Current(&'a WorkspaceFilesRevision),
+    Missing(&'a WorkspaceFilesRevision, PathBuf),
     Installing,
 }
 
@@ -98,7 +98,7 @@ struct PendingPaths {
     error: Option<String>,
 }
 
-impl TaskFilesWatch {
+impl WorkspaceFilesWatch {
     pub fn open(workspace: WorkspaceId, wake: impl Fn() + Send + Sync + 'static) -> Result<Self> {
         let (store, _) = crate::ops::workspace::open_live(&workspace)?;
         let machine_id = store.saved_local_machine()?.id;
@@ -108,7 +108,7 @@ impl TaskFilesWatch {
             observations: Cache::shared(),
             wake: Arc::new(wake),
             checkout: Checkout::Ended,
-            current: TaskFilesRevision {
+            current: WorkspaceFilesRevision {
                 machine_id,
                 checkout: None,
                 revision: None,
@@ -124,12 +124,12 @@ impl TaskFilesWatch {
         }
     }
 
-    pub fn reading(&mut self) -> Result<TaskFilesReading<'_>> {
+    pub fn reading(&mut self) -> Result<WorkspaceFilesReading<'_>> {
         self.follow_record()?;
         let watching = match &mut self.checkout {
-            Checkout::Ended => return Ok(TaskFilesReading::Current(&self.current)),
+            Checkout::Ended => return Ok(WorkspaceFilesReading::Current(&self.current)),
             Checkout::Missing(path) => {
-                return Ok(TaskFilesReading::Missing(&self.current, path.clone()))
+                return Ok(WorkspaceFilesReading::Missing(&self.current, path.clone()))
             }
             Checkout::Refused { reason, .. } => anyhow::bail!(reason.clone()),
             Checkout::Watching(watch) => watch,
@@ -148,7 +148,7 @@ impl TaskFilesWatch {
         let checkout = &watching.identity.path;
         if self.current.checkout.is_none() {
             if batch.paths.is_empty() {
-                return Ok(TaskFilesReading::Installing);
+                return Ok(WorkspaceFilesReading::Installing);
             }
             self.current.checkout = Some(checkout.clone());
         }
@@ -164,7 +164,7 @@ impl TaskFilesWatch {
                 }
             }
         }
-        Ok(TaskFilesReading::Current(&self.current))
+        Ok(WorkspaceFilesReading::Current(&self.current))
     }
 
     fn clear(&mut self) {
@@ -292,7 +292,7 @@ fn classify_changes(root: &Path, paths: &BTreeSet<String>, ignore_failed: &mut b
     }
 }
 
-fn scan_scratch_files(root: &Path) -> std::io::Result<Vec<TaskScratchFile>> {
+fn scan_scratch_files(root: &Path) -> std::io::Result<Vec<WorkspaceScratchFile>> {
     let tour = Path::new(scratch::DIRECTORY).join("tour.yaml");
     let (paths, _) = scratch::paths(root)?;
     Ok(paths
@@ -317,7 +317,7 @@ fn scan_scratch_files(root: &Path) -> std::io::Result<Vec<TaskScratchFile>> {
                 .map_or((0, 0), |duration| {
                     (duration.as_secs(), duration.subsec_nanos())
                 });
-            Some(TaskScratchFile {
+            Some(WorkspaceScratchFile {
                 path,
                 stamp: format!("{}.{}:{}", modified.0, modified.1, metadata.len()),
             })
@@ -336,7 +336,7 @@ mod tests {
 
     use super::{
         classify_changes, scan_scratch_files, Cache, ChangeKind, Checkout, MachineId,
-        TaskFilesReading, TaskFilesRevision, TaskFilesWatch,
+        WorkspaceFilesReading, WorkspaceFilesRevision, WorkspaceFilesWatch,
     };
     use crate::read_stream::ReadingClock;
 
@@ -363,13 +363,13 @@ mod tests {
         let workspace = store.workspace_at(checkout).unwrap().unwrap().id;
         let (observations, backend) = Cache::with_fake_watcher();
         let (wake, wakes) = mpsc::channel();
-        let mut watch = TaskFilesWatch {
+        let mut watch = WorkspaceFilesWatch {
             workspace,
             store,
             observations,
             wake: Arc::new(move || wake.send(()).unwrap()),
             checkout: Checkout::Ended,
-            current: TaskFilesRevision {
+            current: WorkspaceFilesRevision {
                 machine_id: MachineId::new(),
                 checkout: None,
                 revision: None,
@@ -394,7 +394,7 @@ mod tests {
         // The install rescan and each subsequent change wake the subscription once.
         let mut read = || {
             assert_eq!(wakes.try_iter().count(), 1);
-            let TaskFilesReading::Current(reading) = watch.reading().unwrap() else {
+            let WorkspaceFilesReading::Current(reading) = watch.reading().unwrap() else {
                 panic!("expected installed watch")
             };
             assert_eq!(reading.checkout.as_deref(), Some(checkout));
@@ -471,7 +471,7 @@ mod tests {
         fs::rename(away.join(".git"), checkout.join(".git")).unwrap();
         watch.reading().unwrap();
         assert!(backend.added_roots().contains(&root));
-        let TaskFilesReading::Current(replaced) = watch.reading().unwrap() else {
+        let WorkspaceFilesReading::Current(replaced) = watch.reading().unwrap() else {
             panic!("expected a new watch");
         };
         assert_ne!(replaced.revision, metadata.revision);

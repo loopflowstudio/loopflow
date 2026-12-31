@@ -5,8 +5,9 @@
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde_json::Value;
 
+use super::planning_write::RecordTarget;
 use super::{work_records::PROJECT_DESTINATION, SqliteStore};
-use crate::planning::rules::{decide, Decision, Observed};
+use crate::planning::rules::{decide, Decision, Observed, ObservedProject};
 use crate::planning::{revision_nanos, StateHistory};
 use crate::planning_sync::{ActionOwnerKind, TrackerActionStatus, TrackerKind};
 use crate::rows::now_unix;
@@ -456,39 +457,6 @@ pub(crate) fn enqueue(
     insert(conn, owner, kind, subject, value, base, tracker).map(Some)
 }
 
-/// Resolve the owner of a released planning record.
-pub(super) fn enqueue_record_change(
-    conn: &Connection,
-    table: &str,
-    id: &str,
-    value: &WorkValue,
-) -> StoreResult<()> {
-    // Skip local-only fields before looking up their tracker owner.
-    if ActionKind::of(value).is_none() {
-        return Ok(());
-    }
-    let (owner, comment) = match table {
-        "tasks" => (ActionOwner::Task(WorkId::parse(id)?), None),
-        "projects" => {
-            let work = conn.query_row("SELECT wave_id FROM projects WHERE id=?1", [id], |row| {
-                row.get(0)
-            })?;
-            (ActionOwner::Project(work), None)
-        }
-        // A comment goes out on its Task, behind the Task's creation.
-        "task_comments" => {
-            let task = conn.query_row(
-                "SELECT task_id FROM task_comments WHERE id=?1",
-                [id],
-                |row| row.get(0),
-            )?;
-            (ActionOwner::Task(task), Some(id))
-        }
-        _ => return Ok(()),
-    };
-    enqueue_edit(conn, &owner, value, comment)
-}
-
 pub(super) fn enqueue_edit(
     conn: &Connection,
     owner: &ActionOwner,
@@ -653,7 +621,7 @@ fn observed_revision(
 #[derive(serde::Serialize)]
 struct PlanningBaseline {
     revision: Option<String>,
-    value: WorkValue,
+    value: Value,
 }
 
 fn state_baseline(
@@ -674,11 +642,13 @@ fn state_baseline(
             |row| {
                 Ok(PlanningBaseline {
                     revision: row.get(0)?,
-                    value: WorkValue::Disposition(loopflow_model::plan::Disposition {
-                        planning_state: row.get(1)?,
-                        planning_completed: i64::from(row.get::<_, bool>(2)?),
-                        planning_completed_at: row.get(3)?,
-                    }),
+                    value: serde_json::json!(WorkValue::Disposition(
+                        loopflow_model::plan::Disposition {
+                            planning_state: row.get(1)?,
+                            planning_completed: i64::from(row.get::<_, bool>(2)?),
+                            planning_completed_at: row.get(3)?,
+                        }
+                    )),
                 })
             },
         )
@@ -725,22 +695,15 @@ fn field_baseline(
     let mut query = conn.prepare_cached(&format!(
         "SELECT {revision},{column} FROM {source} AND {presence}"
     ))?;
-    let baseline = query
-        .query_and_then(
-            params![owner.id(), tracker],
-            |row| -> StoreResult<PlanningBaseline> {
-                let value = Value::from(row.get::<_, Option<String>>(1)?);
-                Ok(PlanningBaseline {
-                    revision: row.get(0)?,
-                    value: serde_json::from_value(
-                        serde_json::json!({"field": edit.field(), "value": value}),
-                    )?,
-                })
-            },
-        )?
-        .next()
-        .transpose();
-    baseline
+    Ok(query
+        .query_row(params![owner.id(), tracker], |row| {
+            let value: Option<String> = row.get(1)?;
+            Ok(PlanningBaseline {
+                revision: row.get(0)?,
+                value: serde_json::json!({"field": edit.field(), "value": value}),
+            })
+        })
+        .optional()?)
 }
 
 fn action_baseline(
@@ -757,7 +720,7 @@ fn action_baseline(
             Ok(
                 observed_revision(conn, owner, tracker)?.map(|revision| PlanningBaseline {
                     revision,
-                    value: WorkValue::TaskDeletedAt(None),
+                    value: serde_json::json!(WorkValue::TaskDeletedAt(None)),
                 }),
             )
         }
@@ -815,7 +778,7 @@ fn insert(
 // A move identifies the Work owning the link, even when no projects row exists.
 fn project_move(conn: &Connection, task: &str, tracker: TrackerKind) -> StoreResult<WorkValue> {
     let project = super::work_records::inherited_project_in(conn, task, Some(tracker.as_str()))?;
-    Ok(WorkValue::TaskProject(project.map(|id| id.to_string())))
+    Ok(WorkValue::TaskProject(project))
 }
 
 pub(super) fn queue_reparent(
@@ -901,7 +864,7 @@ fn creation_baseline(conn: &Connection, id: &WorkId) -> StoreResult<Vec<WorkValu
         WorkValue::TaskDescription(Some(task.description)),
         WorkValue::TaskAssignee(task.assignee),
         WorkValue::TaskDueDate(task.due_date),
-        WorkValue::TaskParent(task.parent_task_id.as_ref().map(ToString::to_string)),
+        WorkValue::TaskParent(task.parent_task_id),
     ])
 }
 
@@ -982,9 +945,17 @@ pub(crate) fn reconcile_in(
 ) -> StoreResult<Vec<TrackerAction>> {
     let mut observed = Observed {
         revision: revision.map(str::to_owned),
-        values: edits.to_vec(),
         ..Default::default()
     };
+    for edit in edits.iter() {
+        match edit {
+            WorkValue::TaskProject(Some(id)) => {
+                observed.project = Some(ObservedProject::Work(id.clone()))
+            }
+            WorkValue::TaskProject(None) => observed.project = Some(ObservedProject::Absent),
+            _ => observed.values.push(edit.clone()),
+        }
+    }
     let seen = revision_nanos(revision)?;
     let project = edits.iter().find_map(|edit| match edit {
         WorkValue::ProjectLinearId(Some(external)) => Some(external.as_str()),
@@ -1037,7 +1008,7 @@ pub(crate) fn reconcile_in(
                     action.id,
                     serde_json::to_string(&PlanningBaseline {
                         revision: revision.map(str::to_owned),
-                        value: edit.clone(),
+                        value: serde_json::to_value(&*edit)?,
                     })?
                 ],
             )?;
@@ -1218,7 +1189,7 @@ fn enqueue_creation_in(conn: &Connection, task: &WorkId, tracker: TrackerKind) -
     )?;
     // A creation opens the item; a Task already started or done
     // before the tracker was connected says so next.
-    let moved = super::planning_write::read(conn, "tasks", task.as_str())?
+    let moved = super::planning_write::read(conn, &RecordTarget::Task(task.clone()))?
         .into_iter()
         .find(|value| match value {
             WorkValue::Disposition(disposition) => {
@@ -1247,7 +1218,9 @@ fn enqueue_creation_in(conn: &Connection, task: &WorkId, tracker: TrackerKind) -
         .query_map([task.as_str()], |row| row.get::<_, String>(0))?
         .collect::<Result<Vec<_>, _>>()?;
     for comment in ids {
-        let values = super::planning_write::read(conn, "task_comments", &comment)?;
+        let id = loopflow_model::plan::CommentId::parse(&comment)
+            .map_err(|error| StoreError::InvalidData(error.to_string()))?;
+        let values = super::planning_write::read(conn, &RecordTarget::Comment(id))?;
         let Some(content) = values
             .into_iter()
             .find(|value| matches!(value, WorkValue::CommentContent(_)))
@@ -1589,6 +1562,54 @@ mod tests {
                 (ActionKind::Delete, None)
             ]
         );
+    }
+
+    #[test]
+    fn comment_creation_and_body_only_edits_queue_on_the_owning_task() {
+        use crate::sqlite::planning_write::{create, local, WriteOrigin};
+        use crate::work::edit::WorkEdit;
+        use loopflow_model::{comment::TaskCommentAuthor, plan::CommentContent};
+
+        let (_dir, store) = store();
+        let owner = task(&store, true);
+        let comment = "1204429107704617";
+        let content = |body: &str| {
+            WorkValue::CommentContent(CommentContent {
+                body: body.into(),
+                author: TaskCommentAuthor::Integration,
+                created_at: None,
+            })
+        };
+        let assert_queued = |body: &str| {
+            let actions = store
+                .tracker_actions_for(&ActionOwner::Task(owner.clone()))
+                .unwrap();
+            assert!(
+                actions
+                    .iter()
+                    .any(|action| action.kind == ActionKind::Comment
+                        && action.subject.as_deref() == Some(comment)
+                        && action.comment_body() == Some(body)),
+                "{actions:?}"
+            );
+        };
+        create(
+            &store.conn.lock().unwrap(),
+            "/repo",
+            &WorkEdit::for_target(
+                comment,
+                &[content("First"), WorkValue::CommentTask(owner.clone())],
+            ),
+            WriteOrigin::Local,
+        )
+        .unwrap();
+        assert_queued("First");
+        local(
+            &store.conn.lock().unwrap(),
+            &WorkEdit::for_target(comment, &[content("Edited")]),
+        )
+        .unwrap();
+        assert_queued("Edited");
     }
 
     #[test]

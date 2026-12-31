@@ -9,7 +9,7 @@ import Observation
 @Observable
 public final class WorkFilesTree {
     public struct Listing: Equatable {
-        public internal(set) var entries: [TaskFileEntry]
+        public internal(set) var entries: [WorkspaceFileEntry]
         public internal(set) var nextCursor: String?
         public internal(set) var receivedAt: Date
     }

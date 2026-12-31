@@ -40,7 +40,7 @@ public protocol WorkTransport: Sendable {
     /// A nil value clears the declaration at this Work, so it inherits again.
     func setSetting(_ value: String?, for key: String, in work: WorkId) async throws -> ConfigExplain
     func perform(_ action: WorkspaceAction, workspace: WorkspaceId, on machine: String) async throws -> Workspace
-    func observeFiles(_ workspace: WorkspaceId, on machine: String) async -> AsyncThrowingStream<Reading<TaskFilesRevision>, any Error>
+    func observeFiles(_ workspace: WorkspaceId, on machine: String) async -> AsyncThrowingStream<Reading<WorkspaceFilesRevision>, any Error>
     func run(_ id: RunId, on machine: String) async throws -> Run
     func bindSession(_ id: String, on machine: String, to work: WorkId) async throws
     func checkpointOutcome(_ stop: WaitingStop) async throws -> CheckpointOutcome

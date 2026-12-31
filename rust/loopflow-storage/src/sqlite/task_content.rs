@@ -122,9 +122,7 @@ impl SqliteStore {
             edits.push(Edit::TaskAssignee(value.clone()));
         }
         if let Some(value) = &patch.parent {
-            edits.push(Edit::TaskParent(
-                value.as_ref().map(|parent| parent.as_str().to_owned()),
-            ));
+            edits.push(Edit::TaskParent(value.clone()));
         }
         super::planning_write::local(
             &tx,
@@ -185,7 +183,7 @@ fn move_task_in(
         conn,
         &crate::work::edit::WorkEdit::for_target(
             task.id.as_str(),
-            &[Edit::TaskProject(destination.map(ToString::to_string))],
+            &[Edit::TaskProject(destination.map(WorkId::from))],
         ),
     )
     .map(|_| ())

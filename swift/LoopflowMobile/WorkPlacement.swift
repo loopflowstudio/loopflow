@@ -28,7 +28,7 @@ extension RemoteMobileClient {
         return address
     }
 
-    public func file(work: WorkId, path: String, maxBytes: UInt64? = nil) async throws -> TaskFileSnapshot {
+    public func file(work: WorkId, path: String, maxBytes: UInt64? = nil) async throws -> WorkspaceFileSnapshot {
         let address = try await workspaceAddress(for: work)
         return try await query.workspaceFile(address, path: path, maxBytes: maxBytes)
     }

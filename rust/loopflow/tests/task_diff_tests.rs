@@ -181,7 +181,7 @@ fn diff_files_preserves_comparison_identity_and_draft_editing() {
         .unwrap()
         .unwrap();
     let read_file =
-        || loopflow_execution::ops::task::task_file(&record, "edit.txt", None, None).unwrap();
+        || loopflow_execution::ops::task::workspace_file(&record, "edit.txt", None, None).unwrap();
     let file = read_file();
     let draft = query(
         &["diff", "INF-123", "edit.txt", "--draft", "--json"],
@@ -194,7 +194,7 @@ fn diff_files_preserves_comparison_identity_and_draft_editing() {
         "working\n"
     );
     assert_eq!(file, read_file());
-    let saved = loopflow_execution::ops::task::task_save(
+    let saved = loopflow_execution::ops::task::workspace_file_save(
         &record.path,
         "edit.txt",
         file.revision.as_deref().unwrap(),
@@ -210,7 +210,9 @@ fn diff_files_preserves_comparison_identity_and_draft_editing() {
 fn workspace_files_keep_the_selected_checkout_through_binding_and_retirement() {
     use loopflow::lf::commands::read::Read;
     use loopflow_execution::engine::{Error, ErrorCode};
-    use loopflow_execution::ops::task::{task_save, TaskFilesReading, TaskFilesWatch};
+    use loopflow_execution::ops::task::{
+        workspace_file_save, WorkspaceFilesReading, WorkspaceFilesWatch,
+    };
     let home = tempfile::tempdir().unwrap();
     let _env = EnvGuard::with_lf_home(&[], home.path());
     let repo = TestRepo::new();
@@ -271,7 +273,7 @@ fn workspace_files_keep_the_selected_checkout_through_binding_and_retirement() {
         read(Some("parent".into())).unwrap()["content"],
         "fn selected() {}\n"
     );
-    let saved = task_save(
+    let saved = workspace_file_save(
         &record.path,
         "selected.rs",
         file["revision"].as_str().unwrap(),
@@ -282,17 +284,17 @@ fn workspace_files_keep_the_selected_checkout_through_binding_and_retirement() {
     assert_eq!(read(None).unwrap()["content"], "fn saved() {}\n");
 
     let (wake, wakes) = std::sync::mpsc::channel();
-    let mut watch = TaskFilesWatch::open(id.clone(), move || {
+    let mut watch = WorkspaceFilesWatch::open(id.clone(), move || {
         let _ = wake.send(());
     })
     .unwrap();
-    while matches!(watch.reading().unwrap(), TaskFilesReading::Installing) {
+    while matches!(watch.reading().unwrap(), WorkspaceFilesReading::Installing) {
         wakes
             .recv_timeout(std::time::Duration::from_secs(5))
             .unwrap();
     }
-    let revision = |watch: &mut TaskFilesWatch| {
-        let TaskFilesReading::Current(body) = watch.reading().unwrap() else {
+    let revision = |watch: &mut WorkspaceFilesWatch| {
+        let WorkspaceFilesReading::Current(body) = watch.reading().unwrap() else {
             panic!("expected the installed watch")
         };
         assert_eq!(body.checkout.as_deref(), Some(other.path()));
@@ -325,12 +327,12 @@ fn workspace_files_keep_the_selected_checkout_through_binding_and_retirement() {
         [id.as_str()],
     )
     .unwrap();
-    let TaskFilesReading::Current(ended) = watch.reading().unwrap() else {
+    let WorkspaceFilesReading::Current(ended) = watch.reading().unwrap() else {
         panic!("expected the final watch reading")
     };
     assert!(ended.checkout.is_none() && ended.revision.is_none() && ended.scratch_files.is_empty());
     for error in [
-        TaskFilesWatch::open(id.clone(), || {}).unwrap_err(),
+        WorkspaceFilesWatch::open(id.clone(), || {}).unwrap_err(),
         listing().unwrap_err(),
         read(None).unwrap_err(),
     ] {

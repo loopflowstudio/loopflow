@@ -8,7 +8,7 @@ use grep_searcher::{sinks::UTF8, SearcherBuilder};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::{task_error, TaskFileInventory, MAX_FILE_BYTES};
+use super::{task_error, WorkspaceFileInventory, MAX_FILE_BYTES};
 use crate::machine::files::{open_file, parent_directory};
 use crate::ops::OpsResult;
 
@@ -16,7 +16,7 @@ pub(super) const MAX_HITS: usize = 100;
 const EXCERPT_BYTES: usize = 240;
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct TaskGrepHit {
+pub struct WorkspaceGrepHit {
     pub path: String,
     pub line: u64,
     /// Half-open UTF-8 byte offsets in the source line at this revision.
@@ -29,29 +29,29 @@ pub struct TaskGrepHit {
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct TaskGrepResults {
-    pub hits: Vec<TaskGrepHit>,
+pub struct WorkspaceGrepResults {
+    pub hits: Vec<WorkspaceGrepHit>,
     pub truncated: bool,
 }
 
-pub fn task_grep(
+pub fn workspace_grep(
     worktree: &Path,
     query: &str,
     whole_word: bool,
     cancelled: &dyn Fn() -> bool,
-) -> OpsResult<TaskGrepResults> {
+) -> OpsResult<WorkspaceGrepResults> {
     let inventory = crate::observe::checkout_files(worktree)?;
     search(worktree, &inventory, query, whole_word, cancelled)
 }
 
 fn search(
     root: &Path,
-    inventory: &TaskFileInventory,
+    inventory: &WorkspaceFileInventory,
     query: &str,
     whole_word: bool,
     cancelled: &dyn Fn() -> bool,
-) -> OpsResult<TaskGrepResults> {
-    let mut result = TaskGrepResults {
+) -> OpsResult<WorkspaceGrepResults> {
+    let mut result = WorkspaceGrepResults {
         hits: Vec::new(),
         truncated: false,
     };
@@ -93,7 +93,7 @@ fn search(
                             let revision = revision.get_or_insert_with(|| {
                                 hex::encode(Sha256::digest(source.as_bytes()))
                             });
-                            result.hits.push(TaskGrepHit {
+                            result.hits.push(WorkspaceGrepHit {
                                 path: path.into(),
                                 line,
                                 start,
@@ -191,7 +191,7 @@ fn skip_search_error(error: &io::Error) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{search, TaskFileInventory, EXCERPT_BYTES, MAX_FILE_BYTES};
+    use super::{search, WorkspaceFileInventory, EXCERPT_BYTES, MAX_FILE_BYTES};
     use std::{fs, os::unix::fs::symlink};
 
     #[test]
@@ -201,7 +201,7 @@ mod tests {
         repo.create_file(".lf/scratch/nested/plan.md", "shared phrase\n");
         repo.create_file("scratch/catalog.md", "shared phrase\n");
 
-        let inventory = TaskFileInventory::scan(repo.path()).unwrap();
+        let inventory = WorkspaceFileInventory::scan(repo.path()).unwrap();
         let matches = search(repo.path(), &inventory, "shared phrase", false, &|| false).unwrap();
         let paths: Vec<_> = matches.hits.iter().map(|hit| hit.path.as_str()).collect();
         assert_eq!(paths, [".lf/scratch/nested/plan.md", "scratch/catalog.md"]);
@@ -226,7 +226,7 @@ mod tests {
             format!("{}\r\n😀 {}axb", "x".repeat(500), "a.b ".repeat(100)),
         )
         .unwrap();
-        let inventory = TaskFileInventory {
+        let inventory = WorkspaceFileInventory {
             paths: ["binary", "gone", "invalid", "large", "link", "text"]
                 .map(String::from)
                 .into(),

@@ -127,7 +127,7 @@ fn write_comment(
         &crate::work::edit::WorkEdit::for_target(
             &comment.id,
             &[
-                Edit::CommentTask(task.to_string()),
+                Edit::CommentTask(task.clone()),
                 Edit::CommentContent(loopflow_model::plan::CommentContent {
                     body: comment.body.clone(),
                     author: comment.author.stored(),

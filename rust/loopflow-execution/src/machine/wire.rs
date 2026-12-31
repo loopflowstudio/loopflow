@@ -19,9 +19,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 64 separates error guidance from verbatim diagnostics.
-pub const REVISION: u32 = 64;
-pub const MIN_REVISION: u32 = 64;
+/// Revision 65 moves Workspace file recovery from snapshots to save results.
+pub const REVISION: u32 = 65;
+pub const MIN_REVISION: u32 = 65;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);

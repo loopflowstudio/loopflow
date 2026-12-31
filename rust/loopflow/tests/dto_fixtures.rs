@@ -383,18 +383,20 @@ fn tracker_connect_requires_the_key_even_for_asana() {
 
 #[test]
 fn task_files_share_exact_bases_rename_paths_and_lossless_revisions() {
+    use loopflow_execution::ops::task;
+
     #[derive(serde::Serialize, serde::Deserialize)]
     struct Files {
-        symbols: loopflow_execution::ops::task::TaskSymbols,
-        grep: loopflow_execution::ops::task::TaskGrepResults,
-        find: loopflow_execution::ops::task::TaskFileInventory,
-        directory: loopflow_execution::ops::task::TaskDirectory,
-        changes: loopflow_execution::ops::task::TaskChangesSnapshot,
-        diff: loopflow_execution::ops::task::TaskDiffSnapshot,
-        file: loopflow_execution::ops::task::TaskFileSnapshot,
-        image: loopflow_execution::ops::task::TaskFileSnapshot,
-        save: loopflow_execution::ops::task::TaskFileSave,
-        watch: loopflow_execution::ops::task::TaskFilesRevision,
+        symbols: task::WorkspaceSymbols,
+        grep: task::WorkspaceGrepResults,
+        find: task::WorkspaceFileInventory,
+        directory: task::WorkspaceDirectory,
+        changes: task::TaskChangesSnapshot,
+        diff: task::TaskDiffSnapshot,
+        file: task::WorkspaceFileSnapshot,
+        image: task::WorkspaceFileSnapshot,
+        save: task::WorkspaceFileSave,
+        watch: task::WorkspaceFilesRevision,
     }
     let json = include_str!("../../../tests/fixtures/dto/task_files.json");
     let files: Files = serde_json::from_str(json).unwrap();
@@ -404,6 +406,7 @@ fn task_files_share_exact_bases_rename_paths_and_lossless_revisions() {
     assert_all_keys_required(&files.file);
     assert_all_keys_required(&files.image);
     assert_all_keys_required(&files.save);
+    assert_all_keys_required(files.save.recovery.as_ref().unwrap());
     assert_all_keys_required(&files.watch);
     assert_all_keys_required(&files.find);
     assert_all_keys_required(&files.diff);

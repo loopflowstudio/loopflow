@@ -1068,7 +1068,7 @@ impl SqliteStore {
             .unwrap_or_else(now_unix);
 
         validate_wave_parent(&tx, wave.name(), wave.repo(), wave.parent_wave_id())?;
-        let parent: Option<Option<String>> = tx
+        let parent: Option<Option<WorkId>> = tx
             .query_row(
                 "SELECT NULLIF(parent_task_id,repository_id) FROM tasks
                  WHERE id=?1 AND short_name IS NOT NULL",
@@ -1081,13 +1081,13 @@ impl SqliteStore {
             vec![loopflow_model::plan::WorkValue::WaveParent(
                 parent
                     .flatten()
-                    .or_else(|| wave.parent_wave_id().map(ToString::to_string)),
+                    .or_else(|| wave.parent_wave_id().map(WorkId::from)),
             )]
         } else {
             vec![
                 loopflow_model::plan::WorkValue::WaveName(wave.name().into()),
                 loopflow_model::plan::WorkValue::WaveParent(
-                    wave.parent_wave_id().map(ToString::to_string),
+                    wave.parent_wave_id().map(WorkId::from),
                 ),
                 loopflow_model::plan::WorkValue::WaveRetired(
                     wave.retired_at().map(|at| at.unix_timestamp()),
@@ -1615,7 +1615,7 @@ impl SqliteStore {
                     update.wave_id.as_str(),
                     &[
                         loopflow_model::plan::WorkValue::WaveName(name.into()),
-                        loopflow_model::plan::WorkValue::WaveParent(parent.map(|p| p.to_string())),
+                        loopflow_model::plan::WorkValue::WaveParent(parent.map(WorkId::from)),
                     ],
                 ),
             )?;

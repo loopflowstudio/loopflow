@@ -18,7 +18,7 @@ use crate::store::Store;
 use anyhow::Context;
 use loopflow_model::id::{WaveId, WorkId};
 use loopflow_model::plan::{Disposition, ProjectStatus, WorkValue};
-use loopflow_storage::planning::rules::Observed;
+use loopflow_storage::planning::rules::{Observed, ObservedProject};
 use loopflow_storage::planning::{TrackerEvent, TrackerItem, TrackerProject};
 use loopflow_storage::planning_sync::TrackerKind;
 use loopflow_storage::sqlite::linear_events::IssueRead;
@@ -828,14 +828,13 @@ pub(crate) async fn remote_task(store: &Store, task: &WorkId) -> OpsResult<Strin
 /// repository's, or one no tracker was ever sent.
 pub(crate) async fn remote_parent(
     store: &Store,
-    parent: Option<&str>,
+    parent: Option<&WorkId>,
 ) -> OpsResult<Option<String>> {
     let Some(parent) = parent else {
         return Ok(None);
     };
-    let parent = WorkId::parse(parent).map_err(message)?;
     Ok(store
-        .get_task(&parent)
+        .get_task(parent)
         .await
         .map_err(message)?
         .and_then(|task| task.tracker_id)
@@ -845,10 +844,10 @@ pub(crate) async fn remote_parent(
 /// The tracker id of a bound Project.
 pub(crate) async fn remote_project(
     store: &Store,
-    work: &str,
+    work: &WorkId,
     tracker: TrackerKind,
 ) -> OpsResult<String> {
-    let work = WorkId::parse(work).map_err(message)?;
+    let work = work.clone();
     crate::store::run_sqlite(&store.sqlite, move |sqlite| {
         sqlite.work_project(&work, tracker)
     })
@@ -883,14 +882,13 @@ pub(crate) async fn observed_task(
         Some(external) => {
             let external = external.clone();
             let repo = repo.to_string_lossy().into_owned();
-            let id = crate::store::run_sqlite(&store.sqlite, move |sqlite| {
-                sqlite.observed_project_id(&repo, tracker, &external)
+            crate::store::run_sqlite(&store.sqlite, move |sqlite| {
+                sqlite.observed_project(&repo, tracker, &external)
             })
             .await
-            .map_err(message)?;
-            Some(id)
+            .map_err(message)?
         }
-        None => None,
+        None => ObservedProject::Absent,
     };
     let parent = match &item.parent_id {
         Some(external) => store
@@ -898,14 +896,13 @@ pub(crate) async fn observed_task(
             .await
             .ok()
             .flatten()
-            .map(|task| task.id.to_string()),
+            .map(|task| task.id),
         None => None,
     };
     let mut values = vec![
         WorkValue::TaskTitle(Some(item.name.clone())),
         WorkValue::TaskDescription(Some(item.description.clone())),
         WorkValue::TaskAssignee(item.assignee.clone()),
-        WorkValue::TaskProject(project),
         WorkValue::Disposition(Disposition {
             planning_state: item.state.clone(),
             planning_completed: i64::from(item.completed),
@@ -918,6 +915,7 @@ pub(crate) async fn observed_task(
     Ok(Observed {
         remote_id: Some(item.id.clone()),
         revision: item.revision.clone(),
+        project: Some(project),
         values,
         ..Observed::default()
     })

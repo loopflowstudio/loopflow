@@ -34,7 +34,7 @@ nc -U ~/.lf/machine.sock
 ## Operation catalog & authority
 
 `catalog.rs` has one row per operation kind. `lf server describe --json`
-publishes revision 64 and each row's `x-effect`, `x-subscribable`, `x-callers`,
+publishes revision 65 and each row's `x-effect`, `x-subscribable`, `x-callers`,
 `x-audience`, `x-replay`, and `x-runs`. Schema tests check the routing fields
 against each wire type.
 
@@ -87,12 +87,15 @@ client can reopen the saved Work without filing twice.
 and `target.task_id`. Every field on `CreationAnswer`, `CreationTask`, and
 `WorkLinkTarget` must be present, including nulls.
 
-`workspace.files.find` returns `TaskFileInventory` with two required fields,
+`workspace.files.find` returns `WorkspaceFileInventory` with two required fields,
 `paths` and `truncated`. Search includes ignored files under `.lf/scratch/`.
 `workspace.file.read`, `workspace.file.save`, and `workspace.files.watch` serve
-any live Workspace. Clients must accept explicit nulls and reject missing
-keys on `TaskFileSnapshot` (`content`, `data`, `revision`, `read_only_reason`)
-and `TaskFilesRevision` (`checkout`, `revision`).
+any live Workspace. Only [save replies](../../../../docs/server.md#saving-workspace-files)
+include `recovery`, either a `WorkspaceFileRecovery` after exchange or `null`
+on refusal. Clients must accept explicit nulls and reject missing keys on
+`WorkspaceFileSnapshot` (`content`, `data`, `revision`, `read_only_reason`),
+`WorkspaceFileSave` (`recovery`), and `WorkspaceFilesRevision` (`checkout`,
+`revision`).
 
 For [`workspace.files.watch`](../../../../docs/server.md#watching-workspace-files),
 release the blocking thread, cache lock and `Materializing` permit before

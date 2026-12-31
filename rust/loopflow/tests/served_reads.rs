@@ -3513,8 +3513,8 @@ fn server_operations_match_their_lf_commands() {
         let printed: Value = serde_json::from_str(&printed)
             .unwrap_or_else(|error| panic!("{argv:?} printed no JSON ({error}): {printed}"));
         assert_eq!(
-            without_times(without_save_time(without_clock(written))),
-            without_times(without_save_time(without_clock(printed))),
+            without_times(without_clock(written)),
+            without_times(without_clock(printed)),
             "{argv:?}"
         );
     };
@@ -3823,19 +3823,6 @@ fn changes(database: &Path) -> Vec<(String, i64)> {
         .unwrap()
         .collect::<Result<_, _>>()
         .unwrap()
-}
-
-/// A save without its recoveries' directories, which each save names by its time.
-fn without_save_time(mut value: Value) -> Value {
-    if let Some(recoveries) = value
-        .pointer_mut("/file/recoveries")
-        .and_then(Value::as_array_mut)
-    {
-        for recovery in recoveries {
-            recovery.as_object_mut().unwrap().remove("directory");
-        }
-    }
-    value
 }
 
 /// The `processes` revision: every Process recorded or forgotten moves it.

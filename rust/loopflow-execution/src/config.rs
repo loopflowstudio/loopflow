@@ -423,31 +423,20 @@ impl Config {
     /// # Errors
     /// Returns `AgentSelection` when no preference resolves and installation is ambiguous or absent.
     pub fn agent(&self) -> Result<&str, LoadError> {
-        select_agent(
-            self.agent
-                .as_deref()
-                .or(self.default_agent.as_deref())
-                .or_else(|| self.agents.first().map(String::as_str)),
-        )
+        select_agent(self.agent_entries().next())
     }
 
-    /// What Loopflow tries, in order: an `agent` choice alone, else
-    /// `default_agent` followed by the rest of `agents`. A `default_agent`
-    /// the list lacks is added in front for this context only. Entries are
-    /// `harness[:model]` as written; a bare harness is its own entry.
-    pub(crate) fn agent_entries(&self) -> Vec<String> {
-        if let Some(agent) = &self.agent {
-            return vec![agent.clone()];
-        }
-        self.default_agent
-            .iter()
-            .chain(
-                self.agents
-                    .iter()
-                    .filter(|entry| Some(*entry) != self.default_agent.as_ref()),
-            )
-            .cloned()
-            .collect()
+    /// Authored entries before model expansion. A pin stands alone, otherwise
+    /// the preferred agent moves to the front of the list.
+    pub(crate) fn agent_entries(&self) -> impl Iterator<Item = &str> {
+        let (first, rest) = match &self.agent {
+            Some(pin) => (Some(pin), &[][..]),
+            None => (self.default_agent.as_ref(), self.agents.as_slice()),
+        };
+        first
+            .into_iter()
+            .chain(rest.iter().filter(move |entry| Some(*entry) != first))
+            .map(String::as_str)
     }
 
     /// Inspect the launch order without treating an unselected harness as invalid config.
@@ -469,13 +458,11 @@ impl Config {
     /// Resolve launch choices before provider effects, including configured models.
     pub fn resolve_agents(&self) -> Result<(Agent, Vec<Agent>), LoadError> {
         let mut entries = self.agent_entries();
-        if entries.is_empty() {
-            entries.push(self.agent()?.to_owned());
-        }
+        let first = select_agent(entries.next())?;
         let implicit_ladder = self.agent.is_none() && self.agents.is_empty();
         let mut order: Vec<Agent> = Vec::new();
-        for entry in entries {
-            let mut start = Agent::parse(&entry)?;
+        for entry in std::iter::once(first).chain(entries) {
+            let mut start = Agent::parse(entry)?;
             let harness = start.harness;
             let bare = start.model.is_none();
             let ladder = if bare || implicit_ladder {
@@ -1382,7 +1369,7 @@ mod tests {
         let resolved = resolve_layers(&layers.declarations, None).unwrap();
         assert_eq!(resolved.config.machine.tasks.as_deref(), Some("mini"));
         assert_eq!(resolved.config.machine.capacity, None);
-        assert_eq!(resolved.config.agent_entries()[0].as_str(), "codex");
+        assert_eq!(resolved.config.agent().unwrap(), "codex");
         let source = resolved.settings["agent"].selected().unwrap();
         assert_eq!(source.scope, SettingScope::Work);
         assert!(source.locator.ends_with(&format!("#waves.{child}")));
@@ -1770,29 +1757,29 @@ chrome: true
     fn default_agent_leads_the_agents_order_and_a_choice_pins_one() {
         let order = |yaml: &str| {
             let config: Config = serde_yaml_ng::from_str(yaml).expect("parse config");
-            (config.agent().unwrap().to_owned(), config.agent_entries())
+            config
+                .agent_entries()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
         };
         assert_eq!(
             order("agents: [claude:opus, codex, claude:fable]"),
-            (
-                "claude:opus".into(),
-                vec!["claude:opus".into(), "codex".into(), "claude:fable".into()]
-            )
+            ["claude:opus", "codex", "claude:fable"]
         );
         // An entry the list has moves up; one it lacks is added in front.
         assert_eq!(
-            order("agents: [claude:opus, codex, claude:fable]\ndefault_agent: claude:fable").1,
+            order("agents: [claude:opus, codex, claude:fable]\ndefault_agent: claude:fable"),
             ["claude:fable", "claude:opus", "codex"]
         );
         assert_eq!(
-            order("agents: [claude, codex]\ndefault_agent: codex:sol").1,
+            order("agents: [claude, codex]\ndefault_agent: codex:sol"),
             ["codex:sol", "claude", "codex"]
         );
-        assert_eq!(order("default_agent: claude").1, ["claude"]);
-        let pinned: Config =
-            serde_yaml_ng::from_str("agents: [claude, codex]\ndefault_agent: codex\nagent: pi")
-                .unwrap();
-        assert_eq!(pinned.agent_entries(), ["pi"]);
+        assert_eq!(order("default_agent: claude"), ["claude"]);
+        assert_eq!(
+            order("agents: [claude, codex]\ndefault_agent: codex\nagent: pi"),
+            ["pi"]
+        );
     }
 
     #[test]

@@ -141,22 +141,19 @@ impl Scope {
     }
 
     fn edit(&self, repo: Option<&Path>, key: &str, edit: SettingEdit<'_>) -> Result<()> {
+        let work = |address| {
+            config::work_declaration(
+                repo.expect("Work scope needs a checkout"),
+                address,
+                false,
+                key,
+                edit,
+            )
+        };
         match self {
             Self::Global => config::destination_declaration(&self.destination(repo), key, edit)?,
-            Self::Repository => config::work_declaration(
-                repo.expect("repository scope needs a checkout"),
-                None,
-                false,
-                key,
-                edit,
-            )?,
-            Self::Work { id, .. } => config::work_declaration(
-                repo.expect("Work scope needs a checkout"),
-                Some(id.as_str()),
-                false,
-                key,
-                edit,
-            )?,
+            Self::Repository => work(None)?,
+            Self::Work { id, .. } => work(Some(id.as_str()))?,
         };
         Ok(())
     }
@@ -446,6 +443,19 @@ pub fn matrix(
     }
 }
 
+fn route_details(route: &SkillRoute, destination: &Destination, key: &str) -> String {
+    let order = match route {
+        SkillRoute::Invalid { error } => return error.clone(),
+        SkillRoute::Resolved { agent_order, .. } => super::format_agent_order(agent_order),
+        _ => "Not selected".into(),
+    };
+    let trace = match config::explain(destination, key) {
+        Ok(explained) => super::render_explanation(&explained),
+        Err(error) => format!("{error:#}"),
+    };
+    format!("{order}\n{trace}")
+}
+
 fn interactive_matrix(
     repo: Option<&Path>,
     mut scope: Scope,
@@ -463,13 +473,14 @@ fn interactive_matrix(
         (|| {
             loop {
                 let rows = report.rows();
-                let widths = screen_widths(tty.width());
+                let (width, height) = terminal::size();
+                let widths = screen_widths(width);
                 let mut lines = report
                     .summary()
                     .lines()
                     .map(str::to_owned)
                     .collect::<Vec<_>>();
-                let visible = tty.height().saturating_sub(lines.len() + 5).max(1);
+                let visible = height.saturating_sub(lines.len() + 5).max(1);
                 selected = selected.min(rows.len().saturating_sub(1));
                 first = first
                     .min(selected)
@@ -550,22 +561,7 @@ fn interactive_matrix(
                         };
                         let setting = format!("skill.{}.agent", row.skill);
                         if key == Key::Byte(b'x') {
-                            let details = if let SkillRoute::Invalid { error } = route {
-                                error.clone()
-                            } else {
-                                let order = match route {
-                                    SkillRoute::Resolved { agent_order, .. } => {
-                                        super::format_agent_order(agent_order)
-                                    }
-                                    _ => "Not selected".into(),
-                                };
-                                let trace =
-                                    match config::explain(&scope.destination(repo), &setting) {
-                                        Ok(explained) => super::render_explanation(&explained),
-                                        Err(error) => format!("{error:#}"),
-                                    };
-                                format!("{order}\n{trace}")
-                            };
+                            let details = route_details(route, &scope.destination(repo), &setting);
                             tty.detail(
                                 &format!("Route for {}", safe(row.skill)),
                                 details.lines().map(safe).collect(),

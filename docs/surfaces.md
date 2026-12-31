@@ -567,20 +567,15 @@ workflow alongside it.
     branch to open its Workspace. A local unbound Session offers **Bind to
     Work…**.
 
-    Expand **Settings & Routing** to inspect each Skill’s resolved agent order
-    and spend for the selected Work scope (use **Scope · …** to inspect another
-    Work or **My Work**). **Agent** shows the first choice (`Not selected` or
-    `Invalid` when unresolved), **Then** lists remaining fallbacks or `Pinned`
-    when an `agent` pin locks the choice, and **Set by** names the layer that
-    decided the route. Click **Edit…** to view the full launch order and
-    positional layers; **Save Preference** saves a `default_agent` preference at
-    the selected scope and clears any pin at that same scope (keeping fallbacks
-    active), while **Inherit** clears both. When a Skill is pinned at the
-    selected scope, the sheet notes that saving replaces the pin with a
-    preference; when it is pinned by another layer (such as `.lf/config.yaml` or
-    an ancestor Work), the sheet notes that a preference here waits behind that
-    pin. To pin an exact agent without fallbacks, use `lf config` (`p`) or edit
-    YAML directly.
+    Expand **Settings & Routing** to see each Skill’s route and spend. Use
+    **Scope · …** to inspect another Work or **My Work**. **Agent** shows the
+    first choice, **Then** lists fallbacks or says `Pinned`, and **Set by**
+    names the deciding layer.
+
+    Click **Edit…** to inspect the layers. **Save Preference** sets
+    `default_agent` and replaces a pin at this scope. Pins from other layers
+    still take precedence. **Inherit** clears both settings here. To pin an
+    exact model, press `p` in [`lf config`](config.md) or edit YAML.
   - **Changes (⌥⌘2)** compares any live Workspace—bound or unbound—to its base.
     It shows edits to tracked files and new files Git does not ignore, even
     under `.lf/`. **Open in Changes** pins a Chat turn’s snapshots so you can

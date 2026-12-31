@@ -159,17 +159,8 @@ pub fn routes(destination: &Destination) -> Result<Routes> {
     for entry in catalog.entries() {
         let route = catalog
             .load_source(entry)
-            .and_then(|skill| {
-                let resolved =
-                    settings::resolve_with(&layers.declarations, Some(&skill), &outside)?;
-                Ok(match resolved.config.agent_order()? {
-                    Some(agent_order) => SkillRoute::Resolved {
-                        agent_order,
-                        source: resolved.agent_source(),
-                    },
-                    None => SkillRoute::Unselected,
-                })
-            })
+            .and_then(|skill| settings::resolve_with(&layers.declarations, Some(&skill), &outside))
+            .and_then(|resolved| resolved.skill_route())
             .unwrap_or_else(|error| SkillRoute::Invalid {
                 error: error.to_string(),
             });
@@ -359,16 +350,13 @@ impl<'a> SettingEdit<'a> {
         if !matches!(self, Self::SkillPreference(_)) {
             return Ok(None);
         }
-        let setting = match parts {
-            ["waves", _, setting @ ..] => setting,
-            _ => parts,
-        };
-        let ["skills", _, "default_agent"] = setting else {
-            anyhow::bail!("expected a Skill preference");
-        };
-        let mut pin = parts.to_vec();
-        *pin.last_mut().expect("a preference has a key") = "agent";
-        Ok(Some(pin))
+        Ok(Some(match parts {
+            ["skills", skill, "default_agent"] => vec!["skills", skill, "agent"],
+            ["waves", wave, "skills", skill, "default_agent"] => {
+                vec!["waves", wave, "skills", skill, "agent"]
+            }
+            _ => anyhow::bail!("expected a Skill preference"),
+        }))
     }
 
     fn is_write(self) -> bool {
@@ -707,7 +695,7 @@ fn stored_declaration(
     };
     let (path, mut document) = if edit.is_write() {
         let pin = edit.pin_to_clear(&parts)?;
-        let pin_key = pin.as_ref().map(|path| path.join("."));
+        let pin_key = pin.as_deref().map(|path| path.join("."));
         let clear = (value.is_none() && tracker.is_none())
             .then_some(typed.as_str())
             .into_iter()
@@ -797,13 +785,12 @@ fn file_declaration(
     let mut parts: Vec<_> = destination.prefix.iter().map(String::as_str).collect();
     parts.extend(key.split('.'));
     let root = crate::config::keys::Root::General;
-    let path = &destination.file.path;
     if edit.is_write() {
+        let pin = edit.pin_to_clear(&parts)?;
         if let Some(repository) = &destination.repository {
             export_existing_local_settings(repository)?;
         }
-        let pin = edit.pin_to_clear(&parts)?;
-        files::update(path, |document| {
+        files::update(&destination.file.path, |document| {
             edit_preference(document, &parts, parsed, pin.as_deref())
         })?;
     }

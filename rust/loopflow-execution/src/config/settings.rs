@@ -2,7 +2,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use loopflow_model::contract::{ConfigExplain, ConfigLayer, ConfigLayerSource, ConfigValue};
+use loopflow_model::contract::{
+    ConfigExplain, ConfigLayer, ConfigLayerSource, ConfigValue, SkillRoute,
+};
 use loopflow_model::durable::RepositoryId;
 use loopflow_model::id::WorkId;
 use serde::{Deserialize, Serialize};
@@ -198,8 +200,17 @@ pub struct ResolvedSettings {
 
 impl ResolvedSettings {
     /// The selected candidate can be a pin below a more local preference.
-    pub fn agent_source(&self) -> Option<ConfigLayerSource> {
-        self.candidate_layer_source(self.settings.get("agent")?.selected()?)
+    pub(crate) fn skill_route(&self) -> Result<SkillRoute, LoadError> {
+        let Some(agent_order) = self.config.agent_order()? else {
+            return Ok(SkillRoute::Unselected);
+        };
+        let source = self.settings["agent"]
+            .selected()
+            .and_then(|candidate| self.candidate_layer_source(candidate));
+        Ok(SkillRoute::Resolved {
+            agent_order,
+            source,
+        })
     }
 
     fn candidate_layer_source(&self, candidate: &SettingCandidate) -> Option<ConfigLayerSource> {
@@ -1354,8 +1365,8 @@ pub(crate) fn resolve_with(
     let mut agent = EffectiveSetting {
         value: config
             .agent_entries()
-            .first()
-            .map_or(Value::Null, |agent| agent.as_str().into()),
+            .next()
+            .map_or(Value::Null, Value::from),
         candidates: Vec::new(),
     };
     for key in ["agents", "default_agent", "agent"] {
@@ -1667,7 +1678,7 @@ mod tests {
     }
 
     #[test]
-    fn agent_source_tracks_the_deciding_pin_or_list() {
+    fn skill_route_tracks_the_deciding_pin_or_list() {
         use super::{work_locator, ConfigLayerSource, Position, RepositoryId, WorkId};
         let _env = loopflow_test_support::env_lock().lock().unwrap();
         let repository = RepositoryId::new();
@@ -1686,23 +1697,32 @@ mod tests {
         work.path = work_locator(&task);
         work.position = Position::Work(1, Some(task.clone()));
         let layers = [repo, work];
-        let pinned = resolve_layers(&layers, Some(&Skill::named("implement"))).unwrap();
-        let order = pinned.config.agent_order().unwrap().unwrap();
-        assert!(order.pinned);
-        assert_eq!(order.order, ["pi"]);
+        let route = |name: &str| {
+            let resolved = resolve_layers(&layers, Some(&Skill::named(name))).unwrap();
+            let super::SkillRoute::Resolved {
+                agent_order,
+                source,
+            } = resolved.skill_route().unwrap()
+            else {
+                panic!("expected a route for {name}");
+            };
+            (agent_order, source)
+        };
+        let (pinned, source) = route("implement");
+        assert!(pinned.pinned);
+        assert_eq!(pinned.order, ["pi"]);
         assert_eq!(
-            pinned.agent_source(),
+            source,
             Some(ConfigLayerSource::RepoFile {
                 work_id: WorkId::from(&repository)
             })
         );
 
-        let preferred = resolve_layers(&layers, Some(&Skill::named("review"))).unwrap();
-        let order = preferred.config.agent_order().unwrap().unwrap();
-        assert!(!order.pinned);
-        assert_eq!(order.order, ["pi", "agy"]);
+        let (preferred, source) = route("review");
+        assert!(!preferred.pinned);
+        assert_eq!(preferred.order, ["pi", "agy"]);
         assert_eq!(
-            preferred.agent_source(),
+            source,
             Some(ConfigLayerSource::WorkSetting { work_id: task })
         );
     }
@@ -1715,6 +1735,8 @@ mod tests {
                 .unwrap()
                 .config
                 .agent_entries()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
         };
         let personal = layer(
             ConfigSource::Personal,
@@ -1763,7 +1785,10 @@ mod tests {
         );
         let review = Skill::named("review");
         let narrowed = resolve_layers(std::slice::from_ref(&fallback), Some(&review)).unwrap();
-        assert_eq!(narrowed.config.agent_entries(), ["codex"]);
+        assert_eq!(
+            narrowed.config.agent_entries().collect::<Vec<_>>(),
+            ["codex"]
+        );
         assert_eq!(narrowed.settings["agent"].value.as_str(), Some("codex"));
         let reasons = |resolved: &super::ResolvedSettings| -> Vec<(String, String)> {
             resolved.settings["agent"]
@@ -1789,7 +1814,7 @@ mod tests {
             "agent: pi",
         );
         let resolved = resolve_layers(&[personal, pinned], None).unwrap();
-        assert_eq!(resolved.config.agent_entries(), ["pi"]);
+        assert_eq!(resolved.config.agent_entries().collect::<Vec<_>>(), ["pi"]);
         let reasons: Vec<_> = resolved.settings["agent"]
             .candidates
             .iter()
@@ -1843,6 +1868,8 @@ mod tests {
                 .unwrap()
                 .config
                 .agent_entries()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
         };
         assert_eq!(order(None), ["codex", "claude"]);
         assert_eq!(order(Some(&Skill::named("implement"))), ["claude"]);
@@ -2129,7 +2156,10 @@ mod tests {
         );
         my_work.path = super::work_locator(&WorkId::personal_root());
         let resolved = resolve_layers(&[file.clone(), my_work.clone()], None).unwrap();
-        assert_eq!(resolved.config.agent_entries(), ["codex", "claude", "pi"]);
+        assert_eq!(
+            resolved.config.agent_entries().collect::<Vec<_>>(),
+            ["codex", "claude", "pi"]
+        );
         assert_eq!(resolved.config.chrome, Some(true));
 
         my_work.value = serde_yaml_ng::from_str("yolo: null").unwrap();

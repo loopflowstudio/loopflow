@@ -1147,20 +1147,10 @@ struct WorkDesktopTests {
             _ = try layers.find(text: "Read-only")
 
             let initial = try await transport.routing(for: task)
-            try await transport.preferAgent("codex:personal", for: "review", in: root.id)
-            try await transport.preferAgent("claude:leaf", for: "review", in: task)
-            let leaf = try await transport.routing(for: task)
-            #expect(leaf["review"] == .resolved(agentOrder: AgentOrder(order: ["claude:leaf"], pinned: false),
-                                               source: .workSetting(workId: task)))
-            try await transport.preferAgent(nil, for: "review", in: task)
-            let cleared = try await transport.routing(for: task)
-            #expect(cleared["review"] == .resolved(agentOrder: AgentOrder(order: ["codex:personal"], pinned: false),
-                                                  source: .personalRoot))
-
             let router = WorkRoutingMatrixView(window: workWindow, work: task)
             _ = try router.inspect().find(text: "Settings & Routing")
             #expect(throws: (any Error).self) { try router.inspect().find(button: "Scope · Record one Run") }
-            let missingUsage = try await workWindow.store.transport.usage(for: task)
+            let missingUsage = try await transport.usage(for: task)
             #expect(missingUsage == nil)
             let teamTable = WorkRoutingTable(window: workWindow, routes: initial, usage: missingUsage, edit: { _ in })
             let unpriced = try teamTable.inspect()
@@ -1174,8 +1164,9 @@ struct WorkDesktopTests {
             _ = try unpriced.find(text: "invalid agent: unknown")
             _ = try unpriced.find(text: "Total spend · —")
 
-            let usage = try await workWindow.store.transport.usage(for: root.id)
-            let routes = try await workWindow.store.transport.routing(for: root.id)
+            let usage = try await transport.usage(for: root.id)
+            try await transport.preferAgent("codex:personal", for: "review", in: root.id)
+            let routes = try await transport.routing(for: root.id)
             var edited: String?
             let table = WorkRoutingTable(window: workWindow, routes: routes, usage: usage, edit: { edited = $0 })
             let content = try table.inspect()

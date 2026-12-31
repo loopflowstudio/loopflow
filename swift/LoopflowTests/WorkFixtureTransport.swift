@@ -1070,35 +1070,19 @@ extension WorkFixtureTransport {
     func routing(for work: WorkId) throws -> [String: SkillRoute] {
         callCount += 1
         if let error = failures[.routing] { throw error }
-        guard let leaf = works[work] else { throw FixtureError.missingWork }
-        let chain = Array(sequence(first: leaf) { $0.parentId.flatMap { self.works[$0] } })
-        var routes = routingSeed
-        for (skill, route) in routingSeed {
-            switch route {
-            case .resolved(_, .repoFile(let repo)):
-                if !chain.contains(where: { $0.id == repo }) { routes[skill] = .unselected }
-                else { continue } // A preference can't replace the shared file's pin.
-            case .resolved(_, .workSetting(let owner)) where !chain.contains(where: { $0.id == owner }):
-                routes[skill] = .unselected
-            default: break
-            }
-            let key = "skill.\(skill).agent"
-            for node in chain {
-                guard case .set(.string(let name)) = routeChanges[node.id]?[key] else { continue }
-                let source: ConfigLayerSource = node.kind == .personalRoot ? .personalRoot : .workSetting(workId: node.id)
-                let order = AgentOrder(order: [name], pinned: false)
-                routes[skill] = .resolved(agentOrder: order, source: source)
-                break
-            }
+        guard let node = works[work] else { throw FixtureError.missingWork }
+        let personal = node.kind == .personalRoot
+        var routes = personal ? routingSeed.mapValues { _ in SkillRoute.unselected } : routingSeed
+        let source: ConfigLayerSource = personal ? .personalRoot : .workSetting(workId: work)
+        for skill in routingSeed.keys {
+            guard case .set(.string(let name)) = routeChanges[work]?["skill.\(skill).agent"] else { continue }
+            routes[skill] = .resolved(agentOrder: AgentOrder(order: [name], pinned: false), source: source)
         }
         return routes
     }
 
     func preferAgent(_ agent: String?, for skill: String, in work: WorkId) throws {
-        callCount += 1
-        guard works[work] != nil else { throw FixtureError.missingWork }
-        // The layer breakdown combines pins and preferences under one key.
-        routeChanges[work, default: [:]]["skill.\(skill).agent"] = agent.map { .set(value: .string($0)) } ?? .cleared
+        _ = try setSetting(agent, for: "skill.\(skill).agent", in: work)
     }
 
     func usage(for work: WorkId) throws -> UsageReport? {

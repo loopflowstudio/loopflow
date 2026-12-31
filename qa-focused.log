@@ -1,0 +1,770 @@
+[0/1] Planning build
+Building for debugging...
+[0/5] Write swift-version--58304C5D6DBC2206.txt
+[1/4] Linking LoopflowMac
+[2/4] Applying LoopflowMac
+[4/5] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/c3c5ce-move-remaining-notice/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1559:24: warning: no calls to throwing functions occur within 'try' expression
+1557 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1558 |             }
+1559 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1560 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1561 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/c3c5ce-move-remaining-notice/swift/LoopflowTests/TerminalFeedbackTests.swift:146:13: warning: no calls to throwing functions occur within 'try' expression
+144 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+145 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+146 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+147 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+148 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/c3c5ce-move-remaining-notice/swift/LoopflowTests/TerminalFeedbackTests.swift:151:13: warning: no calls to throwing functions occur within 'try' expression
+149 |         }
+150 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+151 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+152 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+153 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/c3c5ce-move-remaining-notice/swift/LoopflowTests/TerminalFeedbackTests.swift:239:13: warning: no calls to throwing functions occur within 'try' expression
+237 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+238 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+239 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+240 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+241 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/c3c5ce-move-remaining-notice/swift/LoopflowTests/TerminalFeedbackTests.swift:244:13: warning: no calls to throwing functions occur within 'try' expression
+242 |         }
+243 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+244 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+245 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+246 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+Build complete! (7.74s)
+Test Suite 'Selected tests' started at 2026-12-30 17:15:38.390.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-30 17:15:38.391.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-30 17:15:38.391.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-30 17:15:38.391.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite PendingChangesTests started.
+◇ Suite MobileReadyTests started.
+◇ Suite WorkDesktopNavigationTests started.
+◇ Suite ServerClientTests started.
+◇ Suite "Design discipline" started.
+◇ Suite FailureTextTests started.
+◇ Suite DesktopCheckpointSteerTests started.
+◇ Suite WorkDesktopTests started.
+◇ Suite "Desktop semantic colors" started.
+◇ Test diagnosticHoverRestartsExpiryOnlyForTheCurrentEvent() started.
+◇ Test refusedCompleteDropsQueuedUndoEvenWithARevision(advanced:) started.
+◇ Suite WorkReviewTests started.
+◇ Test unassignClearsLocalControlsUntilRefreshed() started.
+◇ Test aFailureThatOutlastsALostLinkPostsOnceItReturns() started.
+◇ Suite DesignRatchetTests started.
+◇ Test completionUsesWorkIdentityForOrderingAndPreviews() started.
+◇ Test unknownLaunchOutcomeStillPostsANotice() started.
+◇ Test crossBoundChatOpensTheWorkspaceOwnersPageAndForksOnTheSessionMachine() started.
+◇ Test checkoutRefusalSurvivesReceiptDismissalUntilAnExplicitRetry() started.
+◇ Test mismatchedWriteAndReadKeepThePinUntilAnExactTerminalOutcome() started.
+◇ Test aReadPostsOnlyWhenItTurnsIntoAFailureOverALiveLink() started.
+◇ Test refusedLaunchRollsBackInlineEvenWithARevision(auto:) started.
+◇ Test recoveryRunsOncePerReturnUntilForget() started.
+◇ Test modifierReleaseCommitsWithTerminalOrWebFocus(focus:) started.
+◇ Test fileLinksSelectTheReportedCheckoutAndUpdateOneHistoryEntry() started.
+◇ Test filtersUseLiveExecutionEvenWhenATerminalIsAvailable() started.
+◇ Suite WorkStoreTests started.
+◇ Test aConditionStandsUnderEventsUntilItEnds() started.
+◇ Test sidebarBatchUnattendAndUndoYieldToTextTerminalAndWebFocus() started.
+◇ Test aFailedLocalSaveNeverDispatchesTheChoice() started.
+◇ Test linkReturnRetriesFailedReadbackWithoutAWaitingReport() started.
+◇ Test aURLRefusalDoesNotResend(_:) started.
+◇ Test workTreeOmitsSetAsideSubtreesUntilStandingIsUnknown() started.
+◇ Test pauseRollsBackOrWaitsForBothPartsOfThePhoneReading(reply:) started.
+◇ Test fileLinksRevealLocalFoldersAndOutsideFilesWithoutLeavingThePage() started.
+◇ Test liveChoiceAfterWaitingDoesNotLetARefusalSettleTheFirstAttempt() started.
+◇ Test "A checkpoint a parent's Session answers is Working" started.
+◇ Test unreadableOrForeignPinsBlockWritesAndForgetInvalidatesCallbacks() started.
+◇ Test phoneReadyReceivesAndAnswersAnExactCheckpoint() started.
+◇ Test "Font sizes, padding, spacing and radii use design tokens" started.
+◇ Test aReadingNeverGivesWayToOneReadEarlier() started.
+◇ Test reconnectReadsWhileWriteIsStalledAndDismissalSurvivesTheLateFailure() started.
+◇ Test cancellingRefreshWhileAwayKeepsTheNextWorkReading() started.
+◇ Test doneLoadsEndedWorkOnDemandAndRestoresSidebarPreferences() started.
+◇ Test cachedAndUnreachableReportsKeepTheCheckpointWithoutEnablingReply() started.
+◇ Test sidebarDropsPersistBeforeOpeningTheWork() started.
+◇ Test forgettingQueuedReadingsTreatsMachineIDsAsOpaque() started.
+◇ Test aLostLinkSendsAgainUnderTheSameRequestID(_:) started.
+◇ Test "Phone views draw buttons, states and spacing from the shared design" started.
+◇ Test "Desktop and Mobile Work views compose strictly from shared Design controls" started.
+◇ Test retirementHidesOnlyTheSelectedNoteUntilAReadingOrRefusal() started.
+◇ Test reconnectWaitsForAReadingEvenWhenTheQuestionHasNotChanged() started.
+◇ Test sessionPageLinksOpenTheOwnerUnlessAlreadyInScope(bound:) started.
+◇ Test sidebarDropJoinsSavedDraftWithoutOverwritingUnreadableStorage(damaged:) started.
+◇ Test heldWorkAsksNothing() started.
+◇ Test "Failure callouts preserve guidance and diagnostics" started.
+◇ Test forgetDuringBackoffStopsRetryAndUndo() started.
+◇ Test "Serif is reserved for reading pages and repository titles" started.
+◇ Test revisionsCoverOnlyWhenEveryDomainIsReached() started.
+◇ Test aChangeWaitsForEveryLiveReadingOfItsMachine() started.
+◇ Test "Ghostty routes terminal focus through GhosttyMetalView.requestFocus" started.
+◇ Test "The design module owns visuals independently of app and renderer modules" started.
+◇ Test pauseOnlyLabelsTheVisibleRun() started.
+◇ Test departureDuringWaitingReadChecksAgainOnceAndKeepsTheNewQuestionIndependent() started.
+◇ Test flatPreferencesMigrateToOneWindowWithSharedShellTabs() started.
+◇ Test mixedDropsKeepTheOpenActionAndTheDiagnostic() started.
+◇ Test "Shared and app views draw buttons from LoopflowButtonStyle" started.
+◇ Test unopenedStepLeavesItsDropWithTheWork(endsBeforeOpen:) started.
+◇ Test legacyPagesAndWindowRatiosSurviveRelaunch() started.
+◇ Test unknownCompleteChecksWorkWithoutSendingUndo(code:) started.
+◇ Test undoSettlesWhileTheFirstRefreshIsStillPending(refused:) started.
+◇ Test refusalsKeepTheDiagnosticOutOfTheLead() started.
+◇ Test "No view draws a leading-edge stripe" started.
+◇ Test historyRestoresPaneAndScrollAndKeepsRecentsOnANewBranch() started.
+◇ Test needsMeUsesLiveFleetEvidenceAndRollsUpCollapsedBranches() started.
+◇ Test completeThenUndo(commitBeforeDrop:) started.
+◇ Test unconfirmedSaveRestoresDraftThenRereads(cancelled:) started.
+◇ Test "Work frame composition uses the scaffold and framed panes" started.
+◇ Test "LoopflowMac draws every empty or failed pane as StateView" started.
+◇ Test "Plain UI strings omit Markdown backticks" started.
+◇ Test aRunWaitsForTheFirstPlanningReadingThatCoversIt() started.
+◇ Test unboundPageWithoutAnOwnerLeavesSessionFilesOpen() started.
+◇ Test reselectingTheCurrentPlaceKeepsTargetAndFocus() started.
+◇ Test historyCapsVisitsAndDeduplicatesRecentTargets() started.
+◇ Test "A running Run with a blocked landing is Waiting" started.
+◇ Test batchLifecycleKeepsOnlySuccessfulCompletionsForUndo() started.
+◇ Test aNewEventReplacesTheLastAndARefreshedOneRestarts() started.
+◇ Test sessionCheckoutNarrowsLiveWorkspacesAndFallsBackWhenEnded(ended:) started.
+◇ Test workspaceSessionsKeepLocalMembershipAndPreferThePrimaryChat() started.
+◇ Test chatQueuesPageChoicesWithTheWorkspaceOwner(sessionBound:) started.
+◇ Test waitingShortcutVisitsCheckpointAndLandingOnSeparateMachines() started.
+◇ Test boundChatReviewsAnUnboundWorkspaceFromEveryPlace() started.
+◇ Test rejectedSidebarDropsLeaveNoImageBehind() started.
+◇ Test case passing 1 argument advanced → false to refusedCompleteDropsQueuedUndoEvenWithARevision(advanced:) started.
+◇ Test repositoryScopePreservesSavedProjectsSpelling() started.
+◇ Test lateWaitingCannotEraseAnAcceptedAnswer() started.
+◇ Test "Shared and app views set every font from the ramp" started.
+◇ Test case passing 1 argument auto → false to refusedLaunchRollsBackInlineEvenWithARevision(auto:) started.
+◇ Test case passing 1 argument auto → true to refusedLaunchRollsBackInlineEvenWithARevision(auto:) started.
+◇ Test case passing 1 argument focus → .web to modifierReleaseCommitsWithTerminalOrWebFocus(focus:) started.
+◇ Test checkpointCardKeepsHeightStableWhenSendingFitsInline(_:) started.
+◇ Test terminalLinksProbeTheSessionsMachineAndKeepTheLine() started.
+◇ Test case passing 1 argument advanced → true to refusedCompleteDropsQueuedUndoEvenWithARevision(advanced:) started.
+◇ Test case passing 1 argument focus → .terminal to modifierReleaseCommitsWithTerminalOrWebFocus(focus:) started.
+◇ Test case passing 1 argument reply → .accepted to pauseRollsBackOrWaitsForBothPartsOfThePhoneReading(reply:) started.
+◇ Test "Reference themes retain selection contrast and link ink" started.
+◇ Test case passing 1 argument reply → .refused to pauseRollsBackOrWaitsForBothPartsOfThePhoneReading(reply:) started.
+◇ Test chatAndTerminalPathsOpenTheSameLineOnTheSessionsMachine() started.
+◇ Test workListRowsUseTheReportedWordAndOmitIdleStatus() started.
+◇ Test "Invalid opacity reports an error and clamps row and cursor colors" started.
+◇ Test "Raising and lowering a row changes its ground without resetting its label" started.
+◇ Test case passing 1 argument reply → .refusedAfterPlanningAdvanced to pauseRollsBackOrWaitsForBothPartsOfThePhoneReading(reply:) started.
+◇ Test "InputField owns SwiftUI text input with one external Mobile selection tint caller" started.
+◇ Test case passing 1 argument code → Code(rawValue: -999) to aURLRefusalDoesNotResend(_:) started.
+◇ Test runningWorkWithoutAskCountsAsMoving() started.
+◇ Test case passing 1 argument code → Code(rawValue: -1013) to aURLRefusalDoesNotResend(_:) started.
+◇ Test case passing 1 argument code → Code(rawValue: -1202) to aURLRefusalDoesNotResend(_:) started.
+◇ Test case passing 1 argument code → Code(rawValue: -1000) to aURLRefusalDoesNotResend(_:) started.
+◇ Test routingAndSpendRetryIndependently() started.
+◇ Test "Status wording, selection and focus survive every appearance" started.
+◇ Test "A raised surface that matches body text names every failing ink" started.
+◇ Test "Unreadable headings name shared grounds once in surface order" started.
+◇ Test "Selection, focus, links and failures have independent roles" started.
+◇ Test "A list row inherits the list ground or publishes its own surface" started.
+◇ Test chatWorkLinkOpensTheWorkOrItsExactSession() started.
+◇ Test "Terminal and app failures name both colors and show the measured contrast before the minimum" started.
+◇ Test "The Notice panel fits short events and wraps long diagnostics within its window" started.
+◇ Test "Matching diff fills report each unreadable ink once" started.
+◇ Test onlyClosedAndLiveSessionsAreWakeableButUnknownIsNot() started.
+◇ Test errorOriginDeterminesWhereTheSameStringAppears() started.
+◇ Test linkLossDependsOnTheCauseEvenWithDiagnostics(_:) started.
+◇ Test "Neutral buttons step farther from rest on hover and press" started.
+◇ Test "Link failures name only link grounds and group matching colors" started.
+◇ Test "Selection visibility groups identical stages and tints in surface order" started.
+◇ Test singleLinePresentationKeepsTheDiagnosticVerbatim() started.
+◇ Test remountingRunRowReusesItsReadUntilTheRunAdvances() started.
+◇ Test noticeKeepsTheLeadAndVerbatimDiagnosticSeparate() started.
+◇ Test switchingPagesDetachesHiddenTerminalsButKeepsPaneLayout() started.
+◇ Test "A stage shared with a sheet or bordered surface reports each failure once" started.
+◇ Test commandWClosesTheWindowWithoutChangingAttendance() started.
+◇ Test "An opaque row merges distinct grounds while keeping each failing status ink" started.
+◇ Test case passing 1 argument error → RegistryQueryError(failure: Loopflow.FailureText.sentence("Server disconnected; refresh state before retrying a command", machine: Optional("Connection reset by peer")), loss: Optional(Loopflow.LinkLoss.disconnected)) to aLostLinkSendsAgainUnderTheSameRequestID(_:) started.
+◇ Test windowAlertKeepsSignalsAndRetries() started.
+◇ Test "Composer publishes the well over its inherited ground only when focused" started.
+◇ Test workspacePageWatchesOnlyMountedSessions(location:) started.
+◇ Test retainedPromptStaysInItsPane() started.
+◇ Test "A notice in a separate host paints the presenting window’s palette" started.
+◇ Test case passing 1 argument damaged → false to sidebarDropJoinsSavedDraftWithoutOverwritingUnreadableStorage(damaged:) started.
+◇ Test terminalReadsHolderViewersAndUsesSeparateAttachment() started.
+◇ Test case passing 1 argument damaged → true to sidebarDropJoinsSavedDraftWithoutOverwritingUnreadableStorage(damaged:) started.
+➜ Test mountedTerminalKeepsItsSurfaceAndFocusThroughFleetLoss() skipped: "Optional display-session diagnostic"
+◇ Test workspaceActionsFollowTheReportedCheckoutAndHideUnsupportedCommands() started.
+◇ Test paneNoticesCarryToneAndMachineText() started.
+◇ Test "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument bound → true to sessionPageLinksOpenTheOwnerUnlessAlreadyInScope(bound:) started.
+◇ Test case passing 1 argument bound → false to sessionPageLinksOpenTheOwnerUnlessAlreadyInScope(bound:) started.
+◇ Test "Only the selected row on a sheet or bordered surface fails contrast" started.
+◇ Test "A selected diff line groups identical stages and keeps the well separate" started.
+◇ Test "Loopflow Dark and Terracotta retain the measured pane lift" started.
+◇ Test "Tertiary text names both insets and groups matching blends" started.
+◇ Test onlyLocalUncertaintyOrAnInconclusiveMachineAnswerLeavesAWriteUnconfirmed() started.
+◇ Test "Contrast dark distinguishes pane focus by its outline" started.
+◇ Test portfolioAndMachineHealthFollowLiveReports() started.
+◇ Test "An opaque selection reports one selected ink failure across all Desktop backgrounds" started.
+◇ Test workPageShowsProofAndRefreshesOnExecutionChange() started.
+◇ Test unavailableWatchPreservesRegistryGuidance() started.
+◇ Test "A clear shape leaves the stage fallback relative to the inner palette" started.
+◇ Test workPageRetryReopensAFailedSessionFeed() started.
+◇ Test sessionTerminalFailureOffersReattach() started.
+◇ Test workspaceFacetLinksOnlyValidWebAddresses(address:valid:) started.
+◇ Test subtreeSteerPreviewsBothMachinesAndRetractsBeforeClaim() started.
+◇ Test case passing 1 argument endsBeforeOpen → false to unopenedStepLeavesItsDropWithTheWork(endsBeforeOpen:) started.
+◇ Test checkpointReceiptSurvivesNavigationAndReadsTheExactGeneration() started.
+◇ Test case passing 1 argument endsBeforeOpen → true to unopenedStepLeavesItsDropWithTheWork(endsBeforeOpen:) started.
+◇ Test workPageReservesTheComposerForChatBeforeItsTranscriptOpens() started.
+◇ Test case passing 1 argument refused → false to undoSettlesWhileTheFirstRefreshIsStillPending(refused:) started.
+◇ Test case passing 1 argument code → "new_code" to unknownCompleteChecksWorkWithoutSendingUndo(code:) started.
+◇ Test sessionTerminalPostConnectReattach(loss:) started.
+◇ Test workflowAndShellSeparateDiagnostics() started.
+◇ Test case passing 1 argument refused → true to undoSettlesWhileTheFirstRefreshIsStillPending(refused:) started.
+◇ Test chatModeLeavesTheTerminalUnattachedAndRetainsItAcrossToggles() started.
+◇ Test onlyLiveUnboundLocalSessionsCanBind() started.
+◇ Test case passing 1 argument commitBeforeDrop → false to completeThenUndo(commitBeforeDrop:) started.
+➜ Test retryFleetRestartsTerminatedSessionWatch() skipped: "Optional display-session diagnostic"
+◇ Test case passing 1 argument code → "outcome_unknown" to unknownCompleteChecksWorkWithoutSendingUndo(code:) started.
+◇ Test failedSteerKeepsTheNextDropAndRestoresNotesOnlyOnRefusal(failure:) started.
+◇ Test openingTheTerminalOfAParkedSessionReachesTheMachine() started.
+◇ Test revisitingAWorkspaceKeepsTheSelectedConversationWithoutOpeningThePrimary() started.
+◇ Test routingUsesPositionalProvenanceAndRendersProducerSpend() started.
+◇ Test case passing 1 argument cancelled → false to unconfirmedSaveRestoresDraftThenRereads(cancelled:) started.
+◇ Test case passing 1 argument commitBeforeDrop → true to completeThenUndo(commitBeforeDrop:) started.
+◇ Test briefKeepsCleanAndFailedFeedsDistinctEvenWithMatchingTitles() started.
+◇ Test workPageNamesTheInterruptedSessionAndSeparatesTheFailure(failed:) started.
+◇ Test case passing 1 argument cancelled → true to unconfirmedSaveRestoresDraftThenRereads(cancelled:) started.
+◇ Test machineHealthDistinguishesCachedFromUnreachable() started.
+◇ Test case passing 1 argument error → Error Domain=NSURLErrorDomain Code=-1009 "(null)" to aLostLinkSendsAgainUnderTheSameRequestID(_:) started.
+◇ Test case passing 1 argument error → Error Domain=NSURLErrorDomain Code=-1005 "(null)" to aLostLinkSendsAgainUnderTheSameRequestID(_:) started.
+◇ Test case passing 1 argument error → Error Domain=NSURLErrorDomain Code=-1004 "(null)" to aLostLinkSendsAgainUnderTheSameRequestID(_:) started.
+◇ Test refusedSteerKeepsItsDraftAndTarget() started.
+◇ Test case passing 1 argument error → Error Domain=NSURLErrorDomain Code=-1003 "(null)" to aLostLinkSendsAgainUnderTheSameRequestID(_:) started.
+◇ Test case passing 1 argument error → Error Domain=NSPOSIXErrorDomain Code=54 "Connection reset by peer" to aLostLinkSendsAgainUnderTheSameRequestID(_:) started.
+◇ Test case passing 1 argument error → Error Domain=NSURLErrorDomain Code=-1006 "(null)" to aLostLinkSendsAgainUnderTheSameRequestID(_:) started.
+◇ Test browsingAndChangingAttendanceAreIndependent() started.
+◇ Test case passing 1 argument error → Error Domain=NSURLErrorDomain Code=-1001 "(null)" to aLostLinkSendsAgainUnderTheSameRequestID(_:) started.
+◇ Test steerReplyLeavesAReplacementDraftIntact(replacement:) started.
+◇ Test case passing 1 argument ended → true to sessionCheckoutNarrowsLiveWorkspacesAndFallsBackWhenEnded(ended:) started.
+◇ Test case passing 1 argument sessionBound → false to chatQueuesPageChoicesWithTheWorkspaceOwner(sessionBound:) started.
+◇ Test reopenedWorkReturnsToOpenMergedAcrossReloadsAndOutsideReopens() started.
+◇ Test case passing 1 argument ended → false to sessionCheckoutNarrowsLiveWorkspacesAndFallsBackWhenEnded(ended:) started.
+◇ Test case passing 1 argument sessionBound → true to chatQueuesPageChoicesWithTheWorkspaceOwner(sessionBound:) started.
+◇ Test failedMachineLeavesSyncedLandingsVisibleAndDoesNotMeanEmpty() started.
+◇ Test reviewRestoresLegacyPreferencesAndPreciseSelections() started.
+◇ Test answeringClearsWaitingEvenWhenReviewReloadFails() started.
+◇ Test sessionCheckpointAddsAnUnwalkedPageWithoutAnnouncingWaiting() started.
+◇ Test countsMatchReviewedBaselines() started.
+◇ Test reviewKeepsEachMachinesPagesUntilItAnswersOrLeaves() started.
+◇ Test followUpKeepsTheNoteAndFallsBackToTheRepositoryWithoutStartingARun() started.
+◇ Test pageArrivesAtFragmentAndChangesItInPlace() started.
+◇ Test waveMergesByWorkWithoutReorderingAndKeepsPagesOnTheirMachine() started.
+◇ Test terminalInsertsOnlyIntoAReadyPrompt() started.
+◇ Test unnamedAwayPeerKeepsRetryWhenPhoneLinkWouldStayQuiet() started.
+◇ Test repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork(remote:) started.
+◇ Test wideReviewReadsTheSelectedMachineAndWorkspaceWhenPathsCollide() started.
+◇ Test countsOnlyNotesForThisPage() started.
+◇ Test completingTheCursorKeepsDetailAndDoesNotSkipNewerLandings() started.
+◇ Test openOnlyPageStillOffersEarlierAndDisablesCompletionOffline() started.
+◇ Test retainedPageReturnsToLandingAndRetrySuppliesRevertCommit() started.
+◇ Test landedLinksKeepTheHeaderSeparateFromTheSummary(pr:valid:) started.
+◇ Test rewrittenPageRestoresTheLivePanel() started.
+◇ Test confirmedChangesStandUntilTheWorkListCatchesUp() started.
+◇ Test narrowReviewOpensLandedWorkAndReturnsToTheWaveList() started.
+◇ Test aCompletedCursorCanReturnAsTheLastLandingOnAnEarlierPage() started.
+◇ Test onlyAcceptedInsertionsConsumeNotesAndMarks() started.
+◇ Test olderLandingReadsRemoteProofAndCreatesOnlyAfterConfirmation() started.
+◇ Test confirmedMergesRespectTimeIdTiesAndTheLoadedTail() started.
+◇ Test queuedNotesNameTheDestinationWhenKnown() started.
+◇ Test reviewTracksThePageQueueWithoutReloading(fromWave:unbound:) started.
+◇ Test pageAnnouncesStatusAndMetadataOnce(waiting:machine:value:) started.
+◇ Test inlineCompletionKeepsSelectionAndUndoRestoresTheOpenGroup() started.
+◇ Test terminalCountsBothPageAndChangesNotes() started.
+◇ Test terminalLineFlattensTheEntireDraftAndLeavesRoomToType() started.
+◇ Test reviewPageNavigatesToAnchorsAndHandsOffWebLinks() started.
+◇ Test anAttendWaitsForItsMachineToReadItLive() started.
+◇ Test cachedAndPreparedSessionsAreReadableWithoutCountingAsLive() started.
+◇ Test releasingWritesOnlyPublishesChanges() started.
+◇ Test expandedSidebarReusesRowsAcrossNavigation() started.
+◇ Test retryRestartsBothObservationStreams() started.
+◇ Test unnamedMachinesStayReadableAcrossCacheAndDesktop() started.
+◇ Test openReportCanArriveBeforeTheAcknowledgement() started.
+◇ Test successfulReadsRestoreTheTreeOnRelaunchAndPreferencesSurvive() started.
+◇ Test freshnessWithoutAHeldReport() started.
+◇ Test setAsideChangesWithoutNewMachineReportsSurviveRelaunch() started.
+◇ Test snapshotNormalizesNamesAndDiscardsLegacyMachineLabels() started.
+◇ Test failedFirstAttendDropsTheGuessWithoutAKnownOwner(code:) started.
+◇ Test sessionHandingBackItsTurnDoesNotMakeWorkReady() started.
+◇ Test corruptFilesAreRemovedWithoutCallingTransport() started.
+◇ Test machineFrameRefreshesPortfolioFiltersOnce() started.
+◇ Test unversionedAnswersLeaveNothingToHold() started.
+◇ Test attendanceReceiptsLeaveNavigationAloneWithoutFleetTicks() started.
+◇ Test refusedUnattendRestoresOnlyAttendance(navigateToPortfolio:) started.
+◇ Test attendedWorkSurvivesAnUnreachableFirstFrameAndUnattendYieldsToTheOwner() started.
+◇ Test refusedUnattendRestoresOnlyAnUncoveredAttend(coveredDuringWrite:) started.
+◇ Test planningOnlySnapshotIsDistinctFromLegacyCache() started.
+◇ Test supersededRequestsCannotChangeTheLatestWrite() started.
+◇ Test cachedAtDatesTheHeldState() started.
+◇ Test cachedTreePaintsBeforeAnyTransportCallAndMachinesChangeIndependently() started.
+◇ Test firstAttendRequiresTheAnsweringMachineForUnattend() started.
+◇ Test unconfirmedUnattendKeepsTheGuessUntilTheOwnerReports(local:) started.
+◇ Test case passing 1 argument name → "Loopflow Dark" to "Reference themes retain selection contrast and link ink" started.
+◇ Test case passing 1 argument name → "Loopflow Light" to "Reference themes retain selection contrast and link ink" started.
+◇ Test case passing 1 argument name → "Terracotta" to "Reference themes retain selection contrast and link ink" started.
+◇ Test case passing 1 argument density → .compact to checkpointCardKeepsHeightStableWhenSendingFitsInline(_:) started.
+◇ Test case passing 2 arguments invalid → -0.2, limit → 0.0 to "Invalid opacity reports an error and clamps row and cursor colors" started.
+◇ Test case passing 2 arguments invalid → 1.5, limit → 1.0 to "Invalid opacity reports an error and clamps row and cursor colors" started.
+◇ Test case passing 1 argument theme → .light to "Status wording, selection and focus survive every appearance" started.
+◇ Test case passing 2 arguments theme → "Loopflow Light", stageNames → "stage, background, surface" to "Unreadable headings name shared grounds once in surface order" started.
+◇ Test case passing 1 argument theme → .dark to "Status wording, selection and focus survive every appearance" started.
+◇ Test case passing 1 argument theme → .lightImport to "Status wording, selection and focus survive every appearance" started.
+◇ Test case passing 2 arguments theme → "Loopflow Dark", stageNames → "stage, background" to "Unreadable headings name shared grounds once in surface order" started.
+◇ Test case passing 1 argument theme → .darkImport to "Status wording, selection and focus survive every appearance" started.
+◇ Test case passing 2 arguments theme → "Folio", stageNames → "stage, surface" to "Unreadable headings name shared grounds once in surface order" started.
+◇ Test case passing 1 argument theme → .bundled to "Status wording, selection and focus survive every appearance" started.
+◇ Test case passing 1 argument dark → false to "Selection, focus, links and failures have independent roles" started.
+◇ Test case passing 1 argument dark → true to "Selection, focus, links and failures have independent roles" started.
+◇ Test case passing 1 argument loss → .disconnected to linkLossDependsOnTheCauseEvenWithDiagnostics(_:) started.
+◇ Test case passing 1 argument theme → "Loopflow Dark" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Loopflow Light" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Arcade" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Arcade Day" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Contrast" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Contrast Light" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Fig" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Fig Leaf" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Fjord" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Fjord Light" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Folio" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Folio Night" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Graphite" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Graphite Light" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Moss" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Moss Light" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Signal" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Signal Light" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument dark → false to "A stage shared with a sheet or bordered surface reports each failure once" started.
+◇ Test case passing 1 argument theme → "Sorbet" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument dark → true to "A stage shared with a sheet or bordered surface reports each failure once" started.
+◇ Test case passing 1 argument theme → "Sorbet Day" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Tannin" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Tannin Light" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Terracotta" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Terracotta Light" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument focused → false to "Composer publishes the well over its inherited ground only when focused" started.
+◇ Test case passing 1 argument focused → true to "Composer publishes the well over its inherited ground only when focused" started.
+◇ Test case passing 1 argument location → .sameWorkspace to workspacePageWatchesOnlyMountedSessions(location:) started.
+◇ Test case passing 1 argument location → .siblingWorkspace to workspacePageWatchesOnlyMountedSessions(location:) started.
+◇ Test case passing 1 argument location → .noWorkspace to workspacePageWatchesOnlyMountedSessions(location:) started.
+◇ Test case passing 1 argument theme → "Loopflow Dark" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Loopflow Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Arcade" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Arcade Day" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Contrast" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Contrast Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Fig" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Fig Leaf" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Fjord" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Fjord Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument dark → false to "Only the selected row on a sheet or bordered surface fails contrast" started.
+◇ Test case passing 1 argument theme → "Folio" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument dark → true to "Only the selected row on a sheet or bordered surface fails contrast" started.
+◇ Test case passing 1 argument theme → "Folio Night" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Graphite" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Graphite Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument name → "Loopflow Dark" to "Loopflow Dark and Terracotta retain the measured pane lift" started.
+◇ Test case passing 1 argument theme → "Moss" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Moss Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument name → "Terracotta" to "Loopflow Dark and Terracotta retain the measured pane lift" started.
+◇ Test case passing 1 argument theme → "Signal" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Signal Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Sorbet" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Sorbet Day" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Tannin" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Tannin Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Terracotta" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Terracotta Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "171924/CAD2EF" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "FFF4DF/34291F" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "330909/FFEEDD" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "404040/808080" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "747474/FFFFFF" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "888888/000000" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 2 arguments address → "HTTPS://github.com/team/repo/pull/43", valid → true to workspaceFacetLinksOnlyValidWebAddresses(address:valid:) started.
+◇ Test case passing 2 arguments address → "https://user@example.com", valid → false to workspaceFacetLinksOnlyValidWebAddresses(address:valid:) started.
+◇ Test case passing 1 argument loss → .relayExit to sessionTerminalPostConnectReattach(loss:) started.
+◇ Test case passing 1 argument loss → .statusLoss to sessionTerminalPostConnectReattach(loss:) started.
+◇ Test case passing 1 argument loss → .ended(nil) to sessionTerminalPostConnectReattach(loss:) started.
+◇ Test case passing 1 argument failure → "unavailable" to failedSteerKeepsTheNextDropAndRestoresNotesOnlyOnRefusal(failure:) started.
+◇ Test case passing 1 argument failure → "outcome_unknown" to failedSteerKeepsTheNextDropAndRestoresNotesOnlyOnRefusal(failure:) started.
+◇ Test case passing 1 argument failure → "unknown_code" to failedSteerKeepsTheNextDropAndRestoresNotesOnlyOnRefusal(failure:) started.
+◇ Test case passing 1 argument loss → .ended(Optional(LoopflowMac.ServerConnectionReading.Close.replaced)) to sessionTerminalPostConnectReattach(loss:) started.
+◇ Test case passing 1 argument loss → .ended(Optional(LoopflowMac.ServerConnectionReading.Close.retired)) to sessionTerminalPostConnectReattach(loss:) started.
+◇ Test case passing 1 argument failed → false to workPageNamesTheInterruptedSessionAndSeparatesTheFailure(failed:) started.
+◇ Test case passing 1 argument failed → true to workPageNamesTheInterruptedSessionAndSeparatesTheFailure(failed:) started.
+◇ Test case passing 1 argument replacement → "Check again" to steerReplyLeavesAReplacementDraftIntact(replacement:) started.
+◇ Test case passing 1 argument replacement → "Check again
+
+with the new input" to steerReplyLeavesAReplacementDraftIntact(replacement:) started.
+◇ Test case passing 1 argument remote → true to repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork(remote:) started.
+◇ Test case passing 1 argument remote → false to repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork(remote:) started.
+◇ Test case passing 2 arguments pr → "https://github.com/team/repo/pull/42", valid → true to landedLinksKeepTheHeaderSeparateFromTheSummary(pr:valid:) started.
+◇ Test case passing 2 arguments pr → "https://user@github.com/team/repo/pull/42", valid → false to landedLinksKeepTheHeaderSeparateFromTheSummary(pr:valid:) started.
+◇ Test case passing 2 arguments pr → "mailto:team@example.com", valid → false to landedLinksKeepTheHeaderSeparateFromTheSummary(pr:valid:) started.
+◇ Test case passing 2 arguments pr → "file:///tmp/test", valid → false to landedLinksKeepTheHeaderSeparateFromTheSummary(pr:valid:) started.
+◇ Test case passing 2 arguments fromWave → false, unbound → false to reviewTracksThePageQueueWithoutReloading(fromWave:unbound:) started.
+◇ Test case passing 2 arguments fromWave → true, unbound → false to reviewTracksThePageQueueWithoutReloading(fromWave:unbound:) started.
+◇ Test case passing 2 arguments fromWave → true, unbound → true to reviewTracksThePageQueueWithoutReloading(fromWave:unbound:) started.
+◇ Test case passing 3 arguments waiting → true, machine → "", value → "Waiting" to pageAnnouncesStatusAndMetadataOnce(waiting:machine:value:) started.
+◇ Test case passing 3 arguments waiting → true, machine → "Studio Mac", value → "Waiting · Studio Mac" to pageAnnouncesStatusAndMetadataOnce(waiting:machine:value:) started.
+◇ Test case passing 3 arguments waiting → false, machine → "Studio Mac", value → "Studio Mac" to pageAnnouncesStatusAndMetadataOnce(waiting:machine:value:) started.
+◇ Test case passing 3 arguments waiting → false, machine → "", value → "" to pageAnnouncesStatusAndMetadataOnce(waiting:machine:value:) started.
+◇ Test case passing 1 argument code → .unavailable to failedFirstAttendDropsTheGuessWithoutAKnownOwner(code:) started.
+◇ Test case passing 1 argument code → .outcomeUnknown to failedFirstAttendDropsTheGuessWithoutAKnownOwner(code:) started.
+◇ Test case passing 1 argument navigateToPortfolio → false to refusedUnattendRestoresOnlyAttendance(navigateToPortfolio:) started.
+◇ Test case passing 1 argument navigateToPortfolio → true to refusedUnattendRestoresOnlyAttendance(navigateToPortfolio:) started.
+◇ Test case passing 1 argument coveredDuringWrite → false to refusedUnattendRestoresOnlyAnUncoveredAttend(coveredDuringWrite:) started.
+◇ Test case passing 1 argument coveredDuringWrite → true to refusedUnattendRestoresOnlyAnUncoveredAttend(coveredDuringWrite:) started.
+◇ Test case passing 1 argument local → true to unconfirmedUnattendKeepsTheGuessUntilTheOwnerReports(local:) started.
+◇ Test case passing 1 argument local → false to unconfirmedUnattendKeepsTheGuessUntilTheOwnerReports(local:) started.
+✔ Test "Reference themes retain selection contrast and link ink" with 3 test cases passed after 0.060 seconds.
+✔ Test "Invalid opacity reports an error and clamps row and cursor colors" with 2 test cases passed after 0.060 seconds.
+✔ Test "A raised surface that matches body text names every failing ink" passed after 0.060 seconds.
+✔ Test "Unreadable headings name shared grounds once in surface order" with 3 test cases passed after 0.060 seconds.
+✔ Test "Selection, focus, links and failures have independent roles" with 2 test cases passed after 0.060 seconds.
+✔ Test "Terminal and app failures name both colors and show the measured contrast before the minimum" passed after 0.060 seconds.
+✔ Test "Matching diff fills report each unreadable ink once" passed after 0.060 seconds.
+✔ Test "Link failures name only link grounds and group matching colors" passed after 0.060 seconds.
+✔ Test "Selection visibility groups identical stages and tints in surface order" passed after 0.060 seconds.
+✔ Test "Neutral buttons step farther from rest on hover and press" with 24 test cases passed after 0.060 seconds.
+✔ Test singleLinePresentationKeepsTheDiagnosticVerbatim() passed after 0.060 seconds.
+✔ Test noticeKeepsTheLeadAndVerbatimDiagnosticSeparate() passed after 0.060 seconds.
+✔ Test "A stage shared with a sheet or bordered surface reports each failure once" with 2 test cases passed after 0.060 seconds.
+✔ Test "An opaque row merges distinct grounds while keeping each failing status ink" passed after 0.060 seconds.
+✔ Test errorOriginDeterminesWhereTheSameStringAppears() passed after 0.060 seconds.
+✔ Test "Only the selected row on a sheet or bordered surface fails contrast" with 2 test cases passed after 0.060 seconds.
+✔ Test "Tertiary text names both insets and groups matching blends" passed after 0.060 seconds.
+✔ Test "A selected diff line groups identical stages and keeps the well separate" passed after 0.060 seconds.
+✔ Test "Loopflow Dark and Terracotta retain the measured pane lift" with 2 test cases passed after 0.060 seconds.
+✔ Test onlyLocalUncertaintyOrAnInconclusiveMachineAnswerLeavesAWriteUnconfirmed() passed after 0.060 seconds.
+✔ Test "Contrast dark distinguishes pane focus by its outline" passed after 0.060 seconds.
+✔ Test "An opaque selection reports one selected ink failure across all Desktop backgrounds" passed after 0.060 seconds.
+✔ Test unavailableWatchPreservesRegistryGuidance() passed after 0.060 seconds.
+✔ Test "Ghostty routes terminal focus through GhosttyMetalView.requestFocus" passed after 0.062 seconds.
+◇ Test case passing 1 argument loss → .unanswered to linkLossDependsOnTheCauseEvenWithDiagnostics(_:) started.
+✔ Test checkoutRefusalSurvivesReceiptDismissalUntilAnExplicitRetry() passed after 0.063 seconds.
+✔ Test aFailedLocalSaveNeverDispatchesTheChoice() passed after 0.063 seconds.
+✔ Suite FailureTextTests passed after 0.063 seconds.
+◇ Test case passing 1 argument loss → .handshakeExpired to linkLossDependsOnTheCauseEvenWithDiagnostics(_:) started.
+✔ Test linkLossDependsOnTheCauseEvenWithDiagnostics(_:) with 3 test cases passed after 0.062 seconds.
+◇ Test linkLossExcludesClientCloseAndServerReplies() started.
+✔ Test linkLossExcludesClientCloseAndServerReplies() passed after 0.001 seconds.
+◇ Test expiredTransferReportsTheTimeoutThatClosedTheCarrier() started.
+✔ Test expiredTransferReportsTheTimeoutThatClosedTheCarrier() passed after 0.001 seconds.
+◇ Test reopeningRepositoriesSharesOnlyThePendingAgentDiscovery() started.
+✔ Test reopeningRepositoriesSharesOnlyThePendingAgentDiscovery() passed after 0.001 seconds.
+◇ Test workRecoversBeforeBaselineAndConfirmsAnUnchangedReadingAfterReopen() started.
+✔ Test "Text and indicators retain contrast on actual composited surfaces" with 30 test cases passed after 0.068 seconds.
+✔ Test "The design module owns visuals independently of app and renderer modules" passed after 0.101 seconds.
+✔ Test countsMatchReviewedBaselines() passed after 0.102 seconds.
+✔ Suite DesignRatchetTests passed after 0.105 seconds.
+✔ Test "LoopflowMac draws every empty or failed pane as StateView" passed after 0.125 seconds.
+✔ Test "Phone views draw buttons, states and spacing from the shared design" passed after 0.161 seconds.
+✔ Test "Desktop and Mobile Work views compose strictly from shared Design controls" passed after 0.207 seconds.
+✔ Test "Serif is reserved for reading pages and repository titles" passed after 0.226 seconds.
+✔ Test "Shared and app views draw buttons from LoopflowButtonStyle" passed after 0.230 seconds.
+✔ Test "Plain UI strings omit Markdown backticks" passed after 0.269 seconds.
+✔ Test workListRowsUseTheReportedWordAndOmitIdleStatus() passed after 0.408 seconds.
+✔ Test "Raising and lowering a row changes its ground without resetting its label" passed after 0.463 seconds.
+✔ Test "Status wording, selection and focus survive every appearance" with 5 test cases passed after 0.635 seconds.
+✔ Test "A list row inherits the list ground or publishes its own surface" passed after 0.636 seconds.
+✔ Test "The Notice panel fits short events and wraps long diagnostics within its window" passed after 0.643 seconds.
+✘ Test phoneReadyReceivesAndAnswersAnExactCheckpoint() recorded an issue at BuiltLf.swift:33:13: Expectation failed: (FileManager.default → <NSFileManager: 0x103088510>).isExecutableFile(atPath: path → "/Users/jack/.lf/workspaces/loopflow-306e2db2/c3c5ce-move-remaining-notice/target/debug/lf")
+↳ Build with cargo build -p loopflow --bin lf
+✘ Test phoneReadyReceivesAndAnswersAnExactCheckpoint() failed after 0.658 seconds with 1 issue.
+✔ Test "Composer publishes the well over its inherited ground only when focused" with 2 test cases passed after 0.672 seconds.
+✔ Test "A notice in a separate host paints the presenting window’s palette" passed after 0.721 seconds.
+✔ Test "A clear shape leaves the stage fallback relative to the inner palette" passed after 0.854 seconds.
+✔ Suite "Desktop semantic colors" passed after 0.855 seconds.
+[GhosttyManager] CoreVideo display link unavailable (-6661); using timer rendering
+✔ Test "Shared and app views set every font from the ramp" passed after 1.066 seconds.
+✔ Test workRecoversBeforeBaselineAndConfirmsAnUnchangedReadingAfterReopen() passed after 1.012 seconds.
+◇ Test persistentWatchRecyclesAStallAndStopsOnTypedRefusal() started.
+✔ Test "Font sizes, padding, spacing and radii use design tokens" passed after 1.258 seconds.
+✔ Test "No view draws a leading-edge stripe" passed after 1.297 seconds.
+✔ Test landedLinksKeepTheHeaderSeparateFromTheSummary(pr:valid:) with 4 test cases passed after 1.316 seconds.
+✔ Test persistentWatchRecyclesAStallAndStopsOnTypedRefusal() passed after 0.327 seconds.
+◇ Test persistentWatchFinishesOnTerminalFailure(reason:) started.
+◇ Test case passing 1 argument reason → "incompatible" to persistentWatchFinishesOnTerminalFailure(reason:) started.
+◇ Test case passing 1 argument reason → "bad DTO" to persistentWatchFinishesOnTerminalFailure(reason:) started.
+◇ Test case passing 1 argument reason → "close" to persistentWatchFinishesOnTerminalFailure(reason:) started.
+✔ Test pageAnnouncesStatusAndMetadataOnce(waiting:machine:value:) with 4 test cases passed after 1.409 seconds.
+✔ Test persistentWatchFinishesOnTerminalFailure(reason:) with 3 test cases passed after 0.047 seconds.
+◇ Test sixWorkPanesUseOneFleetSubscription() started.
+✔ Test fileLinksRevealLocalFoldersAndOutsideFilesWithoutLeavingThePage() passed after 1.603 seconds.
+✔ Test "A checkpoint a parent's Session answers is Working" passed after 1.966 seconds.
+✔ Test heldWorkAsksNothing() passed after 2.003 seconds.
+✔ Test historyRestoresPaneAndScrollAndKeepsRecentsOnANewBranch() passed after 2.070 seconds.
+✔ Test needsMeUsesLiveFleetEvidenceAndRollsUpCollapsedBranches() passed after 2.073 seconds.
+✔ Test "Work frame composition uses the scaffold and framed panes" passed after 2.088 seconds.
+✔ Test "A running Run with a blocked landing is Waiting" passed after 2.088 seconds.
+✔ Test workspaceSessionsKeepLocalMembershipAndPreferThePrimaryChat() passed after 2.090 seconds.
+✔ Test "InputField owns SwiftUI text input with one external Mobile selection tint caller" passed after 2.173 seconds.
+✔ Test runningWorkWithoutAskCountsAsMoving() passed after 2.204 seconds.
+✔ Test "Failure callouts preserve guidance and diagnostics" passed after 2.321 seconds.
+✔ Suite "Design discipline" passed after 2.321 seconds.
+✔ Test modifierReleaseCommitsWithTerminalOrWebFocus(focus:) with 2 test cases passed after 2.325 seconds.
+✔ Test unnamedMachinesStayReadableAcrossCacheAndDesktop() passed after 2.512 seconds.
+✔ Test sessionHandingBackItsTurnDoesNotMakeWorkReady() passed after 2.517 seconds.
+✔ Test corruptFilesAreRemovedWithoutCallingTransport() passed after 2.518 seconds.
+✔ Test machineFrameRefreshesPortfolioFiltersOnce() passed after 2.743 seconds.
+✔ Test linkReturnRetriesFailedReadbackWithoutAWaitingReport() passed after 2.764 seconds.
+✔ Test flatPreferencesMigrateToOneWindowWithSharedShellTabs() passed after 2.765 seconds.
+✔ Test legacyPagesAndWindowRatiosSurviveRelaunch() passed after 2.766 seconds.
+✔ Test unboundPageWithoutAnOwnerLeavesSessionFilesOpen() passed after 2.766 seconds.
+✔ Test historyCapsVisitsAndDeduplicatesRecentTargets() passed after 2.766 seconds.
+✔ Test repositoryScopePreservesSavedProjectsSpelling() passed after 2.767 seconds.
+◇ Test case passing 1 argument density → .comfortable to checkpointCardKeepsHeightStableWhenSendingFitsInline(_:) started.
+✔ Test onlyClosedAndLiveSessionsAreWakeableButUnknownIsNot() passed after 2.767 seconds.
+✔ Test switchingPagesDetachesHiddenTerminalsButKeepsPaneLayout() passed after 2.767 seconds.
+✔ Test aFailureThatOutlastsALostLinkPostsOnceItReturns() passed after 2.768 seconds.
+✔ Test aConditionStandsUnderEventsUntilItEnds() passed after 2.768 seconds.
+✔ Test recoveryRunsOncePerReturnUntilForget() passed after 2.768 seconds.
+✔ Test windowAlertKeepsSignalsAndRetries() passed after 2.767 seconds.
+✔ Test paneNoticesCarryToneAndMachineText() passed after 2.767 seconds.
+✔ Test filtersUseLiveExecutionEvenWhenATerminalIsAvailable() passed after 2.768 seconds.
+✔ Test diagnosticHoverRestartsExpiryOnlyForTheCurrentEvent() passed after 2.769 seconds.
+✔ Test workspaceFacetLinksOnlyValidWebAddresses(address:valid:) with 2 test cases passed after 2.821 seconds.
+✔ Test briefKeepsCleanAndFailedFeedsDistinctEvenWithMatchingTitles() passed after 2.848 seconds.
+✔ Test machineHealthDistinguishesCachedFromUnreachable() passed after 2.848 seconds.
+✔ Test reviewRestoresLegacyPreferencesAndPreciseSelections() passed after 2.848 seconds.
+✔ Test followUpKeepsTheNoteAndFallsBackToTheRepositoryWithoutStartingARun() passed after 2.848 seconds.
+✔ Test unnamedAwayPeerKeepsRetryWhenPhoneLinkWouldStayQuiet() passed after 2.848 seconds.
+✔ Test countsOnlyNotesForThisPage() passed after 2.848 seconds.
+✔ Test aCompletedCursorCanReturnAsTheLastLandingOnAnEarlierPage() passed after 2.849 seconds.
+✔ Test confirmedMergesRespectTimeIdTiesAndTheLoadedTail() passed after 2.849 seconds.
+✔ Test queuedNotesNameTheDestinationWhenKnown() passed after 2.849 seconds.
+✔ Test terminalCountsBothPageAndChangesNotes() passed after 2.849 seconds.
+✔ Test freshnessWithoutAHeldReport() passed after 2.848 seconds.
+✔ Test expandedSidebarReusesRowsAcrossNavigation() passed after 2.848 seconds.
+✔ Test snapshotNormalizesNamesAndDiscardsLegacyMachineLabels() passed after 2.848 seconds.
+✔ Test releasingWritesOnlyPublishesChanges() passed after 2.849 seconds.
+✔ Test terminalLineFlattensTheEntireDraftAndLeavesRoomToType() passed after 2.849 seconds.
+✔ Test unversionedAnswersLeaveNothingToHold() passed after 2.858 seconds.
+✔ Test cachedAtDatesTheHeldState() passed after 2.866 seconds.
+✔ Test workTreeOmitsSetAsideSubtreesUntilStandingIsUnknown() passed after 2.869 seconds.
+✔ Test supersededRequestsCannotChangeTheLatestWrite() passed after 2.866 seconds.
+✔ Test planningOnlySnapshotIsDistinctFromLegacyCache() passed after 2.875 seconds.
+✔ Test aReadPostsOnlyWhenItTurnsIntoAFailureOverALiveLink() passed after 2.991 seconds.
+✔ Test aReadingNeverGivesWayToOneReadEarlier() passed after 3.066 seconds.
+✔ Test cachedAndUnreachableReportsKeepTheCheckpointWithoutEnablingReply() passed after 3.066 seconds.
+✔ Test unreadableOrForeignPinsBlockWritesAndForgetInvalidatesCallbacks() passed after 3.123 seconds.
+✔ Test forgettingQueuedReadingsTreatsMachineIDsAsOpaque() passed after 3.123 seconds.
+✔ Test reconnectWaitsForAReadingEvenWhenTheQuestionHasNotChanged() passed after 3.123 seconds.
+✔ Test revisionsCoverOnlyWhenEveryDomainIsReached() passed after 3.123 seconds.
+✔ Test forgetDuringBackoffStopsRetryAndUndo() passed after 3.123 seconds.
+✔ Test sessionPageLinksOpenTheOwnerUnlessAlreadyInScope(bound:) with 2 test cases passed after 3.123 seconds.
+✔ Test pauseOnlyLabelsTheVisibleRun() passed after 3.123 seconds.
+✔ Test unknownCompleteChecksWorkWithoutSendingUndo(code:) with 2 test cases passed after 3.123 seconds.
+✔ Test aNewEventReplacesTheLastAndARefreshedOneRestarts() passed after 3.123 seconds.
+✔ Test liveChoiceAfterWaitingDoesNotLetARefusalSettleTheFirstAttempt() passed after 3.124 seconds.
+✔ Test mismatchedWriteAndReadKeepThePinUntilAnExactTerminalOutcome() passed after 3.125 seconds.
+✔ Test departureDuringWaitingReadChecksAgainOnceAndKeepsTheNewQuestionIndependent() passed after 3.126 seconds.
+✔ Test onlyAcceptedInsertionsConsumeNotesAndMarks() passed after 3.256 seconds.
+✔ Test reconnectReadsWhileWriteIsStalledAndDismissalSurvivesTheLateFailure() passed after 3.321 seconds.
+✔ Test workPageReservesTheComposerForChatBeforeItsTranscriptOpens() passed after 3.357 seconds.
+✔ Test crossBoundChatOpensTheWorkspaceOwnersPageAndForksOnTheSessionMachine() passed after 3.372 seconds.
+✔ Test lateWaitingCannotEraseAnAcceptedAnswer() passed after 3.440 seconds.
+✔ Test checkpointCardKeepsHeightStableWhenSendingFitsInline(_:) with 2 test cases passed after 3.440 seconds.
+✘ Suite MobileReadyTests failed after 3.441 seconds with 1 issue.
+◇ Test checkpointCardWrapsReceiptCleanlyWhenNarrowAndPreservesAction() started.
+✔ Test sessionCheckoutNarrowsLiveWorkspacesAndFallsBackWhenEnded(ended:) with 2 test cases passed after 3.468 seconds.
+✔ Test failedFirstAttendDropsTheGuessWithoutAKnownOwner(code:) with 2 test cases passed after 3.627 seconds.
+✔ Test checkpointCardWrapsReceiptCleanlyWhenNarrowAndPreservesAction() passed after 0.219 seconds.
+◇ Test workCheckpointDockReadsRunWhenDetailStartsEmptyAndPreservesOfflineAndStaleStates() started.
+✔ Test cancellingRefreshWhileAwayKeepsTheNextWorkReading() passed after 3.686 seconds.
+✔ Test sidebarDropsPersistBeforeOpeningTheWork() passed after 4.362 seconds.
+✔ Test reviewKeepsEachMachinesPagesUntilItAnswersOrLeaves() passed after 4.385 seconds.
+✘ Test pageArrivesAtFragmentAndChangesItInPlace() recorded an issue at OffscreenSnapshotHarnessTests.swift:20:29: Expectation failed: (ContinuousClock.now → Instant(_value: 1209783.570403458 seconds)) < (deadline → Instant(_value: 1209783.0778988332 seconds))
+↳ Timed out: embedded review page 
+✘ Test pageArrivesAtFragmentAndChangesItInPlace() failed after 6.568 seconds with 1 issue.
+✔ Test routingAndSpendRetryIndependently() passed after 6.571 seconds.
+✔ Test pauseRollsBackOrWaitsForBothPartsOfThePhoneReading(reply:) with 3 test cases passed after 7.323 seconds.
+✔ Test cachedAndPreparedSessionsAreReadableWithoutCountingAsLive() passed after 9.742 seconds.
+✔ Test refusedSteerKeepsItsDraftAndTarget() passed after 10.018 seconds.
+✔ Test chatWorkLinkOpensTheWorkOrItsExactSession() passed after 10.342 seconds.
+✔ Test mixedDropsKeepTheOpenActionAndTheDiagnostic() passed after 10.343 seconds.
+✔ Test commandWClosesTheWindowWithoutChangingAttendance() passed after 10.342 seconds.
+✔ Test routingUsesPositionalProvenanceAndRendersProducerSpend() passed after 10.478 seconds.
+✔ Test reviewPageNavigatesToAnchorsAndHandsOffWebLinks() passed after 10.566 seconds.
+✔ Test steerReplyLeavesAReplacementDraftIntact(replacement:) with 2 test cases passed after 10.569 seconds.
+✔ Test refusedUnattendRestoresOnlyAttendance(navigateToPortfolio:) with 2 test cases passed after 10.676 seconds.
+✔ Test sixWorkPanesUseOneFleetSubscription() passed after 9.238 seconds.
+◇ Test interactionReceivesItsReadResultAndSQLReceiptTogether(operation:) started.
+◇ Test case passing 1 argument operation → "read" to interactionReceivesItsReadResultAndSQLReceiptTogether(operation:) started.
+✔ Test workflowAndShellSeparateDiagnostics() passed after 10.747 seconds.
+✔ Test successfulReadsRestoreTheTreeOnRelaunchAndPreferencesSurvive() passed after 10.747 seconds.
+✔ Test waitingShortcutVisitsCheckpointAndLandingOnSeparateMachines() passed after 10.758 seconds.
+✔ Test sidebarDropJoinsSavedDraftWithoutOverwritingUnreadableStorage(damaged:) with 2 test cases passed after 10.759 seconds.
+✔ Test unopenedStepLeavesItsDropWithTheWork(endsBeforeOpen:) with 2 test cases passed after 10.760 seconds.
+✔ Test failedSteerKeepsTheNextDropAndRestoresNotesOnlyOnRefusal(failure:) with 3 test cases passed after 10.759 seconds.
+✔ Test setAsideChangesWithoutNewMachineReportsSurviveRelaunch() passed after 10.767 seconds.
+✔ Test workPageNamesTheInterruptedSessionAndSeparatesTheFailure(failed:) with 2 test cases passed after 10.876 seconds.
+✔ Test workspaceActionsFollowTheReportedCheckoutAndHideUnsupportedCommands() passed after 10.903 seconds.
+✔ Test rejectedSidebarDropsLeaveNoImageBehind() passed after 10.964 seconds.
+◇ Test case passing 1 argument operation → "write" to interactionReceivesItsReadResultAndSQLReceiptTogether(operation:) started.
+✔ Test narrowReviewOpensLandedWorkAndReturnsToTheWaveList() passed after 11.062 seconds.
+✔ Test portfolioAndMachineHealthFollowLiveReports() passed after 11.066 seconds.
+✔ Test browsingAndChangingAttendanceAreIndependent() passed after 11.076 seconds.
+✔ Test attendanceReceiptsLeaveNavigationAloneWithoutFleetTicks() passed after 11.081 seconds.
+✔ Test batchLifecycleKeepsOnlySuccessfulCompletionsForUndo() passed after 11.091 seconds.
+✔ Test revisitingAWorkspaceKeepsTheSelectedConversationWithoutOpeningThePrimary() passed after 11.148 seconds.
+✔ Test cachedTreePaintsBeforeAnyTransportCallAndMachinesChangeIndependently() passed after 11.163 seconds.
+◇ Test case passing 1 argument operation → "creation" to interactionReceivesItsReadResultAndSQLReceiptTogether(operation:) started.
+✔ Test onlyLiveUnboundLocalSessionsCanBind() passed after 11.252 seconds.
+✔ Test openReportCanArriveBeforeTheAcknowledgement() passed after 11.251 seconds.
+✔ Test openingTheTerminalOfAParkedSessionReachesTheMachine() passed after 11.253 seconds.
+✔ Test refusedUnattendRestoresOnlyAnUncoveredAttend(coveredDuringWrite:) with 2 test cases passed after 11.252 seconds.
+✔ Test retainedPromptStaysInItsPane() passed after 11.282 seconds.
+✔ Test subtreeSteerPreviewsBothMachinesAndRetractsBeforeClaim() passed after 11.345 seconds.
+✔ Test openOnlyPageStillOffersEarlierAndDisablesCompletionOffline() passed after 11.344 seconds.
+✔ Test firstAttendRequiresTheAnsweringMachineForUnattend() passed after 11.344 seconds.
+✔ Test interactionReceivesItsReadResultAndSQLReceiptTogether(operation:) with 3 test cases passed after 0.728 seconds.
+◇ Test admissionBusyWaitsThenCompletesTheWriteOnce() started.
+✔ Test unconfirmedUnattendKeepsTheGuessUntilTheOwnerReports(local:) with 2 test cases passed after 11.459 seconds.
+✔ Test chatModeLeavesTheTerminalUnattachedAndRetainsItAcrossToggles() passed after 11.529 seconds.
+✔ Test workPageShowsProofAndRefreshesOnExecutionChange() passed after 11.576 seconds.
+✔ Test checkpointReceiptSurvivesNavigationAndReadsTheExactGeneration() passed after 11.576 seconds.
+✔ Test sessionTerminalFailureOffersReattach() passed after 11.602 seconds.
+✔ Test reselectingTheCurrentPlaceKeepsTargetAndFocus() passed after 11.603 seconds.
+✔ Test chatAndTerminalPathsOpenTheSameLineOnTheSessionsMachine() passed after 11.629 seconds.
+✔ Test sessionCheckpointAddsAnUnwalkedPageWithoutAnnouncingWaiting() passed after 11.684 seconds.
+✔ Test answeringClearsWaitingEvenWhenReviewReloadFails() passed after 11.685 seconds.
+✔ Test completingTheCursorKeepsDetailAndDoesNotSkipNewerLandings() passed after 11.685 seconds.
+✔ Test workPageRetryReopensAFailedSessionFeed() passed after 11.827 seconds.
+✔ Test retryRestartsBothObservationStreams() passed after 11.852 seconds.
+✔ Test doneLoadsEndedWorkOnDemandAndRestoresSidebarPreferences() passed after 12.022 seconds.
+✔ Test attendedWorkSurvivesAnUnreachableFirstFrameAndUnattendYieldsToTheOwner() passed after 12.025 seconds.
+✔ Test fileLinksSelectTheReportedCheckoutAndUpdateOneHistoryEntry() passed after 12.090 seconds.
+✔ Test workCheckpointDockReadsRunWhenDetailStartsEmptyAndPreservesOfflineAndStaleStates() passed after 8.486 seconds.
+◇ Test steerButtonSendsNotesAloneAndTakeBackClearsOnlyItsDelivery() started.
+✔ Test wideReviewReadsTheSelectedMachineAndWorkspaceWhenPathsCollide() passed after 12.143 seconds.
+✔ Test anAttendWaitsForItsMachineToReadItLive() passed after 12.186 seconds.
+✔ Suite WorkStoreTests passed after 12.189 seconds.
+✔ Test waveMergesByWorkWithoutReorderingAndKeepsPagesOnTheirMachine() passed after 12.194 seconds.
+✔ Test terminalReadsHolderViewersAndUsesSeparateAttachment() passed after 12.207 seconds.
+✔ Test remountingRunRowReusesItsReadUntilTheRunAdvances() passed after 12.291 seconds.
+✔ Test failedMachineLeavesSyncedLandingsVisibleAndDoesNotMeanEmpty() passed after 12.325 seconds.
+✔ Test terminalInsertsOnlyIntoAReadyPrompt() passed after 12.325 seconds.
+✔ Test sidebarBatchUnattendAndUndoYieldToTextTerminalAndWebFocus() passed after 12.328 seconds.
+✔ Test workspacePageWatchesOnlyMountedSessions(location:) with 3 test cases passed after 12.494 seconds.
+✔ Test reopenedWorkReturnsToOpenMergedAcrossReloadsAndOutsideReopens() passed after 12.494 seconds.
+✔ Test inlineCompletionKeepsSelectionAndUndoRestoresTheOpenGroup() passed after 12.509 seconds.
+✔ Test chatQueuesPageChoicesWithTheWorkspaceOwner(sessionBound:) with 2 test cases passed after 12.592 seconds.
+✔ Test terminalLinksProbeTheSessionsMachineAndKeepTheLine() passed after 12.593 seconds.
+✔ Test olderLandingReadsRemoteProofAndCreatesOnlyAfterConfirmation() passed after 12.591 seconds.
+✔ Test unassignClearsLocalControlsUntilRefreshed() passed after 12.639 seconds.
+✔ Test unknownLaunchOutcomeStillPostsANotice() passed after 12.639 seconds.
+✔ Test aURLRefusalDoesNotResend(_:) with 4 test cases passed after 12.639 seconds.
+✔ Test refusedCompleteDropsQueuedUndoEvenWithARevision(advanced:) with 2 test cases passed after 12.639 seconds.
+✔ Test confirmedChangesStandUntilTheWorkListCatchesUp() passed after 12.637 seconds.
+✔ Test aRunWaitsForTheFirstPlanningReadingThatCoversIt() passed after 12.689 seconds.
+✔ Test unconfirmedSaveRestoresDraftThenRereads(cancelled:) with 2 test cases passed after 12.689 seconds.
+✔ Test aChangeWaitsForEveryLiveReadingOfItsMachine() passed after 12.689 seconds.
+✔ Test completeThenUndo(commitBeforeDrop:) with 2 test cases passed after 12.689 seconds.
+✔ Test completionUsesWorkIdentityForOrderingAndPreviews() passed after 12.738 seconds.
+✔ Test reviewTracksThePageQueueWithoutReloading(fromWave:unbound:) with 3 test cases passed after 12.761 seconds.
+✔ Test rewrittenPageRestoresTheLivePanel() passed after 12.795 seconds.
+✔ Test sessionTerminalPostConnectReattach(loss:) with 5 test cases passed after 12.818 seconds.
+✔ Suite WorkDesktopTests passed after 12.820 seconds.
+✔ Test steerButtonSendsNotesAloneAndTakeBackClearsOnlyItsDelivery() passed after 0.697 seconds.
+◇ Test idleSteerCountsNotesWithoutEnablingSendOrShowingThemInTheReceiptSlot() started.
+✔ Test idleSteerCountsNotesWithoutEnablingSendOrShowingThemInTheReceiptSlot() passed after 0.115 seconds.
+◇ Test steerValidatesImagesAndCombinedByteLimitBeforeDraining() started.
+✔ Test retainedPageReturnsToLandingAndRetrySuppliesRevertCommit() passed after 13.049 seconds.
+✔ Test steerValidatesImagesAndCombinedByteLimitBeforeDraining() passed after 0.095 seconds.
+◇ Test workComposerStabilizesHasDraftAndBusyObservationFlags() started.
+✔ Test aLostLinkSendsAgainUnderTheSameRequestID(_:) with 8 test cases passed after 13.054 seconds.
+✔ Test refusedLaunchRollsBackInlineEvenWithARevision(auto:) with 2 test cases passed after 13.066 seconds.
+✔ Test retirementHidesOnlyTheSelectedNoteUntilAReadingOrRefusal() passed after 13.066 seconds.
+✔ Test undoSettlesWhileTheFirstRefreshIsStillPending(refused:) with 2 test cases passed after 13.066 seconds.
+✔ Test refusalsKeepTheDiagnosticOutOfTheLead() passed after 13.080 seconds.
+✔ Suite PendingChangesTests passed after 13.081 seconds.
+✔ Test workComposerStabilizesHasDraftAndBusyObservationFlags() passed after 0.028 seconds.
+◇ Test sessionSteerFiresZeroPreviewRPCsWhileWorkSteerPreviewsAndClearsOnSwitch() started.
+✔ Test boundChatReviewsAnUnboundWorkspaceFromEveryPlace() passed after 13.215 seconds.
+✔ Suite WorkDesktopNavigationTests passed after 13.216 seconds.
+✔ Test repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork(remote:) with 2 test cases passed after 13.373 seconds.
+✘ Suite WorkReviewTests failed after 13.376 seconds with 1 issue.
+✔ Test sessionSteerFiresZeroPreviewRPCsWhileWorkSteerPreviewsAndClearsOnSwitch() passed after 0.583 seconds.
+✔ Suite DesktopCheckpointSteerTests passed after 13.666 seconds.
+✔ Test admissionBusyWaitsThenCompletesTheWriteOnce() passed after 4.934 seconds.
+◇ Test workSteerWithAnUnreadableSuccessStaysUnconfirmed() started.
+✔ Test workSteerWithAnUnreadableSuccessStaysUnconfirmed() passed after 0.004 seconds.
+◇ Test workSteerRetriesALostLinkWithOneKeyAndStopsOnAnUnconfirmedReply(code:) started.
+◇ Test case passing 1 argument code → "outcome_unknown" to workSteerRetriesALostLinkWithOneKeyAndStopsOnAnUnconfirmedReply(code:) started.
+◇ Test case passing 1 argument code → "unavailable" to workSteerRetriesALostLinkWithOneKeyAndStopsOnAnUnconfirmedReply(code:) started.
+✔ Test workSteerRetriesALostLinkWithOneKeyAndStopsOnAnUnconfirmedReply(code:) with 2 test cases passed after 0.591 seconds.
+◇ Test aDispatchedFailureIsNeverRetried(code:) started.
+◇ Test case passing 1 argument code → "busy" to aDispatchedFailureIsNeverRetried(code:) started.
+◇ Test case passing 1 argument code → "outcome_unknown" to aDispatchedFailureIsNeverRetried(code:) started.
+✔ Test aDispatchedFailureIsNeverRetried(code:) with 2 test cases passed after 0.002 seconds.
+◇ Test aRequestTheServerCannotParseNamesBothBuilds(parse:) started.
+◇ Test case passing 1 argument parse → true to aRequestTheServerCannotParseNamesBothBuilds(parse:) started.
+◇ Test case passing 1 argument parse → false to aRequestTheServerCannotParseNamesBothBuilds(parse:) started.
+✔ Test aRequestTheServerCannotParseNamesBothBuilds(parse:) with 2 test cases passed after 0.002 seconds.
+◇ Test cancelledReadSendsCancelDropsLateAnswerAndKeepsTheConnection() started.
+✔ Test cancelledReadSendsCancelDropsLateAnswerAndKeepsTheConnection() passed after 0.037 seconds.
+◇ Test unansweredReadsExpireThenEndAStalledConnection() started.
+✔ Test unansweredReadsExpireThenEndAStalledConnection() passed after 0.359 seconds.
+◇ Test refusedWriteThrowsItsCodeAndWritesReturnTheirValue() started.
+✔ Test refusedWriteThrowsItsCodeAndWritesReturnTheirValue() passed after 0.004 seconds.
+◇ Test servedReadDeadlineDoesNotExpireWrites() started.
+✔ Test servedReadDeadlineDoesNotExpireWrites() passed after 0.339 seconds.
+◇ Test disconnectFailsEveryPendingRequestAndTheNextReopens() started.
+✔ Test disconnectFailsEveryPendingRequestAndTheNextReopens() passed after 0.004 seconds.
+◇ Test disconnectedWatchResumesItsBaselineAndNewestConfirmation() started.
+✔ Test disconnectedWatchResumesItsBaselineAndNewestConfirmation() passed after 0.204 seconds.
+◇ Test disconnectedWatchKeepsItsQueuedBaselineUntilTheConsumerReadsIt() started.
+✔ Test disconnectedWatchKeepsItsQueuedBaselineUntilTheConsumerReadsIt() passed after 0.766 seconds.
+◇ Test stalledHandshakeFailsWithinTheBoundAndTheNextRequestReopens() started.
+✔ Test stalledHandshakeFailsWithinTheBoundAndTheNextRequestReopens() passed after 10.782 seconds.
+◇ Test delayedBulkReadingKeepsItsPlaceWithoutBlockingOtherRequests() started.
+✔ Test delayedBulkReadingKeepsItsPlaceWithoutBlockingOtherRequests() passed after 0.045 seconds.
+◇ Test bulkAnswersAndOversizeRequestsTravelByTicket() started.
+✔ Test bulkAnswersAndOversizeRequestsTravelByTicket() passed after 0.494 seconds.
+◇ Test oversizedControlResponseIsRefusedEvenWhenItsLastReadContainsTheNewline() started.
+✔ Test oversizedControlResponseIsRefusedEvenWhenItsLastReadContainsTheNewline() passed after 0.023 seconds.
+◇ Test anotherBuildKeepsServingCompatibleReadsAndActions() started.
+✔ Test anotherBuildKeepsServingCompatibleReadsAndActions() passed after 0.001 seconds.
+◇ Test serverEndingASubscriptionFailsItAlone() started.
+✔ Test serverEndingASubscriptionFailsItAlone() passed after 0.001 seconds.
+◇ Test repeatedDiscoveryKeepsSetupGuidanceOutOfServerDiagnostics() started.
+✔ Test repeatedDiscoveryKeepsSetupGuidanceOutOfServerDiagnostics() passed after 0.001 seconds.
+◇ Test visitorReportsStoppedServerAndRecoversOnNextRead() started.
+✔ Test visitorReportsStoppedServerAndRecoversOnNextRead() passed after 0.001 seconds.
+◇ Test failedSetupDoesNotRegisterOnWorkRefresh(unreadyReply:) started.
+◇ Test case passing 1 argument unreadyReply → false to failedSetupDoesNotRegisterOnWorkRefresh(unreadyReply:) started.
+✘ Test failedSetupDoesNotRegisterOnWorkRefresh(unreadyReply:) recorded an issue with 1 argument unreadyReply → false at BuiltLf.swift:33:13: Expectation failed: (FileManager.default → <NSFileManager: 0x103088510>).isExecutableFile(atPath: path → "/Users/jack/.lf/workspaces/loopflow-306e2db2/c3c5ce-move-remaining-notice/target/debug/lf")
+↳ Build with cargo build -p loopflow --bin lf
+◇ Test case passing 1 argument unreadyReply → true to failedSetupDoesNotRegisterOnWorkRefresh(unreadyReply:) started.
+✘ Test failedSetupDoesNotRegisterOnWorkRefresh(unreadyReply:) recorded an issue with 1 argument unreadyReply → true at BuiltLf.swift:33:13: Expectation failed: (FileManager.default → <NSFileManager: 0x103088510>).isExecutableFile(atPath: path → "/Users/jack/.lf/workspaces/loopflow-306e2db2/c3c5ce-move-remaining-notice/target/debug/lf")
+↳ Build with cargo build -p loopflow --bin lf
+✘ Test failedSetupDoesNotRegisterOnWorkRefresh(unreadyReply:) with 2 test cases failed after 0.001 seconds with 2 issues.
+◇ Test rawOperationForwardsJSONPayloadWithRequestId() started.
+✔ Test rawOperationForwardsJSONPayloadWithRequestId() passed after 0.001 seconds.
+✘ Suite ServerClientTests failed after 30.025 seconds with 2 issues.
+✘ Test run with 254 tests in 12 suites failed after 30.025 seconds with 4 issues.

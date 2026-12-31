@@ -1,0 +1,20 @@
+<h1>QA — failure Notices across Desktop and iPhone (c3c5ce)</h1>
+<h2>Result</h2>
+<p>Passed at <code>4f1554f70e</code> (after compress). No code changes were needed.</p>
+<ul>
+<li><b>Boundary check</b>: <code>check_swift_multiplatform_boundaries.py</code> passed.</li>
+<li><b>Focused macOS suite</b> (12 suites): 254 tests. First run had 4 issues. 3 were a missing built <code>lf</code> (<code>BuiltLf.swift</code>). 1 was an offscreen render deadline in <code>WorkReviewTests</code> under load. After <code>cargo build -p loopflow --bin lf</code>, MobileReadyTests, ServerClientTests and WorkReviewTests re-ran green (77 tests).</li>
+<li><b>iPhone Simulator</b>: <code>WorkActionsTests</code> ran 10 tests, 0 failures. That covers the touch-hold recognizer.</li>
+</ul>
+<h2>Rendered iPhone Notice (390 pt)</h2>
+<p>Two-row Notice: sentence over a monospace diagnostic, unclipped, neutral in each theme.</p>
+<img src="screenshots/notice-diagnostic-Loopflow-Dark.png" width="300">
+<img src="screenshots/notice-diagnostic-Loopflow-Light.png" width="300">
+<img src="screenshots/notice-diagnostic-Terracotta.png" width="300">
+<h2>Not reached</h2>
+<ul>
+<li>A real finger on a physical iPhone (hold, then Copy menu). The recognizer behavior is covered by Simulator tests only.</li>
+<li>Desktop screenshots were not re-captured this run. The previous pass (<code>a0934025b4</code>) inspected them, and compress did not touch the views.</li>
+</ul>
+<h2>Still broken</h2>
+<p>Nothing found. The <code>WorkReviewTests</code> offscreen deadline can flake under load.</p>

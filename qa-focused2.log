@@ -1,0 +1,204 @@
+Building for debugging...
+[0/4] Write swift-version--58304C5D6DBC2206.txt
+Build complete! (0.11s)
+Test Suite 'Selected tests' started at 2026-12-30 17:17:09.844.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-30 17:17:09.845.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-30 17:17:09.845.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-30 17:17:09.845.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite MobileReadyTests started.
+◇ Suite WorkReviewTests started.
+◇ Suite ServerClientTests started.
+◇ Test lateWaitingCannotEraseAnAcceptedAnswer() started.
+◇ Test phoneReadyReceivesAndAnswersAnExactCheckpoint() started.
+◇ Test departureDuringWaitingReadChecksAgainOnceAndKeepsTheNewQuestionIndependent() started.
+◇ Test cachedAndUnreachableReportsKeepTheCheckpointWithoutEnablingReply() started.
+◇ Test mismatchedWriteAndReadKeepThePinUntilAnExactTerminalOutcome() started.
+◇ Test filtersUseLiveExecutionEvenWhenATerminalIsAvailable() started.
+◇ Test linkReturnRetriesFailedReadbackWithoutAWaitingReport() started.
+◇ Test reconnectReadsWhileWriteIsStalledAndDismissalSurvivesTheLateFailure() started.
+◇ Test workTreeOmitsSetAsideSubtreesUntilStandingIsUnknown() started.
+◇ Test olderLandingReadsRemoteProofAndCreatesOnlyAfterConfirmation() started.
+◇ Test aFailedLocalSaveNeverDispatchesTheChoice() started.
+◇ Test repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork(remote:) started.
+◇ Test completingTheCursorKeepsDetailAndDoesNotSkipNewerLandings() started.
+◇ Test confirmedChangesStandUntilTheWorkListCatchesUp() started.
+◇ Test unreadableOrForeignPinsBlockWritesAndForgetInvalidatesCallbacks() started.
+◇ Test reviewRestoresLegacyPreferencesAndPreciseSelections() started.
+◇ Test reconnectWaitsForAReadingEvenWhenTheQuestionHasNotChanged() started.
+◇ Test checkoutRefusalSurvivesReceiptDismissalUntilAnExplicitRetry() started.
+◇ Test pageArrivesAtFragmentAndChangesItInPlace() started.
+◇ Test unnamedAwayPeerKeepsRetryWhenPhoneLinkWouldStayQuiet() started.
+◇ Test reviewTracksThePageQueueWithoutReloading(fromWave:unbound:) started.
+◇ Test followUpKeepsTheNoteAndFallsBackToTheRepositoryWithoutStartingARun() started.
+◇ Test waveMergesByWorkWithoutReorderingAndKeepsPagesOnTheirMachine() started.
+◇ Test retainedPageReturnsToLandingAndRetrySuppliesRevertCommit() started.
+◇ Test landedLinksKeepTheHeaderSeparateFromTheSummary(pr:valid:) started.
+◇ Test reviewPageNavigatesToAnchorsAndHandsOffWebLinks() started.
+◇ Test sessionCheckpointAddsAnUnwalkedPageWithoutAnnouncingWaiting() started.
+◇ Test terminalCountsBothPageAndChangesNotes() started.
+◇ Test failedMachineLeavesSyncedLandingsVisibleAndDoesNotMeanEmpty() started.
+◇ Test answeringClearsWaitingEvenWhenReviewReloadFails() started.
+◇ Test narrowReviewOpensLandedWorkAndReturnsToTheWaveList() started.
+◇ Test rewrittenPageRestoresTheLivePanel() started.
+◇ Test liveChoiceAfterWaitingDoesNotLetARefusalSettleTheFirstAttempt() started.
+◇ Test confirmedMergesRespectTimeIdTiesAndTheLoadedTail() started.
+◇ Test aCompletedCursorCanReturnAsTheLastLandingOnAnEarlierPage() started.
+◇ Test pageAnnouncesStatusAndMetadataOnce(waiting:machine:value:) started.
+◇ Test wideReviewReadsTheSelectedMachineAndWorkspaceWhenPathsCollide() started.
+◇ Test countsOnlyNotesForThisPage() started.
+◇ Test queuedNotesNameTheDestinationWhenKnown() started.
+◇ Test case passing 1 argument remote → false to repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork(remote:) started.
+◇ Test case passing 1 argument remote → true to repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork(remote:) started.
+◇ Test onlyAcceptedInsertionsConsumeNotesAndMarks() started.
+◇ Test case passing 2 arguments fromWave → true, unbound → false to reviewTracksThePageQueueWithoutReloading(fromWave:unbound:) started.
+◇ Test case passing 2 arguments fromWave → true, unbound → true to reviewTracksThePageQueueWithoutReloading(fromWave:unbound:) started.
+◇ Test case passing 2 arguments fromWave → false, unbound → false to reviewTracksThePageQueueWithoutReloading(fromWave:unbound:) started.
+◇ Test terminalInsertsOnlyIntoAReadyPrompt() started.
+◇ Test case passing 2 arguments pr → "https://github.com/team/repo/pull/42", valid → true to landedLinksKeepTheHeaderSeparateFromTheSummary(pr:valid:) started.
+◇ Test case passing 2 arguments pr → "file:///tmp/test", valid → false to landedLinksKeepTheHeaderSeparateFromTheSummary(pr:valid:) started.
+◇ Test case passing 2 arguments pr → "https://user@github.com/team/repo/pull/42", valid → false to landedLinksKeepTheHeaderSeparateFromTheSummary(pr:valid:) started.
+◇ Test case passing 2 arguments pr → "mailto:team@example.com", valid → false to landedLinksKeepTheHeaderSeparateFromTheSummary(pr:valid:) started.
+◇ Test openOnlyPageStillOffersEarlierAndDisablesCompletionOffline() started.
+◇ Test case passing 3 arguments waiting → true, machine → "", value → "Waiting" to pageAnnouncesStatusAndMetadataOnce(waiting:machine:value:) started.
+◇ Test case passing 3 arguments waiting → false, machine → "Studio Mac", value → "Studio Mac" to pageAnnouncesStatusAndMetadataOnce(waiting:machine:value:) started.
+◇ Test case passing 3 arguments waiting → false, machine → "", value → "" to pageAnnouncesStatusAndMetadataOnce(waiting:machine:value:) started.
+◇ Test linkLossDependsOnTheCauseEvenWithDiagnostics(_:) started.
+◇ Test case passing 3 arguments waiting → true, machine → "Studio Mac", value → "Waiting · Studio Mac" to pageAnnouncesStatusAndMetadataOnce(waiting:machine:value:) started.
+◇ Test case passing 1 argument loss → .disconnected to linkLossDependsOnTheCauseEvenWithDiagnostics(_:) started.
+◇ Test inlineCompletionKeepsSelectionAndUndoRestoresTheOpenGroup() started.
+◇ Test terminalLineFlattensTheEntireDraftAndLeavesRoomToType() started.
+◇ Test reviewKeepsEachMachinesPagesUntilItAnswersOrLeaves() started.
+◇ Test reopenedWorkReturnsToOpenMergedAcrossReloadsAndOutsideReopens() started.
+◇ Test case passing 1 argument loss → .unanswered to linkLossDependsOnTheCauseEvenWithDiagnostics(_:) started.
+◇ Test case passing 1 argument loss → .handshakeExpired to linkLossDependsOnTheCauseEvenWithDiagnostics(_:) started.
+✔ Test linkLossDependsOnTheCauseEvenWithDiagnostics(_:) with 3 test cases passed after 0.001 seconds.
+◇ Test linkLossExcludesClientCloseAndServerReplies() started.
+✔ Test linkLossExcludesClientCloseAndServerReplies() passed after 0.001 seconds.
+◇ Test expiredTransferReportsTheTimeoutThatClosedTheCarrier() started.
+✔ Test expiredTransferReportsTheTimeoutThatClosedTheCarrier() passed after 0.004 seconds.
+◇ Test reopeningRepositoriesSharesOnlyThePendingAgentDiscovery() started.
+✔ Test reopeningRepositoriesSharesOnlyThePendingAgentDiscovery() passed after 0.001 seconds.
+◇ Test workRecoversBeforeBaselineAndConfirmsAnUnchangedReadingAfterReopen() started.
+✔ Test aFailedLocalSaveNeverDispatchesTheChoice() passed after 0.008 seconds.
+✔ Test checkoutRefusalSurvivesReceiptDismissalUntilAnExplicitRetry() passed after 0.073 seconds.
+✔ Test landedLinksKeepTheHeaderSeparateFromTheSummary(pr:valid:) with 4 test cases passed after 0.389 seconds.
+✔ Test pageAnnouncesStatusAndMetadataOnce(waiting:machine:value:) with 4 test cases passed after 0.474 seconds.
+[GhosttyManager] CoreVideo display link unavailable (-6661); using timer rendering
+✔ Test unnamedAwayPeerKeepsRetryWhenPhoneLinkWouldStayQuiet() passed after 0.535 seconds.
+✔ Test followUpKeepsTheNoteAndFallsBackToTheRepositoryWithoutStartingARun() passed after 0.535 seconds.
+✔ Test linkReturnRetriesFailedReadbackWithoutAWaitingReport() passed after 0.536 seconds.
+✔ Test reviewRestoresLegacyPreferencesAndPreciseSelections() passed after 0.536 seconds.
+✔ Test queuedNotesNameTheDestinationWhenKnown() passed after 0.536 seconds.
+✔ Test confirmedMergesRespectTimeIdTiesAndTheLoadedTail() passed after 0.536 seconds.
+✔ Test terminalCountsBothPageAndChangesNotes() passed after 0.536 seconds.
+✔ Test aCompletedCursorCanReturnAsTheLastLandingOnAnEarlierPage() passed after 0.536 seconds.
+✔ Test terminalLineFlattensTheEntireDraftAndLeavesRoomToType() passed after 0.536 seconds.
+✔ Test countsOnlyNotesForThisPage() passed after 0.536 seconds.
+✔ Test cachedAndUnreachableReportsKeepTheCheckpointWithoutEnablingReply() passed after 0.537 seconds.
+✔ Test workTreeOmitsSetAsideSubtreesUntilStandingIsUnknown() passed after 0.537 seconds.
+✔ Test filtersUseLiveExecutionEvenWhenATerminalIsAvailable() passed after 0.537 seconds.
+✔ Test reconnectWaitsForAReadingEvenWhenTheQuestionHasNotChanged() passed after 0.537 seconds.
+✔ Test unreadableOrForeignPinsBlockWritesAndForgetInvalidatesCallbacks() passed after 0.537 seconds.
+✔ Test onlyAcceptedInsertionsConsumeNotesAndMarks() passed after 0.537 seconds.
+✔ Test reconnectReadsWhileWriteIsStalledAndDismissalSurvivesTheLateFailure() passed after 0.538 seconds.
+✔ Test mismatchedWriteAndReadKeepThePinUntilAnExactTerminalOutcome() passed after 0.816 seconds.
+✔ Test departureDuringWaitingReadChecksAgainOnceAndKeepsTheNewQuestionIndependent() passed after 0.817 seconds.
+✔ Test lateWaitingCannotEraseAnAcceptedAnswer() passed after 0.817 seconds.
+✔ Test liveChoiceAfterWaitingDoesNotLetARefusalSettleTheFirstAttempt() passed after 0.824 seconds.
+✔ Test reviewKeepsEachMachinesPagesUntilItAnswersOrLeaves() passed after 0.900 seconds.
+✔ Test workRecoversBeforeBaselineAndConfirmsAnUnchangedReadingAfterReopen() passed after 0.920 seconds.
+◇ Test persistentWatchRecyclesAStallAndStopsOnTypedRefusal() started.
+✔ Test persistentWatchRecyclesAStallAndStopsOnTypedRefusal() passed after 0.313 seconds.
+◇ Test persistentWatchFinishesOnTerminalFailure(reason:) started.
+◇ Test case passing 1 argument reason → "incompatible" to persistentWatchFinishesOnTerminalFailure(reason:) started.
+◇ Test case passing 1 argument reason → "bad DTO" to persistentWatchFinishesOnTerminalFailure(reason:) started.
+◇ Test case passing 1 argument reason → "close" to persistentWatchFinishesOnTerminalFailure(reason:) started.
+✔ Test persistentWatchFinishesOnTerminalFailure(reason:) with 3 test cases passed after 0.028 seconds.
+◇ Test sixWorkPanesUseOneFleetSubscription() started.
+✔ Test reviewPageNavigatesToAnchorsAndHandsOffWebLinks() passed after 1.362 seconds.
+✔ Test narrowReviewOpensLandedWorkAndReturnsToTheWaveList() passed after 1.404 seconds.
+✔ Test openOnlyPageStillOffersEarlierAndDisablesCompletionOffline() passed after 1.537 seconds.
+✔ Test sessionCheckpointAddsAnUnwalkedPageWithoutAnnouncingWaiting() passed after 1.674 seconds.
+✔ Test pageArrivesAtFragmentAndChangesItInPlace() passed after 1.723 seconds.
+✔ Test answeringClearsWaitingEvenWhenReviewReloadFails() passed after 1.725 seconds.
+✔ Test waveMergesByWorkWithoutReorderingAndKeepsPagesOnTheirMachine() passed after 1.958 seconds.
+✔ Test completingTheCursorKeepsDetailAndDoesNotSkipNewerLandings() passed after 1.972 seconds.
+✔ Test wideReviewReadsTheSelectedMachineAndWorkspaceWhenPathsCollide() passed after 1.973 seconds.
+✔ Test failedMachineLeavesSyncedLandingsVisibleAndDoesNotMeanEmpty() passed after 1.974 seconds.
+✔ Test sixWorkPanesUseOneFleetSubscription() passed after 0.737 seconds.
+◇ Test interactionReceivesItsReadResultAndSQLReceiptTogether(operation:) started.
+◇ Test case passing 1 argument operation → "read" to interactionReceivesItsReadResultAndSQLReceiptTogether(operation:) started.
+✔ Test inlineCompletionKeepsSelectionAndUndoRestoresTheOpenGroup() passed after 2.008 seconds.
+✔ Test reopenedWorkReturnsToOpenMergedAcrossReloadsAndOutsideReopens() passed after 2.011 seconds.
+◇ Test case passing 1 argument operation → "write" to interactionReceivesItsReadResultAndSQLReceiptTogether(operation:) started.
+◇ Test case passing 1 argument operation → "creation" to interactionReceivesItsReadResultAndSQLReceiptTogether(operation:) started.
+✔ Test interactionReceivesItsReadResultAndSQLReceiptTogether(operation:) with 3 test cases passed after 0.096 seconds.
+◇ Test admissionBusyWaitsThenCompletesTheWriteOnce() started.
+✔ Test confirmedChangesStandUntilTheWorkListCatchesUp() passed after 2.194 seconds.
+✔ Test terminalInsertsOnlyIntoAReadyPrompt() passed after 2.198 seconds.
+✔ Test olderLandingReadsRemoteProofAndCreatesOnlyAfterConfirmation() passed after 2.243 seconds.
+✔ Test reviewTracksThePageQueueWithoutReloading(fromWave:unbound:) with 3 test cases passed after 2.286 seconds.
+✔ Test retainedPageReturnsToLandingAndRetrySuppliesRevertCommit() passed after 2.544 seconds.
+✔ Test rewrittenPageRestoresTheLivePanel() passed after 2.706 seconds.
+✔ Test repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork(remote:) with 2 test cases passed after 3.115 seconds.
+✔ Suite WorkReviewTests passed after 3.116 seconds.
+✔ Test admissionBusyWaitsThenCompletesTheWriteOnce() passed after 4.974 seconds.
+◇ Test workSteerWithAnUnreadableSuccessStaysUnconfirmed() started.
+✔ Test workSteerWithAnUnreadableSuccessStaysUnconfirmed() passed after 0.002 seconds.
+◇ Test workSteerRetriesALostLinkWithOneKeyAndStopsOnAnUnconfirmedReply(code:) started.
+◇ Test case passing 1 argument code → "outcome_unknown" to workSteerRetriesALostLinkWithOneKeyAndStopsOnAnUnconfirmedReply(code:) started.
+◇ Test case passing 1 argument code → "unavailable" to workSteerRetriesALostLinkWithOneKeyAndStopsOnAnUnconfirmedReply(code:) started.
+✔ Test workSteerRetriesALostLinkWithOneKeyAndStopsOnAnUnconfirmedReply(code:) with 2 test cases passed after 0.593 seconds.
+◇ Test aDispatchedFailureIsNeverRetried(code:) started.
+◇ Test case passing 1 argument code → "busy" to aDispatchedFailureIsNeverRetried(code:) started.
+◇ Test case passing 1 argument code → "outcome_unknown" to aDispatchedFailureIsNeverRetried(code:) started.
+✔ Test aDispatchedFailureIsNeverRetried(code:) with 2 test cases passed after 0.001 seconds.
+◇ Test aRequestTheServerCannotParseNamesBothBuilds(parse:) started.
+◇ Test case passing 1 argument parse → true to aRequestTheServerCannotParseNamesBothBuilds(parse:) started.
+◇ Test case passing 1 argument parse → false to aRequestTheServerCannotParseNamesBothBuilds(parse:) started.
+✔ Test aRequestTheServerCannotParseNamesBothBuilds(parse:) with 2 test cases passed after 0.001 seconds.
+◇ Test cancelledReadSendsCancelDropsLateAnswerAndKeepsTheConnection() started.
+✔ Test cancelledReadSendsCancelDropsLateAnswerAndKeepsTheConnection() passed after 0.032 seconds.
+◇ Test unansweredReadsExpireThenEndAStalledConnection() started.
+✔ Test unansweredReadsExpireThenEndAStalledConnection() passed after 0.369 seconds.
+◇ Test refusedWriteThrowsItsCodeAndWritesReturnTheirValue() started.
+✔ Test refusedWriteThrowsItsCodeAndWritesReturnTheirValue() passed after 0.001 seconds.
+◇ Test servedReadDeadlineDoesNotExpireWrites() started.
+✔ Test servedReadDeadlineDoesNotExpireWrites() passed after 0.312 seconds.
+◇ Test disconnectFailsEveryPendingRequestAndTheNextReopens() started.
+✔ Test disconnectFailsEveryPendingRequestAndTheNextReopens() passed after 0.001 seconds.
+◇ Test disconnectedWatchResumesItsBaselineAndNewestConfirmation() started.
+✔ Test disconnectedWatchResumesItsBaselineAndNewestConfirmation() passed after 0.120 seconds.
+◇ Test disconnectedWatchKeepsItsQueuedBaselineUntilTheConsumerReadsIt() started.
+✔ Test phoneReadyReceivesAndAnswersAnExactCheckpoint() passed after 9.033 seconds.
+✔ Suite MobileReadyTests passed after 9.034 seconds.
+✔ Test disconnectedWatchKeepsItsQueuedBaselineUntilTheConsumerReadsIt() passed after 0.804 seconds.
+◇ Test stalledHandshakeFailsWithinTheBoundAndTheNextRequestReopens() started.
+✔ Test stalledHandshakeFailsWithinTheBoundAndTheNextRequestReopens() passed after 10.359 seconds.
+◇ Test delayedBulkReadingKeepsItsPlaceWithoutBlockingOtherRequests() started.
+✔ Test delayedBulkReadingKeepsItsPlaceWithoutBlockingOtherRequests() passed after 0.046 seconds.
+◇ Test bulkAnswersAndOversizeRequestsTravelByTicket() started.
+✔ Test bulkAnswersAndOversizeRequestsTravelByTicket() passed after 0.509 seconds.
+◇ Test oversizedControlResponseIsRefusedEvenWhenItsLastReadContainsTheNewline() started.
+✔ Test oversizedControlResponseIsRefusedEvenWhenItsLastReadContainsTheNewline() passed after 0.025 seconds.
+◇ Test anotherBuildKeepsServingCompatibleReadsAndActions() started.
+✔ Test anotherBuildKeepsServingCompatibleReadsAndActions() passed after 0.001 seconds.
+◇ Test serverEndingASubscriptionFailsItAlone() started.
+✔ Test serverEndingASubscriptionFailsItAlone() passed after 0.001 seconds.
+◇ Test repeatedDiscoveryKeepsSetupGuidanceOutOfServerDiagnostics() started.
+✔ Test repeatedDiscoveryKeepsSetupGuidanceOutOfServerDiagnostics() passed after 0.001 seconds.
+◇ Test visitorReportsStoppedServerAndRecoversOnNextRead() started.
+✔ Test visitorReportsStoppedServerAndRecoversOnNextRead() passed after 0.001 seconds.
+◇ Test failedSetupDoesNotRegisterOnWorkRefresh(unreadyReply:) started.
+◇ Test case passing 1 argument unreadyReply → false to failedSetupDoesNotRegisterOnWorkRefresh(unreadyReply:) started.
+◇ Test case passing 1 argument unreadyReply → true to failedSetupDoesNotRegisterOnWorkRefresh(unreadyReply:) started.
+✔ Test failedSetupDoesNotRegisterOnWorkRefresh(unreadyReply:) with 2 test cases passed after 6.624 seconds.
+◇ Test rawOperationForwardsJSONPayloadWithRequestId() started.
+✔ Test rawOperationForwardsJSONPayloadWithRequestId() passed after 0.001 seconds.
+✔ Suite ServerClientTests passed after 26.887 seconds.
+✔ Test run with 77 tests in 3 suites passed after 26.887 seconds.

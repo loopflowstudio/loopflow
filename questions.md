@@ -30,3 +30,8 @@
 5. **New capture lives in `Surface.all`, not `Surface.detailed`.** The
    always-run PNG test cannot see clipping, so the capture is rendered on
    request only. Reversible by moving one line.
+
+6. **Use the existing live title for the Desktop capture.** The full open-children
+   refusal with “Resume after sleep” measures 909 pt in Atkinson 13 against 772 pt
+   available. This keeps the original triage path and drops a fixture edit and
+   asynchronous projection wait. Earlier long-title images remain in scratch.

@@ -62,10 +62,9 @@ Desktop and iPhone share one Notice behavior. One PR on the `desktop` flow.
    panel itself; `WorkPaletteTests.noticeSize` is the panel-path proof.
 2. **Fixture Work naming (`WorkScopes.swift:6`, `WorkStore.swift:327`).**
    `WorkStore.triageFailure` calls `projection.title(for: .work(id))`, which
-   returns `Work.displayName` (`shortName ?? title`). Every Work in
-   `contract_work.json` / `WorkFixtureTransport` sets a short `short_name`, so
-   the new Desktop refusal scene must clear `short_name` and set a realistic
-   long `title` (64 chars) on the fixture Work, then fail `completeWork` via
+   returns `Work.displayName` (`shortName ?? title`). The live stage already
+   clears `short_name`. Its “Resume after sleep” title and the open-children
+   refusal measure 909 pt together, so only `completeWork` needs to fail via
    `WorkFixtureTransport.handleTriageWrites`.
 3. **Refusal sentence length (`rust/loopflow-storage/src/sqlite/children.rs:659`).**
    CoreText measurement (Atkinson Hyperlegible Next 13 pt) against 772 pt text

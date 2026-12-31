@@ -3195,8 +3195,48 @@ fn completion_pending_follows_publication_without_a_retry() {
     let snapshot = super::task_snapshot(&fx.task, |_| false).unwrap();
     assert_eq!(
         snapshot.completion_pending.as_deref(),
-        Some("WORK-1 will complete when PR #1979 merges. After a merge outside Loopflow, run lf work complete WORK-1")
+        Some("WORK-1 will complete when PR #1979 merges")
     );
+}
+
+#[tokio::test]
+async fn completion_on_a_saved_merge_respects_abandonment_and_new_children() {
+    for abandoned in [false, true] {
+        let repo = loopflow_test_support::TestRepo::new();
+        let mut fx = task_fixture_at("WORK-1", repo.path().into()).await;
+        let store = &fx.store.sqlite;
+        let id = fx.task.id.clone();
+        let mut pr = store.active_task_pr(&id).unwrap().unwrap();
+        pr.publication = Some(publication(Some(1979)));
+        store.update_task_pr(&pr).unwrap();
+        store.request_task_completion(&id, None).unwrap().unwrap();
+        let pending = store.task_completion_pending(&id).unwrap();
+        if abandoned {
+            store.abandon_task_now(&id, "cancelled", None).unwrap();
+        } else {
+            store.seed_open_child(&fx.task, "WORK-2");
+        }
+        pr.merge_commit = Some("merged".into());
+        fx.store.settle_task_pr(&pr).await.unwrap();
+        super::reconcile_task_pr(&fx.store, &mut fx.task)
+            .await
+            .unwrap()
+            .unwrap();
+        if abandoned {
+            assert_eq!(
+                fx.store.work_status(&fx.work).await.unwrap(),
+                WorkStatus::Abandoned
+            );
+            assert_eq!(store.task_completion_pending(&id).unwrap(), pending);
+        } else {
+            assert_eq!(
+                fx.store.work_status(&fx.work).await.unwrap(),
+                WorkStatus::Ready
+            );
+            assert_eq!(store.open_task_child_count(&id).unwrap(), 1);
+            assert_eq!(store.task_completion_pending(&id).unwrap(), None);
+        }
+    }
 }
 
 #[test]

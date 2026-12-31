@@ -1,9 +1,7 @@
 //! Task PR delivery: managed-Task resolution, PR copy and range proofs,
 //! merge requests and GitHub observation of the Task's current PR.
 
-use super::{
-    block_on_task, repository_for_task, settle_pending_completion, task_error, task_work_status,
-};
+use super::{block_on_task, repository_for_task, settle_request, task_error, CompletionTrigger};
 use crate::ops::util::git_output;
 use std::fs::{File, OpenOptions};
 use std::path::Path;
@@ -932,7 +930,8 @@ pub async fn settle_task_landing(
         }
         current
     } else {
-        reconcile_task_pr_observation(store, &mut task, crate::ops::pr::PrReadFreshness::Fresh)
+        // The landing must validate its PR number and head before settling.
+        observe_task_pr(store, &mut task, crate::ops::pr::PrReadFreshness::Fresh)
             .await?
             .ok_or_else(|| task_error("landing Task PR disappeared during merge settlement"))?
     };
@@ -955,10 +954,7 @@ pub(super) async fn apply_merged_task_landing(
             landing.pr_number, task.identifier
         )));
     }
-    if task_work_status(store, task).await? == loopflow_model::durable::WorkStatus::Ready {
-        settle_pending_completion(store, task).await?;
-    }
-    Ok(())
+    settle_request(store, task, CompletionTrigger::Merged).await
 }
 
 /// Read the open PR's required checks and classify them for `head_sha`. Returns
@@ -1036,6 +1032,20 @@ fn cached_github_observation(pr: &TaskPr, now: time::OffsetDateTime) -> Option<O
 /// A published PR can reopen on GitHub, clearing its cached `abandoned_at`.
 /// A merge is terminal.
 pub(super) async fn reconcile_task_pr_observation(
+    store: &SharedStore,
+    task: &mut Task,
+    freshness: crate::ops::pr::PrReadFreshness,
+) -> OpsResult<Option<TaskPr>> {
+    let pr = observe_task_pr(store, task, freshness).await?;
+    if pr.as_ref().is_some_and(|pr| pr.phase() == PrPhase::Merged) {
+        if let Err(error) = settle_request(store, task, CompletionTrigger::Merged).await {
+            tracing::warn!(task = %task.id, %error, "could not settle queued completion after merge");
+        }
+    }
+    Ok(pr)
+}
+
+pub(super) async fn observe_task_pr(
     store: &SharedStore,
     task: &mut Task,
     freshness: crate::ops::pr::PrReadFreshness,

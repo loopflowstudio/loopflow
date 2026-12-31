@@ -48,7 +48,7 @@ struct WorkDetailView: View {
                             RexIconButton("bell", window.store.attendanceHelp(work.id)) { window.store.setAttended(true, for: work.id, notices: window.notices) }
                         }
                     }
-                    .disabled(window.triaging || !window.store.canSetAttended(work.id))
+                    .disabled(!window.canChangeAttendance(work.id))
                     if let repository = work.isRepository
                         ? work : window.store.projection.ancestors(of: work.id).first(where: \.isRepository) {
                         WorkMemoryButton(work: work, repository: repository.id, query: query) {

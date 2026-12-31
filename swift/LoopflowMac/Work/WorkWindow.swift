@@ -109,14 +109,6 @@ final class WorkWindow {
         let id = UUID()
         let works: [WorkId]
         let preview: CompletionPreview
-
-        var moveButtonTitle: String {
-            let destination = preview.parents.first?.destination
-            guard preview.parents.allSatisfy({ $0.destination?.id == destination?.id }) else {
-                return "Move Children Up"
-            }
-            return "Move Children to \(destination?.displayName ?? "Top Level")"
-        }
     }
 
     var completing: ChildQuestion?

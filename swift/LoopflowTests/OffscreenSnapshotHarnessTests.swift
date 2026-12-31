@@ -588,7 +588,7 @@ struct OffscreenSnapshotHarnessTests {
                     if [.completeChildren, .completeChildrenFinish, .completeChildrenBatch].contains(surface.scene) {
                         let window = try #require(fixture.page)
                         let sheet = CompleteChildrenSheet(window: window, question: try #require(window.completing))
-                        bitmap = try await renderMounted(sheet, press: nil, visible: sheet.question.moveButtonTitle,
+                        bitmap = try await renderMounted(sheet, press: nil, visible: sheet.question.preview.moveTitle,
                                                          size: size, theme: theme, density: density,
                                                          alsoVisible: surface.scene == .completeChildrenFinish ? "Finish Children" : "Abandon Children")
                     } else if surface.scene == .sessionTerminalFailure {

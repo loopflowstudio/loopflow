@@ -1282,7 +1282,7 @@ If automatic retries stop or the process exits, see
 
 ### Changes show at once
 
-Actions in Desktop (Complete, Abandon, Reopen, Claim, Unassign, Pause, Move, Rename)
+Actions in Desktop (Complete, Reopen, Claim, Unassign, Pause, Move, Rename)
 update the UI on the click, including for remote Machines and the phone. If the
 Machine refuses, the row returns and a Notice explains why for six seconds.
 Use **⌘Z** on Desktop or **Undo** on iOS to reopen a Task completed without
@@ -1316,9 +1316,22 @@ children moved or ended. **⌘Z** reopens the other Tasks completed in that
 batch. If a write fails, the Notice shows the failure. Use `lf work reopen`
 for any completed parent.
 
-On iOS, swipe a parent left and tap **Complete** to choose **Move Children
-Up** or **Abandon Children**. The row stays in place until you choose.
-The Notice then offers **Reopen**.
+On Loopflow Mobile, swipe left and tap **Complete**, choose **Complete Work**
+in `···`, or tap **Complete** in Review’s **Open merged** list. Choose
+**Abandon Work…** in `···` to cancel the Work, close its PRs and delete its
+branches. Mobile always asks before abandoning, even if you move the children
+or the Work has none.
+
+When the phone shows open children, both actions check the Machine first.
+Only completion skips the question for a recorded unmerged PR. The dialog
+names up to five direct children and offers the same choices as Desktop.
+The row stays in place until you choose. Completing a parent this way
+offers **Reopen**. If the check fails, Mobile posts a Notice and writes nothing.
+
+Completing a leaf skips the check and keeps offline queueing and **Undo**.
+If a new child blocks either action, Mobile clears any completion Notice
+and asks again with the updated list. If no children remain, Mobile shows
+the original refusal and stops.
 
 On both platforms **Reopen** restores only the parent. Children stay moved,
 done, or abandoned. You can reopen both done and abandoned Work.
@@ -1644,7 +1657,8 @@ steering and switching Work preserve the terminal grid on your Machine.
   to close any raw terminal and jump to the composer. On a descendant page,
   tap **Open** to go to the owning Work’s **Chat**.
   Under **Open merged**, tap **Complete** to move a row into **Landed**.
-  If children are open, choose **Move Children Up** or **Abandon Children**.
+  If children are open, Mobile checks the Machine and lets you move them
+  up, finish them (when merged), or abandon them.
   Reopening the Work returns it to **Open merged** without reloading Review.
   Tap a merged PR to read its summary, read-only retained pages and receipts,
   or choose **File follow-up** or **Revert…**. **Show earlier** loads older
@@ -1736,11 +1750,13 @@ steering and switching Work preserve the terminal grid on your Machine.
 - **Work actions.** Open the header’s `···` menu for
   **Run**, **Continue**, **Pause**, **Interrupt step**, **Review checkpoint**,
   **Turn Auto on/off**, **Attend** or **Unattend**, **Complete Work**,
-  **Start from…**, and **Abandon Work** (along with any refusal reason)
+  **Start from…**, and **Abandon Work…** (along with any refusal reason)
   alongside Chat activity, **Live tail**, and Session switching. **Auto** runs
   through checkpoints and merges without waiting. **Attend** routes checkpoints
-  to you. Repository Work omits **Complete Work** and **Abandon Work** (and has
-  no **Complete** swipe in the list).
+  to you. Repository Work omits **Complete Work** and **Abandon Work…** (and has
+  no **Complete** swipe in the list). On a parent with open children, both
+  **Complete Work** and **Abandon Work…**
+  [check the Machine for open children](#changes-show-at-once) before settling.
 
   Tap **Pause** and the Work row and **Agents** tile show **Pausing…** without
   a dot. Run controls stay disabled while the request is pending. The Work
@@ -1748,7 +1764,7 @@ steering and switching Work preserve the terminal grid on your Machine.
   reports a new status. A refusal restores the prior status. If the link
   drops, the row shows the last report time.
 - **Undo a completion.** Swipe left on a Work, tap **Complete**, then tap
-  **Undo** (or **Reopen** for a parent whose children moved or were abandoned).
+  **Undo** (or **Reopen** for a parent whose children moved or ended).
   The row returns immediately. If the connection drops, Mobile waits for the
   Machine to confirm completion before reopening the Work. If you quit before
   it reconnects, check **All** and **Done** when you return. Mobile reads the

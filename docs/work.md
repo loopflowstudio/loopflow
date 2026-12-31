@@ -624,9 +624,10 @@ or active turn, the command leaves the tree open. It names each blocker and
 suggests `lf work interrupt <WORK>` or `--children rehome`. Idle Task
 conversations waiting at a checkpoint close cleanly and do not block.
 
-Loopflow Desktop [asks about open children](surfaces.md#changes-show-at-once)
-once the parent’s PR allows completion. On iOS the same choices appear
-before the PR check.
+Loopflow Desktop and Loopflow Mobile
+[ask about open children](surfaces.md#changes-show-at-once) once the parent’s
+PR allows completion. Loopflow Mobile asks the same question when abandoning a
+parent, even while its PR is still open.
 
 Completing or abandoning a Task closes any waiting stop, ends its live primary
 Run, clears `attended` on its Machine, and removes its waiting checkpoints from

@@ -73,7 +73,8 @@ struct PendingChangesTests {
 
     @Test(.timeLimit(.minutes(1)), arguments: [false, true])
     func completeThenUndo(commitBeforeDrop: Bool) async throws {
-        let complete = ServedWrite.workComplete(work: work, children: .init(policy: .rehome, seen: nil))
+        let choice = TaskChildChoice(policy: .rehome, seen: [WorkId("task_22222222222222222222222222222222")])
+        let complete = ServedWrite.workComplete(work: work, children: choice)
         let reopen = ServedWrite.workReopen(work: work)
         var row = MobileWorkRow(id: work, identifier: "LOO-2", title: "Review")
         var saved: [String: Revisions] = [:]
@@ -92,7 +93,7 @@ struct PendingChangesTests {
             return saved[key]
         }
         changes.read("tasks", reading(4))
-        let submit = self.complete(changes, children: .init(policy: .rehome, seen: nil))
+        let submit = self.complete(changes, children: choice)
         await machine.nextSend()
         #expect(changes.apply(to: [row], readAt: at(4))[0].ended)
         let reopenTask = undo(changes)
@@ -326,12 +327,12 @@ struct PendingChangesTests {
         let changes = changes()
         changes.read("sidebar", reading(4))
         changes.read("board", reading(4))
-        changes.make(.workAbandon(work: work), subject: "LOO-1", verb: "abandoned", notices: notices)
+        changes.make(.workAbandon(work: work, children: nil), subject: "LOO-1", verb: "abandoned", notices: notices)
         await machine.answer(Revisions(["planning": 5]))
         changes.read("sidebar", reading(5))
         #expect(changes.changes.count == 1)
         // The board's reading at 4 does not show it yet, the sidebar's at 5 does.
-        #expect(changes.uncovered(at: at(4)).map(\.write) == [.workAbandon(work: work)])
+        #expect(changes.uncovered(at: at(4)).map(\.write) == [.workAbandon(work: work, children: nil)])
         #expect(changes.uncovered(at: at(5)).isEmpty)
         changes.ended("board")
         #expect(changes.changes.isEmpty)
@@ -359,6 +360,26 @@ struct PendingChangesTests {
         #expect(changes.changes.isEmpty)
     }
 
+    @Test func handledAbandonRefusalRollsBackWithoutPostingOrSendingReopen() async {
+        let changes = changes()
+        var fallback: Notice?
+        let submit = changes.make(.workAbandon(work: work, children: nil), subject: "LOO-2", verb: "abandoned",
+                                  notices: notices, refused: { error, notice in
+            guard (error as? ServerError)?.openChildren == true else { return false }
+            fallback = notice
+            return true
+        })
+        let reopen = undo(changes)
+        await machine.fail(ServerError(code: "conflict", failure: .sentence("Children changed."),
+                                       data: .object(["reason": .string("open_children")])))
+        await submit.value
+        await reopen.value
+        #expect(fallback?.text == "LOO-2 couldn't be abandoned: Children changed.")
+        #expect(notices.current == nil)
+        #expect(changes.changes.isEmpty)
+        #expect(machine.sent.count == 1)
+    }
+
     @Test(arguments: [false, true])
     func unconfirmedSaveRestoresDraftThenRereads(cancelled: Bool) async {
         let guidance = "The request may have gone through. Inspect the affected work before retrying."
@@ -367,7 +388,10 @@ struct PendingChangesTests {
         var events: [String] = []
         let submit = changes.make(.memoryAdd(repository: WorkId("repo_demo"), workId: work, body: "Draft"),
                                   subject: "Note", verb: "saved", notices: notices,
-                                  answered: { events.append("reread") }, refused: { events.append("restore") })
+                                  answered: { events.append("reread") }, refused: { _, _ in
+            events.append("restore")
+            return false
+        })
         if cancelled {
             await machine.fail(CancellationError())
         } else {
@@ -535,7 +559,10 @@ struct PendingChangesTests {
         var rolledBack = false
         var refreshed = false
         let submit = changes.make(write, subject: "LOO-2", verb: "started", notices: notices, inline: refusals,
-                                  answered: { refreshed = true }, refused: { rolledBack = true })
+                                  answered: { refreshed = true }, refused: { _, _ in
+            rolledBack = true
+            return false
+        })
         await machine.fail(error)
         await submit.value
         #expect(notices.current == nil && refreshed && rolledBack)

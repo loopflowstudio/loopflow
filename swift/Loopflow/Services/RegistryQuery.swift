@@ -37,7 +37,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case workReviewPage(work: WorkId, path: String, machine: String?)
     case workReviewPr(work: WorkId, machine: String?)
     case workReview(work: WorkId, limit: Int?, after: WorkId?, machine: String?)
-    case workCompletion(works: [WorkId])
+    case workCompletion(works: [WorkId], ending: WorkEnding)
     case workProof(work: WorkId, machine: String?)
     case sessionContinuity(session: String, task: WorkId?, machine: String? = nil)
     case sessionLiveTail(session: String, task: WorkId?, machine: String? = nil)
@@ -108,7 +108,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             TaggedFields("work.review.pr", ["work_id": work, "machine": machine])
         case .workReview(let work, let limit, let after, let machine):
             TaggedFields("work.review", ["work_id": work, "landed_limit": limit, "landed_after": after, "machine": machine])
-        case .workCompletion(let works): TaggedFields("work.completion", ["work_ids": works])
+        case .workCompletion(let works, let ending):
+            TaggedFields("work.completion", ["work_ids": works, "ending": ending])
         case .workProof(let work, let machine): TaggedFields("work.proof", ["work_id": work, "machine": machine])
         case .sessionContinuity(let session, let task, let machine):
             TaggedFields("session.continuity", ["session_id": session, "work_id": task, "machine": machine])
@@ -180,37 +181,22 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     }
 }
 
-/// What completing a parent does with its open children, as Rust's `ChildPolicy`.
+/// What happens to open children when their parent ends, as Rust's `ChildPolicy`.
 public enum TaskChildPolicy: String, Encodable, Equatable, Sendable {
     /// Direct open children move up to the nearest open ancestor, or to the top level.
     case rehome
     /// Merged descendants are done; the rest are abandoned.
     case abandon
-
-    /// What Desktop and the phone ask before completing a parent: `Complete LOO-12? 3 children are open`.
-    public static func question(issue: String, openChildren: Int) -> String {
-        openChildren == 1
-            ? "Complete \(issue)? 1 child is open"
-            : "Complete \(issue)? \(openChildren) children are open"
-    }
 }
 
 public struct TaskChildChoice: Encodable, Equatable, Sendable {
     public let policy: TaskChildPolicy
-    /// Nil applies the policy to whatever is open at write time.
-    public let seen: [WorkId]?
+    /// Desktop and Mobile always echo the descendants from the preview.
+    public let seen: [WorkId]
 
-    public init(policy: TaskChildPolicy, seen: [WorkId]?) {
+    public init(policy: TaskChildPolicy, seen: [WorkId]) {
         self.policy = policy
         self.seen = seen
-    }
-
-    private enum CodingKeys: CodingKey { case policy, seen }
-
-    public func encode(to encoder: Encoder) throws {
-        var fields = encoder.container(keyedBy: CodingKeys.self)
-        try fields.encode(policy, forKey: .policy)
-        try fields.encode(seen, forKey: .seen)
     }
 }
 
@@ -225,7 +211,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     case workCreate(creationID: String, parent: WorkId, title: String?, request: String?, flow: String?, session: String?, run: Bool, follows: WorkFollows?)
     case workComplete(work: WorkId, children: TaskChildChoice?)
     case workReopen(work: WorkId)
-    case workAbandon(work: WorkId)
+    case workAbandon(work: WorkId, children: TaskChildChoice?)
     case workClaim(work: WorkId)
     case workUnassign(work: WorkId)
     case workMove(work: WorkId, machine: String)
@@ -298,8 +284,8 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             TaggedFields("work.complete", ["work_id": work, "children": children])
         case .workReopen(let work):
             TaggedFields("work.reopen", ["work_id": work])
-        case .workAbandon(let work):
-            TaggedFields("work.abandon", ["work_id": work])
+        case .workAbandon(let work, let children):
+            TaggedFields("work.abandon", ["work_id": work, "children": children])
         case .workClaim(let work):
             TaggedFields("work.claim", ["work_id": work])
         case .workUnassign(let work):
@@ -535,6 +521,10 @@ public struct RegistryQuery: Sendable {
         try await serve(.sessionTurnPatch(session: session, task: task, machine: machine,
                                           before: before, after: after, path: path))
             .decode(WorkspaceDiffSnapshot.self)
+    }
+
+    public func workCompletion(_ works: [WorkId], ending: WorkEnding) async throws -> CompletionPreview {
+        try await serve(.workCompletion(works: works, ending: ending)).decode(CompletionPreview.self)
     }
 
     public func workReview(_ work: WorkId, after: WorkId?, on machine: String) async throws -> WorkReview {

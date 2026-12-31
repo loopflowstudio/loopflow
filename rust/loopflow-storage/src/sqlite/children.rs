@@ -2,7 +2,7 @@
 
 use super::planning_write;
 
-use loopflow_model::contract::{CompletionParent, CompletionPreview};
+use loopflow_model::contract::{CompletionParent, CompletionPreview, WorkEnding};
 use loopflow_model::plan::WorkValue as Edit;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -28,7 +28,7 @@ use crate::work::task::{
     TaskTrackerCursor, TrackerEventOutcome,
 };
 use crate::{PlanningState, StoreError, StoreResult};
-use loopflow_model::durable::{Author, RepositoryId};
+use loopflow_model::durable::{Author, RepositoryId, WorkRef};
 use loopflow_model::id::{WaveId, WorkId, WorkSelector};
 
 use super::workspaces::{
@@ -37,8 +37,7 @@ use super::workspaces::{
 };
 use super::{SqliteStore, TaskCheckout};
 
-/// What completing a parent does with its open children. A parent with open
-/// children completes only once someone picks one.
+/// What happens to open children when their parent ends.
 #[derive(
     Debug,
     Clone,
@@ -76,7 +75,7 @@ impl ChildChoice {
     }
 }
 
-/// What completing a parent did with one child, in the order they are reported.
+/// What ending a parent did with one child, in the order they are reported.
 #[derive(
     Debug,
     Clone,
@@ -577,7 +576,11 @@ impl SqliteStore {
     }
 
     /// Preview one selection in the same snapshot as its projected Work rows.
-    pub fn completion_preview(&self, work_ids: &[WorkId]) -> StoreResult<CompletionPreview> {
+    pub fn completion_preview(
+        &self,
+        work_ids: &[WorkId],
+        ending: WorkEnding,
+    ) -> StoreResult<CompletionPreview> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.savepoint()?;
         let mut eligible = tx.prepare_cached(&format!(
@@ -606,7 +609,9 @@ impl SqliteStore {
             }
             let children = preview_children(&mut child_ids, id, &selected)?;
             // The write checks for a recent merge before asking about these children.
-            if children.is_empty() || completion_blocker(&tx, id)?.is_some() {
+            if children.is_empty()
+                || (ending == WorkEnding::Complete && completion_blocker(&tx, id)?.is_some())
+            {
                 continue;
             }
             preview_descendants(&mut child_ids, &children, &selected, &mut descendants)?;
@@ -760,32 +765,28 @@ impl SqliteStore {
             _ => {}
         }
         require_delivery(&tx, &task.id)?;
-        let open = check_completion_children(&tx, &task.id, children)?;
-        if open && children.is_none() {
-            return Err(StoreError::OpenChildren(format!(
-                "{} has open children; pass --children rehome or --children abandon",
-                super::work_tree::label(&tx, &task.id)?
-            )));
-        }
+        let policy = checked_child_policy(&tx, &task.id, children)?;
         record_task_completion(&tx, &task.id, note)?;
-        let settled = match children {
-            Some(choice) if open => settle_children_in(&tx, &task.id, choice.policy)?,
-            _ => ParentCompletion::default(),
-        };
+        let settled = settle_children_in(&tx, &task.id, policy, "parent Task completed")?;
         tx.commit()?;
         Ok(settled)
     }
 
-    /// Settle an ended parent's open children by `children`: rehome lifts them
-    /// with their subtrees, abandon marks merged descendants done and abandons the rest.
-    pub fn settle_open_children(
+    /// A repeat can settle children left open by an earlier abandonment.
+    pub fn abandon_task_now(
         &self,
-        parent: &WorkId,
-        children: ChildPolicy,
+        task: &WorkId,
+        reason: &str,
+        children: Option<&ChildChoice>,
     ) -> StoreResult<ParentCompletion> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let settled = settle_children_in(&tx, parent, children)?;
+        if super::durable::task_state_in(&tx, task)? == TaskState::Done {
+            return Err(StoreError::InvalidAuthority(format!("Task {task} is done")));
+        }
+        let policy = checked_child_policy(&tx, task, children)?;
+        super::durable::abandon_in(&tx, &WorkRef::Task(task.clone()), reason)?;
+        let settled = settle_children_in(&tx, task, policy, "parent Task abandoned")?;
         tx.commit()?;
         Ok(settled)
     }
@@ -2348,23 +2349,46 @@ fn children_where(conn: &Connection, parent: &WorkId, filter: &str) -> StoreResu
     Ok(children)
 }
 
+fn checked_child_policy(
+    conn: &Connection,
+    parent: &WorkId,
+    choice: Option<&ChildChoice>,
+) -> StoreResult<Option<ChildPolicy>> {
+    if !check_completion_children(conn, parent, choice)? {
+        return Ok(None);
+    }
+    let Some(choice) = choice else {
+        return Err(StoreError::OpenChildren(format!(
+            "{} has open children; pass --children rehome or --children abandon",
+            super::work_tree::label(conn, parent)?
+        )));
+    };
+    Ok(Some(choice.policy))
+}
+
 fn settle_children_in(
     conn: &Connection,
     parent: &WorkId,
-    policy: ChildPolicy,
+    policy: Option<ChildPolicy>,
+    reason: &str,
 ) -> StoreResult<ParentCompletion> {
     match policy {
-        ChildPolicy::Abandon => Ok(ParentCompletion {
-            children: complete_children(conn, parent)?,
+        None => Ok(ParentCompletion::default()),
+        Some(ChildPolicy::Abandon) => Ok(ParentCompletion {
+            children: complete_children(conn, parent, reason)?,
             rehomed_to: None,
         }),
-        ChildPolicy::Rehome => rehome_children(conn, parent),
+        Some(ChildPolicy::Rehome) => rehome_children(conn, parent),
     }
 }
 
 /// Completing a Task means one thing by any path: a child closed here, done
 /// or abandoned, settles its own children by the same rule.
-fn complete_children(conn: &Connection, parent: &WorkId) -> StoreResult<Vec<ChildCompletion>> {
+fn complete_children(
+    conn: &Connection,
+    parent: &WorkId,
+    reason: &str,
+) -> StoreResult<Vec<ChildCompletion>> {
     let children = children_where(conn, parent, &open_task_children_where())?;
     let mut completions = Vec::with_capacity(children.len());
     for task in children {
@@ -2374,10 +2398,10 @@ fn complete_children(conn: &Connection, parent: &WorkId) -> StoreResult<Vec<Chil
             record_task_completion(conn, &task.id, None)?;
             ChildOutcome::Done
         } else {
-            super::durable::abandon_task_in(conn, &task.id, "parent Task completed", now_unix())?;
+            super::durable::abandon_task_in(conn, &task.id, reason, now_unix())?;
             ChildOutcome::Abandoned
         };
-        let children = complete_children(conn, &task.id)?;
+        let children = complete_children(conn, &task.id, reason)?;
         completions.push(ChildCompletion {
             task,
             outcome,
@@ -3080,14 +3104,17 @@ mod completion_tests {
         let grandchild = file(&store, Some(&child), "Grandchild");
         let sibling = file(&store, Some(&parent), "Sibling");
         let preview = store
-            .completion_preview(&[
-                child.id.clone(),
-                parent.id.clone(),
-                child.id.clone(),
-                WorkId::new(),
-                WorkId::from(&parent.repository_id),
-                WorkId::personal_root(),
-            ])
+            .completion_preview(
+                &[
+                    child.id.clone(),
+                    parent.id.clone(),
+                    child.id.clone(),
+                    WorkId::new(),
+                    WorkId::from(&parent.repository_id),
+                    WorkId::personal_root(),
+                ],
+                WorkEnding::Complete,
+            )
             .unwrap();
         assert_eq!(preview.parents.len(), 2);
         assert_eq!(preview.parents[0].work.id, child.id);
@@ -3115,7 +3142,9 @@ mod completion_tests {
             .unwrap();
         assert_eq!(moved.children.len(), 2);
         assert_eq!(moved.rehomed_to.unwrap().id, top.id);
-        let empty = store.completion_preview(&[parent.id, sibling.id]).unwrap();
+        let empty = store
+            .completion_preview(&[parent.id, sibling.id], WorkEnding::Complete)
+            .unwrap();
         assert!(empty.parents.is_empty() && empty.descendants.is_empty());
         assert!(!empty.all_merged && !empty.open_grandchildren);
     }
@@ -3135,7 +3164,7 @@ mod completion_tests {
             )
             .unwrap();
         let preview = store
-            .completion_preview(&[ended.id, parent.id.clone()])
+            .completion_preview(&[ended.id, parent.id.clone()], WorkEnding::Complete)
             .unwrap();
         assert_eq!(preview.parents.len(), 1);
         assert_eq!(preview.parents[0].destination.as_ref().unwrap().id, top.id);
@@ -3191,7 +3220,7 @@ mod completion_tests {
         write_task_checkout_in(&store.conn.lock().unwrap(), &dependent).unwrap();
         let preview = || {
             store
-                .completion_preview(std::slice::from_ref(&parent.id))
+                .completion_preview(std::slice::from_ref(&parent.id), WorkEnding::Complete)
                 .unwrap()
         };
         assert!(preview().parents.is_empty());
@@ -3218,7 +3247,7 @@ mod completion_tests {
         store.insert_task_pr(&pr).unwrap();
         let preview = || {
             store
-                .completion_preview(std::slice::from_ref(&parent.id))
+                .completion_preview(std::slice::from_ref(&parent.id), WorkEnding::Complete)
                 .unwrap()
         };
         let working = preview();
@@ -3231,12 +3260,16 @@ mod completion_tests {
         pr.publication = Some(publication(2));
         store.update_task_pr(&pr).unwrap();
         let mixed = store
-            .completion_preview(&[parent.id.clone(), other.id.clone()])
+            .completion_preview(&[parent.id.clone(), other.id.clone()], WorkEnding::Complete)
             .unwrap();
         assert_eq!(mixed.parents.len(), 1);
         assert_eq!(mixed.parents[0].work.id, other.id);
         assert_eq!(mixed.descendants, [finished.id]);
         assert!(mixed.all_merged && !mixed.open_grandchildren);
+        let abandon = store
+            .completion_preview(std::slice::from_ref(&parent.id), WorkEnding::Abandon)
+            .unwrap();
+        assert_eq!(abandon, working);
 
         pr.merge_commit = Some("deadbeef".into());
         store.update_task_pr(&pr).unwrap();
@@ -3256,7 +3289,7 @@ mod completion_tests {
         merge(&store, &child, 1);
         let preview = || {
             store
-                .completion_preview(std::slice::from_ref(&parent.id))
+                .completion_preview(std::slice::from_ref(&parent.id), WorkEnding::Complete)
                 .unwrap()
         };
         let mixed = preview();
@@ -3264,7 +3297,10 @@ mod completion_tests {
         assert!(mixed.open_grandchildren);
         assert!(mixed.parents[0].destination.is_none());
         let pruned = store
-            .completion_preview(&[parent.id.clone(), grandchild.id.clone()])
+            .completion_preview(
+                &[parent.id.clone(), grandchild.id.clone()],
+                WorkEnding::Complete,
+            )
             .unwrap();
         assert_eq!(pruned.descendants, [child.id]);
         assert!(pruned.all_merged && !pruned.open_grandchildren);
@@ -3283,6 +3319,106 @@ mod completion_tests {
             .unwrap();
         assert_eq!(settled.children[0].outcome, ChildOutcome::Done);
         assert_eq!(settled.children[0].children[0].outcome, ChildOutcome::Done);
+    }
+
+    #[test]
+    fn abandon_rechecks_seen_and_rolls_back_if_a_child_cannot_settle() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
+        let parent = file(&store, None, "Parent");
+        let child = file(&store, Some(&parent), "Child");
+        let mut choice = ChildChoice {
+            policy: ChildPolicy::Abandon,
+            seen: Some(vec![child.id.clone()]),
+        };
+        let grandchild = file(&store, Some(&child), "Grandchild");
+        let abandon = |answer| store.abandon_task_now(&parent.id, "Canceled", answer);
+        for answer in [None, Some(&choice)] {
+            assert!(matches!(abandon(answer), Err(StoreError::OpenChildren(_))));
+        }
+        let still_open = || {
+            for task in [&parent, &child, &grandchild] {
+                assert!(!store.task_state(&task.id).unwrap().is_terminal());
+            }
+        };
+        still_open();
+        choice.seen = Some(vec![child.id.clone(), grandchild.id.clone()]);
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute_batch(
+                "CREATE TEMP TRIGGER refuse_child BEFORE UPDATE OF abandoned_at ON tasks
+             WHEN OLD.issue_title='Grandchild' BEGIN SELECT RAISE(ABORT,'cannot settle'); END;",
+            )
+            .unwrap();
+        let error = store
+            .abandon_task_now(&parent.id, "Canceled", Some(&choice))
+            .unwrap_err();
+        assert!(error.to_string().contains("cannot settle"), "{error}");
+        still_open();
+
+        choice.policy = ChildPolicy::Rehome;
+        choice.seen = Some(vec![child.id.clone()]);
+        let moved = store
+            .abandon_task_now(&parent.id, "Canceled", Some(&choice))
+            .unwrap();
+        assert_eq!(store.task_state(&parent.id).unwrap(), TaskState::Abandoned);
+        assert_eq!(moved.children[0].outcome, ChildOutcome::Rehomed);
+        assert_eq!(store.open_task_child_count(&parent.id).unwrap(), 0);
+        assert_eq!(store.open_task_child_count(&child.id).unwrap(), 1);
+    }
+
+    #[test]
+    fn repeat_abandon_settles_lingering_children_and_preserves_the_original_reason() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
+        let parent = file(&store, None, "Parent");
+        let child = file(&store, Some(&parent), "Child");
+        let merged = file(&store, Some(&parent), "Merged");
+        merge(&store, &merged, 1);
+        let work = WorkRef::Task(parent.id.clone());
+        store.abandon(&work, "Original").unwrap();
+        let mut choice = ChildChoice {
+            policy: ChildPolicy::Abandon,
+            seen: Some(vec![child.id.clone()]),
+        };
+        assert!(matches!(
+            store.abandon_task_now(&parent.id, "Repeat", Some(&choice)),
+            Err(StoreError::OpenChildren(_))
+        ));
+        assert_eq!(store.open_task_child_count(&parent.id).unwrap(), 2);
+        choice.seen = Some(vec![child.id.clone(), merged.id.clone()]);
+        store
+            .abandon_task_now(&parent.id, "Repeat", Some(&choice))
+            .unwrap();
+        assert_eq!(store.task_state(&merged.id).unwrap(), TaskState::Done);
+        assert_eq!(store.task_state(&child.id).unwrap(), TaskState::Abandoned);
+        assert_eq!(store.abandon(&work, "Again").unwrap().reason, "Original");
+        assert_eq!(
+            store
+                .abandon(&WorkRef::Task(child.id), "Again")
+                .unwrap()
+                .reason,
+            "parent Task abandoned"
+        );
+
+        let done = file(&store, None, "Done");
+        let other = file(&store, Some(&done), "Other");
+        store
+            .complete_task_now(&done, None, Some(&ChildChoice::any(ChildPolicy::Abandon)))
+            .unwrap();
+        assert_eq!(
+            store
+                .abandon(&WorkRef::Task(other.id), "Again")
+                .unwrap()
+                .reason,
+            "parent Task completed"
+        );
+        assert!(matches!(
+            store.abandon_task_now(&done.id, "Canceled", None),
+            Err(StoreError::InvalidAuthority(_))
+        ));
     }
 
     #[test]

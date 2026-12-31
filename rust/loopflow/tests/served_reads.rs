@@ -5177,12 +5177,28 @@ echo "{\"number\":$n,\"html_url\":\"https://github.com/loopflowstudio/loopflow/p
         .contains("rate limit"));
 }
 
-#[test]
-fn work_completion_refuses_a_child_filed_after_the_preview() {
-    use loopflow::lf::commands::{read::Read, write::Write};
+fn assert_open_children(write: loopflow::lf::commands::write::Write) -> String {
     use loopflow::server::wire::Operation;
     use loopflow_execution::engine::{Error, ErrorCode};
     use loopflow_execution::machine::client::Connection;
+
+    let error = Connection::open()
+        .unwrap()
+        .request(Operation::Write(write))
+        .unwrap_err()
+        .downcast::<Error>()
+        .unwrap();
+    assert_eq!(error.code, ErrorCode::Conflict);
+    assert_eq!(
+        error.data,
+        Some(serde_json::json!({"reason": "open_children"}))
+    );
+    error.to_string()
+}
+
+#[test]
+fn work_completion_refuses_a_child_filed_after_the_preview() {
+    use loopflow::lf::commands::{read::Read, write::Write};
     use loopflow_model::contract::CompletionPreview;
     use loopflow_model::id::WorkId;
     use loopflow_storage::sqlite::children::{ChildChoice, ChildPolicy};
@@ -5209,36 +5225,23 @@ fn work_completion_refuses_a_child_filed_after_the_preview() {
     let preview = || -> CompletionPreview {
         serde_json::from_value(server_read(Read::WorkCompletion {
             work_ids: vec![parent.clone()],
+            ending: loopflow_model::contract::WorkEnding::Complete,
         }))
         .unwrap()
     };
     let before = preview();
     assert_eq!(before.descendants, std::slice::from_ref(&first));
     let second = file("Announcement", Some(&parent));
-    let complete = |children| {
-        Operation::Write(Write::WorkComplete {
-            work_id: parent.clone(),
-            children,
-        })
+    let complete = |children| Write::WorkComplete {
+        work_id: parent.clone(),
+        children,
     };
-    for children in [
-        None,
-        Some(ChildChoice {
-            policy: ChildPolicy::Abandon,
-            seen: Some(before.descendants),
-        }),
-    ] {
-        let error = Connection::open()
-            .unwrap()
-            .request(complete(children))
-            .unwrap_err()
-            .downcast::<Error>()
-            .unwrap();
-        assert_eq!(error.code, ErrorCode::Conflict);
-        assert_eq!(
-            error.data,
-            Some(serde_json::json!({"reason": "open_children"}))
-        );
+    assert_open_children(complete(None));
+    for policy in [ChildPolicy::Rehome, ChildPolicy::Abandon] {
+        assert_open_children(complete(Some(ChildChoice {
+            policy,
+            seen: Some(before.descendants.clone()),
+        })));
     }
     let refreshed = preview();
     assert_eq!(refreshed.descendants, [first, second]);
@@ -5246,9 +5249,79 @@ fn work_completion_refuses_a_child_filed_after_the_preview() {
         policy: ChildPolicy::Rehome,
         seen: Some(refreshed.descendants),
     };
-    let completed = Connection::open()
+    let completed = server_write(complete(Some(answer)));
+    assert_eq!(completed["children"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn work_completion_previews_abandon_despite_an_open_pr_and_rechecks_the_answer() {
+    use loopflow::lf::commands::{read::Read, write::Write};
+    use loopflow_model::contract::{CompletionPreview, WorkEnding};
+    use loopflow_storage::execution::TaskState;
+    use loopflow_storage::sqlite::children::{ChildChoice, ChildPolicy};
+
+    let home = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+    let _env = EnvGuard::with_home(&[], Some(home.path()));
+    std::env::set_var("LF_HOME", home.path());
+    let repo = TestRepo::new();
+    let fixture = register_task_with_pr(home.path(), repo.path(), "main", &repo.head_sha());
+    let parent = &fixture.task;
+    let store = &fixture.store.sqlite;
+    let db = rusqlite::Connection::open(&fixture.database).unwrap();
+    db.execute(
+        "UPDATE pull_requests SET publication_requested_at=1767225500,github_number=42,
+         github_url='https://example.com/pull/42' WHERE task_id=?1",
+        [&parent.id],
+    )
+    .unwrap();
+    let first = store.seed_open_child(parent, "INF-124");
+    let _server = Server::start(repo.path(), home.path());
+    let preview = |ending| -> CompletionPreview {
+        serde_json::from_value(server_read(Read::WorkCompletion {
+            work_ids: vec![parent.id.clone()],
+            ending,
+        }))
         .unwrap()
-        .request(complete(Some(answer)))
-        .unwrap();
-    assert_eq!(completed.result["children"].as_array().unwrap().len(), 2);
+    };
+    assert!(preview(WorkEnding::Complete).parents.is_empty());
+    let before = preview(WorkEnding::Abandon);
+    assert_eq!(before.parents[0].work.id, parent.id);
+    assert_eq!(before.descendants, std::slice::from_ref(&first));
+
+    let second = store.seed_open_child(parent, "INF-125");
+    let abandon = |children| Write::WorkAbandon {
+        work_id: parent.id.clone(),
+        children,
+    };
+    let refusal = assert_open_children(abandon(None));
+    let label = store.work_label(&parent.id).unwrap();
+    for policy in ["rehome", "abandon"] {
+        assert!(
+            refusal.contains(&format!("lf work abandon {label} --children {policy}")),
+            "{refusal}"
+        );
+    }
+    assert_open_children(abandon(Some(ChildChoice {
+        policy: ChildPolicy::Abandon,
+        seen: Some(before.descendants),
+    })));
+    for id in [&parent.id, &first, &second] {
+        assert!(!store.task_state(id).unwrap().is_terminal());
+    }
+
+    let refreshed = preview(WorkEnding::Abandon);
+    assert_eq!(refreshed.descendants, [first.clone(), second.clone()]);
+    server_write(abandon(Some(ChildChoice {
+        policy: ChildPolicy::Rehome,
+        seen: Some(refreshed.descendants),
+    })));
+    assert_eq!(store.task_state(&parent.id).unwrap(), TaskState::Abandoned);
+    assert_eq!(store.open_task_child_count(&parent.id).unwrap(), 0);
+    for id in [&first, &second] {
+        assert!(!store.task_state(id).unwrap().is_terminal());
+        assert_ne!(
+            store.task(id).unwrap().unwrap().parent_task_id.as_ref(),
+            Some(&parent.id)
+        );
+    }
 }

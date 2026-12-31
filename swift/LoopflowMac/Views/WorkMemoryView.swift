@@ -243,11 +243,12 @@ struct WorkMemoryView: View {
             if submitted != nil { saving = false }
             checkpoint += 1
             subscription?.checkpoint(checkpoint)
-        }, refused: {
+        }, refused: { _, _ in
             if let submitted {
                 saving = false
                 draft = submitted
             }
+            return false
         })
     }
 }

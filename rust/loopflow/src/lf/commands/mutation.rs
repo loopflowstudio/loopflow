@@ -199,7 +199,9 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
                 repo,
                 issue,
                 *force,
-                *children,
+                children
+                    .map(loopflow_storage::sqlite::children::ChildChoice::any)
+                    .as_ref(),
                 reason.as_deref(),
             )?;
             if json {

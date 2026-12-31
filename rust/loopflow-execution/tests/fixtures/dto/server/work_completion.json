@@ -4,6 +4,7 @@
   "idempotency_key": null,
   "operation": {
     "kind": "work.completion",
+    "ending": "complete",
     "work_ids": [
       "task_00000000000040008000000000000012"
     ]

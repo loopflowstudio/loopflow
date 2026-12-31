@@ -12,7 +12,7 @@ struct CompleteChildrenSheet: View {
         let parents = question.preview.parents
         let issue = parents.count == 1 ? parents[0].work.displayName : "\(parents.count) parents"
         VStack(alignment: .leading, spacing: Spacing.md) {
-            Text(TaskChildPolicy.question(issue: issue, openChildren: parents.reduce(0) { $0 + $1.children.count }))
+            Text(WorkEnding.complete.question(issue: issue, openChildren: parents.reduce(0) { $0 + $1.children.count }))
                 .font(Typography.lede)
                 .fixedSize(horizontal: false, vertical: true)
             ViewThatFits(in: .vertical) {
@@ -59,8 +59,8 @@ struct CompleteChildrenSheet: View {
     }
 
     private var moveButton: some View {
-        Button(question.moveButtonTitle) { answer(.rehome) }
-            .help(question.moveButtonTitle)
+        Button(question.preview.moveTitle) { answer(.rehome) }
+            .help(question.preview.moveTitle)
     }
 
     private func answer(_ policy: TaskChildPolicy) {

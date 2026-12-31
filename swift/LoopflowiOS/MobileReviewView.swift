@@ -120,7 +120,7 @@ struct MobileReviewView: View {
 
     private func complete(_ id: WorkId) -> (() -> Void)? {
         guard feed.pendingChanges.acceptsChanges, let row = feed.row(id), !row.ended, !row.isRepository else { return nil }
-        return { feed.complete(row) }
+        return { feed.end(row, .complete) }
     }
 
     private func pageAway(_ machine: String) -> PageAway? {

@@ -7,8 +7,8 @@ use crate::engine::{Error, ErrorCode};
 use loopflow_model::comment::TaskComment;
 use loopflow_model::contract::{
     CompletionPreview, LandedPr, PrBody, RetainedPageRow, RetainedReviewPage, ReviewPageRow,
-    SyncStatus, UnixSeconds, WorkAttendance, WorkDetail, WorkExecution, WorkExecutionStatus,
-    WorkList, WorkReview, WorkSpend,
+    SyncStatus, UnixSeconds, WorkAttendance, WorkDetail, WorkEnding, WorkExecution,
+    WorkExecutionStatus, WorkList, WorkReview, WorkSpend,
 };
 use loopflow_model::durable::{MemoryId, RepositoryId};
 use loopflow_model::id::WorkId;
@@ -244,9 +244,12 @@ fn open_existing_validated() -> anyhow::Result<Option<SqliteStore>> {
     )?))
 }
 
-pub fn completion_preview(work_ids: &[WorkId]) -> anyhow::Result<CompletionPreview> {
+pub fn completion_preview(
+    work_ids: &[WorkId],
+    ending: WorkEnding,
+) -> anyhow::Result<CompletionPreview> {
     match open_existing_validated()? {
-        Some(store) => Ok(store.completion_preview(work_ids)?),
+        Some(store) => Ok(store.completion_preview(work_ids, ending)?),
         None => Ok(CompletionPreview {
             parents: Vec::new(),
             descendants: Vec::new(),

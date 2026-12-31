@@ -11,11 +11,15 @@ use loopflow_model::contract::{
     SessionTurnDiff, TranscriptContent, TranscriptItemKey, TranscriptTurn, UnixSeconds,
 };
 use loopflow_model::id::LfSessionId;
+use loopflow_storage::session::LfSession;
 use loopflow_storage::sqlite::SqliteStore;
 use serde::{Deserialize, Serialize};
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
-use super::{git_command, run_git, successful_output, NON_SOURCE_PATHSPECS, PINNED_PATCH_FLAGS};
+use super::{
+    git_command, git_stdout_bytes, run_git, successful_output, NON_SOURCE_PATHSPECS,
+    PINNED_PATCH_FLAGS,
+};
 
 const PREFIX: &str = "refs/lf/turns/";
 const RETAIN: usize = 64;
@@ -423,11 +427,11 @@ fn captures(repo: &Path, session: &LfSessionId, now: OffsetDateTime) -> Result<V
     let args = [
         "for-each-ref",
         "--sort=-refname",
-        "--count=64",
+        &format!("--count={RETAIN}"),
         "--format=%(refname)%09%(objectname)%09%(contents:subject)",
         &prefix(session),
     ];
-    let output = successful_output(&args, run_git(repo, &args)?)?;
+    let output = git_stdout_bytes(repo, &args)?;
     let mut captures = Vec::new();
     for line in output
         .split(|byte| *byte == b'\n')
@@ -467,7 +471,7 @@ fn diff_args<'a>(before: &'a str, after: &'a str, flags: &[&'a str]) -> Vec<&'a 
 
 fn stats(repo: &Path, before: &str, after: &str) -> Result<(u64, u64, u64)> {
     let args = diff_args(before, after, &["--numstat", "--find-renames"]);
-    let raw = successful_output(&args, run_git(repo, &args)?)?;
+    let raw = git_stdout_bytes(repo, &args)?;
     let mut counts = (0, 0u64, 0u64);
     for line in raw
         .split(|byte| *byte == b'\n')
@@ -617,7 +621,7 @@ fn turn_keys(turns: &[TranscriptTurn], interval: &Interval<'_>) -> Option<Transc
 
 fn checkout_captures(
     store: &SqliteStore,
-    record: &loopflow_storage::session::LfSession,
+    record: &LfSession,
 ) -> Result<(Option<PathBuf>, Vec<Capture>)> {
     let session = &record.id;
     let repo = super::observed_worktree_root(&record.cwd).or_else(|| {
@@ -641,78 +645,43 @@ fn checkout_captures(
     Ok((repo, snapshots))
 }
 
-#[derive(Debug)]
-pub(crate) struct RetainedTurn {
-    pub repo: PathBuf,
-    pub before: Option<String>,
-    pub after: String,
-    pub recorded_at: UnixSeconds,
-}
-
-/// Fork needs only the End capture. A patch must match both ends of one
-/// interval, even when two End captures share a commit.
-pub(crate) fn retained_turn(
-    store: &SqliteStore,
-    record: &loopflow_storage::session::LfSession,
-    before_oid: Option<&str>,
-    after_oid: &str,
-) -> Result<Option<RetainedTurn>> {
-    let (repo, snapshots) = checkout_captures(store, record)?;
-    let Some(repo) = repo else { return Ok(None) };
-    for (first, last) in pairs(&snapshots) {
-        if last.tree() != Some(after_oid) {
-            continue;
-        }
-        let before = first.tree();
-        if before_oid.is_some() && before != before_oid {
-            continue;
-        }
-        return Ok(Some(RetainedTurn {
-            repo,
-            before: before.map(str::to_owned),
-            after: last.oid.clone(),
-            recorded_at: last.record.recorded_at,
-        }));
-    }
-    Ok(None)
-}
-
 pub fn turn_patch(
     store: &SqliteStore,
-    record: &loopflow_storage::session::LfSession,
+    record: &LfSession,
     before_oid: &str,
     after_oid: &str,
 ) -> Result<Option<Vec<u8>>> {
-    let Some(RetainedTurn {
-        repo,
-        before: Some(before),
-        after,
-        ..
-    }) = retained_turn(store, record, Some(before_oid), after_oid)?
-    else {
+    let (Some(repo), snapshots) = checkout_captures(store, record)? else {
         return Ok(None);
     };
-    let args = diff_args(&before, &after, &["--find-renames"]);
-    Ok(Some(successful_output(&args, run_git(&repo, &args)?)?))
+    // Two intervals can share an End commit. Match both before diffing.
+    for (first, last) in pairs(&snapshots) {
+        if first.tree() == Some(before_oid) && last.tree() == Some(after_oid) {
+            let args = diff_args(&first.oid, &last.oid, &["--find-renames"]);
+            return Ok(Some(git_stdout_bytes(&repo, &args)?));
+        }
+    }
+    Ok(None)
 }
 
 /// Ends at the newest nonempty interval, using the same observations as the
 /// turn cards. No transcript join or line counts are needed for proof receipts.
 pub(crate) fn latest_edit(
     store: &SqliteStore,
-    record: &loopflow_storage::session::LfSession,
+    record: &LfSession,
     after: OffsetDateTime,
 ) -> Result<Option<OffsetDateTime>> {
-    let (repo, snapshots) = checkout_captures(store, record)?;
-    let Some(repo) = repo else { return Ok(None) };
+    let (Some(repo), snapshots) = checkout_captures(store, record)? else {
+        return Ok(None);
+    };
     for (before, end) in pairs(&snapshots).into_iter().rev() {
         if end.sequence <= after.unix_timestamp_nanos() {
             break;
         }
-        if before.record.missed_reason.is_some() || end.record.missed_reason.is_some() {
+        let Some((base, head)) = before.tree().zip(end.tree()) else {
             continue;
-        }
-        let args = diff_args(&before.oid, &end.oid, &["--quiet"]);
+        };
+        let args = diff_args(base, head, &["--quiet"]);
         let output = run_git(&repo, &args)?;
         if output.status.code() == Some(1) {
             return Ok(Some(OffsetDateTime::from_unix_timestamp_nanos(
@@ -726,13 +695,10 @@ pub(crate) fn latest_edit(
 
 /// Read at most 64 captures, with the join bounded by the transcript page
 /// limit. Missing transcript evidence leaves the interval in time order.
-pub fn session_turn_diffs(
-    store: &SqliteStore,
-    record: &loopflow_storage::session::LfSession,
-) -> Result<Vec<SessionTurnDiff>> {
+pub fn session_turn_diffs(store: &SqliteStore, record: &LfSession) -> Result<Vec<SessionTurnDiff>> {
     let session = &record.id;
     let (repo, snapshots) = checkout_captures(store, record)?;
-    let mut intervals = intervals(repo.as_deref(), &snapshots)?;
+    let intervals = intervals(repo.as_deref(), &snapshots)?;
     if intervals.is_empty() {
         return Ok(Vec::new());
     }
@@ -767,7 +733,7 @@ pub fn session_turn_diffs(
     }
     let mut remaining = READ_BYTES - 2;
     let mut diffs = Vec::new();
-    for mut interval in intervals.drain(..).rev() {
+    for mut interval in intervals.into_iter().rev() {
         interval.diff.turn = turn_keys(&turns, &interval);
         let size = serde_json::to_vec(&interval.diff)?.len() + 1;
         let Some(left) = remaining.checked_sub(size) else {
@@ -780,39 +746,59 @@ pub fn session_turn_diffs(
     Ok(diffs)
 }
 
-/// The HEAD a snapshot was taken on, where a fork's checkout must start.
-pub fn snapshot_head(repo: &Path, snapshot: &str) -> Result<String> {
-    let commit = format!("{snapshot}^{{commit}}");
-    let parent = format!("{snapshot}^");
-    let mut args = vec!["rev-parse", "--verify", "--quiet", &commit];
-    successful_output(&args, run_git(repo, &args)?).context("not a checkout snapshot")?;
-    args = vec!["rev-parse", "--verify", "--quiet", &parent];
-    let head = successful_output(&args, run_git(repo, &args)?)
-        .context("the snapshot has no recorded HEAD")?;
-    text(head)
+#[derive(Debug)]
+pub(crate) struct ForkPoint {
+    pub repo: PathBuf,
+    pub after: String,
+    pub head: String,
+    pub recorded_at: UnixSeconds,
 }
 
-/// Put a snapshot's tracked and untracked sources into a clean checkout at the
-/// snapshot's HEAD as uncommitted changes, so the checkout's history gains no
-/// commit. Refuses a checkout that is elsewhere or already changed.
-pub fn restore(checkout: &Path, snapshot: &str) -> Result<()> {
-    let head = snapshot_head(checkout, snapshot)?;
-    let at = git_command_text(checkout, &["rev-parse", "HEAD"])?;
-    ensure!(at == head, "checkout is not at the snapshot's HEAD");
-    let dirty = git_command_text(
-        checkout,
-        &["status", "--porcelain=v1", "--untracked-files=all"],
-    )?;
-    ensure!(dirty.is_empty(), "checkout already has changes");
-    // read-tree makes files match the snapshot tree; the mixed reset then
-    // unstages them, leaving the HEAD-to-snapshot difference as plain edits.
-    super::git_mutation(checkout, &["read-tree", "--reset", "-u", snapshot])?;
-    super::git_mutation(checkout, &["reset", "-q"])?;
-    Ok(())
+/// A fork needs only the End capture and the commit it was taken on.
+pub(crate) fn fork_point(
+    store: &SqliteStore,
+    record: &LfSession,
+    after_oid: &str,
+) -> Result<Option<ForkPoint>> {
+    let (Some(repo), snapshots) = checkout_captures(store, record)? else {
+        return Ok(None);
+    };
+    for (_, end) in pairs(&snapshots) {
+        if end.tree() == Some(after_oid) {
+            let parent = format!("{}^", end.oid);
+            let head = git_command_text(&repo, &["rev-parse", "--verify", "--quiet", &parent])
+                .context("the snapshot has no recorded HEAD")?;
+            return Ok(Some(ForkPoint {
+                repo,
+                after: end.oid.clone(),
+                head,
+                recorded_at: end.record.recorded_at,
+            }));
+        }
+    }
+    Ok(None)
+}
+
+impl ForkPoint {
+    /// Restore the captured tree as uncommitted changes in a clean checkout.
+    pub(crate) fn restore(&self, checkout: &Path) -> Result<()> {
+        let at = git_command_text(checkout, &["rev-parse", "HEAD"])?;
+        ensure!(at == self.head, "checkout is not at the snapshot's HEAD");
+        let dirty = git_command_text(
+            checkout,
+            &["status", "--porcelain=v1", "--untracked-files=all"],
+        )?;
+        ensure!(dirty.is_empty(), "checkout already has changes");
+        // read-tree makes files match the snapshot tree; the mixed reset then
+        // unstages them, leaving the HEAD-to-snapshot difference as plain edits.
+        super::git_mutation(checkout, &["read-tree", "--reset", "-u", &self.after])?;
+        super::git_mutation(checkout, &["reset", "-q"])?;
+        Ok(())
+    }
 }
 
 fn git_command_text(repo: &Path, args: &[&str]) -> Result<String> {
-    text(successful_output(args, run_git(repo, args)?)?)
+    text(git_stdout_bytes(repo, args)?)
 }
 
 #[cfg(test)]
@@ -849,7 +835,11 @@ mod tests {
     fn restore_puts_tracked_and_untracked_changes_in_a_fork_without_a_commit() {
         let repo = repo();
         let cwd = repo.path();
-        let session = LfSessionId::from("session_fork");
+        let home = tempfile::tempdir().unwrap();
+        let store = crate::store::opening::open_ephemeral(&home.path().join("store.db")).unwrap();
+        let mut session =
+            store.test_session("session_fork", &crate::session_record::new_artifact_key());
+        session.cwd = cwd.to_owned();
         fs::write(cwd.join("gone"), "deleted later\n").unwrap();
         git_mutation(cwd, &["add", "gone"]).unwrap();
         git_mutation(
@@ -871,22 +861,19 @@ mod tests {
             .unwrap()
             .trim()
             .to_owned();
+        record(&store, cwd, session.id.clone(), Boundary::Start, Some("t"));
         fs::write(cwd.join("tracked"), "after\n").unwrap();
         fs::remove_file(cwd.join("gone")).unwrap();
         fs::write(cwd.join("new source"), "new\n").unwrap();
-        capture(
-            cwd,
-            &cwd.join("unused.git"),
-            session.clone(),
-            Boundary::End,
-            Some("t"),
-        )
-        .unwrap();
-        let snapshot = captures(cwd, &session, OffsetDateTime::now_utc())
+        record(&store, cwd, session.id.clone(), Boundary::End, Some("t"));
+        let (_, snapshots) = checkout_captures(&store, &session).unwrap();
+        assert!(fork_point(&store, &session, &snapshots[0].oid)
             .unwrap()
-            .remove(0)
-            .oid;
-        assert_eq!(snapshot_head(cwd, &snapshot).unwrap(), head);
+            .is_none());
+        let point = fork_point(&store, &session, &snapshots[1].oid)
+            .unwrap()
+            .unwrap();
+        assert_eq!(point.head, head);
 
         let fork = tempfile::tempdir().unwrap();
         let fork = fork.path().join("fork");
@@ -894,7 +881,7 @@ mod tests {
         git_mutation(cwd, &["worktree", "add", "-q", "--detach", path, &head]).unwrap();
         // The original checkout keeps its own changes.
         let status = git_stdout(cwd, &["status", "--porcelain=v1"]).unwrap();
-        restore(&fork, &snapshot).unwrap();
+        point.restore(&fork).unwrap();
 
         assert_eq!(
             git_stdout(cwd, &["status", "--porcelain=v1"]).unwrap(),
@@ -914,7 +901,7 @@ mod tests {
             git_stdout(&fork, &["status", "--porcelain=v1"]).unwrap(),
             " D gone\n M tracked\n?? \"new source\"\n"
         );
-        let error = restore(&fork, &snapshot).unwrap_err();
+        let error = point.restore(&fork).unwrap_err();
         assert!(
             error.to_string().contains("already has changes"),
             "{error:#}"
@@ -990,26 +977,13 @@ mod tests {
         let store = crate::store::opening::open_ephemeral(&home.path().join("store.db")).unwrap();
         let mut session =
             store.test_session("session_pairs", &crate::session_record::new_artifact_key());
-        session.cwd = repo.path().to_owned();
+        let cwd = repo.path();
+        session.cwd = cwd.to_owned();
         let misses = misses_repo(home.path());
         for id in ["first", "second"] {
-            capture(
-                &session.cwd,
-                &misses,
-                session.id.clone(),
-                Boundary::Start,
-                Some(id),
-            )
-            .unwrap();
-            fs::write(session.cwd.join("tracked"), id).unwrap();
-            capture(
-                &session.cwd,
-                &misses,
-                session.id.clone(),
-                Boundary::End,
-                Some(id),
-            )
-            .unwrap();
+            capture(cwd, &misses, session.id.clone(), Boundary::Start, Some(id)).unwrap();
+            fs::write(cwd.join("tracked"), id).unwrap();
+            capture(cwd, &misses, session.id.clone(), Boundary::End, Some(id)).unwrap();
         }
         let (_, snapshots) = checkout_captures(&store, &session).unwrap();
         let patch = |start: usize, end: usize| {

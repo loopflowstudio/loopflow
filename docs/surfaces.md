@@ -874,9 +874,9 @@ Checkpoint · ship-review                         Steer instead
   because the checkout is shared). Expand the card to see changed words
   highlighted in each hunk. Chat shortens lines over 1,000 UTF-16 units
   with ` …` and skips word highlights on those lines. Pinned notes still
-  quote the full lines. When a live checkout stands on Mac, **Open in Changes**
-  pins **Companion → Changes** to that turn's snapshots so you can scroll and
-  copy full lines.
+  quote the full lines. On Mac, **Open in Changes** pins **Companion → Changes**
+  to the turn’s snapshots. It needs the Session’s live Workspace or a single
+  live Workspace for its Work on the same Machine.
   In a Session bound to Work, select a line, then Shift-click a second line
   on Mac or touch and hold it on iPhone and choose **Extend range**.
   Write a note and choose **Pin note**. It joins the pending notes from
@@ -885,11 +885,10 @@ Checkpoint · ship-review                         Steer instead
   **Steer** message, or **Inserted HH:MM** when a terminal accepts a paste.
   If a snapshot was skipped (non-Git directory, missing checkout,
   or untracked budget exceeded), the card reads **Snapshot skipped: \<reason\>**.
-  Cards read patches from the repository’s retained turn snapshots (newest 64
-  captures per Session, up to 14 days), so they expand whether the Session’s
-  worktree still stands, was removed after landing, or shares a Work with
-  multiple live Workspaces. If the snapshots are no longer kept on that
-  Machine, the card shows the refusal inline with a **Retry patch** button.
+  Cards expand even after checkout removal or when several Workspaces are
+  live. Each Machine keeps up to 64 captures per Session for up to 14 days.
+  If a pair expires while the card is visible, the card shows the error
+  inline with **Retry patch**.
 - **Insert queued notes in TUI.** Mark a screenshot in **Companion → Review**
   and pin a line in **Changes**. The terminal footer counts both notes across
   the Work.
@@ -916,10 +915,9 @@ Checkpoint · ship-review                         Steer instead
   uncommitted changes, with no new commit in the child's history. The child's
   brief names the source Work, Session, capture time, snapshot, and starting
   HEAD. The card then reads **Forked into \<id\>**; select it to open the
-  child. The source Session and checkout are untouched, and **Fork** continues
-  to work after the source worktree is removed for as long as the turn snapshot
-  is retained on that Machine. The child checkout must
-  be clean, so a restore that finds changes fails and the card shows why. In the
+  child. **Fork** leaves the source Session and checkout untouched and works
+  after checkout removal while the Machine retains the snapshot. If the child
+  checkout has changes, the restore fails and the card shows why. In the
   primary Desktop window, **Fork** appears only for local, bound Sessions.
   It uses the Session’s Work and Machine even from another Work’s Workspace.
 

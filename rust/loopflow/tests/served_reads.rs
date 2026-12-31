@@ -1578,7 +1578,7 @@ fn turn_patch_and_fork_survive_removing_the_last_workspace() {
         turn_snapshots::{record, Boundary},
     };
     use loopflow_execution::machine::client::Connection;
-    use loopflow_execution::ops::turn_fork::TurnFork;
+    use loopflow_execution::ops::{turn_fork::TurnFork, workspace::files::WorkspaceDiffSnapshot};
     use loopflow_model::contract::SessionTurnDiff;
     use serde_json::json;
 
@@ -1636,7 +1636,7 @@ fn turn_patch_and_fork_survive_removing_the_last_workspace() {
 
     let _server = Server::start(root.path(), home.path());
     let mut client = Connection::open().unwrap();
-    let diffs: Vec<SessionTurnDiff> = serde_json::from_value(
+    let [diff]: [SessionTurnDiff; 1] = serde_json::from_value(
         client
             .query(Read::SessionTurnDiffs {
                 session_id: session.clone(),
@@ -1647,9 +1647,6 @@ fn turn_patch_and_fork_survive_removing_the_last_workspace() {
             .result,
     )
     .unwrap();
-    let [diff] = diffs.as_slice() else {
-        panic!("expected one turn: {diffs:?}")
-    };
     assert_eq!((diff.files, diff.added, diff.removed), (2, 2, 1));
     let before = diff.before_oid.as_deref().unwrap();
     let after = diff.after_oid.as_deref().unwrap();
@@ -1660,17 +1657,20 @@ fn turn_patch_and_fork_survive_removing_the_last_workspace() {
         before_oid: before.to_owned(),
         after_oid: after.to_owned(),
     };
-    let patch = client
-        .query(request(session.clone(), before, after))
-        .unwrap()
-        .result;
-    assert_eq!(patch["base_commit"], before);
-    assert_eq!(patch["head_commit"], after);
-    assert!(patch["path"].is_null());
-    let body = patch["patch"].as_str().unwrap();
-    assert!(body.contains("-before\n+after\n"));
-    assert!(body.contains("+++ b/new.txt\n"));
-    assert!(!body.contains(".lf/"));
+    let patch: WorkspaceDiffSnapshot = serde_json::from_value(
+        client
+            .query(request(session.clone(), before, after))
+            .unwrap()
+            .result,
+    )
+    .unwrap();
+    assert_eq!(patch.base_commit, before);
+    assert_eq!(patch.head_commit.as_deref(), Some(after));
+    assert_eq!(patch.path, None);
+    assert!(patch.patch.contains("-before\n+after\n"));
+    assert!(patch.patch.contains("+++ b/new.txt\n"));
+    assert!(!patch.patch.contains(".lf/"));
+
     let missing = client
         .query(request("missing".into(), before, after))
         .unwrap_err()
@@ -1708,33 +1708,22 @@ fn turn_patch_and_fork_survive_removing_the_last_workspace() {
             .result,
     )
     .unwrap();
-    let parent: String = db
-        .query_row(
-            "SELECT parent_task_id FROM tasks WHERE id=?1",
-            [fork.work.as_str()],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert_eq!(parent, task.id.as_str());
-    let child = store
-        .live_task_workspace(&fork.work, &task.repository_id)
-        .unwrap()
-        .unwrap();
+    let child = store.task(&fork.work).unwrap().unwrap();
+    assert_eq!(child.parent_task_id.as_ref(), Some(&task.id));
+    assert_eq!(child.repository_id, task.repository_id);
+    let checkout = child.worktree().unwrap();
+    assert_eq!(git_stdout(checkout, &["rev-parse", "HEAD"]).unwrap(), head);
     assert_eq!(
-        git_stdout(&child.path, &["rev-parse", "HEAD"]).unwrap(),
-        head
-    );
-    assert_eq!(
-        fs::read_to_string(child.path.join("source.txt")).unwrap(),
+        fs::read_to_string(checkout.join("source.txt")).unwrap(),
         "after\n"
     );
     assert_eq!(
-        fs::read_to_string(child.path.join("new.txt")).unwrap(),
+        fs::read_to_string(checkout.join("new.txt")).unwrap(),
         "new\n"
     );
     assert_eq!(
         git_stdout(
-            &child.path,
+            checkout,
             &["status", "--porcelain", "--", "source.txt", "new.txt"]
         )
         .unwrap(),

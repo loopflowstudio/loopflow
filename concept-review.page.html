@@ -1,0 +1,163 @@
+<title>Concept review — retained cleanup on work.abandon</title>
+
+<h1>Concept review: what “cleaned” means when Work is abandoned</h1>
+
+<p><strong>Area:</strong> ending Work by abandon, from the confirm sheet in Desktop or Mobile through
+<code>work.abandon</code>, <code>finish_abandon</code> and the retirement sweep, for one laptop and one always-on
+Machine where Work is often abandoned from the phone while its Session is still open.
+<strong>Stage:</strong> plan review. No code exists on this branch (<code>HEAD</code> equals the base), so the fixes
+below went straight into <code>.lf/scratch/plan.md</code>.</p>
+
+<p><strong>Verdict:</strong> the planned shape <code>{ label, cleaned }</code> stands, with one correction to what
+<code>cleaned</code> is computed from and one rename. Nothing here blocks implementation.</p>
+
+<h2>Domain vs code concepts</h2>
+
+<table>
+  <thead><tr><th>Domain concept</th><th>In code</th><th>Match</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>Abandon is a decision. It commits before any cleanup and cleanup cannot undo it.</td>
+      <td><code>abandon_task_now</code>, then <code>finish_abandon</code>; a cleanup error is logged, never returned.</td>
+      <td>Matches.</td>
+    </tr>
+    <tr>
+      <td>Whether the checkout and branch are gone, and why not.</td>
+      <td><code>task_retirements</code>: <code>phase</code>, <code>reason</code>, <code>failures</code>, <code>retry_at</code>. The sweep owns retries.</td>
+      <td>One durable owner exists. Nothing reads <code>reason</code> or <code>failures</code> outside tests.</td>
+    </tr>
+    <tr>
+      <td>“Did cleanup finish?” as told to the person who abandoned.</td>
+      <td><code>AbandonOutcome.cleaned = finish_abandon(..).is_ok()</code></td>
+      <td><strong>Mismatch.</strong> “No error” and “retired” differ; see below.</td>
+    </tr>
+    <tr>
+      <td>The sentence a person reads.</td>
+      <td>Journal: <code>retained checkout/PR: …</code>. CLI: <code>checkout and branches retained</code>. Planned Notice: <code>Its checkout, branch or PR may remain.</code></td>
+      <td>Three wordings of one fact. The predicate travels on the wire; the app sentence lives once in <code>WorkEnding.retained</code>. Acceptable; CLI wording deferred (d3).</td>
+    </tr>
+    <tr>
+      <td>The receipt type.</td>
+      <td>Rust <code>AbandonOutcome</code>, planned Swift <code>WorkAbandoned</code>, fixture <code>work_abandoned.json</code>.</td>
+      <td>One concept, two names. Plan now uses <code>AbandonOutcome</code> / <code>abandon_outcome.json</code> everywhere.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>Review targets</h2>
+<p><code>plan.md</code> carried no <code>## Review targets</code> section, and none is added: with no code yet, the
+corrections are applied to the passes directly.</p>
+
+<h2>Biggest mismatch: <code>cleaned: true</code> can mean “nothing was removed”</h2>
+
+<p>The plan keeps the apps silent on <code>cleaned: true</code>. That is the whole outcome of this Task, so
+<code>true</code> must mean the retirement finished. Today it means only that <code>finish_abandon</code> returned
+no error, and one tested path returns no error while keeping the checkout: abandoning Work whose PR already merged.</p>
+
+<lf-file path="rust/loopflow-execution/src/ops/task/lifecycle.rs" lines="186-192"></lf-file>
+
+<p><code>cleanup_abandoned</code> answers <code>Ok(false)</code> for that case. The two callers read it in opposite
+ways. The sweep calls it a failure and retries hourly; <code>finish_abandon</code> drops the bool:</p>
+
+<lf-file path="rust/loopflow-execution/src/ops/task/retirement.rs" lines="201-207"></lf-file>
+<lf-file path="rust/loopflow-execution/src/ops/task/lifecycle.rs" lines="157-168"></lf-file>
+
+<p><code>retirement_tests.rs:841</code> pins the retained checkout for an abandoned Task with a merged PR (“immediate
+cleanup cannot abandon it”). The CLI then prints <code>PRs and branches removed</code> for it, and under the plan as
+written both apps would say nothing.</p>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <lf-file path="rust/loopflow-execution/src/ops/task/lifecycle.rs" lines="125-136"></lf-file>
+    <p><code>cleaned</code> is a second, weaker reading of a fact the retirement row already owns.</p>
+  </div>
+  <div slot="after">
+<pre><code>let cleanup = finish_abandon(&amp;store, &amp;task, force).await;
+// A merged delivery returns Ok and keeps the checkout; only the
+// retirement knows. An unreadable retirement is not a clean one.
+let retired = store
+    .sqlite
+    .task_retirement(&amp;task.id)
+    .is_ok_and(|intent| intent.is_none_or(|intent| intent.phase == "retired"));
+…
+Ok(AbandonOutcome {
+    label,
+    cleaned: cleanup.is_ok() &amp;&amp; retired,
+})</code></pre>
+    <p>One owner. Unstarted Work has no retirement row and stays <code>cleaned: true</code>. The CLI line and both
+    Notices inherit the fix. A regression test abandons the merged-PR fixture and expects <code>cleaned: false</code>.</p>
+  </div>
+</lf-component>
+
+<h2>What the live store says about how long “retained” lasts</h2>
+
+<p>Read-only query of <code>~/.lf/loopflow.db</code> on this Machine, 2026-12-31:</p>
+<table>
+  <thead><tr><th>Population</th><th>Count</th></tr></thead>
+  <tbody>
+    <tr><td>Abandoned Tasks</td><td>425</td></tr>
+    <tr><td>…with a retirement row (had a checkout)</td><td>228, all now <code>retired</code></td></tr>
+    <tr><td>…whose sweep failed at least once before retiring</td><td>192</td></tr>
+    <tr><td>Abandoned 2–8 weeks ago, with a checkout</td><td>65</td></tr>
+    <tr><td>…of those, more than six sweep failures (backoff has reached hourly)</td><td>40</td></tr>
+  </tbody>
+</table>
+<p>The distribution is bimodal: zero failures or many (one row reached 296 over fifteen days). No row sits between
+one and six. Limits: <code>reason</code> is cleared on retirement, so the blocker behind each is unrecoverable;
+<code>failures</code> counts sweep passes, not the first attempt inside <code>abandon()</code>; rows older than
+thirteen weeks cluster in one week and likely reflect a migration. The single surviving log line names a live
+Session as the blocker.</p>
+<p>So a retained checkout after abandon is ordinary here, and often lasts days. A six-second Notice at the moment of
+abandoning is a true report of the first attempt and nothing more. That is finding d1, and it is a separate
+outcome, not a reason to hold this one.</p>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="f1 · Compute cleaned from the retirement row" recommendation="Fix here">
+  <p><em>This work.</em> Applied to pass 1 of the plan with a regression test. About ten lines in
+  <code>lifecycle.rs</code>. Reversible.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="f2 · One name for the receipt: AbandonOutcome" recommendation="Fix here">
+  <p><em>This work.</em> Swift mirror and fixture take the Rust name (<code>AbandonOutcome</code>,
+  <code>tests/fixtures/dto/abandon_outcome.json</code>), which is also the schema title in
+  <code>server_schema.json</code>. Applied to the plan. Reversible until protocol 73 ships; a rename afterwards costs
+  nothing on the wire.</p>
+</lf-component>
+
+<lf-component name="decision" id="d1" title="d1 · Pending cleanup of ended Work is invisible after the Notice fades" recommendation="File Task">
+  <p><em>Separate outcome, medium.</em> <code>task_retirements.reason</code> and <code>failures</code> are written by
+  the sweep and read by nobody. A served read (or a field on the Workspace row in <code>machine.state</code>) plus
+  one place in Desktop to see “cleanup pending: uncommitted changes” would replace guessing. The numbers above are
+  the case for it.</p>
+</lf-component>
+
+<lf-component name="decision" id="d2" title="d2 · The Notice cannot say whether to wait or act" recommendation="File Task">
+  <p><em>Separate outcome, small once d1 exists.</em> A running Session clears on its own when it ends; a dirty
+  checkout needs <code>lf abandon --force</code> from a terminal; an unreadable PR needs <code>gh</code>. The bool
+  folds all three together and the plan excludes the reason because blockers are CLI-worded. Challenge to that
+  constraint: a typed cause on the retirement would serve the CLI, the sweep and the apps at once.</p>
+</lf-component>
+
+<lf-component name="decision" id="d3" title="d3 · CLI wording overstates both branches" recommendation="File Task">
+  <p><em>Separate outcome, tiny.</em> <code>checkout and branches retained</code> omits the PR and asserts all
+  survive when cleanup can stop midway; <code>PRs and branches removed</code> prints for unstarted Work with nothing
+  to remove. The plan excludes CLI text, and f1 already removes the one outright false line.</p>
+  <lf-file path="rust/loopflow/src/lf/commands/mutation.rs" lines="217-223"></lf-file>
+</lf-component>
+
+<lf-component name="decision" id="d4" title="d4 · Retained children are reported nowhere" recommendation="File Task">
+  <p><em>Separate outcome, small.</em> <code>settle_children</code> runs <code>finish_abandon</code> per abandoned
+  descendant and logs failures to the journal only. d1 would cover it without widening the receipt.</p>
+</lf-component>
+
+<h2>Notes</h2>
+<ul>
+  <li><code>finish_abandon</code> also fails when <code>close_conversations</code> fails with everything else removed.
+  “May remain” already covers it.</li>
+  <li>Sentence in Swift versus on the wire (<code>questions.md</code> #1): Desktop’s batch count needs the predicate
+  either way, so a wire sentence would add a second source, not remove one. Left as planned.</li>
+  <li><code>label</code> stays: Desktop’s open-only feed can drop the Work before the write returns, and the label
+  is the only name left.</li>
+  <li>No irreversible choice is open. Protocol revisions are exact-match and the shape can change at the next bump.</li>
+</ul>

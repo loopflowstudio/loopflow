@@ -105,6 +105,8 @@ fn declared(destination: &Destination, key: &str, edit: SettingEdit<'_>) -> Resu
 /// Graph occurrence, each with every source's candidate.
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct Inspection {
+    #[serde(skip)]
+    pub config: crate::config::Config,
     pub ignored_private_file: Option<IgnoredPrivateFile>,
     pub skill: Option<String>,
     pub occurrence: Option<crate::config::settings::OccurrenceSettings>,
@@ -268,12 +270,15 @@ pub enum SettingEdit<'a> {
     Get,
     Set(&'a str),
     Unset,
+    /// Matrix edits replace a Skill preference and remove its pin together.
+    SkillPreference(Option<&'a str>),
 }
 
 impl<'a> SettingEdit<'a> {
     fn value(self) -> Option<&'a str> {
         match self {
             Self::Set(value) => Some(value),
+            Self::SkillPreference(value) => value,
             Self::Get | Self::Unset => None,
         }
     }
@@ -613,8 +618,18 @@ fn stored_declaration(
         )
     };
     let (path, mut document) = if edit.is_write() {
-        let clear =
-            (matches!(edit, SettingEdit::Unset) && tracker.is_none()).then_some(typed.as_str());
+        let pin = if matches!(edit, SettingEdit::SkillPreference(_)) {
+            let ["skills", skill, "default_agent"] = parts.as_slice() else {
+                anyhow::bail!("expected a Skill preference");
+            };
+            Some(format!("skills.{skill}.agent"))
+        } else {
+            None
+        };
+        let clear = (value.is_none() && tracker.is_none())
+            .then_some(typed.as_str())
+            .into_iter()
+            .chain(pin.as_deref());
         let store = crate::store::open_sqlite(&crate::store::lf_home_dir().join("loopflow.db"))?;
         let id = owner(&store)?;
         let document = crate::ops::work::edit_settings(&store, &id, clear, |values| {
@@ -623,6 +638,14 @@ fn stored_declaration(
                 Some(fields) => keys::edit_tracker(&mut document, fields, parsed)?,
                 None => {
                     files::edit_document(&mut document, &parts, parsed, root)?;
+                    if let Some(pin) = &pin {
+                        files::edit_document(
+                            &mut document,
+                            &pin.split('.').collect::<Vec<_>>(),
+                            None,
+                            root,
+                        )?;
+                    }
                 }
             }
             *values = serde_yaml_ng::from_value(document.clone())?;
@@ -821,16 +844,19 @@ fn inspect_selection(
     step: Option<&str>,
 ) -> anyhow::Result<Vec<Inspection>> {
     let inspect = |selection: Option<&Skill>| -> Result<Inspection> {
+        let (config, settings) = match selection {
+            Some(skill) => {
+                let resolved = crate::config::settings::resolve(&general.config, Some(skill))?;
+                (resolved.config, resolved.settings)
+            }
+            None => (general.config.clone(), general.settings.clone()),
+        };
         Ok(Inspection {
+            config,
             ignored_private_file: general.ignored_private_file.clone(),
             skill: selection.map(|skill| skill.name.clone()),
             occurrence: selection.and_then(|skill| skill.occurrence.as_deref().cloned()),
-            settings: match selection {
-                Some(skill) => {
-                    crate::config::settings::resolve(&general.config, Some(skill))?.settings
-                }
-                None => general.settings.clone(),
-            },
+            settings,
         })
     };
     if let Some(graph) = graph {

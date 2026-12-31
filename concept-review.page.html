@@ -1,0 +1,77 @@
+<h1>Concept review: migration replay on SQLite older than 3.53</h1>
+<p>Area: the Python checks that replay the migration history (<code>scripts/check_architecture.py</code>, <code>scripts/check_migrations.py</code> and the three scripts behind it). Setup: one laptop with many <code>lf</code> worktrees, each with a <code>uv</code>-made <code>.venv</code>, and CI on a newer managed Python. Reviewed as a plan: the branch has no code yet.</p>
+
+<h2>Domain and code</h2>
+<table>
+<tr><th>Domain concept</th><th>In code</th><th>Verdict</th></tr>
+<tr><td>The store's engine</td><td>SQLite 3.53.2, bundled by <code>rusqlite</code> (<code>libsqlite3-sys 0.38.2</code>)</td><td>One owner.</td></tr>
+<tr><td>Replay: "the schema after every migration"</td><td>Whatever SQLite the Python interpreter links: 3.50.4 in this worktree's <code>.venv</code>, 3.53+ in CI, 3.54.1 in Homebrew</td><td>Mismatch. A second engine stands in for the first, and its version is luck locally and a YAML flag in CI.</td></tr>
+<tr><td>Running one migration's SQL</td><td><code>_discover_tables</code> calls <code>executescript</code>; <code>_apply</code> calls <code>executescript</code> and adds the name and version on failure</td><td>Two copies. The plan joins them in <code>execute_migration_sql</code>; kept.</td></tr>
+<tr><td>Migration order</td><td><code>check_architecture._ordered_migrations</code> (tolerates a shallow clone) and <code>check_migrations.Catalog.ordered</code> (refuses one)</td><td>Two owners. Deferred.</td></tr>
+</table>
+
+<p>What a person sees today in this worktree:</p>
+<pre>$ uv run python scripts/check_architecture.py
+Unexplained architecture drift:
+- near "ALTER": syntax error</pre>
+<p>No migration name, no SQLite version. The three statements behind it:</p>
+<lf-file path="rust/loopflow-storage/src/migrations/nullable_issue_identifier.sql" lines="1-5"></lf-file>
+<p>CI already knows the floor, in a comment that the plan would make false:</p>
+<lf-file path=".github/workflows/ci.yml" lines="348-353"></lf-file>
+
+<h2>Biggest mismatch: the fallback was drawn as a second SQLite</h2>
+<p>The earlier plan answered three identical statements with a general <code>ALTER COLUMN</code> emulator. Each form it accepts beyond those three is a place the check can pass locally on behaviour the real engine never ran. The recommendation is the smallest stand-in for the syntax history uses, with native replay kept as the reference and a parity test binding the two.</p>
+<lf-component name="before-after">
+<div slot="before">
+<h4>Earlier plan</h4>
+<ul>
+<li>Statement lexer over <code>--</code> and <code>/* */</code> comments, four quote styles, checked with <code>sqlite3.complete_statement</code></li>
+<li><code>DROP</code> and <code>SET NOT NULL</code>, optional <code>COLUMN</code>, quoted identifiers, <code>main.</code> qualifier</li>
+<li><code>CREATE TABLE</code> header rewritten to a temporary name; <code>ON CONFLICT</code> and <code>CONSTRAINT &lt;name&gt;</code> handling; <code>WITHOUT ROWID</code> / <code>STRICT</code> tail preserved by hand</li>
+<li>Caller's pragmas saved and restored in <code>finally</code></li>
+<li>Two entry points (<code>execute_migration_sql</code>, <code>_execute_migration_sql_compat</code>) and about fifteen test cases</li>
+<li>Failure in <code>check_architecture.py</code> still a bare SQLite message</li>
+</ul>
+</div>
+<div slot="after">
+<h4>Plan now</h4>
+<ul>
+<li>One line-anchored pattern: <code>ALTER TABLE &lt;t&gt; ALTER COLUMN &lt;c&gt; DROP NOT NULL;</code></li>
+<li>Old table renamed away first, so the stored <code>CREATE TABLE</code> text is reused with one <code>NOT NULL</code> removed</li>
+<li>One entry point; tests reach the fallback by patching <code>sqlite3.sqlite_version_info</code></li>
+<li>Anything else on old SQLite fails, naming the migration and SQLite version</li>
+<li>On SQLite 3.53+, a test requires fallback and native replay to agree over the real migrations</li>
+</ul>
+<p>Probe, about 35 lines (<code>.lf/scratch/narrow_probe.py</code>): 890 schema objects, one digest <code data-no-check>4ce7095ead6b1bdb</code> on 3.50.4 fallback, 3.54.1 native and 3.54.1 forced fallback; <code>quick_check</code> ok, 0 foreign-key errors.</p>
+</div>
+</lf-component>
+<p>The two call sites the plan joins:</p>
+<lf-file path="scripts/check_architecture.py" lines="496-507"></lf-file>
+<lf-file path="scripts/check_migrations.py" lines="406-413"></lf-file>
+
+<h2>Review targets</h2>
+<p><code>plan.md</code> had none. This pass wrote five for the built review: the check exits 0 on SQLite below 3.53; the fallback matches one statement shape only; fallback equals native over real migrations on 3.53+; a replay failure names migration and SQLite version; no comment still claims replay needs 3.53.</p>
+
+<h2>Findings</h2>
+<lf-component name="decision" id="f1" title="Narrow the fallback to the one statement shape in history" recommendation="Fix here">
+<p><em>This work.</em> Applied to <code>plan.md</code>. Reversible: a future migration that needs another form fails with a named message and the fallback grows by that form.</p>
+</lf-component>
+<lf-component name="decision" id="f2" title="Replay failures in check_architecture.py name the migration and SQLite version" recommendation="Fix here">
+<p><em>This work.</em> About five lines. This is what turns the next "new syntax, old interpreter" break from a Task into a one-line diagnosis.</p>
+</lf-component>
+<lf-component name="decision" id="f3" title="Reword the 'needs SQLite >= 3.53' comments in ci.yml and due_removals.py" recommendation="Fix here">
+<p><em>This work.</em> Reverses the earlier "do not edit <code>ci.yml</code>" exclusion for the comment only; flags stay. Managed Python remains because released migrations need 3.48 and CI should exercise native replay.</p>
+</lf-component>
+<lf-component name="decision" id="f4" title="Challenge to the brief: require SQLite 3.53 instead of emulating" recommendation="Drop">
+<p><em>Challenged constraint, deferred to ship-review.</em> A floor with a clear error is five lines and keeps one engine. Under it, every worktree on this laptop fails until <code>uv</code> (0.9.22 here; its newest 3.14 links SQLite 3.50.4) and its Pythons are updated, which a headless Run cannot do. The brief asks for the check to pass on old SQLite, so the fallback stays.</p>
+</lf-component>
+<lf-component name="decision" id="f5" title="Two replay loops and two migration orderings" recommendation="File Task">
+<p><em>Separate outcome, about one pass.</em> This checkout is shallow, so <code>check_migrations.py</code> stops at <code>migration order requires full history</code> while <code>check_architecture.py</code> orders the same files without complaint. The plan's acceptance check therefore proves only the architecture script and pytest here; CI proves the rest.</p>
+</lf-component>
+
+<h2>Notes</h2>
+<ul>
+<li>The brief names SQLite 3.51.0. The only 3.51.0 on this laptop is Apple's <code>/usr/bin/python3</code> (Python 3.9.6), which cannot run the script at all. The verified old version is 3.50.4; 3.51.0 takes the same branch.</li>
+<li>The brief's aside that CI runs an older SQLite is inverted: CI is the newer one.</li>
+<li>Running the fallback on every version (one path, no version branch) was considered and set aside: native replay is the closer stand-in for the store's engine where it exists.</li>
+</ul>

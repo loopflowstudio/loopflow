@@ -1,4 +1,8 @@
-# Assumptions (headless kickoff)
+# Assumptions (headless)
 
-1. **Shared helper in `scripts/check_migrations.py`**: Placed `execute_migration_sql` in `scripts/check_migrations.py` and imported it from `scripts/check_architecture.py` (next to `replay_leaving_marks`), rather than adding a compatibility shim only inside `check_architecture.py`. This keeps all migration-replaying scripts (`check_architecture.py`, `check_migrations.py`, `schema_page.py`, `due_removals.py`, `model_size.py`) on one stdlib-only replay path.
-2. **Keep CI managed-Python flags unchanged**: Left `--managed-python` / `UV_PYTHON_PREFERENCE: only-managed` in `.github/workflows/ci.yml` and `.github/workflows/architecture-drift.yml`. Earlier migrations still need SQLite `>= 3.48` (`RAISE(ABORT, expr)`), and keeping CI on SQLite `>= 3.53` exercises the native path in CI while pytest directly exercises the `< 3.53` table-rebuild path.
+1. **Shared helper in `scripts/check_migrations.py`**: `execute_migration_sql` lives there and `scripts/check_architecture.py` imports it next to `replay_leaving_marks`, so every replaying script shares one executor.
+2. **Fallback, not a floor** (concept review): the brief asks for the check to pass on old SQLite, so the plan keeps a fallback rather than requiring SQLite `>= 3.53` with an error. The floor alternative is recorded under `## Deferred findings` in `plan.md`.
+3. **Fallback covers one statement shape** (concept review): only whole-line `ALTER TABLE <t> ALTER COLUMN <c> DROP NOT NULL;`, the only form in history. Other forms fail on old SQLite with the migration name and version.
+4. **Native stays the reference on SQLite `>= 3.53`** rather than running the fallback everywhere; a parity test over the real migrations pins the two together.
+5. **CI flags unchanged, comment reworded**: managed Python stays (`>= 3.48` is still required and CI exercises native replay); the "needs >= 3.53" comment in `ci.yml` and the one in `due_removals.py` are reworded. This reverses the earlier "do not edit ci.yml" exclusion for the comment only.
+6. **`3.51.0` is not run here**: the only 3.51.0 on this Machine is Apple's `/usr/bin/python3` (3.9.6), which cannot run `check_architecture.py` at all. Verified floor is `3.50.4`.

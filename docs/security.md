@@ -204,14 +204,14 @@ loopback browser pages receive a per-page scoped capability instead.
   to GitHub, Linear, Asana, or MCP servers when invoked).
 - Local captures under `$LF_HOME/runs/` are owner-only (`0700` directories,
   `0600` files) and never uploaded to Linear, GitHub, or other Machines.
-- Turn-boundary checkout snapshots stay local under
-  `refs/lf/turns/<session_id>/<seq>` (never pushed), follow Git’s tracked and
-  non-ignored rules (capturing tracked and new non-ignored `.lf/` files while
-  omitting Git-ignored Loopflow state such as `.lf/scratch/`, `.lf/prompts/`,
-  `.lf/journal/`, `.lf/tmp/`, and `.lf/config.local.yaml` excluded via
-  `.git/info/exclude` or `.gitignore`), leave the working tree and Git index
-  untouched, and prune beyond 64 captures per Session or 14 days.
-  `loopflow://` file links (`?path=<repo-relative>&line=<n>`) are
+- Turn snapshots stay local under `refs/lf/turns/<session_id>/<seq>` and are
+  never pushed. They capture tracked files and untracked files Git does
+  not ignore, including files under `.lf/`. Loopflow uses `.git/info/exclude`
+  for local state such as `.lf/scratch/`, `.lf/prompts/`, `.lf/journal/`,
+  `.lf/tmp/`, and `.lf/config.local.yaml`. Keep manually created local files
+  ignored too. Snapshots leave the working tree and index untouched.
+  Loopflow retains up to 64 snapshots per Session for up to 14 days.
+- `loopflow://` file links (`?path=<repo-relative>&line=<n>`) are
   validated in Rust (rejecting `..`, absolute paths, control characters, and
   `line=0`) and resolved inside the target checkout on the owning Machine.
 - Loopflow skips [untrusted local settings files](config.md#untrusted-local-settings-files)

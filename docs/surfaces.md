@@ -539,12 +539,10 @@ workflow alongside it.
     routing costs. Use the header bell to **Attend** or unattend Work, or manage
     [memory](work.md#memory). In a Session’s **Brief**, click the branch to
     open its Workspace. A local unbound Session offers **Bind to Work…**.
-  - **Changes (⌥⌘2)** compares any live Workspace—bound or unbound—to its base,
-    following Git’s tracked and non-ignored rules (including tracked and new
-    non-ignored `.lf/` files such as `.lf/config.yaml`, `.lf/flows/`, and
-    `.lf/skills/`, while omitting Git-ignored Loopflow state such as
-    `.lf/scratch/`). **Open in Changes** pins a Chat turn’s retained snapshots
-    with the same file set as the turn card and works without a checkout.
+  - **Changes (⌥⌘2)** compares any live Workspace—bound or unbound—to its base.
+    It shows edits to tracked files and new files Git does not ignore, even
+    under `.lf/`. **Open in Changes** pins a Chat turn’s snapshots so you can
+    review the same files as the turn card, even after the checkout is gone.
     **Whole file** needs the Session’s checkout or a single live Workspace
     for its Work on the same Machine. If that checkout disappears, the diff
     returns. Choose **Workspace changes** to return to the live Workspace
@@ -877,10 +875,7 @@ Checkpoint · ship-review                         Steer instead
   ```text
   1 note goes with your next message in Auth rollout   Open
   ```
-- **Per-turn checkout diff cards.** After turns where tracked or non-ignored
-  checkout files changed between turn-boundary snapshots (including tracked and
-  new non-ignored `.lf/` files, while omitting Git-ignored Loopflow state such
-  as `.lf/scratch/`), Chat inserts a
+- **Per-turn checkout diff cards.** When a turn’s snapshots differ, Chat inserts a
   collapsed card labelled **Checkout changes observed between snapshots · N
   files · +A −D** (intervals without a matching turn appear in time order;
   empty intervals show no card; changes are never attributed to a specific agent

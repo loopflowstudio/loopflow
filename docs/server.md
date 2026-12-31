@@ -1129,14 +1129,9 @@ on its Machine (`on_machine_or_work`). Neither needs a live Workspace.
 The `SessionTurnFile` array matches the card’s file count and line totals
 even when the whole patch is truncated. Every key is required. `old_path` is
 `null` unless the file was renamed. Binary files have `lines: null`.
-Turn snapshots, `session.turn_changes`, `session.turn_patch`, and
-`session.turn_fork` follow Git’s tracked and non-ignored rules
-(`.gitignore` and `.git/info/exclude`). Tracked and new non-ignored `.lf/`
-files (such as `.lf/config.yaml`, `.lf/flows/`, and `.lf/skills/`) appear
-alongside other source files and keep `old_path` on renames, while
-Git-ignored Loopflow state (`.lf/scratch/`, `.lf/prompts/`, `.lf/journal/`,
-`.lf/tmp/`, `.lf/config.local.yaml`) stays out. Changes confined to
-Git-ignored files yield an empty list.
+Turn snapshots include tracked files and untracked files Git does not ignore.
+Both reads and `session.turn_fork` use those snapshots. A rename out of `.lf/`
+keeps its `old_path`. Edits confined to ignored scratch files yield an empty list.
 
 `session.turn_patch` requires `path`. Pass `null` for the whole turn or a
 `path` from the list for one file.

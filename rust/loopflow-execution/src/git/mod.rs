@@ -750,14 +750,12 @@ pub(crate) fn snapshot_source_changes(path: &Path) -> Result<String, GitError> {
         path,
         &["rev-parse", "--path-format=absolute", "--git-path", "index"],
     )?;
-    if fs::copy(current.trim(), &index).is_err() {
-        git_stdout_inheriting(path, &["read-tree", "HEAD"], &|command: &mut Command| {
-            command.env("GIT_INDEX_FILE", &index);
-        })?;
-    }
     let with_index = |command: &mut Command| {
         command.env("GIT_INDEX_FILE", &index);
     };
+    if fs::copy(current.trim(), &index).is_err() {
+        git_stdout_inheriting(path, &["read-tree", "HEAD"], &with_index)?;
+    }
     git_stdout_inheriting(path, &["add", "-A"], &with_index)?;
     let tree = git_stdout_inheriting(path, &["write-tree"], &with_index)?;
     let message = format!("lf worktree prune: source changes in {}", path.display());

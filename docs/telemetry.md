@@ -362,12 +362,9 @@ required-nullable `duration_ms`:
   across `claude`, `codex`, `opencode`, `pi`, and `agy`, Loopflow captures
   non-destructive checkout snapshots at turn start and end under local hidden
   Git refs (`refs/lf/turns/<session_id>/<seq>`), using a temporary index so
-  `git status` and the working index stay unchanged. Snapshots follow Git’s
-  tracked and non-ignored rules (`.gitignore` and `.git/info/exclude`):
-  tracked and new non-ignored `.lf/` files (such as `.lf/config.yaml`,
-  `.lf/flows/`, and `.lf/skills/`) are captured alongside other source files,
-  while excluded Loopflow state (`.lf/scratch/`, `.lf/prompts/`,
-  `.lf/journal/`, `.lf/tmp/`, `.lf/config.local.yaml`) stays out. Each
+  `git status` and the working index stay unchanged.
+  [Snapshot contents](security.md#stored-and-transmitted-data) follow Git’s
+  tracking and ignore rules, including under `.lf/`. Each
   capture retains the newest 64 refs per Session and prunes turn refs older than
   14 days. Non-Git directories, missing checkouts, or checkouts exceeding the
   untracked budget (>500 files, >2 MiB for one file, or >16 MiB total) record a

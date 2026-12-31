@@ -653,6 +653,21 @@ struct WorkStoreTests {
         }
     }
 
+    @Test func unreportedWorkNeedsThisMacForBothAttendAndAbandon() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let snapshot = try PortfolioFixture(largeCatalog: false).snapshot
+        let work = WorkId("intermediate")
+        for local in ["desk", "away", nil] {
+            let store = WorkStore(transport: try WorkFixtureTransport(), directory: directory,
+                                  snapshot: snapshot, localMachineId: local)
+            try #require(store.isLive("travel"))
+            try #require(store.projection.states[work] == nil)
+            #expect(store.canSetAttended(work) == (local == "desk"))
+            #expect(store.canApply(.abandon, to: work) == (local == "desk"))
+        }
+    }
+
     @Test(.timeLimit(.minutes(1)))
     func firstAttendRequiresTheAnsweringMachineForUnattend() async throws {
         let fixture = try WorkFixtureTransport()

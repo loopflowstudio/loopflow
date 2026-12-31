@@ -135,10 +135,10 @@ extension WorkWindow {
 
     func abandonAction(for id: WorkId) -> WorkRowAction? {
         let reason: String?
-        switch store.triageAvailability(for: id) {
-        case .ineligible: return nil
-        case .offline(let message): reason = message
-        case .available: reason = canStartTriage ? nil : "Another triage action is in progress."
+        switch store.triageRoute(for: id) {
+        case nil: return nil
+        case .offline(let machine): reason = store.offlineReason(machine, for: id)
+        case .live: reason = canStartTriage ? nil : "Another triage action is in progress."
         }
         return WorkRowAction(title: "Abandon Work…", enabled: reason == nil, help: reason) { window in
             Task { await window.triage(.abandon, works: [id]) }

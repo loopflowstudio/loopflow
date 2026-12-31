@@ -1,0 +1,13 @@
+<h1>QA: retained checkout Notice (723ceb)</h1>
+<h2>Verified</h2>
+<ul>
+<li>Desktop Notice (batch, 2 Work) rendered in Dark, Light, Terracotta: <code>.lf/scratch/desktop-abandon/</code>. Terracotta re-inspected: text legible, no leaked IDs or paths.</li>
+<li>Mobile Notice PNGs in Dark, Light, Terracotta: <code>.lf/scratch/ios-abandon/</code>.</li>
+<li>Earlier pass: live dirty-checkout cancel on Desktop showed the single-Work sentence; clean abandon stayed silent.</li>
+</ul>
+<h2>Not reached</h2>
+<ul>
+<li>Re-run of <code>loopflow-execution --lib ops::task::retirement</code> failed to compile: rustc panics type-checking <code>ops::pr_landing::tests::overlapping_check_returns_while_canceled_repair_retains_its_lock</code> (Send obligation). That file is not in this diff; the earlier pass ran these tests before it. Left for CI.</li>
+</ul>
+<h2>Still broken</h2>
+<p>Nothing found in this change.</p>

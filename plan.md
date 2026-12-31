@@ -31,10 +31,12 @@ Built all three passes in `a8ac75d6a1` with docs and release note in `ca9e498add
 
 ## Deferred findings
 
-From concept-review (plan stage, 2026-12-31; page `.lf/scratch/concept-review.html`). None blocks this Task.
+From concept-review (built review at `2be9882279`, 2026-12-31; page `.lf/scratch/concept-review.html`). Outcome holds; none blocks this Task.
 
 - **d1 — Pending cleanup of ended Work is invisible once the Notice fades (separate outcome, medium).** `task_retirements.reason` and `failures` are written by the sweep and read only by tests. Live store on this Machine: 228 abandoned Tasks had a checkout, 192 failed the sweep at least once before retiring; of 65 abandoned 2–8 weeks ago, 40 failed more than six times (hours to days; one reached 296 over fifteen days). Limits: `reason` is cleared on retirement so blockers are unrecoverable, and `failures` counts sweep passes, not the first attempt. Shape: a served read or a field on the Workspace row in `machine.state`, plus one place in Desktop.
 - **d2 — The Notice cannot say whether to wait or act (separate outcome, small after d1).** Challenges the "no reason" exclusion: a running Session clears itself, a dirty checkout needs `lf abandon --force`, an unreadable PR needs `gh`. A typed cause on the retirement would serve CLI, sweep and apps.
 - **d3 — CLI wording (separate outcome, tiny).** `checkout and branches retained` omits the PR and asserts all survive; `PRs and branches removed` prints for unstarted Work. Excluded from this Task by the plan.
 - **d4 — Retained children (separate outcome, small).** `settle_children` logs `finish_abandon` failures to the journal only; d1 would cover it without widening the receipt.
 - **Note.** `finish_abandon` also fails when only `close_conversations` fails; "may remain" covers it.
+- **d5 — Retained sentence lives in Swift; CLI words it separately (separate outcome, small; fold into d3).** Challenges the style-guide rule that state sentences shared by CLI and Desktop travel on the wire. Desktop's batch count needs the predicate either way, so a wire sentence now adds a source. Move the single-Work sentence to Rust when d3 rewrites the CLI line.
+- **d6 — Note.** In a mixed Desktop batch the retained Notice replaces the failure Notice (`questions.md` #6). No real case seen.

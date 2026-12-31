@@ -1158,198 +1158,219 @@ button.lf-mark-number {
 <p><strong>Area:</strong> ending Work by abandon, from the confirm sheet in Desktop or Mobile through
 <code>work.abandon</code>, <code>finish_abandon</code> and the retirement sweep, for one laptop and one always-on
 Machine where Work is often abandoned from the phone while its Session is still open.
-<strong>Stage:</strong> plan review. No code exists on this branch (<code>HEAD</code> equals the base), so the fixes
-below went straight into <code>.lf/scratch/plan.md</code>.</p>
+<strong>Stage:</strong> built review at <code data-no-check>2be9882279</code>.</p>
 
-<p><strong>Verdict:</strong> the planned shape <code>{ label, cleaned }</code> stands, with one correction to what
-<code>cleaned</code> is computed from and one rename. Nothing here blocks implementation.</p>
+<p><strong>Verdict: advance.</strong> The receipt, the predicate behind it and the two Notices now say one thing.
+Both plan-stage fixes (f1, f2) landed, f1 in a better form than proposed. Nothing found blocks the outcome; six
+items wait for <code>ship-review</code>.</p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
-  <thead><tr><th>Domain concept</th><th>In code</th><th>Match</th></tr></thead>
+  <thead><tr><th>Domain concept</th><th>In code at HEAD</th><th>Match</th></tr></thead>
   <tbody>
     <tr>
-      <td>Abandon is a decision. It commits before any cleanup and cleanup cannot undo it.</td>
-      <td><code>abandon_task_now</code>, then <code>finish_abandon</code>; a cleanup error is logged, never returned.</td>
+      <td>Abandon is a decision. It commits before cleanup and cleanup cannot undo it.</td>
+      <td><code>abandon_task_now</code>, then <code>finish_abandon</code>; a cleanup error becomes
+      <code>cleaned: false</code> and a journal diagnostic, never a failed request.</td>
       <td>Matches.</td>
     </tr>
     <tr>
-      <td>Whether the checkout and branch are gone, and why not.</td>
-      <td><code>task_retirements</code>: <code>phase</code>, <code>reason</code>, <code>failures</code>, <code>retry_at</code>. The sweep owns retries.</td>
-      <td>One durable owner exists. Nothing reads <code>reason</code> or <code>failures</code> outside tests.</td>
+      <td>“Did cleanup finish?”</td>
+      <td>One function, <code>cleanup_abandoned</code>, answers <code>Ok(())</code> only when delivery cleanup
+      succeeded and the checkout is gone (or there was never a retirement). The first attempt and the hourly sweep
+      both read that answer.</td>
+      <td>Matches. Was the biggest mismatch at plan stage.</td>
     </tr>
     <tr>
-      <td>“Did cleanup finish?” as told to the person who abandoned.</td>
-      <td><code>AbandonOutcome.cleaned = finish_abandon(..).is_ok()</code></td>
-      <td><strong>Mismatch.</strong> “No error” and “retired” differ; see below.</td>
+      <td>The receipt.</td>
+      <td><code>AbandonOutcome { label, cleaned }</code> in Rust, Swift, the schema title and
+      <code>tests/fixtures/dto/abandon_outcome.json</code>. Unknown fields rejected on both sides.</td>
+      <td>Matches. One name.</td>
     </tr>
     <tr>
-      <td>The sentence a person reads.</td>
-      <td>Journal: <code>retained checkout/PR: …</code>. CLI: <code>checkout and branches retained</code>. Planned Notice: <code>Its checkout, branch or PR may remain.</code></td>
-      <td>Three wordings of one fact. The predicate travels on the wire; the app sentence lives once in <code>WorkEnding.retained</code>. Acceptable; CLI wording deferred (d3).</td>
+      <td>The sentence a person reads in an app.</td>
+      <td><code>WorkEnding.retained(_:)</code>, once, in the shared <code>Loopflow</code> module; Desktop passes
+      every retained name, Mobile passes one.</td>
+      <td>Matches between apps. The CLI words the same predicate differently (d3, d5).</td>
     </tr>
     <tr>
-      <td>The receipt type.</td>
-      <td>Rust <code>AbandonOutcome</code>, planned Swift <code>WorkAbandoned</code>, fixture <code>work_abandoned.json</code>.</td>
-      <td>One concept, two names. Plan now uses <code>AbandonOutcome</code> / <code>abandon_outcome.json</code> everywhere.</td>
+      <td>Whether cleanup is still pending tomorrow, and why.</td>
+      <td><code>task_retirements.reason</code> / <code>failures</code>, written by the sweep, read by tests only.</td>
+      <td><strong>Mismatch, out of scope.</strong> The Notice reports the first attempt and nothing after (d1).</td>
     </tr>
   </tbody>
 </table>
 
 <h2>Review targets</h2>
-<p><code>plan.md</code> carried no <code>## Review targets</code> section, and none is added: with no code yet, the
-corrections are applied to the passes directly.</p>
+<p><code>plan.md</code> carries no <code>## Review targets</code> and this pass adds none.</p>
 
-<h2>Biggest mismatch: <code>cleaned: true</code> can mean “nothing was removed”</h2>
+<h2>Biggest mismatch, now closed: one answer for “retained”</h2>
 
-<p>The plan keeps the apps silent on <code>cleaned: true</code>. That is the whole outcome of this Task, so
-<code>true</code> must mean the retirement finished. Today it means only that <code>finish_abandon</code> returned
-no error, and one tested path returns no error while keeping the checkout: abandoning Work whose PR already merged.</p>
-
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task/lifecycle.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task/lifecycle.rs</span><span class="lf-codeblock-range">:186-192</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="186"><td class="lf-ln lf-ln-single">186</td><td>    require_idle(store, task)?;</td></tr>
-<tr class="lf-code-row" data-line="187"><td class="lf-ln lf-ln-single">187</td><td>    // A retirement keeps the branch pinned even after the checkout is gone.</td></tr>
-<tr class="lf-code-row" data-line="188"><td class="lf-ln lf-ln-single">188</td><td>    let branch = match (&amp;pr, intent) {</td></tr>
-<tr class="lf-code-row" data-line="189"><td class="lf-ln lf-ln-single">189</td><td>        (Some(pr), _) if pr.merge_commit.is_some() =&gt; return Ok(()),</td></tr>
-<tr class="lf-code-row" data-line="190"><td class="lf-ln lf-ln-single">190</td><td>        (Some(pr), _) =&gt; &amp;pr.branch,</td></tr>
-<tr class="lf-code-row" data-line="191"><td class="lf-ln lf-ln-single">191</td><td>        (None, Some(intent)) =&gt; &amp;intent.branch,</td></tr>
-<tr class="lf-code-row" data-line="192"><td class="lf-ln lf-ln-single">192</td><td>        (None, None) =&gt; return Ok(()),</td></tr>
-</tbody></table></div></div>
-
-<p><code>cleanup_abandoned</code> answers <code>Ok(false)</code> for that case. The two callers read it in opposite
-ways. The sweep calls it a failure and retries hourly; <code>finish_abandon</code> drops the bool:</p>
-
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task/retirement.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task/retirement.rs</span><span class="lf-codeblock-range">:201-207</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="201"><td class="lf-ln lf-ln-single">201</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="202"><td class="lf-ln lf-ln-single">202</td><td>    if intent.abandoned {</td></tr>
-<tr class="lf-code-row" data-line="203"><td class="lf-ln lf-ln-single">203</td><td>        let repo = super::repository_for_task(store, task)?;</td></tr>
-<tr class="lf-code-row" data-line="204"><td class="lf-ln lf-ln-single">204</td><td>        if super::lifecycle::cleanup_abandoned(&amp;repo, store, task, Some(&amp;intent), false).await? {</td></tr>
-<tr class="lf-code-row" data-line="205"><td class="lf-ln lf-ln-single">205</td><td>            return Ok(());</td></tr>
-<tr class="lf-code-row" data-line="206"><td class="lf-ln lf-ln-single">206</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="207"><td class="lf-ln lf-ln-single">207</td><td>        return Err(task_error(&quot;Retained checkout without unmerged delivery&quot;));</td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task/lifecycle.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task/lifecycle.rs</span><span class="lf-codeblock-range">:157-168</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="157"><td class="lf-ln lf-ln-single">157</td><td>/// Reopening and retirement share this lock so cleanup cannot delete a reopened checkout.</td></tr>
-<tr class="lf-code-row" data-line="158"><td class="lf-ln lf-ln-single">158</td><td>pub(super) async fn finish_abandon(store: &amp;SharedStore, task: &amp;Task, force: bool) -&gt; OpsResult&lt;()&gt; {</td></tr>
-<tr class="lf-code-row" data-line="159"><td class="lf-ln lf-ln-single">159</td><td>    let _guard = super::retirement::lock(&amp;task.id)?;</td></tr>
-<tr class="lf-code-row" data-line="160"><td class="lf-ln lf-ln-single">160</td><td>    if super::task_work_status(store, task).await? != WorkStatus::Abandoned {</td></tr>
-<tr class="lf-code-row" data-line="161"><td class="lf-ln lf-ln-single">161</td><td>        return Ok(());</td></tr>
-<tr class="lf-code-row" data-line="162"><td class="lf-ln lf-ln-single">162</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="163"><td class="lf-ln lf-ln-single">163</td><td>    let close = super::retirement::close_conversations(&amp;store.sqlite, &amp;task.id);</td></tr>
-<tr class="lf-code-row" data-line="164"><td class="lf-ln lf-ln-single">164</td><td>    let repo = repository_for_task(store, task)?;</td></tr>
-<tr class="lf-code-row" data-line="165"><td class="lf-ln lf-ln-single">165</td><td>    let intent = super::retirement::reconcile(&amp;store.sqlite, &amp;task.id)?;</td></tr>
-<tr class="lf-code-row" data-line="166"><td class="lf-ln lf-ln-single">166</td><td>    let cleanup = cleanup_abandoned(&amp;repo, store, task, intent.as_ref(), force).await;</td></tr>
-<tr class="lf-code-row" data-line="167"><td class="lf-ln lf-ln-single">167</td><td>    close.and(cleanup.map(drop))</td></tr>
-<tr class="lf-code-row" data-line="168"><td class="lf-ln lf-ln-single">168</td><td>}</td></tr>
-</tbody></table></div></div>
-
-<p><code>retirement_tests.rs:841</code> pins the retained checkout for an abandoned Task with a merged PR (“immediate
-cleanup cannot abandon it”). The CLI then prints <code>PRs and branches removed</code> for it, and under the plan as
-written both apps would say nothing.</p>
+<p>At the base, <code>cleanup_abandoned</code> returned a bool that its two callers read in opposite ways: the sweep
+treated <code>false</code> as failure, the first attempt dropped it. Abandoning Work whose PR had already merged kept
+the checkout and reported <code>cleaned: true</code>. The plan-stage proposal was to reread the retirement row after
+the lock was released. What shipped moves the sweep’s rule into the shared function instead, so there is no second
+read to race and no second definition.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task/lifecycle.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task/lifecycle.rs</span><span class="lf-codeblock-range">:125-136</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="125"><td class="lf-ln lf-ln-single">125</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="126"><td class="lf-ln lf-ln-single">126</td><td>    // Failed cleanup cannot undo the decision or grant control over live work.</td></tr>
-<tr class="lf-code-row" data-line="127"><td class="lf-ln lf-ln-single">127</td><td>    let cleanup = finish_abandon(&amp;store, &amp;task, force).await;</td></tr>
-<tr class="lf-code-row" data-line="128"><td class="lf-ln lf-ln-single">128</td><td>    if let Err(error) = &amp;cleanup {</td></tr>
-<tr class="lf-code-row" data-line="129"><td class="lf-ln lf-ln-single">129</td><td>        crate::journal::request::diagnostic(format_args!(</td></tr>
-<tr class="lf-code-row" data-line="130"><td class="lf-ln lf-ln-single">130</td><td>            &quot;{label} is canceled; retained checkout/PR: {error}&quot;</td></tr>
-<tr class="lf-code-row" data-line="131"><td class="lf-ln lf-ln-single">131</td><td>        ));</td></tr>
-<tr class="lf-code-row" data-line="132"><td class="lf-ln lf-ln-single">132</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="133"><td class="lf-ln lf-ln-single">133</td><td>    Ok(AbandonOutcome {</td></tr>
-<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>        label,</td></tr>
-<tr class="lf-code-row" data-line="135"><td class="lf-ln lf-ln-single">135</td><td>        cleaned: cleanup.is_ok(),</td></tr>
-<tr class="lf-code-row" data-line="136"><td class="lf-ln lf-ln-single">136</td><td>    })</td></tr>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task/lifecycle.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task/lifecycle.rs</span><span class="lf-codeblock-range">:140-156 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="140"><td class="lf-ln lf-ln-single">140</td><td>    repo: &amp;Path,</td></tr>
+<tr class="lf-code-row" data-old-line="141"><td class="lf-ln lf-ln-single">141</td><td>    store: &amp;SharedStore,</td></tr>
+<tr class="lf-code-row" data-old-line="142"><td class="lf-ln lf-ln-single">142</td><td>    task: &amp;Task,</td></tr>
+<tr class="lf-code-row" data-old-line="143"><td class="lf-ln lf-ln-single">143</td><td>    intent: Option&lt;&amp;TaskRetirement&gt;,</td></tr>
+<tr class="lf-code-row" data-old-line="144"><td class="lf-ln lf-ln-single">144</td><td>    force: bool,</td></tr>
+<tr class="lf-code-row" data-old-line="145"><td class="lf-ln lf-ln-single">145</td><td>) -&gt; OpsResult&lt;bool&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="146"><td class="lf-ln lf-ln-single">146</td><td>    let cleanup = abandon_delivery(repo, store, task, intent, force).await;</td></tr>
+<tr class="lf-code-row" data-old-line="147"><td class="lf-ln lf-ln-single">147</td><td>    // Branch cleanup can fail after removing the checkout.</td></tr>
+<tr class="lf-code-row" data-old-line="148"><td class="lf-ln lf-ln-single">148</td><td>    let released = match intent {</td></tr>
+<tr class="lf-code-row" data-old-line="149"><td class="lf-ln lf-ln-single">149</td><td>        Some(intent) if intent.phase != &quot;retired&quot; =&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="150"><td class="lf-ln lf-ln-single">150</td><td>            super::retirement::retire_missing_checkout(&amp;store.sqlite, intent)</td></tr>
+<tr class="lf-code-row" data-old-line="151"><td class="lf-ln lf-ln-single">151</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="152"><td class="lf-ln lf-ln-single">152</td><td>        _ =&gt; Ok(false),</td></tr>
+<tr class="lf-code-row" data-old-line="153"><td class="lf-ln lf-ln-single">153</td><td>    };</td></tr>
+<tr class="lf-code-row" data-old-line="154"><td class="lf-ln lf-ln-single">154</td><td>    cleanup.and(released)</td></tr>
+<tr class="lf-code-row" data-old-line="155"><td class="lf-ln lf-ln-single">155</td><td>}</td></tr>
+<tr class="lf-code-row" data-old-line="156"><td class="lf-ln lf-ln-single">156</td><td></td></tr>
 </tbody></table></div></div>
-    <p><code>cleaned</code> is a second, weaker reading of a fact the retirement row already owns.</p>
+    <p>The bool leaks a half-answer. <code>finish_abandon</code> ended in <code>cleanup.map(drop)</code>.</p>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<pre><code>let cleanup = finish_abandon(&amp;store, &amp;task, force).await;
-// A merged delivery returns Ok and keeps the checkout; only the
-// retirement knows. An unreadable retirement is not a clean one.
-let retired = store
-    .sqlite
-    .task_retirement(&amp;task.id)
-    .is_ok_and(|intent| intent.is_none_or(|intent| intent.phase == "retired"));
-…
-Ok(AbandonOutcome {
-    label,
-    cleaned: cleanup.is_ok() &amp;&amp; retired,
-})</code></pre>
-    <p>One owner. Unstarted Work has no retirement row and stays <code>cleaned: true</code>. The CLI line and both
-    Notices inherit the fix. A regression test abandons the merged-PR fixture and expects <code>cleaned: false</code>.</p>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task/lifecycle.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task/lifecycle.rs</span><span class="lf-codeblock-range">:140-158</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>pub(super) async fn cleanup_abandoned(</td></tr>
+<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>    repo: &amp;Path,</td></tr>
+<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>    store: &amp;SharedStore,</td></tr>
+<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>    task: &amp;Task,</td></tr>
+<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>    intent: Option&lt;&amp;TaskRetirement&gt;,</td></tr>
+<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>    force: bool,</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>) -&gt; OpsResult&lt;bool&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td>) -&gt; OpsResult&lt;()&gt; {</td></tr>
+<tr class="lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td>    let cleanup = abandon_delivery(repo, store, task, intent, force).await;</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>    // Branch cleanup can fail after removing the checkout.</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>    let released = match intent {</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>        Some(intent) if intent.phase != &quot;retired&quot; =&gt; {</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>            super::retirement::retire_missing_checkout(&amp;store.sqlite, intent)</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>        }</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>        _ =&gt; Ok(false),</td></tr>
+<tr class="lf-add lf-code-row" data-line="148"><td class="lf-ln lf-ln-single">148</td><td>    let Some(intent) = intent.filter(|intent| intent.phase != &quot;retired&quot;) else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="149"><td class="lf-ln lf-ln-single">149</td><td>        return cleanup;</td></tr>
+<tr class="lf-code-row" data-line="150"><td class="lf-ln lf-ln-single">150</td><td>    };</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>    cleanup.and(released)</td></tr>
+<tr class="lf-add lf-code-row" data-line="151"><td class="lf-ln lf-ln-single">151</td><td>    // Record a removed checkout even if branch deletion failed.</td></tr>
+<tr class="lf-add lf-code-row" data-line="152"><td class="lf-ln lf-ln-single">152</td><td>    let released = super::retirement::retire_missing_checkout(&amp;store.sqlite, intent);</td></tr>
+<tr class="lf-add lf-code-row" data-line="153"><td class="lf-ln lf-ln-single">153</td><td>    cleanup?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="154"><td class="lf-ln lf-ln-single">154</td><td>    if !released? {</td></tr>
+<tr class="lf-add lf-code-row" data-line="155"><td class="lf-ln lf-ln-single">155</td><td>        return Err(task_error(&quot;Retained checkout without unmerged delivery&quot;));</td></tr>
+<tr class="lf-add lf-code-row" data-line="156"><td class="lf-ln lf-ln-single">156</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="157"><td class="lf-ln lf-ln-single">157</td><td>    Ok(())</td></tr>
+<tr class="lf-code-row" data-line="158"><td class="lf-ln lf-ln-single">158</td><td>}</td></tr>
+</tbody></table></div></div>
+    <p>Retained is an error in one place. The sweep caller shrinks to a plain return:</p>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task/retirement.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task/retirement.rs</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -201,10 +201,7 @@ async fn advance(store: &amp;SharedStore, task: &amp;Task) -&gt; OpsResult&lt;()&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="201" data-line="201"><td class="lf-ln lf-ln-old">201</td><td class="lf-ln lf-ln-new">201</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="202" data-line="202"><td class="lf-ln lf-ln-old">202</td><td class="lf-ln lf-ln-new">202</td><td class="lf-sign"> </td><td>    if intent.abandoned {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="203" data-line="203"><td class="lf-ln lf-ln-old">203</td><td class="lf-ln lf-ln-new">203</td><td class="lf-sign"> </td><td>        let repo = super::repository_for_task(store, task)?;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="204"><td class="lf-ln lf-ln-old">204</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        if super::lifecycle::cleanup_abandoned(&amp;repo, store, task, Some(&amp;intent), false).await? {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="205"><td class="lf-ln lf-ln-old">205</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            return Ok(());</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="206"><td class="lf-ln lf-ln-old">206</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="207"><td class="lf-ln lf-ln-old">207</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        return Err(task_error(&quot;Retained checkout without unmerged delivery&quot;));</td></tr>
+<tr class="lf-add lf-code-row" data-line="204"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">204</td><td class="lf-sign">+</td><td>        return super::lifecycle::cleanup_abandoned(&amp;repo, store, task, Some(&amp;intent), false).await;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="208" data-line="205"><td class="lf-ln lf-ln-old">208</td><td class="lf-ln lf-ln-new">205</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="209" data-line="206"><td class="lf-ln lf-ln-old">209</td><td class="lf-ln lf-ln-new">206</td><td class="lf-sign"> </td><td>    let checkout = Path::new(&amp;intent.checkout);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="210" data-line="207"><td class="lf-ln lf-ln-old">210</td><td class="lf-ln lf-ln-new">207</td><td class="lf-sign"> </td><td>    let _mutation = checkout</td></tr>
+</tbody></table></div></div>
   
   </div>
 </div>
 
 
-<h2>What the live store says about how long “retained” lasts</h2>
+<p>One real example followed end to end, the merged-PR case pinned by
+<code>abandon_reports_retained_checkout_for_a_merged_pr</code>: <code>abandon_delivery</code> returns
+<code>Ok</code> at the merged-commit arm, the checkout still exists so <code>retire_missing_checkout</code> answers
+<code>false</code>, <code>cleanup_abandoned</code> errs, <code>abandon()</code> writes the diagnostic and returns
+<code>cleaned: false</code>, the retirement stays <code>waiting</code> for the sweep. The CLI prints the retained
+line; Desktop and Mobile post the Notice. The other direction also holds: branch deletion failing after the checkout
+is removed still records the retirement as <code>retired</code> before the error propagates.</p>
 
-<p>Read-only query of <code>~/.lf/loopflow.db</code> on this Machine, 2026-12-31:</p>
-<table>
-  <thead><tr><th>Population</th><th>Count</th></tr></thead>
-  <tbody>
-    <tr><td>Abandoned Tasks</td><td>425</td></tr>
-    <tr><td>…with a retirement row (had a checkout)</td><td>228, all now <code>retired</code></td></tr>
-    <tr><td>…whose sweep failed at least once before retiring</td><td>192</td></tr>
-    <tr><td>Abandoned 2–8 weeks ago, with a checkout</td><td>65</td></tr>
-    <tr><td>…of those, more than six sweep failures (backoff has reached hourly)</td><td>40</td></tr>
-  </tbody>
-</table>
-<p>The distribution is bimodal: zero failures or many (one row reached 296 over fifteen days). No row sits between
-one and six. Limits: <code>reason</code> is cleared on retirement, so the blocker behind each is unrecoverable;
-<code>failures</code> counts sweep passes, not the first attempt inside <code>abandon()</code>; rows older than
-thirteen weeks cluster in one week and likely reflect a migration. The single surviving log line names a live
-Session as the blocker.</p>
-<p>So a retained checkout after abandon is ordinary here, and often lasts days. A six-second Notice at the moment of
-abandoning is a true report of the first attempt and nothing more. That is finding d1, and it is a separate
-outcome, not a reason to hold this one.</p>
+<h2>The app side</h2>
+
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkWindow.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkWindow.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -157,6 +157,7 @@ final class WorkWindow {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="157" data-line="157"><td class="lf-ln lf-ln-old">157</td><td class="lf-ln lf-ln-new">157</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="158" data-line="158"><td class="lf-ln lf-ln-old">158</td><td class="lf-ln lf-ln-new">158</td><td class="lf-sign"> </td><td>    private func write(_ action: WorkTriageAction, works: [WorkId], children: TaskChildChoice?) async {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="159" data-line="159"><td class="lf-ln lf-ln-old">159</td><td class="lf-ln lf-ln-new">159</td><td class="lf-sign"> </td><td>        var undoable: [WorkId] = []</td></tr>
+<tr class="lf-add lf-code-row" data-line="160"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">160</td><td class="lf-sign">+</td><td>        var retained: [String] = []</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="160" data-line="161"><td class="lf-ln lf-ln-old">160</td><td class="lf-ln lf-ln-new">161</td><td class="lf-sign"> </td><td>        var parents: [Work] = []</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="161" data-line="162"><td class="lf-ln lf-ln-old">161</td><td class="lf-ln lf-ln-new">162</td><td class="lf-sign"> </td><td>        var unanswered: [(work: Work, error: ServerError)] = []</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="162" data-line="163"><td class="lf-ln lf-ln-old">162</td><td class="lf-ln lf-ln-new">163</td><td class="lf-sign"> </td><td>        var failed = false</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -175,7 +176,8 @@ final class WorkWindow {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="175" data-line="176"><td class="lf-ln lf-ln-old">175</td><td class="lf-ln lf-ln-new">176</td><td class="lf-sign"> </td><td>                    guard let run = store.currentRun(of: id) else { continue }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="176" data-line="177"><td class="lf-ln lf-ln-old">176</td><td class="lf-ln lf-ln-new">177</td><td class="lf-sign"> </td><td>                    try await store.transport.pauseWork(id, run: run)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="177" data-line="178"><td class="lf-ln lf-ln-old">177</td><td class="lf-ln lf-ln-new">178</td><td class="lf-sign"> </td><td>                case .end(.abandon):</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="178"><td class="lf-ln lf-ln-old">178</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    let revisions = try await store.transport.abandonWork(id, children: children)</td></tr>
+<tr class="lf-add lf-code-row" data-line="179"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">179</td><td class="lf-sign">+</td><td>                    let (revisions, receipt) = try await store.transport.abandonWork(id, children: children)</td></tr>
+<tr class="lf-add lf-code-row" data-line="180"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">180</td><td class="lf-sign">+</td><td>                    if !receipt.cleaned { retained.append(work?.displayName ?? receipt.label) }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="179" data-line="181"><td class="lf-ln lf-ln-old">179</td><td class="lf-ln lf-ln-new">181</td><td class="lf-sign"> </td><td>                    store.confirm(id, ended: true, at: revisions)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="180" data-line="182"><td class="lf-ln lf-ln-old">180</td><td class="lf-ln lf-ln-new">182</td><td class="lf-sign"> </td><td>                case .end(.complete):</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="181" data-line="183"><td class="lf-ln lf-ln-old">181</td><td class="lf-ln lf-ln-new">183</td><td class="lf-sign"> </td><td>                    guard let work else { throw Self.triageUnavailable }</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -216,15 +218,18 @@ final class WorkWindow {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="216" data-line="218"><td class="lf-ln lf-ln-old">216</td><td class="lf-ln lf-ln-new">218</td><td class="lf-sign"> </td><td>            }))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="217" data-line="219"><td class="lf-ln lf-ln-old">217</td><td class="lf-ln lf-ln-new">219</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="218" data-line="220"><td class="lf-ln lf-ln-old">218</td><td class="lf-ln lf-ln-new">220</td><td class="lf-sign"> </td><td>        // Recheck only refused parents so a failed selected child now appears.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="219"><td class="lf-ln lf-ln-old">219</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        if case .end(let ending) = action, let refusal = unanswered.first {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="220"><td class="lf-ln lf-ln-old">220</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            let refused = unanswered.reversed().map(\.work)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="221"><td class="lf-ln lf-ln-old">221</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            guard let question = await preview(ending, for: refused) else { return }</td></tr>
+<tr class="lf-add lf-code-row" data-line="221"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">221</td><td class="lf-sign">+</td><td>        if case .end(let ending) = action, let refusal = unanswered.first,</td></tr>
+<tr class="lf-add lf-code-row" data-line="222"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">222</td><td class="lf-sign">+</td><td>           let question = await preview(ending, for: unanswered.reversed().map(\.work)) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="222" data-line="223"><td class="lf-ln lf-ln-old">222</td><td class="lf-ln lf-ln-new">223</td><td class="lf-sign"> </td><td>            if question.preview.parents.isEmpty {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="223" data-line="224"><td class="lf-ln lf-ln-old">223</td><td class="lf-ln lf-ln-new">224</td><td class="lf-sign"> </td><td>                notices.post(store.triageFailure(action.verb, for: refusal.work.id, error: refusal.error))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="224" data-line="225"><td class="lf-ln lf-ln-old">224</td><td class="lf-ln lf-ln-new">225</td><td class="lf-sign"> </td><td>            } else {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="225" data-line="226"><td class="lf-ln lf-ln-old">225</td><td class="lf-ln lf-ln-new">226</td><td class="lf-sign"> </td><td>                asking = question</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="226" data-line="227"><td class="lf-ln lf-ln-old">226</td><td class="lf-ln lf-ln-new">227</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="227" data-line="228"><td class="lf-ln lf-ln-old">227</td><td class="lf-ln lf-ln-new">228</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="229"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">229</td><td class="lf-sign">+</td><td>        // Failed rows stay selected. A canceled row can already be gone from the open list.</td></tr>
+<tr class="lf-add lf-code-row" data-line="230"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">230</td><td class="lf-sign">+</td><td>        if !retained.isEmpty {</td></tr>
+<tr class="lf-add lf-code-row" data-line="231"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">231</td><td class="lf-sign">+</td><td>            notices.post(Notice(WorkEnding.retained(retained), key: &quot;abandon-retained&quot;))</td></tr>
+<tr class="lf-add lf-code-row" data-line="232"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">232</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="228" data-line="233"><td class="lf-ln lf-ln-old">228</td><td class="lf-ln lf-ln-new">233</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="229" data-line="234"><td class="lf-ln lf-ln-old">229</td><td class="lf-ln lf-ln-new">234</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="230" data-line="235"><td class="lf-ln lf-ln-old">230</td><td class="lf-ln lf-ln-new">235</td><td class="lf-sign"> </td><td>    var canUndoTriage: Bool { canStartTriage &amp;&amp; !undoBatches.isEmpty }</td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path="swift/LoopflowiOS/WorkListView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/WorkListView.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -242,7 +242,17 @@ final class WorkFeed {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="242" data-line="242"><td class="lf-ln lf-ln-old">242</td><td class="lf-ln lf-ln-new">242</td><td class="lf-sign"> </td><td>            }, refused: refused)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="243" data-line="243"><td class="lf-ln lf-ln-old">243</td><td class="lf-ln lf-ln-new">243</td><td class="lf-sign"> </td><td>        case .abandon:</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="244" data-line="244"><td class="lf-ln lf-ln-old">244</td><td class="lf-ln lf-ln-new">244</td><td class="lf-sign"> </td><td>            change(.workAbandon(work: row.id, children: choice), for: row, verb: &quot;abandoned&quot;,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="245"><td class="lf-ln lf-ln-old">245</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                   show: question.show, refused: refused)</td></tr>
+<tr class="lf-add lf-code-row" data-line="245"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">245</td><td class="lf-sign">+</td><td>                   show: question.show, received: { [weak self] result in</td></tr>
+<tr class="lf-add lf-code-row" data-line="246"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">246</td><td class="lf-sign">+</td><td>                guard let self else { return }</td></tr>
+<tr class="lf-add lf-code-row" data-line="247"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">247</td><td class="lf-sign">+</td><td>                do {</td></tr>
+<tr class="lf-add lf-code-row" data-line="248"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">248</td><td class="lf-sign">+</td><td>                    let outcome = try result.decode(AbandonOutcome.self)</td></tr>
+<tr class="lf-add lf-code-row" data-line="249"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">249</td><td class="lf-sign">+</td><td>                    if !outcome.cleaned {</td></tr>
+<tr class="lf-add lf-code-row" data-line="250"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">250</td><td class="lf-sign">+</td><td>                        notices.post(Notice(WorkEnding.retained([row.noticeName]), key: key, action: question.show))</td></tr>
+<tr class="lf-add lf-code-row" data-line="251"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">251</td><td class="lf-sign">+</td><td>                    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="252"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">252</td><td class="lf-sign">+</td><td>                } catch {</td></tr>
+<tr class="lf-add lf-code-row" data-line="253"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">253</td><td class="lf-sign">+</td><td>                    notices.post(Notice(&quot;Couldn’t read the abandon result&quot;, failure: FailureText(error), key: key))</td></tr>
+<tr class="lf-add lf-code-row" data-line="254"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">254</td><td class="lf-sign">+</td><td>                }</td></tr>
+<tr class="lf-add lf-code-row" data-line="255"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">255</td><td class="lf-sign">+</td><td>            }, refused: refused)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="246" data-line="256"><td class="lf-ln lf-ln-old">246</td><td class="lf-ln lf-ln-new">256</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="247" data-line="257"><td class="lf-ln lf-ln-old">247</td><td class="lf-ln lf-ln-new">257</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="248" data-line="258"><td class="lf-ln lf-ln-old">248</td><td class="lf-ln lf-ln-new">258</td><td class="lf-sign"> </td><td></td></tr>
+</tbody></table></div></div>
+
+<p>Desktop names the row from the projection and falls back to <code>receipt.label</code>, which is why
+<code>label</code> stays on the wire: the open-only feed can drop the Work before the write returns. Mobile reuses the
+<code>received:</code> hook that completion already uses for <code>pending</code>, so abandon adds no new path through
+<code>PendingChanges</code>.</p>
 
 <h2>Findings</h2>
-
-<div class="lf-decision" data-decision-id="f1">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">f1 · Compute cleaned from the retirement row</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>This work.</em> Applied to pass 1 of the plan with a regression test. About ten lines in
-  <code>lifecycle.rs</code>. Reversible.</p>
-</div>
-  <div data-choice="f1" data-label="f1 · Compute cleaned from the retirement row">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f2">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">f2 · One name for the receipt: AbandonOutcome</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>This work.</em> Swift mirror and fixture take the Rust name (<code>AbandonOutcome</code>,
-  <code>tests/fixtures/dto/abandon_outcome.json</code>), which is also the schema title in
-  <code>server_schema.json</code>. Applied to the plan. Reversible until protocol 73 ships; a rename afterwards costs
-  nothing on the wire.</p>
-</div>
-  <div data-choice="f2" data-label="f2 · One name for the receipt: AbandonOutcome">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
 
 <div class="lf-decision" data-decision-id="d1">
   <div class="lf-decision-head">
@@ -1357,10 +1378,10 @@ outcome, not a reason to hold this one.</p>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Separate outcome, medium.</em> <code>task_retirements.reason</code> and <code>failures</code> are written by
-  the sweep and read by nobody. A served read (or a field on the Workspace row in <code>machine.state</code>) plus
-  one place in Desktop to see “cleanup pending: uncommitted changes” would replace guessing. The numbers above are
-  the case for it.</p>
+  <p><em>Separate outcome, medium.</em> Live store on this Machine: 228 abandoned Tasks had a checkout, 192 failed
+  the sweep at least once before retiring, and 40 of the 65 abandoned 2–8 weeks ago failed more than six times (one
+  reached 296 over fifteen days). <code>reason</code> and <code>failures</code> are read by nobody. A served read or
+  a field on the Workspace row in <code>machine.state</code>, plus one place in Desktop.</p>
 </div>
   <div data-choice="d1" data-label="d1 · Pending cleanup of ended Work is invisible after the Notice fades">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1376,10 +1397,9 @@ outcome, not a reason to hold this one.</p>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Separate outcome, small once d1 exists.</em> A running Session clears on its own when it ends; a dirty
-  checkout needs <code>lf abandon --force</code> from a terminal; an unreadable PR needs <code>gh</code>. The bool
-  folds all three together and the plan excludes the reason because blockers are CLI-worded. Challenge to that
-  constraint: a typed cause on the retirement would serve the CLI, the sweep and the apps at once.</p>
+  <p><em>Separate outcome, small once d1 exists. Challenges a recorded constraint</em> (questions.md #3, no reason
+  in the Notice). A running Session clears itself, a dirty checkout needs <code>lf abandon --force</code>, an
+  unreadable PR needs <code>gh</code>. A typed cause on the retirement would serve CLI, sweep and apps.</p>
 </div>
   <div data-choice="d2" data-label="d2 · The Notice cannot say whether to wait or act">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1396,16 +1416,14 @@ outcome, not a reason to hold this one.</p>
   </div>
   <div class="lf-decision-body">
   <p><em>Separate outcome, tiny.</em> <code>checkout and branches retained</code> omits the PR and asserts all
-  survive when cleanup can stop midway; <code>PRs and branches removed</code> prints for unstarted Work with nothing
-  to remove. The plan excludes CLI text, and f1 already removes the one outright false line.</p>
-  <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/mutation.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/mutation.rs</span><span class="lf-codeblock-range">:217-223</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+  survive; <code>PRs and branches removed</code> prints for unstarted Work with nothing to remove.</p>
+  <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/mutation.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/mutation.rs</span><span class="lf-codeblock-range">:217-222</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="217"><td class="lf-ln lf-ln-single">217</td><td>            let cleanup = if outcome.cleaned {</td></tr>
 <tr class="lf-code-row" data-line="218"><td class="lf-ln lf-ln-single">218</td><td>                &quot;PRs and branches removed&quot;</td></tr>
 <tr class="lf-code-row" data-line="219"><td class="lf-ln lf-ln-single">219</td><td>            } else {</td></tr>
 <tr class="lf-code-row" data-line="220"><td class="lf-ln lf-ln-single">220</td><td>                &quot;checkout and branches retained&quot;</td></tr>
 <tr class="lf-code-row" data-line="221"><td class="lf-ln lf-ln-single">221</td><td>            };</td></tr>
 <tr class="lf-code-row" data-line="222"><td class="lf-ln lf-ln-single">222</td><td>            writeln!(io.output, &quot;{}: canceled; {cleanup}&quot;, outcome.label)?;</td></tr>
-<tr class="lf-code-row" data-line="223"><td class="lf-ln lf-ln-single">223</td><td>            Ok(())</td></tr>
 </tbody></table></div></div>
 </div>
   <div data-choice="d3" data-label="d3 · CLI wording overstates both branches">
@@ -1423,7 +1441,8 @@ outcome, not a reason to hold this one.</p>
   </div>
   <div class="lf-decision-body">
   <p><em>Separate outcome, small.</em> <code>settle_children</code> runs <code>finish_abandon</code> per abandoned
-  descendant and logs failures to the journal only. d1 would cover it without widening the receipt.</p>
+  descendant and logs failures to the journal only. The docs now say so plainly. d1 covers it without widening
+  the receipt.</p>
 </div>
   <div data-choice="d4" data-label="d4 · Retained children are reported nowhere">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1433,18 +1452,52 @@ outcome, not a reason to hold this one.</p>
 </div>
 
 
+<div class="lf-decision" data-decision-id="d5">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">d5 · The retained sentence lives in Swift, the CLI has its own</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
+  </div>
+  <div class="lf-decision-body">
+  <p><em>Separate outcome, small; fold into d3.</em> The style guide wants state sentences shared by CLI and
+  Desktop to live once in Rust and travel on the wire. Here the predicate travels and each side words it. Desktop’s
+  batch count needs the predicate regardless, so a wire sentence today would add a source, not remove one. If d3
+  rewrites the CLI line, the single-Work sentence can move to Rust then. Reversible at any protocol bump.</p>
+</div>
+  <div data-choice="d5" data-label="d5 · The retained sentence lives in Swift, the CLI has its own">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="d6">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">d6 · In a mixed Desktop batch the retained Notice replaces the failure Notice</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+  <p><em>Note.</em> <code>NoticeCenter</code> shows one event. When one row fails to cancel and another is
+  retained, the retained sentence posts last and wins. Recorded choice (questions.md #6): the failed row stays open
+  and selected, the retained row is gone, so the Notice goes to the one with no other trace. No real case seen.</p>
+</div>
+  <div data-choice="d6" data-label="d6 · In a mixed Desktop batch the retained Notice replaces the failure Notice">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
 <h2>Notes</h2>
 <ul>
-  <li><code>finish_abandon</code> also fails when <code>close_conversations</code> fails with everything else removed.
-  “May remain” already covers it.</li>
-  <li>Sentence in Swift versus on the wire (<code>questions.md</code> #1): Desktop’s batch count needs the predicate
-  either way, so a wire sentence would add a second source, not remove one. Left as planned.</li>
-  <li><code>label</code> stays: Desktop’s open-only feed can drop the Work before the write returns, and the label
-  is the only name left.</li>
-  <li>No irreversible choice is open. Protocol revisions are exact-match and the shape can change at the next bump.</li>
+  <li><code>finish_abandon</code> also fails when only <code>close_conversations</code> fails. “May remain” covers it.</li>
+  <li>No irreversible choice is open. Protocol 73 is exact-match and the shape can change at the next bump.</li>
+  <li>Deferred to CI: full Rust and Swift suites. Focused checks after the last commit passed
+  (<code>.lf/scratch/compress-*.log</code>).</li>
 </ul>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"723ceb"},"steer":{"kind":"work","work_id":"723ceb23-3787-8767-8d4b-3f086c667700"},"operations":[],"images":[],"base":"6e1cba65d75fe18cce3df57312a085167f15bfa9","head":"6e1cba65d7","path":".lf/scratch/concept-review.html","build_id":"abadbff57de767b0","controls":[{"kind":"choice","id":"f1","label":"f1 · Compute cleaned from the retirement row","reference":"`.lf/scratch/concept-review.html` § f1 · Compute cleaned from the retirement row: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"f2 · One name for the receipt: AbandonOutcome","reference":"`.lf/scratch/concept-review.html` § f2 · One name for the receipt: AbandonOutcome: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d1","label":"d1 · Pending cleanup of ended Work is invisible after the Notice fades","reference":"`.lf/scratch/concept-review.html` § d1 · Pending cleanup of ended Work is invisible after the Notice fades: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d2","label":"d2 · The Notice cannot say whether to wait or act","reference":"`.lf/scratch/concept-review.html` § d2 · The Notice cannot say whether to wait or act: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d3","label":"d3 · CLI wording overstates both branches","reference":"`.lf/scratch/concept-review.html` § d3 · CLI wording overstates both branches: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d4","label":"d4 · Retained children are reported nowhere","reference":"`.lf/scratch/concept-review.html` § d4 · Retained children are reported nowhere: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":71,"min_revision":71}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"723ceb"},"steer":{"kind":"work","work_id":"723ceb23-3787-8767-8d4b-3f086c667700"},"operations":[],"images":[],"base":"1d3fc3e8af6380b37924c7fe2d4c0ec35282a975","head":"2be9882279","path":".lf/scratch/concept-review.html","build_id":"db06a3ec5f408d12","controls":[{"kind":"choice","id":"d1","label":"d1 · Pending cleanup of ended Work is invisible after the Notice fades","reference":"`.lf/scratch/concept-review.html` § d1 · Pending cleanup of ended Work is invisible after the Notice fades: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d2","label":"d2 · The Notice cannot say whether to wait or act","reference":"`.lf/scratch/concept-review.html` § d2 · The Notice cannot say whether to wait or act: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d3","label":"d3 · CLI wording overstates both branches","reference":"`.lf/scratch/concept-review.html` § d3 · CLI wording overstates both branches: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d4","label":"d4 · Retained children are reported nowhere","reference":"`.lf/scratch/concept-review.html` § d4 · Retained children are reported nowhere: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d5","label":"d5 · The retained sentence lives in Swift, the CLI has its own","reference":"`.lf/scratch/concept-review.html` § d5 · The retained sentence lives in Swift, the CLI has its own: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d6","label":"d6 · In a mixed Desktop batch the retained Notice replaces the failure Notice","reference":"`.lf/scratch/concept-review.html` § d6 · In a mixed Desktop batch the retained Notice replaces the failure Notice: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":72,"min_revision":72}}</script>
 <script>
 (function () {
   "use strict";

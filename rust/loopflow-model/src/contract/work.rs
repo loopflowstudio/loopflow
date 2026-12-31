@@ -52,7 +52,7 @@ pub struct Work {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CompletionPreview {
-    /// Selected parents with unselected open children, in request order.
+    /// Selected parents whose children need a choice, in request order. Omits parents with a recorded unmerged PR.
     pub parents: Vec<CompletionParent>,
     /// Unselected open descendants to echo in the completion choice.
     pub descendants: Vec<WorkId>,

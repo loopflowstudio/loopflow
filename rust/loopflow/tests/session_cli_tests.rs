@@ -1096,19 +1096,24 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
         .unwrap();
     assert_eq!(queued_parent, top_id);
 
-    // A parent whose PR has not merged refuses either choice and arms no
-    // request that could settle its children later.
+    // An unmerged PR blocks completion before any prompt about children.
+    // Supplying a choice still refuses and leaves no pending request.
     let (unmerged_id, unmerged) = file("Limit headers", None);
     let (_, waiting) = file("Limit header docs", Some(&unmerged));
     publish(&unmerged_id, 1995, false);
-    let refusal = refused(&["task", "complete", &unmerged]);
-    assert!(
-        refusal.contains(&waiting) && refusal.contains("--children rehome"),
-        "{refusal}"
-    );
-    for policy in ["rehome", "abandon"] {
-        let refusal = refused(&["task", "complete", &unmerged, "--children", policy]);
-        assert!(refusal.contains("not merged"), "{refusal}");
+    for children in [
+        &[][..],
+        &["--children", "rehome"],
+        &["--children", "abandon"],
+    ] {
+        let mut args = vec!["task", "complete", unmerged.as_str()];
+        args.extend_from_slice(children);
+        let refusal = refused(&args);
+        assert!(
+            refusal.contains("cannot complete: its pull request has not merged"),
+            "{refusal}"
+        );
+        assert!(!refusal.contains("--children"), "{refusal}");
     }
     let request: Option<i64> = database
         .query_row(

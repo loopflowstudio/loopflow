@@ -294,7 +294,7 @@ async fn prepare_deletion(
             "Task delivery branch changed; retained checkout",
         ));
     }
-    if super::completion_refusal(Some(&pr), &task.identifier).is_some() {
+    if pr.blocks_completion() {
         return Err(task_error("Delivery is unresolved"));
     }
     let repo = crate::git::worktrees::main_repo_root(&super::repository_for_task(store, task)?)?;

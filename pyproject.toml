@@ -40,6 +40,7 @@ Documentation = "https://loopflow.studio/docs"
 Issues = "https://github.com/loopflowstudio/loopflow/issues"
 
 [tool.uv]
+exclude-newer = "14 days"
 package = false
 
 [tool.pytest.ini_options]

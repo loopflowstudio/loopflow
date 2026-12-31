@@ -179,11 +179,14 @@ can also display captures stamped by `lf page build`.
 
 Passing a raw `*.page.html` source to `lf page show` exits with the
 `lf page build` command instead of serving uncompiled tags. When a Task's PR
-merges, Loopflow copies compiled `.lf/scratch/**/*.html` pages from its bound
-checkout into `~/.lf/review/<work_id>/` so they stay readable on the landed PR in
-**Companion → Review** and `lf work review`. Loopflow refreshes the copies
-before retirement or pruning removes the checkout. See [retention limits and
-embedded images](work.md#review-pages-and-landed-work).
+merges, Loopflow copies `.lf/scratch/**/*.html` review pages from its bound
+checkout into `~/.lf/review/<work_id>/`, inlining verified `#lf-page`
+screenshots as `data:` URIs (within the 8 MiB per-page and 64 MiB per-Work
+budgets) so they stay readable on the landed PR in **Companion → Review** and
+`lf work review` after the checkout is gone. Loopflow refreshes the copies
+before retirement or pruning removes the checkout. Hand-written pages without
+`#lf-page` stay HTML-only and need embedded `data:` URIs. See
+[retention limits and capture inlining](work.md#review-pages-and-landed-work).
 
 To author or customize review pages and components, see
 [Build and customize review pages](orchestration.md#build-and-customize-review-pages)
@@ -611,7 +614,7 @@ workflow alongside it.
       time, then undated Work). **Show earlier** loads more. Select a row in
       **Open merged** or **Landed** to read its summary, retained review pages,
       and verification receipts. Retained pages open read-only from their
-      source Machine with embedded screenshots intact. Choose **Back to
+      source Machine with stamped and embedded screenshots intact. Choose **Back to
       landed Work** to return. When no local PR summary exists
       (for example, on a PR merged from a rental or an offline Machine),
       Review fetches the PR body and merge commit from GitHub on demand and

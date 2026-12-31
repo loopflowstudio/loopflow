@@ -418,8 +418,10 @@ landings with details from the answering Machine without contacting GitHub.
 To open a result, use the landed row’s `work_id` on the same Machine. Choose
 one of these options and omit the list flags `--limit` and `--after`.
 
-- `--page <PATH>` prints the original HTML. Use the full path from
-  `landed[].pages[].path`, including `.lf/scratch/`. With `--json` you get
+- `--page <PATH>` prints the retained HTML (with verified `#lf-page`
+  screenshots already inlined as `data:` URIs for pages built with
+  `lf page build`). Use the full path from `landed[].pages[].path`, including
+  `.lf/scratch/`. With `--json` you get
   [the page and its metadata](../tests/fixtures/dto/contract_work_review_page.json).
 - `--pr` prints the PR title, merge commit and time when known, and the body
   or its status. Merge time comes from the synced PR when known, even without
@@ -428,13 +430,26 @@ one of these options and omit the list flags `--limit` and `--after`.
   [`body.state`](../tests/fixtures/dto/contract_work_review_pr.json) is
   `available` with `text`, `empty`, or `unavailable` with a `reason`.
 
-At merge, Loopflow copies compiled HTML only from bound checkouts into
-`$LF_HOME/review/<work_id>/`. It refreshes the copies before retirement or
-pruning removes the checkout. Embed screenshots as `data:` URIs to keep them
-readable after pruning. Loopflow skips separate image files and pages over
-8 MiB, and retains up to 64 MiB per Work.
+At merge, Loopflow copies `.lf/scratch/**/*.html` review pages (excluding
+`.page.html` sources) from bound checkouts into `$LF_HOME/review/<work_id>/`,
+and refreshes them before retirement or pruning removes the checkout. For pages
+built with `lf page build`, Loopflow verifies each PNG or JPEG capture listed
+in `#lf-page` (regular file under `.lf/scratch/`, matching image header and
+SHA-256) and inlines it as a `data:` URI inside the retained HTML so landed
+pages stay self-contained without the checkout.
+
+Each retained page must stay within 8 MiB after inlining (about 6 MiB of raw
+captures after base64 encoding), inside a 64 MiB total budget per Work. Pages
+whose HTML already exceeds the remaining budget are skipped. If an individual
+capture is missing, changed since build, invalid, or would exceed the page or
+Work budget, Loopflow logs a warning and leaves that capture un-inlined while
+still retaining the page and any sibling captures that verify and fit.
+Hand-written `.lf/scratch/*.html` pages have no `#lf-page` stamp, so Loopflow
+copies their HTML only and skips separate image files; embed screenshots as
+`data:` URIs in hand-written pages to keep them readable after pruning.
 [History retention](config.md#loopflow-history-retention) counts from each
-page’s original modification time.
+page’s original modification time and expires the self-contained page and its
+inlined captures together.
 
 [Loopflow Desktop](surfaces.md#loopflow-desktop) and
 [Loopflow Mobile](surfaces.md#loopflow-mobile) combine these responses across

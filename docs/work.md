@@ -418,7 +418,7 @@ landings with details from the answering Machine without contacting GitHub.
 To open a result, use the landed row’s `work_id` on the same Machine. Choose
 one of these options and omit the list flags `--limit` and `--after`.
 
-- `--page <PATH>` prints the original HTML. Use the full path from
+- `--page <PATH>` prints the retained HTML. Use the full path from
   `landed[].pages[].path`, including `.lf/scratch/`. With `--json` you get
   [the page and its metadata](../tests/fixtures/dto/contract_work_review_page.json).
 - `--pr` prints the PR title, merge commit and time when known, and the body
@@ -428,13 +428,25 @@ one of these options and omit the list flags `--limit` and `--after`.
   [`body.state`](../tests/fixtures/dto/contract_work_review_pr.json) is
   `available` with `text`, `empty`, or `unavailable` with a `reason`.
 
-At merge, Loopflow copies hand-written and compiled pages from bound checkouts into
-`$LF_HOME/review/<work_id>/`. It refreshes the copies before retirement or
-pruning removes the checkout. Embed screenshots as `data:` URIs to keep them
-readable after pruning. Loopflow skips separate image files and pages over
-8 MiB, and retains up to 64 MiB per Work.
-[History retention](config.md#loopflow-history-retention) counts from each
-page’s original modification time.
+At merge, Loopflow copies review pages from bound checkouts into
+`$LF_HOME/review/<work_id>/`. It skips `.page.html` sources and refreshes the
+copies before retirement or pruning removes the checkout.
+
+For pages built with `lf page build`, Loopflow embeds PNG and JPEG captures as
+`data:` URIs in the retained HTML. Each capture must be a regular file
+under `.lf/scratch/` whose format, dimensions and SHA-256 match `#lf-page`.
+For hand-written pages, Loopflow copies only the HTML. Embed screenshots as
+`data:` URIs yourself to keep them visible after pruning.
+
+Loopflow retains up to 64 MiB per Work and 8 MiB per page (about 6 MiB of raw
+captures before base64 encoding). It skips pages whose HTML alone exceeds
+either limit. It processes captures in stamp order, counting every use.
+If a capture is missing, fails verification, or cannot fit all its uses,
+Loopflow logs a warning and tries the next capture. The retained page shows
+the skipped capture as unavailable.
+
+[History retention](config.md#loopflow-history-retention) expires the page
+and its images together based on the page’s original modification time.
 
 [Loopflow Desktop](surfaces.md#loopflow-desktop) and
 [Loopflow Mobile](surfaces.md#loopflow-mobile) combine these responses across

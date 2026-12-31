@@ -1,5 +1,6 @@
 //! Working notes in a checkout.
 mod backup;
+pub mod images;
 
 use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsStr;
@@ -69,7 +70,9 @@ pub fn is_review_page(path: &Path) -> bool {
 
 pub(crate) const PAGE_BYTES: u64 = 8 << 20;
 
-fn open_page(root: &fs::File, path: &Path) -> anyhow::Result<(fs::File, fs::Metadata)> {
+pub(crate) fn open_file(root: &fs::File, path: &Path) -> anyhow::Result<(fs::File, fs::Metadata)> {
+    relative_path(path)?;
+    ensure!(path.starts_with(DIRECTORY), "file outside scratch");
     let (parent, name) = files::parent_directory(root, path)?;
     let file = files::open_file(&parent, &name)?;
     let meta = file.metadata()?;
@@ -82,12 +85,8 @@ pub(crate) fn read_review_page(
     path: &Path,
     remaining: u64,
 ) -> anyhow::Result<(String, SystemTime)> {
-    relative_path(path)?;
-    ensure!(
-        path.starts_with(DIRECTORY) && is_review_page(path),
-        "expected a scratch review page"
-    );
-    let (file, meta) = open_page(root, path)?;
+    ensure!(is_review_page(path), "expected a scratch review page");
+    let (file, meta) = open_file(root, path)?;
     let limit = PAGE_BYTES.min(remaining);
     ensure!(
         meta.len() <= limit,
@@ -146,7 +145,7 @@ pub(crate) fn review_pages(root: &Path) -> io::Result<Vec<ReviewPage>> {
     for path in paths {
         let (modified, title) = match directory
             .as_ref()
-            .and_then(|dir| open_page(dir, &path).ok())
+            .and_then(|dir| open_file(dir, &path).ok())
         {
             Some((file, meta)) => (meta.mtime(), review_page_title(file, &path)),
             // Unreadable pages still appear by filename.

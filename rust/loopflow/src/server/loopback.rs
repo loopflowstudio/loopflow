@@ -168,7 +168,9 @@ impl PageGrant {
             if !image.path.starts_with(scratch::DIRECTORY) || grant.files.contains_key(&absolute) {
                 continue;
             }
-            let Some(content_type) = image.verified_mime(&root) else {
+            let Some(content_type) =
+                crate::lf::commands::page::images::verified_mime(&image, &root)
+            else {
                 continue;
             };
             grant.files.insert(

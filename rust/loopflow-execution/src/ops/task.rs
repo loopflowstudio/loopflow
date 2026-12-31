@@ -2402,9 +2402,8 @@ pub struct TaskCompletion {
     pub rehomed_to: Option<Task>,
 }
 
-/// Complete the Task without moving its Graph. Open children need a policy;
-/// every refusal writes nothing. A leaf whose PR has not merged keeps a
-/// pending request that completes it once the merge is seen.
+/// Check the Task's PR before asking how to settle open children. Only a
+/// leaf can queue completion while waiting for a merge.
 pub fn task_complete(
     repo: &Path,
     issue: &str,
@@ -2431,19 +2430,12 @@ pub fn task_complete(
             }
             WorkStatus::Ready => {}
         }
-        let open = store
-            .sqlite
-            .check_completion_children(&task.id, children)
-            .map_err(completion_error)?;
-        if open && children.is_none() {
-            return Err(open_children_error(open_children_refusal(&store, &task)?));
-        }
         // A manual merge may have landed since the last status read.
         let mut pr = store.active_task_pr(&task.id).await.map_err(task_error)?;
         let mut refusal = None;
         if pr
             .as_ref()
-            .is_some_and(|pr| pr.publication.is_some() && pr.phase() != PrPhase::Merged)
+            .is_some_and(|pr| pr.publication.is_some() && pr.blocks_completion())
         {
             pr = reconcile_task_pr_observation(
                 &store,
@@ -2456,21 +2448,26 @@ pub fn task_complete(
             }
         }
         if let Some(refusal) = refusal.or_else(|| completion_refusal(pr.as_ref(), &label)) {
-            if open {
-                return Err(refused(refusal));
-            }
-            // A leaf waits for its merge, as a Graph's `end` does.
-            if let Some(request) = store
+            // Only a leaf can wait for its merge.
+            let Some(request) = store
                 .sqlite
                 .request_task_completion(&task.id, note)
                 .map_err(task_error)?
-            {
-                store
-                    .sqlite
-                    .fail_task_completion(&task.id, request, &refusal)
-                    .map_err(task_error)?;
-            }
+            else {
+                return Err(refused(refusal));
+            };
+            store
+                .sqlite
+                .fail_task_completion(&task.id, request, &refusal)
+                .map_err(task_error)?;
             return Err(task_error(refusal));
+        }
+        let open = store
+            .sqlite
+            .check_completion_children(&task.id, children)
+            .map_err(completion_error)?;
+        if open && children.is_none() {
+            return Err(open_children_error(open_children_refusal(&store, &task)?));
         }
         if open && children.is_some_and(|choice| choice.policy == ChildPolicy::Abandon) {
             if let Some(refusal) = live_abandon_refusal(&store, &task)? {
@@ -2505,7 +2502,7 @@ fn invalid(message: &str) -> OpsError {
     ))
 }
 
-/// A completion refusal: nothing was written, so a served client may retry.
+/// No Work was settled, so a served client may retry.
 fn refused(message: impl Into<String>) -> OpsError {
     OpsError::Refused(crate::engine::Error::conflict(message))
 }
@@ -2877,7 +2874,7 @@ async fn finish_completion(store: &SharedStore, task: &Task) -> OpsResult<()> {
 // ---------------------------------------------------------------------------
 
 pub fn completion_refusal(pr: Option<&TaskPr>, identifier: &str) -> Option<String> {
-    pr.filter(|pr| pr.phase() != PrPhase::Merged).map(|_| {
+    pr.filter(|pr| pr.blocks_completion()).map(|_| {
         format!("Task {identifier} cannot complete: its pull request has not merged; merge it or abandon the Task")
     })
 }

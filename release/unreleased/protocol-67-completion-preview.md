@@ -6,11 +6,16 @@ servers together. Protocol revision 67 requires an exact match
 at handshake. No SQLite migration or manual cleanup is required.
 
 Clients can preview open children and move destinations with
-`work.completion { work_ids }`. In `work.complete`, replace a bare `children`
-policy string with `{ policy, seen }`. Send the preview’s `descendants` as
-`seen` to guard the choice or `null` to accept whatever is open. Keep sending
-`children: null` for no choice.
+`work.completion { work_ids }`, which omits parents whose recorded active PR
+has not merged. In `work.complete`, replace a bare `children` policy string
+with `{ policy, seen }`. Send the preview’s `descendants` as `seen` to guard
+the choice or `null` to accept whatever is open. Keep sending `children: null`
+for no choice.
 
-`work.complete` and `work.abandon` now identify unhandled open children with
-`conflict` and `data.reason = "open_children"`. Preview the refused Works again
+`work.complete` checks a published unmerged PR with GitHub before checking
+`children`. If the PR still blocks completion, a parent with open children
+returns a plain `conflict`. Show the refusal.
+
+For unhandled open children, `work.complete` and `work.abandon` return
+`conflict` with `data.reason = "open_children"`. Preview those Works again
 before retrying.

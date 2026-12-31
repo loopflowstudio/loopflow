@@ -1,0 +1,123 @@
+<h1>Ship review: completion refusal wording (20d976)</h1>
+
+<p>PR #2500 (<code>696d285176</code>) replaces the single generic refusal (<code>Task &lt;id&gt; cannot complete: its pull request has not merged</code>) with phase-accurate, PR-first sentences, removes the doubled Task name in Desktop Notices, and derives pending completion lines from the active PR row as it stands now. Recommendation: <strong>advance</strong>. PR #2500 CI checks are running with no failures (<code>rust-lint</code>, <code>architecture-check</code>, <code>migration-check</code>, <code>python-test</code>, and <code>website-test</code> passed; <code>rust-build</code>, <code>swift-test</code>, <code>loopflow-ui-test</code>, <code>e2e-smoke</code>, and <code>task-installation</code> deferred to CI).</p>
+
+<section data-region="person">
+<h2>What changes for the person</h2>
+
+<p>Every completion refusal now names the active PR row's actual phase with the pull request as the subject and no <code>Task &lt;id&gt; cannot complete:</code> wrapper:</p>
+
+<table>
+<thead><tr><th>PR phase</th><th>GitHub PR</th><th>Refusal sentence</th></tr></thead>
+<tbody>
+<tr><td><code>Working</code></td><td>none</td><td><code>No pull request has been published; publish and merge one, or abandon the Task</code></td></tr>
+<tr><td><code>Publishing</code></td><td>none</td><td><code>The pull request has not opened; merge it once it does, or abandon the Task</code></td></tr>
+<tr><td><code>Open</code></td><td><code>Some(1979)</code></td><td><code>PR #1979 has not merged; merge it or abandon the Task</code></td></tr>
+<tr><td><code>Open</code> / unknown</td><td><code>None</code></td><td><code>The pull request has not merged; merge it or abandon the Task</code></td></tr>
+<tr><td><code>Abandoned</code></td><td><code>Some(1979)</code></td><td><code>PR #1979 was closed without merging; publish again or abandon the Task</code></td></tr>
+<tr><td><code>Abandoned</code></td><td><code>None</code></td><td><code>The pull request was closed without merging; publish again or abandon the Task</code></td></tr>
+<tr><td><code>Merged</code></td><td>any</td><td>none (completion proceeds)</td></tr>
+</tbody>
+</table>
+
+<p>Try it on any open Task with an unpublished or unmerged PR:</p>
+
+<pre><code>$ lf work complete LOO-12
+Error: PR #1979 has not merged; merge it or abandon the Task</code></pre>
+
+<p>A queued leaf completion now updates as the PR moves—a request made before publishing reads the <code>Open</code> sentence once PR #1979 opens, without retrying or retaining pre-upgrade doubled copy:</p>
+
+<pre><code>Completion pending: PR #1979 has not merged; merge it or abandon the Task. Retry: lf task complete WORK-1</code></pre>
+
+<h3>Rendered Desktop Notice verification</h3>
+<p>No production <code>swift/Loopflow/</code> views changed (only Swift test fixtures and assertions), and the QA screenshot suite rendered <code>desktop-work-notice-parent-pr-narrow</code> at 840×560 across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and <strong>Terracotta</strong>. Verified in all three themes: the Notice reads <code>Resume after sleep couldn't be completed: PR #1979 has not merged; merge it or abandon the Task</code> on one untruncated line naming the Task once; sidebar/main-pane alignment, Brief/Workflow/Workspace hierarchy, and <code>Design/</code> button styling (<code>Sync</code>, <code>Publish</code>, <code>Move…</code>) stay intact; no internal IDs or raw filesystem paths leak.</p>
+
+<figure>
+  <img src="screenshots/desktop-work-notice-parent-pr-narrow-loopflow-dark.png" alt="Desktop Notice in Loopflow Dark reading: Resume after sleep couldn't be completed: PR #1979 has not merged; merge it or abandon the Task">
+  <figcaption>Loopflow Dark</figcaption>
+</figure>
+<figure>
+  <img src="screenshots/desktop-work-notice-parent-pr-narrow-loopflow-light.png" alt="Desktop Notice in Loopflow Light reading: Resume after sleep couldn't be completed: PR #1979 has not merged; merge it or abandon the Task">
+  <figcaption>Loopflow Light</figcaption>
+</figure>
+<figure>
+  <img src="screenshots/desktop-work-notice-parent-pr-narrow-terracotta.png" alt="Desktop Notice in Terracotta reading: Resume after sleep couldn't be completed: PR #1979 has not merged; merge it or abandon the Task">
+  <figcaption>Terracotta (non-default bundled theme)</figcaption>
+</figure>
+</section>
+
+<section data-region="how">
+<h2>How it works</h2>
+
+<p><strong>Contracts future work builds on:</strong> <code>TaskPr::blocks_completion()</code> (<code>phase != PrPhase::Merged</code>) remains the sole blocking predicate, pinned by <code>completion_refusal_tracks_the_blocking_pr_phase</code> so sentence presence and blocking cannot drift. <code>completion_refusal</code> is now private to <code>ops::task</code>; <code>completion_pending_text(task, pr, stored)</code> is the public formatter used by both snapshot builders. No SQLite migration or wire DTO field changed.</p>
+
+<lf-diff path="rust/loopflow-execution/src/ops/task.rs" lines="2795-2895">
+  <lf-note line="2798">Derives the pending reason from the active PR row whenever it blocks, falling back to the stored string only after the PR stops blocking.</lf-note>
+  <lf-note line="2870">Private to ops::task; matches PrPhase directly and formats PR #N when GitHub has assigned a number.</lf-note>
+</lf-diff>
+
+<lf-diff path="rust/loopflow-execution/src/ops/task_actions.rs" lines="55-125">
+  <lf-note old-line="61">TaskActionEvidence.completion_refusal was only read by finished_action, which was unreachable because Finished::of returns Some only for Merged or None.</lf-note>
+</lf-diff>
+
+<lf-diff path="rust/loopflow/src/lf/commands/waves.rs" lines="2315-2335">
+  <lf-note line="2321">Unresolved execution now reads latest_pr_phase directly instead of testing whether a display string was Some.</lf-note>
+</lf-diff>
+</section>
+
+<section data-region="tradeoffs">
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Live PR sentence over stored pending string:</strong> <code>completion_pending_text</code> overwrites <code>work_local.completion_error</code> with the current PR sentence whenever the PR row blocks. This prevents stale pre-publish or pre-upgrade doubled wording. The trade-off is that a degraded GitHub read error stored during a failed <code>task_complete</code> or <code>settle_completion</code> is not shown on <code>lf work show</code> later while the PR row stays unmerged (the failing command still prints the real error immediately).</li>
+  <li><strong>CLI drops the Task prefix:</strong> <code>lf work complete LOO-12</code> prints <code>Error: PR #1979 has not merged; merge it or abandon the Task</code> without repeating <code>LOO-12</code>. The command already targets one identifier, and Desktop Notices prepend the Task title once.</li>
+  <li><strong><code>Publishing</code> copy covers failed publishes:</strong> <code>The pull request has not opened; merge it once it does, or abandon the Task</code> avoids claiming publication is actively running when the row's next action is <code>retry publication</code>.</li>
+  <li><strong><code>Working</code> copy stays concise:</strong> <code>publish and merge one, or abandon the Task</code> leaves releasing the Workspace implicit as a third exit when there is nothing to deliver.</li>
+  <li><strong>Dead code removal (note on PR #2500 copy):</strong> deleting <code>finished_action</code> in <code>task_actions.rs</code> changes no runtime behavior because <code>Finished::of</code> only matches <code>Some(PrPhase::Merged)</code> or <code>None</code>.</li>
+  <li><strong>Security &amp; deeper reviews:</strong> no credential forwarding, auth, telemetry, schema, or wire contract changed; neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed.</li>
+</ul>
+</section>
+
+<section data-region="findings">
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="d1" title="Queued leaf completion reads as a failure and prints an unneeded lf task complete retry" recommendation="File Task">
+  <p>When a leaf has an unmerged PR, <code>task_complete</code> queues completion to settle automatically on merge, yet CLI prints <code>Error:</code>, Desktop shows <code>couldn't be completed</code>, and the pending line ends <code>Retry: lf task complete LOO-12</code> (while docs use <code>lf work complete</code>). Changing this is a product decision on queued completion UX, separate from refusal wording.</p>
+  <button data-lf='{"kind":"work.create","title":"Report queued leaf completion as pending instead of an error"}'>File Task</button>
+</lf-component>
+
+<lf-component name="decision" id="d2" title="Held Task at end with an unpublished Workspace and no diff is told to complete, then refused" recommendation="File Task">
+  <p>A held Task at <code>end</code> displays <code>Task is at the end. `lf task complete X` finishes it.</code> and then refuses on its <code>Working</code> row with <code>publish and merge one, or abandon the Task</code> (exercised in <code>task_graph_launch_tests.rs:205-215</code>). Allowing an empty Workspace to complete without publishing is a completion rule change.</p>
+  <button data-lf='{"kind":"work.create","title":"Decide whether an unpublished empty Workspace at end blocks completion"}'>File Task</button>
+</lf-component>
+
+<lf-component name="decision" id="d3" title="Closed PRs name two different recoveries across two surfaces" recommendation="Drop">
+  <p><code>task_actions.rs:170</code> reads <code>PR closed without merge; reopen the same PR or abandon the Task</code>, while <code>completion_refusal</code> reads <code>publish again or abandon the Task</code>. Both work when a GitHub PR number exists; only <code>publish again</code> works for a closed row with no GitHub number. Easy to fold into <code>d1</code> if wording is touched, or drop.</p>
+  <lf-file path="rust/loopflow-execution/src/ops/task_actions.rs" lines="168-172"></lf-file>
+</lf-component>
+
+<h3>Dropped</h3>
+<ul>
+  <li><strong>Pending line hides a degraded GitHub read while the PR row blocks</strong> — the failing command still prints the read error immediately; showing both on later <code>lf work show</code> calls requires a typed stored reason instead of a string.</li>
+  <li><strong>Desktop Notice fixture throws <code>PR #1979</code> while the Workspace pane still shows <code>Publish</code></strong> — the scene pins single-framed Notice layout, not PR phase fidelity.</li>
+</ul>
+
+<h3>Open questions</h3>
+<div data-choice="q1" data-label="Queued leaf completion">
+  <p>1. When Complete runs on a leaf with an open PR, the Task will complete automatically on merge. What should the person see?</p>
+  <button data-value="a">a. Keep today: error / "couldn't be completed: PR #1979 has not merged; …"</button>
+  <button data-value="b">b. File Task to report it as queued ("Will complete when PR #1979 merges") and align the <code>lf work complete</code> retry copy (recommended)</button>
+</div>
+
+<div data-choice="q2" data-label="Empty Workspace at end">
+  <p>2. Should a Task at <code>end</code> with an unpublished Workspace and no diff still be blocked from completing?</p>
+  <button data-value="a">a. Keep today: require publishing, releasing the Workspace, or abandoning</button>
+  <button data-value="b">b. File Task to let an empty unpublished Workspace complete (or adjust the at-end hint) (recommended)</button>
+</div>
+
+<div data-choice="q3" data-label="Closed PR row action wording">
+  <p>3. Should <code>task_actions.rs</code> align its closed-PR next-action text (<code>reopen the same PR</code>) with the refusal (<code>publish again</code>)?</p>
+  <button data-value="a">a. Drop: both recoveries are valid when a GitHub PR exists (recommended)</button>
+  <button data-value="b">b. Bundle into the wording follow-up Task so closed rows without a GitHub PR number also match</button>
+</div>
+</section>

@@ -360,8 +360,10 @@ actor WorkFixtureTransport: WorkTransport {
     func pauseWork(_ work: WorkId, run: RunId) async throws { try await recordTriage("pause", work) }
 
     private var merged: Set<WorkId> = []
+    private var unmerged: Set<WorkId> = []
 
     func setMerged(_ ids: [WorkId]) { merged = Set(ids) }
+    func setUnmerged(_ ids: [WorkId]) { unmerged = Set(ids) }
 
     func completionPreview(_ selection: [WorkId]) throws -> CompletionPreview {
         if let error = failures[.completion] { throw error }
@@ -376,12 +378,13 @@ actor WorkFixtureTransport: WorkTransport {
             descendants.append(work.id)
             children(work.id).forEach(visit)
         }
-        let parents = selection.compactMap { id -> CompletionParent? in
+        var parents: [CompletionParent] = []
+        for id in selection where !unmerged.contains(id) {
             let direct = children(id)
-            guard let parent = tree.works[id], parent.isOpen, !direct.isEmpty else { return nil }
+            guard let parent = tree.works[id], parent.isOpen, !direct.isEmpty else { continue }
             direct.forEach(visit)
             let destination = tree.ancestors(of: id).first { !$0.isRepository && $0.isOpen && !selected.contains($0.id) }
-            return CompletionParent(work: parent, children: direct, destination: destination)
+            parents.append(CompletionParent(work: parent, children: direct, destination: destination))
         }
         return CompletionPreview(parents: parents, descendants: descendants,
                                  allMerged: !descendants.isEmpty && merged.isSuperset(of: descendants),
@@ -427,6 +430,10 @@ actor WorkFixtureTransport: WorkTransport {
 
     private func recordTriage(_ action: String, _ work: WorkId, children: TaskChildChoice? = nil) async throws {
         try await triageWrite?(action, work)
+        if action == "complete", unmerged.contains(work), let parent = works[work] {
+            let sentence = "Task \(parent.displayName) cannot complete: its pull request has not merged; merge it or abandon the Task"
+            throw ServerError(code: "conflict", failure: .sentence(sentence), data: .null)
+        }
         triageWrites.append((action, work, children))
     }
 

@@ -1029,6 +1029,59 @@ struct WorkDesktopNavigationTests {
         }
     }
 
+    @Test func unmergedParentKeepsSelectionAndShowsTheRefusalWithoutAQuestion() async throws {
+        try await withLiveFixture(WorkFixtureTransport(workCount: 7, branchSize: 1)) { window, fixture in
+            let tree = window.store.projection
+            let parent = try #require(tree.catalog.first { $0.work.shortName == "fixture-4" }?.id)
+            await fixture.setUnmerged([parent])
+            window.setScope(tree.scopeParent(of: parent))
+            window.selectSidebarWork(parent, ordered: window.sidebarEntries.map(\.id), extending: false, toggling: true)
+            await window.triage(.complete, works: window.sidebarSelection)
+            #expect(window.completing == nil)
+            let notice = try #require(window.notices.current?.text)
+            #expect(notice.hasPrefix("fixture-4 couldn't be completed"))
+            #expect(notice.contains("its pull request has not merged"))
+            #expect(window.sidebarSelection == [parent])
+            #expect(await fixture.triageWrites.isEmpty)
+        }
+    }
+
+    @Test func freshlyMergedParentOpensTheChildQuestionOnRecheck() async throws {
+        try await withLiveFixture(WorkFixtureTransport(workCount: 7, branchSize: 1)) { window, fixture in
+            let tree = window.store.projection
+            let parent = try #require(tree.catalog.first { $0.work.shortName == "fixture-4" }?.id)
+            let child = try #require(tree.children(of: parent).first?.id)
+            await fixture.setUnmerged([parent])
+            #expect(try await fixture.completionPreview([parent]).parents.isEmpty)
+            await fixture.handleTriageWrites { [weak fixture] _, _ in
+                await fixture?.setUnmerged([])
+                throw Self.openChildren
+            }
+            await window.triage(.complete, works: [parent])
+            let question = try #require(window.completing)
+            #expect(question.preview.parents.map(\.work.id) == [parent])
+            #expect(question.preview.descendants == [child])
+            #expect(window.notices.current == nil)
+            #expect(await fixture.triageWrites.isEmpty)
+        }
+    }
+
+    @Test func mixedBatchAsksOnlyAboutTheParentThatCanComplete() async throws {
+        try await withLiveFixture(WorkFixtureTransport(workCount: 10, nestedTail: true, branchSize: 1)) { window, fixture in
+            let tree = window.store.projection
+            let blocked = try #require(tree.catalog.first { $0.work.shortName == "fixture-4" }?.id)
+            let other = try #require(tree.catalog.first { $0.work.shortName == "fixture-6" }?.id)
+            await fixture.setUnmerged([blocked])
+            await window.triage(.complete, works: [blocked, other])
+            let question = try #require(window.completing)
+            #expect(question.preview.parents.map(\.work.id) == [other])
+            await window.answer(question, with: .rehome)
+            #expect(window.completing == nil)
+            #expect(await fixture.triageWrites.map(\.work) == [other])
+            #expect(window.notices.current?.text.contains("its pull request has not merged") == true)
+        }
+    }
+
     @Test(.timeLimit(.minutes(1)))
     func parentQuestionHoldsWholeSelectionAndOnlyLeavesAreUndoable() async throws {
         try await withLiveFixture(WorkFixtureTransport(workCount: 10, branchSize: 2)) { window, fixture in

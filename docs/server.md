@@ -650,13 +650,12 @@ the first occurrence of each ID in request order and skips unknown IDs,
 ended Work, repositories and the personal root.
 
 The [preview](../rust/loopflow-execution/tests/fixtures/dto/server/work_completion_answer.json)
-groups open direct children under their selected `parents`. Each group includes
-the parent `work`, its `children` and the nearest open ancestor outside the
-selection as `destination` (`null` for top level). Selected children are handled
-separately. Parents without unselected open children are omitted.
+omits parents whose active PR is recorded as unmerged. Each remaining
+parent with open children outside the selection appears in `parents` with
+its `work`, those direct `children` and the nearest open ancestor outside
+the selection as `destination` (`null` for top level).
 
-- `descendants` lists all open descendants reached from those parents, stopping
-  at selected Work.
+- `descendants` lists open descendants of those parents, stopping at selected Work.
 - `all_merged` is true when the list is nonempty and every listed Work has a
   recorded merged PR.
 - `open_grandchildren` is true when the list extends beyond direct children.
@@ -672,13 +671,21 @@ policy completes merged descendants and abandons the rest. The CLI and iOS
 send `seen: null` to accept whatever is open. A leaf ignores the choice and
 can still queue completion while waiting for a merge.
 
-The Machine checks the choice before PR reconciliation and again inside the
-write transaction. Missing a choice or omitting an affected ID from `seen`
-returns [`conflict` with `data.reason = "open_children"`](../rust/loopflow-execution/tests/fixtures/dto/server/error_open_children.json)
+Before checking `children`, `work.complete` refreshes a published unmerged
+PR from GitHub and records the result. If the active PR still blocks
+completion or GitHub is unreachable, a parent with open children returns
+`conflict` (`data: null`). The children stay open and no completion is queued.
+
+The Machine rechecks both the PR and the choice inside the write transaction.
+A missing choice or an affected ID omitted from `seen` returns
+[`conflict` with `data.reason = "open_children"`](../rust/loopflow-execution/tests/fixtures/dto/server/error_open_children.json)
 without settling that Work. Only direct children need to be covered for
-`rehome`. For `abandon`, every open descendant must be covered. Preview just
-the refused Works again so a failed selected child can appear under its parent.
-`work.abandon` returns the same conflict for unhandled open children.
+`rehome`. For `abandon`, every open descendant must be covered.
+
+Repeat the preview only for Works that returned `open_children`. The updated
+list can include a parent whose PR just merged or a selected child that
+failed to complete. `work.abandon` returns the same `open_children` conflict
+for unhandled open children.
 
 ### Machine routing
 

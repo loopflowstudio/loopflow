@@ -767,7 +767,7 @@ struct WorkReviewTests {
             let item = try #require(sample.landed.first)
             let wave = try #require(item.parentId)
             let child = try #require(window.store.projection.catalog.first { $0.work.title == "Retain queued drafts" }?.id)
-            if merged { await transport.setMerged([child]) }
+            if merged { await transport.setPR(.merged, for: [child]) }
             try await transport.moveWork(child, to: item.workId)
             try await awaitWorkChange { window.store.projection.hasOpenChildren(item.workId) }
             await transport.onReview { _, _, _ in sample }

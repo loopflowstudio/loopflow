@@ -1677,7 +1677,7 @@
           "type": "boolean"
         },
         "parents": {
-          "description": "Selected parents with unselected open children, in request order.",
+          "description": "Selected parents whose children need a choice, in request order. Omits parents with a recorded unmerged PR.",
           "items": {
             "$ref": "#/$defs/CompletionParent"
           },

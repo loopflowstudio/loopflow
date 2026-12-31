@@ -43,6 +43,21 @@ final class WorkActionsTests: XCTestCase {
         try root.inspect().find(WorkPanelsView.self).find(button: button).tap()
     }
 
+    func testNoticeBodyFitsThreeLinesWithOrWithoutDiagnostic() {
+        let size = CGSize(width: 366, height: UIView.layoutFittingExpandedSize.height)
+        for machine in [nil, "one\ntwo\nthree"] {
+            func height(_ text: String) -> CGFloat {
+                let pill = NoticePill(notice: Notice(text, machine: machine), center: NoticeCenter(),
+                                      palette: .light, widthLimit: size.width)
+                    .dynamicTypeSize(.large)
+                return UIHostingController(rootView: pill).sizeThatFits(in: size).height
+            }
+            let three = height("a\nb\nc")
+            XCTAssertLessThan(height("a\nb"), three)
+            XCTAssertEqual(height("a\nb\nc\nd\ne\nf"), three)
+        }
+    }
+
     func testDiagnosticHoldSharesTouchesWithCopyAndActions() {
         let press = NoticeTouchHoldRecognizer()
         XCTAssertEqual(press.minimumPressDuration, 0)
@@ -74,11 +89,13 @@ final class WorkActionsTests: XCTestCase {
         }
     }
 
+    private let longTitle = "Rewrite the pairing handshake so a second Mac reconnects cleanly"
+
     func testRefusedCompletionNamesUnticketedWorkOnWorkList() async throws {
         let cases = [
             ("unticketed", "Update the guide"),
             ("real-title", "Use noticeName for iPhone write failure Notices"),
-            ("long-title", "Rewrite the pairing handshake so a second Mac reconnects cleanly"),
+            ("long-title", longTitle),
         ]
         for (name, title) in cases {
             let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())",
@@ -100,19 +117,27 @@ final class WorkActionsTests: XCTestCase {
     }
 
     func testUnconfirmedCompletionShowsDiagnosticOnWorkList() async throws {
-        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())")
         let guidance = "Inspect the affected work before retrying."
-        await server.refuse(guidance, code: "outcome_unknown", machine: "database is locked")
-        let feed = WorkFeed(client: server.client())
-        defer { try? feed.forget() }
-        await feed.start()
-        try await until { feed.loaded }
-        let row = try XCTUnwrap(feed.row(WorkId(HeldServer.task(2))))
-        feed.complete(row)
-        try await until { feed.notices.event?.machine != nil }
-        XCTAssertEqual(feed.notices.event?.text, "LOO-2 may not have been completed. \(guidance)")
-        XCTAssertEqual(feed.notices.event?.machine, "database is locked")
-        try await captureWorkListNotice(feed, name: "diagnostic")
+        let cases: [(String, String?, String)] = [
+            ("diagnostic", nil, "database is locked"),
+            ("long-diagnostic", longTitle,
+             "connection closed while waiting for the Machine to confirm the result of work.complete"),
+        ]
+        for (name, title, machine) in cases {
+            let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())",
+                                        leadingRepository: title.map { ("loopflow", [$0]) })
+            await server.refuse(guidance, code: "outcome_unknown", machine: machine)
+            let feed = WorkFeed(client: server.client())
+            defer { try? feed.forget() }
+            await feed.start()
+            try await until { feed.loaded }
+            let row = try XCTUnwrap(feed.row(WorkId(HeldServer.task(title == nil ? 2 : 5))))
+            feed.complete(row)
+            try await until { feed.notices.event?.machine != nil }
+            XCTAssertEqual(feed.notices.event?.text, "\(title ?? "LOO-2") may not have been completed. \(guidance)")
+            XCTAssertEqual(feed.notices.event?.machine, machine)
+            try await captureWorkListNotice(feed, name: name)
+        }
     }
 
     private func captureWorkListNotice(_ feed: WorkFeed, name: String) async throws {

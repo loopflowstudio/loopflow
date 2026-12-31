@@ -1,0 +1,16 @@
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/24ab2c-add-workspace-keyed/rust/loopflow-definitions)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/24ab2c-add-workspace-keyed/rust/loopflow-execution)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 42.47s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-a875ce42a99a1668)
+
+running 7 tests
+test ops::workspace::files::diff::tests::binary_markers_must_start_a_line ... ok
+test ops::workspace::files::diff::tests::truncation_only_applies_past_the_limit ... ok
+test ops::workspace::files::diff::tests::checkout_file_diff_preserves_renames_and_includes_untracked_files ... ok
+test ops::workspace::files::diff::tests::workspace_changes_count_each_files_stops_before_any_patch_is_read ... ok
+test ops::workspace::files::diff::tests::workspace_changes_offer_first_parent_commits_without_merges ... ok
+test ops::workspace::files::diff::tests::workspace_files_compare_net_parent_head_and_revisioned_drafts ... ok
+test ops::task::tests::task_workspace_context_covers_committed_staged_unstaged_and_untracked_bytes ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 2078 filtered out; finished in 3.67s
+

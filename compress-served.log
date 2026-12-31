@@ -1,0 +1,23 @@
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/24ab2c-add-workspace-keyed/rust/loopflow-definitions)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/24ab2c-add-workspace-keyed/rust/loopflow)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/24ab2c-add-workspace-keyed/rust/loopflow-execution)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 43.54s
+     Running tests/integration.rs (target/debug/deps/integration-fb5757f2ac6117a5)
+
+running 1 test
+test task_diff_tests::diff_files_and_drafts_compare_the_same_checkout_without_work_identity ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 697 filtered out; finished in 4.89s
+
+     Running tests/served_reads.rs (target/debug/deps/served_reads-542f9f1adc1c2c8d)
+
+running 1 test
+test workspace_turn_diff_and_changes_open_for_a_bound_session_in_an_unbound_checkout ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 27 filtered out; finished in 1.04s
+

@@ -80,3 +80,4 @@
     so its two tests now construct it directly instead of maintaining a second
     JSON shape.
 14. **Desktop capture (pass 4).** Reused the reconnect transcript and fixture patch on a fully unbound Session page. The two binding cases in WorkCompanionTests cover routing from a Work page and the Session page. Temporarily selected only the affected snapshot scenes for headless verification, then restored both full scene lists before committing.
+15. **Saved Changes visits (compress).** Let Swift encode the local checkout as a WorkspaceAddress alongside the turn. Keep decoding this branch’s flat machineId/workspace pair and pre-66 Machine-only visits. This removes a hand-written encoder for every target without changing server payloads.

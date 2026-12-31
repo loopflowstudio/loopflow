@@ -47,6 +47,37 @@ struct WorkPaletteShellTests {
         }
     }
 
+    @Test func abandonCommandNamesThePageAndDismissesBeforeConfirmation() async throws {
+        try await withLiveFixture(WorkFixtureTransport(workCount: 7)) { window, fixture in
+            let work = try #require(window.store.projection.catalog.first { $0.work.shortName == "fixture-4" }?.work)
+            window.setScope(window.store.projection.scopeParent(of: work.id))
+            window.navigate(to: .init(place: .work(work.id)))
+            let before = window.sidebarEntries.map(\.id)
+            try #require(before.contains(work.id))
+            let palette = window.switcher
+            WorkAction.search.perform(window)
+            #expect(palette.rows.first?.title != "Abandon Work…")
+            palette.text = "aban"
+            let row = try #require(palette.rows.first)
+            #expect(row.title == "Abandon Work…" && row.note == work.displayName)
+            palette.commit(in: window)
+            #expect(palette.mode == nil)
+            try await awaitWorkChange { window.asking != nil }
+            #expect(window.asking?.ending == .abandon)
+            #expect(window.asking?.works.map(\.id) == [work.id])
+            #expect(await fixture.triageWrites.isEmpty)
+
+            WorkAction.search.perform(window)
+            palette.text = "abandon"
+            #expect(!palette.rows.contains { $0.title == "Abandon Work…" })
+            palette.cancel()
+            await window.answer(try #require(window.asking), with: nil)
+            try await awaitWorkChange { window.store.projection.work(work.id) == nil }
+            #expect(window.sidebarEntries.map(\.id) == before.filter { $0 != work.id })
+            #expect(await fixture.triageWrites.map(\.work) == [work.id])
+        }
+    }
+
     @Test func repositoryOffersOverviewAndReviewWithTheirOriginalShortcuts() async throws {
         try await WorkWindowSnapshotFixture.use { fixture in
             let window = try #require(fixture.page)

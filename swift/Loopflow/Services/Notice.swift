@@ -136,7 +136,7 @@ public final class NoticeCenter {
     }
 }
 
-/// The Notice at the bottom of a window.
+/// A floating Notice. On iPhone the host chooses the overlay edge.
 public struct NoticeView: View {
     let center: NoticeCenter
     @Environment(\.palette) private var palette
@@ -145,21 +145,7 @@ public struct NoticeView: View {
     public init(center: NoticeCenter) { self.center = center }
 
     public var body: some View {
-        inline
-            .modifier(NoticePresentation(pill: pill))
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-            .task(id: center.posted) {
-                let posted = center.posted
-                try? await Task.sleep(for: NoticeCenter.eventLifetime)
-                if !Task.isCancelled { center.expire(posted) }
-            }
-    }
-
-    private var pill: NoticePill? {
-        center.current.map { NoticePill(notice: $0, center: center, palette: palette) }
-    }
-
-    private var inline: some View {
+        let pill = center.current.map { NoticePill(notice: $0, center: center, palette: palette) }
         ZStack {
             if let pill {
                 pill
@@ -168,7 +154,13 @@ public struct NoticeView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: center.current?.id)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: pill?.notice.id)
+        .modifier(NoticePresentation(pill: pill))
+        .task(id: center.posted) {
+            let posted = center.posted
+            try? await Task.sleep(for: NoticeCenter.eventLifetime)
+            if !Task.isCancelled { center.expire(posted) }
+        }
     }
 }
 

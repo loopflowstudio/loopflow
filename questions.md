@@ -27,6 +27,12 @@ mirror it in Swift, pin fixtures, bump to revision 68, and have Desktop post
 the sentence and skip the write. Only sound if the preview also reconciles
 those parents first, which gives up "one snapshot, no GitHub".
 
+Concept review (2026-12-31) agrees with the plan. Live store: 125 open parents
+with open children; 123 have no PR row, 2 are recorded merged, 0 are recorded
+unmerged. A parent is only in this state between publish and merge, so the
+person clicking Complete has most likely just merged it. That is the case a
+recorded sentence gets wrong.
+
 Assumption taken: write-confirmed refusal, no wire change.
 
 ## 2. Notice copy doubles up

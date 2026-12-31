@@ -1,0 +1,206 @@
+<h1>Concept review: completing a parent whose PR has not merged</h1>
+
+<p>
+  Area: completing Work from Loopflow Desktop and <code>lf work complete</code> on one
+  Machine, where a parent Task has open children and its own pull request. This is a
+  plan review. No code exists on the branch yet, so every excerpt below is the code as
+  it stands on <code>main</code>.
+</p>
+
+<p><strong>Verdict: the plan's model is right and can be built as written.</strong>
+  One gap was fixed in <code>.lf/scratch/plan.md</code>: the preview's meaning changes,
+  and the sentence that states the old meaning is pinned in a schema fixture the plan
+  said it would not touch. Nothing needs a decision before building. One choice goes to
+  ship-review: the plan departs from the brief's mechanism, and this review agrees with
+  the departure.
+</p>
+
+<h2>Domain concepts against the code</h2>
+
+<table>
+  <thead>
+    <tr><th>Domain concept</th><th>Where it lives</th><th>Match</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Which parents need a question about their children</td>
+      <td><code>SqliteStore::completion_preview</code>, served as <code>work.completion</code>. One SQLite snapshot, no GitHub.</td>
+      <td>Matches after the plan. Today it lists every selected parent with open children, including ones the Machine will refuse.</td>
+    </tr>
+    <tr>
+      <td>Whether a Task may complete</td>
+      <td><code>ops::task::task_complete</code>, served as <code>work.complete</code>. Reads GitHub fresh for a published unmerged PR.</td>
+      <td>Matches. It is the only place that can know a PR merged in the browser.</td>
+    </tr>
+    <tr>
+      <td>Why a Task may not complete</td>
+      <td><code>completion_refusal</code>, one sentence shared by the CLI, <code>lf status</code> and retirement.</td>
+      <td>Matches. The plan keeps one sentence and one owner.</td>
+    </tr>
+    <tr>
+      <td>The order of the two refusals</td>
+      <td><code>task_complete</code> asks about children first, then the PR.</td>
+      <td><strong>Mismatch.</strong> The question about children is moot while the PR is unmerged. The plan reverses the order.</td>
+    </tr>
+    <tr>
+      <td>What <code>parents</code> means on the wire</td>
+      <td>Doc comment in <code>rust/loopflow-model/src/contract/work.rs</code>, copied into <code>tests/fixtures/dto/server_schema.json</code>.</td>
+      <td><strong>Mismatch in the plan, now fixed.</strong> See finding 1.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>Biggest mismatch and recommendation</h2>
+
+<p>
+  The Machine answers "what happens to the children?" before "can this Task complete at
+  all?". Desktop inherits that order: it opens the sheet, the person picks Move or
+  Abandon, and only then learns the PR has not merged.
+</p>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <p>Today: children first, PR second.</p>
+    <lf-file path="rust/loopflow-execution/src/ops/task.rs" lines="2436-2463"></lf-file>
+  </div>
+  <div slot="after">
+    <p>Planned order in <code>task_complete</code>:</p>
+    <pre>load active PR; read GitHub fresh if published and unmerged
+if refused (GitHub unreachable, or PR unmerged):
+    parent with open children -> plain conflict, nothing queued
+    leaf                      -> queue completion, wait for merge
+check the children choice (open_children conflict if stale)
+bare completion with open children -> open_children conflict
+abandon -> refuse while a descendant has live work
+complete under the write lock (PR and children checked again)</pre>
+    <p>
+      The preview then leaves out a parent whose recorded PR is unmerged, so Desktop
+      sends the bare write and posts whatever the Machine says.
+    </p>
+  </div>
+</lf-component>
+
+<p>What someone sees after the change:</p>
+<ul>
+  <li><strong>PR really unmerged.</strong> Click Complete. No sheet. A Notice says the pull request has not merged. Selection stays.</li>
+  <li><strong>PR merged in the browser a moment ago.</strong> Click Complete. The Machine reads GitHub, records the merge, and reports open children. Desktop previews again and opens the sheet. No false refusal.</li>
+  <li><strong>Mixed batch.</strong> The sheet lists only the parent that can be asked. After the answer, that parent completes and the blocked one gets the Notice.</li>
+</ul>
+
+<p>The preview code the plan changes:</p>
+<lf-file path="rust/loopflow-storage/src/sqlite/children.rs" lines="594-613"></lf-file>
+
+<h2>Evidence from the live store</h2>
+
+<p>
+  Read-only count on this Machine's store, 2026-12-31, of open parents that have open
+  children, by the recorded phase of their active PR:
+</p>
+<table>
+  <thead><tr><th>Recorded PR</th><th>Open parents with open children</th></tr></thead>
+  <tbody>
+    <tr><td>No PR row</td><td>123</td></tr>
+    <tr><td>Merged</td><td>2</td></tr>
+    <tr><td>Unmerged (working, publishing or open)</td><td>0</td></tr>
+  </tbody>
+</table>
+<p>
+  A parent is in the unmerged state only between publishing and merging. So when
+  someone clicks Complete on one, the likeliest story is that they just merged it on
+  GitHub and the record has not caught up. Nothing updates that record in the
+  background: every call that reconciles a PR sits behind a command. That is the case
+  the brief's mechanism would get wrong.
+</p>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="The preview's stated meaning changes, and that sentence is pinned" recommendation="Fix here">
+  <p><em>This work. Applied to the plan.</em></p>
+  <p>
+    <code>CompletionPreview.parents</code> is documented as "Selected parents with
+    unselected open children". After the change it means "parents whose children need
+    a choice". The plan listed doc updates but excluded wire fixtures, and this comment
+    is copied into <code>tests/fixtures/dto/server_schema.json</code> as a
+    <code>description</code>.
+  </p>
+  <p>
+    The plan now rewords the comment and regenerates that one fixture.
+    <code>scripts/check_repo_rules.py</code> treats <code>description</code> as an
+    annotation, so the wire shape and protocol revision 67 stand.
+    <code>docs/server.md</code> also gets the matching sentence about what is omitted
+    and what <code>descendants</code>, <code>all_merged</code> and
+    <code>open_grandchildren</code> count.
+  </p>
+  <lf-file path="rust/loopflow-model/src/contract/work.rs" lines="54-61"></lf-file>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="The plan departs from the brief's mechanism" recommendation="Drop">
+  <p><em>This work. Challenges recorded direction. Reversible. Goes to ship-review.</em></p>
+  <p>
+    The brief: return a per-parent refusal sentence from the recorded PR phase in
+    <code>work.completion</code>, so Desktop posts the Notice without a write.
+    The plan: the preview only stops asking, and <code>work.complete</code> gives the
+    sentence after a fresh GitHub read.
+  </p>
+  <ul>
+    <li><strong>Under the brief.</strong> Someone merges in the browser, clicks Complete, and reads "its pull request has not merged". Desktop never sends the write that would correct the record. Also a new wire field, a Swift mirror, fixtures and protocol 68.</li>
+    <li><strong>Under the plan.</strong> The Notice arrives one write round trip later, including one GitHub read. No wire change.</li>
+  </ul>
+  <p>
+    Recommendation: keep the plan. "Drop" here means drop the brief's mechanism, not
+    the outcome. Adding the field later costs one protocol bump and nothing already
+    shipped would need undoing.
+  </p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="Move button can name the wrong destination in a nested selection" recommendation="Drop">
+  <p><em>Note. No real case.</em></p>
+  <p>
+    Select a blocked parent and one of its children that is itself a parent. The sheet
+    says the grandchildren move to the nearest open ancestor outside the selection. The
+    blocked parent stays open, so they land under it. The live store has no parent with
+    an unmerged PR, so no such chain exists today. If one appears: leave blocked parents
+    out of the set the destination lookup skips, about ten lines and one test.
+  </p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="The refusal sentence is wrong for a PR that was never published" recommendation="File Task">
+  <p><em>Separate outcome, small. Note until a real case shows up.</em></p>
+  <p>
+    A Task with a Workspace and no published PR has an unpublished PR record.
+    <code>completion_refusal</code> tells it "its pull request has not merged; merge it
+    or abandon the Task". There is nothing to merge. This change makes that sentence
+    the first thing Desktop shows for such a parent. No open parent is in that state
+    today. Cost: one sentence variant, shared by the CLI, <code>lf status</code> and
+    retirement.
+  </p>
+  <lf-file path="rust/loopflow-execution/src/ops/task.rs" lines="2881-2885"></lf-file>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="Notice wording doubles up" recommendation="Drop">
+  <p><em>This work, judged on the screenshot.</em></p>
+  <p>
+    "<em>Title</em> couldn't be completed: Task <em>label</em> cannot complete: its pull
+    request has not merged; merge it or abandon the Task". It reads this way today, but
+    only as a rare follow-up to the sheet. It becomes the main Desktop surface for this
+    refusal. The plan renders <code>work-notice-parent-pr</code> in three themes to
+    check the three-line wrap. Changing the sentence touches the CLI too, so leave it
+    unless the render reads badly.
+  </p>
+</lf-component>
+
+<lf-component name="decision" id="f6" title="Two smaller notes" recommendation="Drop">
+  <p><em>Notes for ship-review.</em></p>
+  <ul>
+    <li>The "PR is unmerged" test will have two owners: a helper in <code>loopflow-storage</code> and <code>completion_refusal</code> in <code>loopflow-execution</code>. A method on <code>TaskPr</code> would give one. Small, separate cleanup.</li>
+    <li>Bare <code>lf work complete</code> on a parent with a published unmerged PR now reads GitHub before it lists children. If GitHub is unreachable it reports that and does not show the tree. The plan documents this in <code>docs/work.md</code>.</li>
+  </ul>
+</lf-component>
+
+<h2>What was checked</h2>
+<ul>
+  <li>Desktop needs no production change. <code>WorkWindow.applyTriage</code> already sends the bare write when the preview is empty, posts a Notice on refusal, and previews again on <code>open_children</code>.</li>
+  <li>In a mixed batch the blocked parent's write carries the other parent's <code>seen</code> list. With the PR check first it still gets the PR sentence. If its PR had merged, the stale list returns <code>open_children</code> and Desktop asks again. Nothing is settled unseen.</li>
+  <li>Every test hook the plan names exists: <code>handleTriageWrites</code>, the <code>openChildren</code> error, the <code>work-notice-refusal</code> scene, <code>completion_tests</code> and <code>gh_merged_pr_script</code>.</li>
+  <li>Loopflow Mobile asks from its own child count and is tracked in <code>2349e4</code>. <code>work.abandon</code> is untouched.</li>
+</ul>

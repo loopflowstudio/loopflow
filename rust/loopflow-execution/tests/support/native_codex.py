@@ -11,6 +11,7 @@ import socket
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import uuid
@@ -275,8 +276,16 @@ def _session_start(home: Path, config: dict, thread: str, source: str) -> None:
                 }) + "\n")
 
 
-def _server(endpoint: str, home: Path) -> None:
-    server_config = json.loads((home / "native-server-config.json").read_text())
+def _write_state(path: Path, text: str) -> None:
+    # lf can stop this server during a write. Its replacement must read a
+    # complete snapshot, even if the previous process died before publishing it.
+    with tempfile.TemporaryDirectory(dir=path.parent) as directory:
+        partial = Path(directory) / path.name
+        partial.write_text(text)
+        partial.replace(path)
+
+
+def _server(endpoint: str, home: Path, server_config: dict) -> None:
     tier_file = home / "native-tier.json"
     service_tier = json.loads(tier_file.read_text()) if tier_file.exists() else None
     turns_file = home / "native-turns.json"
@@ -340,7 +349,7 @@ def _server(endpoint: str, home: Path) -> None:
                             (home / "native-answer.json").write_text(json.dumps(rpc))
                             turn = turns[-1]
                             turn["status"] = "completed"
-                            turns_file.write_text(json.dumps(turns))
+                            _write_state(turns_file, json.dumps(turns))
                             pending = None
                             broadcast(
                                 {
@@ -356,7 +365,7 @@ def _server(endpoint: str, home: Path) -> None:
                         if method in ("thread/start", "thread/fork"):
                             thread = str(uuid.uuid4())
                             turns = []
-                            thread_file.write_text(thread)
+                            _write_state(thread_file, thread)
                             _write_rollout(thread, params.get("cwd"))
                             service_tier = server_config.get(
                                 "service_tier", _inherited(home)["config"]["service_tier"]
@@ -379,7 +388,7 @@ def _server(endpoint: str, home: Path) -> None:
                             }
                             starts[thread] = "resume" if method == "thread/resume" else "startup"
                         service_tier = params.get("serviceTier", service_tier)
-                        tier_file.write_text(json.dumps(service_tier))
+                        _write_state(tier_file, json.dumps(service_tier))
                         result = {
                             "thread": {"id": thread, "turns": turns}, "serviceTier": service_tier,
                         }
@@ -393,7 +402,7 @@ def _server(endpoint: str, home: Path) -> None:
                         continue
                     elif method == "thread/settings/update":
                         service_tier = params["serviceTier"]
-                        tier_file.write_text(json.dumps(service_tier))
+                        _write_state(tier_file, json.dumps(service_tier))
                         result = {"serviceTier": service_tier}
                     elif method == "thread/name/set":
                         named = True
@@ -433,7 +442,7 @@ def _server(endpoint: str, home: Path) -> None:
                                 ],
                             }
                             turns.append(turn)
-                            turns_file.write_text(json.dumps(turns))
+                            _write_state(turns_file, json.dumps(turns))
                         result = {"turn": turn}
                     _send(stream, {"id": rpc["id"], "result": result})
                     if method == "turn/start":
@@ -500,10 +509,9 @@ def main() -> None:
             raise SystemExit(23)
         if (home / "stall-server").exists():
             threading.Event().wait(60)
-        (home / "native-server-config.json").write_text(
-            json.dumps(_overrides(args[: args.index("app-server")]))
-        )
-        _server(args[args.index("--listen") + 1].removeprefix("unix://"), home)
+        server_config = _overrides(args[: args.index("app-server")])
+        _write_state(home / "native-server-config.json", json.dumps(server_config))
+        _server(args[args.index("--listen") + 1].removeprefix("unix://"), home, server_config)
     elif "app-server" in args:
         _stdio(home)
     else:

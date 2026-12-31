@@ -16,8 +16,8 @@ running build (`executable_sha256`) and [Work readiness](#server-readiness-and-s
 Older servers that answer only the legacy probe report `unknown`.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 70 requires an exact match
-(`x-revision: 70`, `x-min-revision: 70`). Older clients receive `incompatible`.
+servers together. Protocol revision 71 requires an exact match
+(`x-revision: 71`, `x-min-revision: 71`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -676,11 +676,20 @@ on every write. The CLI uses `seen: null` to accept whatever is open.
   descendant must appear in `seen`. If any Work to be abandoned below the
   parent has live work, the Machine returns `conflict` (`data: null`).
 
-A leaf ignores the choice and can queue completion while waiting for a merge.
 Before checking `children`, `work.complete` refreshes a published unmerged
-PR from GitHub and records the result. If the active PR still blocks
-completion or GitHub is unreachable, a parent with open children returns
-`conflict` (`data: null`). The children stay open and no completion is queued.
+PR from GitHub and records the result. Its `TaskCompleted` result flattens the
+Task row alongside `children` and required-nullable `pending` (the waiting
+sentence while queued, or `null` once completed).
+
+- A leaf ignores `children`. When its active PR is open or publishing,
+  `work.complete` queues completion, leaves the Task open, and returns `pending`
+  with the waiting sentence (for example,
+  `"LOO-12 will complete when PR #1979 merges"`) and `children: []`.
+- If the active PR closed without merging or GitHub is unreachable,
+  `work.complete` returns `conflict` (`data: null`) and queues nothing.
+- A parent with open children also returns `conflict` (`data: null`) when its
+  active PR blocks completion or GitHub is unreachable; the children stay open
+  and no completion is queued.
 
 The Machine checks the choice inside the transaction that settles the
 parent and its children. Completion also rechecks the PR. A missing choice

@@ -14,7 +14,7 @@ uv run pytest python/tests/test_architecture.py python/tests/test_check_migratio
 
 On this checkout (`uv` Python 3.14.2 / SQLite `3.50.4`), `scripts/check_architecture.py` exits `0` with `Zero unexplained owners, mirrors, shims, or stale vocabulary.` and all architecture/migration tests pass, including the fallback path with `sqlite3.sqlite_version_info` patched to `(3, 51, 0)`.
 
-This checkout is a shallow clone, so `scripts/check_migrations.py` itself stops at `migration order requires full history` before any replay; only `check_architecture.py` and pytest prove the change here. CI proves `check_migrations.py`.
+This checkout is a shallow clone, so `scripts/check_migrations.py` itself stops at `migration order requires full history` before any replay; CI covers the full-history gate.
 
 ## Root cause & probe findings
 
@@ -55,7 +55,7 @@ No migration files or SQLite schema changes are part of this task.
 
 - **Executor:** `scripts/check_migrations.py::execute_migration_sql(conn, sql)`; stdlib only; raises `sqlite3.Error`.
 - **Consumers:** `check_architecture.py::_discover_tables`; `check_migrations.py::_apply` (and through `Catalog.replay()`: `schema_page.py`, `due_removals.py`, `model_size.py`).
-- **Connections:** every replay connection is a fresh `:memory:` database the script itself opened, with `foreign_keys` and `legacy_alter_table` at their defaults. The rebuild sets and resets them; it does not save and restore caller state.
+- **Connections:** every replay connection is a fresh `:memory:` database the script itself opened, with `legacy_alter_table` explicitly disabled. Replay starts with modern rename semantics. The rebuild restores foreign_keys to its previous value.
 - **Failure states:**
   - Unknown table or column in a matched statement raises `sqlite3.OperationalError` (`no such table` / `no such column`).
   - Any other `ALTER COLUMN` form on SQLite `< 3.53` is not matched, reaches SQLite, and fails with the migration name and SQLite version. That message is the signal to extend the fallback or move the interpreter.
@@ -75,15 +75,7 @@ No migration files or SQLite schema changes are part of this task.
 
 ## Passes
 
-### Pass 1: fallback, wiring, tests
-
-1. `scripts/check_migrations.py`: add `execute_migration_sql` and `_drop_not_null` as probe 6 shaped them; `_apply` calls it.
-2. `scripts/check_architecture.py`: import and call it in `_discover_tables`; wrap `sqlite3.Error` with the migration name and `sqlite3.sqlite_version`.
-3. Reword the two "needs SQLite >= 3.53" comments.
-4. Tests (`sqlite3.sqlite_version_info` patched to `(3, 51, 0)` to reach the fallback):
-   - `python/tests/test_check_migrations.py`: one table with rows, an index, a trigger, a generated column, a second `NOT NULL` column and `CHECK (c IS NOT NULL)` — after `DROP NOT NULL` the rows, index, trigger and other constraints remain and `NULL` inserts into the column; unknown column raises; an unsupported form (`SET NOT NULL`) fails rather than passing silently; on SQLite `>= 3.53` the fallback and native replay give the same schema over the real migration files (skipped below 3.53).
-   - `python/tests/test_architecture.py`: a fixture migration with `ALTER TABLE … ALTER COLUMN … DROP NOT NULL;` then `UPDATE … SET … = NULL;` passes `check_repository(repo)` natively and under the patched version; a failing migration's error names the file and SQLite version.
-5. Verify: the acceptance check above; `/opt/homebrew/bin/python3.14 scripts/check_architecture.py` (SQLite `3.54.1`); `uv run ruff check` on the four files. Delete `.lf/scratch/narrow_probe.py` once the tests carry its assertions.
+Pass 1 complete in `145adcfc5f`. Architecture passed on 3.50.4, upstream 3.51.0 and 3.54.1. Apple 3.51.0 replayed all 185 migrations. Focused tests passed (122 plus the native parity test on 3.54.1). Full-history gate deferred to CI.
 
 ## Review targets
 
@@ -98,3 +90,10 @@ No migration files or SQLite schema changes are part of this task.
 - **Two replay loops and two orderings.** `check_architecture._ordered_migrations` + `_discover_tables` and `check_migrations.Catalog.ordered` + `replay` each order and apply the same files; the first tolerates a shallow clone, the second refuses one. This plan joins the executor only. Collapsing them is a separate outcome (roughly one pass: `_discover_tables` needs only table names, `Catalog` needs `origin/main` history).
 - **Challenge to the brief: a floor instead of a fallback.** The alternative is no emulation: replay requires SQLite `>= 3.53`, and a failure says so with the fix command. It is five lines and keeps one engine, but every worktree's `.venv` on a Machine with an older `uv` (here `uv 0.9.22`, whose newest 3.14 links SQLite `3.50.4`) fails until someone updates `uv` and its Pythons — a Machine change a headless Run cannot make. The brief asks for the check to pass on old SQLite, so the fallback stays; the named failure message gives the floor option its useful half.
 - **Note:** the fallback will need a new case each time a migration uses syntax newer than the local SQLite. That is intended: the failure names the migration and version, and the choice (extend or raise the interpreter) is made then.
+
+## Implementation findings
+
+- The default-PRAGMA assumption failed. Foreign keys are on at nullable_issue_identifier.sql, enabled by an earlier migration. Preserve the setting and check it in the regression test.
+- Target deletion of the rebuild and its dedicated tests on 2027-12-31 once the minimum SQLite for local replay reaches 3.53.
+- Apple's 3.51.0 defaults legacy_alter_table to ON. Raw replay fails even earlier in 0.13.10.001_release.sql on ALTER TABLE "processes" RENAME COLUMN "id" TO "lfid". Starting replay with legacy_alter_table OFF passed all 185 migrations with quick_check ok and no FK errors. Both consumers now share connection setup.
+- Upstream SQLite 3.51.0 was also exercised through a temporary dylib built from the 3510000 amalgamation with Homebrew Python 3.14.

@@ -358,7 +358,7 @@ struct WorkCompanionTests {
             let key = window.deck.transcriptKey(for: address, in: window.store.projection)
             #expect(await log.reads == [
                 .sessionTurnPatch(session: session.id, task: sessionBound ? work.workId : nil,
-                                  machine: key.machineId, before: "base", after: "head"),
+                                  machine: key.machineId, before: "base", after: "head", path: nil),
                 .workspaceChanges(workspace.id, machine: machine, base: "base", head: "head"),
                 .workspaceDiff(workspace.id, machine: machine, path: Fixture.path, base: "base", head: "head", draft: nil)
             ])
@@ -1101,8 +1101,8 @@ enum CompanionFixture {
                     """)
             case .workspaceDiff(_, _, let path, let base, let head, _):
                 return try diff(path: path, base: base, head: head)
-            case .sessionTurnPatch(_, _, _, let before, let after):
-                return try diff(path: nil, base: before, head: after)
+            case .sessionTurnPatch(_, _, _, let before, let after, let path):
+                return try diff(path: path, base: before, head: after)
             default:
                 throw RegistryQueryError("Unexpected read \(read)")
             }

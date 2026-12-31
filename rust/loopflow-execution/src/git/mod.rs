@@ -700,6 +700,41 @@ fn commit_tree(
     Ok(git_stdout(repo, &args)?.trim().to_string())
 }
 
+/// `--numstat -z` writes added, deleted and path separated by tabs. An
+/// empty path introduces a rename with two more NUL-terminated fields.
+pub(crate) fn parse_numstat(
+    numstat: &str,
+) -> Result<Vec<loopflow_model::contract::SessionTurnFile>, GitError> {
+    use loopflow_model::contract::{ChangedLines, SessionTurnFile};
+
+    let invalid = || GitError::Io("invalid git diff --numstat record".into());
+    let mut fields = numstat.split_terminator('\0');
+    let mut files = Vec::new();
+    while let Some(record) = fields.next() {
+        let (added, rest) = record.split_once('\t').ok_or_else(invalid)?;
+        let (removed, path) = rest.split_once('\t').ok_or_else(invalid)?;
+        let lines = match (added, removed) {
+            ("-", "-") => None,
+            _ => Some(ChangedLines {
+                added: added.parse().map_err(|_| invalid())?,
+                removed: removed.parse().map_err(|_| invalid())?,
+            }),
+        };
+        let (old_path, path) = if path.is_empty() {
+            let old = fields.next().ok_or_else(invalid)?;
+            (Some(old.to_owned()), fields.next().ok_or_else(invalid)?)
+        } else {
+            (None, path)
+        };
+        files.push(SessionTurnFile {
+            path: path.to_owned(),
+            old_path,
+            lines,
+        });
+    }
+    Ok(files)
+}
+
 /// Patch flags pinned against Machine configuration (`color.diff`, external
 /// drivers, `diff.noprefix`, `diff.mnemonicPrefix`), so the counts and the Diff
 /// read the same patch.

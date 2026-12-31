@@ -753,7 +753,7 @@ private struct WorkSessionPane: View {
             },
             readPatch: { before, after in
                 try await query.sessionTurnPatch(session: key.sessionId, task: key.task, machine: key.machineId,
-                                                 before: before, after: after)
+                                                 before: before, after: after, path: nil)
             },
             completions: { trigger in
                 switch trigger.kind {

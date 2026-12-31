@@ -166,13 +166,42 @@ struct ServerProtocolTests {
                 == value("session_turn_diffs_answer")["result"])
     }
 
-    @Test func sessionTurnPatchRequestMatchesTheWire() throws {
-        let read = ServedRead.sessionTurnPatch(
+    @Test func sessionTurnChangesMatchTheWire() throws {
+        let read = ServedRead.sessionTurnChanges(
             session: "session_00000000000000000000000000000001",
             task: WorkId("task_00000000000040008000000000000015"), machine: nil,
             before: "0123456789012345678901234567890123456789", after: "9876543210987654321098765432109876543210")
-        #expect(try encoded(.request(id: "tp-1", operation: .read(read), idempotencyKey: nil))
-            == value("session_turn_patch"))
+        #expect(try encoded(.request(id: "tc-1", operation: .read(read), idempotencyKey: nil))
+            == value("session_turn_changes"))
+        guard case .response(let id, _, let result, _) = try message("session_turn_changes_answer") else {
+            Issue.record("Missing turn changes response")
+            return
+        }
+        let files = try result.decode([SessionTurnFile].self)
+        #expect(id == "tc-1")
+        #expect(files.first?.lines?.added == 14)
+        #expect(files[1].lines == nil)
+        #expect(files.last?.oldPath == "src/delay.rs")
+        #expect(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(files))
+                == value("session_turn_changes_answer")["result"])
+        for incomplete in [#"{"path":"a","old_path":null}"#, #"{"path":"a","lines":null}"#] {
+            #expect(throws: DecodingError.self) {
+                try JSONDecoder().decode(SessionTurnFile.self, from: Data(incomplete.utf8))
+            }
+        }
+    }
+
+    @Test func sessionTurnPatchRequestMatchesTheWire() throws {
+        func request(_ path: String?) throws -> JSONValue {
+            let read = ServedRead.sessionTurnPatch(
+                session: "session_00000000000000000000000000000001",
+                task: WorkId("task_00000000000040008000000000000015"), machine: nil,
+                before: "0123456789012345678901234567890123456789",
+                after: "9876543210987654321098765432109876543210", path: path)
+            return try encoded(.request(id: "tp-1", operation: .read(read), idempotencyKey: nil))
+        }
+        #expect(try request(nil) == value("session_turn_patch"))
+        #expect(try request("src/retry.rs")["operation"]["path"] == .string("src/retry.rs"))
     }
 
     @Test func sessionTurnForkRequestAndAnswerMatchTheWire() throws {

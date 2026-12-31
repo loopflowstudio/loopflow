@@ -2,6 +2,7 @@ use super::{resolve_file_base, validate_workspace_relative_path, MAX_FILE_BYTES}
 use crate::git::{NON_SOURCE_PATHSPECS, PINNED_PATCH_FLAGS};
 use crate::ops::util::{git_output, git_output_bytes, git_paths};
 use crate::ops::{OpsError, OpsResult};
+use loopflow_model::contract::ChangedLines;
 use loopflow_storage::sqlite::workspaces::WorkspaceRecord;
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
@@ -222,14 +223,6 @@ pub struct WorkspaceChangedFile {
     pub lines: Option<ChangedLines>,
 }
 
-#[derive(
-    Debug, Copy, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
-)]
-pub struct ChangedLines {
-    pub added: u64,
-    pub removed: u64,
-}
-
 /// One commit in a Workspace's comparison. A Graph step's commits share the subject
 /// prefix `lf <step>:`.
 #[derive(
@@ -271,8 +264,13 @@ pub struct WorkspaceDiffSnapshot {
 }
 
 impl WorkspaceDiffSnapshot {
-    pub fn from_patch_bytes(before: String, after: String, bytes: &[u8]) -> Self {
-        Self::from_diff(before, Some(after), None, CheckoutDiff::from_bytes(bytes))
+    pub fn from_patch_bytes(
+        before: String,
+        after: String,
+        path: Option<String>,
+        bytes: &[u8],
+    ) -> Self {
+        Self::from_diff(before, Some(after), path, CheckoutDiff::from_bytes(bytes))
     }
 
     fn from_diff(
@@ -913,8 +911,9 @@ mod tests {
     #[test]
     fn turn_patch_truncation_only_applies_past_the_limit() {
         let bytes = vec![b'x'; MAX_FILE_BYTES + 1];
-        let patch =
-            |bytes: &[u8]| WorkspaceDiffSnapshot::from_patch_bytes("a".into(), "b".into(), bytes);
+        let patch = |bytes: &[u8]| {
+            WorkspaceDiffSnapshot::from_patch_bytes("a".into(), "b".into(), None, bytes)
+        };
         assert!(!patch(&bytes[..MAX_FILE_BYTES]).truncated);
         let diff = patch(&bytes);
         assert!(diff.truncated);

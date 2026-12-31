@@ -1,156 +1,146 @@
-# Save the Chat reading place whenever Chat unmounts
+# Save Chat viewport across panel switches and unmounts
 
-Task eb3867, follow-up to 7cd87d (PR #2473). Indivisible change, one PR, Desktop only.
+Task `eb3867`, follow-up to `7cd87d` (PR #2473). Indivisible change, one PR, Desktop only.
 
-## Problem
+## Outcome & demo
 
-Scroll up in a Chat, leave it, come back: the same lines should be under the
-same pixels. Today that holds only for the ⌘⇧G round trip through TUI, because
-`WorkSessionDeckStore.setMode(.tui)` is the only caller of `saveChatViewport()`.
+Scrolling up in a Chat (into messages or an expanded checkout diff), leaving it via any unmount—Work switch (sidebar, history, `⌘K` palette), pane Session switcher, `"Open beside"` displacement, or `⌘⇧G` to TUI—and coming back lands on the exact same line at the exact same pixel offset. Leaving while following the latest message still returns to the tail.
 
-## Observations (code at de5df7c913)
+**Interactive demo:** Open a long Chat, expand a checkout diff, scroll into its middle. Switch to another Work from the sidebar and back: the same diff line sits at the same height. Repeat via the pane header Session switcher and `⌘⇧G`. Scroll to the tail, switch away and back: still on the tail.
 
-- **Nothing arms a restore on a non-TUI remount.** `restoringPlace` is set by
-  `returnToChat` (TUI) and by `restoreReadingPlace` (model init, from disk).
-  After a Work switch the model survives in `SessionTranscriptRegistry`, the
-  view remounts with `restoringPlace == nil`, `continuityScrollTarget` is nil,
-  and `.defaultScrollAnchor(.bottom)` wins. The brief says this case "restores
-  to the turn passage"; from the code it lands on the tail and the tail then
-  overwrites `lastVisibleKey`. Not run in the app — slice 1's failing test
-  settles which.
-- **What unmounts a Chat on Desktop:** canvas change (`WorkWindowView` keys
-  `WorkPage` with `.id(selection)`; reached from `navigate`, history, palette),
-  swapping the Session in a pane (`WorkPanes.show` replaces `open[index]`),
-  `openBeside` displacing the second pane, and Chat → TUI.
-- **Hide and zoom do not unmount.** `WorkCanvasHost` keeps every pane in
-  `workspace.open` mounted at opacity 0 with its last size, so the scroll view
-  and its offset survive. The brief lists them; they need no save. (Zoom does
-  rewrap text in the pane that grows — a resize problem, see follow-ups.)
-- **iOS has no saved viewport.** `TranscriptScroll` is macOS-only.
-- **Spike** (`.lf/scratch/spike/unmount.swift`, standalone, `swiftc` + run):
-  ScrollView + LazyVStack + representable markers, unmounted by `if` and by
-  `.id` change. In both, at `dismantleNSView` of the stack's background marker
-  the old scroll view is in its window with rows laid out: the computed
-  viewport equals the one read before the flip (`row 120 delta 26.5`).
-  `.onDisappear` matched too. `viewWillMove(toWindow: nil)` is too late under
-  `.id`: the lookup found the *replacement* scroll view (`row 183`).
-
-## What to build
-
-The model's own marker reports the unmount. No host call sites.
-
-`TranscriptScroll`'s targetless marker (the one behind the `LazyVStack`,
-`SessionChatView.swift:493`) exists exactly as long as the scroll content does.
-Its `dismantleNSView` computes the viewport from **that view's own**
-`enclosingScrollView` — never the "any mounted scroll view" lookup, which is
-ambiguous while a replacement is mounted — and hands it to the model.
-
-```swift
-// TranscriptScroll
-func marker(for target: ChatTimelineTarget? = nil,
-            unmounting: ((SessionChatModel.SavedViewport?) -> Void)? = nil) -> some View
-private func viewport(in scroll: NSScrollView, layout: Bool) -> SessionChatModel.SavedViewport?
-//   `viewport` (tests, mounted reads) = viewport(in: mountedScrollView, layout: true)
-//   dismantle path passes layout: false — the last laid-out frame is what was read,
-//   and forcing layout inside SwiftUI teardown is asking for trouble.
-
-// SessionChatModel
-func chatUnmounted(at viewport: SavedViewport?) {
-    guard !isFollowingLatest else { chatViewport = nil; return }
-    chatViewport = viewport
-    restoringPlace = detachedReadingPlace   // what returnToChat already falls back to
-}
-```
-
-View: `.background { model.transcriptScroll.marker(unmounting: model.chatUnmounted) }`.
-
-Remount needs no new code: `restoringPlace` yields an `.item` continuity
-target, the existing `.task(id: Restore)` materializes the saved target,
-anchors to `deltaY`, and clears both fields. A target that left the loaded
-list falls back to the passage, as #2473 already tests.
-
-`SavedViewport` and `chatViewport` are unchanged: still one pending restore,
-consumed on use.
-
-## Constraints
-
-- **Two windows, one Session.** One model backs both. If another scroll view
-  of this model is still in a *different* window when one unmounts, skip the
-  save entirely: arming `restoringPlace` would scroll the window still being
-  read. A replacement in the *same* window does not block the save.
-- **TUI path.** `enterTerminal` may call `enteredTerminal` synchronously inside
-  `setMode`, before SwiftUI dismantles Chat, so the unmount save must not touch
-  `tuiEntry`. `returnToChat` already clears it in a `defer`.
-- **Stale viewport after a handoff wins.** When a newer handoff replaces
-  `restoringPlace`, the restore task takes the non-`.item` branch and leaves
-  `chatViewport` set. Clear it there so it cannot attach to a later restore.
-  (Pre-existing for TUI; every unmount now reaches it.)
-- Following latest saves nothing and returns to the tail.
-- In memory only; an app restart restores the persisted passage, as today.
-
-## Delete — do not maintain
-
-- `SessionChatModel.saveChatViewport()` (public) and its call in
-  `WorkSessionDeckStore.setMode(.tui)`. The dismantle covers TUI too. Its
-  `tuiEntry = nil` goes with it.
-- The two explicit `model.saveChatViewport()` calls in `SessionChatViewTests`
-  (`findAndFocusReturnFromInsideAnExpandedDiff`,
-  `terminalRoundTripRestoresTheExactChatOffset`): rewrite both to unmount
-  through SwiftUI, which is what they claim to cover. `window.contentView = nil`
-  does not dismantle synchronously, so it cannot stand in.
-
-Must survive: `returnToChat`'s terminal-moved branches (jump to latest, match
-terminal text) still override the armed place.
-
-## Demo
-
-Open a long Chat, expand a checkout diff, scroll into its middle. Switch to
-another Work from the sidebar and back: the same diff line sits at the same
-height. Repeat by swapping the pane's Session in the header switcher and back,
-and with ⌘⇧G. Scroll to the tail, switch away and back: still on the tail.
-
-## Verify
-
+**Headless acceptance check:**
 ```bash
 scripts/test_desktop.sh --filter SessionChatViewTests
 ```
+Passes new SwiftUI unmount/remount tests (`if` removal and `.id` replacement, tail-following unmount, unmount before a pending restore lands, read stopped and restarted between unmount and remount, two-window isolation, newer-handoff precedence) and the rewritten TUI/expanded-diff round-trip tests.
 
-- New: `unmountingChatRestoresTheExactOffset(arguments: [.removed, .reidentified])`
-  — host `SessionChatView` under an `@Observable` flag, page up, record the
-  clip origin, flip the flag (`if` / `.id`), expect `chatViewport != nil`
-  before any remount, flip back, expect the origin within 0.5 pt. Fails at
-  HEAD (first half proves the hook, second half the armed restore).
-- New: at the tail, unmount → `chatViewport == nil`, remount shows the last row.
-- New: two hosts of one model in two windows; unmounting one leaves the other's
-  clip origin and `restoringPlace` untouched.
-- Rewritten TUI and expanded-diff tests still pass.
-- One `WorkPage`-level test through the Session switcher if the existing
-  `CompanionFixture` can carry a transcript; otherwise the model-view tests
-  stand and QA covers the host.
+## Probes & key findings
 
-## Slices (riskiest first)
+- **Non-TUI remounts currently drop the reading place.** `SessionChatModel.restoringPlace` is only set by `returnToChat` (TUI) and `restoreReadingPlace` (model init from disk). After a Work or Session switch, the model survives in `SessionTranscriptRegistry`, the view remounts with `restoringPlace == nil` and `continuityScrollTarget == nil`, and `.defaultScrollAnchor(.bottom)` lands on the tail.
+- **Hide and zoom do not unmount.** `WorkCanvasHost` renders every pane in `workspace.open` inside `CanvasPlacement` at `opacity(0)` with its `lastSize`, so the `NSScrollView` and clip origin stay alive.
+- **Critical probe — SwiftUI `dismantleNSView` ordering.** Probed standalone (`ScrollView` + `LazyVStack` + row and stack-background `NSViewRepresentable` markers under both `if` and `.id` replacement):
+  - SwiftUI can call `dismantleNSView` on **row markers before the stack's background marker** (reproduced deterministically when the Chat sits inside a pane `VStack`).
+  - Removing row markers inside `dismantleNSView` (current `TranscriptScroll.swift:32`) empties `markers` of every visible row before the background marker's `dismantleNSView` runs, causing `viewport(in: scroll, layout: false)` to return `nil`.
+  - Throughout the entire `dismantleNSView` pass, dismantled row `MarkerView`s remain attached to the old `NSScrollView` (`window != nil`, `enclosingScrollView === scroll`) with their exact laid-out frames. Moving table cleanup from `dismantleNSView` to `MarkerView.viewDidMoveToWindow()` (`window == nil ? remove : add`, plus immediate removal in `dismantleNSView` only when `view.window == nil`) preserves all visible row markers during teardown regardless of dismantle order, reads the exact pre-unmount `SavedViewport`, and clears `markers` to `0` once AppKit detaches the views (including on `LazyVStack` row recycling).
+  - `view.enclosingScrollView` on the dismantling background marker always identifies the outgoing `NSScrollView`, even during `.id` replacement when a new `NSScrollView` is mounted in the same window.
+- **Handoff & continuity stale-viewport bug.** `SessionChatModel.applyReadingHandoff` (when `followHandoff && restoringPlace != nil`) replaces `restoringPlace` without clearing `chatViewport`, and `SessionChatView`'s restore task only cleared `chatViewport` on the `.item` branch. Tying the viewport's lifetime to `restoringPlace` (its `didSet` clears `chatViewport` when the key changes) prevents a saved pixel offset from attaching to a newer handoff or digest jump, with no per-function clears.
+- **Remount restores asynchronously (read from code, not yet reproduced).** A remounted Chat lays out at the tail and jumps from `.task(id: Restore)` only once `visible.targets` is non-empty. Stepping through Works with `⌘[` can dismantle it in that gap. Every user scroll path (`chatTranscriptInteraction`, scroll-phase idle, `scrollTranscript`) goes through `setFollowingLatest`, which clears `restoringPlace`; so `restoringPlace != nil` at teardown means the saved place never landed and must not be overwritten.
+- **Work and Session switches restart the read; `⌘⇧G` does not.** Under TUI the pane's host stays in `SessionTranscriptStore.hosts` as `.terminal`. Removing the last host runs `deactivate` (`stopReading`, reading marked `waitingForTranscript`); remount runs `activate` → `follow()` over cached rows.
+- **Window close / `window.contentView = nil`.** Probed: `window.contentView = nil` detaches the hosting view from the window before `dismantleNSView` runs. Tests must unmount via SwiftUI state (`if` / `.id`), not `window.contentView = nil`.
 
-1. Failing SwiftUI-unmount test; marker dismantle → `chatUnmounted`; green.
-2. Delete `saveChatViewport` and the deck call; move TUI tests onto real unmounts.
-3. Two-window skip and handoff clear, each with its test.
-4. Desktop QA walkthrough of the demo; screenshots.
+## Noun inventory
 
-About 60 production lines changed, net near zero; ~120 test lines.
+| Noun | Disposition | Role |
+|---|---|---|
+| `SessionChatModel.saveChatViewport()` | **deleted** | Replaced by `TranscriptScroll` marker dismantle → `chatUnmounted(at:)`; call site in `WorkSessionDeckStore.setMode(.tui)` deleted with it. |
+| Host-side unmount/switch hooks (~1 per host from brief) | **collapsed** | Collapsed into `TranscriptScroll`'s existing `LazyVStack` background marker so every SwiftUI unmount path is covered at zero host call sites. |
+| `TranscriptScroll` | **survives** | macOS-only scroll bridge; owns weak `markers` table, `scrollView(in:)`, `hasOtherWindow(excluding:)`, and `viewport(in:layout:)`. iOS `#else` stub accepts the same `marker(for:unmounting:)` signature as a no-op `EmptyView()`. |
+| `TranscriptScroll.Marker` / `MarkerView` | **survives** | Attaches `ChatTimelineTarget` to row views and an `unmounting:` callback to the `LazyVStack` container; `MarkerView.viewDidMoveToWindow()` owns `markers` add/remove so teardown order cannot drop rows. |
+| `SessionChatModel.SavedViewport` | **survives** | Target (`ChatTimelineTarget`) + `deltaY` pixel offset within that target. |
+| `SessionChatModel.chatViewport` | **survives** | Pixel refinement of the pending restore. Only non-nil while `restoringPlace != nil`; `restoringPlace`'s `didSet` is the single place that clears it. Folding both into one `(place, viewport?)` value was considered and left: same behavior for about ten renamed sites. |
+| `SessionChatModel.restoringPlace` | **survives** | Existing `@Observable` `ChatItemKey?` that arms `continuityScrollTarget` on remount; now also armed by `chatUnmounted(at:)`, and owns `chatViewport`'s lifetime through `didSet`. |
+| `SessionChatModel.detachedReadingPlace` | **survives** | Fallback chain `restoringPlace ?? lastVisibleKey ?? lastReportedPlace ?? lastSeenKey` while detached from tail. |
+| `SessionChatModel.chatUnmounted(at:)` | **survives** (new) | Single model entry point for Chat unmount: when no restore is pending and `detachedReadingPlace` exists, arms `restoringPlace` then `chatViewport`; otherwise changes nothing. Does not touch `tuiEntry`. |
+| `SessionChatModel.tuiEntry` | **survives** | Tracks TUI entry scrollbar state for `returnToChat`; untouched by `chatUnmounted` (so synchronous `enterTerminal` before dismantle is preserved) and cleared in `returnToChat`'s `defer`. |
+| `SessionChatModel.returnToChat(offset:atBottom:viewport:)` | **survives** | TUI-only return policy: jump to latest if TUI reached bottom, match terminal passage if TUI scrolled, else keep armed `chatViewport` + `restoringPlace`. |
+| `SessionChatView.restoredViewport` | **survives** | Local `@State` holding `SavedViewport` while `LazyVStack` settles row geometry via `onGeometryChange`. |
+
+Migration-only pieces: none (in-memory Swift UI/model change; no schema, storage, or wire DTO changes).
+
+## Design
+
+### `TranscriptScroll` (`swift/Loopflow/Views/Chat/TranscriptScroll.swift`)
+
+- `MarkerView` keeps `weak var table: NSHashTable<MarkerView>?` and updates membership in `viewDidMoveToWindow()` (`if window == nil { table?.remove(self) } else { table?.add(self) }`).
+- `marker(for target: ChatTimelineTarget? = nil, unmounting: ((SessionChatModel.SavedViewport?) -> Void)? = nil) -> some View` passes `self` and `unmounting` into `Marker.Coordinator` (refreshed in `updateNSView`).
+- `Marker.dismantleNSView(_ view:coordinator:)`:
+  1. If `let unmounting = coordinator.unmounting`, `let scroll = view.enclosingScrollView`, and `!coordinator.scroll.hasOtherWindow(excluding: scroll)`: call `unmounting(coordinator.scroll.viewport(in: scroll, layout: false))`.
+  2. If `view.window == nil`: remove `view` from `markers` (handles views dismantled before ever joining a window).
+- `viewport(in scroll: NSScrollView, layout: Bool) -> SessionChatModel.SavedViewport?`:
+  - `if layout { scroll.layoutSubtreeIfNeeded() }`
+  - Scans `markers.allObjects` where `view.enclosingScrollView === scroll`, `let target = view.target`, computes topmost intersecting row's `deltaY`.
+  - Existing `var viewport` delegates to `mountedScrollView.flatMap { viewport(in: $0, layout: true) }`.
+- `hasOtherWindow(excluding scroll: NSScrollView) -> Bool`:
+  - Returns `true` iff any marker in `markers` has `window != nil && window !== scroll.window && enclosingScrollView != nil`.
+  - A replacement `NSScrollView` in the *same* window (e.g. `.id` change) has `window === scroll.window` and does not block saving.
+- iOS `#else` stub updates `marker(for:unmounting:)` to accept the same optional callback and return `EmptyView()`.
+
+### `SessionChatModel` (`swift/Loopflow/Views/Chat/SessionChatModel.swift`)
+
+```swift
+var restoringPlace: ChatItemKey? {
+    didSet { if restoringPlace != oldValue { chatViewport = nil } }
+}
+
+func chatUnmounted(at viewport: SavedViewport?) {
+    // A restore that never landed is still the place; any scroll would have cleared it.
+    guard restoringPlace == nil, let place = detachedReadingPlace else { return }
+    restoringPlace = place   // didSet clears the old viewport first
+    chatViewport = viewport
+}
+```
+
+- `detachedReadingPlace` is already `nil` while following latest, and `setFollowingLatest` leaves no viewport behind, so the following case needs no branch.
+- No `chatViewport = nil` in `followContinuity(to:)` or `applyReadingHandoff(_:follow:)`: both assign `restoringPlace`. Delete the explicit clear in `setFollowingLatest(_:)` too.
+- A handoff that names the same item keeps the offset; a different item drops it.
+
+### `SessionChatView` (`swift/Loopflow/Views/Chat/SessionChatView.swift`)
+
+- Container background marker (line 493): `.background { model.transcriptScroll.marker(unmounting: model.chatUnmounted) }`.
+- Restore `.task(id: Restore)`: drop the now-redundant `model.chatViewport = nil` inside `if case .item = target` (`model.followContinuity(to: target)` sets `restoringPlace = nil`, whose `didSet` clears it, after `saved` was captured in `timeline(hasOlder:)`).
+
+## Source of truth & affected surfaces
+
+- **Canonical state:** `SessionChatModel` (owned per `(machineId, sessionId, task)` in `SessionTranscriptRegistry`) holds `isFollowingLatest`, `detachedReadingPlace`, `restoringPlace`, and in-memory `chatViewport`. `TranscriptScroll` holds the weak marker table for active macOS `NSScrollView`s.
+- **Affected surfaces & callers:**
+  - `SessionChatView` (`swift/Loopflow/Views/Chat/SessionChatView.swift`) — shared view; wires the unmount callback and consumes `restoringPlace` + `chatViewport` on remount.
+  - `WorkSessionDeckView.swift` (`WorkSessionDeckStore`, `WorkSessionPane`) — removes `model.saveChatViewport()` in `setMode(.tui)`. All Desktop unmount transitions (`WorkWindowView` `.id(selection)`, `WorkPanes.show`, `WorkPanes.openBeside`, `showsTerminal`) flow through `SessionChatView` unmount automatically.
+  - `SessionChatContainerView.swift` (iOS) — unaffected; compiles against the updated no-op `#else` stub in `TranscriptScroll`.
+  - `docs/surfaces.md` — updated (exact Chat scroll position across Work/Session switches, **Open beside**, **⌘⇧G**, pane hide, rapid **⌘[** / **⌘]** steps, two-window behavior, and in-memory vs. relaunch scope).
+- **Absent & fallback states:**
+  - `isFollowingLatest == true` or no reading place (e.g. checkout-only Chat with no messages) → `detachedReadingPlace == nil`, nothing armed → remount lands at tail.
+  - Unmounted again before the restore landed → `restoringPlace` still set → saved place and offset kept as they were.
+  - No visible row markers at dismantle → `chatViewport = nil`, `restoringPlace = place` → graceful passage-level fallback.
+  - Saved target removed/aged out before remount → `saved == nil` → existing `.task` falls back to `position.scrollTo(id: .row(target), anchor: .bottom)`.
+  - Two windows on one Session → dismantling window skips save so the live window's `@Observable restoringPlace` is not triggered.
+  - App restart → `chatViewport` is in-memory only; relaunch restores persisted `ChatItemKey` via `SessionChatStateStore`.
+
+## Boundaries & security
+
+- **Latency & scale:** `viewport(in: scroll, layout: false)` inspects only mounted `MarkerView`s in that `NSScrollView` (tens of lazy rows) with no forced layout pass (`< 1 ms` on `@MainActor`).
+- **Memory:** Zero new persistent state; reuses the single `SavedViewport?` slot. `NSHashTable.weakObjects()` plus `viewDidMoveToWindow()` cleanup prevents detached marker accumulation during scrolling or switches.
+- **Security:** Pure local UI scroll-state change. No auth, secrets, network/outbound data, persistence, or untrusted input involved; `lf security-review` is not needed.
+
+## What goes
+
+- Delete `SessionChatModel.saveChatViewport()` in `swift/Loopflow/Views/Chat/TranscriptScroll.swift`.
+- Delete `model.saveChatViewport()` in `WorkSessionDeckStore.setMode(.tui)` in `swift/LoopflowMac/Work/WorkSessionDeckView.swift`.
+- Delete `coordinator.remove(view)` from `TranscriptScroll.Marker.dismantleNSView` (replaced by `MarkerView.viewDidMoveToWindow()` + `view.window == nil` guard).
+- Delete the `.item`-only `model.chatViewport = nil` in `SessionChatView.swift` and the one in `setFollowingLatest(_:)` (superseded by `restoringPlace`'s `didSet`). The test at `SessionChatViewTests.swift:340` assigns `chatViewport` directly; arm `restoringPlace` first there.
+- Replace the two manual `model.saveChatViewport()` calls in `SessionChatViewTests` (`findAndFocusReturnFromInsideAnExpandedDiff`, `terminalRoundTripRestoresTheExactChatOffset`) with real SwiftUI unmounts.
+- **Exclusions (follow-ups, not this Task):**
+  - Re-anchoring to the same row on pane/window resize (zoom width change, split divider drag, window resize) — resize trigger, not an unmount.
+  - Closing and reopening a Work window (`⌘W`).
+  - iOS pixel-offset viewport capture (`TranscriptScroll` is macOS-only).
+
+## Passes
+
+1. **Core unmount hook & failing-first test (riskiest pass).** Add `unmountingChatRestoresTheExactOffset(arguments: [.removed, .reidentified])`, a tail-following unmount test, and a test that unmounts a remounted Chat before its restore settles and expects the original offset on the next mount, in `SessionChatViewTests` (confirming failure at HEAD). Implement `MarkerView.viewDidMoveToWindow()` cleanup, `viewport(in:layout:)`, `marker(for:unmounting:)`, `SessionChatModel.chatUnmounted(at:)`, and wire `SessionChatView`. Verify green via `scripts/test_desktop.sh --filter SessionChatViewTests`.
+2. **Delete `saveChatViewport`, harden edge cases, and update docs.** Delete `SessionChatModel.saveChatViewport()` and its `WorkSessionDeckStore.setMode(.tui)` call; add `hasOtherWindow(excluding:)` skip; move the `chatViewport` clear into `restoringPlace`'s `didSet` and delete the manual clears; rewrite `findAndFocusReturnFromInsideAnExpandedDiff` and `terminalRoundTripRestoresTheExactChatOffset` to unmount through SwiftUI; add two-window isolation and newer-handoff tests; add one required test where the transcript read stops and restarts between unmount and remount (through `SessionTranscriptStore.deactivate`/`activate` with a fake query, or a `WorkPage` Session switch if fixtures carry a transcript) and the offset is still exact; update `docs/surfaces.md`.
+3. **Verification & visual check.** Run `scripts/test_desktop.sh --filter 'SessionChatViewTests|SessionChatModelTests|DesignDisciplineTests|DesignRatchetTests'`, run `scripts/check_swift_multiplatform_boundaries.py`, render and inspect Desktop screenshots (`uv run python scripts/loopflow-dev.py screenshots`) across Loopflow Dark, Loopflow Light, and Terracotta, and verify the interactive demo behavior.
 
 ## Visual Intent
 
-- **Chrome budget.** No chrome added, folded, or removed.
-- **Hierarchy.** Unchanged. The only visible difference is where the
-  transcript rests after a remount.
-- **Surfaces and themes.** No new primitives or colors; nothing theme-dependent.
-- **Visual verification.** `uv run python scripts/loopflow-dev.py screenshots`
-  and inspect the Chat PNGs in Loopflow Dark, Loopflow Light, and Terracotta to
-  confirm nothing moved at rest. Static captures cannot show the restore; the
-  tests above and the QA walkthrough carry that.
+- **Chrome budget.** No chrome added, folded, or removed. `WindowHeader`, `PaneHeader` (≤ 38 pt, ≤ 3 trailing controls), and resting `72–76 pt` `Composer` (unmounted under TUI) are unchanged.
+- **Hierarchy.** Unchanged (`Heading > Content > Control/Metadata`, `sidebarFirstControl.minY == topRowStage.minY`). The only visible change is that the transcript rests at the exact previous line after remounting.
+- **Surfaces and themes.** No new `LoopflowDesign` primitives, surfaces, or colors; neutral across all 24 bundled themes.
+- **Visual verification.** Run `uv run python scripts/loopflow-dev.py screenshots` and inspect the rendered Chat PNGs in `Loopflow Dark`, `Loopflow Light`, and `Terracotta` to confirm nothing shifted at rest; behavioral restore is verified by `SessionChatViewTests` and the Desktop walkthrough.
 
-## Follow-ups (not this Task)
+## Deferred findings
 
-- Re-anchor to the same row when a pane resizes (zoom, split drag, window
-  resize) — same `SavedViewport`, different trigger.
-- Closing and reopening a Work window: models outlive the window; whether
-  SwiftUI dismantles before the window is gone is untested.
+From concept review (plan stage, `.lf/scratch/concept-review.html`). None blocks `implement`; `ship-review` decides each.
+
+- **Teardown capture depends on undocumented SwiftUI ordering.** Rows stay attached during `dismantleNSView` in the spike, but nothing documents it. Alternative: capture at scroll idle and after paging keys, with no teardown hook, which would also cover `⌘W` but goes stale when layout moves the clip without a scroll. Kept the probed approach; failure mode is passage-level restore. The `if` and `.id` unmount tests are the tripwire.
+- **Two answers to "mounted elsewhere".** `hasOtherWindow(excluding:)` reads marker windows; `SessionTranscriptStore.hosts` already counts hosts. Not merged: the model does not know its store, and `onDisappear` vs `dismantleNSView` order is unprobed. Separate outcome, about a day.
+- **Stale comment or stale probe.** `SessionTranscriptStore.swift:105` says zoom mounts a replacement host; the probe in this plan says zoom keeps the pane mounted. Check during the Desktop walkthrough and fix whichever is wrong.
+- **`⌘W` and reopen lands on the tail while detached.** Arming the restore on mount (unmount only records pixels) would give passage-level restore after window close and make a failed capture harmless. The shared view also mounts on iOS, so that path needs its own check. Separate outcome.

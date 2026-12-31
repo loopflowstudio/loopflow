@@ -1,0 +1,8 @@
+at: 50fcc9cb2e3ee99fa7aaee16aac918fc6c0b88fa
+first:
+  - path: docs/surfaces.md
+    why: Behavior as documented
+  - path: swift/Loopflow/Services/Notice.swift
+    why: Hold and line limit unified
+  - path: swift/Loopflow/Services/NoticePresentation.swift
+    why: Desktop inline inset

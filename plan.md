@@ -13,7 +13,7 @@ cd website \
   && uv run python dev.py test
 ```
 
-The suite passes end-to-end under `scripts/test_network.py`, with `test_faces_load_from_the_site` in `website/tests/e2e/test_faces.py` now asserting every browser request is same-origin across `/`, `/studio`, `/docs`, `/docs/work`, `/architecture`, `/download`, and `/no-such-page` (it fails on today's `main`: the sandbox denies the jsDelivr fetches but the browser still attempts them), alongside `test_os_dark_mode_shows_the_light_site`, `test_keyboard_focus_shows_one_ring`, `test_axe_accessibility`, and `test_portable_architecture_matches_the_internal_surface`.
+The suite passes end-to-end under `scripts/test_network.py`, with `test_assets_load_from_the_site` in `website/tests/e2e/test_faces.py` now asserting every browser request is same-origin across `/`, `/studio`, `/docs`, `/docs/work`, `/architecture`, `/download`, and `/no-such-page` (it fails on today's `main`: the sandbox denies the jsDelivr fetches but the browser still attempts them), alongside `test_os_dark_mode_shows_the_light_site`, `test_keyboard_focus_shows_one_ring`, `test_axe_accessibility`, and `test_portable_architecture_matches_the_internal_surface`.
 
 ## Probe findings
 
@@ -45,7 +45,7 @@ Running Playwright against `website/main.py` with live Pico from jsDelivr vs. Pi
 | `docs/dev/index.html` | `survives` | Regenerated via `scripts/render_architecture_html.py` because it inlines `style.css`. |
 | `test_os_dark_mode_shows_the_light_site` (`test_faces.py`) | `survives` | Still proves OS dark mode leaves all rendered colors unchanged without `data-theme="light"`. |
 | `test_keyboard_focus_shows_one_ring` (`test_accessibility.py`) | `survives` | Still proves ≥2px focus outline and no stray focus shadow; drop stale Pico comment. |
-| No-Pico request/DOM test (`test_faces.py`) | `collapsed` | A second host denylist beside `GOOGLE_FONT_HOSTS`, plus assertions that deleted markup stays deleted. Both denylists become one rule in `test_faces_load_from_the_site`: every request URL starts with `base_url`. |
+| No-Pico request/DOM test (`test_faces.py`) | `collapsed` | A second host denylist beside `GOOGLE_FONT_HOSTS`, plus assertions that deleted markup stays deleted. Both denylists become one rule in `test_assets_load_from_the_site`: every request URL starts with `base_url`. |
 | `GOOGLE_FONT_HOSTS` (`test_faces.py`) | `deleted` | Subsumed by the same-origin assertion. |
 | FastHTML default scripts (`htmx`, `fasthtml.js`, `surreal`, `css-scope-inline`) | `deleted` | `FastHTML(htmx=False, surreal=False)`. No page uses `hx-*`, `me()`, or scoped inline `<style>`; the suite already passes with all four blocked by `scripts/test_network.py`. `charset` and `viewport` metas stay (`def_hdrs(False, False)`). |
 | `button` base rule (`style.css`) | `survives` | One `button { font: inherit; color: inherit; }` beside `*`/`html`/`body`; `.copy-btn` adds only `font-size: var(--t-small)`. Not repeated per class. |
@@ -88,6 +88,7 @@ Running Playwright against `website/main.py` with live Pico from jsDelivr vs. Pi
 ## Passes
 
 - Pass 1 complete in `3fc7e99352`. Removed Pico, its overrides and the unused CDN scripts, set local styles and regenerated the export. 30 focused tests passed. All 40 routes loaded locally and seven desktop/mobile style comparisons showed no new overflow. Full website suite deferred to CI.
+- Built concept review of `3fc7e99352`: outcome holds. Ten routes rendered with no off-origin tag in any head and `/static/docs.js` as the only script source; 60 focused tests passed (`test_faces`, `test_download`, `test_docs`, `test_portable_architecture`, `test_accessibility`). No review targets raised. The base styles filled in are six, not five: inline `code` in docs is the sixth (see Implementation finding).
 
 ## Deferred findings
 

@@ -1152,56 +1152,65 @@ button.lf-mark-number {
 <body>
 <main class="lf-page">
 <h1>Concept review: the website loads only from itself (LOO-1048)</h1>
-<p>Area: the head and base styles of <code>loopflow.studio</code>, as one FastHTML server (<code>website/main.py</code>) serving 40 HTML routes to browsers, plus the portable architecture file <code>docs/dev/index.html</code>. Plan review; no code exists yet. <code>.lf/scratch/plan.md</code> has no <code>## Review targets</code> section, so there is nothing to mark met or unmet.</p>
+<p>Area: the head and base styles of <code>loopflow.studio</code>, as one FastHTML server (<code>website/main.py</code>) serving 40 HTML routes to browsers, plus the portable architecture file <code>docs/dev/index.html</code>. Built review of <code>3fc7e99352</code>. <code>.lf/scratch/plan.md</code> has no <code>## Review targets</code> section, so there is nothing to mark met or unmet; the outcome itself was checked instead.</p>
+
+<h2>What was checked at HEAD</h2>
+<ul>
+<li>Rendered <code>/</code>, <code>/studio</code>, <code>/etude</code>, <code>/fantasia</code>, <code>/about</code>, <code>/download</code>, <code>/docs</code>, <code>/docs/work</code>, <code>/architecture</code> and <code>/no-such-page</code> through the app: the only absolute URL in each head is the page's own canonical link, the only script source is <code>/static/docs.js</code>, and no response contains <code>pico</code> or <code>data-theme</code>.</li>
+<li><code>grep</code> for <code>pico</code>, <code>jsdelivr</code>, <code>data-theme</code>, <code>htmx</code>, <code>surreal</code> across <code>website/</code> and <code>docs/dev/index.html</code>: the two kwargs in <code>main.py</code> and nothing else.</li>
+<li><code>pytest tests/e2e/test_faces.py tests/e2e/test_download.py tests/e2e/test_docs.py tests/test_portable_architecture.py tests/test_accessibility.py</code>: 60 passed. The full website suite is left to CI.</li>
+</ul>
 
 <h2>Domain vs code concepts</h2>
 <table>
-<thead><tr><th>Domain concept</th><th>In code today</th><th>Verdict</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>In code at HEAD</th><th>Verdict</th></tr></thead>
 <tbody>
-<tr><td>The site owns its look: <code>theme.css</code> and <code>style.css</code></td><td>Pico loads first from jsDelivr at <code>@latest</code>; about 40 declarations in <code>style.css</code> exist to undo it</td><td>Mismatch. The plan fixes it by deletion, and its probe is sound: Pico was also causing four visible defects.</td></tr>
-<tr><td>The site loads only from its own origin</td><td>Four more jsDelivr scripts from FastHTML's defaults, two at <code>@main</code>. No page uses them.</td><td>Mismatch the first plan left standing. Fixed in the plan.</td></tr>
-<tr><td>One test says where requests may go</td><td><code>GOOGLE_FONT_HOSTS</code> denylist; the plan added a second denylist for Pico</td><td>Split concept. Collapsed to one same-origin assertion.</td></tr>
-<tr><td>The site has no dark scheme</td><td><code>data-theme="light"</code>, a Pico switch</td><td>Matches once deleted: with no stylesheet reading <code>prefers-color-scheme</code>, light is the only state.</td></tr>
-<tr><td>What a browser sees is what tests see</td><td>Tests run with egress denied, so they have never seen Pico; live browsers have</td><td>Matches after this change. This divergence is why four live defects went unnoticed.</td></tr>
+<tr><td>The site owns its look: <code>theme.css</code> and <code>style.css</code></td><td><code>picolink</code> gone; every undo-Pico declaration gone from <code>style.css</code></td><td>Matches.</td></tr>
+<tr><td>The site loads only from its own origin</td><td><code>FastHTML(htmx=False, surreal=False)</code>; no CDN tag in any head</td><td>Matches.</td></tr>
+<tr><td>One test says where requests may go</td><td><code>test_faces_load_from_the_site</code> asserts every request starts with <code>base_url/</code> on seven paths; <code>GOOGLE_FONT_HOSTS</code> deleted</td><td>Matches.</td></tr>
+<tr><td>The site has no dark scheme</td><td>No <code>data-theme</code>; no stylesheet reads <code>prefers-color-scheme</code></td><td>Matches.</td></tr>
+<tr><td>A button looks like the text around it unless a class says otherwise</td><td>One <code>button { font: inherit; color: inherit; }</code> beside <code>*</code>/<code>html</code>/<code>body</code></td><td>Matches.</td></tr>
+<tr><td>An inline code token in docs</td><td><code>.docs-content code</code> is now an <code>inline-block</code> capped at the column that wraps anywhere; <code>pre code</code> overrides it back to a block</td><td>Matches what readers saw with Pico, minus the clipping. The plan called this "five base styles"; it is six. See finding 7.</td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch and recommendation</h2>
-<p>The Task names Pico, but the defect is "every page fetches third-party code that can change under us". Pico is one of five such fetches. Served head on <code>main</code> today:</p>
+<h2>Biggest mismatch and how it closed</h2>
+<p>The Task names Pico, but the defect was "every page fetches third-party code that can change under us". Pico was one of five such fetches, two of them executable and tracking <code>@main</code>. The built change removes all five and replaces two host denylists with the rule itself.</p>
+<div class="lf-before-after">
+  <div class="lf-before-after-pane">
+    <div class="lf-before-after-label">Before</div>
+    
+<p><strong><code>main</code>:</strong> five jsDelivr tags per page, a Pico switch on <code>&lt;html&gt;</code>, and a test that names Google's font hosts.</p>
 <pre>htmx.org@2.0.7/dist/htmx.js
 answerdotai/fasthtml-js@1.0.12/fasthtml.js
 answerdotai/surreal@main/surreal.js          unpinned, executes
 gnat/css-scope-inline@main/script.js         unpinned, executes
 @picocss/pico@latest/css/pico.min.css        unpinned, styles</pre>
-<p>Removing only the stylesheet leaves the two worse ones. No route emits <code>hx-*</code>, <code>me()</code> or a scoped inline <code>&lt;style&gt;</code>, and the suite already passes with all five blocked. The fix is two keyword arguments, and it lets the test state the rule instead of listing hosts.</p>
-<div class="lf-before-after">
+
+  </div>
   <div class="lf-before-after-pane">
-    <div class="lf-before-after-label">Before</div>
+    <div class="lf-before-after-label">After</div>
     
-<p><strong>First plan:</strong> drop <code>picolink</code>, keep the scripts, add a second denylist test naming <code>pico</code>.</p>
-<div class="lf-codeblock" data-path="website/main.py"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">website/main.py</span><span class="lf-codeblock-range">:39-54</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>app = FastHTML(</td></tr>
-<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>    # Pico would follow OS dark mode; the site has no dark scheme.</td></tr>
-<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>    htmlkw={&quot;lang&quot;: &quot;en&quot;, &quot;data-theme&quot;: &quot;light&quot;},</td></tr>
+<p><strong>HEAD:</strong> the site requests nothing off-origin, and one test says so.</p>
+<div class="lf-codeblock" data-path="website/main.py"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">website/main.py</span><span class="lf-codeblock-range">:38-50</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>app = FastHTML(</td></tr>
+<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>    htmlkw={&quot;lang&quot;: &quot;en&quot;},</td></tr>
+<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>    htmx=False,</td></tr>
+<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>    surreal=False,</td></tr>
 <tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>    hdrs=(</td></tr>
-<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>        picolink,</td></tr>
-<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>        Link(rel=&quot;icon&quot;, href=&quot;/static/logo.svg&quot;, type=&quot;image/svg+xml&quot;),</td></tr>
-<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>        *(</td></tr>
-<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>            Link(rel=&quot;stylesheet&quot;, href=f&quot;/static/{name}?v={hashlib.sha256((STATIC_DIR / name).read_bytes()).hexdigest()[:12]}&quot;)</td></tr>
-<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>            for name in STYLESHEETS</td></tr>
-<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>        ),</td></tr>
-<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>    ),</td></tr>
-<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td>    exception_handlers={404: lambda request, exc: not_found_page()},</td></tr>
-<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td>    sess_cls=None,</td></tr>
-<tr class="lf-code-row" data-line="52"><td class="lf-ln lf-ln-single">52</td><td>    secret_key=&quot;disabled&quot;,</td></tr>
-<tr class="lf-code-row" data-line="53"><td class="lf-ln lf-ln-single">53</td><td>)</td></tr>
-<tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>app.static_route_exts(static_path=&quot;.&quot;)</td></tr>
+<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>        Link(rel=&quot;icon&quot;, href=&quot;/static/logo.svg&quot;, type=&quot;image/svg+xml&quot;),</td></tr>
+<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>        *(</td></tr>
+<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>            Link(rel=&quot;stylesheet&quot;, href=f&quot;/static/{name}?v={hashlib.sha256((STATIC_DIR / name).read_bytes()).hexdigest()[:12]}&quot;)</td></tr>
+<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>            for name in STYLESHEETS</td></tr>
+<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>        ),</td></tr>
+<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>    ),</td></tr>
+<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>    exception_handlers={404: lambda request, exc: not_found_page()},</td></tr>
+<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td>    sess_cls=None,</td></tr>
 </tbody></table></div></div>
-<div class="lf-codeblock" data-path="website/tests/e2e/test_faces.py"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">website/tests/e2e/test_faces.py</span><span class="lf-codeblock-range">:6</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="6"><td class="lf-ln lf-ln-single">6</td><td>GOOGLE_FONT_HOSTS = (&quot;fonts.googleapis.com&quot;, &quot;fonts.gstatic.com&quot;)</td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="website/tests/e2e/test_faces.py"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">website/tests/e2e/test_faces.py</span><span class="lf-codeblock-range">:19-30</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>@pytest.mark.parametrize(&quot;path&quot;, [&quot;/&quot;, &quot;/docs&quot;, &quot;/download&quot;])</td></tr>
+<div class="lf-codeblock" data-path="website/tests/e2e/test_faces.py"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">website/tests/e2e/test_faces.py</span><span class="lf-codeblock-range">:17-30</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="17"><td class="lf-ln lf-ln-single">17</td><td>@pytest.mark.parametrize(</td></tr>
+<tr class="lf-code-row" data-line="18"><td class="lf-ln lf-ln-single">18</td><td>    &quot;path&quot;, [&quot;/&quot;, &quot;/studio&quot;, &quot;/docs&quot;, &quot;/docs/work&quot;, &quot;/architecture&quot;, &quot;/download&quot;, &quot;/no-such-page&quot;]</td></tr>
+<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>)</td></tr>
 <tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>def test_faces_load_from_the_site(page: Page, base_url: str, path: str) -&gt; None:</td></tr>
 <tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>    requests: list[str] = []</td></tr>
 <tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>    page.on(&quot;request&quot;, lambda request: requests.append(request.url))</td></tr>
@@ -1212,43 +1221,54 @@ gnat/css-scope-inline@main/script.js         unpinned, executes
 <tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>    assert page.evaluate(&quot;document.fonts.check(&#39;32px \&quot;Old Standard TT\&quot;&#39;)&quot;)</td></tr>
 <tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>    h1 = page.locator(&quot;h1&quot;).first</td></tr>
 <tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>    assert h1.evaluate(&quot;el =&gt; getComputedStyle(el).fontFamily&quot;).startswith(&#39;&quot;Old Standard TT&quot;&#39;)</td></tr>
-<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>    assert not [url for url in requests if any(host in url for host in GOOGLE_FONT_HOSTS)]</td></tr>
+<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>    assert not [url for url in requests if not url.startswith(f&quot;{base_url}/&quot;)]</td></tr>
 </tbody></table></div></div>
-
-  </div>
-  <div class="lf-before-after-pane">
-    <div class="lf-before-after-label">After</div>
-    
-<p><strong>Plan now:</strong> the site requests nothing off-origin, and one test says so.</p>
-<pre>app = FastHTML(
-    htmlkw={"lang": "en"},
-    htmx=False,
-    surreal=False,
-    hdrs=(
-        Link(rel="icon", ...),
-        *(Link(rel="stylesheet", ...) for name in STYLESHEETS),
-    ),
-    ...
-)</pre>
-<pre>@pytest.mark.parametrize("path", ["/", "/studio", "/docs", "/docs/work",
-                                  "/architecture", "/download", "/no-such-page"])
-def test_faces_load_from_the_site(page, base_url, path):
-    ...
-    assert not [url for url in requests if not url.startswith(base_url)]</pre>
-<p>This assertion fails on <code>main</code> today, which the Pico denylist alone would too, but it also fails if any later change adds a CDN.</p>
 
   </div>
 </div>
 
+<div class="lf-codeblock" data-path="website/main.py"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">website/main.py</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -10,7 +10,6 @@ from urllib.parse import urlsplit, urlunsplit</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="10" data-line="10"><td class="lf-ln lf-ln-old">10</td><td class="lf-ln lf-ln-new">10</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="11" data-line="11"><td class="lf-ln lf-ln-old">11</td><td class="lf-ln lf-ln-new">11</td><td class="lf-sign"> </td><td>import yaml</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="12" data-line="12"><td class="lf-ln lf-ln-old">12</td><td class="lf-ln lf-ln-new">12</td><td class="lf-sign"> </td><td>from fasthtml.common import *</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="13"><td class="lf-ln lf-ln-old">13</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>from fasthtml.pico import picolink</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="14" data-line="13"><td class="lf-ln lf-ln-old">14</td><td class="lf-ln lf-ln-new">13</td><td class="lf-sign"> </td><td>from markdown import markdown as markdown_to_html</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="15" data-line="14"><td class="lf-ln lf-ln-old">15</td><td class="lf-ln lf-ln-new">14</td><td class="lf-sign"> </td><td>from starlette.middleware.base import BaseHTTPMiddleware</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="16" data-line="15"><td class="lf-ln lf-ln-old">16</td><td class="lf-ln lf-ln-new">15</td><td class="lf-sign"> </td><td>from starlette.responses import JSONResponse, PlainTextResponse, RedirectResponse</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -37,10 +36,10 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="37" data-line="36"><td class="lf-ln lf-ln-old">37</td><td class="lf-ln lf-ln-new">36</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="38" data-line="37"><td class="lf-ln lf-ln-old">38</td><td class="lf-ln lf-ln-new">37</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="39" data-line="38"><td class="lf-ln lf-ln-old">39</td><td class="lf-ln lf-ln-new">38</td><td class="lf-sign"> </td><td>app = FastHTML(</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="40"><td class="lf-ln lf-ln-old">40</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    # Pico would follow OS dark mode; the site has no dark scheme.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="41"><td class="lf-ln lf-ln-old">41</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    htmlkw={&quot;lang&quot;: &quot;en&quot;, &quot;data-theme&quot;: &quot;light&quot;},</td></tr>
+<tr class="lf-add lf-code-row" data-line="39"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">39</td><td class="lf-sign">+</td><td>    htmlkw={&quot;lang&quot;: &quot;en&quot;},</td></tr>
+<tr class="lf-add lf-code-row" data-line="40"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">40</td><td class="lf-sign">+</td><td>    htmx=False,</td></tr>
+<tr class="lf-add lf-code-row" data-line="41"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">41</td><td class="lf-sign">+</td><td>    surreal=False,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="42" data-line="42"><td class="lf-ln lf-ln-old">42</td><td class="lf-ln lf-ln-new">42</td><td class="lf-sign"> </td><td>    hdrs=(</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="43"><td class="lf-ln lf-ln-old">43</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        picolink,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="44" data-line="43"><td class="lf-ln lf-ln-old">44</td><td class="lf-ln lf-ln-new">43</td><td class="lf-sign"> </td><td>        Link(rel=&quot;icon&quot;, href=&quot;/static/logo.svg&quot;, type=&quot;image/svg+xml&quot;),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="45" data-line="44"><td class="lf-ln lf-ln-old">45</td><td class="lf-ln lf-ln-new">44</td><td class="lf-sign"> </td><td>        *(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="46" data-line="45"><td class="lf-ln lf-ln-old">46</td><td class="lf-ln lf-ln-new">45</td><td class="lf-sign"> </td><td>            Link(rel=&quot;stylesheet&quot;, href=f&quot;/static/{name}?v={hashlib.sha256((STATIC_DIR / name).read_bytes()).hexdigest()[:12]}&quot;)</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -1205,7 +1204,7 @@ def _favicon_handler(request):</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1205" data-line="1204"><td class="lf-ln lf-ln-old">1205</td><td class="lf-ln lf-ln-new">1204</td><td class="lf-sign"> </td><td>    return FileResponse(STATIC_DIR / &quot;logo.svg&quot;, media_type=&quot;image/svg+xml&quot;)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1206" data-line="1205"><td class="lf-ln lf-ln-old">1206</td><td class="lf-ln lf-ln-new">1205</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1207" data-line="1206"><td class="lf-ln lf-ln-old">1207</td><td class="lf-ln lf-ln-new">1206</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1208"><td class="lf-ln lf-ln-old">1208</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td># fast_app&#39;s static route answers any path with a file extension; these go first.</td></tr>
+<tr class="lf-add lf-code-row" data-line="1207"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1207</td><td class="lf-sign">+</td><td># These routes must precede FastHTML&#39;s catch-all route for file extensions.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1209" data-line="1208"><td class="lf-ln lf-ln-old">1209</td><td class="lf-ln lf-ln-new">1208</td><td class="lf-sign"> </td><td>app.routes.insert(0, Route(&quot;/favicon.ico&quot;, _favicon_handler, methods=[&quot;GET&quot;]))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1210" data-line="1209"><td class="lf-ln lf-ln-old">1210</td><td class="lf-ln lf-ln-new">1209</td><td class="lf-sign"> </td><td>app.routes.insert(0, Route(&quot;/static/fonts/{name}&quot;, _font_handler, methods=[&quot;GET&quot;]))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1211" data-line="1210"><td class="lf-ln lf-ln-old">1211</td><td class="lf-ln lf-ln-new">1210</td><td class="lf-sign"> </td><td>app.routes.insert(0, Route(&quot;/llms.txt&quot;, _llms_txt_handler, methods=[&quot;GET&quot;]))</td></tr>
+</tbody></table></div></div>
 
 <h2>Findings</h2>
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
     <span class="lf-decision-title">Drop FastHTML&#39;s four CDN scripts with Pico</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-rec">Recommended: Done</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> Applied to the plan: <code>htmx=False, surreal=False</code>. Reversible (delete two kwargs). Recorded as an assumption in <code>.lf/scratch/questions.md</code> because the first plan excluded it.</p>
+<p><em>This work.</em> Built: <code>htmx=False, surreal=False</code>. Reversible (delete two kwargs). Recorded as an assumption in <code>.lf/scratch/questions.md</code> because the first plan excluded it.</p>
 </div>
   <div data-choice="f1" data-label="Drop FastHTML&#39;s four CDN scripts with Pico">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1260,10 +1280,10 @@ def test_faces_load_from_the_site(page, base_url, path):
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
     <span class="lf-decision-title">One same-origin assertion instead of two host denylists</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-rec">Recommended: Done</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> Applied to the plan. <code>GOOGLE_FONT_HOSTS</code> is deleted, and the proposed assertions that <code>data-theme</code> and <code>--pico</code> markup stay absent are dropped: they test that deleted text is deleted.</p>
+<p><em>This work.</em> Built. <code>GOOGLE_FONT_HOSTS</code> is deleted, and the proposed assertions that <code>data-theme</code> and <code>--pico</code> markup stay absent are dropped: they test that deleted text is deleted.</p>
 </div>
   <div data-choice="f2" data-label="One same-origin assertion instead of two host denylists">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1275,10 +1295,10 @@ def test_faces_load_from_the_site(page, base_url, path):
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
     <span class="lf-decision-title">One button base rule, not per-class repairs</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-rec">Recommended: Done</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> The first plan left "<code>button</code> or directly on <code>.copy-btn</code>" open. Settled: <code>button { font: inherit; color: inherit; }</code> beside the <code>*</code>/<code>html</code>/<code>body</code> rules; <code>.copy-btn</code> adds only its size.</p>
+<p><em>This work.</em> Built: <code>button { font: inherit; color: inherit; }</code> beside the <code>*</code>/<code>html</code>/<code>body</code> rules; <code>.copy-btn</code> adds only its size.</p>
 </div>
   <div data-choice="f3" data-label="One button base rule, not per-class repairs">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1333,10 +1353,41 @@ def test_faces_load_from_the_site(page, base_url, path):
 </div>
 
 
+<div class="lf-decision" data-decision-id="f7">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">Inline code wraps inside the docs column</span>
+    <span class="lf-decision-rec">Recommended: Keep</span>
+  </div>
+  <div class="lf-decision-body">
+<p><em>This work, already built.</em> Removing Pico took away its <code>inline-block</code> on <code>code</code>, and the site's own <code>white-space: nowrap</code> then pushed seven paragraphs on <code>/docs/work</code> further past a 390px screen. HEAD drops <code>nowrap</code> and lets a long command wrap inside its token; code blocks still scroll. <code>test_long_inline_commands_fit_the_mobile_column</code> pins it on <code>/docs/work</code>. Reversible, recorded in <code>.lf/scratch/questions.md</code>.</p>
+</div>
+  <div data-choice="f7" data-label="Inline code wraps inside the docs column">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+<div class="lf-decision" data-decision-id="f8">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">/docs/surfaces still overflows a phone</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
+  </div>
+  <div class="lf-decision-body">
+<p><em>Separate outcome, small.</em> An indented diagram at <code>docs/surfaces.md:284</code> renders as prose, so the page body is 1364px wide at 390px (1615px before this change). It is a Markdown rendering fault, not a Pico one.</p>
+</div>
+  <div data-choice="f8" data-label="/docs/surfaces still overflows a phone">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
 <h2>Open questions</h2>
-<p>None that cannot be undone. Nothing here is irreversible: every deletion is a revert away, and the site keeps no state.</p>
+<p>None. Every deletion is a revert away and the site keeps no state.</p>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1048"},"steer":{"kind":"work","work_id":"task_d5e6d7cdba474fc382a2e6ee1033ef57"},"operations":[],"images":[],"base":"92b27f700e99d0dbf298efb20b2480e34bd6624a","head":"92b27f700e","path":".lf/scratch/concept-review.html","build_id":"45f1fcfceed0cc7a","controls":[{"kind":"choice","id":"f1","label":"Drop FastHTML's four CDN scripts with Pico","reference":"`.lf/scratch/concept-review.html` § Drop FastHTML's four CDN scripts with Pico: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"One same-origin assertion instead of two host denylists","reference":"`.lf/scratch/concept-review.html` § One same-origin assertion instead of two host denylists: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"One button base rule, not per-class repairs","reference":"`.lf/scratch/concept-review.html` § One button base rule, not per-class repairs: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Send a Content-Security-Policy that states same-origin","reference":"`.lf/scratch/concept-review.html` § Send a Content-Security-Policy that states same-origin: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"docs/dev/index.html is a checked-in build of style.css","reference":"`.lf/scratch/concept-review.html` § docs/dev/index.html is a checked-in build of style.css: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"Dark-mode test now guards something nothing can break by accident","reference":"`.lf/scratch/concept-review.html` § Dark-mode test now guards something nothing can break by accident: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":65,"min_revision":65}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1048"},"steer":{"kind":"work","work_id":"task_d5e6d7cdba474fc382a2e6ee1033ef57"},"operations":[],"images":[],"base":"92b27f700e99d0dbf298efb20b2480e34bd6624a","head":"3fc7e99352","path":".lf/scratch/concept-review.html","build_id":"14aa9ffa256a1079","controls":[{"kind":"choice","id":"f1","label":"Drop FastHTML's four CDN scripts with Pico","reference":"`.lf/scratch/concept-review.html` § Drop FastHTML's four CDN scripts with Pico: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"One same-origin assertion instead of two host denylists","reference":"`.lf/scratch/concept-review.html` § One same-origin assertion instead of two host denylists: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"One button base rule, not per-class repairs","reference":"`.lf/scratch/concept-review.html` § One button base rule, not per-class repairs: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Send a Content-Security-Policy that states same-origin","reference":"`.lf/scratch/concept-review.html` § Send a Content-Security-Policy that states same-origin: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"docs/dev/index.html is a checked-in build of style.css","reference":"`.lf/scratch/concept-review.html` § docs/dev/index.html is a checked-in build of style.css: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"Dark-mode test now guards something nothing can break by accident","reference":"`.lf/scratch/concept-review.html` § Dark-mode test now guards something nothing can break by accident: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f7","label":"Inline code wraps inside the docs column","reference":"`.lf/scratch/concept-review.html` § Inline code wraps inside the docs column: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f8","label":"/docs/surfaces still overflows a phone","reference":"`.lf/scratch/concept-review.html` § /docs/surfaces still overflows a phone: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":65,"min_revision":65}}</script>
 <script>
 (function () {
   "use strict";

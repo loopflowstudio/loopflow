@@ -1,63 +1,54 @@
 <h1>Concept review: the website loads only from itself (LOO-1048)</h1>
-<p>Area: the head and base styles of <code>loopflow.studio</code>, as one FastHTML server (<code>website/main.py</code>) serving 40 HTML routes to browsers, plus the portable architecture file <code>docs/dev/index.html</code>. Plan review; no code exists yet. <code>.lf/scratch/plan.md</code> has no <code>## Review targets</code> section, so there is nothing to mark met or unmet.</p>
+<p>Area: the head and base styles of <code>loopflow.studio</code>, as one FastHTML server (<code>website/main.py</code>) serving 40 HTML routes to browsers, plus the portable architecture file <code>docs/dev/index.html</code>. Built review of <code>3fc7e99352</code>. <code>.lf/scratch/plan.md</code> has no <code>## Review targets</code> section, so there is nothing to mark met or unmet; the outcome itself was checked instead.</p>
+
+<h2>What was checked at HEAD</h2>
+<ul>
+<li>Rendered <code>/</code>, <code>/studio</code>, <code>/etude</code>, <code>/fantasia</code>, <code>/about</code>, <code>/download</code>, <code>/docs</code>, <code>/docs/work</code>, <code>/architecture</code> and <code>/no-such-page</code> through the app: the only absolute URL in each head is the page's own canonical link, the only script source is <code>/static/docs.js</code>, and no response contains <code>pico</code> or <code>data-theme</code>.</li>
+<li><code>grep</code> for <code>pico</code>, <code>jsdelivr</code>, <code>data-theme</code>, <code>htmx</code>, <code>surreal</code> across <code>website/</code> and <code>docs/dev/index.html</code>: the two kwargs in <code>main.py</code> and nothing else.</li>
+<li><code>pytest tests/e2e/test_faces.py tests/e2e/test_download.py tests/e2e/test_docs.py tests/test_portable_architecture.py tests/test_accessibility.py</code>: 60 passed. The full website suite is left to CI.</li>
+</ul>
 
 <h2>Domain vs code concepts</h2>
 <table>
-<thead><tr><th>Domain concept</th><th>In code today</th><th>Verdict</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>In code at HEAD</th><th>Verdict</th></tr></thead>
 <tbody>
-<tr><td>The site owns its look: <code>theme.css</code> and <code>style.css</code></td><td>Pico loads first from jsDelivr at <code>@latest</code>; about 40 declarations in <code>style.css</code> exist to undo it</td><td>Mismatch. The plan fixes it by deletion, and its probe is sound: Pico was also causing four visible defects.</td></tr>
-<tr><td>The site loads only from its own origin</td><td>Four more jsDelivr scripts from FastHTML's defaults, two at <code>@main</code>. No page uses them.</td><td>Mismatch the first plan left standing. Fixed in the plan.</td></tr>
-<tr><td>One test says where requests may go</td><td><code>GOOGLE_FONT_HOSTS</code> denylist; the plan added a second denylist for Pico</td><td>Split concept. Collapsed to one same-origin assertion.</td></tr>
-<tr><td>The site has no dark scheme</td><td><code>data-theme="light"</code>, a Pico switch</td><td>Matches once deleted: with no stylesheet reading <code>prefers-color-scheme</code>, light is the only state.</td></tr>
-<tr><td>What a browser sees is what tests see</td><td>Tests run with egress denied, so they have never seen Pico; live browsers have</td><td>Matches after this change. This divergence is why four live defects went unnoticed.</td></tr>
+<tr><td>The site owns its look: <code>theme.css</code> and <code>style.css</code></td><td><code>picolink</code> gone; every undo-Pico declaration gone from <code>style.css</code></td><td>Matches.</td></tr>
+<tr><td>The site loads only from its own origin</td><td><code>FastHTML(htmx=False, surreal=False)</code>; no CDN tag in any head</td><td>Matches.</td></tr>
+<tr><td>One test says where requests may go</td><td><code>test_faces_load_from_the_site</code> asserts every request starts with <code>base_url/</code> on seven paths; <code>GOOGLE_FONT_HOSTS</code> deleted</td><td>Matches.</td></tr>
+<tr><td>The site has no dark scheme</td><td>No <code>data-theme</code>; no stylesheet reads <code>prefers-color-scheme</code></td><td>Matches.</td></tr>
+<tr><td>A button looks like the text around it unless a class says otherwise</td><td>One <code>button { font: inherit; color: inherit; }</code> beside <code>*</code>/<code>html</code>/<code>body</code></td><td>Matches.</td></tr>
+<tr><td>An inline code token in docs</td><td><code>.docs-content code</code> is now an <code>inline-block</code> capped at the column that wraps anywhere; <code>pre code</code> overrides it back to a block</td><td>Matches what readers saw with Pico, minus the clipping. The plan called this "five base styles"; it is six. See finding 7.</td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch and recommendation</h2>
-<p>The Task names Pico, but the defect is "every page fetches third-party code that can change under us". Pico is one of five such fetches. Served head on <code>main</code> today:</p>
+<h2>Biggest mismatch and how it closed</h2>
+<p>The Task names Pico, but the defect was "every page fetches third-party code that can change under us". Pico was one of five such fetches, two of them executable and tracking <code>@main</code>. The built change removes all five and replaces two host denylists with the rule itself.</p>
+<lf-component name="before-after">
+<div slot="before">
+<p><strong><code>main</code>:</strong> five jsDelivr tags per page, a Pico switch on <code>&lt;html&gt;</code>, and a test that names Google's font hosts.</p>
 <pre>htmx.org@2.0.7/dist/htmx.js
 answerdotai/fasthtml-js@1.0.12/fasthtml.js
 answerdotai/surreal@main/surreal.js          unpinned, executes
 gnat/css-scope-inline@main/script.js         unpinned, executes
 @picocss/pico@latest/css/pico.min.css        unpinned, styles</pre>
-<p>Removing only the stylesheet leaves the two worse ones. No route emits <code>hx-*</code>, <code>me()</code> or a scoped inline <code>&lt;style&gt;</code>, and the suite already passes with all five blocked. The fix is two keyword arguments, and it lets the test state the rule instead of listing hosts.</p>
-<lf-component name="before-after">
-<div slot="before">
-<p><strong>First plan:</strong> drop <code>picolink</code>, keep the scripts, add a second denylist test naming <code>pico</code>.</p>
-<lf-file path="website/main.py" lines="39-54"></lf-file>
-<lf-file path="website/tests/e2e/test_faces.py" lines="6-6"></lf-file>
-<lf-file path="website/tests/e2e/test_faces.py" lines="19-30"></lf-file>
 </div>
 <div slot="after">
-<p><strong>Plan now:</strong> the site requests nothing off-origin, and one test says so.</p>
-<pre>app = FastHTML(
-    htmlkw={"lang": "en"},
-    htmx=False,
-    surreal=False,
-    hdrs=(
-        Link(rel="icon", ...),
-        *(Link(rel="stylesheet", ...) for name in STYLESHEETS),
-    ),
-    ...
-)</pre>
-<pre>@pytest.mark.parametrize("path", ["/", "/studio", "/docs", "/docs/work",
-                                  "/architecture", "/download", "/no-such-page"])
-def test_faces_load_from_the_site(page, base_url, path):
-    ...
-    assert not [url for url in requests if not url.startswith(base_url)]</pre>
-<p>This assertion fails on <code>main</code> today, which the Pico denylist alone would too, but it also fails if any later change adds a CDN.</p>
+<p><strong>HEAD:</strong> the site requests nothing off-origin, and one test says so.</p>
+<lf-file path="website/main.py" lines="38-50"></lf-file>
+<lf-file path="website/tests/e2e/test_faces.py" lines="17-30"></lf-file>
 </div>
 </lf-component>
+<lf-diff base="main" path="website/main.py"></lf-diff>
 
 <h2>Findings</h2>
-<lf-component name="decision" id="f1" title="Drop FastHTML's four CDN scripts with Pico" recommendation="Fix here">
-<p><em>This work.</em> Applied to the plan: <code>htmx=False, surreal=False</code>. Reversible (delete two kwargs). Recorded as an assumption in <code>.lf/scratch/questions.md</code> because the first plan excluded it.</p>
+<lf-component name="decision" id="f1" title="Drop FastHTML's four CDN scripts with Pico" recommendation="Done">
+<p><em>This work.</em> Built: <code>htmx=False, surreal=False</code>. Reversible (delete two kwargs). Recorded as an assumption in <code>.lf/scratch/questions.md</code> because the first plan excluded it.</p>
 </lf-component>
-<lf-component name="decision" id="f2" title="One same-origin assertion instead of two host denylists" recommendation="Fix here">
-<p><em>This work.</em> Applied to the plan. <code>GOOGLE_FONT_HOSTS</code> is deleted, and the proposed assertions that <code>data-theme</code> and <code>--pico</code> markup stay absent are dropped: they test that deleted text is deleted.</p>
+<lf-component name="decision" id="f2" title="One same-origin assertion instead of two host denylists" recommendation="Done">
+<p><em>This work.</em> Built. <code>GOOGLE_FONT_HOSTS</code> is deleted, and the proposed assertions that <code>data-theme</code> and <code>--pico</code> markup stay absent are dropped: they test that deleted text is deleted.</p>
 </lf-component>
-<lf-component name="decision" id="f3" title="One button base rule, not per-class repairs" recommendation="Fix here">
-<p><em>This work.</em> The first plan left "<code>button</code> or directly on <code>.copy-btn</code>" open. Settled: <code>button { font: inherit; color: inherit; }</code> beside the <code>*</code>/<code>html</code>/<code>body</code> rules; <code>.copy-btn</code> adds only its size.</p>
+<lf-component name="decision" id="f3" title="One button base rule, not per-class repairs" recommendation="Done">
+<p><em>This work.</em> Built: <code>button { font: inherit; color: inherit; }</code> beside the <code>*</code>/<code>html</code>/<code>body</code> rules; <code>.copy-btn</code> adds only its size.</p>
 </lf-component>
 <lf-component name="decision" id="f4" title="Send a Content-Security-Policy that states same-origin" recommendation="File Task">
 <p><em>Separate outcome, small.</em> <code>SecurityHeadersMiddleware</code> sets HSTS, nosniff and referrer policy but no CSP. After this Task <code>default-src 'self'</code> plus a hash for the inline copy script would hold in browsers what the test holds in CI.</p>
@@ -69,5 +60,12 @@ def test_faces_load_from_the_site(page, base_url, path):
 <p><em>Note.</em> Kept in the plan because it states a product fact in three page loads. Deleting it with <code>data-theme</code> is the alternative.</p>
 </lf-component>
 
+<lf-component name="decision" id="f7" title="Inline code wraps inside the docs column" recommendation="Keep">
+<p><em>This work, already built.</em> Removing Pico took away its <code>inline-block</code> on <code>code</code>, and the site's own <code>white-space: nowrap</code> then pushed seven paragraphs on <code>/docs/work</code> further past a 390px screen. HEAD drops <code>nowrap</code> and lets a long command wrap inside its token; code blocks still scroll. <code>test_long_inline_commands_fit_the_mobile_column</code> pins it on <code>/docs/work</code>. Reversible, recorded in <code>.lf/scratch/questions.md</code>.</p>
+</lf-component>
+<lf-component name="decision" id="f8" title="/docs/surfaces still overflows a phone" recommendation="File Task">
+<p><em>Separate outcome, small.</em> An indented diagram at <code>docs/surfaces.md:284</code> renders as prose, so the page body is 1364px wide at 390px (1615px before this change). It is a Markdown rendering fault, not a Pico one.</p>
+</lf-component>
+
 <h2>Open questions</h2>
-<p>None that cannot be undone. Nothing here is irreversible: every deletion is a revert away, and the site keeps no state.</p>
+<p>None. Every deletion is a revert away and the site keeps no state.</p>

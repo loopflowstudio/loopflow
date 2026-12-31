@@ -752,24 +752,38 @@ final class SessionChatTests: XCTestCase {
             let page = try fixture.page()
             let turn = try XCTUnwrap(page.conversation?.readTurns.last?.key)
             await fixture.server.showTranscript(page)
-            try await fixture.server.showTurnDiffs(joining: turn)
+            let diffs = try await fixture.server.showTurnDiffs(joining: turn)
+            let interval = try XCTUnwrap(diffs.first)
             _ = try fixture.openWorkspace()
             let stream = fixture.workChat()
-            try await capture(fixture.root.scene(theme), name: "chat-checkout-snapshots-\(theme.name)", width: 375) { _ in
+            let image = try await capturePixels(fixture.root.scene(theme), name: "chat-checkout-patch-\(theme.name)",
+                                                width: 375) { window in
                 try await Self.until { stream.isLive }
                 try await Self.until { await !fixture.server.turnDiffReads.isEmpty }
 
                 let transcript = try XCTUnwrap(stream.model.reading.value)
-                let diffs = try await stream.loadTurnDiffs()
                 let targets = stream.model.timeline.scrollTargets(diffs, hasOlder: transcript.hasOlder, includePages: true)
-                let summaries = targets.compactMap { target -> String? in
-                    guard case .diff(let interval) = target else { return nil }
-                    return ChatTurnDiffCard.summary(interval)
-                }
-                XCTAssertEqual(summaries, [
+                let cards = targets.filter { if case .diff = $0 { true } else { false } }
+                XCTAssertEqual(cards, diffs.map { .diff($0.id) })
+                XCTAssertEqual(diffs.map(ChatTurnDiffCard.summary), [
                     "Checkout changes observed between snapshots · 3 files · +18 −2",
                     "Snapshot skipped: An untracked file exceeds 2 MiB",
                 ])
+                try await capture(window, name: "chat-checkout-snapshots-\(theme.name)")
+
+                stream.model.toggleExpanded(interval.id)
+                try await Self.until {
+                    await fixture.server.patchReads.contains {
+                        $0.base == interval.beforeOID && $0.head == interval.afterOID
+                    }
+                }
+                stream.model.jumpToLatest()
+            }
+            let palette = theme.palette.definition
+            let well = palette.codeWell.over(palette.stage)
+            for color in [palette.diffAdded, palette.diffRemoved] {
+                let line = ThemePaint(rgb: color, opacity: DiffHighlight.lineOpacity)
+                try checkColor(image, fill: line.over(well), theme: theme)
             }
         }
     }
@@ -777,13 +791,14 @@ final class SessionChatTests: XCTestCase {
     func testCheckoutSnapshotsUseTheConversationRoute() async throws {
         let fixture = try await Fixture()
         defer { fixture.forget() }
-        try await fixture.server.showTurnDiffs()
+        let expected = try await fixture.server.showTurnDiffs()
         let workChat = fixture.workChat()
         let standalone = fixture.feed.sessionChats.preview(for: fixture.sessionID, on: "mini")
         let workDiffs = try await workChat.loadTurnDiffs()
         let standaloneDiffs = try await standalone.loadTurnDiffs()
 
-        XCTAssertEqual(workDiffs, standaloneDiffs)
+        XCTAssertEqual(workDiffs, expected)
+        XCTAssertEqual(standaloneDiffs, expected)
         XCTAssertEqual(workDiffs.first?.turn?.recordLocator, "line:18")
         let reads = await fixture.server.turnDiffReads
         XCTAssertEqual(reads.map { $0["session_id"] }, [.string(fixture.sessionID), .string(fixture.sessionID)])

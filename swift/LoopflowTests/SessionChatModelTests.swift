@@ -27,6 +27,24 @@ struct SessionChatModelTests {
         #expect(model.canSubmit == cancel)
     }
 
+    @Test func diffDisclosureSurvivesATranscriptJoinButDoesNotOpenARepeatedEdit() throws {
+        let model = SessionChatModel()
+        let interval = try turnDiffInterval(at: 10)
+        let joined = try turnDiffInterval(at: 10, turn: key(1))
+        let repeated = try turnDiffInterval(at: 20)
+        let revision = model.disclosureRevision
+        #expect(model.isFollowingLatest)
+        model.toggleExpanded(interval.id)
+        #expect(!model.isFollowingLatest)
+        #expect(model.disclosureRevision != revision)
+        #expect(model.isExpanded(interval.id))
+        #expect(model.isExpanded(joined.id))
+        #expect(!model.isExpanded(repeated.id))
+
+        model.toggleExpanded(joined.id)
+        #expect(!model.isExpanded(interval.id))
+    }
+
     @Test func resettingOneChatKeepsOtherSessionsSentTints() async throws {
         let comments = ReviewComments()
         let first = SessionChatModel(review: comments)

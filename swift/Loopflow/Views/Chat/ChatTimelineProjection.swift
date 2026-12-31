@@ -1,9 +1,20 @@
 import Foundation
 
+extension SessionTurnDiff: Identifiable {
+    // The transcript join can change on refresh. The same trees can recur after a revert.
+    public struct ID: Hashable, Sendable {
+        let beforeOID: String?
+        let afterOID: String?
+        let recordedAt: UnixSeconds
+    }
+
+    public var id: ID { ID(beforeOID: beforeOID, afterOID: afterOID, recordedAt: recordedAt) }
+}
+
 enum ChatTimelineTarget: Hashable {
     case row(ChatTimelineProjection.Row.ID)
     case page(String)
-    case diff(SessionTurnDiff)
+    case diff(SessionTurnDiff.ID)
 }
 
 /// Flat scroll targets keep their identity when an older page supplies a missing prompt.
@@ -162,7 +173,7 @@ struct ChatTimelineProjection {
 
     /// A joined capture follows its turn. A capture without a join follows the latest
     /// turn that had started by then. Keep older captures out of the window until paged in.
-    private func placing(_ intervals: [SessionTurnDiff], hasOlder: Bool) -> [Row.ID?: [SessionTurnDiff]] {
+    private func placing(_ intervals: [SessionTurnDiff], hasOlder: Bool) -> [Row.ID?: [SessionTurnDiff.ID]] {
         guard !intervals.isEmpty else { return [:] }
         var lastRow: [Int: Row.ID] = [:]
         for row in rows { lastRow[row.turnIndex] = row.id }
@@ -172,10 +183,10 @@ struct ChatTimelineProjection {
             return (key: turn.key, start: turn.startedAt.flatMap(ChatTimestampFormatter.recordedDate), row: previousRow)
         }
         let firstStart = positions.lazy.compactMap(\.start).first
-        var placed: [Row.ID?: [SessionTurnDiff]] = [:]
-        var seen: Set<SessionTurnDiff> = []
+        var placed: [Row.ID?: [SessionTurnDiff.ID]] = [:]
+        var seen: Set<SessionTurnDiff.ID> = []
         for interval in intervals.sorted(by: { $0.recordedAt.rawValue < $1.recordedAt.rawValue }) {
-            guard (interval.files > 0 || interval.missedReason != nil), seen.insert(interval).inserted else { continue }
+            guard (interval.files > 0 || interval.missedReason != nil), seen.insert(interval.id).inserted else { continue }
             let row: Row.ID?
             if let key = interval.turn {
                 guard let position = positions.first(where: { $0.key == key }) else { continue }
@@ -185,7 +196,7 @@ struct ChatTimelineProjection {
                 if hasOlder, date < (firstStart ?? .distantFuture) { continue }
                 row = positions.last(where: { ($0.start ?? .distantFuture) <= date })?.row
             }
-            placed[row, default: []].append(interval)
+            placed[row, default: []].append(interval.id)
         }
         return placed
     }

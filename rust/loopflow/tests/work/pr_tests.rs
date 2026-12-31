@@ -1180,6 +1180,111 @@ fn task_complete_observes_a_manual_merge_despite_a_warm_open_pr_cache() {
 }
 
 #[test]
+fn checkout_observes_a_manual_merge_and_settles_queued_completion() {
+    let home = tempfile::tempdir().unwrap();
+    let _env = EnvGuard::with_lf_home(&[("gh", gh_merged_pr_script())], home.path());
+    let repo = TestRepo::new();
+    let task = warm_open_pr(home.path(), &repo);
+    let store = &task.store.sqlite;
+    let id = &task.task.id;
+    store.request_task_completion(id, None).unwrap().unwrap();
+
+    let (observed, pr, state) = loopflow_execution::ops::task::reconcile_checkout_pr(repo.path())
+        .unwrap()
+        .unwrap();
+    assert!(matches!(
+        observed.observation,
+        loopflow_execution::work::task::Observation::Fresh { .. }
+    ));
+    assert_eq!(pr.phase(), PrPhase::Merged);
+    assert_eq!(state, loopflow_execution::durable::TaskState::Done);
+    assert_eq!(store.task_completion_pending(id).unwrap(), None);
+    assert!(store.task_retirement(id).unwrap().is_some());
+
+    let output = Command::new(loopflow_test_support::lf_binary())
+        .current_dir(repo.path())
+        .arg("land")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let message = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        message.contains("Pull request already merged. Task INF-123 is complete."),
+        "{message}"
+    );
+}
+
+#[test]
+fn task_complete_settles_a_queued_manual_merge_once() {
+    let home = tempfile::tempdir().unwrap();
+    let _env = EnvGuard::with_lf_home(&[("gh", gh_merged_pr_script())], home.path());
+    let repo = TestRepo::new();
+    let task = warm_open_pr(home.path(), &repo);
+    let store = &task.store.sqlite;
+    let id = &task.task.id;
+    store.request_task_completion(id, None).unwrap().unwrap();
+
+    let receipt = task_complete(repo.path(), "INF-123", None, None).unwrap();
+    assert!(matches!(
+        receipt,
+        loopflow_execution::ops::task::TaskCompletion::Done { .. }
+    ));
+    let events = store.task_events_after(id, 0).unwrap();
+    let completed = events.iter().filter(|event| {
+        matches!(
+            event.kind,
+            loopflow_execution::work::task::TaskEventKind::Completed { .. }
+        )
+    });
+    assert_eq!(completed.count(), 1);
+    assert_eq!(store.task_completion_pending(id).unwrap(), None);
+}
+
+#[test]
+fn stacked_parent_observation_retries_a_failed_completion_on_the_saved_merge() {
+    let home = tempfile::tempdir().unwrap();
+    let _env = EnvGuard::with_lf_home(&[("gh", gh_merged_pr_script())], home.path());
+    let repo = TestRepo::new();
+    let mut task = warm_open_pr(home.path(), &repo);
+    let shared = std::sync::Arc::new(task.store);
+    let store = &shared.sqlite;
+    task.pr.github_observation = None;
+    store.update_task_pr(&task.pr).unwrap();
+    let id = task.task.id.clone();
+    store.request_task_completion(&id, None).unwrap().unwrap();
+    let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
+    db.execute_batch("CREATE TRIGGER reject_completion BEFORE UPDATE OF planning_state ON tasks
+        WHEN NEW.planning_state='completed' BEGIN SELECT RAISE(ABORT, 'completion unavailable'); END;").unwrap();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let mut observe = || {
+        runtime
+            .block_on(loopflow_execution::ops::task::reconcile_task_pr(
+                &shared,
+                &mut task.task,
+            ))
+            .unwrap()
+            .unwrap()
+    };
+    assert_eq!(observe().phase(), PrPhase::Merged);
+    let saved = store.active_task_pr(&id).unwrap().unwrap();
+    assert_eq!(saved.phase(), PrPhase::Merged);
+    let (_, error) = store.task_completion_pending(&id).unwrap().unwrap();
+    assert!(error.unwrap().contains("completion unavailable"));
+
+    db.execute_batch("DROP TRIGGER reject_completion").unwrap();
+    assert_eq!(observe(), saved);
+    assert_eq!(store.task_completion_pending(&id).unwrap(), None);
+    assert_eq!(
+        store.task_state(&id).unwrap(),
+        loopflow_execution::durable::TaskState::Done
+    );
+}
+
+#[test]
 fn observed_auto_merge_waits_for_an_explicit_completion_request() {
     let home = tempfile::TempDir::new().expect("temp home");
     let _env = EnvGuard::with_lf_home(&[("gh", gh_merged_pr_script())], home.path());
@@ -1382,7 +1487,12 @@ fi
     );
     for command in ["show", "status"] {
         let status = work(&[command, "INF-123"]);
-        assert!(status.contains(&format!("  completion: {waiting}. After a merge outside Loopflow, run lf work complete INF-123")), "{status}");
+        assert!(
+            status
+                .lines()
+                .any(|line| line == format!("  completion: {waiting}")),
+            "{status}"
+        );
         assert!(!status.contains("  error:"), "{status}");
     }
 

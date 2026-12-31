@@ -2426,6 +2426,18 @@ pub fn task_complete(
             if let Observation::Degraded { reason, .. } = &task.observation {
                 return Err(refused(reason.clone()));
             }
+            if task_work_status(&store, &task).await? == WorkStatus::Done {
+                task = store
+                    .get_task(&task.id)
+                    .await
+                    .map_err(task_error)?
+                    .ok_or_else(|| task_error("completed Task is missing"))?;
+                return Ok(TaskCompletion::Done {
+                    task,
+                    label,
+                    settled: ParentCompletion::default(),
+                });
+            }
         }
         if let Some(reason) = store
             .sqlite
@@ -2792,12 +2804,7 @@ fn carrier_status(store: &Store, repo: &str) -> OpsResult<String> {
 /// A request can outlive publication. Describe the current PR while it blocks.
 pub fn completion_pending_text(label: &str, pr: Option<&TaskPr>, error: Option<&str>) -> String {
     if let Some(hold) = pr.and_then(TaskPr::completion_hold) {
-        return match hold.wait(label) {
-            Some(wait) => {
-                format!("{wait}. After a merge outside Loopflow, run lf work complete {label}")
-            }
-            None => hold.refusal(),
-        };
+        return hold.wait(label).unwrap_or_else(|| hold.refusal());
     }
     match error {
         Some(reason) => {
@@ -2807,7 +2814,7 @@ pub fn completion_pending_text(label: &str, pr: Option<&TaskPr>, error: Option<&
     }
 }
 
-/// Run end and watched landings settle the same durable request.
+/// Run end and merge observations settle the same durable request.
 pub async fn settle_pending_completion(store: &SharedStore, task: &mut Task) -> OpsResult<()> {
     let Some((request, _)) = store
         .sqlite
@@ -2833,7 +2840,7 @@ async fn settle_completion(store: &SharedStore, task: &mut Task, request: i64) -
         return Err(task_error("An abandoned Task cannot be completed"));
     }
     let pr =
-        reconcile_task_pr_observation(store, task, crate::ops::pr::PrReadFreshness::Cached).await?;
+        delivery::observe_task_pr(store, task, crate::ops::pr::PrReadFreshness::Cached).await?;
     if let Some(reason) = store
         .sqlite
         .stacked_completion_refusal(pr.as_ref())
@@ -2872,12 +2879,16 @@ async fn settle_completion(store: &SharedStore, task: &mut Task, request: i64) -
 }
 
 async fn sync_completion(store: &SharedStore, task: &Task) -> OpsResult<()> {
+    use futures_util::FutureExt;
+
+    // Keep the tracker HTTP future out of the spawned landing future's type.
     let repo = repository_for_task(store, task)?;
     super::planning_sync::sync_after_save(
         store,
         &repo.to_string_lossy(),
         Some(&ActionOwner::Task(task.id.clone())),
     )
+    .boxed()
     .await;
     Ok(())
 }

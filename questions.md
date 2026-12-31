@@ -18,3 +18,5 @@ Headless kickoff — took the simpler/safer option on each open choice below; al
 4. **One script owns the rule** (concept review, 2026-12-30).
    - Chose: config equality (`"14 days"` exactly) and the diff check both live in `scripts/check_dependency_age.py`; `check_repo_rules.py` is untouched; no duration parser, no `--min-age-days`, no `--json`, no implicit skip when the base is missing.
    - Passed over: a config guard in `check_repo_rules.py` that parses several duration formats and enforces `>= 14 days`. Reversible: loosen equality to a parser if a longer floor per ecosystem is ever wanted.
+
+5. Check direct URL and Git uv pins for upload times too, failing closed when absent. Local editable and virtual projects stay outside the release check.

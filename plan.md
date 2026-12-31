@@ -99,37 +99,8 @@ No existing files, symbols, or tests are retired. Explicit exclusions:
 
 ## Passes
 
-### Pass 1: Resolver cooldowns
-
-1. Add `exclude-newer = "14 days"` to `[tool.uv]` in `pyproject.toml`; add a `[tool.uv]` table with it to `website/pyproject.toml` (it has none today).
-2. Regenerate `uv.lock` and `website/uv.lock` with `uv lock` (expect zero package version changes).
-3. Add `.cargo/config.toml` with `[registry] global-min-publish-age = "14 days"`.
-4. Verify with `uv lock --check` in the root and in `website/`.
-
-### Pass 2: `scripts/check_dependency_age.py`, CI wiring, docs
-
-1. Add `scripts/check_dependency_age.py` (`--base`, default `origin/main`):
-   - Config check as listed above.
-   - Dependency identities added or changed between `merge-base(HEAD, base)` and `HEAD`:
-     - `uv.lock` & `website/uv.lock` -> `(name, version)`, newest artifact `upload-time` from the lockfile.
-     - `Cargo.lock` -> crates.io `(name, version)`, `pubtime` from the sparse index.
-     - `swift/Package.resolved` -> `remoteSourceControl` pins whose `state.revision` changed, GitHub `commit.committer.date`.
-     - `.github/workflows/*.yml` -> external `uses:` pins (reuse `ACTION_USES` / `SHA_PIN` from `check_repo_rules.py`) whose `(owner/repo, sha)` changed, GitHub `commit.committer.date`.
-   - `WAIVED` and the stale-waiver check; `uv` waivers read from `exclude-newer-package`.
-   - The clock and the fetcher are function arguments, so tests run offline.
-2. Add `python/tests/test_dependency_age.py`:
-   - No dependency diff -> passes with zero fetcher calls.
-   - Each lockfile and the workflows: passes at `>= 14 days`, fails with the actionable message at `< 14 days`, passes when waived, still fails when a second package in the same diff is not waived.
-   - A `WAIVED` ID not pinned at `HEAD` fails.
-   - Each resolver config missing or not `"14 days"`, `exclude-newer-package = { pkg = false }`, and Cargo `incompatible-publish-age = "allow"` fail.
-   - Stale branch after `main` landed a bump -> passes.
-   - Failed fetch, missing timestamp, unresolvable `--base` -> fail.
-3. Add the step to `architecture-check` in `.github/workflows/ci.yml`.
-4. Docs written before implementation:
-   - `.github/CI.md` (intro + `## Dependencies`: floor, bump commands per ecosystem, waivers, and trust boundaries)
-   - `scripts/README.md` (`scripts/check_dependency_age.py` entry)
-   Verify during Pass 2 that `scripts/check_dependency_age.py`'s output format matches the example in `.github/CI.md`.
-5. Run the demo checks plus `python/tests/test_workflow_secrets.py` and `python/tests/test_repo_rules.py`.
+- Pass 1 complete in 965b8feec. Both uv versions accepted both locks with unchanged package versions. A temporary upgrade stopped at ruff 0.17.7 and held back 0.17.8.
+- Pass 2 complete in f27bd7493. CI, checker and docs wired. Offline branch demo and all 21 age tests passed, workflow secrets and repository rules passed, live serde and Sparkle timestamp reads succeeded.
 
 ## Deferred findings
 

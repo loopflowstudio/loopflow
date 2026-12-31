@@ -223,6 +223,6 @@ final class ScopedSettingsModel {
 
     private func report(_ error: Error, id: UUID, declaration: SettingDeclaration, notices: NoticeCenter?) {
         if observation == id { errors[declaration.id] = RowError(error) }
-        notices?.post(Notice(error.localizedDescription, key: declaration.catalogKey))
+        notices?.post(Notice("Setting couldn’t be changed", failure: FailureText(error), key: declaration.catalogKey))
     }
 }

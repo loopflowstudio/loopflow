@@ -311,7 +311,7 @@ final class AppearanceStore {
                         let failure = FailureText(error)
                         await store.reload()
                         store.readFailure = failure
-                        notices?.post(Notice(failure.line, key: "theme"))
+                        notices?.post(Notice("Theme change couldn’t be undone", failure: failure, key: "theme"))
                         return
                     }
                     await store.reload()

@@ -404,8 +404,13 @@ struct ServerClientTests {
             _ = try await transport.sendSteer("Check again", to: target, task: WorkId("task_fixture"), on: "studio",
                                                delivery: .afterTurn, requestID: "retry-steer")
             Issue.record("An unknown outcome was reported as saved")
-        } catch let error as ServerError {
-            #expect(error.code == .outcomeUnknown)
+        } catch {
+            #expect(error.leavesWriteUnconfirmed)
+            if code == "outcome_unknown" {
+                #expect((error as? ServerError)?.code == .outcomeUnknown)
+            } else {
+                #expect(error is UnconfirmedWrite)
+            }
         }
         #expect(requests.get() == 2)
     }

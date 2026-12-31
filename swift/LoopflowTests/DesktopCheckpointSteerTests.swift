@@ -200,7 +200,7 @@ struct DesktopCheckpointSteerTests {
             composer.edit("Check", to: target)
             let pending = comments.items
             await composer.submit(to: window, target: target)
-            #expect(window.notices.current?.text == "Marked images need a Session checkout.")
+            #expect(window.notices.current?.text == "Review notes couldn’t be staged: Marked images need a Session checkout.")
             #expect(comments.items == pending && comments.hasComposites)
             #expect(composer.draft == "Check" && composer.receipt == nil)
 
@@ -208,7 +208,7 @@ struct DesktopCheckpointSteerTests {
             let text = String(repeating: "é", count: WorkDrop.textLimit / 2)
             composer.edit(text, to: target)
             await composer.submit(to: window, target: target)
-            #expect(window.notices.current?.text == WorkDrop.Failure.tooLarge.localizedDescription)
+            #expect(window.notices.current?.text == "Review notes couldn’t be staged: \(WorkDrop.Failure.tooLarge.localizedDescription)")
             #expect(composer.draft == text && composer.receipt == nil)
             #expect(comments.items == [note] && comments.deliveries.isEmpty)
         }

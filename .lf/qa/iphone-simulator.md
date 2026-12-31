@@ -41,7 +41,7 @@ In `interact`, use `Self.until` for fetches, sheet transitions and scrolls.
 `HeldServer` starts with no snapshots. Call `showTurnDiffs(joining: turnKey)`
 to attach the patch to a visible turn. Without a key, only the skipped row
 appears. Pass the returned interval’s ID to `model.toggleExpanded(_:)` and
-wait for the `work.diff` revisions in `patchReads` before scrolling.
+wait for the `workspace.diff` revisions in `patchReads` before scrolling.
 The harness hides keyboards and blinking cursors and waits for 600 ms of
 identical pixels. After 4 s it fails and exports the last frame.
 

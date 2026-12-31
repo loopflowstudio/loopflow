@@ -136,10 +136,10 @@ public final class NoticeCenter {
     }
 }
 
-/// Overlay a Notice on its host. On iPhone it anchors itself to the requested edge.
+/// A floating Notice anchored to the requested edge on iPhone and the bottom on Desktop.
 public struct NoticeView: View {
     let center: NoticeCenter
-    let edge: VerticalEdge
+    private let edge: VerticalEdge
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -150,19 +150,20 @@ public struct NoticeView: View {
 
     public var body: some View {
         let pill = center.current.map { NoticePill(notice: $0, center: center, palette: palette) }
-        let air = edge == .top ? Spacing.md : Spacing.xl
+        let atTop = edge == .top
+        let inset = atTop ? Spacing.md : Spacing.xl
         ZStack {
             if let pill {
                 pill
                     .compositingGroup()
                     .shadow(color: palette.shadow, radius: 8, y: 2)
-                    .padding(edge == .top ? .top : .bottom, air)
-                    .transition(.offset(y: edge == .top ? -air : air).combined(with: .opacity))
+                    .padding(atTop ? .top : .bottom, inset)
+                    .transition(.offset(y: atTop ? -inset : inset).combined(with: .opacity))
             }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: pill?.notice.id)
         .modifier(NoticePresentation(pill: pill))
-        .frame(maxHeight: .infinity, alignment: edge == .top ? .top : .bottom)
+        .frame(maxHeight: .infinity, alignment: atTop ? .top : .bottom)
         .task(id: center.posted) {
             let posted = center.posted
             try? await Task.sleep(for: NoticeCenter.eventLifetime)

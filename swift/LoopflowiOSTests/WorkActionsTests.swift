@@ -101,35 +101,37 @@ final class WorkActionsTests: XCTestCase {
             center.post(notice)
             let pill = NoticePill(notice: notice, center: center, palette: .light)
             let content = UIHostingController(rootView: pill.dynamicTypeSize(.large)).sizeThatFits(in: available)
-            let top = NoticeView(center: center, edge: .top)
-            let bottom = NoticeView(center: center)
-            for (view, air) in [(top, Spacing.md), (bottom, Spacing.xl)] {
+
+            func check(_ view: NoticeView, inset: CGFloat, y: CGFloat) throws {
                 let overlay = view.scene(.light).dynamicTypeSize(.large)
                 let host = UIHostingController(rootView: overlay)
                 let size = host.sizeThatFits(in: phone)
                 XCTAssertEqual(size.width, content.width + horizontalPadding, accuracy: 0.5)
                 XCTAssertLessThanOrEqual(size.width, phone.width)
                 let minimum = host.sizeThatFits(in: CGSize(width: phone.width, height: 0))
-                XCTAssertEqual(minimum.height, content.height + air, accuracy: 0.5)
+                XCTAssertEqual(minimum.height, content.height + inset, accuracy: 0.5)
 
-                // Sample the opaque pill down the center, excluding its translucent shadow.
-                let renderer = ImageRenderer(content: overlay.frame(width: phone.width, height: phone.height))
-                let image = try XCTUnwrap(renderer.cgImage)
-                let alphaOnly = CGBitmapInfo(rawValue: CGImageAlphaInfo.alphaOnly.rawValue)
-                let column = try XCTUnwrap(CGContext(data: nil, width: 1, height: image.height, bitsPerComponent: 8,
-                                                     bytesPerRow: 1, space: nil, bitmapInfo: alphaOnly))
-                column.draw(image, in: CGRect(x: -phone.width / 2, y: 0, width: phone.width, height: phone.height))
-                let alpha = Data(bytes: try XCTUnwrap(column.data), count: image.height)
-                let first = try XCTUnwrap(alpha.firstIndex(of: 255))
-                let last = try XCTUnwrap(alpha.lastIndex(of: 255))
-                if view.edge == .top {
-                    XCTAssertEqual(CGFloat(first), air, accuracy: 1)
-                } else {
-                    XCTAssertEqual(CGFloat(last + 1), phone.height - air, accuracy: 1)
-                }
-                XCTAssertEqual(CGFloat(last - first + 1), content.height, accuracy: 1)
+                let rows = try opaqueRows(in: overlay.frame(width: phone.width, height: phone.height))
+                XCTAssertEqual(CGFloat(rows.lowerBound), y, accuracy: 1)
+                XCTAssertEqual(CGFloat(rows.count), content.height, accuracy: 1)
             }
+
+            try check(NoticeView(center: center, edge: .top), inset: Spacing.md, y: Spacing.md)
+            try check(NoticeView(center: center), inset: Spacing.xl, y: phone.height - Spacing.xl - content.height)
         }
+    }
+
+    // Sample the center column at 1× to exclude rounded corners and the translucent shadow.
+    private func opaqueRows(in view: some View) throws -> ClosedRange<Int> {
+        let image = try XCTUnwrap(ImageRenderer(content: view).cgImage)
+        let alphaOnly = CGBitmapInfo(rawValue: CGImageAlphaInfo.alphaOnly.rawValue)
+        let column = try XCTUnwrap(CGContext(data: nil, width: 1, height: image.height, bitsPerComponent: 8,
+                                             bytesPerRow: 1, space: nil, bitmapInfo: alphaOnly))
+        column.draw(image, in: CGRect(x: -image.width / 2, y: 0, width: image.width, height: image.height))
+        let alpha = Data(bytes: try XCTUnwrap(column.data), count: image.height)
+        let first = try XCTUnwrap(alpha.firstIndex(of: 255))
+        let last = try XCTUnwrap(alpha.lastIndex(of: 255))
+        return first...last
     }
 
     func testSheetNoticesInsetAcrossThemes() async throws {

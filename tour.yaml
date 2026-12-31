@@ -1,0 +1,6 @@
+at: 2e5f5d8b10bc056362be4a90d09f10b882af33d6
+first:
+  - path: swift/LoopflowDesign/Tokens/BrandColors.swift
+    why: the one-line opacity fix
+  - path: swift/LoopflowTests/WorkPaletteTests.swift
+    why: pins light, dark and tint

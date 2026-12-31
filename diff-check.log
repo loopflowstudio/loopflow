@@ -1,0 +1,39 @@
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/24ab2c-add-workspace-keyed/rust/loopflow-storage)
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/24ab2c-add-workspace-keyed/rust/loopflow-model)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/24ab2c-add-workspace-keyed/rust/loopflow-execution)
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/24ab2c-add-workspace-keyed/rust/loopflow-definitions)
+   Compiling loopflow-test-support v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/24ab2c-add-workspace-keyed/rust/loopflow-test-support)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/24ab2c-add-workspace-keyed/rust/loopflow)
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/24ab2c-add-workspace-keyed/rust/loopflow-harness)
+   Compiling loopflow-terminal v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/24ab2c-add-workspace-keyed/rust/loopflow-terminal)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4m 22s
+     Running tests/integration.rs (target/debug/deps/integration-fb5757f2ac6117a5)
+
+running 8 tests
+test dto_fixtures::task_files_share_exact_bases_rename_paths_and_lossless_revisions ... ok
+test task_diff_tests::workspace_files_keep_the_selected_checkout_through_binding_and_retirement ... ok
+test task_diff_tests::diff_displays_the_task_comparison_through_git_tools_or_a_pipe ... ok
+test task_diff_tests::diff_files_and_drafts_compare_the_same_checkout_without_work_identity ... ok
+test task_diff_tests::work_diff_reports_an_unstarted_work_when_its_workspace_has_ended ... ok
+test machine_commands::protocol_v2_gateway_runs_work_by_id ... ok
+test machine_commands::server_routed_task_workspace ... ok
+[research 126eb4f] Record research findings
+ 1 file changed, 1 insertion(+)
+ create mode 100644 findings.md
+test task_initialization_tests::research_checkout_restores_and_reads_files_without_a_pull_request ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 690 filtered out; finished in 33.96s
+
+     Running tests/served_reads.rs (target/debug/deps/served_reads-542f9f1adc1c2c8d)
+
+running 2 tests
+test workspace_turn_diff_and_changes_open_for_a_bound_session_in_an_unbound_checkout ... ok
+test observed_git_changes_reach_requests_on_the_same_connection ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 26 filtered out; finished in 3.76s
+

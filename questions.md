@@ -55,3 +55,12 @@
    same patch and a foreign one fails loudly. Mobile's planned fallback to
    `row?.workspace` is then the same rule, not an exception. To undo: gate
    `readPatch` on `presentation.status.value.workspaceId` being live.
+9. **CLI routing during a move (pass 1).** The existing Read::read_with
+   already calls route_to on workspace.ls. Read::read_with_source retains the
+   Machine that actually answered it, so the CLI avoids resolving ownership
+   twice and carries that same Machine into the next Workspace read. Local
+   terminal output uses Git's pager at Workspace.path. Remote terminal output
+   prints directly because the path belongs to the peer.
+10. **Work-filtered listings (pass 1).** Filter live Workspaces by work_id in
+    SQLite before loading delivery and Run facts. Preserve ORDER BY branch,
+    path and first-result selection.

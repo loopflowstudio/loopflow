@@ -91,7 +91,7 @@ final class WorkActionsTests: XCTestCase {
         [.dark, .light, try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })]
     }
 
-    func testNoticeViewInsetsAndHugsContentOnPhone() {
+    func testNoticeViewAnchorsToItsEdgeOnPhone() throws {
         let phone = CGSize(width: 390, height: 844)
         let horizontalPadding = 2 * Spacing.md
         let available = CGSize(width: phone.width - horizontalPadding, height: phone.height)
@@ -101,12 +101,34 @@ final class WorkActionsTests: XCTestCase {
             center.post(notice)
             let pill = NoticePill(notice: notice, center: center, palette: .light)
             let content = UIHostingController(rootView: pill.dynamicTypeSize(.large)).sizeThatFits(in: available)
-            let view = NoticeView(center: center).scene(.light).dynamicTypeSize(.large)
-            let size = UIHostingController(rootView: view).sizeThatFits(in: phone)
-            XCTAssertEqual(size.width, content.width + horizontalPadding, accuracy: 0.5)
-            XCTAssertLessThanOrEqual(size.width, phone.width)
-            XCTAssertEqual(size.height, content.height + Spacing.xl, accuracy: 0.5)
-            XCTAssertLessThan(size.height, phone.height)
+            let top = NoticeView(center: center, edge: .top)
+            let bottom = NoticeView(center: center)
+            for (view, air) in [(top, Spacing.md), (bottom, Spacing.xl)] {
+                let overlay = view.scene(.light).dynamicTypeSize(.large)
+                let host = UIHostingController(rootView: overlay)
+                let size = host.sizeThatFits(in: phone)
+                XCTAssertEqual(size.width, content.width + horizontalPadding, accuracy: 0.5)
+                XCTAssertLessThanOrEqual(size.width, phone.width)
+                let minimum = host.sizeThatFits(in: CGSize(width: phone.width, height: 0))
+                XCTAssertEqual(minimum.height, content.height + air, accuracy: 0.5)
+
+                // Sample the opaque pill down the center, excluding its translucent shadow.
+                let renderer = ImageRenderer(content: overlay.frame(width: phone.width, height: phone.height))
+                let image = try XCTUnwrap(renderer.cgImage)
+                let alphaOnly = CGBitmapInfo(rawValue: CGImageAlphaInfo.alphaOnly.rawValue)
+                let column = try XCTUnwrap(CGContext(data: nil, width: 1, height: image.height, bitsPerComponent: 8,
+                                                     bytesPerRow: 1, space: nil, bitmapInfo: alphaOnly))
+                column.draw(image, in: CGRect(x: -phone.width / 2, y: 0, width: phone.width, height: phone.height))
+                let alpha = Data(bytes: try XCTUnwrap(column.data), count: image.height)
+                let first = try XCTUnwrap(alpha.firstIndex(of: 255))
+                let last = try XCTUnwrap(alpha.lastIndex(of: 255))
+                if view.edge == .top {
+                    XCTAssertEqual(CGFloat(first), air, accuracy: 1)
+                } else {
+                    XCTAssertEqual(CGFloat(last + 1), phone.height - air, accuracy: 1)
+                }
+                XCTAssertEqual(CGFloat(last - first + 1), content.height, accuracy: 1)
+            }
         }
     }
 
@@ -120,6 +142,13 @@ final class WorkActionsTests: XCTestCase {
         let panels = MobileDeckView(feed: feed, machineMenu: .fixture)
         panels.deck.select(MobileWork(row))
         let workspace = try panels.inspect().find(WorkPanelsView.self).actualView()
+        let notice = Notice("\(longTitle) may not have been completed. Check the Work before retrying.",
+                            machine: diagnostic)
+        for theme in try noticeThemes() {
+            feed.notices.post(notice)
+            try await capture(panels.scene(theme), name: "notice-panel-\(theme.name)")
+            feed.notices.dismiss()
+        }
         workspace.sheet.present(.headlessSessions)
 
         let home = MobileDeckView(feed: feed, machineMenu: .fixture)
@@ -133,8 +162,7 @@ final class WorkActionsTests: XCTestCase {
                 guard let sheet = window.rootViewController?.presentedViewController else { return false }
                 return sheet.transitionCoordinator == nil && feed.ready.readyTarget(for: row.id) != nil
             }
-            feed.notices.post(Notice("\(longTitle) may not have been completed. Check the Work before retrying.",
-                                     machine: diagnostic))
+            feed.notices.post(notice)
         }
 
         for theme in try noticeThemes() {

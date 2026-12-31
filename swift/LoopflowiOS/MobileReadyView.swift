@@ -101,7 +101,7 @@ struct MobileReadyView: View {
                     }
                 }
         }
-        .overlay(alignment: .bottom) { NoticeView(center: feed.notices) }
+        .overlay { NoticeView(center: feed.notices) }
     }
 
     func detail(_ entry: Entry) -> some View {

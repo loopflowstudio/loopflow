@@ -19,10 +19,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 60 adds Work readiness and post-filing launch errors. Revision 59
-/// moved Workspace membership onto SessionStatus.
-pub const REVISION: u32 = 60;
-pub const MIN_REVISION: u32 = 60;
+/// Revision 65 moves Workspace file recovery from snapshots to save results.
+pub const REVISION: u32 = 65;
+pub const MIN_REVISION: u32 = 65;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);
@@ -252,12 +251,8 @@ impl JsonSchema for Secrets {
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum TrackerSyncTarget {
-    Work {
-        selector: String,
-    },
-    Claim {
-        work_id: loopflow_model::durable::TaskId,
-    },
+    Work { selector: String },
+    Claim { work_id: loopflow_model::id::WorkId },
 }
 
 /// Operations the server owns rather than a shared read or write.
@@ -549,7 +544,7 @@ pub enum ServerOperation {
     RentalPlace {
         hub: loopflow_model::durable::MachineId,
         repository: loopflow_model::durable::RepositoryId,
-        work_id: loopflow_model::durable::TaskId,
+        work_id: loopflow_model::id::WorkId,
         name: String,
         launch: RentalLaunch,
     },
@@ -815,11 +810,22 @@ pub enum ServerMessage {
         id: String,
     },
     /// `id` is null before a request exists. An error for a subscription ends it.
+    #[schemars(extend("anyOf" = serde_json::json!([
+        {"properties": {"sentence": {"type": "string"}}},
+        {"properties": {"machine": {"type": "string"}}}
+    ])))]
     Error {
+        #[serde(deserialize_with = "Option::deserialize")]
         id: Option<String>,
         code: ErrorCode,
-        message: String,
+        /// Loopflow-authored guidance, including commands to run.
+        #[serde(deserialize_with = "Option::deserialize")]
+        sentence: Option<String>,
+        /// Verbatim diagnostics. At least one of sentence and machine must be present.
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<String>,
         /// Structured detail a client can act on, such as the missing resource.
+        #[serde(deserialize_with = "Option::deserialize")]
         data: Option<serde_json::Value>,
         /// The planning revision if it advanced while the failed write ran,
         /// even due to another writer. Otherwise null.
@@ -908,6 +914,20 @@ pub struct Limits {
 }
 
 impl ServerMessage {
+    /// Preserve the peer's typed refusal when forwarding a response or subscription.
+    pub fn accepted(self) -> Result<Self, Error> {
+        match self {
+            Self::Error {
+                code,
+                sentence,
+                machine,
+                data,
+                ..
+            } => Err(Error::from_wire(code, sentence, machine, data)?),
+            other => Ok(other),
+        }
+    }
+
     /// The `error` message that answers request `id` (null: the connection) with `error`.
     pub fn error(id: Option<String>, error: Error) -> Self {
         Self::written_error(id, error, None)
@@ -918,7 +938,8 @@ impl ServerMessage {
         Self::Error {
             id,
             code: error.code,
-            message: error.message,
+            sentence: error.sentence,
+            machine: error.machine,
             data: error.data,
             revisions,
         }
@@ -928,6 +949,41 @@ impl ServerMessage {
 #[cfg(test)]
 mod tests {
     use super::ServerMessage;
+
+    #[test]
+    fn uncertain_write_keeps_its_guidance_and_diagnostic() {
+        use crate::engine::{Error, ErrorCode};
+        let error = Error::outcome_unknown(&anyhow::anyhow!("database is locked"));
+        let frame = ServerMessage::error(Some("wu-1".into()), error);
+        let raw = include_str!("../../tests/fixtures/dto/server/error_outcome_unknown.json");
+        let mut expected: serde_json::Value = serde_json::from_str(raw).unwrap();
+        assert_eq!(serde_json::to_value(frame).unwrap(), expected);
+
+        let refusal = |frame| {
+            serde_json::from_value::<ServerMessage>(frame)
+                .unwrap()
+                .accepted()
+                .unwrap_err()
+        };
+        let error = refusal(expected.clone());
+        assert_eq!(error.to_string(), "The request may have gone through. Inspect the affected work before retrying. database is locked");
+        for key in ["sentence", "machine", "data", "id", "revisions"] {
+            let mut missing = expected.clone();
+            missing.as_object_mut().unwrap().remove(key);
+            assert!(
+                serde_json::from_value::<ServerMessage>(missing).is_err(),
+                "{key}"
+            );
+        }
+        expected["sentence"] = serde_json::Value::Null;
+        let decoded = refusal(expected.clone());
+        assert_eq!(decoded.code, ErrorCode::OutcomeUnknown);
+        assert_eq!(decoded.sentence, None);
+        assert_eq!(decoded.machine.as_deref(), Some("database is locked"));
+        assert_eq!(decoded.data, None);
+        expected["machine"] = serde_json::Value::Null;
+        assert_eq!(refusal(expected).code, ErrorCode::Unavailable);
+    }
 
     #[test]
     fn checkout_missing_matches_the_shared_refusal() {
@@ -966,6 +1022,7 @@ mod tests {
             include_str!("../../tests/fixtures/dto/server/error_agent_selection.json"),
             include_str!("../../tests/fixtures/dto/server/error_checkout_missing.json"),
             include_str!("../../tests/fixtures/dto/server/error_written.json"),
+            include_str!("../../tests/fixtures/dto/server/error_outcome_unknown.json"),
             include_str!("../../tests/fixtures/dto/server/not_found.json"),
             include_str!("../../tests/fixtures/dto/server/remote.json"),
             include_str!("../../tests/fixtures/dto/server/mobile_status.json"),

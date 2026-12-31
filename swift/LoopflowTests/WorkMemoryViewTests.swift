@@ -29,21 +29,8 @@ struct WorkMemoryViewTests {
             let host = OffscreenSnapshot.host(view, size: size, theme: .dark, density: .compact)
             window.contentView = host
             defer { window.contentView = nil }
-            func press(_ label: String) async throws {
-                try await eventually("enabled \(label)") {
-                    window.layoutIfNeeded()
-                    return host.axElement(label)?.value(forKey: "accessibilityEnabled") as? Bool == true
-                }
-                try await host.pressAX(label)
-            }
-
-            try await press("Add note")
-            try await host.waitForAX("Save note")
-            let editor = try #require(host.firstDescendant(ofType: NSTextView.self) { $0.isEditable && !$0.isFieldEditor })
-            try #require(window.makeFirstResponder(editor))
             let command = #"lf worktree create "auth probe" --stack"#
-            editor.insertText(command, replacementRange: editor.selectedRange())
-            try await press("Save note")
+            try await host.submitMemoryNote(command)
             try await host.waitForAX("Add note")
             try await host.waitForAX(command)
         } catch {
@@ -51,6 +38,29 @@ struct WorkMemoryViewTests {
             throw error
         }
         await server.stop()
+    }
+}
+
+extension NSView {
+    var memoryEditor: NSTextView? {
+        firstDescendant(ofType: NSTextView.self) { $0.isEditable && !$0.isFieldEditor }
+    }
+
+    func submitMemoryNote(_ note: String) async throws {
+        func press(_ label: String) async throws {
+            try await eventually("enabled \(label)") {
+                self.window?.layoutIfNeeded()
+                return self.axElement(label)?.value(forKey: "accessibilityEnabled") as? Bool == true
+            }
+            try await pressAX(label)
+        }
+
+        try await press("Add note")
+        try await waitForAX("Save note")
+        let editor = try #require(memoryEditor)
+        try #require(window?.makeFirstResponder(editor) == true)
+        editor.insertText(note, replacementRange: editor.selectedRange())
+        try await press("Save note")
     }
 }
 #endif

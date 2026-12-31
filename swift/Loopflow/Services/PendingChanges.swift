@@ -50,7 +50,7 @@ public final class PendingChanges {
     public var acceptsChanges: Bool { !invalidated && link != .away }
 
     @ObservationIgnored private let send: Send
-    @ObservationIgnored private let describe: ((any Error) -> String)?
+    @ObservationIgnored private let describe: (any Error) -> FailureText
     @ObservationIgnored private let transportReportsLink: Bool
     /// Each live subscription's last `read_at`; nil when it had no store.
     @ObservationIgnored private var readings: [String: Revisions?] = [:]
@@ -61,8 +61,8 @@ public final class PendingChanges {
     @ObservationIgnored private var deliveries: [String: Task<Void, Never>] = [:]
     private var invalidated = false
 
-    /// `describe` words a failure that is not the Machine's; by default its description.
-    public init(send: @escaping Send, describe: ((any Error) -> String)? = nil, transportReportsLink: Bool = false) {
+    public init(send: @escaping Send, describe: @escaping (any Error) -> FailureText = FailureText.init,
+                transportReportsLink: Bool = false) {
         self.send = send
         self.describe = describe
         self.transportReportsLink = transportReportsLink
@@ -115,18 +115,17 @@ public final class PendingChanges {
             } catch {
                 release(false)
                 guard !invalidated else { return }
-                let failure = error as? ServerError
-                let uncertain = work != nil && (failure?.mayHaveHappened == true || error is CancellationError)
+                let server = error as? ServerError
+                let cancelled = error is CancellationError
+                let unconfirmed = error.leavesWriteUnconfirmed || cancelled
                 let shownInline = write.launchWork.flatMap { refusals?.take(error, for: $0) }
                 if shownInline != true {
-                    let text = uncertain
-                        ? "The Machine didn’t confirm whether \(subject) was \(verb). Check Work before trying again."
-                        : "\(subject) couldn't be \(verb): \(message(for: error))"
-                    notices.post(Notice(text, key: requestID, action: show))
+                    notices.post(.write(subject, verb, unconfirmed: unconfirmed,
+                                        failure: cancelled ? nil : describe(error), key: requestID, action: show))
                 }
                 refused()
-                recordAnswer(failure?.revisions, for: requestID)
-                if uncertain || failure?.revisions != nil { await answered() }
+                recordAnswer(server?.revisions, for: requestID)
+                if unconfirmed || server?.revisions != nil { await answered() }
                 return
             }
             release(true)
@@ -158,10 +157,6 @@ public final class PendingChanges {
         changes.removeAll()
     }
 
-    private func message(for error: any Error) -> String {
-        (error as? ServerError)?.message ?? describe?(error) ?? error.localizedDescription
-    }
-
     /// The server remembers keyed answers for one day from execution.
     private func deliver(_ write: ServedWrite, requestID: String) async throws -> Revisions? {
         let expires = ContinuousClock.now + .seconds(24 * 60 * 60)
@@ -169,7 +164,7 @@ public final class PendingChanges {
         while true {
             try Task.checkCancellation()
             guard ContinuousClock.now < expires else {
-                throw ServerError(code: "outcome_unknown", message: "The retry window expired", data: .null)
+                throw UnconfirmedWrite("Loopflow stopped retrying after a day.")
             }
             do {
                 let revisions = try await send(write, requestID)

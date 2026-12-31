@@ -1,21 +1,25 @@
 use super::delivery::apply_merged_task_landing;
 use super::{lock_task_pr_mutation, resolve_task_create_input, task_event_process_refusal};
+use super::{TaskCheckout, TaskComparison};
 use crate::durable::TaskState;
 use crate::linear::{LinearIssueId, LinearProjectId};
 use crate::ops::pr_landing::{
     reconcile_pr_landing, wait_for_landing, LandingIo, LandingObservation,
 };
+use crate::ops::util::git_output;
+use crate::ops::workspace::files;
 use crate::store::{SharedStore, StorageConfig};
 use crate::task_graph::tests::test_merges;
 use crate::test_linear_input::SeedLinear;
 use crate::work::wave::Wave;
 use loopflow_model::durable::{WorkRef, WorkStatus};
+use loopflow_model::id::WorkId;
 use loopflow_storage::child::ChildRef;
 use loopflow_storage::pr_landing::{NewPrLanding, PrLanding, PrLandingState};
 use loopflow_storage::work::project::{Project, ProjectId};
 use loopflow_storage::work::task::{
     GithubPr, Observation, PrMergeMode, PrMergeRequest, PrPresentation, PrPublication, Task,
-    TaskEventKind, TaskId, TaskPr, TaskPrId,
+    TaskEventKind, TaskPr, TaskPrId,
 };
 use std::ffi::OsString;
 use std::os::unix::fs::PermissionsExt;
@@ -803,7 +807,7 @@ async fn task_fixture_at(identifier: &str, repository: std::path::PathBuf) -> Ta
         parent_task_id: None,
         repository_id: crate::repository::location::ensure_repository(&store.sqlite, wave.repo())
             .unwrap(),
-        id: TaskId::new(),
+        id: WorkId::new(),
 
         revision: 0,
         tracker_id: Some(LinearIssueId::new(format!("{identifier}-issue")).unwrap()),
@@ -880,7 +884,7 @@ fn task_checkout_machine_survives_without_lifecycle_reconciliation() {
         .unwrap()
         .unwrap();
     repo.create_branch(&pr.branch);
-    pr.base_commit = super::git_output(repo.path(), &["rev-parse", "HEAD"])
+    pr.base_commit = git_output(repo.path(), &["rev-parse", "HEAD"])
         .unwrap()
         .trim()
         .into();
@@ -930,7 +934,7 @@ fn task_checkout_machine_survives_without_lifecycle_reconciliation() {
         || {
             let snapshot = super::task_snapshot(&fixture.task, |_| false).unwrap();
             assert_eq!(snapshot.machine_id, Some(local.clone()));
-            assert_eq!(snapshot.task_id, fixture.task.id.as_str());
+            assert_eq!(snapshot.task_id, fixture.task.id);
             assert_eq!(snapshot.pr.as_ref().map(|pr| &pr.id), Some(&pr.id));
             let record = fixture
                 .store
@@ -953,10 +957,10 @@ fn task_checkout_machine_survives_without_lifecycle_reconciliation() {
                 assert!(!diff.patch.contains(".lf/scratch/note.md"));
                 assert!(diff.patch.contains("scratch/catalog.md"));
             }
-            let file = super::task_file(&record, ".lf/scratch/note.md", None, None, false).unwrap();
+            let file = files::workspace_file(&record, ".lf/scratch/note.md", None, None).unwrap();
             assert_eq!(file.content.as_deref(), Some("local note\n"));
-            let saved = super::file_save::task_save(
-                &record,
+            let saved = files::workspace_file_save(
+                &record.path,
                 ".lf/scratch/note.md",
                 file.revision.as_deref().unwrap(),
                 "saved\n",
@@ -996,9 +1000,9 @@ fn task_checkout_machine_survives_without_lifecycle_reconciliation() {
                 .workspace_at(&repo.path().canonicalize().unwrap())
                 .unwrap()
                 .unwrap();
-            let file = super::task_file(&record, ".lf/scratch/note.md", None, None, false).unwrap();
-            let saved = super::task_save(
-                &record,
+            let file = files::workspace_file(&record, ".lf/scratch/note.md", None, None).unwrap();
+            let saved = files::workspace_file_save(
+                &record.path,
                 ".lf/scratch/note.md",
                 file.revision.as_deref().unwrap(),
                 "no PR needed\n",
@@ -1006,13 +1010,14 @@ fn task_checkout_machine_survives_without_lifecycle_reconciliation() {
             .unwrap();
             assert!(saved.published);
             assert_eq!(saved.file.content.as_deref(), Some("no PR needed\n"));
-            let directory = super::task_files(&record.path, ".lf/scratch", None, false).unwrap();
+            let directory =
+                files::workspace_files(&record.path, ".lf/scratch", None, false).unwrap();
             assert_eq!(directory.entries[0].path, ".lf/scratch/note.md");
             let changes = super::task_changes("FILES-1", "parent", None).unwrap();
             assert_eq!(changes.base_commit, pr.base_commit);
             assert_eq!(changes.scratch, [".lf/scratch/note.md"]);
-            let conflict = super::task_save(
-                &record,
+            let conflict = files::workspace_file_save(
+                &record.path,
                 ".lf/scratch/note.md",
                 file.revision.as_deref().unwrap(),
                 "stale",
@@ -1092,15 +1097,18 @@ fn task_without_a_local_checkout_never_reads_a_local_path() {
     );
 }
 
+fn task_checkout_fixture(worktree: &std::path::Path) -> TaskCheckout {
+    TaskCheckout {
+        issue_identifier: "TEST-1".into(),
+        task_id: WorkId::new(),
+        worktree: worktree.to_owned(),
+    }
+}
+
 #[test]
 fn task_changes_offer_first_parent_commits_without_merges() {
     let repo = tempfile::tempdir().unwrap();
-    let git = |args: &[&str]| {
-        super::git_output(repo.path(), args)
-            .unwrap()
-            .trim()
-            .to_string()
-    };
+    let git = |args: &[&str]| git_output(repo.path(), args).unwrap().trim().to_string();
     let commit = |file: &str, subject: &str| {
         std::fs::write(repo.path().join(file), subject).unwrap();
         git(&["add", "."]);
@@ -1119,17 +1127,9 @@ fn task_changes_offer_first_parent_commits_without_merges() {
     git(&["merge", "-q", "--no-edit", "main"]);
     let merge = git(&["rev-parse", "HEAD"]);
     let after = commit("task.txt", "lf implement: after");
-    let id = TaskId::new();
-    let changes = super::snapshot::changes_snapshot(super::TaskComparison {
-        checkout: super::TaskWorkspace {
-            issue_identifier: "TEST-1",
-            task_id: &id,
-            worktree: repo.path(),
-        },
-        base_commit: &base,
-        head_commit: None,
-    })
-    .unwrap();
+    let checkout = task_checkout_fixture(repo.path());
+    let comparison = TaskComparison::from_checkout(&checkout, &base, None);
+    let changes = super::snapshot::changes_snapshot(comparison).unwrap();
     // Neither the merge nor main's commit is offered; the commit after the
     // merge compares against the merge, so it cannot fold into `before`.
     assert_eq!(
@@ -1152,12 +1152,7 @@ fn task_changes_offer_first_parent_commits_without_merges() {
 #[test]
 fn task_changes_count_each_files_stops_before_any_patch_is_read() {
     let repo = tempfile::tempdir().unwrap();
-    let git = |args: &[&str]| {
-        super::git_output(repo.path(), args)
-            .unwrap()
-            .trim()
-            .to_string()
-    };
+    let git = |args: &[&str]| git_output(repo.path(), args).unwrap().trim().to_string();
     let lines = |numbers: &[&str]| numbers.join("\n") + "\n";
     git(&["init", "-q", "-b", "main"]);
     git(&["config", "user.name", "Test"]);
@@ -1188,17 +1183,9 @@ fn task_changes_count_each_files_stops_before_any_patch_is_read() {
     git(&["add", "binary.bin"]);
     file("new.txt", &lines(&["a", "b", "c"]));
     file("empty.txt", "");
-    let id = TaskId::new();
-    let changes = super::snapshot::changes_snapshot(super::TaskComparison {
-        checkout: super::TaskWorkspace {
-            issue_identifier: "TEST-1",
-            task_id: &id,
-            worktree: repo.path(),
-        },
-        base_commit: &base,
-        head_commit: None,
-    })
-    .unwrap();
+    let checkout = task_checkout_fixture(repo.path());
+    let comparison = TaskComparison::from_checkout(&checkout, &base, None);
+    let changes = super::snapshot::changes_snapshot(comparison).unwrap();
     let counts = changes
         .files
         .iter()
@@ -1217,19 +1204,7 @@ fn task_changes_count_each_files_stops_before_any_patch_is_read() {
         ])
     );
     // The Diff's patch holds the same stops; Swift parses the checked-in copy.
-    let diff = super::snapshot::diff_snapshot(
-        super::TaskComparison {
-            checkout: super::TaskWorkspace {
-                issue_identifier: "TEST-1",
-                task_id: &id,
-                worktree: repo.path(),
-            },
-            base_commit: &base,
-            head_commit: None,
-        },
-        None,
-    )
-    .unwrap();
+    let diff = super::snapshot::diff_snapshot(comparison, None).unwrap();
     let nonzero = counts
         .iter()
         .filter(|(_, count)| **count > 0)
@@ -1270,12 +1245,7 @@ fn task_changes_count_each_files_stops_before_any_patch_is_read() {
 #[test]
 fn task_files_compare_net_parent_head_and_revisioned_drafts() {
     let repo = tempfile::tempdir().unwrap();
-    let git = |args: &[&str]| {
-        super::git_output(repo.path(), args)
-            .unwrap()
-            .trim()
-            .to_string()
-    };
+    let git = |args: &[&str]| git_output(repo.path(), args).unwrap().trim().to_string();
     git(&["init", "-q", "-b", "main"]);
     let commit = || {
         git(&[
@@ -1305,17 +1275,9 @@ fn task_files_compare_net_parent_head_and_revisioned_drafts() {
         "\u{feff}notes\r\n",
     )
     .unwrap();
-    let id = TaskId::new();
-    let workspace = super::TaskComparison {
-        checkout: super::TaskWorkspace {
-            issue_identifier: "TEST-1",
-            task_id: &id,
-            worktree: repo.path(),
-        },
-        base_commit: &parent,
-        head_commit: None,
-    };
-    let changes = super::snapshot::changes_snapshot(workspace).unwrap();
+    let checkout = task_checkout_fixture(repo.path());
+    let comparison = TaskComparison::from_checkout(&checkout, &parent, None);
+    let changes = super::snapshot::changes_snapshot(comparison).unwrap();
     assert!(!changes
         .files
         .iter()
@@ -1327,13 +1289,10 @@ fn task_files_compare_net_parent_head_and_revisioned_drafts() {
         .unwrap();
     assert_eq!(renamed.old_path.as_deref(), Some("old.txt"));
     assert_eq!(changes.scratch, [".lf/scratch/nested/notes.md"]);
-    let patch = super::snapshot::diff_snapshot(workspace, Some("new.txt")).unwrap();
+    let patch = super::snapshot::diff_snapshot(comparison, Some("new.txt")).unwrap();
     assert!(patch.patch.contains("rename from old.txt"));
-    let head = super::resolve_file_base(repo.path(), &parent, "head").unwrap();
-    let committed = super::TaskComparison {
-        head_commit: Some(&head),
-        ..workspace
-    };
+    let head = files::resolve_file_base(repo.path(), &parent, "head").unwrap();
+    let committed = TaskComparison::from_checkout(&checkout, &parent, Some(&head));
     let committed_files = super::snapshot::changes_snapshot(committed).unwrap();
     assert_eq!(
         committed_files.commits,
@@ -1357,30 +1316,23 @@ fn task_files_compare_net_parent_head_and_revisioned_drafts() {
         .patch
         .contains(".lf/scratch/nested/notes.md"));
     assert_eq!(committed_patch.head_commit.as_deref(), Some(head.as_str()));
-    let head_changes = super::snapshot::changes_snapshot(super::TaskComparison {
-        base_commit: &head,
-        ..workspace
-    })
-    .unwrap();
+    let head_comparison = TaskComparison::from_checkout(&checkout, &head, None);
+    let head_changes = super::snapshot::changes_snapshot(head_comparison).unwrap();
     assert!(head_changes
         .files
         .iter()
         .any(|file| file.path == "cancelled.txt"));
     assert!(!head_changes.files.iter().any(|file| file.path == "new.txt"));
-    let file =
-        super::file_snapshot(workspace.checkout, ".lf/scratch/nested/notes.md", None).unwrap();
-    assert_eq!(file.content.as_deref(), Some("\u{feff}notes\r\n"));
-    assert_eq!(file.revision.as_ref().unwrap().len(), 64);
-    let draft = super::snapshot::draft_snapshot(workspace, "new.txt", "local draft\n").unwrap();
+    let draft = super::snapshot::draft_snapshot(comparison, "new.txt", "local draft\n").unwrap();
     assert!(draft.patch.contains("--- a/old.txt\n+++ b/new.txt\n"));
     assert!(draft.patch.contains("-rename me"));
     assert!(draft.patch.contains("+local draft"));
     let quoted =
-        super::snapshot::draft_snapshot(workspace, "new.txt", "Binary files differ\n").unwrap();
+        super::snapshot::draft_snapshot(comparison, "new.txt", "Binary files differ\n").unwrap();
     assert!(!quoted.binary);
     std::fs::write(repo.path().join("new.txt"), "Binary files differ\n").unwrap();
     assert!(
-        !super::snapshot::diff_snapshot(workspace, Some("new.txt"))
+        !super::snapshot::diff_snapshot(comparison, Some("new.txt"))
             .unwrap()
             .binary
     );
@@ -1388,149 +1340,6 @@ fn task_files_compare_net_parent_head_and_revisioned_drafts() {
     assert_eq!(
         std::fs::read_to_string(repo.path().join("new.txt")).unwrap(),
         "rename me\n"
-    );
-    assert_eq!(
-        super::file_snapshot(workspace.checkout, "gone", None)
-            .unwrap()
-            .state,
-        super::TaskFileState::Missing
-    );
-    for (bytes, state) in [
-        (vec![0], super::TaskFileState::Binary),
-        (vec![255], super::TaskFileState::UnsupportedEncoding),
-        (vec![b'a'; 1_000_001], super::TaskFileState::Truncated),
-    ] {
-        std::fs::write(repo.path().join("edge"), bytes).unwrap();
-        let file = super::file_snapshot(workspace.checkout, "edge", None).unwrap();
-        assert_eq!(file.state, state);
-        assert!(file.content.is_none());
-        assert!(file.revision.is_none());
-    }
-    assert!(super::file_snapshot(workspace.checkout, "../outside", None).is_err());
-    #[cfg(unix)]
-    {
-        let before = super::file_snapshot(workspace.checkout, "new.txt", None).unwrap();
-        assert!(before.read_only_reason.is_none());
-        std::fs::rename(repo.path().join("new.txt"), repo.path().join("target.txt")).unwrap();
-        std::os::unix::fs::symlink("target.txt", repo.path().join("new.txt")).unwrap();
-        let after = super::file_snapshot(workspace.checkout, "new.txt", None).unwrap();
-        assert_eq!(before.revision, after.revision);
-        assert_eq!(before.content, after.content);
-        assert!(after.read_only_reason.is_some());
-        std::os::unix::fs::symlink("nested", repo.path().join(".lf/scratch/alias")).unwrap();
-        let nested =
-            super::file_snapshot(workspace.checkout, ".lf/scratch/alias/notes.md", None).unwrap();
-        assert_eq!(nested.content, file.content);
-        assert!(nested.read_only_reason.is_some());
-        let outside = tempfile::tempdir().unwrap();
-        std::fs::write(outside.path().join("private"), "outside").unwrap();
-        std::os::unix::fs::symlink(outside.path(), repo.path().join(".lf/scratch/link")).unwrap();
-        assert_eq!(
-            crate::git::scratch::paths(repo.path()).unwrap().0,
-            [".lf/scratch/nested/notes.md"]
-        );
-        assert!(
-            super::file_snapshot(workspace.checkout, ".lf/scratch/link/private", None).is_err()
-        );
-    }
-}
-
-#[test]
-fn task_files_read_committed_versions_and_carry_binary_bytes() {
-    use base64::Engine as _;
-    let repo = tempfile::tempdir().unwrap();
-    let git = |args: &[&str]| {
-        super::git_output(repo.path(), args)
-            .unwrap()
-            .trim()
-            .to_string()
-    };
-    git(&["init", "-q", "-b", "main"]);
-    let image = [b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".as_slice(), &[7; 1_500_000]].concat();
-    std::fs::write(repo.path().join("notes.md"), "first\n").unwrap();
-    std::fs::write(repo.path().join("image.png"), &image).unwrap();
-    let page_cap = 256 * 1024;
-    let html = "x".repeat(page_cap);
-    std::fs::write(repo.path().join("review.html"), &html).unwrap();
-    git(&["add", "."]);
-    git(&[
-        "-c",
-        "user.name=Test",
-        "-c",
-        "user.email=test@example.com",
-        "commit",
-        "-qm",
-        "fixture",
-    ]);
-    let parent = git(&["rev-parse", "HEAD"]);
-    std::fs::write(repo.path().join("notes.md"), "second\n").unwrap();
-    std::fs::remove_file(repo.path().join("image.png")).unwrap();
-    let id = TaskId::new();
-    let workspace = super::TaskWorkspace {
-        issue_identifier: "TEST-1",
-        task_id: &id,
-        worktree: repo.path(),
-    };
-
-    let old =
-        super::snapshot::committed_file_snapshot(workspace, &parent, "notes.md", None).unwrap();
-    assert_eq!(old.content.as_deref(), Some("first\n"));
-    assert_eq!(old.state, super::TaskFileState::Text);
-    assert_eq!(
-        old.read_only_reason.as_deref(),
-        Some("A committed version is read-only.")
-    );
-    let current = super::file_snapshot(workspace, "notes.md", None).unwrap();
-    assert_eq!(current.content.as_deref(), Some("second\n"));
-    assert!(current.read_only_reason.is_none());
-
-    // A binary file past the 1 MB text limit still carries its bytes, at a commit and on disk.
-    let committed =
-        super::snapshot::committed_file_snapshot(workspace, &parent, "image.png", None).unwrap();
-    assert_eq!(committed.state, super::TaskFileState::Binary);
-    assert_eq!(committed.size_bytes, image.len() as u64);
-    let decoded = base64::engine::general_purpose::STANDARD
-        .decode(committed.data.unwrap())
-        .unwrap();
-    assert_eq!(decoded, image);
-    assert_eq!(
-        super::file_snapshot(workspace, "image.png", None)
-            .unwrap()
-            .state,
-        super::TaskFileState::Missing
-    );
-    std::fs::write(repo.path().join("image.png"), &image).unwrap();
-    let on_disk = super::file_snapshot(workspace, "image.png", None).unwrap();
-    assert_eq!(on_disk.state, super::TaskFileState::Binary);
-    assert_eq!(
-        on_disk.data,
-        Some(base64::engine::general_purpose::STANDARD.encode(&image))
-    );
-
-    for at in [None, Some(parent.as_str())] {
-        let read = |path, cap| match at {
-            Some(commit) => super::snapshot::committed_file_snapshot(workspace, commit, path, cap),
-            None => super::file_snapshot(workspace, path, cap),
-        };
-        let exact = read("review.html", Some(page_cap)).unwrap();
-        assert_eq!(exact.content.as_deref(), Some(html.as_str()));
-        for (path, cap, size) in [
-            ("review.html", page_cap - 1, page_cap),
-            ("image.png", page_cap, image.len()),
-        ] {
-            let capped = read(path, Some(cap)).unwrap();
-            assert_eq!(capped.state, super::TaskFileState::Truncated);
-            assert_eq!(capped.size_bytes, size as u64);
-            assert!(capped.content.is_none() && capped.data.is_none() && capped.revision.is_none());
-        }
-    }
-
-    let absent =
-        super::snapshot::committed_file_snapshot(workspace, &parent, "new.md", None).unwrap();
-    assert_eq!(absent.state, super::TaskFileState::Missing);
-    assert!(absent.data.is_none());
-    assert!(
-        super::snapshot::committed_file_snapshot(workspace, &parent, "../outside", None).is_err()
     );
 }
 
@@ -2108,11 +1917,7 @@ fn deleted_task_status_requires_explicit_history_lookup() {
                 let status = super::task_status(&repo, Some("HISTORY-1"), |_| false).unwrap();
                 let snapshot = status.execution.as_ref().unwrap();
                 assert_eq!(
-                    super::task_status(&repo, Some(&snapshot.task_id), |_| false).unwrap(),
-                    status
-                );
-                assert_eq!(
-                    super::task_status(&repo, Some(&snapshot.task_id), |_| false).unwrap(),
+                    super::task_status(&repo, Some(snapshot.task_id.as_str()), |_| false).unwrap(),
                     status
                 );
                 assert_eq!(snapshot.status, TaskState::Done);
@@ -2272,7 +2077,7 @@ async fn stacking_is_idempotent_and_preserves_history() {
         .unwrap()
         .unwrap();
     let mut parent_task = fixture.task.clone();
-    parent_task.id = TaskId::new();
+    parent_task.id = WorkId::new();
     parent_task.tracker_id = Some(LinearIssueId::new("stack-parent-issue").unwrap());
     parent_task.identifier = "STACK-2".into();
     parent_task.worktree = Some(repo.path().join("parent"));
@@ -2337,7 +2142,7 @@ async fn stacking_is_idempotent_and_preserves_history() {
 
     let current = store.get_task(&fixture.task.id).await.unwrap().unwrap();
     let mut next_task = parent_task.clone();
-    next_task.id = TaskId::new();
+    next_task.id = WorkId::new();
     next_task.tracker_id = None;
     next_task.branch = "test/next-parent".into();
     next_task.workspace_slug = "next-parent".into();
@@ -2397,7 +2202,7 @@ async fn stacking_retry_keeps_a_merged_parent_without_republishing_its_branch() 
     pr.merge_commit = Some(repo.head_sha());
     parent.store.update_task_pr(&pr).await.unwrap();
     let child = Task {
-        id: TaskId::new(),
+        id: WorkId::new(),
         parent_pr_id: Some(pr.id.clone()),
         ..parent.task.clone()
     };
@@ -2734,7 +2539,7 @@ async fn task_preparation_stacks_on_an_unpushed_parent_branch_without_a_pr() {
     )
     .unwrap();
     let child = Task {
-        id: TaskId::new(),
+        id: WorkId::new(),
         ..parent.task.clone()
     };
     let options = super::TaskProcessOptions {
@@ -2818,7 +2623,7 @@ async fn task_preparation_stacks_on_a_placed_parent_with_an_abandoned_pr() {
     previous.abandoned_at = Some(previous.created_at);
     parent.store.update_task_pr(&previous).await.unwrap();
     let child = Task {
-        id: TaskId::new(),
+        id: WorkId::new(),
         ..parent.task.clone()
     };
     let prepared = super::prepare_task_placement(
@@ -2895,7 +2700,7 @@ async fn task_preparation_stacks_without_moving_a_published_parents_merge_reques
     let local_tip = repo.head_sha();
     repo.checkout("main");
     let child = Task {
-        id: TaskId::new(),
+        id: WorkId::new(),
         ..parent.task.clone()
     };
     let prepared = super::prepare_task_placement(
@@ -3081,7 +2886,7 @@ esac
             std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         let child = Task {
-            id: TaskId::new(),
+            id: WorkId::new(),
             ..parent.task.clone()
         };
         let prepared = super::prepare_task_placement(
@@ -3184,7 +2989,7 @@ async fn task_preparation_stacks_on_origin_when_the_parent_branch_diverged() {
     repo.commit("Local parent work");
     repo.checkout("main");
     let child = Task {
-        id: TaskId::new(),
+        id: WorkId::new(),
         ..parent.task.clone()
     };
     let options = super::TaskProcessOptions {
@@ -3523,7 +3328,7 @@ fn abandoning_children_waits_for_live_work_but_not_an_idle_conversation() {
     ledger.set_db_path(fixture.database_path.clone());
     let store = &fixture.store;
     let mut parent = fixture.task.clone();
-    parent.id = TaskId::new();
+    parent.id = WorkId::new();
     parent.tracker_id = None;
     store.sqlite.seed_unplaced_task(&parent);
     let conn = rusqlite::Connection::open(&fixture.database_path).unwrap();
@@ -3549,7 +3354,7 @@ fn abandoning_children_waits_for_live_work_but_not_an_idle_conversation() {
             .task_completion_pending(&parent.id)
             .unwrap()
             .is_none());
-        error.message
+        error.to_string()
     };
     let worktree = fixture.task.worktree.as_ref().unwrap().to_string_lossy();
     let live = store
@@ -3673,7 +3478,7 @@ async fn a_completion_refused_inside_the_transaction_is_a_conflict() {
     let conflict = |error| crate::engine::Error::written(&anyhow::Error::from(error));
     let pr = conflict(complete());
     assert_eq!(pr.code, crate::engine::ErrorCode::Conflict);
-    assert!(pr.message.contains("verified merge"));
+    assert!(pr.to_string().contains("verified merge"));
     let conn = rusqlite::Connection::open(&fixture.database_path).unwrap();
     conn.execute(
         "DELETE FROM pull_requests WHERE task_id=?1",
@@ -3681,14 +3486,14 @@ async fn a_completion_refused_inside_the_transaction_is_a_conflict() {
     )
     .unwrap();
     let mut child = fixture.task.clone();
-    child.id = TaskId::new();
+    child.id = WorkId::new();
     child.identifier = "RACE-2".into();
     child.tracker_id = None;
     child.parent_task_id = Some(fixture.task.id.clone());
     fixture.store.sqlite.seed_unplaced_task(&child);
     let refused = conflict(complete());
     assert_eq!(refused.code, crate::engine::ErrorCode::Conflict);
-    assert!(refused.message.contains("open children"));
+    assert!(refused.to_string().contains("open children"));
     assert_eq!(
         fixture.store.work_status(&fixture.work).await.unwrap(),
         WorkStatus::Ready

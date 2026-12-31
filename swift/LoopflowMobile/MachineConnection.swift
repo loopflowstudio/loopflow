@@ -139,7 +139,7 @@ final class MachineSocket: ServerCarrier, TerminalCarrier {
 
     private func connectionError(_ error: any Error) -> any Error {
         if Task.isCancelled { return CancellationError() }
-        if timedOut { return RegistryQueryError(ServerLink.unanswered) }
+        if timedOut { return RegistryQueryError(lost: .unanswered) }
         if let response = socket.response as? HTTPURLResponse, response.statusCode == 403 {
             #if targetEnvironment(simulator)
             return RegistryQueryError("Connect from a different device signed in to the Machine owner’s Tailscale account. A Simulator on the Machine itself shares its identity and cannot use this connection.")
@@ -147,7 +147,7 @@ final class MachineSocket: ServerCarrier, TerminalCarrier {
             return RegistryQueryError("Connect with the Machine owner’s Tailscale account, then try again.")
             #endif
         }
-        if closed { return RegistryQueryError(ServerLink.disconnected) }
+        if closed { return RegistryQueryError(lost: .disconnected) }
         return error
     }
 }
@@ -163,7 +163,7 @@ extension MachineSocket {
             try await socket.send(try JSONEncoder().encode(ServerClientMessage.attach(ticket: ticket)))
             switch try ServerMessage(line: try await socket.receiveText()) {
             case .bridged: return socket
-            case .error(_, let code, let message, let data, _): throw ServerError(code: code, message: message, data: data)
+            case .error(_, let error): throw error
             default: throw RegistryQueryError("The Machine did not attach the Session")
             }
         } catch { socket.close(); throw error }
@@ -190,7 +190,7 @@ extension ServerEndpoint {
 }
 
 public func machineConnectionMessage(_ error: any Error) -> FailureText {
-    if error is RegistryQueryError || error is ServerError { return FailureText(error) }
+    if let structured = error as? any StructuredError { return structured.failure }
     if let error = error as? URLError {
         switch error.code {
         case .cannotFindHost, .dnsLookupFailed:

@@ -105,7 +105,7 @@ struct LoopflowApp: App {
     @Environment(\.openWindow) private var openWindow
     @State private var snapshotError: String?
     @State private var showSnapshotError = false
-    @State private var openingError: String?
+    @State private var openingError: FailureText?
     @State private var linkRequest = 0
     @State private var didOpenCaptureView = false
     @State private var didSelectLaunchRepo = false
@@ -251,7 +251,7 @@ struct LoopflowApp: App {
         } catch is CancellationError {
             return
         } catch {
-            workWindow.notices.post(Notice(error.localizedDescription))
+            workWindow.notices.post(Notice("Repository couldn’t be opened", failure: FailureText(error)))
         }
     }
 
@@ -297,7 +297,7 @@ struct LoopflowApp: App {
     @MainActor
     private func reportOpeningError(_ error: Error) {
         guard !(error is CancellationError) else { return }
-        openingError = error.localizedDescription
+        openingError = FailureText(error)
         openWindow(id: "open-work")
     }
 
@@ -338,13 +338,13 @@ private struct ConsoleCommands: Commands {
 }
 
 private struct WorkspaceOpeningFeedback: View {
-    @Binding var error: String?
+    @Binding var error: FailureText?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         VStack(alignment: .leading) {
             if let error {
-                InlineCallout("Work did not open.", machine: error, tone: .failure) {
+                InlineCallout("Work did not open.", failure: error) {
                     Button("OK") { self.error = nil; dismiss() }
                 }
             } else {
@@ -370,7 +370,8 @@ struct AppAppearance: ViewModifier {
         content
             // Work and Repositories draw their window headers through the top safe area.
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if !appearance.editing, let notice = appearance.readFailure ?? appearance.failure ?? appearance.themeNotice?.summary {
+                if !appearance.editing,
+                   let notice = (appearance.readFailure ?? appearance.failure)?.line ?? appearance.themeNotice?.summary {
                     HStack {
                         Text(verbatim: notice).font(Typography.meta).lineLimit(1)
                         // After a failed read, choosing again would send the request that just failed.

@@ -1,9 +1,12 @@
 //! The transactional planning writer for local edits, tracker facts and hub exchange.
+use super::tracker_actions::{self, ActionOwner};
 use super::work_detail::work_kind_sql;
 use crate::planning_sync::TrackerKind;
 use crate::work::edit::WorkEdit;
 use crate::{StoreError, StoreResult};
-use loopflow_model::plan::{CommentContent, Disposition, WorkValue};
+use loopflow_model::durable::{DurableDataError, MemoryId, ProjectId};
+use loopflow_model::id::{WaveId, WorkId};
+use loopflow_model::plan::{CommentContent, CommentId, Disposition, WorkValue};
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -20,14 +23,6 @@ pub enum WriteOrigin {
     Spoke(Option<TrackerKind>),
 }
 
-pub(crate) const WORK_TABLES: [&str; 5] = [
-    "waves",
-    "projects",
-    "tasks",
-    "task_comments",
-    "work_memories",
-];
-
 // Tracker adapters carry the project separately from Task parentage.
 pub(super) fn task_parent_sql(id: &str) -> String {
     format!(
@@ -36,42 +31,96 @@ pub(super) fn task_parent_sql(id: &str) -> String {
     )
 }
 
-// SQL ownership is private to the writer. Callers address fields by their
-// typed variant and target, without another public object/kind model.
-pub(crate) fn table(value: &WorkValue) -> &'static str {
-    match value {
-        WorkValue::WaveName(_) | WorkValue::WaveParent(_) | WorkValue::WaveRetired(_) => "waves",
-        WorkValue::MemoryOwner(_)
-        | WorkValue::MemoryText(_)
-        | WorkValue::MemorySource(_)
-        | WorkValue::MemoryCreatedAt(_)
-        | WorkValue::MemoryRetiredAt(_) => "work_memories",
-        WorkValue::ProjectWave(_)
-        | WorkValue::ProjectLinearId(_)
-        | WorkValue::ProjectSlug(_)
-        | WorkValue::ProjectName(_)
-        | WorkValue::ProjectSummary(_)
-        | WorkValue::ProjectDescription(_)
-        | WorkValue::ProjectStatus(_)
-        | WorkValue::ProjectRank(_)
-        | WorkValue::ProjectInitiatives(_)
-        | WorkValue::ProjectTeams(_) => "projects",
-        WorkValue::TaskProject(_)
-        | WorkValue::TaskParent(_)
-        | WorkValue::TaskLinearId(_)
-        | WorkValue::TaskIdentifier(_)
-        | WorkValue::TaskTitle(_)
-        | WorkValue::TaskDescription(_)
-        | WorkValue::TaskRank(_)
-        | WorkValue::TaskAssignee(_)
-        | WorkValue::TaskDueDate(_)
-        | WorkValue::TaskDeletedAt(_)
-        | WorkValue::TaskUrl(_)
-        | WorkValue::TaskBranch(_)
-        | WorkValue::TaskTeam(_)
-        | WorkValue::TaskPullRequest(_)
-        | WorkValue::Disposition(_) => "tasks",
-        WorkValue::CommentTask(_) | WorkValue::CommentContent(_) => "task_comments",
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum RecordTarget {
+    Wave(WaveId),
+    Project(ProjectId),
+    Task(WorkId),
+    Comment(CommentId),
+    Memory(MemoryId),
+}
+
+fn invalid_data(error: DurableDataError) -> StoreError {
+    StoreError::InvalidData(error.to_string())
+}
+
+impl RecordTarget {
+    fn parse(id: &str, value: &WorkValue) -> StoreResult<Self> {
+        Ok(match value {
+            WorkValue::WaveName(_) | WorkValue::WaveParent(_) | WorkValue::WaveRetired(_) => {
+                Self::Wave(WaveId::parse(id)?)
+            }
+            WorkValue::MemoryOwner(_)
+            | WorkValue::MemoryText(_)
+            | WorkValue::MemorySource(_)
+            | WorkValue::MemoryCreatedAt(_)
+            | WorkValue::MemoryRetiredAt(_) => {
+                Self::Memory(MemoryId::parse(id).map_err(invalid_data)?)
+            }
+            WorkValue::ProjectWave(_)
+            | WorkValue::ProjectLinearId(_)
+            | WorkValue::ProjectSlug(_)
+            | WorkValue::ProjectName(_)
+            | WorkValue::ProjectSummary(_)
+            | WorkValue::ProjectDescription(_)
+            | WorkValue::ProjectStatus(_)
+            | WorkValue::ProjectRank(_)
+            | WorkValue::ProjectInitiatives(_)
+            | WorkValue::ProjectTeams(_) => {
+                Self::Project(ProjectId::parse(id).map_err(invalid_data)?)
+            }
+            WorkValue::TaskProject(_)
+            | WorkValue::TaskParent(_)
+            | WorkValue::TaskLinearId(_)
+            | WorkValue::TaskIdentifier(_)
+            | WorkValue::TaskTitle(_)
+            | WorkValue::TaskDescription(_)
+            | WorkValue::TaskRank(_)
+            | WorkValue::TaskAssignee(_)
+            | WorkValue::TaskDueDate(_)
+            | WorkValue::TaskDeletedAt(_)
+            | WorkValue::TaskUrl(_)
+            | WorkValue::TaskBranch(_)
+            | WorkValue::TaskTeam(_)
+            | WorkValue::TaskPullRequest(_)
+            | WorkValue::Disposition(_) => Self::Task(WorkId::parse(id)?),
+            WorkValue::CommentTask(_) | WorkValue::CommentContent(_) => {
+                Self::Comment(CommentId::parse(id).map_err(invalid_data)?)
+            }
+        })
+    }
+
+    // Insert foreign-key parents first, then order each kind by canonical ID.
+    fn key(&self) -> (u8, &str) {
+        match self {
+            Self::Wave(id) => (0, id.as_str()),
+            Self::Project(id) => (1, id.as_str()),
+            Self::Task(id) => (2, id.as_str()),
+            Self::Comment(id) => (3, id.as_str()),
+            Self::Memory(id) => (4, id.as_str()),
+        }
+    }
+
+    fn table(&self) -> &'static str {
+        match self {
+            Self::Wave(_) => "waves",
+            Self::Project(_) => "projects",
+            Self::Task(_) => "tasks",
+            Self::Comment(_) => "task_comments",
+            Self::Memory(_) => "work_memories",
+        }
+    }
+}
+
+impl Ord for RecordTarget {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.key().cmp(&other.key())
+    }
+}
+
+impl PartialOrd for RecordTarget {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
     }
 }
 
@@ -116,9 +165,10 @@ fn column(value: &WorkValue) -> &'static str {
     }
 }
 
-pub(crate) fn read(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<WorkValue>> {
-    let values = match table {
-        "waves" => read_record(conn,
+pub(super) fn read(conn: &Connection, target: &RecordTarget) -> StoreResult<Vec<WorkValue>> {
+    let (_, id) = target.key();
+    let values = match target {
+        RecordTarget::Wave(_) => read_record(conn,
             "SELECT short_name,NULLIF(parent_task_id,repository_id),abandoned_at
              FROM tasks WHERE id=?1", id, |row| {
                 let mut fields = vec![
@@ -130,7 +180,7 @@ pub(crate) fn read(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<
                 }
                 Ok(fields)
         }),
-        "projects" => read_record(conn, "SELECT wave_id,external_project_id,project_slug,project_name,project_summary,description,status,planning_rank,planning_initiatives,planning_teams FROM projects WHERE id=?1", id, |row| {
+        RecordTarget::Project(_) => read_record(conn, "SELECT wave_id,external_project_id,project_slug,project_name,project_summary,description,status,planning_rank,planning_initiatives,planning_teams FROM projects WHERE id=?1", id, |row| {
                     Ok(vec![
                         WorkValue::ProjectWave(row.get(0)?),
                         WorkValue::ProjectLinearId(row.get(1)?),
@@ -148,7 +198,7 @@ pub(crate) fn read(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<
                         WorkValue::ProjectTeams(serde_json::from_str(&row.get::<_, String>(9)?)?),
                     ])
         }),
-        "tasks" => read_record(conn, &format!(
+        RecordTarget::Task(_) => read_record(conn, &format!(
             "SELECT project_id,external_issue_id,issue_identifier,issue_title,issue_description,
                     planning_rank,planning_assignee,planning_due_date,planning_deleted_at,
                     planning_url,planning_branch_name,planning_team_id,planning_state,
@@ -181,7 +231,7 @@ pub(crate) fn read(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<
                     }
                     Ok(fields)
         }),
-        "task_comments" => read_record(conn, "SELECT task_id,body,author,created_at FROM task_comments WHERE id=?1", id, |row| {
+        RecordTarget::Comment(_) => read_record(conn, "SELECT task_id,body,author,created_at FROM task_comments WHERE id=?1", id, |row| {
                     Ok(vec![
                         WorkValue::CommentTask(row.get(0)?),
                         WorkValue::CommentContent(CommentContent {
@@ -191,7 +241,7 @@ pub(crate) fn read(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<
                         }),
                     ])
         }),
-        "work_memories" => read_record(conn, "SELECT owner_id,repo,body,source,created_at,retired_at
+        RecordTarget::Memory(_) => read_record(conn, "SELECT owner_id,repo,body,source,created_at,retired_at
             FROM work_memories WHERE id=?1", id, |row| {
             let owner = super::work_memories::saved_owner(conn, &row.get::<_, String>(1)?, row.get(0)?)?;
             Ok(vec![
@@ -202,7 +252,6 @@ pub(crate) fn read(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<
                 WorkValue::MemoryRetiredAt(row.get(5)?),
             ])
         }),
-        _ => Err(StoreError::InvalidData("unknown Work table".into())),
     }?;
     for value in &values {
         crate::work::edit::validate(value)?;
@@ -224,20 +273,21 @@ fn read_record(
 /// A tracker learns the fields of a new record from its creation action.
 fn write_record(
     conn: &Connection,
-    table: &str,
-    id: &str,
-    fields: &[&WorkValue],
+    target: &RecordTarget,
+    fields: &[WorkValue],
     origin: WriteOrigin,
     created: bool,
 ) -> StoreResult<bool> {
-    let before = read(conn, table, id)?;
+    let table = target.table();
+    let (_, id) = target.key();
+    let before = read(conn, target)?;
     let publication = before.iter().find_map(|field| match field {
         WorkValue::TaskPullRequest(pr) => Some(pr),
         _ => None,
     });
     let mut columns = BTreeMap::new();
     let mut changes = Vec::new();
-    for &edit in fields {
+    for edit in fields {
         crate::work::edit::validate(edit)?;
         if before.contains(edit)
             || matches!(edit, WorkValue::TaskPullRequest(pr) if pr.loses_merge_time_from(publication))
@@ -245,7 +295,7 @@ fn write_record(
             continue;
         }
         if let WorkValue::TaskParent(Some(parent)) | WorkValue::WaveParent(Some(parent)) = edit {
-            if let Some(refusal) = parent_refusal(conn, id, parent)? {
+            if let Some(refusal) = parent_refusal(conn, id, parent.as_str())? {
                 // Nobody is there to hear a tracker's or another Machine's
                 // parent refused: the Task keeps the parent it has.
                 if origin != WriteOrigin::Tracker {
@@ -288,10 +338,11 @@ fn write_record(
             }
         }
     }
-    let previous_identifier = if table == "tasks" && columns.contains_key("issue_identifier") {
-        super::children::short_task_id(conn, &loopflow_model::durable::TaskId::from_raw(id))?
-    } else {
-        None
+    let previous_identifier = match target {
+        RecordTarget::Task(task) if columns.contains_key("issue_identifier") => {
+            Some((task, super::children::short_task_id(conn, task)?))
+        }
+        _ => None,
     };
     let changed = !columns.is_empty();
     if changed {
@@ -362,17 +413,15 @@ fn write_record(
     if changed && (table == "waves" || mirrored_disposition) {
         save_released_wave(conn, id)?;
     }
-    if table == "projects" && (changed || created || origin == WriteOrigin::Tracker) {
-        save_project_work(conn, id, &before, &columns, origin)?;
+    if let Some((task, previous)) = previous_identifier {
+        super::sessions::repair_task_titles_in(conn, task, previous.as_deref())?;
     }
-    if table == "tasks" && columns.contains_key("issue_identifier") {
-        super::sessions::repair_task_titles_in(
-            conn,
-            &loopflow_model::durable::TaskId::from_raw(id),
-            previous_identifier.as_deref(),
-        )?;
+    let refresh_project =
+        matches!(target, RecordTarget::Project(_)) && origin == WriteOrigin::Tracker;
+    if !changed && !created && !refresh_project {
+        return Ok(false);
     }
-    if changed || created {
+    if !matches!(target, RecordTarget::Project(_)) {
         if table == "work_memories" && !created {
             conn.prepare_cached(
                 "UPDATE work_memories SET updated_at=MAX(created_at,unixepoch()) WHERE id=?1",
@@ -381,9 +430,49 @@ fn write_record(
         }
         record_change(conn, table, id, &changes, origin, created)?;
     }
+
+    let mut current = changes.iter().rev().copied().chain(before.iter());
+    let send = matches!(origin, WriteOrigin::Local | WriteOrigin::Spoke(Some(_)));
+    let (owner, comment) = match target {
+        RecordTarget::Project(project) => {
+            let work = current
+                .find_map(|value| match value {
+                    WorkValue::ProjectWave(work) => Some(work),
+                    _ => None,
+                })
+                .ok_or_else(missing_identity)?;
+            // Only the held Project writes through to the Work. Released
+            // Projects still send edits to their trackers.
+            let wave = WaveId::parse(work.as_str())?;
+            if super::children::held_wave_project_in(conn, &wave)?.as_ref() == Some(project) {
+                save_project_work(conn, id, &wave, &before, &columns, origin)?;
+                record_change(conn, "tasks", work.as_str(), &changes, origin, false)?;
+            }
+            if !send || created {
+                return Ok(changed);
+            }
+            (ActionOwner::Project(work.clone()), None)
+        }
+        _ if !send => return Ok(changed),
+        RecordTarget::Task(task) => (ActionOwner::Task(task.clone()), None),
+        RecordTarget::Comment(comment) => {
+            let task = current
+                .find_map(|value| match value {
+                    WorkValue::CommentTask(task) => Some(task),
+                    _ => None,
+                })
+                .ok_or_else(missing_identity)?;
+            // The insert already stored the new comment's content.
+            if created {
+                changes = fields.iter().collect();
+            }
+            (ActionOwner::Task(task.clone()), Some(comment.as_str()))
+        }
+        _ => return Ok(changed),
+    };
     for change in changes {
-        match (origin, change) {
-            (WriteOrigin::Local | WriteOrigin::Spoke(Some(_)), WorkValue::TaskPullRequest(pr))
+        match (&owner, change) {
+            (ActionOwner::Task(task), WorkValue::TaskPullRequest(pr))
                 if origin == WriteOrigin::Local
                     || pr.phase == loopflow_model::plan::PublishedPrPhase::Open
                     || publication.is_some_and(|old| old.url == pr.url) =>
@@ -392,10 +481,10 @@ fn write_record(
                     WriteOrigin::Spoke(tracker) => tracker,
                     _ => None,
                 };
-                super::tracker_actions::queue_pr_link(conn, id, pr, publication, tracker)?;
+                tracker_actions::queue_pr_link(conn, task, pr, publication, tracker)?;
             }
-            (WriteOrigin::Local | WriteOrigin::Spoke(Some(_)), _) if !created => {
-                super::tracker_actions::enqueue_change(conn, table, id, change)?;
+            _ if !created || comment.is_some() => {
+                tracker_actions::enqueue_edit(conn, &owner, change, comment)?;
             }
             _ => {}
         }
@@ -412,23 +501,6 @@ fn record_change(
     created: bool,
 ) -> StoreResult<()> {
     use WorkValue::*;
-    let owner: Option<String> = match table {
-        "projects" => conn
-            .prepare_cached("SELECT wave_id FROM projects WHERE id=?1")?
-            .query_row([id], |row| row.get(0))
-            .optional()?,
-        _ => Some(id.to_owned()),
-    };
-    let Some(owner) = owner else { return Ok(()) };
-    if table == "projects" {
-        let wave = loopflow_model::id::WaveId::parse(&owner)
-            .map_err(|error| StoreError::InvalidData(error.to_string()))?;
-        if !super::children::held_wave_project_in(conn, &wave)?
-            .is_some_and(|held| held.as_str() == id)
-        {
-            return Ok(());
-        }
-    }
     if table == "tasks"
         && (created
             || values.iter().any(|value| {
@@ -457,58 +529,32 @@ fn record_change(
             TaskPullRequest(_) => &["pull_request"],
             Disposition(_) => &["status", "ended_at"],
             ProjectStatus(_) => &["status"],
-            CommentTask(_) | CommentContent(_) | MemoryOwner(_) | MemoryText(_)
-            | MemoryCreatedAt(_) | MemorySource(_) | MemoryRetiredAt(_) => {
-                std::slice::from_ref(match value {
-                    MemoryOwner(_) => &"memory_owner",
-                    MemoryText(_) => &"memory_text",
-                    MemoryCreatedAt(_) => &"memory_created_at",
-                    MemorySource(_) => &"memory_source",
-                    MemoryRetiredAt(_) => &"memory_retired_at",
-                    CommentTask(_) => &"comment_task",
-                    _ => &"comment_content",
-                })
-            }
+            CommentTask(_) => &["comment_task"],
+            CommentContent(_) => &["comment_content"],
+            MemoryOwner(_) => &["memory_owner"],
+            MemoryText(_) => &["memory_text"],
+            MemoryCreatedAt(_) => &["memory_created_at"],
+            MemorySource(_) => &["memory_source"],
+            MemoryRetiredAt(_) => &["memory_retired_at"],
             _ => &[],
         })
         .copied()
         .collect::<Vec<_>>();
-    if (created && table != "projects") || !fields.is_empty() {
-        let target = if matches!(table, "waves" | "projects") {
-            "tasks"
-        } else {
-            table
-        };
-        super::plan_carriers::record_change(
-            conn,
-            target,
-            &owner,
-            &fields,
-            origin,
-            created && table != "projects",
-        )?;
+    if created || !fields.is_empty() {
+        let target = if table == "waves" { "tasks" } else { table };
+        super::plan_carriers::record_change(conn, target, id, &fields, origin, created)?;
     }
     Ok(())
 }
 
-/// The held Project supplies prose to its named Work and tracker identity to
-/// its link. Released Project rows still carry tracker actions.
 fn save_project_work(
     conn: &Connection,
     id: &str,
+    wave: &WaveId,
     before: &[WorkValue],
     columns: &BTreeMap<String, serde_json::Value>,
     origin: WriteOrigin,
 ) -> StoreResult<()> {
-    use loopflow_model::id::WaveId;
-    let wave: WaveId = conn
-        .prepare_cached("SELECT wave_id FROM projects WHERE id=?1")?
-        .query_row([id], |row| row.get(0))?;
-    if !super::children::held_wave_project_in(conn, &wave)?.is_some_and(|held| held.as_str() == id)
-    {
-        return Ok(());
-    }
-
     let mut work = BTreeMap::new();
     for (project_field, work_field) in [
         ("project_summary", "issue_title"),
@@ -548,7 +594,7 @@ fn save_project_work(
             unlink_project_work(conn, wave.as_str(), previous, origin)?;
         }
     }
-    save_project_link(conn, id, &wave, origin)
+    save_project_link(conn, id, wave, origin)
 }
 
 pub(super) fn unlink_project_work(
@@ -630,8 +676,7 @@ fn save_project_link(
     }).optional()?;
     if let Some((id, repo, repository, binding, identifier, url, config, observed_at)) = binding {
         use loopflow_model::plan::PlanField;
-        let owner = loopflow_model::id::WorkId::parse(wave.as_str())
-            .map_err(|error| StoreError::InvalidData(error.to_string()))?;
+        let owner = WorkId::from(wave);
         super::work_records::apply_link_in(
             conn,
             (&repo, &repository),
@@ -729,14 +774,21 @@ pub(super) fn save_released_wave(conn: &Connection, id: &str) -> StoreResult<()>
     Ok(())
 }
 
+fn missing_identity() -> StoreError {
+    StoreError::InvalidData("required planning identity is missing".into())
+}
+
 fn ensure_record(
     conn: &Connection,
     repo: &str,
-    table: &str,
-    id: &str,
-    fields: &[&WorkValue],
+    target: &RecordTarget,
+    fields: &[WorkValue],
 ) -> StoreResult<bool> {
-    let storage = if table == "waves" { "tasks" } else { table };
+    let (_, id) = target.key();
+    let storage = match target {
+        RecordTarget::Wave(_) => "tasks",
+        _ => target.table(),
+    };
     let exists = conn.query_row(
         &format!("SELECT EXISTS(SELECT 1 FROM {storage} WHERE id=?1)"),
         [id],
@@ -745,7 +797,6 @@ fn ensure_record(
     if exists {
         return Ok(false);
     }
-    let missing = || StoreError::InvalidData("required planning identity is missing".into());
     // The value the edits leave a field with.
     macro_rules! last {
         ($field:ident) => {
@@ -755,13 +806,11 @@ fn ensure_record(
             })
         };
     }
-    match table {
-        "waves" => {
-            loopflow_model::id::WaveId::parse(id)
-                .map_err(|e| StoreError::InvalidData(e.to_string()))?;
+    match target {
+        RecordTarget::Wave(_) => {
             let repository = registered_repository_in(conn, repo)?;
-            let name = last!(WaveName).ok_or_else(missing)?;
-            let parent = last!(WaveParent).and_then(Option::as_deref);
+            let name = last!(WaveName).ok_or_else(missing_identity)?;
+            let parent = last!(WaveParent).and_then(Option::as_ref);
             let retired = last!(WaveRetired).copied().flatten();
             conn.execute(
                 "INSERT INTO tasks(id,repository_id,parent_task_id,short_name,
@@ -771,61 +820,54 @@ fn ensure_record(
                 params![id, repository.as_str(), name, parent, retired],
             )?;
             if let Some(parent) = parent {
-                if let Some(refusal) = parent_refusal(conn, id, parent)? {
+                if let Some(refusal) = parent_refusal(conn, id, parent.as_str())? {
                     return Err(refusal);
                 }
             }
             save_released_wave(conn, id)?;
         }
-        "projects" => {
-            let wave = last!(ProjectWave).ok_or_else(missing)?;
+        RecordTarget::Project(_) => {
+            let wave = last!(ProjectWave).ok_or_else(missing_identity)?;
             conn.execute(
                 "INSERT INTO projects(id,wave_id,created_at,updated_at,description) VALUES(?1,?2,unixepoch(),unixepoch(),'')",
                 params![id, wave],
             )?;
         }
-        "tasks" => {
-            let project = last!(TaskProject).ok_or_else(missing)?;
+        RecordTarget::Task(_) => {
+            let project = last!(TaskProject).ok_or_else(missing_identity)?;
             let identifier = last!(TaskIdentifier).and_then(Option::as_deref);
             let repository = registered_repository_in(conn, repo)?;
             conn.execute("INSERT INTO tasks(id,project_id,issue_identifier,created_at,updated_at,repository_id) VALUES(?1,?2,?3,unixepoch(),unixepoch(),?4)",params![id,project,identifier,repository.as_str()])?;
         }
-        "task_comments" => {
-            let task = last!(CommentTask).ok_or_else(missing)?;
-            let content = last!(CommentContent).ok_or_else(missing)?;
+        RecordTarget::Comment(_) => {
+            let task = last!(CommentTask).ok_or_else(missing_identity)?;
+            let content = last!(CommentContent).ok_or_else(missing_identity)?;
             conn.execute("INSERT INTO task_comments(id,task_id,body,author,created_at) VALUES(?1,?2,?3,?4,?5)",params![id,task,content.body,serde_json::to_string(&content.author)?,content.created_at])?;
         }
-        "work_memories" => {
-            let owner = last!(MemoryOwner).ok_or_else(missing)?;
+        RecordTarget::Memory(_) => {
+            let owner = last!(MemoryOwner).ok_or_else(missing_identity)?;
             let (kind, owner_id) = super::work_records::memory_owner(conn, owner)?;
-            let text = last!(MemoryText).ok_or_else(missing)?;
-            let source = last!(MemorySource).ok_or_else(missing)?;
-            let created_at = last!(MemoryCreatedAt).ok_or_else(missing)?;
+            let text = last!(MemoryText).ok_or_else(missing_identity)?;
+            let source = last!(MemorySource).ok_or_else(missing_identity)?;
+            let created_at = last!(MemoryCreatedAt).ok_or_else(missing_identity)?;
             let retired = last!(MemoryRetiredAt).copied().flatten();
             conn.execute("INSERT INTO work_memories(id,repo,owner_kind,owner_id,body,source,created_at,updated_at,retired_at)
                           VALUES(?1,?2,?3,?4,?5,?6,?7,?7,?8)",
                          params![id,repo,kind,owner_id,text,source,created_at,retired])?;
         }
-        _ => return Err(StoreError::InvalidData("unknown Work table".into())),
     }
     Ok(true)
 }
 
-pub(super) type RecordFields<'a> = BTreeMap<(&'a str, &'a str), Vec<&'a WorkValue>>;
-
-pub(crate) fn grouped(edits: &[WorkEdit]) -> RecordFields<'_> {
+fn grouped(edits: &[WorkEdit]) -> StoreResult<BTreeMap<RecordTarget, Vec<WorkValue>>> {
     let mut records = BTreeMap::<_, Vec<_>>::new();
     for edit in edits {
-        records
-            .entry((table(&edit.change), edit.target.as_str()))
-            .or_default()
-            .push(&edit.change);
+        let target = RecordTarget::parse(&edit.target, &edit.change)?;
+        let mut change = edit.change.clone();
+        change.canonicalize().map_err(invalid_data)?;
+        records.entry(target).or_default().push(change);
     }
-    records
-}
-
-fn canonicalized(edits: &[WorkEdit]) -> StoreResult<Vec<WorkEdit>> {
-    edits.iter().map(WorkEdit::canonicalized).collect()
+    Ok(records)
 }
 
 pub(crate) fn write(
@@ -833,10 +875,9 @@ pub(crate) fn write(
     edits: &[WorkEdit],
     origin: WriteOrigin,
 ) -> StoreResult<bool> {
-    let edits = canonicalized(edits)?;
     let mut changed = false;
-    for ((table, id), values) in grouped(&edits) {
-        changed |= write_record(conn, table, id, &values, origin, false)?;
+    for (target, values) in grouped(edits)? {
+        changed |= write_record(conn, &target, &values, origin, false)?;
     }
     Ok(changed)
 }
@@ -859,38 +900,15 @@ pub(crate) fn create(
     edits: &[WorkEdit],
     origin: WriteOrigin,
 ) -> StoreResult<()> {
-    let edits = canonicalized(edits)?;
-    create_records(conn, repo, &grouped(&edits), origin)
-}
-
-pub(super) fn create_records(
-    conn: &Connection,
-    repo: &str,
-    records: &RecordFields<'_>,
-    origin: WriteOrigin,
-) -> StoreResult<()> {
-    // Foreign-key parents exist before children even when the caller's edits
-    // arrive in a different order. Fields still go through the common writer.
+    let records = grouped(edits)?;
     let mut created = BTreeSet::new();
-    for table in WORK_TABLES {
-        for (&(record_table, id), values) in records {
-            if record_table == table && ensure_record(conn, repo, table, id, values)? {
-                created.insert((table, id));
-                // A new comment is a change to its Task, though the insert
-                // already holds it. A new Task or Project is a `create`.
-                if table == "task_comments" {
-                    for value in values {
-                        if matches!(origin, WriteOrigin::Local | WriteOrigin::Spoke(Some(_))) {
-                            super::tracker_actions::enqueue_change(conn, table, id, value)?;
-                        }
-                    }
-                }
-            }
+    for (target, values) in &records {
+        if ensure_record(conn, repo, target, values)? {
+            created.insert(target);
         }
     }
-    for (&(table, id), values) in records {
-        let is_new = created.contains(&(table, id));
-        write_record(conn, table, id, values, origin, is_new)?;
+    for (target, values) in &records {
+        write_record(conn, target, values, origin, created.contains(target))?;
     }
     Ok(())
 }
@@ -902,11 +920,11 @@ mod tests {
     use crate::sqlite::{SessionCaller, SqliteStore};
     use crate::work::task::NewTask;
     use crate::work::wave::Wave;
-    use loopflow_model::durable::{ProjectId, TaskId};
-    use loopflow_model::id::WaveId;
+    use loopflow_model::durable::ProjectId;
+    use loopflow_model::id::{WaveId, WorkId};
     use loopflow_model::plan::{Disposition, WorkValue as Edit};
 
-    fn plan(store: &SqliteStore) -> TaskId {
+    fn plan(store: &SqliteStore) -> WorkId {
         let wave = Wave::new(WaveId::new(), "planning".into(), "/repo".into());
         crate::test_fixture::wave(store, &wave);
         let project = ProjectId::for_wave(wave.id());
@@ -919,7 +937,7 @@ mod tests {
                 &crate::work::edit::WorkEdit::for_target(
                     project.as_str(),
                     &[
-                        Edit::ProjectWave(wave.id().to_string()),
+                        Edit::ProjectWave(wave.id().into()),
                         Edit::ProjectSlug(Some("plan".into())),
                         Edit::ProjectName(Some("Plan".into())),
                     ],
@@ -929,7 +947,7 @@ mod tests {
             .unwrap();
             tx.commit().unwrap();
         }
-        let id = TaskId::new();
+        let id = WorkId::new();
         store
             .create_task(&NewTask {
                 parent_task_id: None,
@@ -942,6 +960,24 @@ mod tests {
             })
             .unwrap();
         id
+    }
+
+    #[test]
+    fn invalid_target_rejects_the_batch_before_any_write() {
+        use crate::work::edit::WorkEdit;
+        let (_home, store, id) = crate::test_fixture::store_with_task();
+        let mut edits = WorkEdit::for_target(id.as_str(), &[Edit::TaskRank(42)]);
+        edits.extend(WorkEdit::for_target(
+            "not-a-project",
+            &[Edit::ProjectRank(9)],
+        ));
+        let conn = store.conn.lock().unwrap();
+        let before = conn.total_changes();
+        assert!(matches!(
+            local(&conn, &edits),
+            Err(crate::StoreError::InvalidData(_))
+        ));
+        assert_eq!(conn.total_changes(), before);
     }
 
     #[test]
@@ -1084,7 +1120,7 @@ mod tests {
         let repo = crate::test_fixture::repository(&store, "/saved/repository");
         let wave = Wave::new(WaveId::new(), "delivery".into(), "/saved/repository".into());
         crate::test_fixture::wave(&store, &wave);
-        let task = TaskId::new();
+        let task = WorkId::new();
         store
             .create_task(&NewTask {
                 parent_task_id: None,

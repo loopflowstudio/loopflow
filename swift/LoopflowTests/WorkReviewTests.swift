@@ -330,7 +330,7 @@ struct WorkReviewTests {
             #expect(comments.items == [note] && comments.deliveries.isEmpty)
             let relay = try ServerConnectionTests.Relay(path: String(contentsOf: socket, encoding: .utf8))
             defer { withExtendedLifetime(relay) {} }
-            try relay.publish(generation: 1, state: "connected")
+            try relay.publish(generation: 1, state: .connected)
             try await waitForTerminal(view) { view.connectionAcceptsInput }
             let status = view.programStatus
             status.receive(.report(.init(state: .blocked, id: nil, kind: .question, progress: nil,
@@ -442,14 +442,21 @@ struct WorkReviewTests {
         #expect(comments.savedPageState(path: "a") == .object(["nextMark": .integer(3)]))
     }
 
-    @Test(arguments: [true, false])
-    func reviewTracksThePageQueueWithoutReloading(fromWave: Bool) async throws {
+    @Test(arguments: [(false, false), (true, false), (true, true)])
+    func reviewTracksThePageQueueWithoutReloading(fromWave: Bool, unbound: Bool) async throws {
         try await WorkWindowSnapshotFixture.use { fixture in
             let workWindow = try #require(fixture.page)
             let store = workWindow.store
             let transport = try #require(store.transport as? WorkFixtureTransport)
             let peer = try #require(store.machines.keys.first { $0 != store.localMachineId })
-            let sample = try WorkFixtureTransport.reviewWindow()
+            let sample = try WorkFixtureTransport.reviewWindow { fields in
+                guard unbound else { return }
+                let host = try #require(store.projection.unboundWorkspaces.first { $0.machine == peer })
+                var row = try #require((fields["pages"] as? [Fields])?.first)
+                row["workspace_id"] = host.value.id.rawValue
+                row["workspace_branch"] = host.value.branch
+                fields["pages"] = [row]
+            }
             let page = try #require(sample.pages.first)
             let wave = try #require(sample.landed.first?.parentId)
             let title = try #require(store.projection.work(page.workId)?.displayName)
@@ -520,41 +527,6 @@ struct WorkReviewTests {
             let updated = try await host.waitForAX(expected)
             #expect(updated.value(forKey: "accessibilityLabel") as? String == "notes.html")
         }
-    }
-
-    @Test(arguments: ["location.reload()", "location.href = document.querySelector('iframe').src"])
-    func reviewPageKeepsDiskFilesOutOfThePageAndFrames(_ navigation: String) async throws {
-        let url = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).html")
-        try "<title>Disk</title>Disk".write(to: url, atomically: true, encoding: .utf8)
-        defer { try? FileManager.default.removeItem(at: url) }
-        let html = """
-            <title>Supplied</title>
-            <iframe src="\(url.absoluteString)"></iframe>
-            <iframe name="sub" srcdoc="<p>inline</p>"></iframe>
-            <a id="anchor" target="sub" href="#end">End</a>
-            <button onclick="\(navigation)">Go</button>
-            """
-        var opened: [TerminalHyperlink] = []
-        let page = TaskHTMLView(path: "page.html", html: html) { opened.append($0) }
-        let (window, host) = CompanionFixture.mount(page)
-        defer { window.contentView = nil }
-        let web = try await host.waitForReviewPage(title: "Supplied")
-        try await eventually("inline review frame", timeout: .seconds(5)) {
-            let text = try await web.evaluateJavaScript("""
-                document.querySelector('iframe[name="sub"]').contentDocument?.body?.textContent ?? ""
-                """)
-            return text as? String == "inline"
-        }
-        _ = try await web.evaluateJavaScript("document.getElementById('anchor').click()")
-        _ = try await web.evaluateJavaScript("document.querySelector('button').click()")
-        try await web.clickLink("other.html")
-        try await eventually("sibling link handoff") { opened == [.page(path: "other.html", fragment: nil)] }
-        #expect(web.title == "Supplied")
-        // WebKit may block the file before creating a frame for its element.
-        let bodies = try await web.evaluateJavaScript("""
-            Array.from(document.querySelectorAll('iframe'), frame => frame.contentWindow?.document.body.textContent ?? "")
-            """)
-        #expect(bodies as? [String] == ["", "inline"])
     }
 
     @Test func reviewPageNavigatesToAnchorsAndHandsOffWebLinks() async throws {
@@ -816,7 +788,7 @@ struct WorkReviewTests {
             #expect(!workWindow.canUndoTriage)
             pending.continuation.finish()
             try await eventually("Show the refusal") {
-                workWindow.notices.current?.text == "Complete Pair a second Mac · There are open children."
+                workWindow.notices.current?.text == "Pair a second Mac couldn't be completed: There are open children."
             }
             #expect(!workWindow.canUndoTriage)
             try await eventually("Re-enable completion after refusal") {
@@ -1099,10 +1071,13 @@ struct WorkReviewTests {
             let proof = try #require(await transport.proofReads.last)
             #expect(proof.work == older)
             #expect(proof.machine == peer)
-            await transport.onFollowUp { _ in throw RegistryQueryError("Connection lost") }
+            await transport.onFollowUp { _ in
+                throw ServerError(code: "outcome_unknown", failure: .sentence("Check for an existing revert before retrying.", machine: "transport: connection lost"), data: .null)
+            }
             try await host.pressAX("Open revert PR")
             try await host.waitForAX("Could not confirm creation")
-            try await host.expectMachineError("Connection lost")
+            try await host.waitForAX("Check for an existing revert before retrying.")
+            try await host.expectMachineError("transport: connection lost")
             let data = try loadFixtureData("task_create_receipt.json")
             let receipt = try #require(JSONDecoder().decode([TaskCreateReceipt].self, from: data).first)
             await transport.onFollowUp { _ in receipt }

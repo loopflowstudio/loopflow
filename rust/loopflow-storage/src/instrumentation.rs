@@ -124,15 +124,15 @@ pub mod testing {
 
     pub fn observe(connection: &Connection) {
         connection.trace_v2(
-            TraceEventCodes::SQLITE_TRACE_STMT
-                | TraceEventCodes::SQLITE_TRACE_ROW
-                | TraceEventCodes::SQLITE_TRACE_PROFILE,
+            TraceEventCodes::SQLITE_TRACE_ROW | TraceEventCodes::SQLITE_TRACE_PROFILE,
             Some(|event| {
                 let mut work = WORK.get();
                 match event {
-                    TraceEvent::Stmt(..) => work.statements += 1,
                     TraceEvent::Row(..) => work.rows += 1,
                     TraceEvent::Profile(statement, _) => {
+                        // STMT also counts trigger subprograms. PROFILE counts each
+                        // execution once while its VM steps include the trigger work.
+                        work.statements += 1;
                         work.vm_steps += statement.get_status(StatementStatus::VmStep) as usize;
                     }
                     _ => {}
@@ -146,6 +146,30 @@ pub mod testing {
         WORK.set(SqliteWork::default());
         let result = read();
         (result, WORK.get())
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn trigger_execution_adds_vm_steps_but_no_statement() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE tasks(rank INTEGER);
+             CREATE TABLE revisions(revision INTEGER);
+             INSERT INTO revisions (revision) VALUES (0);
+             CREATE TRIGGER task_update AFTER INSERT ON tasks WHEN NEW.rank > 0
+             BEGIN UPDATE revisions SET revision = revision + 1; END;",
+        )
+        .unwrap();
+        observe(&conn);
+        let work = [0, 1].map(|rank| {
+            measure(|| {
+                conn.execute("INSERT INTO tasks (rank) VALUES (?1)", [rank])
+                    .unwrap()
+            })
+            .1
+        });
+        assert_eq!(work.map(|sample| sample.statements), [1, 1]);
+        assert!(work[1].vm_steps > work[0].vm_steps);
     }
 }
 

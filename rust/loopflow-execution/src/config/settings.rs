@@ -130,7 +130,7 @@ impl Position {
                 work_id: id.clone(),
             },
             Self::RepoGit(_, Some(id)) => ConfigLayerSource::RepoFile {
-                work_id: WorkId::parse(id.as_str()).expect("repository plans have Work IDs"),
+                work_id: WorkId::from(id),
             },
             Self::Invocation => ConfigLayerSource::Invocation,
             Self::RepoGit(_, None) | Self::Work(_, None) => return None,
@@ -2141,7 +2141,7 @@ mod tests {
         let work = [
             stored(WorkId::personal_root(), None, 2),
             stored(WorkId::new(), None, 3),
-            stored(repository.as_str().parse().unwrap(), Some(repository), 5),
+            stored(WorkId::from(&repository), Some(repository), 5),
         ];
         assert_eq!(tokens(&[]), crate::config::Config::default().summary_tokens);
         std::fs::write(home.path().join("config.yaml"), "summary_tokens: 1").unwrap();

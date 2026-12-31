@@ -9,6 +9,7 @@ use loopflow_execution::durable::{GraphProcessDetail, TaskState};
 use loopflow_execution::session::GraphProcessSummaryState;
 use loopflow_model::comment::{TaskComment, TaskComments};
 use loopflow_model::durable::TaskRunsOn;
+use loopflow_model::id::WorkId;
 use loopflow_model::plan::PublishedPullRequest;
 use loopflow_storage::rows::unix_to_datetime;
 use loopflow_storage::sqlite::work_tree::WorkRow;
@@ -16,7 +17,7 @@ use loopflow_storage::sqlite::work_tree::WorkRow;
 /// Saved Work with execution evidence when the read includes it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TaskRow {
-    pub id: String,
+    pub id: WorkId,
     pub identifier: String,
     pub title: String,
     /// The flat name segment, when this Work has one.
@@ -24,7 +25,7 @@ pub struct TaskRow {
     pub short_name: Option<String>,
     /// The direct tree parent. Only the Personal Root has no parent.
     #[serde(deserialize_with = "Option::deserialize")]
-    pub parent_id: Option<String>,
+    pub parent_id: Option<WorkId>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub description: Option<String>,
     /// The saved planning status, independent of execution state.
@@ -240,11 +241,11 @@ impl From<TaskComments> for TaskThread {
 impl From<WorkRow> for TaskRow {
     fn from(work: WorkRow) -> Self {
         Self {
-            id: work.id.to_string(),
+            id: work.id,
             identifier: work.identifier,
             title: work.title,
             short_name: work.short_name,
-            parent_id: work.parent_id.map(Into::into),
+            parent_id: work.parent_id,
             description: work.description,
             status: work.status,
             ended_at: work.ended_at,

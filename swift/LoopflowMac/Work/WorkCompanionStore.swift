@@ -26,10 +26,19 @@ extension ViewAddress.Target {
 }
 
 extension WorkTreeProjection {
+    // A Session can belong to a Work while its Workspace remains unbound.
+    func pageOwner(_ files: WorkspaceAddress?, asking: WorkId?) -> WorkId? {
+        files.flatMap { workID(for: $0.place) } ?? asking
+    }
+
     func checkouts(for place: ViewAddress.Place) -> [WorkspaceAddress] {
         if case .workspace(let machine, let id) = place {
             guard let report = workspace(place), report.value.endedAt == nil else { return [] }
             return [.init(workspace: id, machine: machine)]
+        }
+        if let workspace = session(place)?.workspacePlace {
+            let checkout = checkouts(for: workspace)
+            if !checkout.isEmpty { return checkout }
         }
         guard let work = workID(for: place) else { return [] }
         return (states[work] ?? []).flatMap { report in
@@ -52,10 +61,10 @@ struct ChangesScope {
     let machine: String?
     let destination: Destination
 
-    init(_ choices: [WorkspaceAddress], requested: String?) {
+    init(_ choices: [WorkspaceAddress], requested: String?, preferred: String? = nil) {
         let groups = Dictionary(grouping: choices, by: \.machine)
         machines = groups.keys.sorted()
-        let selected = requested ?? (machines.count == 1 ? machines.first : nil)
+        let selected = requested ?? (machines.count == 1 ? machines.first : preferred)
         guard let selected, let matches = groups[selected], let first = matches.first else {
             machine = nil
             destination = .chooseMachine

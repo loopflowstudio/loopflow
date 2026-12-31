@@ -282,7 +282,7 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
                     let (_, task) = loopflow_execution::runtime::block_on(
                         loopflow_execution::ops::task::resolve_saved_task(repo, None, issue),
                     )?;
-                    loopflow_model::id::WorkId::parse(task.id.as_str())?
+                    task.id
                 }
             };
             let mut fields = Vec::new();
@@ -309,10 +309,9 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
                 }
                 // A Task another Machine runs is set there.
                 Some(crate::lf::AutoSwitch::Off) => {
-                    let task = loopflow_model::durable::TaskId::from_raw(id.as_str());
                     let identifier = loopflow_execution::machine::task::read_registry()?
                         .context("Work registry is absent")?
-                        .task(&task)?
+                        .task(&id)?
                         .with_context(|| format!("Work {id} was not found"))?
                         .identifier;
                     let super::write::WriteResult::WorkAuto(change) =
@@ -348,8 +347,9 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
             super::work::print(&work, json, io)
         }
         TaskCommand::Move { issue, machine, .. } => {
+            let work = super::work_route::addressed_work(issue)?;
             let ownership = loopflow_execution::ops::work_move::move_task(
-                issue,
+                &work,
                 machine,
                 None,
                 super::write::continue_work,
@@ -397,7 +397,7 @@ pub fn selected_task_repository(
 }
 
 pub fn read_task_draft(input: &mut dyn Read) -> Result<String> {
-    let limit = loopflow_execution::ops::task::MAX_FILE_BYTES;
+    let limit = loopflow_execution::ops::workspace::files::MAX_FILE_BYTES;
     let mut bytes = Vec::new();
     input.take(limit as u64 + 1).read_to_end(&mut bytes)?;
     anyhow::ensure!(bytes.len() <= limit, "Draft exceeds 1 MB");

@@ -2,7 +2,7 @@
 use std::fs::File;
 use std::time::{Duration, Instant};
 
-use loopflow_model::durable::TaskId;
+use loopflow_model::id::WorkId;
 use loopflow_storage::lock_file;
 use loopflow_storage::sqlite::{task_pause::StoppingSession, SqliteStore};
 use loopflow_storage::work::task::Task;
@@ -14,14 +14,14 @@ use crate::ops::{OpsError, OpsResult};
 use crate::store::ownership::task_pause_route;
 use crate::store::StoreError;
 
-pub(crate) fn admission(task: &TaskId) -> OpsResult<File> {
+pub(crate) fn admission(task: &WorkId) -> OpsResult<File> {
     Ok(lock_file::lock_exclusive_verified(&retirement::lock_path(
         &format!("admit-{task}"),
     )?)?)
 }
 
 /// Hold through placement or provider registration so pause sees the admitted work.
-pub(crate) fn admit_launch(store: &SqliteStore, task: &TaskId) -> OpsResult<File> {
+pub(crate) fn admit_launch(store: &SqliteStore, task: &WorkId) -> OpsResult<File> {
     let lock = admission(task)?;
     store.require_task_unpaused(task).map_err(refused)?;
     Ok(lock)
@@ -50,11 +50,11 @@ fn refused(error: StoreError) -> OpsError {
     }
 }
 
-fn cleanup_lock_path(task: &TaskId) -> OpsResult<std::path::PathBuf> {
+fn cleanup_lock_path(task: &WorkId) -> OpsResult<std::path::PathBuf> {
     retirement::lock_path(&format!("pause-{task}"))
 }
 
-pub(crate) fn cleanup_lock(task: &TaskId) -> OpsResult<File> {
+pub(crate) fn cleanup_lock(task: &WorkId) -> OpsResult<File> {
     Ok(lock_file::lock_exclusive_verified(&cleanup_lock_path(
         task,
     )?)?)
@@ -77,7 +77,7 @@ async fn resolve(issue: &str) -> OpsResult<(SharedStore, Task, File)> {
     Ok((store, task, cleanup))
 }
 
-fn draining(store: &SqliteStore, task: &TaskId) -> OpsResult<Option<String>> {
+fn draining(store: &SqliteStore, task: &WorkId) -> OpsResult<Option<String>> {
     for work in store.task_open_work(task).map_err(task_error)? {
         if let loopflow_storage::sqlite::OpenWork::Graph { run, steps, .. } = work {
             if crate::process::os_process::run_evidence(Some(&run), &steps)
@@ -176,7 +176,7 @@ fn finish_if_jobs_exited(store: &SqliteStore, task: &Task) -> OpsResult<()> {
             .first()
         {
             return Err(Error::conflict(format!(
-                "{} is still stopping process {}; repeat `lf task pause {}` to finish cleanup",
+                "{} is still stopping process {}; repeat lf task pause {} to finish cleanup",
                 task.identifier, live.pid, task.identifier
             ))
             .into());

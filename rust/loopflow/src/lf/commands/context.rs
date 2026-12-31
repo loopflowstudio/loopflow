@@ -452,13 +452,19 @@ fn read_news(
     let store = loopflow_execution::store::open_sqlite(&path)?;
     let event = input["hook_event_name"].as_str().unwrap_or("SessionStart");
     let boundary = match event {
+        "UserPromptSubmit" => NativeBoundary::SavedTurn,
         "SessionStart" => NativeBoundary::Select {
             source: input["source"].as_str().unwrap_or("startup"),
         },
         // Fires for subagents too, so it only fills a missing selection.
         _ => NativeBoundary::Activate { source: event },
     };
-    if unrecorded && matches!(boundary, NativeBoundary::Select { .. }) {
+    if unrecorded
+        && matches!(
+            boundary,
+            NativeBoundary::Select { .. } | NativeBoundary::SavedTurn
+        )
+    {
         store.with_provider_context(adapter, thread, boundary, || Ok(()))?;
     }
     // The prompt hook or the extension's first in-turn read confirms the
@@ -625,9 +631,13 @@ fn delivery_path(
     path: Option<&std::path::Path>,
     input: &serde_json::Value,
 ) -> Result<std::path::PathBuf> {
-    // A Codex conversation's own binding wins over its app-server's launch
-    // file, which a conversation started there later falls back to.
+    // Only already-running Codex servers from before launch delivery
+    // need the legacy per-thread binding.
     path.map(std::path::Path::to_path_buf)
+        .or_else(|| {
+            std::env::var_os(loopflow_execution::context_block::CONTEXT_DELIVERY_ENV)
+                .map(Into::into)
+        })
         .or_else(|| {
             input["session_id"]
                 .as_str()
@@ -638,10 +648,6 @@ fn delivery_path(
                     )
                 })
                 .filter(|path| path.exists())
-        })
-        .or_else(|| {
-            std::env::var_os(loopflow_execution::context_block::CONTEXT_DELIVERY_ENV)
-                .map(Into::into)
         })
         .ok_or_else(|| {
             anyhow::anyhow!("Provider callback has no launch context or native session binding")
@@ -756,7 +762,10 @@ mod tests {
                 references: Vec::new(),
             };
             context
-                .bind_codex_session(&format!("thread-{index}"))
+                .save(&loopflow_execution::context_block::native_delivery_path(
+                    home.path(),
+                    &format!("thread-{index}"),
+                ))
                 .unwrap();
             contexts.push(context);
         }
@@ -768,7 +777,8 @@ mod tests {
             .collect();
         for index in [0, 1, 0] {
             std::env::set_var("LF_CONTEXT_DELIVERY", &paths[index]);
-            let restored = load_delivery(None, &serde_json::json!({})).unwrap().1;
+            let stale = serde_json::json!({"session_id":format!("thread-{}", 1 - index)});
+            let restored = load_delivery(None, &stale).unwrap().1;
             assert_eq!(restored, contexts[index]);
             let compact = restored.block(ContextMoment::Compact).unwrap().text;
             assert!(compact.contains(&format!("SESSION_{index}_SKILL")));
@@ -785,18 +795,6 @@ mod tests {
         }
         assert!(load_delivery(None, &serde_json::json!({"session_id":"unbound"})).is_err());
         assert!(load_delivery(None, &serde_json::json!({})).is_err());
-        // Resume refreshes only the chosen native conversation's binding.
-        contexts[0].wave = Some("resumed".into());
-        contexts[0].bind_codex_session("thread-0").unwrap();
-        for index in [0, 1] {
-            let restored = load_delivery(
-                None,
-                &serde_json::json!({"session_id":format!("thread-{index}")}),
-            )
-            .unwrap()
-            .1;
-            assert_eq!(restored, contexts[index]);
-        }
     }
 
     /// A reopened work session's start leaves its waiting steer to the wake,

@@ -88,7 +88,7 @@ struct ReviewPage: Decodable {
         return Dictionary(manifest.images.map { ($0.src, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
-    static func read(_ file: TaskFileSnapshot) -> Self? {
+    static func read(_ file: WorkspaceFileSnapshot) -> Self? {
         guard file.sizeBytes <= maxBytes, let html = file.content, html.utf8.count <= maxBytes,
               let data = stampData(in: html),
               let page = try? JSONDecoder().decode(Self.self, from: data),

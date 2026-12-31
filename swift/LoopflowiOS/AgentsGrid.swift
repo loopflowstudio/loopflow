@@ -9,7 +9,7 @@ struct AgentsGrid: View {
     let columns: Int
     let feed: WorkFeed
     @Binding var expanded: Bool
-    let active: String?
+    let active: WorkId?
     let open: (MobileWork) -> Void
 
     var body: some View {
@@ -32,7 +32,7 @@ struct AgentsGrid: View {
             HStack(alignment: .top, spacing: Spacing.sm) {
                 ForEach(pair) { row in
                     let machine = feed.remoteMachineName(row.agentMachine)
-                    AgentTile(row: row, machine: machine, active: row.id.rawValue == active, chats: feed.sessionChats) {
+                    AgentTile(row: row, machine: machine, active: row.id == active, chats: feed.sessionChats) {
                         open(MobileWork(row))
                     }
                 }

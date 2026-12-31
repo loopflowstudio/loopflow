@@ -896,7 +896,7 @@ fn public_task_prefixes_resolve_and_report_ambiguity() {
                 )
                 .unwrap(),
                 due_date: None,
-                id: loopflow_execution::durable::TaskId::parse(id).unwrap(),
+                id: loopflow_model::id::WorkId::parse(id).unwrap(),
                 project_id: Some(project.clone()),
                 title: title.into(),
                 description: String::new(),
@@ -954,7 +954,7 @@ fn public_local_planning_survives_restart_with_generated_identity() {
     ];
     let created = lf(repo.path(), home.path(), &args)["task"].clone();
     let identity = created["id"].as_str().unwrap().to_owned();
-    loopflow_execution::durable::TaskId::parse(&identity).unwrap();
+    loopflow_model::id::WorkId::parse(&identity).unwrap();
     assert!(created["tracker_id"].is_null());
     assert_eq!(created["title"], "Fix parser");
     assert_eq!(created["description"], "Keep quoted input");
@@ -1405,7 +1405,7 @@ fn project_reads_keep_canonical_identity_after_edits() {
 
 #[test]
 fn task_creation_and_edits_save_offline_in_both_connection_modes() {
-    use loopflow_execution::durable::TaskId;
+    use loopflow_model::id::WorkId;
 
     for (connected, mapped) in [(false, false), (false, true), (true, false), (true, true)] {
         let repo = TestRepo::new();
@@ -1497,7 +1497,7 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
             );
             let created: Value = serde_json::from_slice(&output.stdout).unwrap();
             let task = &created["task"];
-            let id = TaskId::parse(task["id"].as_str().unwrap()).unwrap();
+            let id = WorkId::parse(task["id"].as_str().unwrap()).unwrap();
             let saved = store.task(&id).unwrap().unwrap();
             assert_eq!(saved.project_id.as_ref(), Some(&project_id));
             assert_eq!(task["title"], "Independent same title");
@@ -1506,8 +1506,8 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
             assert!(created["worktree"].is_null());
             task.clone()
         };
-        let first = TaskId::parse(create()["id"].as_str().unwrap()).unwrap();
-        let second = TaskId::parse(create()["id"].as_str().unwrap()).unwrap();
+        let first = WorkId::parse(create()["id"].as_str().unwrap()).unwrap();
+        let second = WorkId::parse(create()["id"].as_str().unwrap()).unwrap();
         assert_ne!(first, second);
         assert_eq!(store.list_tasks(None).unwrap().len(), 2);
         let mut snapshot = loopflow_storage::planning::ProjectInventory {
@@ -1759,8 +1759,8 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
 
 #[test]
 fn moving_saves_membership_offline_and_retains_inbound_changes() {
-    use loopflow_execution::durable::TaskId;
     use loopflow_execution::work::task::NewTask;
+    use loopflow_model::id::WorkId;
 
     for mapped in [false, true] {
         let repo = TestRepo::new();
@@ -1814,7 +1814,7 @@ fn moving_saves_membership_offline_and_retains_inbound_changes() {
                 )
                 .unwrap(),
                 due_date: None,
-                id: TaskId::from_issue("provider-issue"),
+                id: WorkId::from_issue("provider-issue"),
                 project_id: Some(source.id.clone()),
                 title: "Refile me".into(),
                 description: "Original".into(),
@@ -1865,9 +1865,7 @@ fn moving_saves_membership_offline_and_retains_inbound_changes() {
         }
         assert_eq!(
             changes[0].value,
-            serde_json::json!(WorkValue::TaskProject(Some(
-                destination.wave_id.to_string()
-            )))
+            serde_json::json!(WorkValue::TaskProject(Some((&destination.wave_id).into())))
         );
         // Repeating the move cannot enqueue another tracker action.
         let before = store.task(&task.id).unwrap().unwrap();
@@ -1988,7 +1986,7 @@ fn saved_wave_brief_survives_legacy_files_and_graphs_still_follow_definitions() 
         .unwrap();
         assert_eq!(
             store
-                .work_by_id(&loopflow_model::id::WorkId::parse(imported.as_str()).unwrap())
+                .work_by_id(&loopflow_model::id::WorkId::from(&imported))
                 .unwrap()
                 .unwrap()
                 .id
@@ -2273,7 +2271,7 @@ fn ordinary_task_creation_returns_resolvable_identifier_without_a_public_retry_t
     assert_eq!(status["task"]["identifier"], identifier);
     assert_eq!(status["task"]["title"], "Saved task");
     let id = status["task"]["id"].as_str().unwrap();
-    loopflow_execution::durable::TaskId::parse(id).unwrap();
+    loopflow_model::id::WorkId::parse(id).unwrap();
     assert_eq!(status["execution"]["task_id"], id);
     assert!(status["execution"]["worktree"].is_null());
     assert!(status["execution"]["pr"].is_null());
@@ -2317,7 +2315,7 @@ fn work_link_makes_only_its_own_project() {
         runtime.block_on(state.lock()).field_outage = true;
         assert!(create().is_err());
         runtime.block_on(state.lock()).field_outage = false;
-        let id = loopflow_model::id::WorkId::parse(billing.id().as_str()).unwrap();
+        let id = loopflow_model::id::WorkId::from(billing.id());
         for _ in 0..2 {
             create().unwrap();
             assert_eq!(
@@ -2519,7 +2517,7 @@ fn work_create_from_a_linked_checkout_saves_one_brief_for_both_checkouts() {
 #[test]
 fn canonical_status_retains_content_and_execution_across_acquisition_states() {
     use crate::test_linear_input::IssueFixture;
-    use loopflow_execution::durable::TaskId;
+    use loopflow_model::id::WorkId;
     use serde_json::json;
 
     let repo = TestRepo::new();
@@ -2533,7 +2531,7 @@ fn canonical_status_retains_content_and_execution_across_acquisition_states() {
     )["task"]
         .clone();
     let id = created["id"].as_str().unwrap();
-    let id = TaskId::parse(id).unwrap();
+    let id = WorkId::parse(id).unwrap();
     let path = home.path().join("loopflow.db");
     let store = loopflow_execution::store::open_sqlite(&path).unwrap();
     let task = store.task(&id).unwrap().unwrap();
@@ -2644,7 +2642,7 @@ fn canonical_status_retains_content_and_execution_across_acquisition_states() {
         }
     }
     // A pending membership save explains the difference without replacing content.
-    db.execute("INSERT INTO tracker_actions(id,task_id,subject,kind,value_json,phase,tracker) VALUES('00000000-0000-4000-8000-0000000000aa',?1,'task_project','field',?2,'queued','linear')", rusqlite::params![id.as_str(),serde_json::to_string(&WorkValue::TaskProject(saved.project_id.as_ref().map(ToString::to_string))).unwrap()]).unwrap();
+    db.execute("INSERT INTO tracker_actions(id,task_id,subject,kind,value_json,phase,tracker) VALUES('00000000-0000-4000-8000-0000000000aa',?1,'task_project','field',?2,'queued','linear')", rusqlite::params![id.as_str(),serde_json::to_string(&WorkValue::TaskProject(saved.project_id.as_ref().map(Into::into))).unwrap()]).unwrap();
     assert_eq!(read()["tracker_state"]["state"], "available");
     store.record_tracker_event(&issue_id, None, true).unwrap();
     let removed = read();
@@ -3112,7 +3110,7 @@ fn task_creation_defaults_to_standalone_in_bound_contexts() {
     }
     let store = loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
     let retained = store
-        .task(&loopflow_execution::durable::TaskId::parse(parent_id).unwrap())
+        .task(&loopflow_model::id::WorkId::parse(parent_id).unwrap())
         .unwrap()
         .unwrap();
     assert_eq!(retained.wave_id.as_ref().unwrap().as_str(), wave_id);

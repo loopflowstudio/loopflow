@@ -2,12 +2,15 @@
 //! for a head that must wait for a person's decision.
 use std::path::Path;
 
-use loopflow_model::durable::TaskId;
+use loopflow_model::id::WorkId;
 use loopflow_storage::execution::TaskState;
 use loopflow_storage::pr_landing::PrLandingState;
 use loopflow_storage::session::{SessionWork, WorkSource};
-use loopflow_storage::sqlite::{machine_state::WorkspaceFacts, OpenWork, SqliteStore};
-use loopflow_storage::work::task::{PrMergeMode, PrPhase, TaskPr, TaskPrId};
+use loopflow_storage::sqlite::{
+    machine_state::{WorkspaceFacts, WorkspacePr},
+    OpenWork, SqliteStore,
+};
+use loopflow_storage::work::task::{PrMergeMode, PrPhase, TaskPrId};
 use serde::{Deserialize, Serialize};
 
 use super::task::{block_on_task, task_error, task_store};
@@ -18,7 +21,7 @@ use crate::store::ProcessIdentityEvidence;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct ResyncReport {
-    pub work: TaskId,
+    pub work: WorkId,
     pub number: u32,
     #[serde(flatten)]
     pub outcome: Outcome,
@@ -56,15 +59,17 @@ pub fn run(issue: Option<&str>) -> OpsResult<Vec<ResyncReport>> {
     let mut reports = Vec::new();
     for row in rows {
         let Some(pr) = &row.pr else { continue };
-        let Some(github) = pr.github() else { continue };
-        let outcome = attempt(db, &row, pr, github.number).unwrap_or_else(|error| {
-            tracing::warn!(work = %pr.task_id, %error, "PR re-sync failed");
+        let (Some(work), Some(github)) = (&pr.task_id, pr.github()) else {
+            continue;
+        };
+        let outcome = attempt(db, &row, pr, work, github.number).unwrap_or_else(|error| {
+            tracing::warn!(work = %work, %error, "PR re-sync failed");
             Outcome::Failed {
                 error: error.to_string(),
             }
         });
         reports.push(ResyncReport {
-            work: pr.task_id.clone(),
+            work: work.clone(),
             number: github.number,
             outcome,
         });
@@ -72,8 +77,9 @@ pub fn run(issue: Option<&str>) -> OpsResult<Vec<ResyncReport>> {
     Ok(reports)
 }
 
-pub fn unarmed(row: &WorkspaceFacts, pr: &TaskPr) -> bool {
-    row.workspace.work_id.as_ref() == Some(&pr.task_id)
+pub fn unarmed(row: &WorkspaceFacts, pr: &WorkspacePr) -> bool {
+    pr.task_id.is_some()
+        && row.workspace.work_id == pr.task_id
         && row.workspace.branch == pr.branch
         && pr.phase() == PrPhase::Open
         && pr
@@ -87,27 +93,25 @@ pub fn unarmed(row: &WorkspaceFacts, pr: &TaskPr) -> bool {
         })
 }
 
-fn idle(db: &SqliteStore, pr: &TaskPr, repo: &Path) -> OpsResult<bool> {
-    let facts = db
-        .work_execution_facts(pr.task_id.clone())
-        .map_err(task_error)?;
+fn idle(db: &SqliteStore, work: &WorkId, pr: &TaskPrId, repo: &Path) -> OpsResult<bool> {
+    let facts = db.work_execution_facts(work.clone()).map_err(task_error)?;
     if !matches!(
-        db.task_state(&pr.task_id).map_err(task_error)?,
+        db.task_state(work).map_err(task_error)?,
         TaskState::Idle | TaskState::Active | TaskState::Moving
     ) || facts.held
-        || !db.task_claimed_here(&pr.task_id).map_err(task_error)?
+        || !db.task_claimed_here(work).map_err(task_error)?
         || !facts.workspaces.iter().any(|row| {
             row.workspace.path == repo
                 && row
                     .pr
                     .as_ref()
-                    .is_some_and(|current| current.id == pr.id && unarmed(row, current))
+                    .is_some_and(|current| &current.id == pr && unarmed(row, current))
         })
     {
         return Ok(false);
     }
     let work = db
-        .task_and_checkout_open_work(Some(&pr.task_id), Some(repo))
+        .task_and_checkout_open_work(Some(work), Some(repo))
         .map_err(task_error)?;
     for (item, evidence) in super::task_execution::unresolved(db, work.iter()) {
         let (OpenWork::Session { id, agent, .. }, ProcessIdentityEvidence::Live) = (item, evidence)
@@ -159,7 +163,8 @@ pub(super) fn require_unarmed(
         .github()
         .ok_or_else(|| task_error("PR unpublished"))?
         .number;
-    if observe(repo, number, &pr.branch, head)?.as_deref() != Some("dirty") || !idle(db, &pr, repo)?
+    if observe(repo, number, &pr.branch, head)?.as_deref() != Some("dirty")
+        || !idle(db, &pr.task_id, &pr.id, repo)?
     {
         return Err(task_error(
             "PR or checkout changed during re-sync; merge kept local",
@@ -168,9 +173,15 @@ pub(super) fn require_unarmed(
     Ok(())
 }
 
-fn attempt(db: &SqliteStore, row: &WorkspaceFacts, pr: &TaskPr, number: u32) -> OpsResult<Outcome> {
+fn attempt(
+    db: &SqliteStore,
+    row: &WorkspaceFacts,
+    pr: &WorkspacePr,
+    work: &WorkId,
+    number: u32,
+) -> OpsResult<Outcome> {
     let repo = &row.workspace.path;
-    if !unarmed(row, pr) || !repo.is_dir() || !idle(db, pr, repo)? {
+    if !unarmed(row, pr) || !repo.is_dir() || !idle(db, work, &pr.id, repo)? {
         return Ok(skip("ineligible"));
     }
     let Some(_claim) = super::pr_landing::lock_landing(repo)? else {
@@ -200,7 +211,7 @@ fn attempt(db: &SqliteStore, row: &WorkspaceFacts, pr: &TaskPr, number: u32) -> 
     let super::task::delivery::ManagedTask::Managed { task, .. } = &delivery.task else {
         return Ok(skip("workspace_changed"));
     };
-    if task.id != pr.task_id || delivery.workspace().map(|ws| &ws.id) != Some(&row.workspace.id) {
+    if &task.id != work || delivery.workspace().map(|ws| &ws.id) != Some(&row.workspace.id) {
         return Ok(skip("workspace_changed"));
     }
     let default = git::get_default_branch(repo)?;
@@ -217,7 +228,7 @@ fn attempt(db: &SqliteStore, row: &WorkspaceFacts, pr: &TaskPr, number: u32) -> 
     if plan.head != head
         || plan.branch != pr.branch
         || plan.strategy != SyncStrategy::MergeTarget
-        || !idle(db, pr, repo)?
+        || !idle(db, work, &pr.id, repo)?
     {
         return Ok(skip("checkout_changed"));
     }
@@ -236,7 +247,7 @@ fn attempt(db: &SqliteStore, row: &WorkspaceFacts, pr: &TaskPr, number: u32) -> 
     );
     let result = result.or_else(|error| {
         let work = SessionWork {
-            task_id: Some(pr.task_id.clone()),
+            task_id: Some(work.clone()),
             wave_id: task.wave_id.clone(),
             source: WorkSource::Checkout,
         };
@@ -255,7 +266,7 @@ fn attempt(db: &SqliteStore, row: &WorkspaceFacts, pr: &TaskPr, number: u32) -> 
                 "Re-sync of PR #{number} onto {onto} needs judgment at {head}. {summary}\n{}",
                 super::error::MANUAL_SYNC
             );
-            db.save_task_update_steer(&pr.task_id, &source, &head, &text)
+            db.save_task_update_steer(work, &source, &head, &text)
                 .map_err(task_error)?;
             Ok(Outcome::NeedsJudgment { summary })
         }

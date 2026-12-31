@@ -163,7 +163,7 @@ struct MobileReviewView: View {
                                away: away, message: machineConnectionMessage) { path, html in
                         MobileReviewPage(html: html, path: path, fragment: fragment, client: feed.client,
                                          interaction: (comments, {
-                            try await query.workspaceFile(workspace, machine: machine, path: $0)
+                            try await query.workspaceFile(address, path: $0)
                         }), openLink: fileLinks.reviewHandler(openPage: selectPage), fragmentChanged: { live in
                             guard review.selection(target, wide: false)?.withoutFragment == pageID else { return }
                             selectPage(path, live)
@@ -193,7 +193,7 @@ struct MobileReviewView: View {
         LandedDetail(item: item, machineName: feed.machineName, select: { target = $0 }, readPr: {
             try await query.workReviewPr(item.id, on: item.proofMachine)
         }, proof: {
-            try await query.workProof(work: item.id.rawValue, machine: item.proofMachine)
+            try await query.workProof(work: item.id, machine: item.proofMachine)
         }, openLink: landedLinks.open, open: open, file: { submission in
             let receipt = try await query.fileFollowUp(submission)
             review.record(submission, receipt: receipt)
@@ -211,8 +211,8 @@ struct MobileReviewView: View {
         }
         // The creation receipt can arrive before work.ls catches up.
         Task {
-            do { openWork(try await feed.client.work(id: id.rawValue)) }
-            catch { feed.notices.post(Notice(machineConnectionMessage(error).line, key: "review-open")) }
+            do { openWork(try await feed.client.work(id: id)) }
+            catch { feed.notices.post(Notice("Work couldn’t be opened", failure: machineConnectionMessage(error), key: "review-open")) }
         }
     }
 }

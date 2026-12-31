@@ -5,6 +5,9 @@ use std::os::fd::FromRawFd;
 use std::process::{Command, Stdio};
 
 use crate::isolated_lf::isolated_read as read;
+use loopflow_execution::ops::workspace::files::{
+    workspace_file, workspace_file_save, WorkspaceFilesReading, WorkspaceFilesWatch,
+};
 use loopflow_test_support::TestRepo;
 use serde_json::Value;
 use support::{register_task_with_pr, EnvGuard};
@@ -180,11 +183,7 @@ fn diff_files_preserves_comparison_identity_and_draft_editing() {
         .workspace_at(&repo.path().canonicalize().unwrap())
         .unwrap()
         .unwrap();
-    let read_file = || {
-        let file = loopflow_execution::ops::task::task_file(&record, "edit.txt", None, None, false)
-            .unwrap();
-        serde_json::to_value(file).unwrap()
-    };
+    let read_file = || workspace_file(&record, "edit.txt", None, None).unwrap();
     let file = read_file();
     let draft = query(
         &["diff", "INF-123", "edit.txt", "--draft", "--json"],
@@ -197,23 +196,22 @@ fn diff_files_preserves_comparison_identity_and_draft_editing() {
         "working\n"
     );
     assert_eq!(file, read_file());
-    let saved = loopflow_execution::ops::task::task_save(
-        &record,
+    let saved = workspace_file_save(
+        &record.path,
         "edit.txt",
-        file["revision"].as_str().unwrap(),
+        file.revision.as_deref().unwrap(),
         "draft\n",
     )
     .unwrap();
-    let saved = serde_json::to_value(saved).unwrap();
-    assert_eq!(saved["published"], true);
-    assert_eq!(saved["file"]["content"], "draft\n");
-    assert_ne!(saved["file"]["revision"], file["revision"]);
+    assert!(saved.published);
+    assert_eq!(saved.file.content.as_deref(), Some("draft\n"));
+    assert_ne!(saved.file.revision, file.revision);
 }
 
 #[test]
 fn workspace_files_keep_the_selected_checkout_through_binding_and_retirement() {
     use loopflow::lf::commands::read::Read;
-    use loopflow_execution::ops::task::TaskFilesWatch;
+    use loopflow_execution::engine::{Error, ErrorCode};
     let home = tempfile::tempdir().unwrap();
     let _env = EnvGuard::with_lf_home(&[], home.path());
     let repo = TestRepo::new();
@@ -268,41 +266,75 @@ fn workspace_files_keep_the_selected_checkout_through_binding_and_retirement() {
     .read()
     .unwrap();
     assert_eq!(found["paths"][0], "selected.rs");
-    assert!(read(None)
-        .unwrap_err()
-        .to_string()
-        .contains("bound to Work"));
-    assert!(TaskFilesWatch::open(record.clone(), || {})
-        .unwrap_err()
-        .to_string()
-        .contains("bound to Work"));
+    let file = read(None).unwrap();
+    assert_eq!(file["content"], "fn selected() { changed() }\n");
+    assert_eq!(
+        read(Some("parent".into())).unwrap()["content"],
+        "fn selected() {}\n"
+    );
+    let saved = workspace_file_save(
+        &record.path,
+        "selected.rs",
+        file["revision"].as_str().unwrap(),
+        "fn saved() {}\n",
+    )
+    .unwrap();
+    assert!(saved.published);
+    assert_eq!(read(None).unwrap()["content"], "fn saved() {}\n");
 
+    let (wake, wakes) = std::sync::mpsc::channel();
+    let mut watch = WorkspaceFilesWatch::open(id.clone(), move || {
+        let _ = wake.send(());
+    })
+    .unwrap();
+    while matches!(watch.reading().unwrap(), WorkspaceFilesReading::Installing) {
+        wakes
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+    }
+    let revision = |watch: &mut WorkspaceFilesWatch| {
+        let WorkspaceFilesReading::Current(body) = watch.reading().unwrap() else {
+            panic!("expected the installed watch")
+        };
+        assert_eq!(body.checkout.as_deref(), Some(other.path()));
+        body.revision.clone().unwrap()
+    };
+    let initial = revision(&mut watch);
     let db = rusqlite::Connection::open(&task.database).unwrap();
     db.execute(
         "UPDATE workspaces SET work_id=?1 WHERE id=?2",
         [task.task.id.as_str(), id.as_str()],
     )
     .unwrap();
-    let bound = store.live_workspace(id).unwrap().unwrap();
-    let mut watch = TaskFilesWatch::open(bound, || {}).unwrap();
-    assert_eq!(
-        watch.reading().unwrap().checkout.as_deref(),
-        Some(other.path())
-    );
-    assert_eq!(
-        read(None).unwrap()["content"],
-        "fn selected() { changed() }\n"
-    );
-    assert_eq!(
-        read(Some("parent".into())).unwrap()["content"],
-        "fn selected() {}\n"
-    );
+    assert_eq!(read(None).unwrap()["content"], "fn saved() {}\n");
+    assert_eq!(revision(&mut watch), initial);
+    other.create_file("selected.rs", "fn edited() {}\n");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while revision(&mut watch) == initial {
+        wakes
+            .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+            .unwrap();
+    }
+    db.execute(
+        "UPDATE workspaces SET work_id=NULL WHERE id=?1",
+        [id.as_str()],
+    )
+    .unwrap();
+    revision(&mut watch);
     db.execute(
         "UPDATE workspaces SET ended_at=unixepoch() WHERE id=?1",
         [id.as_str()],
     )
     .unwrap();
-    assert!(watch.reading().unwrap().checkout.is_none());
-    assert!(listing().is_err());
-    assert!(read(None).is_err());
+    let WorkspaceFilesReading::Current(ended) = watch.reading().unwrap() else {
+        panic!("expected the final watch reading")
+    };
+    assert!(ended.checkout.is_none() && ended.revision.is_none() && ended.scratch_files.is_empty());
+    for error in [
+        WorkspaceFilesWatch::open(id.clone(), || {}).unwrap_err(),
+        listing().unwrap_err(),
+        read(None).unwrap_err(),
+    ] {
+        assert_eq!(error.downcast::<Error>().unwrap().code, ErrorCode::NotFound);
+    }
 }

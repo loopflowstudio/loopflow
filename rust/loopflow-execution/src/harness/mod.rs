@@ -320,11 +320,7 @@ impl Recording {
             .store
             .session(&self.session)?
             .ok_or_else(|| anyhow::anyhow!("admitted Session is missing"))?;
-        let key = session
-            .artifact_key
-            .ok_or_else(|| anyhow::anyhow!("admitted Session has no capture"))?;
-        let raw = key.strip_prefix("run_").unwrap_or(&key);
-        Ok(uuid::Uuid::parse_str(raw)?.to_string().into())
+        assigned_thread(session.input_key()?)
     }
 
     pub fn from_runtime(runtime: &crate::process::LfProcessRuntime) -> Result<Self> {
@@ -332,6 +328,11 @@ impl Recording {
             .recording()
             .ok_or_else(|| anyhow::anyhow!("invocation has not claimed its Session attachment"))
     }
+}
+
+pub(crate) fn assigned_thread(key: &str) -> Result<AgentSessionId> {
+    let raw = key.strip_prefix("run_").unwrap_or(key);
+    Ok(uuid::Uuid::parse_str(raw)?.to_string().into())
 }
 
 /// Native CLI for a provider; API-only services have no corresponding harness.
@@ -491,6 +492,19 @@ pub enum StepDisplay {
     None,
 }
 
+impl dyn Launcher + '_ {
+    pub fn classify_failure(
+        &self,
+        code: &str,
+        message: &str,
+    ) -> Option<crate::agent::AgentFailure> {
+        if code == loopflow_model::chat::types::UNANSWERED_QUESTION {
+            return None;
+        }
+        self.classify_provider_failure(code, message)
+    }
+}
+
 /// Launching and driving a harness, and joining what it wrote to Loopflow's
 /// store and the process table.
 pub trait Launcher: Harness {
@@ -504,7 +518,11 @@ pub trait Launcher: Harness {
     /// an unserved model moves the run to the next agent in its order, and a
     /// transient failure is retried. `None` for an error that names no cause,
     /// and for a failure the provider retries itself.
-    fn classify_failure(&self, code: &str, message: &str) -> Option<crate::agent::AgentFailure>;
+    fn classify_provider_failure(
+        &self,
+        code: &str,
+        message: &str,
+    ) -> Option<crate::agent::AgentFailure>;
     /// What a hook callback from this harness's provider means: the moment
     /// it ran at and the conversation it names. `declared` is the moment its
     /// hook declared; `thread_file` is where the launch keeps the

@@ -283,7 +283,7 @@ fn refused_before_filing(error: OpsError) -> Error {
     let error = anyhow::Error::from(error);
     let written = Error::written(&error);
     if written.code == ErrorCode::OutcomeUnknown {
-        Error::new(ErrorCode::Unavailable, error.to_string())
+        Error::machine(ErrorCode::Unavailable, error.to_string())
     } else {
         written
     }
@@ -358,6 +358,6 @@ fn start_conversation(
 }
 
 pub fn unknown(receipt: &CreationReceipt) -> Error {
-    Error::new(ErrorCode::OutcomeUnknown, &receipt.explanation)
+    Error::unconfirmed(&receipt.explanation)
         .with(serde_json::json!({"creation_id":receipt.creation_id,"milestone":receipt.milestone,"task_id":receipt.task_id,"session_id":receipt.session_id}))
 }

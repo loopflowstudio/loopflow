@@ -253,8 +253,143 @@ fn describe_prints_the_protocol_with_no_server_and_no_store() {
 }
 
 #[test]
+fn files_watch_recovers_directly_and_through_one_peer_connection() {
+    use loopflow::lf::commands::read::Read;
+    use loopflow_execution::machine::{client::Connection, socket_path_at};
+    use loopflow_execution::store::{machines, opening::open_ephemeral};
+    use loopflow_test_support::MachineServer;
+
+    let homes = tempfile::tempdir().unwrap();
+    let root = homes.path().canonicalize().unwrap();
+    let laptop = root.join("laptop");
+    let mini = root.join("mini");
+    let lf = env!("CARGO_BIN_EXE_lf");
+    let _env = peer_environment(&laptop, &mini, lf);
+    support::seed_store(&laptop);
+    let local = open_ephemeral(&laptop.join("loopflow.db")).unwrap();
+    let repo = TestRepo::new_in(&root);
+    let task = register_task_with_pr(&mini, repo.path(), "main", &repo.head_sha());
+    let remote = &task.store.sqlite;
+    let peer = machines::local_machine(remote).unwrap().id;
+    machines::add_machine(&local, &peer, "mini", "Mini").unwrap();
+    let workspace_id = remote.workspace_at(repo.path()).unwrap().unwrap().id;
+    let _server = MachineServer::start_with_path(lf, &laptop, &std::env::var("PATH").unwrap());
+    let _peer_server = MachineServer::start(lf, &mini);
+    wait_for_peer(&mini, &peer);
+
+    use std::os::unix::fs::PermissionsExt;
+    // SAFETY: `geteuid` takes no pointers or preconditions and always succeeds.
+    let euid = unsafe { libc::geteuid() };
+    let inotify = cfg!(target_os = "linux") && euid != 0;
+    let denied = repo.path().join("denied");
+    let git = repo.path().join(".git");
+    let saved = root.join("saved-git");
+    if inotify {
+        // Git can prepare both roots, but recursive inotify installation fails.
+        fs::create_dir(&denied).unwrap();
+        fs::set_permissions(&denied, fs::Permissions::from_mode(0o000)).unwrap();
+    } else {
+        // FSEvents and root can watch unreadable directories. Fail preparation.
+        fs::rename(&git, &saved).unwrap();
+        fs::write(&git, "gitdir: missing\n").unwrap();
+    }
+    let mut watchers = [(&mini, None), (&laptop, Some(peer))].map(|(home, machine)| {
+        let mut client = Connection::open_at(&socket_path_at(home).unwrap()).unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        let id = client
+            .subscribe(Read::WorkspaceFilesWatch {
+                workspace_id: workspace_id.clone(),
+                machine,
+            })
+            .unwrap();
+        let first = client.reading(&id).unwrap().unwrap();
+        assert!(
+            first["unavailable"].is_string() && first["body"].is_null(),
+            "{first}"
+        );
+        if inotify {
+            assert!(
+                first["unavailable"].as_str().unwrap().contains("denied"),
+                "{first}"
+            );
+        }
+        (client, id)
+    });
+    // A relay reconnect would now fail.
+    fs::write(mini.join("down"), "").unwrap();
+    // Hold through the first retry. Neither stream should queue a duplicate.
+    std::thread::sleep(Duration::from_millis(1500));
+    if inotify {
+        fs::set_permissions(&denied, fs::Permissions::from_mode(0o755)).unwrap();
+    } else {
+        fs::remove_file(&git).unwrap();
+        fs::rename(saved, git).unwrap();
+    }
+    let mut readings = || {
+        watchers.each_mut().map(|(client, id)| {
+            let frame = client.reading(id).unwrap().unwrap();
+            assert!(frame["unavailable"].is_null(), "{frame}");
+            frame["body"].clone()
+        })
+    };
+    let before = readings();
+    for body in &before {
+        assert!(body["revision"].is_string(), "{body}");
+    }
+    let away = root.join("away");
+    fs::rename(repo.path(), &away).unwrap();
+    for body in readings() {
+        assert!(body["checkout"].is_null(), "{body}");
+    }
+    fs::rename(away, repo.path()).unwrap();
+    let restored = readings();
+    repo.create_file("after.txt", "live");
+    let edited = readings();
+    for i in 0..2 {
+        assert_eq!(restored[i]["checkout"], serde_json::json!(repo.path()));
+        assert_ne!(before[i]["revision"], restored[i]["revision"]);
+        assert!(edited[i]["revision"].is_string());
+        assert_ne!(restored[i]["revision"], edited[i]["revision"]);
+    }
+}
+
+fn peer_environment(laptop: &Path, mini: &Path, lf: &str) -> EnvGuard {
+    use loopflow_execution::machine::ssh::sh_quote;
+    let ssh = format!(
+        "#!/bin/sh\n[ ! -e {0}/down ] || exit 255\nexport HOME={0} LF_HOME={0}\nexec {1} server connect\n",
+        sh_quote(mini.to_str().unwrap()), sh_quote(lf)
+    );
+    let env = EnvGuard::with_home(&[("ssh", &ssh)], Some(laptop));
+    std::env::set_var("LF_HOME", laptop);
+    env
+}
+
+fn wait_for_peer(mini: &Path, peer: &loopflow_model::durable::MachineId) {
+    use loopflow_execution::machine::{client::Connection, socket_path_at};
+    // The peer can answer status before its background identity read finishes.
+    let socket = socket_path_at(mini).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while !Connection::open_at(&socket).ok().is_some_and(|connection| {
+        connection
+            .welcome()
+            .machine
+            .as_ref()
+            .and_then(|machine| machine["id"].as_str())
+            == Some(peer.as_str())
+    }) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "Mini did not advertise its Machine identity"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
 fn machines_state_keeps_stale_checkouts_set_aside_after_restart() {
-    use loopflow_execution::machine::{client::Connection, socket_path_at, ssh::sh_quote};
+    use loopflow_execution::machine::client::Connection;
     use loopflow_execution::store::{machines, opening::open_ephemeral};
     use loopflow_storage::test_fixture::{bind_repository, repository};
     use loopflow_test_support::MachineServer;
@@ -265,12 +400,7 @@ fn machines_state_keeps_stale_checkouts_set_aside_after_restart() {
     let laptop = root.join("laptop");
     let mini = root.join("mini");
     let lf = env!("CARGO_BIN_EXE_lf");
-    let ssh = format!(
-        "#!/bin/sh\n[ ! -e {0}/down ] || exit 255\nexport HOME={0} LF_HOME={0}\nexec {1} server connect\n",
-        sh_quote(mini.to_str().unwrap()), sh_quote(lf)
-    );
-    let _env = EnvGuard::with_home(&[("ssh", &ssh)], Some(&laptop));
-    std::env::set_var("LF_HOME", &laptop);
+    let _env = peer_environment(&laptop, &mini, lf);
     let path = std::env::var("PATH").unwrap();
     support::seed_store(&laptop);
     support::seed_store(&mini);
@@ -287,23 +417,7 @@ fn machines_state_keeps_stale_checkouts_set_aside_after_restart() {
     };
     let server = MachineServer::start_with_path(lf, &laptop, &path);
     let peer_server = MachineServer::start(lf, &mini);
-    // The peer can answer status before its background identity read finishes.
-    let socket = socket_path_at(&mini).unwrap();
-    let deadline = std::time::Instant::now() + Duration::from_secs(20);
-    while !Connection::open_at(&socket).ok().is_some_and(|connection| {
-        connection
-            .welcome()
-            .machine
-            .as_ref()
-            .and_then(|machine| machine["id"].as_str())
-            == Some(peer.as_str())
-    }) {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "Mini did not advertise its Machine identity"
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    wait_for_peer(&mini, &peer);
     let known = json!({"state":"known", "repositories":[stale]});
     let live = cli(&["machine", "state", "--json"]);
     assert_eq!(live["set_aside"], known);
@@ -368,7 +482,7 @@ fn machines_state_filters_after_protecting_attended_work() {
     let store = loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
     let missing = home.path().join("missing");
     let id = loopflow_storage::test_fixture::repository(&store, missing.to_str().unwrap());
-    let repository = WorkId::parse(id.as_str()).unwrap();
+    let repository = WorkId::from(&id);
     let work = WorkId::new();
     store
         .save_work(&work, &[PlanField::Parent(Some(repository.clone()))], None)
@@ -646,10 +760,8 @@ fn session_transcript_cli_and_server_keep_live_keys_and_read_cut_text() {
         .unwrap_err()
         .downcast::<Error>()
         .unwrap();
-    assert_eq!(
-        (expired.code, expired.message.as_str()),
-        (ErrorCode::Invalid, "cursor_expired")
-    );
+    assert_eq!(expired.code, ErrorCode::Invalid);
+    assert_eq!(expired.data.unwrap()["reason"], "cursor_expired");
 
     for query in [older, chunk_read] {
         let mut argv = query.argv().unwrap();
@@ -696,7 +808,7 @@ fn session_transcript_cli_and_server_keep_live_keys_and_read_cut_text() {
         .downcast::<Error>()
         .unwrap();
     assert_eq!(error.code, ErrorCode::Invalid);
-    assert_eq!(error.message, "cursor_expired");
+    assert_eq!(error.data.unwrap()["reason"], "cursor_expired");
 }
 
 #[test]
@@ -956,7 +1068,7 @@ fn keyed_steer_survives_reconnect_end_and_answer_expiry() {
         ("sender_session_id", serde_json::json!(session)),
         (
             "work_id",
-            serde_json::json!(loopflow_model::durable::TaskId::new()),
+            serde_json::json!(loopflow_model::id::WorkId::new()),
         ),
         (
             "machine",
@@ -1306,7 +1418,7 @@ fn headless_session_transcript_and_steering_follow_the_recorded_end() {
     let error = rejected.downcast_ref::<Error>().unwrap();
     assert_eq!(error.code, ErrorCode::Invalid);
     assert_eq!(
-        error.message,
+        error.to_string(),
         format!("Session {session} has ended and reads no more steers")
     );
     assert_eq!(store.session_steers(session, 0, 10).unwrap().items.len(), 1);
@@ -1393,7 +1505,7 @@ fn session_turn_diff_endpoints_open_in_task_diff() {
         .unwrap();
     let request = Read::SessionTurnDiffs {
         session_id: session.id,
-        work_id: Some(loopflow_model::id::WorkId::parse(registered.task.id.as_str()).unwrap()),
+        work_id: Some(registered.task.id.clone()),
         machine: None,
     };
     let diffs: Vec<SessionTurnDiff> =
@@ -1808,7 +1920,9 @@ while IFS= read -r frame; do printf '\033[2J\033[H%b' "$frame"; done < "$1""#
                 db.execute_batch(
                     "CREATE TABLE session_message(id TEXT PRIMARY KEY, session_id TEXT NOT NULL,
                         type TEXT NOT NULL, seq INTEGER NOT NULL, time_updated INTEGER NOT NULL, data TEXT NOT NULL);
-                     CREATE UNIQUE INDEX session_message_session_seq_idx ON session_message(session_id, seq);",
+                     CREATE UNIQUE INDEX session_message_session_seq_idx ON session_message(session_id, seq);
+                     CREATE TABLE session_v2(id TEXT PRIMARY KEY);
+                     INSERT INTO session_v2 VALUES('thread');",
                 ).unwrap();
                 db.execute(
                     "INSERT INTO session_message VALUES('user','thread','user',0,1000,?1)",
@@ -2143,7 +2257,7 @@ fn definitions_memory_budget_and_work_settings_are_served_by_id() {
     )
     .unwrap();
     drop(store);
-    let work_id = loopflow_model::id::WorkId::parse(&wave.to_string()).unwrap();
+    let work_id = loopflow_model::id::WorkId::from(&wave);
     let _server = Server::start(repo.path(), home.path());
 
     for query in [
@@ -2305,7 +2419,7 @@ fn configuration_edits_use_the_server_without_work_processes() {
         value: "Wrong scope".into(),
     }))
     .unwrap_err();
-    assert!(refused.message.contains("read-only"), "{refused:?}");
+    assert!(refused.to_string().contains("read-only"), "{refused:?}");
     assert!(!repo.path().join(".lf/config.yaml").exists());
     let theme = request(Operation::Write(Write::ConfigTheme { value: None })).unwrap();
     let id = connection
@@ -2394,7 +2508,7 @@ fn repository_work(home: &Path, repo: &Path) -> loopflow_model::id::WorkId {
         repo.canonicalize().unwrap().to_str().unwrap(),
     )
     .unwrap();
-    loopflow_model::id::WorkId::parse(repository.as_str()).unwrap()
+    loopflow_model::id::WorkId::from(&repository)
 }
 
 #[test]
@@ -2549,7 +2663,7 @@ fn served_session_adoption_matches_cli_without_new_execution() {
             .unwrap_err()
             .downcast::<loopflow_execution::engine::Error>()
             .unwrap();
-        assert!(!refused.message.is_empty());
+        assert!(!refused.to_string().is_empty());
         assert_eq!(
             connection
                 .query_row("SELECT count(*) FROM tasks", [], |row| row.get::<_, i64>(0))
@@ -2793,7 +2907,7 @@ fn screen_reads_are_compact_passive_and_match_cli() {
     store
         .create_task(&loopflow_execution::work::task::NewTask {
             parent_task_id: None,
-            id: loopflow_execution::durable::TaskId::new(),
+            id: loopflow_model::id::WorkId::new(),
             repository_id: registered.task.repository_id.clone(),
             project_id: None,
             title: "Outside the Wave".into(),
@@ -3399,8 +3513,8 @@ fn server_operations_match_their_lf_commands() {
         let printed: Value = serde_json::from_str(&printed)
             .unwrap_or_else(|error| panic!("{argv:?} printed no JSON ({error}): {printed}"));
         assert_eq!(
-            without_times(without_save_time(without_clock(written))),
-            without_times(without_save_time(without_clock(printed))),
+            without_times(without_clock(written)),
+            without_times(without_clock(printed)),
             "{argv:?}"
         );
     };
@@ -3565,7 +3679,7 @@ fn server_operations_match_their_lf_commands() {
         .wait_with_output()
         .unwrap();
     assert_ne!(cli.status.code(), Some(0));
-    assert!(String::from_utf8_lossy(&cli.stderr).contains(&refused.message));
+    assert!(String::from_utf8_lossy(&cli.stderr).contains(&refused.to_string()));
     let log = fs::read_to_string(home.path().join("logs/lf.log")).unwrap();
     assert!(log.lines().any(|line| line.contains("request finished")
         && line.contains("code=1")
@@ -3709,19 +3823,6 @@ fn changes(database: &Path) -> Vec<(String, i64)> {
         .unwrap()
         .collect::<Result<_, _>>()
         .unwrap()
-}
-
-/// A save without its recoveries' directories, which each save names by its time.
-fn without_save_time(mut value: Value) -> Value {
-    if let Some(recoveries) = value
-        .pointer_mut("/file/recoveries")
-        .and_then(Value::as_array_mut)
-    {
-        for recovery in recoveries {
-            recovery.as_object_mut().unwrap().remove("directory");
-        }
-    }
-    value
 }
 
 /// The `processes` revision: every Process recorded or forgotten moves it.
@@ -4642,6 +4743,96 @@ fn work_reads_with_absent_or_empty_history() {
 }
 
 #[test]
+fn work_review_lists_pages_from_the_repository_session() {
+    use loopflow::lf::commands::read::Read;
+    use loopflow_execution::ops::session::SessionRecord;
+    use loopflow_model::contract::{FleetState, WorkDetail, WorkReview};
+
+    let home = tempfile::tempdir().unwrap();
+    let _env = EnvGuard::with_home(&[], Some(home.path()));
+    std::env::set_var("LF_HOME", home.path().canonicalize().unwrap());
+    let repo = TestRepo::new();
+    repo.create_file(".lf/config.yaml", "default_agent: codex\n");
+    repo.stage_all();
+    repo.commit("Repository conversation");
+    let cli = |args: &[&str]| read(repo.path(), home.path(), args, None);
+    let session: SessionRecord = serde_json::from_str(&cli(&[
+        "session",
+        "resume",
+        "--repository",
+        "--prepare",
+        "--json",
+    ]))
+    .unwrap();
+    let orphans: Vec<SessionRecord> =
+        serde_json::from_str(&cli(&["session", "ls", "--orphan", "--json"])).unwrap();
+    assert!(orphans.is_empty());
+    let repository = repository_work(home.path(), repo.path());
+    let owned: Vec<SessionRecord> = serde_json::from_str(&cli(&[
+        "session",
+        "ls",
+        "--work",
+        repository.as_str(),
+        "--json",
+    ]))
+    .unwrap();
+    assert_eq!(owned.len(), 1);
+    assert_eq!(owned[0].id, session.id);
+    let cwd = Path::new(&session.cwd);
+    let source = ".lf/scratch/overview.page.html";
+    fs::create_dir_all(cwd.join(".lf/scratch")).unwrap();
+    fs::write(cwd.join(source), "<h1>Repository overview</h1>").unwrap();
+    read(
+        cwd,
+        home.path(),
+        &["page", "build", source, "--base", "HEAD"],
+        None,
+    );
+
+    let _server = Server::start(repo.path(), home.path());
+    let inventory = server_read(Read::SessionInventory {
+        work_id: Some(repository.clone()),
+        machine: None,
+        headless: false,
+        finished: false,
+        since: None,
+        after: None,
+        limit: 100,
+    });
+    assert_eq!(inventory["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(inventory["entries"][0]["id"], session.id.as_str());
+    let fleet: FleetState = serde_json::from_str(&cli(&["machine", "state", "--json"])).unwrap();
+    let machine = fleet.machines[0].reading.held().unwrap();
+    assert!(machine.unbound_sessions.is_empty());
+    let execution = machine
+        .works
+        .iter()
+        .find(|w| w.work_id == repository)
+        .unwrap();
+    assert_eq!(execution.sessions.len(), 1);
+    assert_eq!(execution.sessions[0].id, session.id);
+    let workspace = &machine.unbound_workspaces[0];
+    assert_eq!(
+        execution.sessions[0].workspace_id.as_ref(),
+        Some(&workspace.id)
+    );
+    let detail: WorkDetail = serde_json::from_value(server_read(Read::WorkShow {
+        work_id: repository.clone(),
+    }))
+    .unwrap();
+    assert_eq!(detail.execution.unwrap().sessions, execution.sessions);
+
+    let review: WorkReview =
+        serde_json::from_str(&cli(&["work", "review", repository.as_str(), "--json"])).unwrap();
+    assert_eq!(review.pages.len(), 1);
+    let page = &review.pages[0];
+    assert_eq!(page.work_id, repository);
+    assert_eq!(page.workspace_id, workspace.id);
+    assert_eq!(page.path, ".lf/scratch/overview.html");
+    assert_eq!(page.title.as_deref(), Some("Repository overview"));
+}
+
+#[test]
 fn work_review_joins_live_pages_synced_landings_and_filed_follow_ups() {
     use loopflow::lf::commands::{read::Read, write::Write};
     use loopflow_model::contract::{FollowUpKind, WorkFollows, WorkReview};
@@ -4653,14 +4844,14 @@ fn work_review_joins_live_pages_synced_landings_and_filed_follow_ups() {
     let repo = TestRepo::new();
     let fixture = register_task_with_pr(home.path(), repo.path(), "main", &repo.head_sha());
     let root = served_task(home.path());
-    let repository = WorkId::parse(fixture.task.repository_id.as_str()).unwrap();
+    let repository = WorkId::from(&fixture.task.repository_id);
     let store = loopflow_execution::store::open_sqlite(&fixture.database).unwrap();
     let db = rusqlite::Connection::open(&fixture.database).unwrap();
     let child = || {
         store
             .create_task(&loopflow_execution::work::task::NewTask {
                 parent_task_id: Some(fixture.task.id.clone()),
-                id: loopflow_execution::durable::TaskId::new(),
+                id: loopflow_model::id::WorkId::new(),
                 repository_id: fixture.task.repository_id.clone(),
                 project_id: None,
                 title: "Synced only".into(),
@@ -4989,10 +5180,40 @@ echo "{\"number\":$n,\"html_url\":\"https://github.com/loopflowstudio/loopflow/p
     let args = ["work", "review", root.as_str(), "--page", path];
     assert_eq!(read(repo.path(), home.path(), &args, None), html);
 
+    // A Session can host new pages without replacing the pruned checkout's evidence.
+    let probe = repo.path().canonicalize().unwrap();
+    let workspace = store
+        .reserve_workspace(
+            &fixture.task.repository_id,
+            &probe,
+            "probe",
+            &repo.head_sha(),
+            "probe",
+            None,
+        )
+        .unwrap();
+    repo.create_file(".lf/scratch/probe.html", "<title>Session review</title>");
+    db.execute(
+        "INSERT INTO agent_sessions(id,title,title_source,created_at,cwd,task_id,interactive,input_published)
+         VALUES('probe','Probe','human',1,?1,?2,1,1)",
+        rusqlite::params![probe.to_str().unwrap(), &root],
+    )
+    .unwrap();
+    let hosted = compare(list(&root));
+    assert_eq!(hosted["landed"], landed["landed"]);
+    assert_eq!(hosted["pages"].as_array().unwrap().len(), 1, "{hosted}");
+    let page = &hosted["pages"][0];
+    assert_eq!(page["work_id"], root.as_str());
+    assert_eq!(page["work_title"], fixture.task.title);
+    assert_eq!(page["workspace_id"], workspace.id.as_str());
+    assert_eq!(page["workspace_branch"], "probe");
+    assert_eq!(page["path"], ".lf/scratch/probe.html");
+    assert_eq!(page["title"], "Session review");
+
     let remote = store
         .create_task(&loopflow_execution::work::task::NewTask {
             parent_task_id: None,
-            id: loopflow_execution::durable::TaskId::new(),
+            id: loopflow_model::id::WorkId::new(),
             repository_id: fixture.task.repository_id.clone(),
             project_id: None,
             title: "Synced only".into(),
@@ -5001,7 +5222,6 @@ echo "{\"number\":$n,\"html_url\":\"https://github.com/loopflowstudio/loopflow/p
         })
         .unwrap()
         .id;
-    let remote = WorkId::parse(remote.as_str()).unwrap();
     let sync = |number: u32, url: &str| {
         let pull = serde_json::json!({"number":number,"url":url,"phase":"merged","merged_at":null});
         db.execute(

@@ -495,7 +495,7 @@ mod tests {
         home: tempfile::TempDir,
         store: SqliteStore,
         adapter: SteerAdapter,
-        task: loopflow_model::durable::TaskId,
+        task: loopflow_model::id::WorkId,
         delivery: PathBuf,
     }
 
@@ -648,7 +648,7 @@ mod tests {
                 || Ok(()),
             )
             .unwrap();
-        let task = loopflow_model::durable::TaskId::new();
+        let task = loopflow_model::id::WorkId::new();
         store
             .create_task(&loopflow_storage::work::task::NewTask {
                 parent_task_id: None,
@@ -679,13 +679,7 @@ mod tests {
         let captured = store.session(session).unwrap().unwrap().captured;
         loopflow_execution::store::sessions::bind_session(&store, session, captured, &task)
             .unwrap();
-        store
-            .set_work_attended(
-                &loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
-                true,
-                None,
-            )
-            .unwrap();
+        store.set_work_attended(&task, true, None).unwrap();
         // The conversation's first boundary records what it already knows.
         loopflow_execution::harness::task_updates::write(&store, session).unwrap();
         let repo = home.path().join("repo");
@@ -1251,20 +1245,10 @@ mod tests {
         Reopen,
     }
 
-    // Fields drop in order. Restore LF_HOME before another test can take the lock.
-    struct PinnedLfHome {
-        _guard: crate::test_ambient::EnvGuard,
-        _lock: std::sync::MutexGuard<'static, ()>,
-    }
-
-    fn pin_lf_home(home: &Path) -> PinnedLfHome {
-        let lock = loopflow_execution::journal::test_env_lock();
-        let guard = crate::test_ambient::EnvGuard::clear(&["LF_HOME"]);
+    fn pin_lf_home(home: &Path) -> crate::test_ambient::EnvGuard {
+        let guard = crate::test_ambient::EnvGuard::snapshot(&["LF_HOME"]);
         std::env::set_var("LF_HOME", home);
-        PinnedLfHome {
-            _guard: guard,
-            _lock: lock,
-        }
+        guard
     }
 
     fn check_waiting_steer(harness: HarnessKind, wake_at: WakeAt) {
@@ -1605,7 +1589,7 @@ mod tests {
             .unwrap();
         let child = store
             .create_task(&loopflow_storage::work::task::NewTask {
-                id: loopflow_model::durable::TaskId::new(),
+                id: loopflow_model::id::WorkId::new(),
                 parent_task_id: Some(fixture.task.clone()),
                 repository_id: store.task(&fixture.task).unwrap().unwrap().repository_id,
                 project_id: None,
@@ -2444,7 +2428,7 @@ mod tests {
 
     fn park_breakpoint(
         store: &SqliteStore,
-        task: &loopflow_model::durable::TaskId,
+        task: &loopflow_model::id::WorkId,
         step: &str,
         text: &str,
     ) -> loopflow_model::id::LfProcessId {
@@ -2475,8 +2459,7 @@ mod tests {
 
     #[test]
     fn a_closed_childs_run_wakes_its_parent_without_starting_the_child() {
-        use loopflow_model::durable::TaskId;
-        use loopflow_model::id::AgentProcessId;
+        use loopflow_model::id::{AgentProcessId, WorkId};
         use loopflow_storage::graph_process::RunOwner;
 
         let parent = fixture("parent");
@@ -2484,7 +2467,7 @@ mod tests {
         store.choose_task_primary(&parent.task, "parent").unwrap();
         let child = store
             .create_task(&loopflow_storage::work::task::NewTask {
-                id: TaskId::new(),
+                id: WorkId::new(),
                 parent_task_id: Some(parent.task.clone()),
                 repository_id: store.task(&parent.task).unwrap().unwrap().repository_id,
                 project_id: None,
@@ -2556,13 +2539,7 @@ mod tests {
         let store = &fixture.store;
         let session = &fixture.adapter.session;
         store.choose_task_primary(&fixture.task, session).unwrap();
-        store
-            .set_work_attended(
-                &loopflow_model::id::WorkId::parse(fixture.task.as_str()).unwrap(),
-                false,
-                None,
-            )
-            .unwrap();
+        store.set_work_attended(&fixture.task, false, None).unwrap();
         let review = park_breakpoint(store, &fixture.task, "review", "Inspect the result");
         assert!(!store.has_steers_to_wake(session, false).unwrap());
         store.conn.lock().unwrap().execute(

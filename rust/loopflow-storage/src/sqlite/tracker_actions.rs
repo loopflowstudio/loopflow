@@ -5,13 +5,14 @@
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde_json::Value;
 
+use super::planning_write::RecordTarget;
 use super::{work_records::PROJECT_DESTINATION, SqliteStore};
-use crate::planning::rules::{decide, Decision, Observed};
+use crate::planning::rules::{decide, Decision, Observed, ObservedProject};
 use crate::planning::{revision_nanos, StateHistory};
 use crate::planning_sync::{ActionOwnerKind, TrackerActionStatus, TrackerKind};
 use crate::rows::now_unix;
 use crate::{StoreError, StoreResult};
-use loopflow_model::durable::TaskId;
+
 use loopflow_model::id::{WaveId, WorkId};
 use loopflow_model::plan::{PublishedPullRequest, WorkValue};
 
@@ -145,7 +146,7 @@ pub enum PendingSync {
 pub enum ActionOwner {
     Wave(WaveId),
     Project(WorkId),
-    Task(TaskId),
+    Task(WorkId),
 }
 
 pub(super) const PROJECT_ACTION: &str = "task_id IS NULL AND wave_id IS NULL";
@@ -216,7 +217,7 @@ pub struct AsanaCommentReceipts {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TaskLink {
     /// A follow-up relation to another Task, sent once both have tracker objects.
-    Relation { id: String, target: TaskId },
+    Relation { id: String, target: WorkId },
     /// The Task's pull request, shown on its tracker item.
     Pr { url: String },
 }
@@ -247,7 +248,7 @@ impl TrackerAction {
             let target = self.value["target"].as_str()?;
             return Some(TaskLink::Relation {
                 id: id.to_owned(),
-                target: TaskId::from_raw(target),
+                target: WorkId::parse(target).ok()?,
             });
         }
         subject.strip_prefix(PR).map(|url| TaskLink::Pr {
@@ -335,14 +336,14 @@ pub(super) const IN_REPO: &str =
 /// A row and its owner; the action is `Err` for a kind a later lf wrote.
 pub(super) fn read_action(row: &Row<'_>) -> StoreResult<Result<TrackerAction, ActionOwner>> {
     let wave: Option<String> = row.get(2)?;
-    let task: Option<String> = row.get(4)?;
+    let task: Option<WorkId> = row.get(4)?;
     let owner = match (wave, task) {
         (Some(id), None) => ActionOwner::Wave(
             WaveId::parse(&id)
                 .map_err(|_| StoreError::InvalidData(format!("invalid Wave id {id}")))?,
         ),
         (None, None) => ActionOwner::Project(row.get(3)?),
-        (None, Some(id)) => ActionOwner::Task(TaskId::from_raw(id)),
+        (None, Some(id)) => ActionOwner::Task(id),
         _ => {
             return Err(StoreError::InvalidData(
                 "tracker action has no single owner".into(),
@@ -456,72 +457,33 @@ pub(crate) fn enqueue(
     insert(conn, owner, kind, subject, value, base, tracker).map(Some)
 }
 
-/// Queue a local or uploaded change for the owner's tracker.
-pub(crate) fn enqueue_change(
+pub(super) fn enqueue_edit(
     conn: &Connection,
-    table: &str,
-    id: &str,
+    owner: &ActionOwner,
     value: &WorkValue,
+    comment: Option<&str>,
 ) -> StoreResult<()> {
     let Some(kind) = ActionKind::of(value) else {
         return Ok(());
     };
-    let (owner, subject) = match table {
-        "tasks" => (ActionOwner::Task(TaskId::from_raw(id)), None),
-        "projects" => {
-            let work = conn.query_row("SELECT wave_id FROM projects WHERE id=?1", [id], |row| {
-                row.get(0)
-            })?;
-            return enqueue_project(conn, work, value);
-        }
-        // A comment goes out on its Task, behind the Task's creation.
-        "task_comments" => {
-            let task: String = conn.query_row(
-                "SELECT task_id FROM task_comments WHERE id=?1",
-                [id],
-                |row| row.get(0),
-            )?;
-            (ActionOwner::Task(TaskId::from_raw(task)), Some(id))
-        }
-        _ => return Ok(()),
-    };
-    if kind == ActionKind::Delete && withdraw_unsent(conn, &owner, "deleted before it was sent")? {
+    if kind == ActionKind::Delete && withdraw_unsent(conn, owner, "deleted before it was sent")? {
         return Ok(());
     }
     let subject = match kind {
         ActionKind::Field => Some(value.field()),
-        _ => subject,
+        _ => comment,
     };
-    let Some(tracker) = owner_tracker(conn, &owner)? else {
+    let Some(tracker) = owner_tracker(conn, owner)? else {
         return Ok(());
     };
     let destination;
     let value = if matches!(value, WorkValue::TaskProject(_)) {
-        destination = project_move(conn, id, tracker)?;
+        destination = project_move(conn, owner.id(), tracker)?;
         &destination
     } else {
         value
     };
-    enqueue_bound(conn, &owner, tracker, kind, subject, value)
-}
-
-pub(super) fn enqueue_project(
-    conn: &Connection,
-    work: WorkId,
-    value: &WorkValue,
-) -> StoreResult<()> {
-    let owner = ActionOwner::Project(work);
-    if let Some(tracker) = owner_tracker(conn, &owner)? {
-        enqueue_bound(
-            conn,
-            &owner,
-            tracker,
-            ActionKind::Field,
-            Some(value.field()),
-            value,
-        )?;
-    }
-    Ok(())
+    enqueue_bound(conn, owner, tracker, kind, subject, value)
 }
 
 fn enqueue_bound(
@@ -659,7 +621,7 @@ fn observed_revision(
 #[derive(serde::Serialize)]
 struct PlanningBaseline {
     revision: Option<String>,
-    value: WorkValue,
+    value: Value,
 }
 
 fn state_baseline(
@@ -680,11 +642,13 @@ fn state_baseline(
             |row| {
                 Ok(PlanningBaseline {
                     revision: row.get(0)?,
-                    value: WorkValue::Disposition(loopflow_model::plan::Disposition {
-                        planning_state: row.get(1)?,
-                        planning_completed: i64::from(row.get::<_, bool>(2)?),
-                        planning_completed_at: row.get(3)?,
-                    }),
+                    value: serde_json::json!(WorkValue::Disposition(
+                        loopflow_model::plan::Disposition {
+                            planning_state: row.get(1)?,
+                            planning_completed: i64::from(row.get::<_, bool>(2)?),
+                            planning_completed_at: row.get(3)?,
+                        }
+                    )),
                 })
             },
         )
@@ -731,22 +695,15 @@ fn field_baseline(
     let mut query = conn.prepare_cached(&format!(
         "SELECT {revision},{column} FROM {source} AND {presence}"
     ))?;
-    let baseline = query
-        .query_and_then(
-            params![owner.id(), tracker],
-            |row| -> StoreResult<PlanningBaseline> {
-                let value = Value::from(row.get::<_, Option<String>>(1)?);
-                Ok(PlanningBaseline {
-                    revision: row.get(0)?,
-                    value: serde_json::from_value(
-                        serde_json::json!({"field": edit.field(), "value": value}),
-                    )?,
-                })
-            },
-        )?
-        .next()
-        .transpose();
-    baseline
+    Ok(query
+        .query_row(params![owner.id(), tracker], |row| {
+            let value: Option<String> = row.get(1)?;
+            Ok(PlanningBaseline {
+                revision: row.get(0)?,
+                value: serde_json::json!({"field": edit.field(), "value": value}),
+            })
+        })
+        .optional()?)
 }
 
 fn action_baseline(
@@ -763,7 +720,7 @@ fn action_baseline(
             Ok(
                 observed_revision(conn, owner, tracker)?.map(|revision| PlanningBaseline {
                     revision,
-                    value: WorkValue::TaskDeletedAt(None),
+                    value: serde_json::json!(WorkValue::TaskDeletedAt(None)),
                 }),
             )
         }
@@ -821,7 +778,7 @@ fn insert(
 // A move identifies the Work owning the link, even when no projects row exists.
 fn project_move(conn: &Connection, task: &str, tracker: TrackerKind) -> StoreResult<WorkValue> {
     let project = super::work_records::inherited_project_in(conn, task, Some(tracker.as_str()))?;
-    Ok(WorkValue::TaskProject(project.map(|id| id.to_string())))
+    Ok(WorkValue::TaskProject(project))
 }
 
 pub(super) fn queue_reparent(
@@ -880,11 +837,11 @@ pub(super) fn queue_membership(
     let ids = query
         .query_map(
             params![root, tracker.as_str(), destination, include_root],
-            |row| row.get::<_, String>(0),
+            |row| row.get::<_, WorkId>(0),
         )?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for id in ids {
-        let owner = ActionOwner::Task(TaskId::from_raw(id));
+        let owner = ActionOwner::Task(id);
         if owner_tracker(conn, &owner)? == Some(tracker) {
             let value = project_move(conn, owner.id(), tracker)?;
             enqueue_bound(
@@ -900,14 +857,14 @@ pub(super) fn queue_membership(
     Ok(())
 }
 
-fn creation_baseline(conn: &Connection, id: &TaskId) -> StoreResult<Vec<WorkValue>> {
+fn creation_baseline(conn: &Connection, id: &WorkId) -> StoreResult<Vec<WorkValue>> {
     let task = super::children::task_on(conn, id)?.ok_or(StoreError::NotFound)?;
     Ok(vec![
         WorkValue::TaskTitle(Some(task.title)),
         WorkValue::TaskDescription(Some(task.description)),
         WorkValue::TaskAssignee(task.assignee),
         WorkValue::TaskDueDate(task.due_date),
-        WorkValue::TaskParent(task.parent_task_id.as_ref().map(ToString::to_string)),
+        WorkValue::TaskParent(task.parent_task_id),
     ])
 }
 
@@ -988,9 +945,17 @@ pub(crate) fn reconcile_in(
 ) -> StoreResult<Vec<TrackerAction>> {
     let mut observed = Observed {
         revision: revision.map(str::to_owned),
-        values: edits.to_vec(),
         ..Default::default()
     };
+    for edit in edits.iter() {
+        match edit {
+            WorkValue::TaskProject(Some(id)) => {
+                observed.project = Some(ObservedProject::Work(id.clone()))
+            }
+            WorkValue::TaskProject(None) => observed.project = Some(ObservedProject::Absent),
+            _ => observed.values.push(edit.clone()),
+        }
+    }
     let seen = revision_nanos(revision)?;
     let project = edits.iter().find_map(|edit| match edit {
         WorkValue::ProjectLinearId(Some(external)) => Some(external.as_str()),
@@ -1043,7 +1008,7 @@ pub(crate) fn reconcile_in(
                     action.id,
                     serde_json::to_string(&PlanningBaseline {
                         revision: revision.map(str::to_owned),
-                        value: edit.clone(),
+                        value: serde_json::to_value(&*edit)?,
                     })?
                 ],
             )?;
@@ -1067,7 +1032,7 @@ pub(crate) fn attach_in(
     let Ok(uuid) = uuid::Uuid::parse_str(external) else {
         return Ok(());
     };
-    let task = TaskId::from(uuid);
+    let task = WorkId::from_issue_uuid(uuid);
     // A delayed response can arrive after a newer read. Bind against the
     // accepted tracker item even when its Project is outside this inventory.
     let created: Option<(String, Option<String>)> = conn
@@ -1138,7 +1103,7 @@ fn uncreated(
     column: &str,
     value: &str,
     tracker: TrackerKind,
-) -> StoreResult<Vec<TaskId>> {
+) -> StoreResult<Vec<WorkId>> {
     let expected = expects_creation();
     let mut query = conn.prepare_cached(&format!(
         "SELECT t.id FROM tasks t JOIN repository_plans r ON r.id=t.repository_id
@@ -1146,14 +1111,14 @@ fn uncreated(
          AND NOT EXISTS(SELECT 1 FROM plan_carriers h WHERE h.repo=r.repo AND h.carrier='hub')",
     ))?;
     let rows = query.query_map(params![value, tracker.as_str()], |row| {
-        Ok(TaskId::from_raw(row.get::<_, String>(0)?))
+        row.get::<_, WorkId>(0)
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
 pub(crate) fn queue_pr_link(
     conn: &Connection,
-    task: &str,
+    task: &WorkId,
     pr: &PublishedPullRequest,
     previous: Option<&PublishedPullRequest>,
     tracker: Option<TrackerKind>,
@@ -1163,7 +1128,7 @@ pub(crate) fn queue_pr_link(
     if previous.is_some_and(|old| old.same_publication(pr)) {
         return Ok(());
     }
-    let owner = ActionOwner::Task(TaskId::from_raw(task));
+    let owner = ActionOwner::Task(task.clone());
     let tracker = match tracker {
         Some(tracker) => tracker,
         None => match owner_tracker(conn, &owner)? {
@@ -1201,16 +1166,16 @@ pub(crate) fn queue_pr_link(
 /// Add a spoke's new Task to the hub's queue in the upload transaction.
 pub(super) fn enqueue_spoke_creation(
     conn: &Connection,
-    id: &str,
+    id: &WorkId,
     tracker: TrackerKind,
 ) -> StoreResult<()> {
-    for task in uncreated(conn, "t.id", id, tracker)? {
+    for task in uncreated(conn, "t.id", id.as_str(), tracker)? {
         enqueue_creation_in(conn, &task, tracker)?;
     }
     Ok(())
 }
 
-fn enqueue_creation_in(conn: &Connection, task: &TaskId, tracker: TrackerKind) -> StoreResult<()> {
+fn enqueue_creation_in(conn: &Connection, task: &WorkId, tracker: TrackerKind) -> StoreResult<()> {
     let owner = &ActionOwner::Task(task.clone());
     let baseline = serde_json::to_value(creation_baseline(conn, task)?)?;
     insert(
@@ -1224,7 +1189,7 @@ fn enqueue_creation_in(conn: &Connection, task: &TaskId, tracker: TrackerKind) -
     )?;
     // A creation opens the item; a Task already started or done
     // before the tracker was connected says so next.
-    let moved = super::planning_write::read(conn, "tasks", task.as_str())?
+    let moved = super::planning_write::read(conn, &RecordTarget::Task(task.clone()))?
         .into_iter()
         .find(|value| match value {
             WorkValue::Disposition(disposition) => {
@@ -1253,7 +1218,9 @@ fn enqueue_creation_in(conn: &Connection, task: &TaskId, tracker: TrackerKind) -
         .query_map([task.as_str()], |row| row.get::<_, String>(0))?
         .collect::<Result<Vec<_>, _>>()?;
     for comment in ids {
-        let values = super::planning_write::read(conn, "task_comments", &comment)?;
+        let id = loopflow_model::plan::CommentId::parse(&comment)
+            .map_err(|error| StoreError::InvalidData(error.to_string()))?;
+        let values = super::planning_write::read(conn, &RecordTarget::Comment(id))?;
         let Some(content) = values
             .into_iter()
             .find(|value| matches!(value, WorkValue::CommentContent(_)))
@@ -1394,7 +1361,7 @@ impl SqliteStore {
         Ok(actions)
     }
 
-    pub fn asana_comment_receipts(&self, task: &TaskId) -> StoreResult<AsanaCommentReceipts> {
+    pub fn asana_comment_receipts(&self, task: &WorkId) -> StoreResult<AsanaCommentReceipts> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut query = conn.prepare_cached(
             "SELECT remote_id,
@@ -1502,7 +1469,7 @@ mod tests {
     use super::{ActionKind, ActionOwner, ActionPhase, Resolution};
     use crate::planning_sync::TrackerKind;
     use crate::sqlite::SqliteStore;
-    use loopflow_model::durable::TaskId;
+    use loopflow_model::id::WorkId;
     use loopflow_model::plan::WorkValue;
     use serde_json::json;
 
@@ -1512,8 +1479,8 @@ mod tests {
         (dir, store)
     }
 
-    fn task(store: &SqliteStore, bound: bool) -> TaskId {
-        let id = TaskId::new();
+    fn task(store: &SqliteStore, bound: bool) -> WorkId {
+        let id = WorkId::new();
         store
             .create_task(&crate::work::task::NewTask {
                 parent_task_id: None,
@@ -1541,7 +1508,7 @@ mod tests {
 
     fn enqueue(
         store: &SqliteStore,
-        task: &TaskId,
+        task: &WorkId,
         kind: ActionKind,
         subject: &str,
     ) -> Option<String> {
@@ -1595,6 +1562,54 @@ mod tests {
                 (ActionKind::Delete, None)
             ]
         );
+    }
+
+    #[test]
+    fn comment_creation_and_body_only_edits_queue_on_the_owning_task() {
+        use crate::sqlite::planning_write::{create, local, WriteOrigin};
+        use crate::work::edit::WorkEdit;
+        use loopflow_model::{comment::TaskCommentAuthor, plan::CommentContent};
+
+        let (_dir, store) = store();
+        let owner = task(&store, true);
+        let comment = "1204429107704617";
+        let content = |body: &str| {
+            WorkValue::CommentContent(CommentContent {
+                body: body.into(),
+                author: TaskCommentAuthor::Integration,
+                created_at: None,
+            })
+        };
+        let assert_queued = |body: &str| {
+            let actions = store
+                .tracker_actions_for(&ActionOwner::Task(owner.clone()))
+                .unwrap();
+            assert!(
+                actions
+                    .iter()
+                    .any(|action| action.kind == ActionKind::Comment
+                        && action.subject.as_deref() == Some(comment)
+                        && action.comment_body() == Some(body)),
+                "{actions:?}"
+            );
+        };
+        create(
+            &store.conn.lock().unwrap(),
+            "/repo",
+            &WorkEdit::for_target(
+                comment,
+                &[content("First"), WorkValue::CommentTask(owner.clone())],
+            ),
+            WriteOrigin::Local,
+        )
+        .unwrap();
+        assert_queued("First");
+        local(
+            &store.conn.lock().unwrap(),
+            &WorkEdit::for_target(comment, &[content("Edited")]),
+        )
+        .unwrap();
+        assert_queued("Edited");
     }
 
     #[test]
@@ -1808,7 +1823,7 @@ mod tests {
             store.move_task(&kept, None, Some(wave.id())).unwrap();
             (wave, kept)
         };
-        let creates = |task: &TaskId| {
+        let creates = |task: &WorkId| {
             store
                 .tracker_actions_for(&ActionOwner::Task(task.clone()))
                 .unwrap()
@@ -1817,7 +1832,7 @@ mod tests {
                 .map(|action| action.phase)
                 .collect::<Vec<_>>()
         };
-        let pending = |task: &TaskId| {
+        let pending = |task: &WorkId| {
             store
                 .pending_sync(
                     "/repo",
@@ -1899,7 +1914,7 @@ mod tests {
         assert_eq!(name(&local_project), "sandbox");
         assert_eq!(name(&linked_project), "payments");
         let renamed = store
-            .tracker_actions_for(&ActionOwner::Project(linked.id().as_str().parse().unwrap()))
+            .tracker_actions_for(&ActionOwner::Project(linked.id().into()))
             .unwrap()
             .into_iter()
             .find(|action| action.kind == ActionKind::Field)
@@ -1925,7 +1940,7 @@ mod tests {
         store
             .enqueue_tracker_creations("/repo", TrackerKind::Linear)
             .unwrap();
-        let kinds = |task: &TaskId| -> Vec<ActionKind> {
+        let kinds = |task: &WorkId| -> Vec<ActionKind> {
             store
                 .tracker_actions_for(&ActionOwner::Task(task.clone()))
                 .unwrap()
@@ -1946,11 +1961,11 @@ mod tests {
             .unwrap();
         {
             let conn = store.conn.lock().unwrap();
-            super::enqueue_change(
+            super::enqueue_edit(
                 &conn,
-                "tasks",
-                task.as_str(),
+                &ActionOwner::Task(task.clone()),
                 &WorkValue::TaskDeletedAt(Some(1_794_800_000)),
+                None,
             )
             .unwrap();
         }

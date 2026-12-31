@@ -712,7 +712,7 @@ fn wt_placement_uses_workspace_registry_and_lists_legacy_worktrees_unregistered(
     assert_eq!(id_at(listed(), &legacy), serde_json::Value::Null);
 
     let conn = rusqlite::Connection::open(lf_home.join("loopflow.db")).unwrap();
-    let owner = loopflow_model::durable::TaskId::new();
+    let owner = loopflow_model::id::WorkId::new();
     conn.execute(
         "INSERT INTO tasks(id,repository_id,issue_identifier,created_at)
          SELECT ?1,repo_id,'PROOF-1',1 FROM workspaces WHERE id=?2",

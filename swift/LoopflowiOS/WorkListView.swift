@@ -12,7 +12,7 @@ final class WorkFeed {
     private var works: Reading<MobileWorkTree> = .loading {
         didSet {
             cachedTree = nil
-            notices.read("tasks", "Work", from: oldValue.failure?.line, to: works.failure?.line, link: pendingChanges.link,
+            notices.read("tasks", "Work", from: oldValue.failure, to: works.failure, link: pendingChanges.link,
                          action: Notice.Action("Try again") { [weak self] in Task { await self?.start() } })
         }
     }
@@ -68,12 +68,12 @@ final class WorkFeed {
         self.client = client
         sessionChats = SessionChats(client: client)
         pendingChanges = PendingChanges(send: { try await client.change($0, requestID: $1) },
-                                        describe: { machineConnectionMessage($0).line }, transportReportsLink: true)
+                                        describe: machineConnectionMessage, transportReportsLink: true)
         ready = MobileReadyFeed(client: client, changes: pendingChanges, notices: notices)
     }
 
-    func creation(retrying: MobileTaskSubmission? = nil, defaultRepository: WorkId? = nil) -> MobileTaskCreation {
-        MobileTaskCreation(submissions: submissions, retrying: retrying, defaultRepository: defaultRepository, destinations: {
+    func creation(retrying: MobileWorkSubmission? = nil, defaultRepository: WorkId? = nil) -> MobileWorkCreation {
+        MobileWorkCreation(submissions: submissions, retrying: retrying, defaultRepository: defaultRepository, destinations: {
             self.tree?.destinations(on: self.client.machineID)
         }, refresh: {
             await self.refresh()
@@ -149,17 +149,17 @@ final class WorkFeed {
             return
         }
         completing = nil
-        let issue = row.issue
         let action = Notice.Action(children == nil ? "Undo" : "Reopen") { [weak self] in
-            self?.change(.workReopen(work: work), issue: issue, verb: "reopened")
+            self?.change(.workReopen(work: work), for: row, verb: "reopened")
         }
         notices.post(Notice("Completed \(row.noticeName)", key: "complete-\(work.rawValue)", action: action))
-        change(.workComplete(work: work, children: children), issue: issue, verb: "completed",
+        change(.workComplete(work: work, children: children), for: row, verb: "completed",
                show: show.map { Notice.Action("Show", perform: $0) })
     }
 
-    func change(_ write: ServedWrite, issue: String, verb: String, show: Notice.Action? = nil) {
-        pendingChanges.make(write, subject: issue, verb: verb, notices: notices, show: show, inline: ready.refusals) { [weak self] in
+    func change(_ write: ServedWrite, for row: MobileWorkRow, verb: String, show: Notice.Action? = nil) {
+        pendingChanges.make(write, subject: row.noticeName, verb: verb, notices: notices,
+                            show: show, inline: ready.refusals) { [weak self] in
             try? await self?.observation?.refresh()
         }
     }
@@ -279,7 +279,6 @@ final class WorkFeed {
 }
 
 extension MobileWorkRow {
-    var issue: String { identifier ?? "Work" }
     var noticeName: String { shortName ?? identifier ?? title }
 }
 
@@ -294,14 +293,14 @@ struct WorkListView: View {
     let machineMenu: MachineMenu
     let open: (MobileWork) -> Void
     let scope: WorkId?
-    let active: String?
+    let active: WorkId?
     @Binding var agentsExpanded: Bool
     var agentsJump = 0
     let stepIn: (WorkId) -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var handledAgentsJump = 0
     @State private var laidOutAgents = false
-    @State private var creation: MobileTaskCreation?
+    @State private var creation: MobileWorkCreation?
     @State private var created: MobileWork?
     @State private var captureError: String?
     @Environment(\.theme) private var theme
@@ -397,7 +396,7 @@ struct WorkListView: View {
             if let created { open(created) }
             created = nil
         }) { model in
-            MobileNewTaskView(model: model) { work in
+            MobileNewWorkView(model: model) { work in
                 guard creation === model else { return }
                 created = work
                 creation = nil
@@ -433,7 +432,7 @@ struct WorkListView: View {
                 .accessibilityValue(feed.filter.title)
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button(action: newTask) { Image(systemName: "plus") }
+                Button(action: newWork) { Image(systemName: "plus") }
                     .accessibilityLabel("New Work")
             }
             ToolbarItem(placement: .topBarTrailing) {
@@ -477,7 +476,7 @@ struct WorkListView: View {
         withTransaction(transaction) { scroll.scrollTo(target, anchor: .center) }
     }
 
-    private func newTask() {
+    private func newWork() {
         created = nil
         creation = feed.creation(defaultRepository: current?.repository)
     }
@@ -485,7 +484,7 @@ struct WorkListView: View {
     @ViewBuilder private func emptyState(_ title: String) -> some View {
         if feed.term.isEmpty {
             StateView(scope != nil && feed.filter == .all ? "No open Work in \(title)" : feed.emptyTitle) {
-                Button("New Work", action: newTask).buttonStyle(LoopflowButtonStyle(.accent))
+                Button("New Work", action: newWork).buttonStyle(LoopflowButtonStyle(.accent))
             }
         } else {
             StateView("No results for “\(feed.term)”") {
@@ -496,13 +495,13 @@ struct WorkListView: View {
 
     private func pendingRow(_ item: PendingCreation) -> some View {
         let request = item.submission
-        let status: TaskRowStatus = switch item.state {
+        let status: WorkListRowStatus = switch item.state {
         case .sending: .pending("Starting…")
         case .waiting: .pending("Waiting for \(request.machineName)")
         case .refused(let reason): .pending("Not started", reason: reason)
         case .unconfirmed(let explanation): .pending("Start unconfirmed", reason: explanation)
         }
-        let row = TaskRow(id: item.id.uuidString, title: request.displayTitle, identifier: nil, status: status)
+        let row = WorkListRow(id: item.id.uuidString, title: request.displayTitle, identifier: nil, status: status)
         return Group {
             if case .refused = item.state {
                 row.opening { creation = feed.creation(retrying: request) }
@@ -519,7 +518,7 @@ struct WorkListView: View {
 
     func link(_ row: MobileWorkRow) -> some View {
         let parent = feed.browsingTree ? feed.tree?.parentRollup(row.id) : nil
-        let status = parent?.strongest.map(TaskRowStatus.init) ?? row.status
+        let status = parent?.strongest.map(WorkListRowStatus.init) ?? row.status
         let context: String? = if case .unavailable(let reason) = status {
             feed.submissions.note(for: row.id) ?? reason
         } else if parent == nil {
@@ -529,9 +528,9 @@ struct WorkListView: View {
         return Button {
             if parent != nil { stepIn(row.id) } else { open(MobileWork(row)) }
         } label: {
-            TaskRow(id: row.id.rawValue, title: title, identifier: row.identifier, status: status,
-                    auto: row.auto, context: context,
-                    openCount: parent?.open, selected: row.id.rawValue == active)
+            WorkListRow(id: row.id.rawValue, title: title, identifier: row.identifier, status: status,
+                        auto: row.auto, context: context,
+                        openCount: parent?.open, selected: row.id == active)
                 .contentShape(Rectangle())
                 .accessibilityElement(children: .combine)
         }

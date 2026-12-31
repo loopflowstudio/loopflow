@@ -1,6 +1,6 @@
 use crate::process::attachment;
-use loopflow_model::durable::{ProjectId, RepositoryId, TaskId};
-use loopflow_model::id::WaveId;
+use loopflow_model::durable::{ProjectId, RepositoryId};
+use loopflow_model::id::{WaveId, WorkId};
 use loopflow_model::plan::WorkValue::{ProjectName, ProjectSummary};
 use loopflow_storage::migration_runner::migration_section_sql;
 use loopflow_storage::sqlite::SqliteStore;
@@ -37,7 +37,7 @@ fn local_project(store: &SqliteStore) -> ProjectId {
 }
 
 /// Deliver the issue identifier as part of the Task's tracker link.
-fn import_identifier(store: &SqliteStore, task: &TaskId) -> crate::store::StoreResult<()> {
+fn import_identifier(store: &SqliteStore, task: &WorkId) -> crate::store::StoreResult<()> {
     use loopflow_model::plan::{LinkBinding, PlanField, PlanRecord, PlanRecordKind};
     let repo = store.home_dir()?.canonicalize().unwrap();
     let refused = loopflow_storage::test_fixture::upload(
@@ -47,7 +47,7 @@ fn import_identifier(store: &SqliteStore, task: &TaskId) -> crate::store::StoreR
             kind: PlanRecordKind::WorkLink,
             id: format!("link_{task}"),
             fields: vec![
-                PlanField::LinkOwner(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
+                PlanField::LinkOwner(task.clone()),
                 PlanField::Binding(LinkBinding {
                     domain: "tracker".into(),
                     provider: "linear".into(),
@@ -76,7 +76,7 @@ fn task_identifier_repairs_all_generated_titles_from_a_replaced_editor_with_fore
         .create_task(&NewTask {
             parent_task_id: None,
             repository_id: local_repository(&store),
-            id: TaskId::new(),
+            id: WorkId::new(),
             project_id: Some(local_project(&store)),
             title: "Fix login".into(),
             description: String::new(),
@@ -158,7 +158,7 @@ fn task_labels_and_generated_names_follow_local_identity_and_linear_mapping() {
         .create_task(&NewTask {
             parent_task_id: None,
             repository_id: local_repository(&store),
-            id: TaskId::from_raw("task_abcdef10000000000000000000000001"),
+            id: WorkId::parse("task_abcdef10000000000000000000000001").unwrap(),
             project_id: Some(local_project(&store)),
             title: "Fix login".into(),
             description: String::new(),
@@ -309,8 +309,8 @@ fn local_labels_extend_only_for_collisions_including_completed_tasks() {
     let home = tempfile::tempdir().unwrap();
     let store = crate::store::opening::open_ephemeral(&home.path().join("db")).unwrap();
     let project = local_project(&store);
-    let first = TaskId::from_raw("task_abcdef10000000000000000000000001");
-    let second = TaskId::from_raw("task_abcdef20000000000000000000000002");
+    let first = WorkId::parse("task_abcdef10000000000000000000000001").unwrap();
+    let second = WorkId::parse("task_abcdef20000000000000000000000002").unwrap();
     for id in [&first, &second] {
         store
             .create_task(&NewTask {
@@ -337,7 +337,7 @@ fn local_labels_extend_only_for_collisions_including_completed_tasks() {
     assert_eq!(store.task(&second).unwrap().unwrap().identifier, "ENG-9");
     assert!(store.task_by_issue("abcdef").is_err());
     assert_eq!(store.task_by_issue("abcdef1").unwrap().unwrap().id, first);
-    assert!(store.task(&TaskId::new()).unwrap().is_none());
+    assert!(store.task(&WorkId::new()).unwrap().is_none());
 }
 
 #[test]
@@ -349,13 +349,13 @@ fn task_checkout_reads_this_machines_checkout() {
             parent_task_id: None,
             repository_id: local_repository(&store),
             due_date: None,
-            id: TaskId::new(),
+            id: WorkId::new(),
             project_id: Some(local_project(&store)),
             title: "Locate files".into(),
             description: String::new(),
         })
         .unwrap();
-    assert!(store.task_checkout(&TaskId::new()).unwrap().is_none());
+    assert!(store.task_checkout(&WorkId::new()).unwrap().is_none());
     assert!(store.task_checkout(&task.id).unwrap().is_none());
     store
         .conn
@@ -387,7 +387,7 @@ fn canonical_task_fields_survive_restart_and_reach_another_machine_through_the_h
         .create_task(&NewTask {
             parent_task_id: None,
             repository_id: local_repository(&store),
-            id: TaskId::new(),
+            id: WorkId::new(),
             project_id: Some(local_project(&store)),
             title: "Shared Task".into(),
             description: "Keep the local execution".into(),
@@ -457,13 +457,9 @@ fn canonical_task_fields_survive_restart_and_reach_another_machine_through_the_h
         );
         let imported = peer.task(&task.id).unwrap().unwrap();
         assert_eq!(imported.id, saved.id);
-        let id = loopflow_model::id::WorkId::parse(task.id.as_str()).unwrap();
-        let saved_placement = peer.work_by_id(&id).unwrap().unwrap();
+        let saved_placement = peer.work_by_id(&task.id).unwrap().unwrap();
         assert_eq!(
-            saved_placement
-                .parent_id
-                .as_ref()
-                .map(loopflow_model::id::WorkId::as_str),
+            saved_placement.parent_id.as_ref().map(WorkId::as_str),
             Some(wave.id().as_str())
         );
         assert_eq!(imported.title, saved.title);
@@ -533,7 +529,7 @@ fn local_planning_creation_retry_keeps_identity_after_edit_and_restart() {
         parent_task_id: None,
         repository_id: local_repository(&store),
         due_date: None,
-        id: TaskId::new(),
+        id: WorkId::new(),
         project_id: Some(local_project(&store)),
         title: "Fix parser".into(),
         description: "Keep the original input".into(),
@@ -572,7 +568,7 @@ fn local_planning_creation_retry_keeps_identity_after_edit_and_restart() {
     let retried = store.create_task(&input).unwrap();
     assert_eq!(retried, edited);
     let child_request = NewTask {
-        id: TaskId::new(),
+        id: WorkId::new(),
         parent_task_id: Some(task.id.clone()),
         ..input.clone()
     };
@@ -638,7 +634,7 @@ fn local_planning_provider_mapping_preserves_identity_and_creation_receipt() {
         parent_task_id: None,
         repository_id: local_repository(&store),
         due_date: None,
-        id: TaskId::new(),
+        id: WorkId::new(),
         project_id: Some(local_project(&store)),
         title: "Keep identity".into(),
         description: String::new(),
@@ -705,7 +701,7 @@ fn local_planning_prefix_collision_is_explicit() {
         parent_task_id: None,
         repository_id: local_repository(&store),
         due_date: None,
-        id: TaskId::parse("task_0123456789ab40008000000000000001").unwrap(),
+        id: WorkId::parse("task_0123456789ab40008000000000000001").unwrap(),
         project_id: Some(local_project(&store)),
         title: "One".into(),
         description: String::new(),
@@ -733,7 +729,7 @@ fn local_planning_prefix_collision_is_explicit() {
         .create_task(&NewTask {
             repository_id: local_repository(&store),
             due_date: None,
-            id: TaskId::parse("task_0123456789ab40008000000000000002").unwrap(),
+            id: WorkId::parse("task_0123456789ab40008000000000000002").unwrap(),
             ..input
         })
         .unwrap();
@@ -767,7 +763,7 @@ fn local_planning_migration_preserves_released_links() {
     let wave = WaveId::new();
     let orphan_wave = WaveId::new();
     let project = ProjectId::new();
-    let task = TaskId::new();
+    let task = WorkId::new();
     conn.execute("INSERT INTO waves(id,name,repo,created_at) VALUES(?1,'shared','/repo',1),(?2,'recovery','/repo',1)", params![wave,orphan_wave]).unwrap();
     conn.execute("INSERT INTO projects(id,wave_id,external_project_id,created_at,project_slug,project_name,project_prompt_context,pm_snapshot_synced_at,updated_at) VALUES(?1,?2,'linear-project',2,'shared','Shared','Retain KRs',7,7)",params![project.as_str(),wave]).unwrap();
     conn.execute(
@@ -942,7 +938,7 @@ fn an_admitted_creation_commits_task_graph_claim_and_conversation_together() {
             parent_task_id: None,
             repository_id: repository_id.clone(),
             due_date: None,
-            id: TaskId::new(),
+            id: WorkId::new(),
             project_id: None,
             title: "Start in the conversation".into(),
             description: "Start in the conversation".into(),

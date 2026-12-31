@@ -3,13 +3,22 @@ import LoopflowDesign
 import AppKit
 import SwiftUI
 
+struct NoticeHold: ViewModifier {
+    let id: Notice.ID
+    let center: NoticeCenter
+
+    func body(content: Content) -> some View {
+        content.onHover { center.setHeld($0, for: id) }
+    }
+}
+
 struct NoticePresentation: ViewModifier {
     let pill: NoticePill?
     @State private var hasWindow = false
 
     func body(content: Content) -> some View {
         ZStack(alignment: .bottom) {
-            if !hasWindow { content }
+            if !hasWindow { content.padding(.horizontal, Spacing.xl) }
             NoticeWindowHost(pill: pill, hasWindow: $hasWindow)
                 .allowsHitTesting(false)
         }
@@ -50,7 +59,6 @@ private struct NoticeWindowHost: NSViewRepresentable {
         func update(_ pill: NoticePill?, attached: Binding<Bool>) {
             self.pill = pill
             self.attached = attached
-            reportAttachment()
             position()
         }
 
@@ -72,7 +80,6 @@ private struct NoticeWindowHost: NSViewRepresentable {
                 }
                 center.addObserver(self, selector: #selector(detach), name: NSWindow.willCloseNotification, object: parent)
             }
-            reportAttachment()
             position()
         }
 
@@ -86,16 +93,20 @@ private struct NoticeWindowHost: NSViewRepresentable {
             position()
         }
 
+        // Keep the inline Notice until the parent can show a child window.
+        private var hasVisibleParent: Bool { parent?.isVisible == true }
+
         // Attachment can change during a SwiftUI layout pass.
         private func reportAttachment() {
-            guard attached?.wrappedValue != (parent != nil) else { return }
+            guard attached?.wrappedValue != hasVisibleParent else { return }
             Task { @MainActor [weak self] in
-                guard let self, let attached, attached.wrappedValue != (parent != nil) else { return }
-                attached.wrappedValue = parent != nil
+                guard let self, let attached, attached.wrappedValue != hasVisibleParent else { return }
+                attached.wrappedValue = hasVisibleParent
             }
         }
 
         @objc private func position() {
+            reportAttachment()
             guard let parent, parent.isVisible, !parent.isMiniaturized, parent.attachedSheet == nil,
                   var pill, bounds.width > Spacing.xl * 2, bounds.height > 0 else {
                 hide()
@@ -147,6 +158,48 @@ private struct NoticeWindowHost: NSViewRepresentable {
 }
 #else
 import SwiftUI
+import UIKit
+
+struct NoticeHold: ViewModifier, UIGestureRecognizerRepresentable {
+    let id: Notice.ID
+    let center: NoticeCenter
+
+    func body(content: Content) -> some View {
+        content.gesture(self)
+    }
+
+    func makeUIGestureRecognizer(context: Context) -> NoticeTouchHoldRecognizer {
+        NoticeTouchHoldRecognizer()
+    }
+
+    func handleUIGestureRecognizerAction(_ press: NoticeTouchHoldRecognizer, context: Context) {
+        changed(press.state)
+    }
+
+    func changed(_ state: UIGestureRecognizer.State) {
+        switch state {
+        case .began: center.setHeld(true, for: id)
+        case .ended, .cancelled, .failed: center.setHeld(false, for: id)
+        default: break
+        }
+    }
+}
+
+/// Observe touch-down through release or cancellation alongside Copy and the action button.
+final class NoticeTouchHoldRecognizer: UILongPressGestureRecognizer, UIGestureRecognizerDelegate {
+    init() {
+        super.init(target: nil, action: nil)
+        minimumPressDuration = 0
+        allowableMovement = .greatestFiniteMagnitude
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+        delegate = self
+    }
+
+    func gestureRecognizer(_ gesture: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+}
 
 struct NoticePresentation: ViewModifier {
     let pill: NoticePill?

@@ -41,7 +41,7 @@ fn proof_distinguishes_command_exits_from_tool_completion_and_later_checkout_edi
     )
     .unwrap();
 
-    let work = TaskId::new();
+    let work = WorkId::new();
     let repo = RepositoryId::new();
     {
         let conn = store.conn.lock().unwrap();

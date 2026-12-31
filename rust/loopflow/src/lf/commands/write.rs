@@ -17,14 +17,15 @@ use loopflow_execution::engine::steer::{
 use loopflow_execution::engine::task;
 use loopflow_execution::engine::{launch, Error, ErrorCode};
 use loopflow_execution::machine::client::{Connection, PeerScope, RequestError, Response};
+use loopflow_execution::machine::task::task_source;
 use loopflow_execution::machine::wire::{Secrets, Selection, Sender};
-use loopflow_execution::ops::work;
+use loopflow_execution::ops::{work, workspace::files};
 use loopflow_execution::repository::location;
 use loopflow_model::contract::{
     CheckpointReplyRequest, CheckpointReplyResult, RunAdmitRequest, RunAdmitResult, SteerTarget,
     WorkAttendance,
 };
-use loopflow_model::durable::{Machine, MachineId, RepositoryId, TaskId};
+use loopflow_model::durable::{Machine, MachineId, RepositoryId};
 use loopflow_model::id::{LfSessionId, WorkId, WorkspaceId};
 use loopflow_model::revisions::Revisions;
 use loopflow_storage::sqlite::steer_receipts::{SteerDispatch, SteerRequest, TaskDispatch};
@@ -48,13 +49,8 @@ impl WriteContext<'_> {
     }
 
     fn steer_receipt(&mut self, response: Response) -> anyhow::Result<SteerReceipt> {
-        let mut receipt: SteerReceipt =
-            serde_json::from_value(self.received(response)).map_err(|_| {
-                Error::new(
-                    ErrorCode::OutcomeUnknown,
-                    "cannot decode the owner's steer receipt",
-                )
-            })?;
+        let mut receipt: SteerReceipt = serde_json::from_value(self.received(response))
+            .map_err(|_| Error::unconfirmed("Cannot decode the owner's steer receipt"))?;
         if let Some(SteerDispatch {
             destination,
             task: Some(task),
@@ -108,11 +104,7 @@ impl WriteContext<'_> {
             )
             .map_err(|error| match error {
                 RequestError::Refused(error) => error.into(),
-                _ => Error::new(
-                    ErrorCode::OutcomeUnknown,
-                    "cannot confirm the owner's steer receipt",
-                )
-                .into(),
+                _ => Error::unconfirmed("Cannot confirm the owner's steer receipt").into(),
             })
     }
 
@@ -145,7 +137,7 @@ macro_rules! address_of {
             }
             | Write::RunContinue {
                 work_id, machine, ..
-            } => (Some(work_id.as_str()), Some(machine)),
+            } => (Some::<&WorkId>(work_id), Some(machine)),
             Write::RunAnswer {
                 work_id, machine, ..
             }
@@ -160,7 +152,7 @@ macro_rules! address_of {
             }
             | Write::SessionTurnFork {
                 work_id, machine, ..
-            } => (work_id.as_ref().map(WorkId::as_str), Some(machine)),
+            } => (work_id.as_ref(), Some(machine)),
             Write::SteerSend {
                 target,
                 work_id,
@@ -169,8 +161,7 @@ macro_rules! address_of {
             } => (
                 work_id
                     .as_ref()
-                    .filter(|_| matches!(target, SteerTarget::Session { .. }))
-                    .map(WorkId::as_str),
+                    .filter(|_| matches!(target, SteerTarget::Session { .. })),
                 Some(machine),
             ),
             Write::RepositoriesSet { machine, .. }
@@ -178,7 +169,7 @@ macro_rules! address_of {
             | Write::WorkspaceSync { machine, .. }
             | Write::WorkspaceFileSave { machine, .. } => (None, Some(machine)),
             Write::WorkClaim { work_id } | Write::WorkUnassign { work_id } => {
-                (Some(work_id.as_str()), None)
+                (Some::<&WorkId>(work_id), None)
             }
             _ => (None, None),
         }
@@ -248,7 +239,7 @@ macro_rules! writes {
                     | Self::SessionBind { work_id: Some(work), .. }
                     | Self::SessionTurnFork { work_id: Some(work), .. }
                     | Self::RunAnswer { work_id: Some(work), .. } => {
-                        super::work_route::require_peer_task(&sender.repository, work.as_str())?;
+                        super::work_route::require_peer_task(&sender.repository, work)?;
                     }
                     Self::WorkCreate { parent_id: work, .. }
                     | Self::WorkLinkAdd { work_id: work, .. }
@@ -269,14 +260,14 @@ macro_rules! writes {
                 if let Some(expected) = machine.and_then(Option::as_ref) {
                     super::work_route::require_local_machine(expected)?;
                     if let (Runs::OnPinnedWork, Some(work)) = (runs, work) {
-                        super::work_route::pinned_work_route(work, None, expected)?;
+                        super::work_route::pinned_work_route(work, expected)?;
                     }
                 }
                 if let Some(directory) = self.directory_mut() {
                     *directory = super::work_route::repository_path(&sender.repository)?;
                 }
                 if let Self::RunAdmit(request) = &self {
-                    super::work_route::require_peer_task(&sender.repository, request.work_id.as_str())?;
+                    super::work_route::require_peer_task(&sender.repository, &request.work_id)?;
                 }
                 self.execute(Some(sender), steering, context)
             }
@@ -482,7 +473,7 @@ writes! {
         work_id: WorkId,
         machine: MachineId,
     } => loopflow_model::durable::TaskOwnership;
-    { work_id, machine } => loopflow_execution::ops::work_move::move_task(work_id.as_str(), machine.as_str(), None, continue_work)?,
+    { work_id, machine } => loopflow_execution::ops::work_move::move_task(work_id, machine.as_str(), None, continue_work)?,
 
     /// `lf work link add`: link a tracker Project; `null` creates one.
     #[serde(rename = "work.link.add")]
@@ -783,7 +774,7 @@ writes! {
         path: String,
         revision: String,
         content: String,
-    } => loopflow_execution::ops::task::TaskFileSave;
+    } => files::WorkspaceFileSave;
     {
         workspace_id,
         path,
@@ -791,9 +782,8 @@ writes! {
         content,
         ..
     } => {
-        let content = super::mutation::read_task_draft(&mut content.as_bytes())?;
         let workspace = loopflow_execution::ops::workspace::live(workspace_id)?;
-        loopflow_execution::ops::task::task_save(&workspace, path, revision, &content)?
+        files::workspace_file_save(&workspace.path, path, revision, content)?
     },
 
     /// `lf -b [--agent <agent>] graph <name> [message]`, started detached: the
@@ -1079,10 +1069,10 @@ impl Write {
                 };
                 let route = match pin {
                     Some(expected) => {
-                        let route = pinned_work_route(work, None, expected)?;
+                        let route = pinned_work_route(work, expected)?;
                         (!is_local_machine(expected)?).then_some(route)
                     }
-                    None => loopflow_execution::machine::task::remote_task(work, None)?,
+                    None => super::work_route::route_to(work, None)?,
                 };
                 let Some(route) = route else {
                     return self.execute(None, steering, context);
@@ -1181,8 +1171,7 @@ impl Write {
             }
             saved
         } else {
-            let route =
-                super::work_route::route_to(request.work_id.as_str(), request.machine.as_ref())?;
+            let route = super::work_route::route_to(&request.work_id, request.machine.as_ref())?;
             let Some(route) = route else {
                 return self.execute(None, steering, context);
             };
@@ -1205,7 +1194,7 @@ impl Write {
         let send = || {
             let machine = super::work_route::owner_machine(&dispatch.destination)?;
             let mut forwarded = request.clone();
-            forwarded.work_id = WorkId::parse(dispatch.task.as_str())?;
+            forwarded.work_id = dispatch.task;
             forwarded.machine = Some(dispatch.destination.clone());
             let remote = Remote::new(
                 machine,
@@ -1255,15 +1244,15 @@ impl Write {
     /// The Machine a Task or Session write goes to when its Work runs
     /// elsewhere, with the write naming that Work exactly. `None` runs it here.
     fn remote(&self) -> anyhow::Result<Option<Remote>> {
-        use loopflow_execution::machine::task::{remote_ownership_writer, remote_task};
+        use loopflow_execution::machine::task::remote_ownership_writer;
         let (work, machine) = address_of!(self);
         let Some(work) = work else {
             return Ok(None);
         };
         let route = match catalog::of(self).runs {
             Runs::OnWork => super::work_route::route_to(work, machine.and_then(Option::as_ref))?,
-            Runs::OnMachineOrWork | Runs::OnSteerTarget => remote_task(work, None)?,
-            Runs::OnHub => remote_ownership_writer(work, None)?,
+            Runs::OnMachineOrWork | Runs::OnSteerTarget => super::work_route::route_to(work, None)?,
+            Runs::OnHub => remote_ownership_writer(work)?,
             Runs::Here
             | Runs::AllMachines
             | Runs::OnMachine
@@ -1277,11 +1266,7 @@ impl Write {
         let auto = matches!(self, Self::WorkAuto { auto: true, .. });
         let launching = auto || matches!(self, Self::RunContinue { .. });
         let source = if auto {
-            loopflow_execution::runtime::block_on(
-                loopflow_execution::machine::task::resolve_task_source(Some(
-                    route.task_id.as_str(),
-                )),
-            )?
+            loopflow_execution::runtime::block_on(task_source(work))?
         } else {
             None
         };
@@ -1359,7 +1344,7 @@ fn work_repository(work: &WorkId) -> anyhow::Result<PathBuf> {
     };
     let store = loopflow_execution::machine::task::read_registry()?.ok_or_else(missing)?;
     Ok(store
-        .work_repository_path(Some(&TaskId::from_raw(work.as_str())), None)?
+        .work_repository_path(Some(work), None)?
         .ok_or_else(missing)?
         .into())
 }
@@ -1634,7 +1619,7 @@ pub(super) fn steer_task(
     use loopflow_execution::engine::{Error, ErrorCode};
 
     loopflow_execution::ops::task::validate_task_comment_input(message.text)
-        .map_err(|error| Error::new(ErrorCode::Invalid, error.to_string()))?;
+        .map_err(|error| Error::machine(ErrorCode::Invalid, error.to_string()))?;
     let (store, task) = loopflow_execution::runtime::block_on(
         loopflow_execution::ops::task::resolve_saved_task(repo, wave, issue),
     )
@@ -1690,7 +1675,7 @@ pub(super) fn steer_task(
         destination: machine.id,
         repository: sender.repository.clone(),
         task: Some(TaskDispatch {
-            work: WorkId::parse(task.id.as_str())?,
+            work: task.id.clone(),
             label: peer.runs_on.machine.label,
         }),
     })?;
@@ -1812,9 +1797,9 @@ fn steer_repository(target: &SteerTarget, work: Option<&WorkId>) -> anyhow::Resu
 }
 
 /// `run.continue` for Work that just arrived on another Machine.
-pub(super) fn continue_work(work: &str, from: Option<&str>) -> anyhow::Result<task::TaskRun> {
+pub(super) fn continue_work(work: &WorkId, from: Option<&str>) -> anyhow::Result<task::TaskRun> {
     let write = Write::RunContinue {
-        work_id: WorkId::parse(work)?,
+        work_id: work.clone(),
         flow: None,
         from: from.map(str::to_owned),
         agent: None,
@@ -1844,10 +1829,8 @@ mod tests {
         use crate::lf::commands::read::Read;
         use loopflow_execution::machine::{client::Response, task::remote_task};
         use loopflow_execution::store::{machines, opening};
-        use loopflow_model::{
-            durable::{MachineId, TaskId},
-            id::TraceId,
-        };
+        use loopflow_model::id::WorkId;
+        use loopflow_model::{durable::MachineId, id::TraceId};
         use loopflow_storage::work::task::NewTask;
         use loopflow_test_support::TestRepo;
         use serde_json::{json, Value};
@@ -1867,7 +1850,7 @@ mod tests {
         let project =
             loopflow_execution::test_support::seed_wave_project(&store, path, "inbox").unwrap();
         let repository = store.repository_id(path).unwrap().unwrap();
-        let work = TaskId::new();
+        let work = WorkId::new();
         store
             .create_task(&NewTask {
                 id: work.clone(),
@@ -1896,7 +1879,7 @@ mod tests {
 
         let request = RunAdmitRequest {
             creation_id: "req-1".into(),
-            work_id: loopflow_model::id::WorkId::parse(work.as_str()).unwrap(),
+            work_id: work.clone(),
             machine: None,
             flow: None,
             from: None,
@@ -1905,7 +1888,7 @@ mod tests {
         };
         let recover = |machine| Read::CreationGet {
             creation_id: request.creation_id.clone(),
-            work_id: Some(work.to_string()),
+            work_id: Some(request.work_id.clone()),
             machine,
         };
         let announce = Write::RunAdmit(request.clone());
@@ -1919,7 +1902,7 @@ mod tests {
                     };
                     assert_eq!(peer.id, origin);
                     assert_eq!(forwarded.machine.as_ref(), Some(&origin));
-                    assert_eq!(forwarded.work_id.as_str(), work.as_str());
+                    assert_eq!(forwarded.work_id, work);
                     assert_eq!(sender.unwrap().repository, repository);
                     let frozen = store
                         .creation_dispatch(&request.creation_id)
@@ -1936,7 +1919,7 @@ mod tests {
         let refused = |error: anyhow::Error| error.downcast::<Error>().unwrap().code;
 
         place("origin");
-        let lost = Error::new(ErrorCode::OutcomeUnknown, "reply dropped");
+        let lost = Error::unconfirmed("reply dropped");
         assert_eq!(
             refused(run(&announce, Err(lost.into())).unwrap_err()),
             ErrorCode::OutcomeUnknown
@@ -1947,20 +1930,14 @@ mod tests {
             .is_none());
 
         place("next");
-        assert_eq!(
-            remote_task(work.as_str(), Some(&directory))
-                .unwrap()
-                .unwrap()
-                .machine_id,
-            next_owner
-        );
+        assert_eq!(remote_task(&work).unwrap().unwrap().machine_id, next_owner);
         let checkpoint = super::CheckpointReplyRequest {
             run_step_id: loopflow_model::id::RunStepId::new(),
             generation: Some(1),
             value: "continue".into(),
         };
         let pinned_reply = Write::RunAnswer {
-            work_id: Some(loopflow_model::id::WorkId::parse(work.as_str()).unwrap()),
+            work_id: Some(work.clone()),
             machine: Some(origin.clone()),
             reply: checkpoint.clone(),
             session_id: None,
@@ -1983,7 +1960,7 @@ mod tests {
         let readback = Read::CheckpointGet {
             run_step_id: checkpoint.run_step_id,
             generation: checkpoint.generation.unwrap(),
-            work_id: Some(loopflow_model::id::WorkId::parse(work.as_str()).unwrap()),
+            work_id: Some(work.clone()),
             machine: Some(origin.clone()),
         };
         let waiting = json!({"kind": "waiting"});

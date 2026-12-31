@@ -454,12 +454,12 @@ mod tests {
             (
                 Some("   "),
                 "echo failed >&2; exit 101",
-                "remote lf exited with status 101 before answering; the destination said: failed",
+                "remote lf exited with status 101 before answering: failed",
             ),
             (
                 None,
                 "exit 2",
-                "Machine runs lf 0.17.0: lf does not support `server connect`\n  Install its build here: lf install --version 0.17.0",
+                "Machine runs lf 0.17.0: lf does not support server connect\n  Install its build here: lf install --version 0.17.0",
             ),
             (
                 Some("   "),

@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use loopflow::server::wire::{ServerMessage, ServerOperation};
 use loopflow_execution::machine::{client, wire::SessionAttached};
-use loopflow_model::id::{LfSessionId, WorkspaceId};
+use loopflow_model::id::{LfSessionId, TerminalId, WorkspaceId};
 use loopflow_test_support::{MachineServer, TestRepo};
 use rusqlite::OptionalExtension;
 use serde_json::{json, Value};
@@ -251,6 +251,33 @@ read -r answer < /dev/tty
         assert_eq!(answer["revision"], HELD_REVISION, "{answer}");
         (socket, answer["answer"].clone())
     }
+
+    fn desktop_relay(&self, args: &[&str], path: &str) -> (Terminal, ConnectionStatus) {
+        let status = ConnectionStatus::new(self.home.path().join("connection.sock"));
+        let mut command = self.command(args);
+        command
+            .env("PATH", path)
+            .env("LF_SERVER", "1")
+            .env("LF_SERVER_STATUS", &status.path);
+        (Terminal::spawn(command), status)
+    }
+
+    fn desktop_session(
+        &self,
+        verb: &str,
+        held: &str,
+        session: &str,
+        path: &str,
+    ) -> (Terminal, ConnectionStatus) {
+        let (relay, status) = self.desktop_relay(
+            &["session", verb, "--terminal", held, "--session", session],
+            path,
+        );
+        let connected = status.wait_for("connected", 1);
+        assert_eq!(connected.get("close"), Some(&Value::Null));
+        (relay, status)
+    }
+
     /// A 24x80 view of a held terminal, through the server's entrance.
     #[track_caller]
     fn held_viewer(&self, terminal: &str) -> Viewer {
@@ -1770,6 +1797,7 @@ printf '%s\n' "$answer" >> "$HOME/answers"
         Viewer::new(socket).attach(json!({"kind":"attach","rows":24,"cols":80}))
     };
     let mut observer = attach();
+    let (mut desktop, status) = fixture.desktop_session("resume", &terminal, &session, &path);
     let next = fixture
         .command(&["session", "restart", &session, "--prepare", "--json"])
         .env("PATH", &path)
@@ -1778,6 +1806,9 @@ printf '%s\n' "$answer" >> "$HOME/answers"
         .unwrap();
     assert!(next.status.success(), "{next:?}");
     assert_eq!(observer.until_close(), json!({"reason":"replaced"}));
+    desktop.wait_exit();
+    let ended = status.wait_for("ended", 1);
+    assert_eq!(ended["close"], "replaced");
     first.wait_exit();
     fixture.held_ends(&terminal);
     assert_eq!(fixture.launches(1).len(), 1);
@@ -1874,15 +1905,7 @@ exit 7
     let session = session_of(&fixture.sql(), &fixture.launches(1)[0]);
     let held = fixture.terminal_of(&session);
     first.stop();
-    let status = ConnectionStatus::new(fixture.home.path().join("connection.sock"));
-    let mut command =
-        fixture.command(&["session", verb, "--terminal", &held, "--session", &session]);
-    command
-        .env("PATH", &path)
-        .env("LF_SERVER", "1")
-        .env("LF_SERVER_STATUS", &status.path);
-    let mut relay = Terminal::spawn(command);
-    wait_server_status(&status, "connected", 1);
+    let (mut relay, status) = fixture.desktop_session(verb, &held, &session, &path);
     relay
         .child
         .stdin
@@ -1890,9 +1913,69 @@ exit 7
         .unwrap()
         .write_all(b"finish\n")
         .unwrap();
-    wait_server_status(&status, "ended", 1);
+    let ended = status.wait_for("ended", 1);
     assert_eq!(relay.wait_exit().code(), Some(7));
-    assert_eq!(status.reading().unwrap()["state"], "ended");
+    assert_eq!(ended["close"], "finished");
+    fixture.held_ends(&held);
+}
+
+#[test]
+fn server_status_terminal_gone_before_first_attach() {
+    let fixture = Fixture::new();
+    let _server = fixture.machine_server();
+    let terminal = TerminalId::new();
+    let (mut relay, status) = fixture.desktop_relay(
+        &["session", "resume", "--terminal", terminal.as_str()],
+        "/usr/bin:/bin",
+    );
+    let ended = status.wait_for("ended", 1);
+    assert_eq!(ended.get("close"), Some(&Value::Null));
+    assert_eq!(
+        ended["message"],
+        "Session terminal ended; reattach to continue."
+    );
+    relay.wait_exit();
+}
+
+#[test]
+fn server_status_open_failure_reports_its_error() {
+    let fixture = Fixture::new();
+    let service = ServerProof::start(&fixture, false);
+    let path = fixture.waiting_provider();
+    let session = service.prepare_held_session(None);
+    // Provider preparation cannot write its context delivery under a file.
+    std::fs::write(fixture.home.path().join("context-deliveries"), "").unwrap();
+    let (mut relay, status) =
+        fixture.desktop_relay(&["session", "resume", session.as_str()], &path);
+    assert!(!relay.wait_exit().success());
+    let ended = status.wait_for("ended", 0);
+    assert_eq!(ended.get("close"), Some(&Value::Null));
+    assert!(
+        ended["message"].as_str().unwrap().contains("File exists"),
+        "{ended}"
+    );
+}
+
+#[test]
+fn server_status_close_reason_for_retired_session() {
+    let fixture = Fixture::new();
+    let _server = fixture.machine_server();
+    let path = fixture.waiting_provider();
+    let mut launch = fixture.command(&["-a", "claude", "resume"]);
+    launch.env("PATH", &path);
+    let _first = Terminal::spawn_with_placement(launch, Some(true));
+    let session = session_of(&fixture.sql(), &fixture.launches(1)[0]);
+    let held = fixture.terminal_of(&session);
+    let (mut relay, status) = fixture.desktop_session("resume", &held, &session, &path);
+    let mut cleanup = fixture.held_viewer(&held);
+    cleanup.request(json!({"kind":"close_notice", "text":"Task completed"}));
+    relay.wait_exit();
+    let ended = status.wait_for("ended", 1);
+    assert_eq!(ended["close"], "retired");
+    assert_eq!(
+        ended["message"],
+        "Session terminal retired; resume when needed."
+    );
     fixture.held_ends(&held);
 }
 
@@ -2134,7 +2217,26 @@ fn resize_reaches_every_viewer_as_its_own_event_and_program_bytes_do_not() {
 fn the_latest_view_used_sizes_the_terminal_and_hands_size_back_as_it_leaves() {
     let fixture = Fixture::new();
     let _server = fixture.machine_server();
-    let held = fixture.start_held(&["/bin/sh", "-c", ECHO_LINES]);
+    let held = fixture.start_held(&[
+        "python3",
+        "-c",
+        r#"
+import os, signal, sys, tty
+from pathlib import Path
+
+def report_size(*_):
+    cols, rows = os.get_terminal_size(0)
+    os.write(1, f"size:{rows} {cols}\r\n".encode())
+
+tty.setraw(0)
+signal.signal(signal.SIGWINCH, report_size)
+Path.home().joinpath("drawn").write_text("ready")
+for line in sys.stdin.buffer:
+    if line == b"done\n":
+        break
+    os.write(1, b"received:" + line)
+"#,
+    ]);
     fixture.wait_file("drawn");
     let attach = |rows: u16, cols: u16, name: &str| {
         fixture.held_attach(
@@ -2144,6 +2246,7 @@ fn the_latest_view_used_sizes_the_terminal_and_hands_size_back_as_it_leaves() {
     };
     let dark = json!({"background":"#111111","foreground":"#eeeeee"});
     let mut first = attach(24, 80, "pane 1");
+    until_out(&mut first, "size:24 80\r\n");
     first.request(json!({"kind":"theme","theme":dark}));
     first.until_event("theme");
 
@@ -2163,14 +2266,19 @@ fn the_latest_view_used_sizes_the_terminal_and_hands_size_back_as_it_leaves() {
         (&json!("pane 2"), &json!(false))
     );
     assert_eq!(events(&items, "resize").pop().unwrap()["cols"], 90);
-    second.input("size\n");
-    until_out(&mut second, "30 90");
+    until_out(&mut second, "size:30 90\r\n");
     let mut third = attach(40, 120, "tmux %4");
     third.until_event("owner");
+    until_out(&mut third, "size:40 120\r\n");
 
     // Typing sizes it, and its colors reach every view.
-    first.input("size\n");
-    until_out(&mut first, "24 80");
+    // Observe input delivery and the PTY resize independently.
+    first.input("typed\n");
+    until(&mut first, |items| {
+        let bytes = out(items);
+        let output = String::from_utf8_lossy(&bytes);
+        output.contains("received:typed\n") && output.contains("size:24 80\r\n")
+    });
     for viewer in [&mut second, &mut third] {
         let id = first.id.clone();
         let items = until_owner(viewer, &id);
@@ -2181,8 +2289,7 @@ fn the_latest_view_used_sizes_the_terminal_and_hands_size_back_as_it_leaves() {
     // Gaining focus sizes it.
     second.request(json!({"kind":"focus","focused":true}));
     until_owner(&mut first, &second.id);
-    second.input("size\n");
-    until_out(&mut second, "30 90");
+    until_out(&mut second, "size:30 90\r\n");
 
     // It leaves: the first view typed after the third attached, so it sizes.
     second.request(json!({"kind":"leave"}));
@@ -2192,6 +2299,7 @@ fn the_latest_view_used_sizes_the_terminal_and_hands_size_back_as_it_leaves() {
     assert_eq!(events(&items, "owner").pop().unwrap()["held"], true);
     assert_eq!(events(&items, "resize").pop().unwrap()["cols"], 80);
     assert_eq!(events(&items, "theme")[0]["theme"], dark);
+    until_out(&mut first, "size:24 80\r\n");
     until_owner(&mut third, &first_id);
 
     // The first leaves too: the one view left sizes it.
@@ -2202,12 +2310,11 @@ fn the_latest_view_used_sizes_the_terminal_and_hands_size_back_as_it_leaves() {
     let owner = events(&items, "owner").pop().unwrap().clone();
     assert_eq!(owner["held"], true);
     assert_eq!(events(&items, "resize").pop().unwrap()["cols"], 120);
+    until_out(&mut third, "size:40 120\r\n");
     third.request(json!({"kind":"controlled"}));
     let reply = third.until_reply();
     assert_eq!(reply["viewed"], true, "{reply}");
     assert_eq!(reply["seq"], owner["seq"]);
-    third.input("size\n");
-    until_out(&mut third, "40 120");
     third.input("done\n");
     third.finish();
 }
@@ -2597,13 +2704,13 @@ fn desktop_shell_reopens_an_unbound_workspace_without_title_commands() {
     fixture.shell_settles(owner.as_str());
 }
 
-#[test]
-fn desktop_shell_reconnect_keeps_the_same_process_and_reports_exit() {
-    let fixture = Fixture::new();
-    let mut service = ServerProof::start(&fixture, false);
+fn desktop_shell(
+    fixture: &Fixture,
+    service: &ServerProof<'_>,
+) -> (Shell, Terminal, ConnectionStatus) {
     let task = "task_5e55105e000040008000000000000009";
     let machine = fixture.shell_task(task);
-    let shell = fixture.shell(task, "reconnect");
+    let shell = fixture.shell(task, "desktop");
     let status = ConnectionStatus::new(fixture.home.path().join("connection.sock"));
     let bootstrap = json!({"script": "exec /bin/sh -i", "files": {}});
     let mut cmd = service.command(&[
@@ -2619,9 +2726,32 @@ fn desktop_shell_reconnect_keeps_the_same_process_and_reports_exit() {
         &bootstrap.to_string(),
     ]);
     cmd.env("LF_SERVER_STATUS", &status.path);
-    let mut view = Terminal::spawn_with_placement(cmd, Some(true));
-    wait_server_status(&status, "connected", 0);
-    assert_eq!(status.reading().unwrap()["native_ready"], true);
+    let view = Terminal::spawn_with_placement(cmd, Some(true));
+    let connected = status.wait_for("connected", 0);
+    assert_eq!(connected["native_ready"], true);
+    (shell, view, status)
+}
+
+#[test]
+fn server_status_close_reason_for_retired_shell() {
+    let fixture = Fixture::new();
+    let service = ServerProof::start(&fixture, false);
+    let (shell, mut view, status) = desktop_shell(&fixture, &service);
+    let owner = shell.ticket().unwrap().terminal_id;
+    shell.close();
+    view.wait_exit();
+    let ended = status.wait_for("ended", 0);
+    assert_eq!(ended["close"], "retired");
+    assert_eq!(ended["message"], "Shell ended");
+    assert!(!String::from_utf8_lossy(&view.screen.lock().unwrap()).contains("Session terminal"));
+    fixture.shell_settles(owner.as_str());
+}
+
+#[test]
+fn desktop_shell_reconnect_keeps_the_same_process_and_reports_exit() {
+    let fixture = Fixture::new();
+    let mut service = ServerProof::start(&fixture, false);
+    let (shell, mut view, status) = desktop_shell(&fixture, &service);
     view.keyboard
         .as_mut()
         .unwrap()
@@ -2630,7 +2760,7 @@ fn desktop_shell_reconnect_keeps_the_same_process_and_reports_exit() {
     let pid = fixture.wait_file("before");
     let owner = shell.ticket().unwrap().terminal_id;
     service.stop();
-    wait_server_status(&status, "reconnecting", 1);
+    status.wait_for("reconnecting", 1);
     view.keyboard
         .as_mut()
         .unwrap()
@@ -2638,8 +2768,8 @@ fn desktop_shell_reconnect_keeps_the_same_process_and_reports_exit() {
         .unwrap();
     service.restart();
     service.ready();
-    wait_server_status(&status, "connected", 1);
-    assert_eq!(status.reading().unwrap()["native_ready"], true);
+    let connected = status.wait_for("connected", 1);
+    assert_eq!(connected["native_ready"], true);
     assert_eq!(shell.ticket().unwrap().terminal_id, owner);
     view.wait_text("\x1b[5n");
     view.keyboard
@@ -2650,8 +2780,9 @@ fn desktop_shell_reconnect_keeps_the_same_process_and_reports_exit() {
     assert_eq!(fixture.wait_file("after"), pid);
     assert!(!fixture.home.path().join("replayed").exists());
     view.wait_exit();
-    wait_server_status(&status, "ended", 1);
-    assert_eq!(status.reading().unwrap()["message"], "Shell ended");
+    let ended = status.wait_for("ended", 1);
+    assert_eq!(ended["message"], "Shell ended");
+    assert_eq!(ended["close"], "finished");
     fixture.shell_settles(owner.as_str());
 }
 
@@ -3118,22 +3249,24 @@ impl ConnectionStatus {
         }
         state.reading.clone()
     }
-}
 
-fn wait_server_status(status: &ConnectionStatus, state: &str, generation: u64) {
-    let deadline = Instant::now() + Duration::from_secs(30);
-    loop {
-        let reading = status.reading();
-        if reading.as_ref().is_some_and(|reading| {
-            reading["state"] == state && reading["generation"].as_u64().unwrap() >= generation
-        }) {
-            return;
+    fn wait_for(&self, state: &str, generation: u64) -> Value {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            match self.reading() {
+                Some(reading)
+                    if reading["state"] == state
+                        && reading["generation"].as_u64().unwrap() >= generation =>
+                {
+                    return reading
+                }
+                reading => assert!(
+                    Instant::now() < deadline,
+                    "Expected {state}, got {reading:?}"
+                ),
+            }
+            std::thread::sleep(Duration::from_millis(20));
         }
-        assert!(
-            Instant::now() < deadline,
-            "Expected {state}, got {reading:?}"
-        );
-        std::thread::sleep(Duration::from_millis(20));
     }
 }
 
@@ -3988,7 +4121,7 @@ read -r answer < /dev/tty
         view.keyboard.as_mut().unwrap().write_all(keys).unwrap();
         view.wait_text(marker);
         service.stop();
-        wait_server_status(&status, "reconnecting", generation + 1);
+        status.wait_for("reconnecting", generation + 1);
         // The Session's attach write can replace the viewer's placement with
         // the held terminal ID. Replayed readiness must record the pane again.
         fixture
@@ -4512,7 +4645,7 @@ fn session_open_failure_answers_once_and_leaves_no_live_terminal() {
     let reply = client.receive().unwrap().unwrap();
     let ServerMessage::Error {
         id: Some(of),
-        message,
+        machine: Some(message),
         ..
     } = reply
     else {
@@ -4874,7 +5007,6 @@ fn seed_cold_codex_thread(fixture: &Fixture, session: &str, old_thread: &str) {
 
 #[test]
 fn idle_shutdown_wakes_cold_codex_in_one_opening_turn() {
-    use loopflow_model::durable::TaskId;
     use loopflow_model::id::WorkId;
 
     for trigger in [
@@ -4917,7 +5049,7 @@ fn idle_shutdown_wakes_cold_codex_in_one_opening_turn() {
             let work = work.as_ref().unwrap();
             work.store
                 .sqlite
-                .set_work_attended(&WorkId::parse(work.task.id.as_str()).unwrap(), true, None)
+                .set_work_attended(&work.task.id, true, None)
                 .unwrap();
         }
         let thread = || {
@@ -4974,7 +5106,7 @@ fn idle_shutdown_wakes_cold_codex_in_one_opening_turn() {
                         |row| row.get(0),
                     )
                     .unwrap();
-                let child = TaskId::new();
+                let child = WorkId::new();
                 sql.execute(
                     "INSERT INTO tasks(id,repository_id,parent_task_id,issue_identifier,issue_title,created_at,updated_at)
                      SELECT ?1,repository_id,id,'INF-124','Child Work',unixepoch(),unixepoch() FROM tasks WHERE id=?2",
@@ -5208,8 +5340,12 @@ fn held_inbox_providers_roll_over_cold_threads_and_keep_drafts() {
                 let data = home.join(".local/share/opencode");
                 std::fs::create_dir_all(&data).unwrap();
                 let db = rusqlite::Connection::open(data.join("opencode.db")).unwrap();
-                db.execute_batch("CREATE TABLE session_message(id,session_id,type,seq,data)")
-                    .unwrap();
+                db.execute_batch(
+                    "CREATE TABLE session_message(id,session_id,type,seq,data);
+                     CREATE TABLE session_v2(id TEXT PRIMARY KEY);
+                     INSERT INTO session_v2 VALUES('ses_old');",
+                )
+                .unwrap();
                 db.execute(
                     "INSERT INTO session_message VALUES('request','ses_old','user',1,?1)",
                     [json!({"text":previous}).to_string()],
@@ -5519,7 +5655,7 @@ exit 3
 "#,
     );
     let mut command = fixture.command(&["-a", "claude", "resume"]);
-    command.env("PATH", path).env("RESUME_FIXTURE", "supplied");
+    command.env("PATH", &path).env("RESUME_FIXTURE", "supplied");
     let mut view = Terminal::spawn_with_placement(command, Some(true));
     let started = fixture.launches(1).pop().unwrap();
     let agent: libc::pid_t = started.split(':').next().unwrap().parse().unwrap();
@@ -5600,8 +5736,10 @@ exit 3
         "{text:?}"
     );
 
-    // SIGKILL the server; the agent exits 3 while none runs.
+    // SIGKILL the server; the agent exits 3 while neither viewer can observe its close.
+    let (mut desktop, status) = fixture.desktop_session("resume", &terminal, &session, &path);
     service.stop();
+    status.wait_for("reconnecting", 2);
     std::fs::write(home.join("stop"), "").unwrap();
     let deadline = Instant::now() + Duration::from_secs(20);
     while alive(agent) {
@@ -5639,7 +5777,15 @@ exit 3
             .any(|name| name.to_string_lossy() == terminal),
         "the terminal's directory outlived its settlement: {receipts:?}"
     );
-    // The view ends as the agent did, not as a refused attach.
+    let reading = status.wait_for("ended", 2);
+    assert_eq!(reading.get("close"), Some(&Value::Null));
+    assert_eq!(
+        reading["message"],
+        "Session terminal ended while disconnected; reattach to continue."
+    );
+    desktop.wait_exit();
+
+    // The CLI view ends as the agent did, not as a refused attach.
     assert_eq!(view.wait_exit().code(), Some(3));
     // The same line a view connected at the exit prints.
     view.wait_text("claude exited with 3.");

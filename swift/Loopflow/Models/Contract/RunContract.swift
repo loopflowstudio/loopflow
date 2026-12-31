@@ -1,7 +1,7 @@
 /// Start a new primary Run. Repeating the exact request recovers its IDs.
 public struct RunAdmitRequest: Codable, Equatable, Sendable {
     public let creationId: String
-    public let workId: String
+    public let workId: WorkId
     public let machine: String?
     public let flow: FlowSelector?
     public let from: String?
@@ -14,7 +14,7 @@ public struct RunAdmitRequest: Codable, Equatable, Sendable {
         case workId = "work_id"
     }
 
-    public init(creationId: String, workId: String, machine: String? = nil, flow: FlowSelector?, from: String?, agent: String?, approve: Bool) {
+    public init(creationId: String, workId: WorkId, machine: String?, flow: FlowSelector?, from: String?, agent: String?, approve: Bool) {
         self.creationId = creationId
         self.workId = workId
         self.machine = machine
@@ -27,7 +27,7 @@ public struct RunAdmitRequest: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
         creationId = try fields.decode(String.self, forKey: .creationId)
-        workId = try fields.decode(String.self, forKey: .workId)
+        workId = try fields.decode(WorkId.self, forKey: .workId)
         machine = try fields.decode(String?.self, forKey: .machine)
         flow = try fields.decode(FlowSelector?.self, forKey: .flow)
         from = try fields.decode(String?.self, forKey: .from)

@@ -835,9 +835,9 @@ where
     }
 }
 
-fn retry_delay(failures: u32) -> Duration {
+pub fn retry_delay(failures: u32) -> Duration {
     RETRY_BASE
-        .saturating_mul(1 << (failures - 1).min(16))
+        .saturating_mul(1 << failures.saturating_sub(1).min(16))
         .min(RETRY_CAP)
 }
 

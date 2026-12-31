@@ -1,5 +1,5 @@
 //! Open, pause and completion are independent, Machine-local facts about Work.
-use loopflow_model::{durable::TaskId, id::WorkId};
+use loopflow_model::id::WorkId;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 use super::SqliteStore;
@@ -74,7 +74,7 @@ impl SqliteStore {
     }
 
     /// When the Task was opened to a person here; `None` while it is closed.
-    pub fn task_open_at(&self, task: &TaskId) -> StoreResult<Option<i64>> {
+    pub fn task_open_at(&self, task: &WorkId) -> StoreResult<Option<i64>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         Ok(conn
             .query_row(
@@ -90,7 +90,7 @@ impl SqliteStore {
 /// Take in the open state a move carried, replacing this Machine's.
 pub(super) fn place_moved_open_in(
     conn: &Connection,
-    task: &TaskId,
+    task: &WorkId,
     open_at: Option<i64>,
 ) -> StoreResult<()> {
     conn.execute(
@@ -120,7 +120,7 @@ pub(super) fn transfer_open_in(conn: &Connection, previous: &str, winner: &str) 
 
 pub(super) fn set_pause_in(
     conn: &Connection,
-    task: &TaskId,
+    task: &WorkId,
     at: i64,
     by: &str,
     stopping: Option<&str>,
@@ -135,7 +135,7 @@ pub(super) fn set_pause_in(
     Ok(())
 }
 
-pub(super) fn clear_pause_in(conn: &Connection, task: &TaskId) -> StoreResult<bool> {
+pub(super) fn clear_pause_in(conn: &Connection, task: &WorkId) -> StoreResult<bool> {
     Ok(conn.execute(
         "UPDATE work_local SET paused_at=NULL,paused_by=NULL,stopping_sessions=NULL
          WHERE work_id=?1 AND paused_at IS NOT NULL",
@@ -143,7 +143,7 @@ pub(super) fn clear_pause_in(conn: &Connection, task: &TaskId) -> StoreResult<bo
     )? != 0)
 }
 
-pub(super) fn settle_pause_in(conn: &Connection, task: &TaskId) -> StoreResult<()> {
+pub(super) fn settle_pause_in(conn: &Connection, task: &WorkId) -> StoreResult<()> {
     conn.execute(
         "UPDATE work_local SET stopping_sessions=NULL WHERE work_id=?1 AND stopping_sessions IS NOT NULL",
         [task.as_str()],
@@ -153,7 +153,7 @@ pub(super) fn settle_pause_in(conn: &Connection, task: &TaskId) -> StoreResult<(
 
 pub(super) fn request_completion_in(
     conn: &Connection,
-    task: &TaskId,
+    task: &WorkId,
     request: i64,
 ) -> StoreResult<()> {
     conn.execute(
@@ -166,7 +166,7 @@ pub(super) fn request_completion_in(
 
 pub(super) fn fail_completion_in(
     conn: &Connection,
-    task: &TaskId,
+    task: &WorkId,
     request: i64,
     error: &str,
 ) -> StoreResult<()> {
@@ -178,7 +178,7 @@ pub(super) fn fail_completion_in(
     Ok(())
 }
 
-pub(super) fn clear_completion_in(conn: &Connection, task: &TaskId) -> StoreResult<()> {
+pub(super) fn clear_completion_in(conn: &Connection, task: &WorkId) -> StoreResult<()> {
     conn.execute(
         "UPDATE work_local SET completion_request=NULL,completion_error=NULL
          WHERE work_id=?1 AND completion_request IS NOT NULL",
@@ -189,7 +189,6 @@ pub(super) fn clear_completion_in(conn: &Connection, task: &TaskId) -> StoreResu
 
 #[cfg(test)]
 mod tests {
-    use loopflow_model::id::WorkId;
 
     use crate::process::Starter;
     use crate::query_plans::{assert_no_empty_writes, growing_scans, statements};
@@ -198,7 +197,6 @@ mod tests {
     #[test]
     fn opening_work_changes_only_planning_and_keeps_its_hold_and_completion() {
         let (_home, store, task) = store_with_task();
-        let work = WorkId::parse(task.as_str()).unwrap();
         store
             .begin_task_pause(&task, &Starter::Person { name: None }, vec![])
             .unwrap();
@@ -211,14 +209,14 @@ mod tests {
         for open in [true, false] {
             let mut expected = store.revision_map().unwrap();
             *expected.0.get_mut("planning").unwrap() += 1;
-            assert!(store.set_work_attended(&work, open, None).unwrap());
+            assert!(store.set_work_attended(&task, open, None).unwrap());
             assert_eq!(store.revision_map().unwrap(), expected);
-            assert!(store.set_work_attended(&work, open, None).unwrap());
+            assert!(store.set_work_attended(&task, open, None).unwrap());
             assert_eq!(store.revision_map().unwrap(), expected);
 
             let reads = statements(&store, || {
                 assert_no_empty_writes(&store, || {
-                    assert_eq!(store.work_by_id(&work).unwrap().unwrap().pinned, open);
+                    assert_eq!(store.work_by_id(&task).unwrap().unwrap().pinned, open);
                     assert!(store.is_task_held(&task).unwrap());
                     assert_eq!(
                         store.task_completion_pending(&task).unwrap(),
@@ -233,19 +231,18 @@ mod tests {
     #[test]
     fn a_retried_attend_leaves_a_newer_one_standing() {
         let (_home, store, task) = store_with_task();
-        let work = WorkId::parse(task.as_str()).unwrap();
-        assert!(store.set_work_attended(&work, true, Some("first")).unwrap());
+        assert!(store.set_work_attended(&task, true, Some("first")).unwrap());
         assert!(store
-            .set_work_attended(&work, false, Some("second"))
+            .set_work_attended(&task, false, Some("second"))
             .unwrap());
 
         let before = store.revision_map().unwrap();
-        assert!(store.set_work_attended(&work, true, Some("first")).unwrap());
+        assert!(store.set_work_attended(&task, true, Some("first")).unwrap());
         assert_eq!(store.task_open_at(&task).unwrap(), None);
         assert_eq!(store.revision_map().unwrap(), before);
 
         assert!(!store
-            .set_work_attended(&work, false, Some("first"))
+            .set_work_attended(&task, false, Some("first"))
             .unwrap());
     }
 }

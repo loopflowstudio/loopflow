@@ -1,8 +1,7 @@
 //! Context callbacks carry provider authority, independently of the attached client.
 use std::path::Path;
 
-use loopflow_model::durable::TaskId;
-use loopflow_model::id::SteerId;
+use loopflow_model::id::{SteerId, WorkId};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 use super::sessions::SESSION_GRAPH;
@@ -53,31 +52,27 @@ impl SqliteStore {
         write: impl FnOnce() -> StoreResult<T>,
     ) -> StoreResult<T> {
         let _fence = self.lock_session_dispatch(&adapter.session)?;
-        // A provider start that changes conversation also moves the resume
-        // reference, on the account it already names. A launch whose provider
-        // names the conversation (Antigravity) has published none yet, and a
-        // held terminal leaves no lf process to publish it later: the start
-        // does.
-        let resume = match boundary {
-            NativeBoundary::Select { .. } => self.resume_input(&adapter.session)?,
-            _ => None,
-        };
         // A turn in the selected, activated, already observed conversation
         // changes nothing; it takes no write lock. Any other answer goes
         // through the transaction, which checks again.
-        if matches!(boundary, NativeBoundary::Turn) && !thread.is_empty() {
+        if matches!(boundary, NativeBoundary::Turn | NativeBoundary::SavedTurn)
+            && !thread.is_empty()
+        {
             let conn = self.conn.lock().expect("store mutex poisoned");
             let current: Option<bool> = conn
                 .query_row(
-                    "SELECT s.provider_thread IS ?4 AND a.activated_at IS NOT NULL FROM steer_adapters a
+                    "SELECT s.provider_thread IS ?4 AND (NOT ?5 OR c.provider_thread IS ?4)
+                 AND a.activated_at IS NOT NULL FROM steer_adapters a
                  JOIN agent_sessions s ON s.agent_process_id=a.agent_process_id
+                 JOIN session_inputs c ON c.seq=s.current_capture
                  WHERE s.id=?1 AND a.agent_process_id=?2 AND a.capability=?3
                  AND s.agent_ended_at IS NULL",
                     params![
                         adapter.session,
                         adapter.agent_process_id,
                         adapter.capability,
-                        thread
+                        thread,
+                        matches!(boundary, NativeBoundary::SavedTurn)
                     ],
                     |row| row.get(0),
                 )
@@ -89,6 +84,14 @@ impl SqliteStore {
                 return write();
             }
         }
+        // Startup and /clear select a live conversation before it has history.
+        let resume = match boundary {
+            NativeBoundary::SavedTurn
+            | NativeBoundary::Select {
+                source: "resume" | "fork",
+            } => self.resume_input(&adapter.session)?,
+            _ => None,
+        };
         {
             let mut conn = self.conn.lock().expect("store mutex poisoned");
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -127,7 +130,7 @@ impl SqliteStore {
                         "Context callback names native conversation {thread}; this Session selects {current}"
                     )));
                 }
-                (NativeBoundary::Turn, None) => {
+                (NativeBoundary::Turn | NativeBoundary::SavedTurn, None) => {
                     return Err(StoreError::InvalidAuthority(format!(
                         "Context callback names native conversation {thread}; this Session selects none yet"
                     )));
@@ -180,7 +183,7 @@ impl SqliteStore {
         yielded: bool,
         open_tools: Option<usize>,
     ) -> StoreResult<()> {
-        self.with_provider_context(adapter, thread, NativeBoundary::Turn, || {
+        self.with_provider_context(adapter, thread, NativeBoundary::SavedTurn, || {
             let (native, previous_work, reset_recovery): (bool, i64, bool) =
                 self.conn.lock().expect("store mutex poisoned").query_row(
                     "SELECT s.interactive, COALESCE(act.open_tools,0),
@@ -803,9 +806,7 @@ fn steer_task(conn: &Connection, steer: &SteerId) -> StoreResult<Option<SteerTas
              FROM steers p LEFT JOIN primary_runs g ON g.task_id=p.task_id
              WHERE p.id=?1 AND p.task_id IS NOT NULL"
         ))?
-        .query_row([steer], |row| {
-            Ok((TaskId::from_raw(row.get::<_, String>(0)?), row.get(1)?))
-        })
+        .query_row([steer], |row| Ok((row.get::<_, WorkId>(0)?, row.get(1)?)))
         .optional()?;
     let Some((id, next_graph)) = forecast else {
         return Ok(None);
@@ -861,7 +862,7 @@ impl SqliteStore {
     }
 
     /// Unread Task and ancestor direction, oldest first. Receipts stay here.
-    pub fn pending_task_steers(&self, task: &TaskId) -> StoreResult<Vec<PendingSteer>> {
+    pub fn pending_task_steers(&self, task: &WorkId) -> StoreResult<Vec<PendingSteer>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut query = conn.prepare(&format!(
             "WITH RECURSIVE work_ancestors(id) AS (SELECT ?1 {PARENTS})
@@ -894,7 +895,7 @@ impl SqliteStore {
     #[cfg(any(test, feature = "test-support"))]
     pub fn place_moved_task_steers(
         &self,
-        task: &TaskId,
+        task: &WorkId,
         steers: &[PendingSteer],
     ) -> StoreResult<()> {
         if steers.is_empty() {
@@ -962,7 +963,7 @@ impl SqliteStore {
 
     pub fn save_task_update_steer(
         &self,
-        task: &TaskId,
+        task: &WorkId,
         source: &str,
         revision: &str,
         text: &str,
@@ -1065,10 +1066,7 @@ impl SqliteStore {
 
     /// What a steer to `work` is saved on; preview and delivery share it.
     /// A move preserves this owner for unread Task and ancestor direction.
-    pub fn steer_owner(
-        &self,
-        work: &loopflow_model::id::WorkId,
-    ) -> StoreResult<Option<SteerOwner>> {
+    pub fn steer_owner(&self, work: &WorkId) -> StoreResult<Option<SteerOwner>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         work_steer_owner(&conn, work, None)
     }
@@ -1127,7 +1125,7 @@ impl SqliteStore {
 /// During a move only owners in the arriving Task's local scope qualify.
 pub(super) fn place_moved_steers_in(
     tx: &rusqlite::Transaction<'_>,
-    task: &TaskId,
+    task: &WorkId,
     steers: &[PendingSteer],
 ) -> StoreResult<()> {
     for steer in steers {
@@ -1152,8 +1150,8 @@ pub(super) fn place_moved_steers_in(
 
 fn work_steer_owner(
     conn: &Connection,
-    work: &loopflow_model::id::WorkId,
-    moving: Option<&TaskId>,
+    work: &WorkId,
+    moving: Option<&WorkId>,
 ) -> StoreResult<Option<SteerOwner>> {
     Ok(conn
         .prepare_cached(&format!(
@@ -1165,13 +1163,13 @@ fn work_steer_owner(
              UNION ALL SELECT NULL,NULL,id FROM tasks WHERE id=?1 AND (?2 IS NULL OR id=?2)
              LIMIT 1"
         ))?
-        .query_row(params![work, moving.map(TaskId::as_str)], |row| {
+        .query_row(params![work, moving.map(WorkId::as_str)], |row| {
             if let Some(repo) = row.get(0)? {
                 Ok(SteerOwner::Repository(repo))
             } else if let Some(wave) = row.get(1)? {
                 Ok(SteerOwner::Wave(wave))
             } else {
-                Ok(SteerOwner::Task(TaskId::from_raw(row.get::<_, String>(2)?)))
+                Ok(SteerOwner::Task(row.get::<_, WorkId>(2)?))
             }
         })
         .optional()?)
@@ -1347,7 +1345,7 @@ impl SqliteStore {
     }
 
     /// What the Task looked like when its updates were last written.
-    pub fn task_update_reading(&self, task: &TaskId) -> StoreResult<Option<String>> {
+    pub fn task_update_reading(&self, task: &WorkId) -> StoreResult<Option<String>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         Ok(conn
             .query_row(
@@ -1364,7 +1362,7 @@ impl SqliteStore {
     /// reader wrote first: its steers already say it.
     pub fn save_task_update(
         &self,
-        task: &TaskId,
+        task: &WorkId,
         expected: Option<&str>,
         observation: &str,
         updates: &[(String, String)],

@@ -6,9 +6,9 @@ use loopflow_model::plan::WorkValue as Edit;
 use rusqlite::Connection;
 
 use crate::{StoreError, StoreResult};
-use loopflow_model::durable::TaskId;
+use loopflow_model::id::WorkId;
 
-pub(super) fn decide_in(conn: &Connection, task: &TaskId, target: &str) -> StoreResult<()> {
+pub(super) fn decide_in(conn: &Connection, task: &WorkId, target: &str) -> StoreResult<()> {
     let completed_at = (target == "completed")
         .then(|| {
             time::OffsetDateTime::now_utc().format(&time::format_description::well_known::Rfc3339)
@@ -32,7 +32,7 @@ pub(super) fn decide_in(conn: &Connection, task: &TaskId, target: &str) -> Store
 #[cfg(test)]
 mod tests {
     use crate::work::edit::WorkEdit;
-    use loopflow_model::durable::TaskId;
+    use loopflow_model::id::WorkId;
     use loopflow_model::plan::{Disposition, WorkValue};
     use rusqlite::params;
 
@@ -45,7 +45,7 @@ mod tests {
         let path = home.path().join("loopflow.db");
         let store = crate::test_fixture::open(&path).unwrap();
         let repo = crate::test_fixture::repository(&store, "/repo");
-        let task = TaskId::new();
+        let task = WorkId::new();
         store
             .conn
             .lock()

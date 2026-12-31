@@ -2500,7 +2500,8 @@ mod tests {
     #[test]
     fn unify_work_tree_keeps_pending_completion_without_a_checkout() {
         use crate::sqlite::SqliteStore;
-        use loopflow_model::durable::TaskId;
+
+        use loopflow_model::id::WorkId;
 
         let conn = open();
         let slug = "unify_work_tree";
@@ -2509,8 +2510,8 @@ mod tests {
             "../tests/fixtures/migrations/unify_work_tree_seed.sql"
         ))
         .unwrap();
-        let placed = TaskId::from_raw("task_11111111111111111111111111111111");
-        let pending = TaskId::from_raw("task_22222222222222222222222222222222");
+        let placed = WorkId::parse("task_11111111111111111111111111111111").unwrap();
+        let pending = WorkId::parse("task_22222222222222222222222222222222").unwrap();
         conn.execute(
             "UPDATE tasks SET issue_description='',updated_at=created_at",
             [],
@@ -2724,10 +2725,10 @@ mod tests {
     fn unify_work_tree_reads_released_task_writes_after_upgrade() {
         use crate::sqlite::SqliteStore;
         use loopflow_model::id::WaveId;
-        use loopflow_model::{durable::TaskId, id::WorkId};
+        use loopflow_model::id::WorkId;
 
         let conn = upgrade_work_tree("");
-        let task = TaskId::new();
+        let task = WorkId::new();
         let wave = WaveId::parse("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa").unwrap();
         conn.execute(
             "INSERT INTO tasks(id,repository_id,project_id,issue_identifier,created_at,updated_at)
@@ -2769,7 +2770,7 @@ mod tests {
         let walk = store
             .work_context_walk(Some("/repo"), &[task.as_str()], None)
             .unwrap();
-        let wave_work = WorkId::parse(wave.as_str()).unwrap();
+        let wave_work = WorkId::from(&wave);
         for body in ["Saved by a released lf", "Saved to a released Project"] {
             assert!(walk
                 .memories
@@ -5001,7 +5002,7 @@ mod tests {
         conn.execute_batch(
             r#"INSERT INTO creation_receipts
                (request_id,kind,fingerprint,run,task_id,milestone,result,created_at,updated_at)
-               VALUES ('retry','task.create','original',0,'removed','filed',
+               VALUES ('retry','task.create','original',0,'task_0123456789ab40008000000000000001','filed',
                        '{"task":{"linear_id":"issue"}}',1,2),
                       ('other','session.new','other',0,NULL,'stopping',NULL,1,2)"#,
         )

@@ -33,19 +33,20 @@ actor HeldServer: ServerCarrier {
     private(set) var checkpointWrites = 0
     private var listReaders: [String: String] = [:]
     private var transcripts: [String: SessionTranscriptPage] = [:]
+    private var turnDiffs: [[String: Any]] = []
     private var theme: RawJSON?
     private var supportsContinuity = false
     private var workLinks: [String: JSONValue] = [:]
     private(set) var requestCounts: [String: Int] = [:]
     private(set) var reviewReads: [JSONValue] = []
     private var briefFailure: String?
-    private var waitingFailure: String?
+    private var waitingFailure: FailureText?
     private var archivePaths: [String] = []
     private var archiveSource: ArchiveSource = .live
 
     enum ArchiveSource { case live, cached, peer, unavailable }
 
-    func failBriefAndWaiting(brief: String, waiting: String) {
+    func failBriefAndWaiting(brief: String, waiting: FailureText) {
         briefFailure = brief
         waitingFailure = waiting
     }
@@ -63,6 +64,7 @@ actor HeldServer: ServerCarrier {
     private(set) var fileReads: [(path: String, maxBytes: Int?)] = []
 
     private(set) var turnDiffReads: [JSONValue] = []
+    private(set) var patchReads: [(base: String, head: String)] = []
     private let terminalTicket: Bool
     private var transcriptReaders: [String: String] = [:]
     private var deliveryReaders: [String: String] = [:]
@@ -80,7 +82,7 @@ actor HeldServer: ServerCarrier {
     private(set) var transcriptSubscriptions: [JSONValue] = []
     /// Each write's `children`, `"null"` when it sent none.
     private(set) var children: [String] = []
-    private var refusal: String?
+    private var refusal: (sentence: String, code: String, machine: String?)?
     private var missingCheckout: String?
     private var unconfirmed: UUID?
 
@@ -147,6 +149,11 @@ actor HeldServer: ServerCarrier {
         }
         self.works = works
         self.executions = executions
+    }
+
+    func setShortName(_ name: String, on number: Int) throws {
+        let index = try XCTUnwrap(works.firstIndex { $0["id"] as? String == Self.task(number) })
+        works[index]["short_name"] = name
     }
 
     func addTasks(_ count: Int, working: Bool = true) {
@@ -306,9 +313,6 @@ actor HeldServer: ServerCarrier {
     }
 
     private func listReading(_ id: String, kind: String, answers: Any?) {
-        if kind == "waiting", let waitingFailure {
-            return reading(id, body: nil, unavailable: waitingFailure)
-        }
         let unavailable = kind == "machines.state" && archiveSource == .unavailable
         deliver(["type": "reading", "id": id, "resume": "fixture",
                  "frame": ["answers": answers ?? NSNull(), "unavailable": unavailable ? "Fleet unavailable" : NSNull() as Any,
@@ -321,13 +325,15 @@ actor HeldServer: ServerCarrier {
     private func refuseMissingCheckout(_ id: String?) -> Bool {
         guard let machine = missingCheckout else { return false }
         missingCheckout = nil
-        deliver(["type": "error", "id": id as Any, "code": "not_found", "message": "Checkout missing at /src/archive.",
+        deliver(["type": "error", "id": id as Any, "code": "not_found", "machine": NSNull(), "sentence": "Checkout missing at /src/archive.",
                  "data": ["reason": "checkout_missing", "repository_id": Self.archive, "machine_id": machine],
                  "revisions": NSNull()])
         return true
     }
 
-    func refuse(_ message: String) { refusal = message }
+    func refuse(_ message: String, code: String = "conflict", machine: String? = nil) {
+        refusal = (message, code, machine)
+    }
     func acceptNextWrite() throws {
         let id = try XCTUnwrap(heldWrites.first)
         heldWrites.removeFirst()
@@ -337,6 +343,50 @@ actor HeldServer: ServerCarrier {
     func showTranscript(_ page: SessionTranscriptPage) { transcripts[page.sessionId] = page }
     func showWorkLink(_ link: JSONValue, url: String) { workLinks[url] = link }
     func enableContinuity() { supportsContinuity = true }
+
+    func showTurnDiffs(joining turn: TranscriptItemKey? = nil) throws -> [SessionTurnDiff] {
+        turnDiffs = try XCTUnwrap(fixtureResult("session_turn_diffs_answer") as? [[String: Any]])
+        if let turn {
+            let index = try XCTUnwrap(turnDiffs.firstIndex { $0["turn"] is [String: Any] })
+            turnDiffs[index]["turn"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(turn))
+        }
+        return try JSONDecoder().decode([SessionTurnDiff].self, from: JSONSerialization.data(withJSONObject: turnDiffs))
+    }
+
+    private static let checkoutPatch = """
+        diff --git a/Route.swift b/Route.swift
+        --- a/Route.swift
+        +++ b/Route.swift
+        @@ -0,0 +1,6 @@
+        +enum Route {
+        +    case home
+        +    case chat
+        +    case files
+        +    case changes
+        +}
+        diff --git a/History.swift b/History.swift
+        --- a/History.swift
+        +++ b/History.swift
+        @@ -0,0 +1,6 @@
+        +struct History {
+        +    var stack: [Route] = []
+        +    var current: Route {
+        +        stack.last ?? .home
+        +    }
+        +}
+        diff --git a/Navigation.swift b/Navigation.swift
+        --- a/Navigation.swift
+        +++ b/Navigation.swift
+        @@ -4,2 +4,6 @@
+        -var route = Route.home
+        -var title = "Home"
+        +var history = History()
+        +var route: Route {
+        +    history.current
+        +}
+        +var title = "Workspace"
+        +var showSidebar = false
+        """
 
     func updateTranscript(_ page: SessionTranscriptPage) throws {
         showTranscript(page)
@@ -397,9 +447,21 @@ actor HeldServer: ServerCarrier {
             case "work.ls", "machines.state":
                 let id = try XCTUnwrap(id)
                 let filter = operation?["status"] as? [String] == ["waiting"] ? "waiting" : kind
+                if filter == "waiting", let waitingFailure {
+                    return deliver(["type": "error", "id": id, "code": "unavailable",
+                                    "sentence": waitingFailure.sentence as Any, "machine": waitingFailure.machine as Any,
+                                    "data": NSNull(), "revisions": NSNull()])
+                }
                 listReaders[id] = filter
                 answer(id, result: NSNull())
                 listReading(id, kind: filter, answers: nil)
+            case "workspace.files.watch":
+                let workspace = try fileWorkspace(operation)
+                answer(id, result: NSNull())
+                reading(try XCTUnwrap(id), body: [
+                    "machine_id": machineID,
+                    "checkout": try XCTUnwrap(workspace["path"]), "revision": "1", "scratch_files": [Any]()
+                ] as [String: Any])
             case "session.ls":
                 let sessions: [[String: Any]] = []
                 answer(id, result: NSNull())
@@ -472,10 +534,7 @@ actor HeldServer: ServerCarrier {
             answer(id, result: try emptyContinuity(for: operation))
         case "request" where kind == "steer.send":
             sessionSteers.append(try JSONDecoder().decode(JSONValue.self, from: message))
-            let url = try XCTUnwrap(Bundle(for: WorkFeedTests.self)
-                .url(forResource: "steer_sent", withExtension: "json", subdirectory: "server"))
-            let receipt = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-            answer(id, result: try XCTUnwrap(receipt["result"]))
+            answer(id, result: try fixtureResult("steer_sent"))
         case "request" where kind == "session.image.save":
             sessionImageSaves.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
             let bytes = try XCTUnwrap(Data(base64Encoded: XCTUnwrap(operation?["content_base64"] as? String)))
@@ -486,7 +545,8 @@ actor HeldServer: ServerCarrier {
             children.append(operation?["children"] as? String ?? "null")
             if refuseMissingCheckout(id) { return }
             if let refusal {
-                deliver(["type": "error", "id": id as Any, "code": "conflict", "message": refusal,
+                deliver(["type": "error", "id": id as Any, "code": refusal.code, "machine": refusal.machine as Any,
+                         "sentence": refusal.sentence,
                          "data": NSNull(), "revisions": NSNull()])
             } else {
                 heldWrites.append(try XCTUnwrap(id))
@@ -502,10 +562,7 @@ actor HeldServer: ServerCarrier {
         case "request" where kind == "run.ls":
             answer(id, result: ["entries": [Any](), "next": NSNull()])
         case "request" where kind == "run.show":
-            let url = try XCTUnwrap(Bundle(for: WorkFeedTests.self)
-                .url(forResource: "run_got", withExtension: "json", subdirectory: "server"))
-            let response = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-            var run = try XCTUnwrap(response["result"] as? [String: Any])
+            var run = try XCTUnwrap(fixtureResult("run_got") as? [String: Any])
             run["work_id"] = Self.task(1)
             run["status"] = executions[0]["primary_run"]
             var steps = try XCTUnwrap(run["steps"] as? [[String: Any]])
@@ -550,7 +607,7 @@ actor HeldServer: ServerCarrier {
                                     """] as [String: Any])
         case "request" where kind == "work.show":
             if let briefFailure {
-                return deliver(["type": "error", "id": id as Any, "code": "unavailable", "message": briefFailure,
+                return deliver(["type": "error", "id": id as Any, "code": "unavailable", "sentence": NSNull(), "machine": briefFailure,
                                 "data": NSNull(), "revisions": NSNull()])
             }
             let id = try XCTUnwrap(operation?["work_id"] as? String)
@@ -568,6 +625,10 @@ actor HeldServer: ServerCarrier {
             let workspaces = executions.filter { $0["work_id"] as? String == work }
                 .flatMap { $0["workspaces"] as? [[String: Any]] ?? [] }
             answer(json["id"] as? String, result: ["workspaces": workspaces])
+        case "request" where kind == "workspace.files.ls":
+            _ = try fileWorkspace(operation)
+            let entries = ["AGENTS.md", "Reconnect.swift", "Version.swift"].map { ["path": $0, "kind": "file"] }
+            answer(id, result: ["path": "", "entries": entries, "next_cursor": NSNull()] as [String: Any])
         case "request" where kind == "workspace.file.read":
             let path = try XCTUnwrap(operation?["path"] as? String)
             let maxBytes = operation?["max_bytes"] as? Int
@@ -625,19 +686,25 @@ actor HeldServer: ServerCarrier {
             default: "First line\nRequested line\nThird line"
             }
             let missing = path == "swift/\(Self.changedPath)"
-            let state: TaskFileState = missing ? .missing : (maxBytes == 0 ? .truncated : .text)
+            let state: WorkspaceFileState = missing ? .missing : (maxBytes == 0 ? .truncated : .text)
             answer(id, result: [
-                "issue_identifier": "LOO-1", "task_id": "task_fixture_1", "path": path,
+                "path": path,
                 "state": state.rawValue, "content": state == .text ? content as Any : NSNull(),
                 "revision": "revision", "size_bytes": missing ? 0 : content.utf8.count,
-                "recoveries": [], "data": NSNull(), "read_only_reason": NSNull(),
+                "data": NSNull(), "read_only_reason": NSNull(),
             ])
         case "request" where kind == "session.turn_diffs":
             turnDiffReads.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
-            let url = try XCTUnwrap(Bundle(for: WorkFeedTests.self)
-                .url(forResource: "session_turn_diffs_answer", withExtension: "json", subdirectory: "server"))
-            let response = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-            answer(id, result: try XCTUnwrap(response["result"]))
+            answer(id, result: turnDiffs)
+        case "request" where kind == "work.diff" && operation?["path"] is NSNull:
+            let base = try XCTUnwrap(operation?["base"] as? String)
+            let head = try XCTUnwrap(operation?["head"] as? String)
+            patchReads.append((base, head))
+            answer(id, result: [
+                "identifier": "LOO-1", "work_id": "task_fixture_1", "path": NSNull(),
+                "base_commit": base, "head_commit": head,
+                "patch": Self.checkoutPatch, "binary": false, "truncated": false,
+            ])
         case "request" where kind == "work.diff" && operation?["path"] as? String == Self.changedPath:
             let path = Self.changedPath
             let hunk = truncatedHunk ?? "@@ -3,0 +4,97 @@\n+" + Self.changedLines.joined(separator: "\n+")
@@ -674,9 +741,24 @@ actor HeldServer: ServerCarrier {
         receiving = nil
     }
 
+    private func fileWorkspace(_ operation: [String: Any]?) throws -> [String: Any] {
+        let machine = operation?["machine"] as? String
+        XCTAssertTrue(machine == "mini" || machine == machineID)
+        let workspace = try XCTUnwrap(operation?["workspace_id"] as? String)
+        let rows = executions.flatMap { $0["workspaces"] as? [[String: Any]] ?? [] }
+        return try XCTUnwrap(rows.first { $0["id"] as? String == workspace })
+    }
+
     private func emptyContinuity(for operation: [String: Any]?) throws -> [String: Any] {
         ["session_id": try XCTUnwrap(operation?["session_id"] as? String),
          "draft": NSNull(), "handoff": NSNull(), "machine_id": NSNull(), "claimed_draft_id": NSNull()]
+    }
+
+    private func fixtureResult(_ name: String) throws -> Any {
+        let url = try XCTUnwrap(Bundle(for: WorkFeedTests.self)
+            .url(forResource: name, withExtension: "json", subdirectory: "server"))
+        let response = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        return try XCTUnwrap(response["result"])
     }
 
     private func answer(_ id: String?, result: Any) {
@@ -684,7 +766,7 @@ actor HeldServer: ServerCarrier {
     }
 
     private func notFound(_ id: String?) {
-        deliver(["type": "error", "id": id as Any, "code": "not_found", "message": "not read here",
+        deliver(["type": "error", "id": id as Any, "code": "not_found", "machine": NSNull(), "sentence": "not read here",
                  "data": NSNull(), "revisions": NSNull()])
     }
 
@@ -717,14 +799,6 @@ final class WorkFeedTests: XCTestCase {
         feed.shown(in: WorkId(HeldServer.repository)).rows.compactMap(\.identifier)
     }
 
-    private func until(_ condition: () async -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while await !condition() {
-            guard ContinuousClock.now < deadline else { return XCTFail("condition did not hold in time") }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-    }
-
     func testReplacementRetiresSuspendedWritersAndDependentUndoBeforeReadingThePairing() async throws {
         let id = "home_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: id)
@@ -732,24 +806,24 @@ final class WorkFeedTests: XCTestCase {
         let root = MachineConnectionView()
         root.connection.connect(client)
         let feed = try root.inspect().find(MobileDeckView.self).actualView().feed
-        let work = HeldServer.task(1)
+        let work = WorkId(HeldServer.task(1))
         let address = TerminalAddress.session("session")
         let replies = client.terminalReplies(for: work)
-        let chat = feed.sessionChats.stream(for: "session", task: work)
+        let chat = feed.sessionChats.stream(for: "session", work: work)
         let preview = feed.sessionChats.preview(for: "preview", on: id)
         await feed.start()
-        try await until { feed.loaded }
-        feed.complete(try XCTUnwrap(feed.row(WorkId(work))))
+        try await Self.until { feed.loaded }
+        feed.complete(try XCTUnwrap(feed.row(work)))
         feed.notices.current?.action?.perform()
-        try await until { await server.writes.count == 1 }
+        try await Self.until { await server.writes.count == 1 }
         chat.model.draft = "draft"
-        feed.reviewQueues[WorkId(work)].items.append(ReviewComment(pagePath: "study.html", reference: "Check retry"))
+        feed.reviewQueues[work].items.append(ReviewComment(pagePath: "study.html", reference: "Check retry"))
         chat.suspend()
         XCTAssertTrue(replies.submit("unconfirmed", to: address) { _ in })
         feed.stop()
         XCTAssertEqual(feed.pendingChanges.changes.count, 2)
         XCTAssertEqual(chat.model.draft, "draft")
-        XCTAssertEqual(feed.reviewQueues[WorkId(work)].queued(onPage: "study.html"), 1)
+        XCTAssertEqual(feed.reviewQueues[work].queued(onPage: "study.html"), 1)
         replies.edit("next", for: address)
 
         let link = try await client.connection()
@@ -765,9 +839,9 @@ final class WorkFeedTests: XCTestCase {
         XCTAssertTrue(feed.pendingChanges.changes.isEmpty)
         XCTAssertFalse(feed.pendingChanges.acceptsChanges)
         XCTAssertTrue(chat.model.draft.isEmpty)
-        XCTAssertTrue(feed.reviewQueues[WorkId(work)].items.isEmpty)
+        XCTAssertTrue(feed.reviewQueues[work].items.isEmpty)
         XCTAssertEqual(replies.draft(for: address), "")
-        let current = reopened.sessionChats.stream(for: "session", task: work)
+        let current = reopened.sessionChats.stream(for: "session", work: work)
         let restored = replacement.terminalReplies(for: work)
         XCTAssertEqual(current.model.draft, "draft")
         XCTAssertEqual(restored.uncertain.map(\.text), ["unconfirmed"])
@@ -783,12 +857,12 @@ final class WorkFeedTests: XCTestCase {
         preview.resume()
         XCTAssertNil(preview.model.awaitingFirstLive)
         await feed.start()
-        try await until { await link.isClosed }
+        try await Self.until { await link.isClosed }
         XCTAssertFalse(feed.loaded)
         XCTAssertThrowsError(try feed.forget(), "A retired feed no longer owns these files")
         let cache = SessionTranscriptCache(machineID: id)
         XCTAssertEqual(try cache.load(SavedChatDraft.self, file: .chat("session"))?.text, "new chat")
-        XCTAssertEqual(TerminalReplies(cache: cache, task: work).draft(for: address), "new terminal")
+        XCTAssertEqual(TerminalReplies(cache: cache, work: work).draft(for: address), "new terminal")
         let writes = await server.writes
         XCTAssertEqual(writes.count, 1)
         let terminals = await server.terminalOperations
@@ -818,10 +892,10 @@ final class WorkFeedTests: XCTestCase {
         }
         other.save(Data("keep".utf8), .works)
         await feed.start()
-        try await until { feed.loaded }
+        try await Self.until { feed.loaded }
         let saved = SavedReadings(machine: id)
         XCTAssertNotNil(saved.load(.works))
-        let chat = feed.sessionChats.stream(for: "session", task: HeldServer.task(1))
+        let chat = feed.sessionChats.stream(for: "session", work: WorkId(HeldServer.task(1)))
         chat.model.draft = "delete this"
         chat.persistDraft()
         try files.setAttributes([.posixPermissions: 0o500], ofItemAtPath: directory.path)
@@ -872,10 +946,10 @@ final class WorkFeedTests: XCTestCase {
         defer { try? feed.forget() }
         let watch = Task { await feed.ready.follow(client) }
         let work = WorkId(HeldServer.task(1))
-        try await until { feed.ready.readyTarget(for: work) != nil }
+        try await Self.until { feed.ready.readyTarget(for: work) != nil }
         let target = try XCTUnwrap(feed.ready.readyTarget(for: work))
         await feed.ready.answer("continue", at: target)
-        try await until { feed.ready.receipt(for: target)?.canSubmit == true }
+        try await Self.until { feed.ready.receipt(for: target)?.canSubmit == true }
         watch.cancel()
         await watch.value
         feed.stop()
@@ -897,7 +971,7 @@ final class WorkFeedTests: XCTestCase {
         let receipt = try XCTUnwrap(reopened.ready.receipt(for: target))
         XCTAssertEqual(receipt.state, .unconfirmed("continue"))
         await reopened.start()
-        try await until { !receipt.isPending }
+        try await Self.until { !receipt.isPending }
         guard case .recorded(let answer) = receipt.state else { return XCTFail("Expected the recorded answer") }
         XCTAssertEqual(answer.answeredValue, "hold")
         let writes = await returned.checkpointWrites
@@ -912,19 +986,19 @@ final class WorkFeedTests: XCTestCase {
         let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
-        try await until { feed.loaded }
+        try await Self.until { feed.loaded }
         let work = WorkId(HeldServer.task(1))
         let row = try XCTUnwrap(feed.row(work))
         let run = try XCTUnwrap(row.runningRun)
         XCTAssertEqual(row.status?.word, "Working")
-        feed.change(.runPause(work: work, run: run.status.id, machine: run.machine), issue: row.issue, verb: "paused")
+        feed.change(.runPause(work: work, run: run.status.id, machine: run.machine), for: row, verb: "paused")
         feed.filter = .working
         let shown = feed.shown(in: WorkId(HeldServer.repository))
         XCTAssertEqual(shown.rows.first?.status, .pending("Pausing…"))
         XCTAssertEqual(shown.agents.first?.status, .pending("Pausing…"))
         XCTAssertEqual(shown.agents.agentStatusFacts.map(\.text), ["1 working"])
 
-        feed.change(.workUnassign(work: work), issue: row.issue, verb: "unassigned")
+        feed.change(.workUnassign(work: work), for: row, verb: "unassigned")
         XCTAssertNil(feed.row(work)?.status)
         XCTAssertTrue(feed.shown(in: nil).agents.isEmpty)
     }
@@ -935,19 +1009,19 @@ final class WorkFeedTests: XCTestCase {
         let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
-        try await until { identifiers(feed).count == 3 }
+        try await Self.until { identifiers(feed).count == 3 }
         let subscribed = await server.subscriptions
         XCTAssertEqual(Set(subscribed), ["work.ls", "machines.state"])
         await server.refuse("land is still finishing")
         let work = WorkId(HeldServer.task(2))
-        feed.change(.runContinue(work: work), issue: "LOO-2", verb: "started")
+        feed.change(.runContinue(work: work), for: try XCTUnwrap(feed.row(work)), verb: "started")
         XCTAssertTrue(feed.pendingChanges.hasPendingRunControl(for: work))
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"])
         XCTAssertEqual(feed.shown(in: WorkId(HeldServer.repository)).rows[1].state, .stopped)
         let agents = feed.shown(in: nil).agents
         XCTAssertEqual(agents.map(\.identifier), ["LOO-1", "LOO-2", "LOO-3"])
         XCTAssertNil(agents.last?.primarySession)
-        try await until { feed.notices.current != nil }
+        try await Self.until { feed.notices.current != nil }
         XCTAssertEqual(feed.shown(in: WorkId(HeldServer.repository)).rows[1].status?.word, "Stopped")
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"])
     }
@@ -960,7 +1034,7 @@ final class WorkFeedTests: XCTestCase {
         let repo = WorkId(HeldServer.repository)
         let work = WorkId(HeldServer.task(1))
         await feed.start()
-        try await until { !feed.liveMachines.isEmpty }
+        try await Self.until { !feed.liveMachines.isEmpty }
         let firstLink = try XCTUnwrap(feed.currentReadingLink)
         let live = try XCTUnwrap(feed.tree)
         let checkpoints = live.reviewCheckpoints(in: repo)
@@ -1026,7 +1100,7 @@ final class WorkFeedTests: XCTestCase {
         XCTAssertEqual(banner(), "Review unavailable on " + ["the paired Machine", "Workshop"].formatted())
 
         let work = WorkId(HeldServer.task(1))
-        let error = ServerError(code: "not_found", message: "Checkout missing.", data: .object([
+        let error = ServerError(code: "not_found", failure: .sentence("Checkout missing."), data: .object([
             "reason": .string("checkout_missing"), "repository_id": .string(HeldServer.archive),
             "machine_id": .string(paired),
         ]))
@@ -1042,7 +1116,7 @@ final class WorkFeedTests: XCTestCase {
         let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
-        try await until { feed.liveMachines.contains("mini") }
+        try await Self.until { feed.liveMachines.contains("mini") }
         let repo = WorkId(HeldServer.repository)
         let query = feed.client.query
         func load(_ checkpoints: ReviewCheckpoints) async -> ReviewContents {
@@ -1059,7 +1133,7 @@ final class WorkFeedTests: XCTestCase {
         XCTAssertEqual(both.waiting, Set(pages))
 
         await server.setPeerOnline(false)
-        try await until { feed.liveMachines == [feed.client.machineID] }
+        try await Self.until { feed.liveMachines == [feed.client.machineID] }
         let local = try XCTUnwrap(feed.tree).reviewCheckpoints(in: repo)
         XCTAssertEqual(local.waiting, [try XCTUnwrap(pages.first)])
         review.apply(await load(local), appending: false)
@@ -1074,26 +1148,26 @@ final class WorkFeedTests: XCTestCase {
         defer { try? feed.forget() }
         let machine = feed.client.machineID
         await feed.start()
-        try await until { feed.liveMachines == [machine] }
+        try await Self.until { feed.liveMachines == [machine] }
         let tree = try XCTUnwrap(feed.tree)
 
         await server.showArchive(foundAt: [], source: .unavailable)
         await feed.refresh()
-        try await until { feed.failed }
+        try await Self.until { feed.failed }
         XCTAssertTrue(feed.liveMachines.isEmpty)
         XCTAssertEqual(feed.tree, tree.cached)
         XCTAssertTrue(feed.shown(in: nil).agents.isEmpty)
 
         await server.showArchive(foundAt: ["/src/moved"], source: .cached)
         await feed.refresh()
-        try await until { !feed.failed }
+        try await Self.until { !feed.failed }
         XCTAssertNotNil(feed.currentReadingLink)
         XCTAssertTrue(feed.liveMachines.isEmpty)
         XCTAssertEqual(feed.machines[machine]?.registration(WorkId(HeldServer.archive))?.foundAt, ["/src/moved"])
 
         await server.showArchive(foundAt: ["/src/moved"], source: .live)
         await feed.refresh()
-        try await until { feed.liveMachines == [machine] }
+        try await Self.until { feed.liveMachines == [machine] }
         XCTAssertFalse(feed.shown(in: nil).agents.isEmpty)
         feed.pendingChanges.linkLost()
         XCTAssertEqual(feed.machines[machine]?.registration(WorkId(HeldServer.archive))?.foundAt, ["/src/moved"])
@@ -1105,11 +1179,12 @@ final class WorkFeedTests: XCTestCase {
         let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
-        try await until { feed.loaded }
+        try await Self.until { feed.loaded }
         let work = WorkId(HeldServer.task(4))
+        let archived = MobileWorkRow(id: work, identifier: "LOO-4", title: "Archived study")
         await server.refuseNextLaunch(on: "mini")
-        feed.change(.runContinue(work: work), issue: "LOO-4", verb: "started")
-        try await until { !feed.pendingChanges.hasPendingRunControl(for: work) }
+        feed.change(.runContinue(work: work), for: archived, verb: "started")
+        try await Self.until { !feed.pendingChanges.hasPendingRunControl(for: work) }
         XCTAssertNil(feed.notices.current)
 
         func callout() throws -> MissingCheckoutCallout { try XCTUnwrap(feed.checkoutCallout(for: work)) }
@@ -1128,16 +1203,16 @@ final class WorkFeedTests: XCTestCase {
         let archive = WorkId(HeldServer.archive)
         await server.showArchive(foundAt: paths, source: .peer)
         await feed.refresh()
-        try await until {
+        try await Self.until {
             feed.liveMachines == ["mini"] && feed.machines["mini"]?.registration(archive)?.foundAt == paths
         }
         try live.tap()
         let choices = try callout().inspect().findAll(ViewType.Button.self) { try $0.labelView().text().string() == "Reconnect" }
         XCTAssertEqual(choices.count, paths.count)
         try XCTUnwrap(choices.dropFirst().first).tap()
-        try await until { await server.heldWrites.count == 1 }
+        try await Self.until { await server.heldWrites.count == 1 }
         try await server.acceptNextWrite()
-        try await until { feed.checkoutCallout(for: work) == nil }
+        try await Self.until { feed.checkoutCallout(for: work) == nil }
         XCTAssertEqual(feed.notices.current?.text, "Reconnected archive")
         let commands = await server.commands
         XCTAssertEqual(commands.count, 2)
@@ -1157,7 +1232,7 @@ final class WorkFeedTests: XCTestCase {
         try root.inspect().find(button: "Work").tap()
         defer { try? feed.forget() }
         await feed.start()
-        try await until { feed.loaded }
+        try await Self.until { feed.loaded }
         let row = try XCTUnwrap(feed.shown(in: WorkId(HeldServer.repository)).rows.first)
         XCTAssertEqual(feed.shown(in: nil).rows.map(\.id), [WorkId(HeldServer.repository)])
         XCTAssertTrue(feed.shown(in: WorkId("other-repository")).rows.isEmpty)
@@ -1180,7 +1255,7 @@ final class WorkFeedTests: XCTestCase {
         let terminal = try workspace.inspect().find(SessionTerminal.self).actualView()
         XCTAssertEqual(terminal.link.target, .session(try XCTUnwrap(row.primarySession)))
         terminal.link.fit(columns: 46, rows: 40)
-        try await until { terminal.link.state == .notRunning }
+        try await Self.until { terminal.link.state == .notRunning }
         let after = await server.terminalOperations
         XCTAssertEqual(after, ["session.attach"])
         terminal.link.close()
@@ -1195,9 +1270,9 @@ final class WorkFeedTests: XCTestCase {
         let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
-        try await until { feed.loaded }
+        try await Self.until { feed.loaded }
         XCTAssertEqual(feed.tree?.repositories, [WorkId(HeldServer.repository)])
-        let archived = try await feed.client.work(id: HeldServer.task(4))
+        let archived = try await feed.client.work(id: WorkId(HeldServer.task(4)))
         XCTAssertEqual(archived.title, "Archived study")
     }
 
@@ -1206,7 +1281,7 @@ final class WorkFeedTests: XCTestCase {
         let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
-        try await until { identifiers(feed).count == 3 }
+        try await Self.until { identifiers(feed).count == 3 }
         let first = WorkId(HeldServer.task(1))
         XCTAssertEqual(feed.shown(in: nil).agents.map(\.id), [first])
         feed.search = " LOO-2 "
@@ -1228,14 +1303,14 @@ final class WorkFeedTests: XCTestCase {
         XCTAssertEqual(subscribed.count, 2, "a filter asks the Machine nothing")
     }
 
-    func testTaskRowShowsWhatTheMachineSaysOfIt() async throws {
+    func testWorkListRowShowsWhatTheMachineSaysOfIt() async throws {
         let id = "HOME_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: id)
         let client = server.client()
         let feed = WorkFeed(client: client)
         defer { try? feed.forget() }
         await feed.start()
-        try await until { feed.loaded }
+        try await Self.until { feed.loaded }
         let live = try XCTUnwrap(feed.shown(in: WorkId(HeldServer.repository)).rows.first)
         let list = WorkListView(feed: feed, machineMenu: .fixture,
                                 open: { _ in }, scope: nil, active: nil, agentsExpanded: .constant(false), stepIn: { _ in })
@@ -1249,7 +1324,8 @@ final class WorkFeedTests: XCTestCase {
         let timestamp = try XCTUnwrap(cached.unread)
         XCTAssertTrue(timestamp.hasPrefix("as of "))
         let row = try list.link(cached).inspect()
-        _ = try row.find(text: "Unavailable")
+        let condition = try row.find(text: "Unavailable")
+        XCTAssertEqual(try condition.accessibilityIdentifier(), "work-row-condition-\(live.id.rawValue)")
         _ = try row.find(text: timestamp)
         XCTAssertThrowsError(try row.find(text: "review"))
     }
@@ -1261,7 +1337,7 @@ final class WorkFeedTests: XCTestCase {
         let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
-        try await until { feed.loaded }
+        try await Self.until { feed.loaded }
         let parent = try XCTUnwrap(feed.shown(in: WorkId("project_flow")).rows.first)
         XCTAssertEqual(parent.context, "Waiting for approval.")
         let list = WorkListView(feed: feed, machineMenu: .fixture,
@@ -1277,14 +1353,14 @@ final class WorkFeedTests: XCTestCase {
         let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
-        try await until { identifiers(feed) == ["LOO-1", "LOO-2", "LOO-3"] }
+        try await Self.until { identifiers(feed) == ["LOO-1", "LOO-2", "LOO-3"] }
         let working = try XCTUnwrap(feed.shown(in: nil).agents.first)
         feed.complete(working)
         XCTAssertEqual(identifiers(feed), ["LOO-2", "LOO-3"], "gone in the swipe")
         XCTAssertTrue(feed.shown(in: nil).agents.isEmpty)
         XCTAssertEqual(feed.notices.current?.text, "Completed LOO-1")
         XCTAssertEqual(feed.notices.current?.action?.title, "Undo")
-        try await until { await server.writes.count == 1 }
+        try await Self.until { await server.writes.count == 1 }
         XCTAssertEqual(identifiers(feed), ["LOO-2", "LOO-3"], "still gone while the Machine holds its answer")
         feed.notices.current?.action?.perform()
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"], "Undo restores the row in the tap")
@@ -1293,13 +1369,13 @@ final class WorkFeedTests: XCTestCase {
         let held = await server.writes
         XCTAssertEqual(held.count, 1, "Undo waits for the command answer even across a fresh reading")
         try await server.acceptNextWrite()
-        try await until { await server.writes.count == 2 }
+        try await Self.until { await server.writes.count == 2 }
         let commands = await server.commands
         XCTAssertEqual(commands.map { $0["kind"] }, [.string("work.complete"), .string("work.reopen")])
         let keys = await server.writes
         XCTAssertNotEqual(keys[0], keys[1])
         try await server.acceptNextWrite()
-        try await until { feed.pendingChanges.changes.isEmpty }
+        try await Self.until { feed.pendingChanges.changes.isEmpty }
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"])
     }
 
@@ -1309,7 +1385,7 @@ final class WorkFeedTests: XCTestCase {
         let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
-        try await until { identifiers(feed) == ["LOO-1", "LOO-2", "LOO-3"] }
+        try await Self.until { identifiers(feed) == ["LOO-1", "LOO-2", "LOO-3"] }
         let parent = feed.shown(in: WorkId(HeldServer.repository)).rows[1]
         feed.complete(parent)
         XCTAssertEqual(feed.completing?.identifier, "LOO-2")
@@ -1332,7 +1408,7 @@ final class WorkFeedTests: XCTestCase {
         XCTAssertNil(feed.completing)
         XCTAssertEqual(feed.notices.current?.action?.title, "Reopen", "Reopening the parent leaves the children where they moved")
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-3"])
-        try await until { await server.writes.count == 1 }
+        try await Self.until { await server.writes.count == 1 }
         let sent = await server.children
         XCTAssertEqual(sent, ["rehome"])
     }
@@ -1343,13 +1419,13 @@ final class WorkFeedTests: XCTestCase {
         let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
-        try await until { identifiers(feed).count == 3 }
+        try await Self.until { identifiers(feed).count == 3 }
         let row = feed.shown(in: WorkId(HeldServer.repository)).rows[0]
         let leaf = MobileWorkRow(id: row.id, title: row.title)
         feed.complete(leaf)
         XCTAssertNil(feed.completing)
         XCTAssertEqual(feed.notices.current?.text, "Completed Session input study")
-        try await until { await server.writes.count == 1 }
+        try await Self.until { await server.writes.count == 1 }
         let commands = await server.commands
         XCTAssertEqual(commands.first?["work_id"], .string(leaf.id.rawValue))
         let sent = await server.children
@@ -1363,10 +1439,10 @@ final class WorkFeedTests: XCTestCase {
         let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
-        try await until { identifiers(feed).count == 3 }
+        try await Self.until { identifiers(feed).count == 3 }
         var shown = false
         feed.complete(feed.shown(in: WorkId(HeldServer.repository)).rows[1]) { shown = true }
-        try await until { feed.notices.current?.text.contains("couldn't be completed") == true }
+        try await Self.until { feed.notices.current?.text.contains("couldn't be completed") == true }
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"])
         XCTAssertEqual(feed.notices.current?.text, "LOO-2 couldn't be completed: its PR #12 is open")
         XCTAssertEqual(feed.notices.current?.action?.title, "Show")

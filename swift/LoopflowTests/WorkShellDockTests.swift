@@ -38,14 +38,17 @@ struct WorkShellDockTests {
             #expect(await transport.shellStarts == [first])
             await dock.close(second)
             #expect(dock.selected == first && dock.tabs == [first])
-            await transport.failShellClose(ServerError(code: "unavailable", message: "Offline", data: .null))
-            await dock.close(first)
-            #expect(workWindow.shellDock === dock && dock.viewers[first]?.close == .failed("Offline"))
             let view = WorkShellDockView(window: workWindow, dock: dock, id: first, focused: true,
                                          visible: true, destinationSwitcher: nil)
-            let callout = try view.inspect().find(InlineCallout<Button<Text>>.self).actualView()
-            #expect(callout.sentence == "Could not confirm shell closure")
-            #expect(callout.machine == "Offline" && callout.detail == nil && callout.tone == .failure)
+            for (code, failure) in [("unavailable", FailureText.machine("Offline")),
+                                    ("outcome_unknown", .sentence("Inspect the shell before retrying.", machine: "Offline"))] {
+                await transport.failShellClose(ServerError(code: code, failure: failure, data: .null))
+                await dock.close(first)
+                #expect(workWindow.shellDock === dock)
+                let callout = try view.inspect().find(InlineCallout<Button<Text>>.self).actualView()
+                #expect(callout.sentence == "Could not confirm shell closure" && callout.tone == .failure)
+                #expect(callout.machine == "Offline" && callout.detail == failure.sentence)
+            }
             await transport.failShellClose(nil)
             await dock.close(first)
             #expect(await transport.closedShells == [second, first])
@@ -195,12 +198,12 @@ struct WorkShellDockTests {
             let mount = try #require(view.superview)
             let socket = try String(contentsOf: path, encoding: .utf8)
             var relay = try ServerConnectionTests.Relay(path: socket)
-            try relay.publish(generation: 1, state: "connected")
+            try relay.publish(generation: 1, state: .connected)
             try await waitForTerminal(view) { view.connectionAcceptsInput }
             try #require(window.makeFirstResponder(view))
-            for state in ["reconnecting", "unavailable"] {
+            for state in [ServerConnectionReading.State.reconnecting, .unavailable] {
                 try relay.publish(generation: 2, state: state, nativeReady: false)
-                try await waitForTerminal(view) { view.connectionReading.state.rawValue == state }
+                try await waitForTerminal(view) { view.connectionReading.state == state }
                 host.layoutSubtreeIfNeeded()
                 #expect(view.surface == surface && view.superview === mount)
                 #expect(!view.connectionAcceptsInput && window.firstResponder === view)
@@ -208,18 +211,19 @@ struct WorkShellDockTests {
             }
             view.retryConnection.performClick(nil)
             #expect(try relay.action()["kind"] as? String == "retry")
-            try relay.publish(generation: 2, state: "connected")
+            try relay.publish(generation: 2, state: .connected)
             try await waitForTerminal(view) { view.connectionAcceptsInput }
             // A broken status socket cannot carry Retry. The same relay may
             // reconnect with fresh status before anyone clicks Reattach.
             relay = try ServerConnectionTests.Relay(path: socket)
             try await waitForTerminal(view) { view.connectionReading.state == .unavailable }
             #expect(!view.retryConnection.isHidden && view.retryConnection.title == "Reattach")
-            try relay.publish(generation: 3, state: "connected")
+            try relay.publish(generation: 3, state: .connected)
             try await waitForTerminal(view) { view.connectionAcceptsInput }
             if ended {
-                try relay.write(ServerConnectionTests.Relay.reading(generation: 3, state: "ended",
-                    nativeReady: false, message: "Shell ended"))
+                try relay.publish(generation: 3, state: .ended, message: "Shell ended", close: .retired)
+                try await waitForTerminal(view) { view.connectionReading.state == .ended }
+                #expect(view.retryConnection.isHidden)
             }
             try Data().write(to: finish)
             try await waitForTerminal(view) {

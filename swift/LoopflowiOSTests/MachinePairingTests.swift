@@ -1,5 +1,6 @@
 import Foundation
 import Loopflow
+import LoopflowDesign
 import SwiftUI
 import ViewInspector
 import XCTest
@@ -10,21 +11,25 @@ import XCTest
 final class MachinePairingTests: XCTestCase {
     func testSetupKeepsTheServersRecoveryInstructions() {
         let message = "Update Loopflow on the Machine: this app needs a newer server protocol."
-        let error = ServerError(code: "incompatible", message: message, data: .null)
-        XCTAssertEqual(machineConnectionMessage(error), .machine(message))
+        let error = ServerError(code: "incompatible", failure: .sentence(message), data: .null)
+        XCTAssertEqual(machineConnectionMessage(error), .sentence(message))
         XCTAssertEqual(machineConnectionMessage(RegistryQueryError("This address belongs to another Machine")),
                        .sentence("This address belongs to another Machine"))
     }
 
+    func testUnconfirmedWriteKeepsItsLocalExplanation() {
+        let error = UnconfirmedWrite("The Machine did not confirm your reply.")
+        XCTAssertEqual(machineConnectionMessage(error), error.failure)
+    }
+
     func testOlderServerNamesTheInstallationToUpdate() throws {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "error", withExtension: "json", subdirectory: "server"))
-        guard case .error(nil, let code, let message, let data, _) = try ServerMessage(line: Data(contentsOf: url)) else {
+        guard case .error(nil, let error) = try ServerMessage(line: Data(contentsOf: url)) else {
             return XCTFail("Expected the older server's handshake refusal")
         }
-        XCTAssertEqual(data["update"], .string("server"))
-        let error = ServerError(code: code, message: message, data: data)
+        XCTAssertEqual(error.data["update"], .string("server"))
         XCTAssertEqual(error.code, .incompatible)
-        XCTAssertTrue(machineConnectionMessage(error).machine?.contains("update the selected installation") == true)
+        XCTAssertTrue(machineConnectionMessage(error).sentence?.contains("update the selected installation") == true)
     }
 
     func testSetupDistinguishesOfflineDiscoveryReachabilityAndCertificateFailures() {
@@ -70,9 +75,9 @@ final class MachinePairingTests: XCTestCase {
         XCTAssertNoThrow(try form.inspect().find(button: "Scan QR code"))
         XCTAssertNoThrow(try form.inspect().find(button: "Enter address"))
         XCTAssertThrowsError(try form.inspect().find(button: "Update address"), "Verify an entered address before offering to connect")
-        for (name, style, size) in [("light", ColorScheme.light, DynamicTypeSize.large),
+        for (name, theme, size) in [("light", ThemeDefinition.light, DynamicTypeSize.large),
                                     ("dark", .dark, .large), ("large-text", .light, .accessibility3)] {
-            let view = form.environment(\.colorScheme, style).environment(\.dynamicTypeSize, size)
+            let view = form.scene(theme).environment(\.dynamicTypeSize, size)
             try await capture(view, name: "change-machine-address-\(name)")
         }
         XCTAssertEqual(try MachineKeychain.load()?.endpoint, previous?.endpoint)

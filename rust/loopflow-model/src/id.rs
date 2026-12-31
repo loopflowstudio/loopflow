@@ -1,7 +1,8 @@
 use std::fmt;
-use std::str::FromStr;
 
 use uuid::Uuid;
+
+use crate::durable::{ProjectId, RepositoryId, WorkRef};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("invalid id: {0}")]
@@ -62,7 +63,7 @@ pub fn canonical_task_identifier(value: &str) -> String {
 /// A Work address spelled in each identity domain it may name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkSelector<'a> {
-    input: &'a str,
+    pub input: &'a str,
     pub exact_id: Option<WorkId>,
     pub external_id: String,
     pub external_identifier: String,
@@ -86,11 +87,6 @@ impl<'a> WorkSelector<'a> {
                 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
             .then(|| hex.to_owned()),
         }
-    }
-
-    /// Also admit an opaque historical ID in a released lookup.
-    pub fn id(&self) -> &str {
-        self.exact_id.as_ref().map_or(self.input, WorkId::as_str)
     }
 
     /// A flat name or a path made from relative name segments.
@@ -118,7 +114,11 @@ impl<'a> WorkSelector<'a> {
     }
 
     pub fn matches(&self, value: &str) -> bool {
-        value == self.id() || value == self.external_id || value == self.external_identifier
+        self.exact_id
+            .as_ref()
+            .is_some_and(|id| value == id.as_str())
+            || value == self.external_id
+            || value == self.external_identifier
     }
 }
 
@@ -184,8 +184,8 @@ pub fn deserialize_task_identifier<'de, D: serde::Deserializer<'de>>(
 
 #[macro_export]
 macro_rules! prefixed_uuid_id {
-    ($name:ident, $prefix:literal, $error:ty, $invalid:path) => {
-        #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, schemars::JsonSchema)]
+    (@base $name:ident, $prefix:literal, $error:ty, $invalid:path $(, $extra:ident)*) => {
+        #[derive($($extra,)* Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, schemars::JsonSchema)]
         #[serde(transparent)]
         pub struct $name(String);
 
@@ -202,15 +202,14 @@ macro_rules! prefixed_uuid_id {
                 uuid::Uuid::parse_str(suffix).map_err(|error| $invalid(error.to_string()))?;
                 Ok(Self(canonical))
             }
+        }
 
+        $crate::prefixed_uuid_id!(@string_traits $name, $error);
+    };
+    (@string_traits $name:ident, $error:ty) => {
+        impl $name {
             pub fn as_str(&self) -> &str {
                 &self.0
-            }
-
-            /// Released serde accepted historical strings; normalize without narrowing that contract.
-            #[allow(dead_code)] // Only some domains adapt unparsed store or wire values.
-            pub fn from_raw(value: impl Into<String>) -> Self {
-                Self($crate::id::canonical_prefixed(&value.into(), $prefix))
             }
         }
 
@@ -232,6 +231,16 @@ macro_rules! prefixed_uuid_id {
                 Self::parse(value)
             }
         }
+    };
+    ($name:ident, $prefix:literal, $error:ty, $invalid:path, lenient) => {
+        $crate::prefixed_uuid_id!(@base $name, $prefix, $error, $invalid);
+        impl $name {
+            /// Released serde accepted historical strings; normalize without narrowing that contract.
+            #[allow(dead_code)] // Only some domains adapt unparsed store or wire values.
+            pub fn from_raw(value: impl Into<String>) -> Self {
+                Self($crate::id::canonical_prefixed(&value.into(), $prefix))
+            }
+        }
 
         impl<'de> serde::Deserialize<'de> for $name {
             fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -240,75 +249,14 @@ macro_rules! prefixed_uuid_id {
             }
         }
     };
-}
-pub use crate::prefixed_uuid_id;
-
-prefixed_uuid_id!(PullRequestId, "pr_", IdError, IdError);
-prefixed_uuid_id!(LandingId, "landing_", IdError, IdError);
-prefixed_uuid_id!(WorkspaceId, "ws_", IdError, IdError);
-prefixed_uuid_id!(RunId, "run_", IdError, IdError);
-prefixed_uuid_id!(RunStepId, "step_", IdError, IdError);
-prefixed_uuid_id!(StopId, "stop_", IdError, IdError);
-prefixed_uuid_id!(SteerOriginId, "origin_", IdError, IdError);
-
-macro_rules! uuid_id {
-    ($name:ident $(, $prefix:literal)*) => {
-        #[derive(Debug, Clone, PartialEq, Eq, Hash, schemars::JsonSchema)]
-        pub struct $name(String);
-
-        impl $name {
-            pub fn new() -> Self {
-                Self(Uuid::new_v4().to_string())
-            }
-
-            pub fn parse(value: &str) -> Result<Self, IdError> {
-                let canonical = value.to_ascii_lowercase();
-                let prefixes: &[&str] = &[$($prefix),*];
-                let uuid = prefixes
-                    .iter()
-                    .find_map(|&prefix| canonical.strip_prefix(prefix))
-                    .unwrap_or(&canonical);
-                Uuid::parse_str(uuid).map_err(|error| IdError(error.to_string()))?;
-                Ok(Self(canonical))
-            }
-
-            pub fn as_str(&self) -> &str {
-                &self.0
-            }
-        }
-
-        impl Default for $name {
-            fn default() -> Self {
-                Self::new()
-            }
-        }
-
-        impl fmt::Display for $name {
-            fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-                formatter.write_str(&self.0)
-            }
-        }
-
-        impl FromStr for $name {
-            type Err = IdError;
-
-            fn from_str(value: &str) -> Result<Self, Self::Err> {
-                Self::parse(value)
-            }
-        }
-
+    ($name:ident, $prefix:literal, $error:ty, $invalid:path) => {
+        $crate::prefixed_uuid_id!(@base $name, $prefix, $error, $invalid, PartialOrd, Ord);
+        $crate::prefixed_uuid_id!(@strict_traits $name);
+    };
+    (@strict_traits $name:ident) => {
         impl From<$name> for String {
             fn from(id: $name) -> Self {
                 id.0
-            }
-        }
-
-        impl serde::Serialize for $name {
-            fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-            where
-                S: serde::Serializer,
-            {
-                serializer.serialize_str(&self.0)
             }
         }
 
@@ -317,7 +265,7 @@ macro_rules! uuid_id {
             where
                 D: serde::Deserializer<'de>,
             {
-                let value = String::deserialize(deserializer)?;
+                let value = <String as serde::Deserialize>::deserialize(deserializer)?;
                 value.parse().map_err(serde::de::Error::custom)
             }
         }
@@ -340,11 +288,98 @@ macro_rules! uuid_id {
         }
     };
 }
+pub use crate::prefixed_uuid_id;
+
+prefixed_uuid_id!(PullRequestId, "pr_", IdError, IdError, lenient);
+prefixed_uuid_id!(LandingId, "landing_", IdError, IdError, lenient);
+prefixed_uuid_id!(WorkspaceId, "ws_", IdError, IdError, lenient);
+prefixed_uuid_id!(RunId, "run_", IdError, IdError, lenient);
+prefixed_uuid_id!(RunStepId, "step_", IdError, IdError, lenient);
+prefixed_uuid_id!(StopId, "stop_", IdError, IdError, lenient);
+prefixed_uuid_id!(SteerOriginId, "origin_", IdError, IdError, lenient);
+
+macro_rules! uuid_id {
+    ($name:ident) => {
+        uuid_id!($name, []);
+        impl $name {
+            pub fn new() -> Self {
+                Self(Uuid::new_v4().to_string())
+            }
+        }
+    };
+    ($name:ident, [$($prefix:literal),*]) => {
+        #[derive(Debug, Clone, PartialEq, Eq, Hash, schemars::JsonSchema)]
+        pub struct $name(String);
+
+        impl $name {
+            pub fn parse(value: &str) -> Result<Self, IdError> {
+                let canonical = value.to_ascii_lowercase();
+                let prefixes: &[&str] = &[$($prefix),*];
+                let uuid = prefixes
+                    .iter()
+                    .find_map(|&prefix| canonical.strip_prefix(prefix))
+                    .unwrap_or(&canonical);
+                Uuid::parse_str(uuid).map_err(|error| IdError(error.to_string()))?;
+                Ok(Self(canonical))
+            }
+        }
+
+        prefixed_uuid_id!(@string_traits $name, IdError);
+
+        impl serde::Serialize for $name {
+            fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+            where
+                S: serde::Serializer,
+            {
+                serializer.serialize_str(&self.0)
+            }
+        }
+
+        prefixed_uuid_id!(@strict_traits $name);
+    };
+}
 
 // Work keeps every previously assigned identity. It mints bare UUIDs.
-uuid_id!(WorkId, "repo_", "proj_", "task_");
+uuid_id!(WorkId, ["repo_", "proj_", "task_"]);
+
+// The tracker receives the creation UUID without a prefix. Reserve part of
+// UUIDv8 for new filings so tracker-only imports can recover the Work ID and
+// still derive the released task_ ID for older tracker items.
+const WORK_CREATION_MARKER: &[u8; 4] = b"lfw\0";
 
 impl WorkId {
+    pub fn new() -> Self {
+        let mut bytes = *Uuid::new_v4().as_bytes();
+        bytes[12..].copy_from_slice(WORK_CREATION_MARKER);
+        Self(
+            uuid::Builder::from_custom_bytes(bytes)
+                .into_uuid()
+                .to_string(),
+        )
+    }
+
+    /// The provider carries the UUID used by locally authored Work.
+    pub fn from_issue(id: &str) -> Self {
+        let uuid = Uuid::parse_str(id).unwrap_or_else(|_| {
+            Uuid::new_v5(
+                &Uuid::NAMESPACE_URL,
+                format!("https://linear.app/issue/{id}").as_bytes(),
+            )
+        });
+        Self::from_issue_uuid(uuid)
+    }
+
+    pub fn from_issue_uuid(uuid: Uuid) -> Self {
+        if uuid.get_version() == Some(uuid::Version::Custom)
+            && uuid.get_variant() == uuid::Variant::RFC4122
+            && uuid.as_bytes()[12..] == *WORK_CREATION_MARKER
+        {
+            Self(uuid.to_string())
+        } else {
+            Self(format!("task_{}", uuid.simple()))
+        }
+    }
+
     /// UUIDv5 in NAMESPACE_URL for "loopflow/personal-root".
     pub const PERSONAL_ROOT_ID: &'static str = "6a270ff8-8482-5c54-9ba6-23d2786d9769";
 
@@ -353,11 +388,49 @@ impl WorkId {
     }
 
     /// Convert a repository-shaped ID when the Work row is not available.
-    pub fn to_repository_id(&self) -> Option<crate::durable::RepositoryId> {
+    pub fn to_repository_id(&self) -> Option<RepositoryId> {
         self.as_str().parse().ok()
     }
 }
 uuid_id!(WaveId);
+
+macro_rules! work_id_from {
+    ($ty:ty) => {
+        impl From<$ty> for WorkId {
+            fn from(id: $ty) -> Self {
+                Self(id.into())
+            }
+        }
+
+        impl From<&$ty> for WorkId {
+            fn from(id: &$ty) -> Self {
+                Self(id.as_str().to_owned())
+            }
+        }
+    };
+}
+
+work_id_from!(WaveId);
+work_id_from!(RepositoryId);
+work_id_from!(ProjectId);
+
+impl From<WorkRef> for WorkId {
+    fn from(work: WorkRef) -> Self {
+        match work {
+            WorkRef::Repository(id) => id.into(),
+            WorkRef::Wave(id) => id.into(),
+            WorkRef::Project(id) => id.into(),
+            WorkRef::Task(id) => id,
+        }
+    }
+}
+
+impl From<&WorkRef> for WorkId {
+    fn from(work: &WorkRef) -> Self {
+        Self(work.id().to_owned())
+    }
+}
+
 uuid_id!(TraceId);
 uuid_id!(LfProcessId);
 // One PTY a holder keeps, for its whole life. Not a Process; never reused.
@@ -497,7 +570,44 @@ mod tests {
     };
 
     #[test]
-    fn work_ids_keep_saved_identities_and_mint_bare_uuids() {
+    fn work_scope_ids_validate_json_and_sql_before_conversion() {
+        use super::{ProjectId, RepositoryId, WorkRef};
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        for bad in [
+            "github.com/acme/app",
+            "repo_bad",
+            "proj_bad",
+            WorkId::PERSONAL_ROOT_ID,
+        ] {
+            assert!(serde_json::from_value::<RepositoryId>(bad.into()).is_err());
+            assert!(serde_json::from_value::<ProjectId>(bad.into()).is_err());
+            assert!(db
+                .query_row("SELECT ?1", [bad], |r| r.get::<_, RepositoryId>(0))
+                .is_err());
+            assert!(db
+                .query_row("SELECT ?1", [bad], |r| r.get::<_, ProjectId>(0))
+                .is_err());
+        }
+        let repo = RepositoryId::new();
+        let saved: RepositoryId = db.query_row("SELECT ?1", [&repo], |r| r.get(0)).unwrap();
+        assert_eq!(saved, repo);
+        let wave = WaveId::new();
+        let project = ProjectId::for_wave(&wave);
+        assert!(project.made_as(wave.as_str()));
+        for work in [
+            WorkRef::Repository(repo),
+            WorkRef::Project(project),
+            WorkRef::Wave(wave),
+            WorkRef::Task(WorkId::new()),
+        ] {
+            let expected = WorkId::parse(work.id()).unwrap();
+            assert_eq!(WorkId::from(&work), expected);
+            assert_eq!(WorkId::from(work), expected);
+        }
+    }
+
+    #[test]
+    fn work_ids_keep_saved_identities() {
         let uuid = "FFFFFFFF-FFFF-4FFF-8FFF-FFFFFFFFFFFF";
         let conn = rusqlite::Connection::open_in_memory().unwrap();
         for prefix in ["", "REPO_", "PROJ_", "TASK_"] {
@@ -517,14 +627,22 @@ mod tests {
                 (prefix == "REPO_").then_some(id.as_str())
             );
         }
-        assert_eq!(
-            WorkId::parse(WorkId::new().as_str())
-                .unwrap()
-                .as_str()
-                .len(),
-            36
-        );
         assert!(WorkId::parse(&format!("home_{uuid}")).is_err());
+    }
+
+    #[test]
+    fn tracker_import_preserves_new_work_and_prefixes_legacy_issues() {
+        let work = WorkId::new();
+        let creation = uuid::Uuid::parse_str(work.as_str()).unwrap();
+        assert_eq!(creation.get_version_num(), 8);
+        assert_eq!(&creation.as_bytes()[12..], b"lfw\0");
+        assert_eq!(WorkId::from_issue(work.as_str()), work);
+
+        let issue = uuid::Uuid::new_v4();
+        assert_eq!(
+            WorkId::from_issue_uuid(issue).as_str(),
+            format!("task_{}", issue.simple())
+        );
     }
 
     #[test]

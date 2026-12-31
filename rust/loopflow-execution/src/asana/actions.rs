@@ -16,7 +16,8 @@ use crate::ops::tracker::{
 };
 use crate::ops::OpsResult;
 use crate::store::Store;
-use loopflow_model::durable::TaskId;
+
+use loopflow_model::id::WorkId;
 use loopflow_model::plan::{ProjectStatus, WorkValue};
 use loopflow_storage::planning::rules::Observed;
 use loopflow_storage::planning::TrackerProject;
@@ -96,7 +97,7 @@ impl AsanaClient {
         &self,
         store: &Store,
         repo: &Path,
-        task: &TaskId,
+        task: &WorkId,
         action: &TrackerAction,
     ) -> OpsResult<Sent> {
         let id = creation_id(task.as_str())?;
@@ -108,7 +109,7 @@ impl AsanaClient {
         for value in values(action)? {
             match value {
                 WorkValue::TaskParent(parent) => {
-                    if let Some(parent) = remote_parent(store, parent.as_deref()).await? {
+                    if let Some(parent) = remote_parent(store, parent.as_ref()).await? {
                         // Asana takes a parent by its own id, not Loopflow's.
                         let held: Task = match self
                             .send(Method::GET, &format!("/tasks/external:{parent}"), None)
@@ -174,7 +175,7 @@ impl AsanaClient {
     async fn task_field(
         &self,
         store: &Store,
-        task: &TaskId,
+        task: &WorkId,
         action: &TrackerAction,
     ) -> OpsResult<Sent> {
         let external = remote_task(store, task).await?;
@@ -227,7 +228,7 @@ impl AsanaClient {
     }
 
     /// Asana has open and completed tasks; a canceled Task is closed there too.
-    async fn state(&self, store: &Store, task: &TaskId, action: &TrackerAction) -> OpsResult<Sent> {
+    async fn state(&self, store: &Store, task: &WorkId, action: &TrackerAction) -> OpsResult<Sent> {
         let external = remote_task(store, task).await?;
         let target = target_state(action)?;
         match self.set_state(&external, &target).await {
@@ -239,7 +240,7 @@ impl AsanaClient {
     async fn task_comment(
         &self,
         store: &Store,
-        task: &TaskId,
+        task: &WorkId,
         action: &TrackerAction,
     ) -> OpsResult<Sent> {
         let external = remote_task(store, task).await?;
@@ -261,7 +262,7 @@ impl AsanaClient {
     async fn pr_link(
         &self,
         store: &Store,
-        task: &TaskId,
+        task: &WorkId,
         url: &str,
         action: &TrackerAction,
     ) -> OpsResult<Sent> {
@@ -278,7 +279,7 @@ impl AsanaClient {
         }
     }
 
-    async fn delete(&self, store: &Store, task: &TaskId) -> OpsResult<Sent> {
+    async fn delete(&self, store: &Store, task: &WorkId) -> OpsResult<Sent> {
         let external = remote_task(store, task).await?;
         match self.delete_task(&external).await {
             Ok(()) => Ok(Sent::acknowledged(None, Some(external))),
@@ -287,7 +288,7 @@ impl AsanaClient {
     }
 
     /// The Asana project gid mirroring Loopflow Project `project`.
-    async fn mirrored(&self, store: &Store, project: &str) -> OpsResult<String> {
+    async fn mirrored(&self, store: &Store, project: &WorkId) -> OpsResult<String> {
         let id = remote_project(
             store,
             project,

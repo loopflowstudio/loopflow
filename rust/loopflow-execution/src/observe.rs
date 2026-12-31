@@ -20,6 +20,8 @@ use loopflow_harness::{
 };
 
 mod fs;
+#[cfg(any(test, feature = "test-support"))]
+pub use fs::test_support::WatchFault;
 mod models;
 mod tracked;
 pub(crate) use tracked::tracked;
@@ -31,7 +33,7 @@ pub use models::harness_catalog;
 
 use loopflow_model::contract::FileAccess;
 
-use crate::ops::task::TaskFileInventory;
+use crate::ops::workspace::files::WorkspaceFileInventory;
 use crate::process::OsProcess;
 
 static SPAWNS: AtomicU64 = AtomicU64::new(0);
@@ -131,7 +133,7 @@ struct FileMetadata {
 enum Answer {
     FileAccess(Option<FileAccess>),
     ScratchPages(Result<Vec<crate::git::scratch::CompiledPage>, Failure>),
-    CheckoutFiles(Result<Arc<TaskFileInventory>, Failure>),
+    CheckoutFiles(Result<Arc<WorkspaceFileInventory>, Failure>),
     Output(Result<Output, Failure>),
     Tracked(Result<bool, Failure>),
     File(Result<String, Failure>),
@@ -280,7 +282,7 @@ impl Fact {
                 Answer::ScratchPages(retained(crate::git::scratch::compiled_pages(path)))
             }
             Self::CheckoutFiles(path) => {
-                Answer::CheckoutFiles(retained(TaskFileInventory::scan(path).map(Arc::new)))
+                Answer::CheckoutFiles(retained(WorkspaceFileInventory::scan(path).map(Arc::new)))
             }
             Self::GitTracked(index, repo, relative) => {
                 Answer::Tracked(retained(tracked::observe(index, repo, relative)))
@@ -1439,7 +1441,7 @@ pub(crate) fn scratch_pages(path: &Path) -> io::Result<Vec<crate::git::scratch::
     restored(answer)
 }
 
-pub(crate) fn checkout_files(path: &Path) -> io::Result<Arc<TaskFileInventory>> {
+pub(crate) fn checkout_files(path: &Path) -> io::Result<Arc<WorkspaceFileInventory>> {
     let Answer::CheckoutFiles(answer) = read(Fact::CheckoutFiles(absolute(path))) else {
         unreachable!("checkout files returns an inventory")
     };

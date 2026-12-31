@@ -2,14 +2,14 @@
 use crate::process::attachment;
 
 use crate::session::WorkSource;
-use loopflow_model::durable::TaskId;
-use loopflow_model::id::WaveId;
+
+use loopflow_model::id::{WaveId, WorkId};
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::test_fixture::{unpublished_conversation, unregistered_task, wave};
 use loopflow_storage::work::{task::TaskUpdate, wave::Wave};
 use std::sync::{Arc, Barrier};
 use std::thread;
-fn store_with_task() -> (tempfile::TempDir, SqliteStore, TaskId) {
+fn store_with_task() -> (tempfile::TempDir, SqliteStore, WorkId) {
     let (dir, store, task, pr) = loopflow_storage::test_fixture::task();
     let me = crate::store::ownership::acquire(
         &store,
@@ -230,7 +230,7 @@ fn checkout_session_membership_follows_work_reparenting_without_binding() {
             &task_id,
             task.revision,
             &TaskUpdate {
-                parent: Some(Some(TaskId::parse(other.as_str()).unwrap())),
+                parent: Some(Some(WorkId::from(&other))),
                 ..TaskUpdate::default()
             },
         )
@@ -605,7 +605,7 @@ fn bind_preserves_prior_work_and_usage_while_assigning_future_work() {
 fn competing_session_assignments_bind_only_the_winning_task() {
     let (dir, store, task_id) = store_with_task();
     let wave = store.task(&task_id).unwrap().unwrap().wave_id;
-    let other_task = TaskId::new();
+    let other_task = WorkId::new();
     let session = crate::store::sessions::create_session(
         &store,
         unpublished_conversation(None, None, 1),

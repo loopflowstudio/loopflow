@@ -6,12 +6,14 @@ import Observation
 struct SessionTranscriptKey: Hashable {
     let machineId: String?
     let sessionId: String
-    let task: String?
+    let task: WorkId?
 
     var route: String {
-        if let task, let machineId { return "peer-\(Self.routeComponent(machineId))@\(Self.routeComponent(task))" }
-        if let task { return "task-" + Self.routeComponent(task) }
-        if let machineId { return "machine-" + Self.routeComponent(machineId) }
+        let machine = machineId.map(Self.routeComponent)
+        let work = task.map { Self.routeComponent($0.rawValue) }
+        if let machine, let work { return "peer-\(machine)@\(work)" }
+        if let work { return "task-" + work }
+        if let machine { return "machine-" + machine }
         return "local"
     }
 
@@ -19,7 +21,7 @@ struct SessionTranscriptKey: Hashable {
         directory.appending(component: route).appending(component: Self.routeComponent(sessionId) + ".json")
     }
 
-    static func routeComponent(_ value: String) -> String {
+    private static func routeComponent(_ value: String) -> String {
         let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
         return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
     }
@@ -73,7 +75,7 @@ final class SessionTranscriptRegistry {
         if let existing = store(for: key) { return existing }
         let draftURL = key.file(in: directory.appending(path: "session-chat-drafts"))
         let store = SessionTranscriptStore(key: key, query: query, draftURL: draftURL,
-                                           review: key.task.map { reviewQueues[WorkId($0)] },
+                                           review: key.task.map { reviewQueues[$0] },
                                            state: state(for: key), cache: cache, saved: saved)
         stores[key] = store
         return store
@@ -89,7 +91,7 @@ final class SessionTranscriptStore {
 
     let model: SessionChatModel
     let draftFile: ChatDraftFile
-    private(set) var pagingFailure: String?
+    private(set) var pagingFailure: FailureText?
 
     private static let waitingForTranscript = FailureText.sentence("Waiting for a fresh transcript")
     private let key: SessionTranscriptKey
@@ -304,7 +306,7 @@ final class SessionTranscriptStore {
             try await query.sessionTranscript(id: key.sessionId, task: key.task, before: cursor, machine: key.machineId)
         }) { page, cursor in
             if case .unreadable(let reason, _) = page.conversation?.content {
-                pagingFailure = reason
+                pagingFailure = .machine(reason)
                 return
             }
             guard window.prepend(page, before: cursor) else { return }
@@ -341,8 +343,8 @@ final class SessionTranscriptStore {
     }
 
     private func pagingFailed(_ error: any Error, generation: Int) async {
-        guard let error = error as? ServerError, error.code == .invalid, error.message == "cursor_expired" else {
-            pagingFailure = error.localizedDescription
+        guard let error = error as? ServerError, error.cursorExpired else {
+            pagingFailure = FailureText(error)
             return
         }
         window.discardHistory()

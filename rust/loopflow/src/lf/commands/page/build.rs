@@ -307,7 +307,7 @@ fn resolve_steer_target(
                 .flatten()?
                 .id
         }
-        WorkStamp::Repository => WorkId::parse(repository?.as_str()).ok()?,
+        WorkStamp::Repository => WorkId::from(repository?),
     };
     Some(SteerTarget::Work { work_id })
 }
@@ -316,7 +316,7 @@ fn readable_task_identifier(raw: &str) -> Option<String> {
     let store = loopflow_execution::store::read_existing_registry()
         .ok()
         .flatten()?;
-    let id = loopflow_storage::work::task::TaskId::from_raw(raw);
+    let id = loopflow_model::id::WorkId::parse(raw).ok()?;
     store.sqlite.task(&id).ok().flatten().map(|t| t.identifier)
 }
 

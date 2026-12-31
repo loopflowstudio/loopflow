@@ -15,7 +15,25 @@ struct TerminalRepliesTests {
     }
 
     private func restore(_ task: String = "task") -> TerminalReplies {
-        TerminalReplies(cache: cache(), task: task)
+        TerminalReplies(cache: cache(), work: WorkId(task))
+    }
+
+    @Test func legacyReplyRestoresAndSavesWithTheCanonicalWorkID() throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let work = WorkId("abcdef01-2345-6789-abcd-ef0123456789")
+        let files = cache()
+        let legacy = """
+            {"machineID":"paired","task":"ABCDEF01-2345-6789-ABCD-EF0123456789",
+             "drafts":[{"session":{"_0":"../session"}},"saved"],"attempts":[]}
+            """
+        try FileManager.default.createDirectory(at: files.draftDirectory, withIntermediateDirectories: true)
+        let file = SessionTranscriptCache.File.terminal(work)
+        try Data(legacy.utf8).write(to: files.draftDirectory.appending(path: file.name))
+        let replies = TerminalReplies(cache: files, work: work)
+        #expect(replies.draft(for: session) == "saved")
+        replies.edit("edited", for: session)
+        let saved = try #require(try files.load(JSONValue.self, file: file))
+        #expect(saved["task"] == .string(work.rawValue))
     }
 
     @Test func onlyAnAnsweredHeartbeatCoversRepliesAlreadyInItsQueue() async throws {
@@ -87,7 +105,7 @@ struct TerminalRepliesTests {
         let restored = restore()
         #expect(restored.uncertain.map(\.address) == [session, shell])
         #expect(restore("other").uncertain.isEmpty)
-        #expect(TerminalReplies(cache: cache("owner"), task: "task").uncertain.isEmpty)
+        #expect(TerminalReplies(cache: cache("owner"), work: WorkId("task")).uncertain.isEmpty)
         restored.dismiss(try #require(restored.uncertain.first?.id))
         #expect(restore().uncertain.map(\.address) == [shell])
         #expect(restore().draft(for: session) == "next")
@@ -119,8 +137,10 @@ struct TerminalRepliesTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let files = cache()
         restore().edit("saved", for: shell)
-        let url = files.draftDirectory.appending(path: SessionTranscriptCache.File.terminal("task").name)
+        let url = files.draftDirectory.appending(path: "terminal-7461736b.json")
         let saved = try Data(contentsOf: url)
+        let record = try JSONDecoder().decode(JSONValue.self, from: saved)
+        #expect(record["task"] == .string("task"))
         try Data("invalid".utf8).write(to: url)
         let replies = restore()
         #expect(replies.warning != nil)
@@ -130,7 +150,7 @@ struct TerminalRepliesTests {
         replies.retryStorage()
         #expect(replies.warning == nil)
         #expect(replies.draft(for: shell) == "saved")
-        try saved.write(to: url.deletingLastPathComponent().appending(path: SessionTranscriptCache.File.terminal("other").name))
+        try saved.write(to: url.deletingLastPathComponent().appending(path: SessionTranscriptCache.File.terminal(WorkId("other")).name))
         #expect(restore("other").warning != nil)
         try files.forget()
         try Data().write(to: files.draftDirectory)

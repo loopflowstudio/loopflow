@@ -200,6 +200,7 @@ extension RepositoriesTests {
         let local = stage("desk")
         #expect(local.untracked == ["/src/new"])
         #expect(local.checkoutErrors.map(\.path) == ["/src/broken"])
+        #expect(local.checkoutErrors.first?.failure == .machine("Missing checkout"))
         let api = try #require(local.seats.first { $0.id == WorkId("repo_101") })
         #expect(api.checkout == "/src/api" && api.explicitlyAdded)
         #expect(local.seats.first { $0.id == WorkId("repo_test") }?.checkout == nil)
@@ -294,7 +295,7 @@ extension RepositoriesTests {
         let refusal = missingCheckout(on: machine)
         #expect(work.refusals.take(refusal, for: stop.work))
         let inline = try rows.inspect().find(MissingCheckoutCallout.self)
-        _ = try inline.find(text: refusal.message)
+        _ = try inline.find(text: refusal.failure.line)
         #expect((try? inline.find(button: "Open Repositories")) == nil)
         let inWork = WorkCheckpointDock(store: work, notices: window.notices, stop: stop, focusRequest: nil, steer: {})
         try inWork.inspect().find(button: "Open Repositories").tap()
@@ -362,7 +363,7 @@ extension RepositoriesTests {
         await store.resume(report)
         #expect(store.notices.current == nil && store.continuing.isEmpty)
         let rows = RepositoryWaiting(store: store, repository: fixture.list.works[1].id)
-        _ = try rows.inspect().find(text: error.message)
+        _ = try rows.inspect().find(text: error.failure.line)
         #expect((try? rows.inspect().find(button: "Reconnect")) == nil)
         #expect(await transport.continuedRuns.count == 1)
         await store.resume(report)
@@ -487,7 +488,7 @@ extension PortfolioFixture {
         records.append(record("repo_temp1", "/src/removed", .removed))
         var machines = [desk: try machine("Desk", records)]
         if let peer { machines["away"] = try machine("Away", [record(studio, "/work/app", peer)]) }
-        var hidden = archives.map { WorkId($0) } + [WorkId("repo_test"), WorkId("repo_temp1")]
+        var hidden = archives.map(WorkId.init) + [WorkId("repo_test"), WorkId("repo_temp1")]
         if local.standing != .current, peer?.standing != .current { hidden.append(WorkId(studio)) }
         return .init(work: list, machines: machines, setAside: .known(repositories: hidden))
     }

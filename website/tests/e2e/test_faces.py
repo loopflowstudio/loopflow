@@ -1,9 +1,9 @@
-"""The site's three faces load from this server and the serif keeps to display sizes."""
+"""The site loads its assets locally and keeps the serif to display sizes."""
 
 import pytest
 from playwright.sync_api import Page
 
-GOOGLE_FONT_HOSTS = ("fonts.googleapis.com", "fonts.gstatic.com")
+FRAME_PAGES = ["/", "/studio", "/docs", "/download"]
 
 SERIF_TEXT = """() => [...document.querySelectorAll('body *')]
     .filter(el => getComputedStyle(el).fontFamily.startsWith('"Old Standard TT"'))
@@ -16,8 +16,8 @@ SERIF_TEXT = """() => [...document.querySelectorAll('body *')]
     }))"""
 
 
-@pytest.mark.parametrize("path", ["/", "/docs", "/download"])
-def test_faces_load_from_the_site(page: Page, base_url: str, path: str) -> None:
+@pytest.mark.parametrize("path", [*FRAME_PAGES, "/docs/work", "/architecture", "/no-such-page"])
+def test_assets_load_from_the_site(page: Page, base_url: str, path: str) -> None:
     requests: list[str] = []
     page.on("request", lambda request: requests.append(request.url))
     page.goto(f"{base_url}{path}")
@@ -27,10 +27,11 @@ def test_faces_load_from_the_site(page: Page, base_url: str, path: str) -> None:
     assert page.evaluate("document.fonts.check('32px \"Old Standard TT\"')")
     h1 = page.locator("h1").first
     assert h1.evaluate("el => getComputedStyle(el).fontFamily").startswith('"Old Standard TT"')
-    assert not [url for url in requests if any(host in url for host in GOOGLE_FONT_HOSTS)]
+    for url in requests:
+        assert url.startswith(f"{base_url}/")
 
 
-@pytest.mark.parametrize("path", ["/", "/studio", "/docs", "/download"])
+@pytest.mark.parametrize("path", FRAME_PAGES)
 @pytest.mark.parametrize("width", [1440, 390])
 def test_serif_is_display_size_with_fl_apart(
     page: Page, base_url: str, path: str, width: int
@@ -44,9 +45,6 @@ def test_serif_is_display_size_with_fl_apart(
     for text in serif:
         assert text["size"] >= 24, text
         assert "no-common-ligatures" in text["ligatures"], text
-
-
-FRAME_PAGES = ["/", "/studio", "/docs", "/download"]
 
 
 @pytest.mark.parametrize("width", [1440, 390])

@@ -2098,9 +2098,13 @@
           ]
         },
         "task_id": {
-          "type": [
-            "string",
-            "null"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkId"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "updated_at": {
@@ -2158,7 +2162,7 @@
           ]
         },
         "id": {
-          "type": "string"
+          "$ref": "#/$defs/WorkId"
         },
         "identifier": {
           "type": "string"
@@ -2170,11 +2174,15 @@
           ]
         },
         "parent_id": {
-          "description": "The direct tree parent. Only the Personal Root has no parent.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The direct tree parent. Only the Personal Root has no parent."
         },
         "pinned": {
           "description": "Sidebar preference on the answering Machine.",
@@ -3404,7 +3412,7 @@
     "HeldTask": {
       "properties": {
         "id": {
-          "$ref": "#/$defs/TaskId"
+          "$ref": "#/$defs/WorkId"
         },
         "identifier": {
           "type": "string"
@@ -6029,9 +6037,13 @@
               "type": "boolean"
             },
             "work_id": {
-              "type": [
-                "string",
-                "null"
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
               ]
             }
           },
@@ -7195,11 +7207,15 @@
               ]
             },
             "work_id": {
-              "description": "Look up this Work's current route only if no origin is known.",
-              "type": [
-                "string",
-                "null"
-              ]
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Look up this Work's current route only if no origin is known."
             }
           },
           "required": [
@@ -8029,7 +8045,7 @@
           "x-effect": "read",
           "x-replay": "body",
           "x-result": {
-            "$ref": "#/$defs/TaskFileSnapshot"
+            "$ref": "#/$defs/WorkspaceFileSnapshot"
           },
           "x-runs": "on_machine",
           "x-subscribable": true
@@ -8090,7 +8106,7 @@
           "x-effect": "read",
           "x-replay": "body",
           "x-result": {
-            "$ref": "#/$defs/TaskDirectory"
+            "$ref": "#/$defs/WorkspaceDirectory"
           },
           "x-runs": "on_machine",
           "x-subscribable": true
@@ -8151,7 +8167,7 @@
           "x-effect": "read",
           "x-replay": "body",
           "x-result": {
-            "$ref": "#/$defs/TaskFileInventory"
+            "$ref": "#/$defs/WorkspaceFileInventory"
           },
           "x-runs": "on_machine",
           "x-subscribable": true
@@ -8204,7 +8220,7 @@
           "x-effect": "read",
           "x-replay": "body",
           "x-result": {
-            "$ref": "#/$defs/TaskGrepResults"
+            "$ref": "#/$defs/WorkspaceGrepResults"
           },
           "x-runs": "on_machine",
           "x-subscribable": true
@@ -8260,7 +8276,7 @@
           "x-effect": "read",
           "x-replay": "body",
           "x-result": {
-            "$ref": "#/$defs/TaskSymbols"
+            "$ref": "#/$defs/WorkspaceSymbols"
           },
           "x-runs": "on_machine",
           "x-subscribable": true
@@ -8303,7 +8319,7 @@
           "x-effect": "read",
           "x-replay": "body",
           "x-result": {
-            "$ref": "#/$defs/TaskFilesRevision"
+            "$ref": "#/$defs/WorkspaceFilesRevision"
           },
           "x-runs": "on_machine",
           "x-subscribable": true
@@ -9535,7 +9551,7 @@
           "description": "`lf repo path <id>`: a repository plan's\ncheckout on this Machine.",
           "examples": [
             {
-              "id": "id",
+              "id": "repo_00000000000040008000000000000001",
               "kind": "repo.path"
             }
           ],
@@ -9901,7 +9917,7 @@
           ]
         },
         "id": {
-          "type": "string"
+          "$ref": "#/$defs/WorkId"
         },
         "identifier": {
           "type": "string"
@@ -9925,11 +9941,15 @@
           ]
         },
         "parent_id": {
-          "description": "The direct tree parent. Only the Personal Root has no parent.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The direct tree parent. Only the Personal Root has no parent."
         },
         "pinned": {
           "description": "Sidebar preference on the answering Machine.",
@@ -11456,6 +11476,22 @@
         },
         {
           "additionalProperties": false,
+          "anyOf": [
+            {
+              "properties": {
+                "sentence": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "properties": {
+                "machine": {
+                  "type": "string"
+                }
+              }
+            }
+          ],
           "description": "`id` is null before a request exists. An error for a subscription ends it.",
           "properties": {
             "code": {
@@ -11470,8 +11506,12 @@
                 "null"
               ]
             },
-            "message": {
-              "type": "string"
+            "machine": {
+              "description": "Verbatim diagnostics. At least one of sentence and machine must be present.",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "revisions": {
               "anyOf": [
@@ -11484,6 +11524,13 @@
               ],
               "description": "The planning revision if it advanced while the failed write ran,\neven due to another writer. Otherwise null."
             },
+            "sentence": {
+              "description": "Loopflow-authored guidance, including commands to run.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "type": {
               "const": "error",
               "type": "string"
@@ -11493,7 +11540,8 @@
             "type",
             "id",
             "code",
-            "message",
+            "sentence",
+            "machine",
             "data",
             "revisions"
           ],
@@ -13279,7 +13327,7 @@
               "type": "string"
             },
             "work_id": {
-              "$ref": "#/$defs/TaskId"
+              "$ref": "#/$defs/WorkId"
             }
           },
           "required": [
@@ -13612,7 +13660,7 @@
           "$ref": "#/$defs/LfSessionId"
         },
         "task_id": {
-          "type": "string"
+          "$ref": "#/$defs/WorkId"
         },
         "title": {
           "type": "string"
@@ -14233,7 +14281,7 @@
         },
         "task_ids": {
           "items": {
-            "$ref": "#/$defs/TaskId"
+            "$ref": "#/$defs/WorkId"
           },
           "type": "array"
         },
@@ -14700,7 +14748,7 @@
         "task_id": {
           "anyOf": [
             {
-              "$ref": "#/$defs/TaskId"
+              "$ref": "#/$defs/WorkId"
             },
             {
               "type": "null"
@@ -15873,7 +15921,7 @@
           ]
         },
         "id": {
-          "$ref": "#/$defs/TaskId"
+          "$ref": "#/$defs/WorkId"
         },
         "identifier": {
           "type": "string"
@@ -15887,7 +15935,7 @@
         "parent_task_id": {
           "anyOf": [
             {
-              "$ref": "#/$defs/TaskId"
+              "$ref": "#/$defs/WorkId"
             },
             {
               "type": "null"
@@ -16220,7 +16268,7 @@
           ]
         },
         "id": {
-          "$ref": "#/$defs/TaskId"
+          "$ref": "#/$defs/WorkId"
         },
         "identifier": {
           "type": "string"
@@ -16234,7 +16282,7 @@
         "parent_task_id": {
           "anyOf": [
             {
-              "$ref": "#/$defs/TaskId"
+              "$ref": "#/$defs/WorkId"
             },
             {
               "type": "null"
@@ -16390,31 +16438,6 @@
       ],
       "type": "object"
     },
-    "TaskDirectory": {
-      "properties": {
-        "entries": {
-          "items": {
-            "$ref": "#/$defs/TaskFileEntry"
-          },
-          "type": "array"
-        },
-        "next_cursor": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "path": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "path",
-        "entries",
-        "next_cursor"
-      ],
-      "type": "object"
-    },
     "TaskEdit": {
       "properties": {
         "id": {
@@ -16429,270 +16452,6 @@
         "sync"
       ],
       "type": "object"
-    },
-    "TaskFileEntry": {
-      "properties": {
-        "kind": {
-          "$ref": "#/$defs/TaskFileKind"
-        },
-        "path": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "path",
-        "kind"
-      ],
-      "type": "object"
-    },
-    "TaskFileInventory": {
-      "properties": {
-        "paths": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "truncated": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "paths",
-        "truncated"
-      ],
-      "type": "object"
-    },
-    "TaskFileKind": {
-      "enum": [
-        "file",
-        "directory",
-        "symlink"
-      ],
-      "type": "string"
-    },
-    "TaskFileRecovery": {
-      "properties": {
-        "changed": {
-          "type": "boolean"
-        },
-        "directory": {
-          "type": "string"
-        },
-        "message": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "directory",
-        "changed",
-        "message"
-      ],
-      "type": "object"
-    },
-    "TaskFileSave": {
-      "properties": {
-        "file": {
-          "$ref": "#/$defs/TaskFileSnapshot"
-        },
-        "message": {
-          "type": "string"
-        },
-        "published": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "file",
-        "published",
-        "message"
-      ],
-      "type": "object"
-    },
-    "TaskFileSnapshot": {
-      "properties": {
-        "content": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "data": {
-          "description": "A `binary` file's bytes, base64, up to `MAX_BINARY_DATA_BYTES`.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "issue_identifier": {
-          "type": "string"
-        },
-        "path": {
-          "type": "string"
-        },
-        "read_only_reason": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "recoveries": {
-          "items": {
-            "$ref": "#/$defs/TaskFileRecovery"
-          },
-          "type": "array"
-        },
-        "revision": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "size_bytes": {
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "state": {
-          "$ref": "#/$defs/TaskFileState"
-        },
-        "task_id": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "recoveries",
-        "issue_identifier",
-        "task_id",
-        "path",
-        "content",
-        "data",
-        "state",
-        "revision",
-        "read_only_reason",
-        "size_bytes"
-      ],
-      "type": "object"
-    },
-    "TaskFileState": {
-      "enum": [
-        "text",
-        "binary",
-        "unsupported_encoding",
-        "truncated",
-        "missing"
-      ],
-      "type": "string"
-    },
-    "TaskFilesRevision": {
-      "description": "A Task's file invalidation on this Machine. `checkout` and `revision` are\nnull until the Task has a checkout here; `revision` moves only on working-tree\nor Git metadata changes, while `scratch_files` tracks scratch pages and the tour independently.",
-      "properties": {
-        "checkout": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "machine_id": {
-          "type": "string"
-        },
-        "machine_label": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "revision": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "scratch_files": {
-          "items": {
-            "$ref": "#/$defs/TaskScratchFile"
-          },
-          "type": "array"
-        },
-        "task_id": {
-          "$ref": "#/$defs/TaskId"
-        }
-      },
-      "required": [
-        "task_id",
-        "machine_id",
-        "machine_label",
-        "checkout",
-        "revision",
-        "scratch_files"
-      ],
-      "type": "object"
-    },
-    "TaskGrepHit": {
-      "properties": {
-        "end": {
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "excerpt": {
-          "type": "string"
-        },
-        "excerpt_start": {
-          "description": "Byte offset of the excerpt in the same source line.",
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "line": {
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "path": {
-          "type": "string"
-        },
-        "revision": {
-          "type": "string"
-        },
-        "start": {
-          "description": "Half-open UTF-8 byte offsets in the source line at this revision.",
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "path",
-        "line",
-        "start",
-        "end",
-        "revision",
-        "excerpt_start",
-        "excerpt"
-      ],
-      "type": "object"
-    },
-    "TaskGrepResults": {
-      "properties": {
-        "hits": {
-          "items": {
-            "$ref": "#/$defs/TaskGrepHit"
-          },
-          "type": "array"
-        },
-        "truncated": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "hits",
-        "truncated"
-      ],
-      "type": "object"
-    },
-    "TaskId": {
-      "type": "string"
     },
     "TaskOwner": {
       "properties": {
@@ -16826,7 +16585,7 @@
           ]
         },
         "task_id": {
-          "$ref": "#/$defs/TaskId"
+          "$ref": "#/$defs/WorkId"
         },
         "writer_machine_id": {
           "description": "Absent from entries lf before `task_machine_local` wrote, which name no writer.",
@@ -16979,22 +16738,6 @@
       ],
       "type": "object"
     },
-    "TaskScratchFile": {
-      "description": "A scratch page or the review tour with a metadata stamp\nderived from modification time and byte length.",
-      "properties": {
-        "path": {
-          "type": "string"
-        },
-        "stamp": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "path",
-        "stamp"
-      ],
-      "type": "object"
-    },
     "TaskState": {
       "description": "A Task's state, derived from its checkout, Graph position, whether a\nGraph runs for it. Completion and abandonment\nare durable; the open states follow what the Task is doing now. Whether\nanyone owns it is ownership, not state.",
       "oneOf": [
@@ -17030,56 +16773,6 @@
           "type": "string"
         }
       ]
-    },
-    "TaskSymbol": {
-      "properties": {
-        "container": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "kind": {
-          "type": "string"
-        },
-        "line": {
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "name": {
-          "type": "string"
-        },
-        "path": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "path",
-        "name",
-        "kind",
-        "line",
-        "container"
-      ],
-      "type": "object"
-    },
-    "TaskSymbols": {
-      "properties": {
-        "hits": {
-          "items": {
-            "$ref": "#/$defs/TaskSymbol"
-          },
-          "type": "array"
-        },
-        "truncated": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "hits",
-        "truncated"
-      ],
-      "type": "object"
     },
     "TerminalId": {
       "type": "string"
@@ -17402,7 +17095,7 @@
               "type": "string"
             },
             "work_id": {
-              "$ref": "#/$defs/TaskId"
+              "$ref": "#/$defs/WorkId"
             }
           },
           "required": [
@@ -18186,7 +17879,7 @@
           "type": "string"
         },
         "work": {
-          "type": "string"
+          "$ref": "#/$defs/WorkId"
         }
       },
       "required": [
@@ -19324,16 +19017,20 @@
           ]
         },
         "repo_id": {
-          "type": [
-            "string",
-            "null"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkId"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "repo_path": {
           "type": "string"
         },
         "session": {
-          "description": "An explicit Session selection; ordinary Work links leave it absent.",
+          "description": "An explicit Session selection; ordinary Work links leave it null.",
           "type": [
             "string",
             "null"
@@ -19347,9 +19044,13 @@
           ]
         },
         "task_id": {
-          "type": [
-            "string",
-            "null"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkId"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "wave": {
@@ -19767,6 +19468,274 @@
       ],
       "type": "object"
     },
+    "WorkspaceDirectory": {
+      "properties": {
+        "entries": {
+          "items": {
+            "$ref": "#/$defs/WorkspaceFileEntry"
+          },
+          "type": "array"
+        },
+        "next_cursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "entries",
+        "next_cursor"
+      ],
+      "type": "object"
+    },
+    "WorkspaceFileEntry": {
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/WorkspaceFileKind"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "WorkspaceFileInventory": {
+      "properties": {
+        "paths": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "paths",
+        "truncated"
+      ],
+      "type": "object"
+    },
+    "WorkspaceFileKind": {
+      "enum": [
+        "file",
+        "directory",
+        "symlink"
+      ],
+      "type": "string"
+    },
+    "WorkspaceFileRecovery": {
+      "properties": {
+        "changed": {
+          "type": "boolean"
+        },
+        "directory": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "directory",
+        "changed"
+      ],
+      "type": "object"
+    },
+    "WorkspaceFileSave": {
+      "properties": {
+        "file": {
+          "$ref": "#/$defs/WorkspaceFileSnapshot"
+        },
+        "message": {
+          "type": "string"
+        },
+        "published": {
+          "type": "boolean"
+        },
+        "recovery": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkspaceFileRecovery"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The exchange made by this save, or null if refused before exchange."
+        }
+      },
+      "required": [
+        "file",
+        "published",
+        "message",
+        "recovery"
+      ],
+      "type": "object"
+    },
+    "WorkspaceFileSnapshot": {
+      "properties": {
+        "content": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "data": {
+          "description": "A `binary` file's bytes, base64, up to `MAX_BINARY_DATA_BYTES`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "type": "string"
+        },
+        "read_only_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "revision": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "size_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state": {
+          "$ref": "#/$defs/WorkspaceFileState"
+        }
+      },
+      "required": [
+        "path",
+        "content",
+        "data",
+        "state",
+        "revision",
+        "read_only_reason",
+        "size_bytes"
+      ],
+      "type": "object"
+    },
+    "WorkspaceFileState": {
+      "enum": [
+        "text",
+        "binary",
+        "unsupported_encoding",
+        "truncated",
+        "missing"
+      ],
+      "type": "string"
+    },
+    "WorkspaceFilesRevision": {
+      "description": "Workspace file changes on this Machine. A missing checkout or ended Workspace\nclears both checkout and revision. Scratch stamps track pages independently\nof the working tree and Git metadata revision.",
+      "properties": {
+        "checkout": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "revision": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "scratch_files": {
+          "items": {
+            "$ref": "#/$defs/WorkspaceScratchFile"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "machine_id",
+        "checkout",
+        "revision",
+        "scratch_files"
+      ],
+      "type": "object"
+    },
+    "WorkspaceGrepHit": {
+      "properties": {
+        "end": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "excerpt": {
+          "type": "string"
+        },
+        "excerpt_start": {
+          "description": "Byte offset of the excerpt in the same source line.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "line": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "path": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string"
+        },
+        "start": {
+          "description": "Half-open UTF-8 byte offsets in the source line at this revision.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "path",
+        "line",
+        "start",
+        "end",
+        "revision",
+        "excerpt_start",
+        "excerpt"
+      ],
+      "type": "object"
+    },
+    "WorkspaceGrepResults": {
+      "properties": {
+        "hits": {
+          "items": {
+            "$ref": "#/$defs/WorkspaceGrepHit"
+          },
+          "type": "array"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "hits",
+        "truncated"
+      ],
+      "type": "object"
+    },
     "WorkspaceList": {
       "additionalProperties": false,
       "properties": {
@@ -19779,6 +19748,72 @@
       },
       "required": [
         "workspaces"
+      ],
+      "type": "object"
+    },
+    "WorkspaceScratchFile": {
+      "description": "A scratch page or the review tour with a metadata stamp\nderived from modification time and byte length.",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "stamp": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "stamp"
+      ],
+      "type": "object"
+    },
+    "WorkspaceSymbol": {
+      "properties": {
+        "container": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "type": "string"
+        },
+        "line": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "name",
+        "kind",
+        "line",
+        "container"
+      ],
+      "type": "object"
+    },
+    "WorkspaceSymbols": {
+      "properties": {
+        "hits": {
+          "items": {
+            "$ref": "#/$defs/WorkspaceSymbol"
+          },
+          "type": "array"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "hits",
+        "truncated"
       ],
       "type": "object"
     },
@@ -21781,7 +21816,7 @@
           "x-effect": "write",
           "x-replay": "body",
           "x-result": {
-            "$ref": "#/$defs/TaskFileSave"
+            "$ref": "#/$defs/WorkspaceFileSave"
           },
           "x-runs": "on_machine",
           "x-subscribable": false
@@ -22298,8 +22333,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 60,
-  "x-revision": 60,
+  "x-min-revision": 65,
+  "x-revision": 65,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

@@ -280,7 +280,7 @@ fn prepared_run_keeps_its_recorded_pr_instead_of_the_launching_pr() {
     let home = tempfile::tempdir().unwrap();
     let original = loopflow_storage::work::task::TaskPrId::new();
     let mut step = crate::session_record::SessionGraphStep {
-        task_id: Some(loopflow_storage::work::task::TaskId::new()),
+        task_id: Some(loopflow_model::id::WorkId::new()),
         task_pr_id: Some(original.clone()),
         invocation_id: "invocation".into(),
         graph: "feature".into(),
@@ -878,14 +878,19 @@ fn continuation_resumes_the_saved_thread_on_a_fresh_agent_process() {
         let next = LfProcessRuntime::continue_with_context(
             &session.id,
             spec(ledger.home()),
+            Some(&"native-thread".into()),
             &context,
             request.clone(),
         )?;
         let (id, next_attachment) = next.session_attachment().unwrap();
         assert_eq!(id, session.id.as_str());
         assert_eq!(
-            next.conversation_resume_token()?,
-            Some("native-thread".into())
+            store
+                .input_provider_session(&next.artifact_key())?
+                .unwrap()
+                .agent_session
+                .as_str(),
+            "native-thread"
         );
         // The finished attachment's AgentProcess is never adopted.
         assert_ne!(
@@ -958,6 +963,7 @@ fn continuation_publication_failure_keeps_reservation_without_settling_a_turn() 
         assert!(LfProcessRuntime::continue_with_context(
             &session.id,
             spec(ledger.home()),
+            None,
             &crate::trace::PreparedTurnContext::from_prompts("", "next"),
             AgentProcessRequest::from_prepared(&crate::agent::AgentConfig::default()).unwrap(),
         )
@@ -1091,10 +1097,8 @@ fn resume_dead_attachment_ends_its_agent_before_starting_another() {
         .agent_process_identity("conversation")
         .unwrap()
         .is_none());
-    assert_eq!(
-        store.session_thread("conversation").unwrap(),
-        Some("saved-thread".into())
-    );
+    // Only a connection was observed. The dead process's selection cannot resume.
+    assert_eq!(store.session_thread("conversation").unwrap(), None);
 }
 
 #[test]

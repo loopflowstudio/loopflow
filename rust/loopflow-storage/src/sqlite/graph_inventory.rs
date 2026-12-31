@@ -15,8 +15,8 @@ use crate::graph_process::{
 };
 use crate::session::{GraphProcessSummary, GraphProcessSummaryState};
 use crate::{StoreError, StoreResult};
-use loopflow_model::durable::TaskId;
-use loopflow_model::id::{LfProcessId, RunId, WaveId};
+
+use loopflow_model::id::{LfProcessId, RunId, WaveId, WorkId};
 
 use super::SqliteStore;
 
@@ -93,12 +93,7 @@ pub(super) fn graphs_in(
                 name: row.get("graph")?,
                 compiled: serde_json::from_str(&row.get::<_, String>("compiled")?)?,
                 caller_session: row.get("caller_session_id")?,
-                task_id: row
-                    .get::<_, Option<String>>("task_id")?
-                    .as_deref()
-                    .map(TaskId::parse)
-                    .transpose()
-                    .map_err(invalid)?,
+                task_id: row.get("task_id")?,
                 parked: row.get("parked")?,
                 waiting_at_breakpoint: row.get("waiting_at_breakpoint")?,
                 continued_by: row.get("continued_by")?,
@@ -194,9 +189,9 @@ pub struct OpenGraph {
 /// unanswered question and limit recovery, plus the selected Tasks' Graph state.
 #[derive(Debug, Default)]
 pub struct GraphExecutionFacts {
-    pub open_graphs: HashMap<TaskId, Vec<OpenGraph>>,
-    pub unrun: HashMap<TaskId, UnrunGraph>,
-    pub tasks_with_carrier_records: HashSet<TaskId>,
+    pub open_graphs: HashMap<WorkId, Vec<OpenGraph>>,
+    pub unrun: HashMap<WorkId, UnrunGraph>,
+    pub tasks_with_carrier_records: HashSet<WorkId>,
     pub inputs: HashMap<LfProcessId, (String, String, i64)>,
     pub unanswered_questions: HashMap<LfProcessId, String>,
     pub limit_recoveries: HashMap<LfProcessId, AgentLimitRecovery>,
@@ -214,7 +209,7 @@ pub struct UnrunGraph {
     pub stopped: Option<String>,
 }
 
-fn unrun_graphs_in(conn: &Connection, ids: &str) -> StoreResult<HashMap<TaskId, UnrunGraph>> {
+fn unrun_graphs_in(conn: &Connection, ids: &str) -> StoreResult<HashMap<WorkId, UnrunGraph>> {
     let rows = conn
         .prepare_cached(
             "SELECT t.task_id,json_extract(t.graph,'$.name'),
@@ -226,7 +221,7 @@ fn unrun_graphs_in(conn: &Connection, ids: &str) -> StoreResult<HashMap<TaskId, 
         )?
         .query_map([ids], |row| {
             Ok((
-                row.get::<_, String>(0)?,
+                row.get::<_, WorkId>(0)?,
                 row.get::<_, String>(1)?,
                 row.get::<_, Option<String>>(2)?,
             ))
@@ -242,10 +237,7 @@ fn unrun_graphs_in(conn: &Connection, ids: &str) -> StoreResult<HashMap<TaskId, 
                 Some(Err(error)) => return Err(invalid(error)),
                 _ => None,
             };
-            Ok((
-                TaskId::parse(&task).map_err(invalid)?,
-                UnrunGraph { graph, stopped },
-            ))
+            Ok((task, UnrunGraph { graph, stopped }))
         })
         .collect()
 }
@@ -388,7 +380,7 @@ impl SqliteStore {
 
     /// The Tasks of every wait whose time has come. A run restarted at its step
     /// leaves the old wait behind, so a Task here may hold nothing any more.
-    pub fn tasks_past_a_limit_wait(&self, now: i64) -> StoreResult<HashSet<TaskId>> {
+    pub fn tasks_past_a_limit_wait(&self, now: i64) -> StoreResult<HashSet<WorkId>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let waits = conn
             .prepare_cached("SELECT lf_process_id FROM agent_limit_recoveries WHERE retry_at<=?1")?
@@ -402,11 +394,11 @@ impl SqliteStore {
                      JOIN run_attempts g ON g.lf_process_id=gs.graph_lf_process_id
                      WHERE gs.lf_process_id=?1 AND g.task_id IS NOT NULL",
                     [&step],
-                    |row| row.get::<_, String>(0),
+                    |row| row.get::<_, WorkId>(0),
                 )
                 .optional()?;
             if let Some(task) = task {
-                tasks.insert(TaskId::parse(&task).map_err(invalid)?);
+                tasks.insert(task);
             }
         }
         Ok(tasks)
@@ -551,7 +543,7 @@ impl SqliteStore {
         &self,
         graph_process: &LfProcessId,
         compiled: &CompiledGraph,
-        task: Option<&TaskId>,
+        task: Option<&WorkId>,
         start: &ExecutionStart,
         repo: Option<&str>,
         cwd: Option<&str>,
@@ -577,7 +569,7 @@ impl SqliteStore {
                 .query_row(
                     "SELECT continuing_from FROM primary_runs
                      WHERE task_id=?1 AND is_primary=1 AND replaced_at IS NULL AND lf_process_id=?2",
-                    params![task.as_ref().map(TaskId::as_str), carrier],
+                    params![task.as_ref().map(WorkId::as_str), carrier],
                     |row| row.get::<_, Option<LfProcessId>>(0),
                 )
                 .optional()?
@@ -598,7 +590,7 @@ impl SqliteStore {
             if let Some(GraphContinuation::TaskCarrier(carrier)) = continuation {
                 tx.execute(
                     "UPDATE runs SET continuing_from=NULL WHERE task_id=?1 AND is_primary=1 AND replaced_at IS NULL AND lf_process_id=?2",
-                    params![task.as_ref().map(TaskId::as_str), carrier],
+                    params![task.as_ref().map(WorkId::as_str), carrier],
                 )?;
             }
         }
@@ -616,7 +608,7 @@ impl SqliteStore {
                 graph_process,
                 compiled.name,
                 compiled_json,
-                task.as_ref().map(TaskId::as_str),
+                task.as_ref().map(WorkId::as_str),
                 start.started_at,
                 start.pid,
                 start.os_started_at,
@@ -817,7 +809,7 @@ impl SqliteStore {
     pub fn graph_execution_facts<'a>(
         &self,
         graphs: impl IntoIterator<Item = &'a GraphExecution>,
-        tasks: &[&TaskId],
+        tasks: &[&WorkId],
     ) -> StoreResult<GraphExecutionFacts> {
         let graphs: Vec<_> = graphs.into_iter().collect();
         let steps: Vec<_> = graphs
@@ -828,7 +820,7 @@ impl SqliteStore {
         let conn = connection.savepoint()?;
         let ids = super::children::ids_json(tasks.iter().map(|task| task.as_str()));
         let active_steps = super::runs::open_steps(&conn)?;
-        let mut open_graphs = HashMap::<TaskId, Vec<_>>::new();
+        let mut open_graphs = HashMap::<WorkId, Vec<_>>::new();
         let mut query = conn.prepare(&format!(
             "SELECT {},pairs.task_id,g.run_id FROM ({}) pairs
              JOIN run_attempts g ON g.lf_process_id=pairs.graph
@@ -838,13 +830,12 @@ impl SqliteStore {
         ))?;
         for row in query.query_map([&ids], |row| {
             Ok((
-                row.get::<_, String>(7)?,
+                row.get::<_, WorkId>(7)?,
                 read_run(row)?,
                 row.get::<_, String>(8)?,
             ))
         })? {
             let (task, run, run_id) = row?;
-            let task = TaskId::parse(&task).map_err(invalid)?;
             let children = active_steps
                 .get(&RunId::from_raw(run_id))
                 .cloned()
@@ -863,9 +854,8 @@ impl SqliteStore {
              AND (run_pid IS NOT NULL OR run_died_at IS NOT NULL)",
         )?;
         let tasks_with_carrier_records = carriers
-            .query_map([&ids], |row| row.get::<_, String>(0))?
-            .map(|id| TaskId::parse(&id?).map_err(invalid))
-            .collect::<StoreResult<_>>()?;
+            .query_map([&ids], |row| row.get::<_, WorkId>(0))?
+            .collect::<rusqlite::Result<_>>()?;
         Ok(GraphExecutionFacts {
             open_graphs,
             unrun,
@@ -877,7 +867,7 @@ impl SqliteStore {
     }
 
     /// The Graph `task` took up, when it never ran it.
-    pub fn unrun_task_graph(&self, task: &TaskId) -> StoreResult<Option<UnrunGraph>> {
+    pub fn unrun_task_graph(&self, task: &WorkId) -> StoreResult<Option<UnrunGraph>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let ids = super::children::ids_json([task.as_str()]);
         Ok(unrun_graphs_in(&conn, &ids)?.remove(task))
@@ -1025,7 +1015,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&home.path().join("store.db")).unwrap();
         let repository = crate::test_fixture::repository(&store, "/repo");
-        let task = loopflow_model::durable::TaskId::new();
+        let task = loopflow_model::id::WorkId::new();
         store
             .conn
             .lock()
@@ -1381,7 +1371,7 @@ mod tests {
             }],
         };
         let wave = loopflow_model::id::WaveId::new();
-        let task = loopflow_model::durable::TaskId::new();
+        let task = loopflow_model::id::WorkId::new();
         let fixture = include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/tests/fixtures/migrations/graph_rename_released.sql"

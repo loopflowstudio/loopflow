@@ -181,8 +181,8 @@ final class WorkPaletteController {
             message = nil
             return
         }
-        checkout = workWindow.companionWork == nil || !workWindow.canShowCompanion(.files) ? nil
-            : workWindow.companion(for: place).resolve(projection.checkouts(for: place))
+        checkout = workWindow.canShowCompanion(.files)
+            ? workWindow.companion(for: place).resolve(projection.checkouts(for: place)) : nil
         let commands = WorkAction.commands.filter { $0.enabled(workWindow) }
         let sessions = projection.retainedSessions.sorted { ($0.machine, $0.id) < ($1.machine, $1.id) }
         catalog.items.reserveCapacity(recent.count + commands.count + projection.catalog.count + sessions.count)
@@ -206,9 +206,8 @@ final class WorkPaletteController {
         for entry in projection.repositoryCatalog(attended: attended) where !visited.contains(.work(entry.id)) {
             catalog.append(.work(entry.work))
         }
-        for session in sessions {
-            let target = ViewAddress.Place.session(machineId: session.machine, id: session.id)
-            if !visited.contains(target) { catalog.append(catalog.item(for: target)) }
+        for session in sessions where !visited.contains(session.place) {
+            catalog.append(catalog.item(for: session.place))
         }
         self.catalog = catalog
         text = ""
@@ -219,7 +218,7 @@ final class WorkPaletteController {
         guard mode == .search, !term.isEmpty, let checkout else { return }
         do {
             try await Task.sleep(for: .milliseconds(150))
-            let found = try await query.workspaceFind(checkout.workspace, machine: checkout.machine, query: term, limit: 20)
+            let found = try await query.workspaceFind(checkout, query: term, limit: 20)
             guard !Task.isCancelled, mode == .search, term == self.term, checkout == self.checkout else { return }
             results += found.paths.map { path in
                 let target = ViewAddress.Target.file(machineId: checkout.machine, workspace: checkout.workspace,

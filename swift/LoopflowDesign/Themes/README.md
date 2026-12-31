@@ -48,7 +48,7 @@ The editor lists each repair under the theme name. Catppuccin Latte includes
 this cursor repair.
 
 ```text
-Repaired: cursor-text #EFF1F5 was 2.34:1 on #DC8A78; now #333547.
+Repaired: cursor-text #EFF1F5 was 2.33:1 on #DC8A78; now #333547.
 ```
 
 - `foreground` moves toward white or black until it reads on `background`.
@@ -59,7 +59,26 @@ Repaired: cursor-text #EFF1F5 was 2.34:1 on #DC8A78; now #333547.
   Desktop adjusts it further if needed. Only supplied colors count as repairs.
 
 Explicit `loopflow-` colors stay as written. If they fail readability checks,
-the editor explains why and disables **Apply**.
+the editor disables **Apply**. For example, in Loopflow Light,
+`loopflow-warning-ink = #966300` stays readable on white panes and the desk
+but falls short on raised controls.
+
+```text
+App warning ink on raised surface has 4.22:1 contrast; requires 4.5:1 (#966300 on #E9E9E6).
+```
+
+Terminal and app errors show measured contrast before the minimum. Errors and
+repairs round down to two decimals so a near miss still reads below the limit.
+Terminal checks require 4.5:1 and name both editor fields.
+
+```text
+Terminal cursor text on cursor has 1.00:1 contrast; requires 4.5:1 (#DC8A78 on #DC8A78).
+```
+
+App checks group surfaces by their color after blending. In Loopflow Light,
+one error can name `stage, background, surface`. Link text needs 4.5:1
+contrast on the desk and both stages. Tertiary text needs 4.5:1 on
+`code well` and `request tint`.
 
 ## Derived app roles
 
@@ -73,10 +92,9 @@ surfaces and 3:1 on selected rows. Missing inks derive from the ANSI palette.
 | Error | `loopflow-failure-ink` | 1 | Failed |
 | Success | `loopflow-success-ink` | 2 | Landed |
 
-ANSI 4 supplies action and focus colors and a muted `loopflow-working-ink`.
-Working and Stopped rows stay neutral. Desktop preserves the Working ink and
-all four status fills for Review pages and the website. These colors have
-no pickers and their contrast never blocks **Apply**.
+ANSI 4 supplies action and focus colors. Working and Stopped rows stay neutral.
+For Review pages and the website, edit the Working ink and four status fills
+in `WEB_STATUS_ROLES` in `scripts/theme_catalogue.py`.
 
 If `loopflow-desk` is missing, Desktop darkens the stage color until it reaches
 1.17:1 contrast or black. Loopflow Light sets `loopflow-desk` to `#f6f6f4`
@@ -88,10 +106,11 @@ Under **Selection**, edit **Row selection tint** (`loopflow-selection-fill`)
 and **Row selection opacity** (`loopflow-selection-opacity`). The tint defaults
 to `loopflow-text` at 12% opacity in dark themes and 13% in light themes.
 
-Loopflow checks the blended color on the desk, both stages, `loopflow-surface`
-(bordered rows and pickers) and `loopflow-background` (sheets and the Choose
-Theme preview). Primary and secondary text need 4.5:1 contrast. Status icons
-and the keyboard focus ring (`loopflow-accent-ink`) need 3:1.
+Loopflow checks the blended color on the desk, both stages,
+`loopflow-background` (sheets and the Choose Theme preview), and
+`loopflow-surface` (bordered rows and pickers). Primary and secondary text
+need 4.5:1 contrast. Warning, error, and success inks and the keyboard
+focus ring (`loopflow-accent-ink`) need 3:1.
 
 Loopflow uses the row tint and opacity to derive missing app backgrounds,
 text, status colors and focus ink. This import passes on Desktop and Mobile
@@ -107,7 +126,7 @@ Adding `loopflow-accent-ink = #acb2ba` makes the focus ring too faint on
 bordered rows. Choose a lighter ink or omit the key to let Loopflow derive it.
 
 ```text
-App selected row focus ring requires 3.0:1 contrast (#ACB2BA on #5E5E69).
+App selected row focus ring on surface has 2.99:1 contrast; requires 3:1 (#ACB2BA on #5E5E69).
 ```
 
 With the default tint, derived colors can keep rows readable through 45%
@@ -117,10 +136,10 @@ contrast falls short.
 
 Explicit `loopflow-` colors stay fixed. In Loopflow Dark, raising opacity to
 18% keeps the desk and stage readable but drops secondary text on bordered rows
-to 4.32:1. Desktop disables **Apply** and reports each failing blend once.
+below 4.5:1. Desktop disables **Apply** and reports the failing blend.
 
 ```text
-App selected row secondary text requires 4.5:1 contrast (#C9C6C1 on #555657).
+App selected row secondary text on surface has 4.31:1 contrast; requires 4.5:1 (#C9C6C1 on #555657).
 ```
 
 ### Text selection
@@ -154,13 +173,17 @@ document’s Loopflow Light or Dark appearance. Browsers and Desktop honor
 [repository overrides](../../../docs/orchestration.md#build-and-customize-review-pages).
 On Mobile, WebKit ignores `::selection` and blends at 20% in both appearances.
 
-The editor names failing backgrounds and disables **Apply**. Contrast is
-measured after blending.
+In Loopflow Light, `loopflow-text-selection-fill = #e5e5e2` reaches 1.26:1
+on white Desktop surfaces but falls short on both Mobile code wells.
+
+```text
+App Mobile text selection on stage code well, background code well has 1.13:1 contrast; requires 1.25:1 (#E5E5E2 on #F3F3F3).
+```
 
 | Background | Selection against background | Text on selection |
 | --- | --- | --- |
 | Desktop desk, stage, unfocused stage, surface, code well, request tint | 1.25:1 | 4.5:1 |
-| Desktop changed words, added and removed lines, notes, and cursor rows on either stage | 1.2:1 | 4.5:1 |
+| Desktop changed words, added and removed lines, selected diff lines, and cursor rows on either stage | 1.2:1 | 4.5:1 |
 | Mobile background, surface, and code wells on stage and background | 1.25:1 | Original ink |
 | Review page backgrounds | 1.2:1 | 4.5:1 |
 
@@ -174,13 +197,23 @@ In `~/.config/ghostty/themes`, make the same edits by hand.
 - `loopflow-work-selected-fill` → `loopflow-text-selection-fill`
 - `loopflow-work-selected-text` → `loopflow-text-selection-ink`
 - `loopflow-waiting-ink` → `loopflow-warning-ink`
-- `loopflow-waiting-fill` → `loopflow-warning-fill`
 
-Desktop ignores `loopflow-titlebar`, `loopflow-work-selected-secondary-text`,
-`loopflow-available-ink`, `loopflow-available-fill`, `loopflow-stopped-ink`,
-and `loopflow-stopped-fill`. **Import file…** lists each retired key under
-the theme name and leaves the source untouched. **Apply** writes the personal
-theme with current keys only.
+Desktop silently ignores retired keys when loading existing themes.
+
+- `loopflow-titlebar`, `loopflow-work-selected-secondary-text`
+- `loopflow-available-ink`, `loopflow-available-fill`
+- `loopflow-stopped-ink`, `loopflow-stopped-fill`
+- `loopflow-working-ink`, `loopflow-working-fill`
+- `loopflow-waiting-fill`, `loopflow-warning-fill`, `loopflow-failure-fill`, `loopflow-success-fill`
+
+**Import file…** leaves the source untouched and reports each retired key
+under the theme name.
+
+```text
+Line 47: loopflow-working-ink was retired; not applied.
+```
+
+**Apply** writes the personal theme with current keys only.
 
 ## Diff highlights
 
@@ -198,10 +231,15 @@ opaque, even under the keyboard cursor or a note. A note replaces the line
 tint with 24% `loopflow-accent-ink` and switches line numbers and markers
 from `loopflow-text-secondary` to `loopflow-text`.
 
-Both inks need 4.5:1 contrast on each diff fill. Body text also needs 4.5:1
-on the note tint over the focused stage, unfocused stage, and code well.
-Import adjusts midtone backgrounds to keep derived colors readable. If
-explicit colors fail, the editor names the failing pair and disables **Apply**.
+Both inks need 4.5:1 contrast on added and removed words. Body text also
+needs 4.5:1 on the note tint (`selected diff line`) over both stages and
+the code well. Import adjusts midtone backgrounds to keep derived colors
+readable. In Loopflow Light, `loopflow-diff-added = #74b47e` keeps primary
+text readable (7.38:1) but drops secondary text below 4.5:1.
+
+```text
+App secondary text on added word has 3.04:1 contrast; requires 4.5:1 (#565551 on #74B47E).
+```
 
 For missing keys, including in older themes, Desktop tints the stage toward
 muted ANSI 2 for additions or ANSI 1 for removals. It targets 1.5:1 against

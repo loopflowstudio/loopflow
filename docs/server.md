@@ -18,8 +18,8 @@ A server [held for verification](#hold-a-machine-for-store-verification) can
 report `ready`. Run `lf machine doctor` to check for a `verification-hold` warning.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 60 requires an exact match
-(`x-revision: 60`, `x-min-revision: 60`). Older clients receive `incompatible`.
+servers together. Protocol revision 65 requires an exact match
+(`x-revision: 65`, `x-min-revision: 65`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -38,11 +38,11 @@ Each operation lists its permitted callers (`x-callers`), visibility
 | Install or update Loopflow and its server | `lf install` |
 | Hold a Machine for read-only store verification | `lf install --hold`, `lf server hold`, `lf server resume` |
 
-Machine commands choose **where work runs**. The server opens a Task's files,
-changes, shells and Sessions on the Machine that owns it. It keeps idle SSH
-connections for a minute. To check reachability before dispatch, `run.admit`,
-`run.answer`, `run.continue`, `run.pause`, `work.auto`, `work.claim`, and
-`work.unassign` each open a fresh connection.
+Machine commands choose **where work runs**. The server opens files and
+shells on the Machine hosting the Workspace. It keeps idle SSH connections
+for a minute. To check reachability before dispatch, `run.admit`, `run.answer`,
+`run.continue`, `run.pause`, `work.auto`, `work.claim`, and `work.unassign` each
+open a fresh connection.
 
 Work trees and the board read this Machine's store (`work.ls`).
 `machines.state` (`lf machine state`, and `lf ready` with
@@ -67,7 +67,7 @@ disk or on GitHub.
   link loss with the same envelope `idempotency_key` so the
   server can return a saved answer. The retry delay starts at 250 ms and doubles
   up to 4 seconds. Desktop Task edits have a 60-second wall-clock retry deadline
-  before surfacing `outcome_unknown`. Mobile and Desktop's Work memory editor
+  before reporting the change as unconfirmed. Mobile and Desktop's Work memory editor
   retry for up to 24 hours or until the Machine answers or the edit is cancelled.
   Their edit controls disable after about 10 seconds offline
   ([Changes show at once](surfaces.md#changes-show-at-once)). On iPhone, tapping
@@ -118,8 +118,15 @@ The gateway preserves `agent_selection` and `checkout_missing` refusals even on
 retry. If the original Machine is unreachable, the gateway reports an unknown
 outcome.
 
-Run `lf server receipt <request-id> --json` on the gateway to inspect a receipt
-without retrying. Pass `--origin-machine <id>` to query one Machine directly.
+Run `lf server receipt <request-id> --json` on the gateway to inspect a
+[receipt](../tests/fixtures/dto/creation_lookup.json) without retrying.
+Use `--origin-machine <id>` to query one Machine directly. If the gateway
+has no receipt or dispatch record, `--task <work-id>` follows the Work to
+its current owner. This flag requires the full Work ID.
+
+```sh
+lf server receipt req-1 --task task_00000000000040008000000000000012 --json
+```
 
 - **Task created; start unconfirmed:** the Task exists, but launch confirmation
   was lost. Inspect its status and Run history before starting anything.
@@ -246,37 +253,68 @@ $ lf work diff LOO-12 src/retry.rs --json
 }
 ```
 
+Every wire Work ID field takes a typed `WorkId` (a UUID with an optional
+`repo_`, `proj_`, or `task_` prefix) or `null` where nullable — including
+`creation.get` and `harness.catalog` (which require both `work_id` and
+`machine`), `tracker.sync` with `target.kind: "claim"`, and `rental.place`.
+Passing a tracker identifier such as `LOO-1` or another non-ID string fails
+decoding with `invalid` before touching storage:
+
+```json
+{"type":"request","id":"ts-1","idempotency_key":null,"operation":{"kind":"tracker.sync","directory":"/src/loopflow","target":{"kind":"claim","work_id":"LOO-1"}}}
+```
+
+```json
+{"type":"error","id":null,"code":"invalid","sentence":null,"machine":"invalid id: …","data":null,"revisions":null}
+```
+
+Every wire `RepositoryId` field takes a `repo_<uuid>` string — including
+`repository` on `memory.*`, `repositories.set` (`relocate`), `repo.checkout`,
+`plan.tracker`, `rental.place`, and `peer_*` frames, and `id` on `repo.path`.
+Passing a path, repository name, or bare UUID fails decoding with `invalid`
+before touching storage:
+
+```json
+{"type":"request","id":"rp-1","idempotency_key":null,"operation":{"kind":"repo.path","id":"github.com/acme/app"}}
+```
+
+```json
+{"type":"error","id":null,"code":"invalid","message":"…","data":null,"revisions":null}
+```
+
 | Operation | What it returns or changes |
 |---|---|
 | `work.ls` | Subscribable planning tree (`{ root, depth, include_ended }`) returning `WorkList`. Starts at `My Work` when `root` is null. Depth counts levels below the root and is capped at 64. The root stays visible when ended subtrees are pruned (`include_ended: false`). Each `Work` carries a required `kind` (`personal_root`, `repository`, `area`, or `task`), optional typed modalities (`repository`, `tracker`, `doc`, `chat`), and `ended`, `rank`, and `owner`. |
 | `work.show` | Subscribable detail for one `work_id` returning `WorkDetail` (`work`, `lineage`, `brief`, `memory`, `settings`, `comments`, `spend`, `execution`). `execution` is nullable and carries what the answering Machine observes locally (Workspaces, primary Run, Sessions, checkpoints) for locally owned or unowned repository Work, never a peer reading. |
 | `work.attend` | Sets `attended` (`true` or `false`) on the owning Machine for `{ work_id, attended, machine }` and returns `WorkAttendance` (`{ machine_id, execution }`). Records the envelope `idempotency_key` atomically with the attendance write so crash recovery or a late retry cannot undo a newer toggle. Clients fence optimistic state on `(machine_id, Response.revisions)` until that owner's live `MachineState.read_at` reaches that `planning` revision. |
 | `work.auto` | Sets Auto (`true` or `false`) on the owning Machine for `{ work_id, auto, reason, machine }`. Turning Auto on checks [ownership](#task-held-by-a-teammate) and the [checkout](#missing-or-removed-checkout) before writing `auto` or admitting a Run; turning it off needs no checkout and returns `unavailable` on an unreachable owner rather than no-oping locally. Auto (run through checkpoints and merge without waiting) is distinct from Attend (route checkpoints to you). |
-| `work.review` | Takes `{ work_id, landed_limit, landed_after, machine }` and returns [Review pages and landed work](work.md#review-pages-and-landed-work). Use `null` for the default limit, first page and local Machine. The selected Machine reads its own live pages and retained pages under `<lf_home>/review/<work_id>/` (for landed Works without a live Workspace in the same read), alongside synced landings and follow-ups. Each row in `pages[]` and `landed[].pages[]` carries a required-nullable `title` read from the page’s `<title>` tag (`null` when absent, empty, or equal to the file stem). Each `landed[]` row carries `open` (`true` while the Work is still open) and `landed_at` (using the synced merge time when known). Each published PR in `follow_ups[].pull_request` includes `merged_at` (Unix seconds or `null`). Never calls GitHub. |
+| `work.review` | Takes `{ work_id, landed_limit, landed_after, machine }` and returns [Review pages and landed work](work.md#review-pages-and-landed-work). Use `null` for the default limit, first page and local Machine. The selected Machine returns live pages from bound Workspaces and unbound Workspaces hosting Sessions listed in the subtree, alongside synced landings and follow-ups. It includes retained pages from `<lf_home>/review/<work_id>/` once the last bound Workspace closes. Each row in `pages[]` and `landed[].pages[]` carries a required-nullable `title` read from the page’s `<title>` tag (`null` when absent, empty, or equal to the file stem). Each `landed[]` row carries `open` (`true` while the Work is still open) and `landed_at` (using the synced merge time when known). Each published PR in `follow_ups[].pull_request` includes `merged_at` (Unix seconds or `null`). Never calls GitHub. |
 | `work.review.page` | Takes `{ work_id, path, machine }` and returns `RetainedReviewPage` (`{ work_id, path, html, modified_at }`) from `<lf_home>/review/<work_id>/<path>` unchanged (up to 8 MiB; returns `not_found` when missing or expired). |
 | `work.review.pr` | Takes `{ work_id, machine }` and returns `LandedPr` (`{ title, merge_commit, merged_at, body }`), taking `merged_at` from the synced PR when known, checking local `pull_requests` first, and falling back on demand to cached `gh api` reads for `github.com` PR URLs. [`body.state`](../tests/fixtures/dto/contract_work_review_pr.json) is `available` with `body.text`, `empty`, or `unavailable` with `body.reason`. |
-| `work.create` | Takes `creation_id` and `follows` in the body. Send `null` for ordinary Work or `{ work_id, kind }` to link the new Work to landed Work in the same repository (synced across Machines through the hub). The kind is `follow_up` or `revert`. Returns `task`, `graph`, `session_id`, `milestone`, `session`, `parent`, `worktree`, `branch`, and `launch_error`. Checks the [checkout](#missing-or-removed-checkout) before filing. See [creation recovery](#recover-a-submitted-creation). |
+| `work.create` | Takes `creation_id` and `follows` in the body. Send `null` for ordinary Work or `{ work_id, kind }` to link the new Work to landed Work in the same repository (synced across Machines through the hub). The kind is `follow_up` or `revert`. Returns `task`, `graph`, `session_id`, `milestone`, `session`, `parent`, `worktree`, `branch`, and `launch_error`. Every field on the answer and its Tasks must be present, including nulls. Checks the [checkout](#missing-or-removed-checkout) before filing. See [creation recovery](#recover-a-submitted-creation). |
 | `work.{update,complete,abandon,reopen,claim,unassign,move}` | ID-only Work planning mutations. `work.move` takes `{ work_id, machine }`. |
-| `work.link.{ls,add,rm,sync,resolve}` | Lists, attaches, removes, and syncs external tracker links on a `work_id`, or resolves a `loopflow://` address (`work.link.resolve`) through the same Rust resolver as `lf open --link --json` (including `?path=<file>&line=<n>`). |
+| `work.link.{ls,add,rm,sync,resolve}` | Lists, attaches, removes, and syncs external tracker links on a `work_id`, or resolves a `loopflow://` address (`work.link.resolve`) through the same Rust resolver as `lf open --link --json` (including `?path=<file>&line=<n>`). Every [link target](../tests/fixtures/dto/work_links.json) field must be present, including nulls. `repo_id` and `task_id` each hold a `WorkId` or `null`. |
 | `work.changes` | `lf work diff <ID> --files --json` lists changed files, commits, and scratch paths for `{ work_id, base, head, machine }`. Each file includes `old_path` or an explicit `null`. |
 | `work.diff` | `lf work diff <ID> [path] --json` returns the patch. Both diff commands report `work_id`, `identifier`, `base_commit`, and `head_commit`. For patches, `head_commit` and `path` can be `null`. |
 | `work.proof` | Takes `{ work_id, machine }` and returns up to 64 recent verification receipts across up to 24 Sessions (at most 500 tool items or 16 transcript pages per Session), with `outcome` (`passed`, `failed`, `running`, or `unknown`), `stale_after_edits`, and `truncated`. |
-| `workspace.*` | `workspace.ls` (`{ work_id, machine }`) lists Workspaces; `workspace.{commit,sync}` commit and sync branch changes; `workspace.files.{ls,watch,find,grep,symbols}` and `workspace.file.{read,save}` browse and edit checkout files (with `max_bytes` truncation support); `workspace.shell.{start,attach,close}` manage server-owned shells keyed by `(workspace_id, shell_id)`. All resolve the checkout path on the hosting Machine from `workspace_id`. File reads, saves and watches require a bound Work. Directory listing and search also work in unbound Workspaces. |
-| `workspace.files.find` | Returns `{ paths, truncated }`. Search includes ignored files under `.lf/scratch/`. Use `work.review` for compiled pages and `workspace.files.watch` for change stamps in `scratch_files`. |
+| `workspace.*` | `workspace.ls` lists Workspaces for `{ work_id, machine }`. `workspace.{commit,sync}` commit and sync branch changes. `workspace.shell.{start,attach,close}` manage shells by `(workspace_id, shell_id)`. |
+| `workspace.files.{ls,find,grep,symbols,watch}`, `workspace.file.{read,save}` | The hosting Machine resolves `workspace_id` to its live checkout, bound or unbound. Use `max_bytes` to cap reads and the returned `revision` to save edits. See [Saving Workspace files](#saving-workspace-files). |
+| `workspace.files.find` | Returns `WorkspaceFileInventory` (`{ paths, truncated }`). Search includes ignored files under `.lf/scratch/`. Use `work.review` for compiled pages and `workspace.files.watch` for change stamps in `scratch_files`. |
+| `workspace.files.watch` | Subscribes to file and scratch changes for `{ workspace_id, machine }`, returning `WorkspaceFilesRevision`. Keeps the subscription open across filesystem watch refusals and absent checkouts. See [Watching Workspace files](#watching-workspace-files). |
 | `machines.state` | Returns [`FleetState`](#machine-routing). The `status` filter (`waiting`, `working`, `stopped`, `idle`) applies to execution in `machines` and leaves `set_aside` intact. `lf machine state --json` passes `status: null` and `lf ready --json` passes `status: ["waiting"]`. |
-| `machine.{state,ls,doctor}` | `machine.state` returns local `MachineState` with `observed_at`, `read_at` (the `planning` revision read in the snapshot), `works`, `unbound_workspaces`, `unbound_sessions`, `provider_limits`, `disk` (`null` when healthy, or `{ condition: "warning" | "unknown", sentence }`), and `repositories` (each registered checkout's `repository_id`, `path`, `standing` — `current`, `earlier_id`, `not_selected`, `checkout_missing`, or `temporary` — `launchable`, `found_at`, and verbatim `sentence`). A `status` filter retains matching `works`, clears both unbound lists, and passes active provider waits, `disk`, and `repositories` through. `machine.ls` lists registered Machines; `machine.doctor` runs the ledger self-audit. |
+| `machine.{state,ls,doctor}` | `machine.state` returns local `MachineState` with `observed_at`, `read_at` (the `planning` revision read in the snapshot), `works`, `unbound_workspaces`, `unbound_sessions`, `provider_limits`, `disk` (`null` when healthy, or `{ condition: "warning" | "unknown", sentence }`), and `repositories` (each registered checkout's `repository_id`, `path`, `standing` — `current`, `earlier_id`, `not_selected`, `checkout_missing`, or `temporary` — `launchable`, `found_at`, and verbatim `sentence`). See [Session ownership](#session-ownership). A `status` filter retains matching `works`, clears both unbound lists, and passes active provider waits, `disk`, and `repositories` through. `machine.ls` lists registered Machines; `machine.doctor` runs the ledger self-audit. |
 | `machine.file_access` | Returns [file access for a new holder](security.md#macos-file-access-tcc) on this Mac (`{ subject, full_disk, sentence, warning, settings_url }`) or `null` off macOS. |
 | `run.{admit,continue,ls,show,pause,answer}` | `run.continue` (`{ work_id, flow, from, agent, machine }`, what `lf run <ID> --from` does) continues the Work's primary Run or starts one; `run.admit` refuses while a primary Run stands. `run.admit` admits a primary Run (`{ creation_id, work_id, machine, flow, from, agent, approve }`) without client `directory`. Both check [ownership](#task-held-by-a-teammate), the [checkout](#missing-or-removed-checkout), and [agent selection](#missing-default-agent) before admission. `run.ls` lists Runs (for a `work_id`, an explicit `machine`, or this Machine); `run.show` (`{ run_id, work_id, machine }`) returns a Run with `status`, its named or frozen ephemeral Flow, and steps carrying `session_id`, `exit_code`, `error`, and typed `stop` (`checkpoint` or `external_wait`); `run.pause` holds or stops a Work's Run (`work_id`); `run.answer` atomically answers a waiting checkpoint (`{ work_id, machine, run_step_id, generation, value, session_id }`, where `generation` is required-nullable (`u64` or `null`; Desktop and Mobile always send the observed `UInt64`)) and checks for a live checkout before committing an answer to a waiting checkpoint. |
 | `checkpoint.get` | Read-only check for an exact `(run_step_id, generation)` with `work_id` and pinned `machine`. Returns `waiting`, `answered` (with the winning `CheckpointAnswer`), `stale`, or `not_found`. |
 | `steer.{send,preview,get,retract}` | `steer.send` sends an `immediate` or `after_turn` steer to a Work or Session. Include required-nullable `sender_session_id` (`LfSessionId` or `null`): on a Task steer, a non-null ID omits that Session from delivery, wakes, and receipts; empty or whitespace-only values return `invalid`; non-Task targets ignore it. Set `work_id` to the Session's Work for routing, or `null` for a Work target. A `machine` pin on either `steer.preview` or `steer.send` selects that Machine, including the gateway itself. On the first attempt, an unpinned remote Task can fall back locally if the connection fails to open (`reached: "shared" \| "here"`, `runs_on`). An unreachable pinned Machine returns `unavailable` before dispatch. [Retry a steer after a lost reply](#retry-a-steer-after-a-lost-reply). `steer.get` (`{ steer_id, work_id, machine }`) reads or subscribes to delivery status. `steer.retract` takes the same fields and retracts before any Session claims it. |
-| `session.*` | Every Session-addressed operation carries `{ session_id, work_id, machine }` inline (`work_id` and `machine` required-nullable). Includes `session.ls` (bounded, optional `work_id`, `headless`, `finished`), `session.show` (subscribable), `session.open`, `session.attach`, `session.restart` (`{ session_id, work_id, machine, agent, fresh_thread, confirm_restart, creation_id }`), `session.{rename,bind}` (typed IDs, no `directory`), and `session.{transcript,transcript.chunk,live_tail,turn_diffs,turn_fork,continuity,draft.set,draft.claim,reading.handoff,image.save,steers}`. |
+| `session.*` | Every Session-addressed operation carries `{ session_id, work_id, machine }` inline (`work_id` and `machine` required-nullable). Includes `session.ls` (bounded, optional `work_id`, `headless`, `finished`), `session.show` (subscribable), `session.open`, `session.attach`, `session.restart` (`{ session_id, work_id, machine, agent, fresh_thread, confirm_restart, creation_id }`), `session.{rename,bind}` (typed IDs, no `directory`), and `session.{transcript,transcript.chunk,live_tail,turn_diffs,turn_fork,continuity,draft.set,draft.claim,reading.handoff,image.save,steers}`. `session.turn_fork` returns `work` as a `WorkId`. |
 | `skill.*`, `flow.*` | `skill.{ls,show,customize,run}` and `flow.{ls,show,customize,run}` inspect, customize, and run Skills and Flows. Both check [agent selection](#missing-default-agent) before launch. Flow compilation errors return `invalid`. |
 | `config.*` | `config.{catalog,show,get,set,unset,explain,edit,theme,scope,preview,promote}`. Explain, scope, and promote accept `work_id`. Shared `.lf/config.yaml` is read-only, including for previews. `config.scope` reports `editable` per file and `can_promote` per slot. `config.promote` moves a Wave override to the repository section of `.lf/config.local.yaml` and previews a single `path` and `patch`. `config.theme` returns the global `theme` declaration and any matching regular UTF-8 theme files (≤ 256 KiB) for the declared names plus `Loopflow Light` and `Loopflow Dark` from `$LF_HOME/themes` and `$XDG_CONFIG_HOME/ghostty/themes`. |
 | `memory.*` | All except `memory.budget` (which takes `directory`) use `repository` (`RepositoryId`). `memory.ls` takes `work_id`, `local`, and `retired`. `memory.add` takes `work_id` and `body`. Edit, retire, and promote take the note's `id`. Edit also requires `body` and promote requires `target` (an ancestor's `WorkId` or `null` for one level up). The registered plan works without a checkout folder. Unknown or removed registrations return `not_found` with reason `checkout_missing`. Unresolved or foreign Work IDs, changed repository selections, and mismatched peer repositories return `invalid`. |
 | `repo.*`, `usage.*` | `repo.{tracker,ci,path}`, `usage.report`, and [`usage.repositories`](#repositories-and-usage). |
 | `repositories.{get,set}` | Read [repository membership](#repositories-and-usage) on this Machine (`repositories.get`), or change membership and relocate or forget checkouts on this Machine or a connected peer (`repositories.set`). |
-| `server.{status,diagnostics}`, `server.mobile.{status,configure}`, `creation.get` | [Server and Work readiness](#server-readiness-and-stalled-work), local-socket runtime counters, local-socket phone access settings, and creation receipt lookup (`creation_id`, `work_id`, `machine`), returning `CreationReceipt` (`kind: "work.create" \| "run.admit" \| "session.new"`) or `null` when absent. |
-| `harness.catalog` | Installed harnesses (`claude`, `codex`, `agy`, `opencode`, `pi`), each harness's `model_switch` capability (`live_model_switch` or `restart_required`), discovered models (`id`, `monospace`, `is_default`), and any per-harness `models_error`, cached on the owning Machine. Takes nullable `work_id` and `machine` selectors (`refresh: false \| true`). |
+| `server.{status,diagnostics}`, `server.mobile.{status,configure}`, `creation.get` | [Server and Work readiness](#server-readiness-and-stalled-work), local-socket runtime counters, local-socket phone access settings, and creation receipt lookup (`creation_id`, `work_id`, `machine`), returning `CreationReceipt` (`kind: "work.create" \| "run.admit" \| "session.new"`, `task_id: WorkId \| null`) or `null` when absent. |
+| `harness.catalog` | Installed harnesses (`claude`, `codex`, `agy`, `opencode`, `pi`), each harness's `model_switch` capability (`live_model_switch` or `restart_required`), discovered models (`id`, `monospace`, `is_default`), and any per-harness `models_error`, cached on the owning Machine. Takes `work_id`, `machine`, and `refresh: false \| true`. |
 
 ### Client envelope, idempotency, and replay
 
@@ -342,8 +380,8 @@ Every `request` frame carries three distinct identities with separate roles:
   on `run.answer` (applied atomically by the write itself), expected revision on
   `session.reading.handoff` / `workspace.file.save` / `config.edit`, `request`
   on `session.open`, and `(workspace_id, shell_id)` on `workspace.shell.start`.
-  Resending the exact same body recovers the outcome without an envelope
-  `idempotency_key`.
+  Resend the same body without an envelope key. `workspace.file.save`
+  checks the revision again, so a retry can return a stale-revision refusal.
 
 Operations marked `x-replay: "never"` (such as `rental.*`) never accept an
 envelope `idempotency_key` and are not safe to retry automatically.
@@ -444,7 +482,8 @@ restarted. For example, saving a sent draft returns the following conflict.
   "type": "error",
   "id": "ds-1",
   "code": "conflict",
-  "message": "This draft was already sent.",
+  "sentence": "This draft was already sent.",
+  "machine": null,
   "data": { "reason": "draft_sent" },
   "revisions": null
 }
@@ -492,6 +531,39 @@ restarted. For example, saving a sent draft returns the following conflict.
 }
 ```
 
+### Error frames
+
+Every `error` frame requires both text keys. Either can be null, but at least
+one must be a string.
+
+- `sentence` contains Loopflow’s plain-text guidance, including commands to
+  run without Markdown backticks. When a Machine reports `outcome_unknown`,
+  it ends the guidance with “Inspect the affected work before retrying.”
+  Relays preserve the original text, so an older peer may omit this guidance.
+- `machine` contains verbatim diagnostics such as Git output, SQLite errors,
+  or the echoed command that failed. The Machine ID belongs in `data.machine_id`.
+
+```json
+{
+  "type": "error",
+  "id": "wu-1",
+  "code": "outcome_unknown",
+  "sentence": "The request may have gone through. Inspect the affected work before retrying.",
+  "machine": "database is locked",
+  "data": null,
+  "revisions": null
+}
+```
+
+Desktop and Mobile show `sentence` above the monospace diagnostic—selectable in
+callouts and on iPhone, and copyable from the context menu in Desktop Notices.
+The CLI prints both on stderr, separated by a space if `sentence` ends in
+`.`, `!`, or `?` and by a colon and space otherwise.
+
+Branch on `code` and `data` without parsing either text field. For example,
+a stale transcript cursor returns `invalid` with `data.reason` set to
+`"cursor_expired"`.
+
 ### Missing default agent
 
 Without an agent preference, the owning Machine can choose automatically
@@ -504,7 +576,8 @@ that needs an agent causes `skill.run`, `flow.run`, `run.continue`, or
   "type": "error",
   "id": "run-1",
   "code": "unavailable",
-  "message": "No agent selected. Use `-a <harness>` for this command or `lf set --global default_agent <harness>` to save a preference (claude, codex, opencode, pi, agy). Without a preference, exactly one supported harness must be installed.",
+  "sentence": "No agent selected. Use -a <harness> for this command or lf set --global default_agent <harness> to save a preference (claude, codex, opencode, pi, agy). Without a preference, exactly one supported harness must be installed.",
+  "machine": null,
   "data": { "reason": "agent_selection" },
   "revisions": null
 }
@@ -514,7 +587,7 @@ Offer the installed harnesses from `harness.catalog`. Pass `agent` on the
 request or save `default_agent` with `config.set` (`personal_global`) and
 retry. For `work.create`, save the preference first. Use a new `creation_id`
 for `work.create` and `run.admit`. If no choices are available, show the
-Machine’s message.
+Machine’s refusal.
 
 A Flow checks only Skills reachable from its starting step, including
 routers, possible branches, loop targets, and steps beyond checkpoints.
@@ -537,12 +610,15 @@ action sends its own ID, or `null` if it cannot read its saved identity.
 Older revision-49 peers may omit `machine_id`.
 
 If the Machine cannot resolve the path or inspect `.git` due to an I/O error,
-`message` begins with `Checkout unreadable at <path>.` followed by the OS error.
-The Machine skips the `repo_root` scan and omits **Locate…** and `git clone` guidance.
+`sentence` begins with `Checkout unreadable at <path>.` and `machine` carries
+the OS error verbatim. The Machine skips the `repo_root` scan and omits
+**Locate…** and `git clone` guidance.
 
-Display `message` for [recovery instructions](troubleshooting.md#checkout-missing-or-removed).
-When the Machine finds a moved checkout under `repo_root`, the message lists
-each match and suggests **Reconnect** or `lf repo --relocate` instead of cloning.
+Display `sentence` (and `machine` when present) for
+[recovery instructions](troubleshooting.md#checkout-missing-or-removed).
+When the Machine finds a moved checkout under `repo_root`, `sentence` lists
+each match and suggests **Reconnect** or `lf repo --relocate` instead of
+cloning, with `machine: null`.
 Match `data.machine_id` to the `machine` key in `machines.state` and
 `data.repository_id` to a registration on that Machine. To reconnect, send
 that Machine ID and a live `found_at` path to `repositories.set` with
@@ -562,8 +638,8 @@ restore a removed registration. See [moving Work](ops.md#ssh-machines-pools-and-
 ### Task held by a teammate
 
 `run.admit`, `run.continue`, `work.auto` (`auto: true`), and `session.bind`
-return `conflict` when a teammate holds the Task. The message names the
-holder and gives the claim command. Clients can identify this case by
+return `conflict` when a teammate holds the Task. The refusal’s `sentence`
+names the holder and gives the claim command. Clients can identify this case by
 `data.reason = "held_by_another"`. `data.owner` carries the Task owner.
 
 Call `work.claim` to take over ownership, then retry. A refused admission
@@ -640,9 +716,20 @@ can receive `conflict` with `reason: "ticket_expired"` and request a fresh attac
 An unknown ticket and a ticket issued to another admission both return
 `not_found`.
 
-`WorkExecution.primary_session_id` names the Work's saved primary Session until
-it is completed. `sessions` omits a conversation whose terminal stopped, so a
-client opens this one even when no row lists it.
+#### Session ownership
+
+`machine.state` lists open and parked Sessions in `works[].sessions`.
+`work.show` returns the same list in `execution.sessions`. Open `session.ls`
+reads with `work_id` and `lf session ls --work` use the same ownership rule.
+
+A Task or Wave binding takes precedence. Otherwise, the repository’s primary
+conversation belongs to the checkout’s selected Repository Work. Without a
+selection it appears alongside plain unbound chats in `unbound_sessions`
+and `lf session ls --orphan`.
+
+`WorkExecution.primary_session_id` names a Task’s saved primary Session
+until completion, even when it drops out of `sessions`. Clients can still
+open it by ID. Wave and Repository Work return `null` for this field.
 
 Every `SessionStatus` includes `workspace_id` (`WorkspaceId | null`) in
 `machine.state`, `machines.state`, `work.show`, `work.attend`, and `work.auto`.
@@ -656,9 +743,12 @@ Workspaces, the value is `null`.
 ```bash
 lf machine state --json | jq '
   .machines[].reading.value? // empty
-  | (.works[].sessions[], .unbound_sessions[])
-  | {id, workspace_id}'
+  | (.works[], {work_id: null, sessions: .unbound_sessions})
+  | .work_id as $work_id
+  | .sessions[] | {$work_id, id, workspace_id}'
 ```
+
+#### Work and agent fields
 
 The server supplies `kind` on every Work in `work.ls` and `work.show`, including
 lineage entries. Clients reject missing or unknown kinds.
@@ -853,6 +943,80 @@ once a newer primary Run supersedes it. Run detail also includes each step's
 `session_id`, `exit_code`, and `error`. For checkpoints, `lf run show` prints the
 step ID, generation, and any recorded answer. Named Projects completed only by their
 tracker and Tasks canceled only upstream stay open here.
+
+### Watching Workspace files
+
+`workspace.files.watch` confirms a live Workspace immediately. The subscription
+follows its ID through binding, unbinding and checkout moves. Opening a watch
+on an unknown or ended Workspace returns `not_found`.
+
+```json
+{"type":"subscribe","id":"wf-1","operation":{"kind":"workspace.files.watch","workspace_id":"ws_00000000000000000000000000000001","machine":null},"resume":null}
+```
+
+The first live reading waits for watch installation. In its `body`, `revision`
+tracks working-tree and Git changes. Scratch pages carry independent stamps.
+
+```json
+{"machine_id":"home_peer","checkout":"/peer/checkout","revision":"r1","scratch_files":[{"path":".lf/scratch/notes.md","stamp":"1732500000.0:10"}]}
+```
+
+`WorkspaceFilesRevision` and `WorkspaceFileSnapshot` omit Work identity. Every
+key is required, even when its value is `null`.
+
+Direct and relayed subscriptions stay open through these interruptions.
+
+| Situation | Reading and recovery |
+|---|---|
+| Installation takes over 2 seconds | `unavailable: "filesystem watch is still starting"` with `body: null`. Installation continues. |
+| Installation fails or a running watch reports an error | `unavailable` gives the reason and `body` is null. Retries start after 1 second and double up to 60 seconds. Identical failures are suppressed. |
+| Checkout missing at open or moved aside | The body has `checkout: null`, `revision: null`, and `scratch_files: []`. The server checks `<checkout>/.git` once per second until the checkout returns or the Workspace ends. |
+
+When watching resumes, the same stream delivers a fresh revision with
+`unavailable: null`. When the Workspace ends, the server sends the same empty
+reading as for a missing checkout and stops polling. Other errors, including
+store version mismatches, end the stream.
+
+### Saving Workspace files
+
+Pass the `revision` from `workspace.file.read` to `workspace.file.save` with
+`idempotency_key: null`. Keep the draft locally until the save succeeds.
+
+```json
+{"type":"request","id":"wfs-1","idempotency_key":null,"operation":{"kind":"workspace.file.save","workspace_id":"ws_00000000000000000000000000000001","machine":null,"path":".lf/scratch/notes.md","revision":"25718360e05d3c2d0963d1381e9dd4dae5fca789244ee4b9f861adcc0cc96218","content":"notes\n"}}
+```
+
+Only `WorkspaceFileSave` carries recovery data. Its `file` is the same
+`WorkspaceFileSnapshot` a read would return at that point.
+
+```json
+{
+  "file": {
+    "path": ".lf/scratch/notes.md",
+    "content": "notes\n",
+    "data": null,
+    "state": "text",
+    "revision": "444e0fffbd825e9610ff5b199485707a0c895339ae80c15cc8a8aee41b106fda",
+    "read_only_reason": null,
+    "size_bytes": 6
+  },
+  "published": true,
+  "message": "Saved. Previous file retained in recovery.",
+  "recovery": {
+    "directory": "/repo/.git/loopflow-file-recovery/<path-sha256>/<timestamp>-<uuid>",
+    "changed": false
+  }
+}
+```
+
+`recovery` is required. A stale revision or non-text file returns
+`published: false`, `recovery: null`, and the current file.
+
+After an exchange, `recovery.directory` holds `receipt.json`, `draft`, and
+`displaced`. Check both flags. `published` means the draft was live at readback.
+`recovery.changed` means the server could not verify that the displaced file
+matched the expected revision. Both can be true if a concurrent edit landed
+just before the exchange.
 
 ### Repositories and usage
 

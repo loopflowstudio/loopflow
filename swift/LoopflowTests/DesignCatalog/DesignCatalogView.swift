@@ -1,6 +1,6 @@
 #if os(macOS)
 import LoopflowDesign
-import Loopflow
+@testable import Loopflow
 @testable import LoopflowMac
 import SwiftUI
 
@@ -13,7 +13,7 @@ struct DesignCatalogView: View {
             switch self {
             case .foundations: CGSize(width: 720, height: 300)
             case .chrome: CGSize(width: 820, height: 410)
-            case .controls: CGSize(width: 720, height: 1240)
+            case .controls: CGSize(width: 720, height: 1460)
             case .companion: CGSize(width: 980, height: 640)
             case .repositories: CGSize(width: 1120, height: 576)
             case .shelf: CGSize(width: 820, height: 762)
@@ -292,6 +292,12 @@ struct DesignCatalogView: View {
             InlineCallout("Connection unavailable", machine: "Stream closed.", tone: .failure) {
                 Button("Retry") {}
             }
+            InlineCallout("Rename unconfirmed", failure: .sentence(
+                "The request may have gone through. Inspect the affected work before retrying.",
+                machine: "database is locked"))
+            NoticePill(notice: Notice("Note may not have been saved. Inspect the affected work before retrying.",
+                                      machine: "database is locked"),
+                       center: NoticeCenter(), palette: palette)
             InlineCallout("Session feed closed", tone: .neutral)
             StateView("No matching Work", compact: true)
         }

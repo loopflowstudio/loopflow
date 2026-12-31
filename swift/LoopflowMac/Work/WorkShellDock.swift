@@ -8,7 +8,7 @@ import SwiftUI
 @MainActor @Observable
 final class WorkShellDockStore {
     struct Viewer {
-        enum Close: Equatable { case pending, failed(String) }
+        enum Close: Equatable { case pending, failed(FailureText) }
         var create = false
         var close: Close?
     }
@@ -75,7 +75,7 @@ final class WorkShellDockStore {
         } catch let error as ServerError where error.code == .notFound && error.data["shell_id"] == .string("\(checkout.workspace.rawValue).\(id)") {
             // The owning Machine confirmed that this tab has no shell.
         } catch {
-            viewers[id]?.close = .failed(error.localizedDescription)
+            viewers[id]?.close = .failed(FailureText(error))
             return
         }
         tabs.removeAll { $0 == id }
@@ -175,7 +175,7 @@ struct WorkShellDockView: View {
                     }
                 }
                 if case .failed(let error) = close {
-                    InlineCallout("Could not confirm shell closure", machine: error, tone: .failure) {
+                    InlineCallout("Could not confirm shell closure", failure: error) {
                         Button("Retry") { Task { await dock.close(id) } }
                     }.padding([.horizontal, .top], Spacing.paneInset)
                 }
@@ -189,11 +189,14 @@ struct WorkShellDockView: View {
                         isFocused: focused && visible,
                         onSurfaceCreated: { dock.launched(id) },
                         onSurfaceFailed: { message in Task { failure = message } },
-                        recoveryAction: close == .pending ? nil : recoveryAction(ended: state == .ended),
+                        recovery: close == .pending ? nil : .init(reattach: {
+                            self.attachment = nil
+                            attempt += 1
+                        }, newShell: { dock.add(in: window, replacingEnded: id) }),
                         onFocus: { dock.select(id, in: window) },
                         onOpenLink: {
                             window.openLink($0, files: .workspace(place: window.canvas, machine: dock.checkout.machine,
-                                                                  workspace: dock.checkout.workspace))
+                                                                  workspace: dock.checkout.workspace, asking: window.companionWork))
                         })
                         .id(attempt)
                         .accessibilityElement(children: .contain)
@@ -206,14 +209,6 @@ struct WorkShellDockView: View {
         }
         .task(id: attempt) { await attach() }
         .onDisappear { deck.surfaces.release(terminal) }
-    }
-
-    private func recoveryAction(ended: Bool) -> (title: String, perform: () -> Void) {
-        if ended { return ("New shell", { dock.add(in: window, replacingEnded: id) }) }
-        return ("Reattach", {
-            attachment = nil
-            attempt += 1
-        })
     }
 
     private var tabs: some View {

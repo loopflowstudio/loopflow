@@ -258,7 +258,7 @@ struct SettingsSearchRow: View {
                 MetaLine([.init("Inactive")])
             }
             if let declaration = toggle?.declaration, let error = scope.errors[declaration.id] {
-                InlineCallout("Setting could not be saved", machine: error.message, tone: .failure)
+                InlineCallout("Setting could not be saved", failure: error.failure)
             }
         }
         .toggleStyle(LoopflowToggleStyle())

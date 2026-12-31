@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use loopflow_model::durable::TaskId;
+use loopflow_model::id::WorkId;
 use loopflow_model::plan::PlanField;
 use rusqlite::{params, Connection};
 use serde_json::json;
@@ -219,7 +219,7 @@ fn paired_settings_must_sync_even_after_the_old_page_was_acknowledged() {
 
     // Without a Hub carrier, the local edit can migrate to an individual key.
     let local = upgrade(copy_store(&sender));
-    let task = TaskId::from_raw(TASK);
+    let task = WorkId::parse(TASK).unwrap();
     let agent = |store: &SqliteStore| {
         let settings = store.work_settings_for(&[&task]).unwrap();
         settings[&task].last().unwrap().values.get("agent").cloned()
@@ -325,7 +325,7 @@ fn upgrade(conn: Connection) -> SqliteStore {
 }
 
 fn reconnect_twice(sender: Connection, hub: Connection, first_title: &str, pending: Option<&str>) {
-    let task = TaskId::from_raw(TASK);
+    let task = WorkId::parse(TASK).unwrap();
     let sender = upgrade(sender);
     let hub = upgrade(hub);
     let scope = sender.plan_scope("/repo").unwrap().unwrap();

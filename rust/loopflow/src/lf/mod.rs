@@ -1289,9 +1289,9 @@ pub enum ServerCommand {
     #[command(hide = true)]
     Receipt {
         request_id: String,
-        /// The Task the creation was for, when its origin is unknown
+        /// The Work ID for the creation, when its origin is unknown
         #[arg(long)]
-        task: Option<String>,
+        task: Option<loopflow_model::id::WorkId>,
         /// Read only this Machine's receipt, without following Work moves
         #[arg(long)]
         origin_machine: Option<loopflow_model::durable::MachineId>,
@@ -1716,7 +1716,7 @@ pub enum SessionCommand {
         /// With --check, also take in this Task from planning when this
         /// Machine has not saved it yet
         #[arg(long, requires_all = ["check", "issue", "repository"])]
-        task: Option<String>,
+        task: Option<loopflow_model::id::WorkId>,
         /// The Task's identifier in planning, such as LOO-12
         #[arg(long, requires = "task")]
         issue: Option<String>,
@@ -1733,7 +1733,7 @@ pub enum SessionCommand {
         /// arrived here, else exit non-zero. A Machine that sent it asks
         /// before taking it back.
         #[arg(long, hide = true, value_name = "TASK", conflicts_with = "check")]
-        arrived: Option<loopflow_model::durable::TaskId>,
+        arrived: Option<loopflow_model::id::WorkId>,
         /// Print only the arrival receipt of a moved Task, for the Machine
         /// relaying the move to settle it where it was sent from
         #[arg(long, hide = true)]

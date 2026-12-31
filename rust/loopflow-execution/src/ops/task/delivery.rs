@@ -1,9 +1,8 @@
 //! Task PR delivery: managed-Task resolution, PR copy and range proofs,
 //! merge requests and GitHub observation of the Task's current PR.
 
-use super::{
-    block_on_task, git_output, reconcile_task_completion, repository_for_task, task_error,
-};
+use super::{block_on_task, reconcile_task_completion, repository_for_task, task_error};
+use crate::ops::util::git_output;
 use std::fs::{File, OpenOptions};
 use std::path::Path;
 use std::sync::Arc;
@@ -13,7 +12,8 @@ use crate::git::{current_branch, get_default_branch, is_clean, rev_parse};
 use crate::ops::error::{OpsError, OpsResult};
 use crate::store::{default_db_path, open_existing_store, SharedStore};
 use fs2::FileExt;
-use loopflow_model::durable::TaskId;
+
+use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::{tracker_actions::ActionOwner, workspaces::AttachedPr};
 use loopflow_storage::work::task::{
     CiCheck, CiObservation, CiState, GithubObservation, GithubObservationResult, GithubPr,
@@ -819,7 +819,7 @@ async fn require_task_pr_range_nonempty_in(
 pub(in crate::ops) fn after_workspace_pr_attach(
     repo: &Path,
     store: &SharedStore,
-    task_id: &TaskId,
+    task_id: &WorkId,
     attached: AttachedPr,
     github: GithubPr,
 ) -> OpsResult<()> {

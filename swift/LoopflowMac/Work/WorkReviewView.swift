@@ -138,10 +138,9 @@ struct WorkReviewView: View {
             .id(selected)
         } else if case .page(let machine, let id, let path, let fragment) = selected {
             let files = id.map { WorkspaceAddress(workspace: $0, machine: machine) }
-            let workspace = files.flatMap { store.projection.workspace($0.place)?.value }
             let pageID = selected.withoutFragment
             let listed = review.pages.first { $0.id == pageID }
-            if let files, let owner = listed?.work ?? linkedOwner(workspace, path: path) {
+            if let files, let owner = listed?.work ?? linkedOwner(files, path: path) {
                 reader(files, path: path, fragment: fragment,
                        owner: owner, title: store.projection.work(owner)?.displayName ?? listed?.workTitle)
                     .id(pageID)
@@ -176,10 +175,12 @@ struct WorkReviewView: View {
     }
 
     // Direct links can name files outside the bounded scratch walk.
-    private func linkedOwner(_ workspace: Workspace?, path: String) -> WorkId? {
-        guard let workspace, workspace.endedAt == nil, let owner = workspace.workId,
-              ReviewPageItem.isCompiledPath(path),
-              store.projection.includes(owner, under: work) else { return nil }
+    private func linkedOwner(_ files: WorkspaceAddress, path: String) -> WorkId? {
+        let projection = store.projection
+        guard ReviewPageItem.isCompiledPath(path),
+              store.activeCheckout(machine: files.machine, workspace: files.workspace) != nil,
+              let owner = projection.pageOwner(files, asking: work),
+              projection.includes(owner, under: work) else { return nil }
         return owner
     }
 
@@ -191,7 +192,7 @@ struct WorkReviewView: View {
                           away: pageAway(files.machine)) { path, html in
             let bridge = html.contains(ReviewPageBridge.stamp)
                 ? TaskHTMLBridge(comments: comments, readImage: {
-                    try await query.workspaceFile(files.workspace, machine: files.machine, path: $0)
+                    try await query.workspaceFile(files, path: $0)
                 }) : nil
             TaskHTMLView(path: path, html: html, fragment: fragment, bridge: bridge,
                          fragmentChanged: { [canvas = window.canvas] live in
@@ -200,7 +201,7 @@ struct WorkReviewView: View {
                 window.noteTarget(page, replacing: target, on: canvas)
             }) {
                 window.openLink($0, files: .workspace(place: .work(owner), machine: files.machine,
-                                                      workspace: files.workspace))
+                                                      workspace: files.workspace, asking: owner))
             }
         }
         .withQueuedNotes(comments, reviewing: work, owner: owner, title: title, open: open)

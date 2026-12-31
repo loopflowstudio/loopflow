@@ -68,7 +68,7 @@ def peer(conn):
                     assert operation == 'config.catalog'
                     if not db.execute("SELECT 1 FROM sqlite_master WHERE name = 'work_links'").fetchone():
                         reply(type='error', id=message['id'], code='unavailable',
-                              message='work schema is missing', data=None, revisions=None)
+                              sentence='work schema is missing', machine=None, data=None, revisions=None)
                         continue
                     value = db.execute('SELECT COUNT(*) FROM work_links').fetchone()[0]
             reply(type='response', id=message['id'], result=value,

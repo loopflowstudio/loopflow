@@ -42,7 +42,7 @@ const LAUNCHES: [&[&str]; 3] = [
 /// unsent one would otherwise outrank what Linear reports next.
 fn deliver_state_writes(
     store: &loopflow_execution::store::Store,
-    task: &loopflow_model::durable::TaskId,
+    task: &loopflow_model::id::WorkId,
 ) {
     use loopflow_storage::sqlite::tracker_actions::{
         ActionKind, ActionOwner, ActionPhase, Resolution,
@@ -1343,7 +1343,7 @@ os.execv({binary}, [{binary}, *sys.argv[1:]])
         let status = self.run(&["server", "status"]);
         let status: serde_json::Value = serde_json::from_slice(&status.stdout).unwrap();
         let write = crate::lf::commands::write::Write::WorkAuto {
-            work_id: loopflow_model::id::WorkId::parse(self.registered.task.id.as_str()).unwrap(),
+            work_id: self.registered.task.id.clone(),
             auto: true,
             reason: None,
             machine: None,
@@ -2379,15 +2379,12 @@ fn task_steer_skips_sending_session_on_every_harness() {
     }
 }
 
-/// OpenCode cancels a headless question and lets the model assume an answer;
-/// Pi waits on its dialog. Either way the worker's turn fails with what was
-/// asked and the run stops there: a second attempt would only ask again. The
-/// answer is a steer, which the next run's conversation hears.
+/// A second attempt would only ask again. The next run hears the answer as a steer.
 #[test]
 fn a_question_with_nobody_there_ends_the_step() {
     for harness in HarnessKind::ALL {
         let provider = harness.as_str();
-        let (agent, script, _) = worker(harness);
+        let (agent, script, answer) = worker(harness);
         let task = GraphTask::with_tools(&[(provider, &script)]);
         define_worker_graph(&task);
         let home = task.home.path();
@@ -2397,8 +2394,8 @@ fn a_question_with_nobody_there_ends_the_step() {
         let asked = task.task_run(&["task", "run", "INF-123", "worker", "-a", agent]);
         let reason = "asked a question with nobody there to answer it: Use the fixture?";
         match harness {
-            // TODO(Task 48edb9): these decoders still let the question pass.
-            HarnessKind::Claude | HarnessKind::Codex | HarnessKind::Antigravity => {
+            // agy 1.6.6 reports ask_question as an unknown step with no input.
+            HarnessKind::Antigravity => {
                 assert!(asked.success(), "{provider}: {}", asked.text);
                 assert!(
                     at_breakpoint(&task.graph()["position"], "review"),
@@ -2406,14 +2403,19 @@ fn a_question_with_nobody_there_ends_the_step() {
                 );
                 continue;
             }
-            HarnessKind::OpenCode | HarnessKind::Pi => {
-                assert!(
-                    !asked.success() && asked.text.contains(reason),
-                    "{provider}: {}",
-                    asked.text
-                );
-            }
+            HarnessKind::Codex => assert_eq!(
+                fs::read_to_string(home.join("interrupt-id"))
+                    .unwrap()
+                    .trim(),
+                "4"
+            ),
+            HarnessKind::Claude | HarnessKind::OpenCode | HarnessKind::Pi => {}
         }
+        assert!(
+            !asked.success() && asked.text.contains(reason),
+            "{provider}: {}",
+            asked.text
+        );
         assert!(
             asked
                 .text
@@ -2439,10 +2441,7 @@ fn a_question_with_nobody_there_ends_the_step() {
             !status.contains("launch fresh work"),
             "{provider}: {status}"
         );
-        assert!(
-            !status.contains("Fixture completed."),
-            "{provider}: {status}"
-        );
+        assert!(!status.contains(answer), "{provider}: {status}");
 
         // The answer reaches the conversation the next run starts.
         task.ok(&["steer", "INF-123", "USE_THE_FIXTURE"]);
@@ -2463,6 +2462,30 @@ fn a_question_with_nobody_there_ends_the_step() {
             .join("\n");
         assert!(heard.contains("USE_THE_FIXTURE"), "{provider}: {heard}");
     }
+}
+
+#[test]
+fn a_question_survives_codex_disconnect_after_async_interrupt() {
+    let (agent, script, _) = worker(HarnessKind::Codex);
+    let task = GraphTask::with_tools(&[("codex", &script)]);
+    define_worker_graph(&task);
+    let home = task.home.path();
+    fs::write(home.join("ask-question"), "").unwrap();
+    fs::write(home.join("async-disconnect"), "").unwrap();
+    let asked = task.task_run(&["task", "run", "INF-123", "worker", "-a", agent]);
+    assert!(
+        !asked.success() && asked.text.contains("Use the fixture?"),
+        "{}",
+        asked.text
+    );
+    assert_eq!(
+        fs::read_to_string(home.join("interrupt-id"))
+            .unwrap()
+            .trim(),
+        "4"
+    );
+    assert_eq!(support::recorded_graphs(home).len(), 1);
+    assert!(task.text_status().contains("Use the fixture?"));
 }
 
 /// The tool's shell exits after starting a background build in its own group.

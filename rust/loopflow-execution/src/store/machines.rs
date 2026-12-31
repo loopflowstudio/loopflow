@@ -191,7 +191,7 @@ pub fn origin_labels(store: &SqliteStore) -> StoreResult<HashMap<MachineId, Stri
 
 pub fn copied_sessions(
     store: &SqliteStore,
-    task: Option<&loopflow_model::durable::TaskId>,
+    task: Option<&loopflow_model::id::WorkId>,
     repository: Option<&loopflow_model::durable::RepositoryId>,
     work: Option<&loopflow_storage::sqlite::sessions::WorkHistoryScope>,
 ) -> StoreResult<Vec<crate::machine_records::CopiedSession>> {

@@ -684,7 +684,7 @@ fn repository_usage_in(
     let mut sync_error = None;
     if let Some(conn) = conn {
         let mut selected = conn.prepare("SELECT id FROM repository_plans WHERE selected=1")?;
-        for id in selected.query_map([], |row| row.get::<_, String>(0))? {
+        for id in selected.query_map([], |row| row.get::<_, RepositoryId>(0))? {
             repositories.insert(id?, Series::new(as_of));
         }
         let last_hour = (as_of.0.div_euclid(DAY_SECONDS) + 1) * DAY_SECONDS - HOUR_SECONDS;
@@ -700,7 +700,9 @@ fn repository_usage_in(
             let at: i64 = row.get(0)?;
             let id: String = row.get(1)?;
             let state = read_state(row, 2)?;
-            let series = repositories.get_mut(&id).unwrap_or(&mut unattributed);
+            let series = repositories
+                .get_mut(id.as_str())
+                .unwrap_or(&mut unattributed);
             series.hours.record(at, &state);
             series.week.record(at, &state);
             series.month.record(at, &state);
@@ -721,7 +723,7 @@ fn repository_usage_in(
         repositories: repositories
             .into_iter()
             .map(|(id, series)| RepositoryUsage {
-                repository_id: RepositoryId::from_raw(id),
+                repository_id: id,
                 last_activity_at: series.last,
                 series: series.project(),
             })
@@ -1463,7 +1465,7 @@ mod tests {
         let spoke_path = spoke.path().unwrap();
         let hub_path = hub.path().unwrap();
         let repo = crate::test_fixture::repository(&spoke, REPO);
-        let scope = WorkId::parse(repo.as_str()).unwrap();
+        let scope = WorkId::from(&repo);
         let (from, before) = days();
 
         // A v4 copy with a turn but no route columns. The first reader is
@@ -1952,7 +1954,7 @@ mod tests {
             let snapshot = conn.savepoint().unwrap();
             repository_usage_in(Some(&snapshot), UnixSeconds(1796428800)).unwrap();
             drop(snapshot);
-            let scope = WorkId::parse(repo.as_str()).unwrap();
+            let scope = WorkId::from(&repo);
             for scope in [None, Some(&scope)] {
                 let report = usage_report_in(&mut conn, scope, from, before).unwrap();
                 assert_eq!(report.skills.len(), 1);

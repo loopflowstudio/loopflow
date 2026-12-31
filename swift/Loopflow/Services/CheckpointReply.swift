@@ -118,7 +118,7 @@ public final class CheckpointReply {
                 state = previous
                 stillWaiting = needsReadback
                 if refusals?.take(refusal, for: target.work) != true {
-                    notices.post(Notice(refusal.message))
+                    notices.post(Notice("Reply couldn’t be sent", failure: refusal.failure))
                 }
             } else {
                 lostConfirmation()
@@ -167,7 +167,7 @@ public final class CheckpointReply {
             }
             notices.clear(key: noticeKey)
         } catch {
-            if !Task.isCancelled, needsReadback { notices.post(Notice(error.localizedDescription, key: noticeKey)) }
+            if !Task.isCancelled, needsReadback { notices.post(Notice("Reply status couldn’t be read", failure: FailureText(error), key: noticeKey)) }
         }
     }
 
@@ -207,20 +207,17 @@ extension CheckpointParty {
 extension CheckpointReplyResult {
     /// A lost or unreadable answer leaves the outcome unknown.
     public static func read(_ perform: @Sendable () async throws -> ServerAnswer) async throws -> CheckpointReplyResult {
+        let unconfirmed = UnconfirmedWrite("The Machine did not confirm your reply.")
         let answer: ServerAnswer
         do {
             answer = try await perform()
         } catch where ServerLink.lostLink(error) {
-            throw unconfirmedCheckpoint
+            throw unconfirmed
         }
         do {
             return try answer.result.decode()
         } catch {
-            throw unconfirmedCheckpoint
+            throw unconfirmed
         }
-    }
-
-    private static var unconfirmedCheckpoint: ServerError {
-        ServerError(code: "outcome_unknown", message: "The Machine did not confirm your reply", data: .null)
     }
 }

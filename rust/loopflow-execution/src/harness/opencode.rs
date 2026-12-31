@@ -329,16 +329,19 @@ impl super::Launcher for loopflow_harness::OpenCode {
     ) -> Result<crate::transcript::Located> {
         let home = self.transcript_home();
         let store = loopflow_harness::transcript::opencode::store(&home);
-        Ok(if store.is_file() || crate::observe::try_is_file(&store)? {
-            crate::transcript::Located::Found {
-                source: loopflow_harness::transcript::Source::OpenCode {
-                    store,
-                    id: id.to_string(),
-                },
-                home: Some(home),
-            }
-        } else {
-            crate::transcript::Located::Gone(crate::transcript::Gap::FileMissing { home })
+        if !(store.is_file() || crate::observe::try_is_file(&store)?)
+            || !loopflow_harness::transcript::opencode::has_session(&store, id.as_str())?
+        {
+            return Ok(crate::transcript::Located::Gone(
+                crate::transcript::Gap::FileMissing { home },
+            ));
+        }
+        Ok(crate::transcript::Located::Found {
+            source: loopflow_harness::transcript::Source::OpenCode {
+                store,
+                id: id.to_string(),
+            },
+            home: Some(home),
         })
     }
     fn recent_transcripts(
@@ -363,7 +366,11 @@ impl super::Launcher for loopflow_harness::OpenCode {
             })
             .collect()
     }
-    fn classify_failure(&self, code: &str, message: &str) -> Option<crate::agent::AgentFailure> {
+    fn classify_provider_failure(
+        &self,
+        code: &str,
+        message: &str,
+    ) -> Option<crate::agent::AgentFailure> {
         // "Insufficient balance. This request is pay-as-you-go, billed to
         // OpenCode Models credits." and, for a model it has no route to,
         // "Model unavailable: opencode/<name>" (2.0.32). OpenCode retries a

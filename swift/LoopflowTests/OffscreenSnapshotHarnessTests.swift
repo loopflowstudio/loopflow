@@ -1,5 +1,6 @@
 #if os(macOS)
 import LoopflowDesign
+import LoopflowMobile
 import AppKit
 import CoreImage
 import GhosttyKit
@@ -106,18 +107,22 @@ struct OffscreenSnapshotHarnessTests {
         case restoredDraft = "Loopflow.SessionChatView · Restored draft"
         case sentDraft = "Loopflow.SessionChatView · Draft sent on another device"
         case picker = "Loopflow.HarnessModelPicker"
-        case taskRows = "Loopflow.TaskRow + Loopflow.StateView"
+        case workListRows = "LoopflowMobile.WorkListRow + LoopflowDesign.StateView"
         case checkpoint = "Loopflow.SessionChatView · Checkpoint"
         case pageCard = "Loopflow.SessionChatView · Review page"
         case pinnedDiff = "Loopflow.SessionChatView · Pinned range note"
         case provenance = "Loopflow.SessionChatView · Turn provenance"
         case settings = "LoopflowMac.SettingsWindow"
         case themeEditor = "LoopflowMac.SettingsWindow · Theme editor"
+        case themeEditorErrors = "LoopflowMac.SettingsWindow · Theme editor errors"
+        case themeFailures = "LoopflowMac.SettingsWindow · Theme failures"
         case themeProblems = "LoopflowMac.SettingsWindow · Theme problems"
         case themeBanner = "LoopflowMac.WorkWindowView · Theme problems"
         case fileAccess = "LoopflowMac.SettingsWindow · Machines"
         case files = "LoopflowMac.WorkWindowView · Files"
-        case fileRecovery = "LoopflowMac.WorkSourceView · Incomplete save"
+        case workNoticeRefusal = "LoopflowMac.WorkWindowView · Refused completion"
+        case memorySave = "LoopflowMac.WorkMemoryView · Unconfirmed save"
+        case fileSource = "LoopflowMac.WorkSourceView"
         case fresh = "LoopflowMac.WorkWindowView · Fresh repository"
         case live = "LoopflowMac.WorkWindowView · Live workspace"
         case kickoff = "LoopflowMac.WorkWindowView · Kickoff"
@@ -126,6 +131,10 @@ struct OffscreenSnapshotHarnessTests {
         case land = "LoopflowMac.WorkWindowView · Ready to land"
         case overview = "LoopflowMac.WorkWindowView · Repository Overview"
         case unboundSession = "LoopflowMac.WorkWindowView · Unbound Session"
+        case unboundSessionFile = "LoopflowMac.WorkWindowView · Unbound Session File"
+        case unboundSessionBrief = "LoopflowMac.WorkWindowView · Unbound Session Brief"
+        case boundSessionPage = "LoopflowMac.WorkWindowView · Bound Session in Unbound Workspace"
+        case crossBoundSessionPage = "LoopflowMac.WorkWindowView · Cross-bound Session page"
         case review = "LoopflowMac.WorkWindowView · Review"
         case reviewRevert = "LoopflowMac.WorkWindowView · Review revert"
         case reviewEmpty = "LoopflowMac.WorkWindowView · Empty Review"
@@ -138,10 +147,15 @@ struct OffscreenSnapshotHarnessTests {
         case queuedCheckpointTUI = "LoopflowMac.WorkWindowView · Queued notes and checkpoint in TUI"
         case routingFailure = "LoopflowMac.WorkRoutingMatrixView · Routing and spend unavailable"
         case paneFailures = "LoopflowMac.WorkWorkflowView + WorkShellDockView · Unavailable"
+        case sessionTerminalFailure = "LoopflowMac.WorkPage · Terminal unavailable"
         case sessionFailure = "LoopflowMac.WorkPage · Session feed and viewer failures"
         case shellCloseFailure = "LoopflowMac.WorkShellDockView · Unconfirmed closure"
         case staleTUI = "LoopflowMac.WorkWindowView · Reconnecting Session"
+        case disconnectedTUI = "LoopflowMac.WorkWindowView · Disconnected Session"
+        case disconnectedEndTUI = "LoopflowMac.WorkWindowView · Session terminal ended while disconnected"
         case staleShell = "LoopflowMac.WorkWindowView · Reconnecting Shell"
+        case replacedTUI = "LoopflowMac.WorkWindowView · Replaced Session terminal"
+        case endedTUI = "LoopflowMac.WorkWindowView · Ended Session"
         case endedShell = "LoopflowMac.WorkWindowView · Ended Shell"
         case staleChanges = "LoopflowMac.WorkWindowView · Cached Changes"
         case shell = "LoopflowMac.WorkWindowView · Shell"
@@ -173,7 +187,9 @@ struct OffscreenSnapshotHarnessTests {
         var stage: WorkflowStage? {
             switch scene {
             case .fresh: .fresh
-            case .work, .themeBanner, .indexAll, .repoScope, .workScope, .nestedScope, .collapsedScope, .workArea, .live, .files, .palette, .shell, .staleShell, .endedShell, .staleTUI: .live
+            case .work, .workNoticeRefusal, .themeBanner, .indexAll, .repoScope, .workScope, .nestedScope, .collapsedScope, .workArea,
+                 .live, .files, .palette, .shell, .staleShell, .endedShell, .staleTUI, .disconnectedTUI,
+                 .disconnectedEndTUI, .replacedTUI, .endedTUI: .live
             case .kickoff, .clean: .kickoff
             case .changes, .workflow, .review, .reviewRevert, .staleChanges, .queuedCheckpointTUI: .review
             case .reviewEmpty, .queuedTUI: .live
@@ -240,10 +256,15 @@ struct OffscreenSnapshotHarnessTests {
             desktop(.changes, WorkflowStage.review.rawValue),
             desktop(.land, WorkflowStage.land.rawValue),
             desktop(.files, "work-files"),
-            Surface(group: "desktop", name: "file-recovery", scene: .fileRecovery, viewports: [("narrow", 560, 520)]),
+            Surface(group: "desktop", name: "memory-save", scene: .memorySave, viewports: [("sheet", 620, 560)]),
+            Surface(group: "desktop", name: "file-source", scene: .fileSource, viewports: [("narrow", 560, 520)]),
             desktop(.workflow, "work-workflow", .narrow),
             desktop(.overview, "work-overview"),
             desktop(.unboundSession, "work-unbound-session"),
+            desktop(.unboundSessionFile, "work-unbound-session-file"),
+            desktop(.unboundSessionBrief, "work-unbound-session-brief"),
+            desktop(.boundSessionPage, "work-bound-session-unbound-workspace"),
+            desktop(.crossBoundSessionPage, "work-cross-bound-session-page"),
             Surface(group: "desktop", name: "work-review", scene: .review,
                     viewports: WorkWindowViewport.allCases.map(\.dimensions)),
             Surface(group: "desktop", name: "work-review-revert", scene: .reviewRevert,
@@ -256,6 +277,11 @@ struct OffscreenSnapshotHarnessTests {
             desktop(.queuedTUI, "tui-queued-notes"),
             desktop(.queuedCheckpointTUI, "tui-queued-notes-checkpoint"),
             desktop(.staleTUI, "stale-tui"),
+            desktop(.disconnectedTUI, "disconnected-tui"),
+            Surface(group: "desktop", name: "disconnected-end-tui", scene: .disconnectedEndTUI,
+                    viewports: WorkWindowViewport.allCases.map(\.dimensions)),
+            desktop(.replacedTUI, "replaced-tui"),
+            desktop(.endedTUI, "ended-tui"),
             desktop(.staleShell, "stale-shell"),
             desktop(.endedShell, "ended-shell"),
             desktop(.staleChanges, "stale-changes")
@@ -270,6 +296,8 @@ struct OffscreenSnapshotHarnessTests {
         static let detailed = [
             mobileChat, work, settings,
             Surface(group: "desktop", name: "settings-theme-editor", scene: .themeEditor, viewports: settings.viewports),
+            Surface(group: "desktop", name: "settings-theme-editor-errors", scene: .themeEditorErrors, viewports: settings.viewports),
+            Surface(group: "desktop", name: "settings-theme-failures", scene: .themeFailures, viewports: settings.viewports),
             desktop(.themeBanner, "theme-banner", .narrow),
             Surface(group: "desktop", name: "theme-problems", scene: .themeProblems, viewports: [("window", 960, 1840)]),
             Surface(group: "desktop", name: "chat-restored-draft", scene: .restoredDraft, viewports: [("narrow", 520, 720)]),
@@ -277,8 +305,10 @@ struct OffscreenSnapshotHarnessTests {
         ] + portfolio + repositories + refusals + cards + companion
         static let all = detailed + [
             workArea,
+            Surface(group: "desktop", name: "work-notice-refusal", scene: .workNoticeRefusal, viewports: [("narrow", 840, 560)]),
             Surface(group: "desktop", name: "routing-failure", scene: .routingFailure, viewports: [("pane", 440, 380)]),
             Surface(group: "desktop", name: "pane-failures", scene: .paneFailures, viewports: [("pane", 440, 560)]),
+            Surface(group: "desktop", name: "session-terminal-failure", scene: .sessionTerminalFailure, viewports: [("pane", 640, 620)]),
             Surface(group: "desktop", name: "session-failure", scene: .sessionFailure, viewports: [("pane", 640, 620)]),
             Surface(group: "desktop", name: "shell-close-failure", scene: .shellCloseFailure, viewports: [("pane", 640, 260)]),
             Surface(group: "desktop", name: "file-access", scene: .fileAccess,
@@ -289,7 +319,7 @@ struct OffscreenSnapshotHarnessTests {
             Surface(group: "desktop", name: "switcher", scene: .picker,
                     viewports: [("popover", 360, 520), ("filter", 360, 520)]),
             Surface(group: "mobile", name: "switcher", scene: .picker, viewports: phoneViewport),
-            Surface(group: "mobile", name: "task-rows", scene: .taskRows, viewports: phoneViewport)
+            Surface(group: "mobile", name: "work-list-rows", scene: .workListRows, viewports: phoneViewport)
         ]
     }
 
@@ -378,7 +408,9 @@ struct OffscreenSnapshotHarnessTests {
         var snapshots = previous
         let reviewPage = Surface.reviewPages.contains { $0.scene == surface.scene }
         let includePage = reviewPage || surface.stage != nil
-            || [.overview, .unboundSession, .reviewUnavailable, .sessionFailure, .shellCloseFailure].contains(surface.scene)
+            || [.overview, .unboundSession, .unboundSessionFile, .unboundSessionBrief, .boundSessionPage,
+                .crossBoundSessionPage, .reviewUnavailable,
+                .sessionFailure, .sessionTerminalFailure, .shellCloseFailure].contains(surface.scene)
         try await WorkWindowSnapshotFixture.use(includePage: includePage, stage: surface.stage) { fixture in
             if let checkout = surface.checkout {
                 try await fixture.seedCheckouts(local: checkout.local, peer: checkout.peer, foundAt: checkout.foundAt)
@@ -396,22 +428,52 @@ struct OffscreenSnapshotHarnessTests {
                 fixture.page?.navigate(to: .init(place: .portfolio))
             case .changes, .queuedTUI, .queuedCheckpointTUI:
                 try await fixture.seedNotes(surface.scene)
+            case .workNoticeRefusal:
+                let window = try #require(fixture.page)
+                let transport = try #require(window.store.transport as? WorkFixtureTransport)
+                let id = try #require(window.store.projection.workID(for: window.canvas))
+                await transport.handleTriageWrites { _, work in
+                    throw RegistryQueryError("\(work.rawValue) has open children; pass --children rehome or --children abandon")
+                }
+                await window.triage(.complete, works: [id])
             case .shellCloseFailure:
                 let window = try #require(fixture.page)
                 let transport = try #require(window.store.transport as? WorkFixtureTransport)
                 let checkout = try #require(window.store.projection.checkouts(for: window.canvas).first)
                 window.openShell(in: checkout)
                 let dock = try #require(window.shellDock)
-                await transport.failShellClose(ServerError(code: "unavailable", message: "transport: connection lost", data: .null))
+                await transport.failShellClose(ServerError(code: "outcome_unknown", failure: .sentence("Inspect the shell before retrying.", machine: "transport: connection lost"), data: .null))
                 await dock.close(dock.selected)
             case .overview:
                 let window = try #require(fixture.page)
                 let repository = try #require(window.store.projection.catalog.first { $0.work.isRepository })
                 window.navigate(to: .init(place: .work(repository.id), target: .brief))
-            case .unboundSession:
+            case .unboundSession, .unboundSessionFile, .unboundSessionBrief, .boundSessionPage, .crossBoundSessionPage:
                 let window = try #require(fixture.page)
+                let transport = try #require(window.store.transport as? WorkFixtureTransport)
                 let session = try #require(window.store.projection.unboundSessions.first)
-                window.navigate(to: .init(place: .session(machineId: session.machine, id: session.value.id), target: .brief))
+                let checkout = try #require(window.store.projection.unboundWorkspaces.first { $0.machine == session.machine })
+                if surface.scene == .unboundSessionBrief || surface.scene == .crossBoundSessionPage {
+                    let owner = try #require(window.companionWork)
+                    try await transport.reportWorkspace(checkout.value, on: session.machine, for: owner)
+                }
+                let place = ViewAddress.Place.session(machineId: session.machine, id: session.value.id)
+                try await transport.setSessionWorkspace(checkout.value.id, for: session.value.id, on: session.machine)
+                try await awaitWorkChange { window.store.projection.session(place)?.value.workspaceId == checkout.value.id }
+                if surface.scene == .boundSessionPage || surface.scene == .crossBoundSessionPage {
+                    let task = surface.scene == .boundSessionPage ? window.companionWork
+                        : window.store.projection.catalog.first { $0.work.shortName == "fixture-4" }?.id
+                    let sessionWork = try #require(task)
+                    try await transport.bindSession(session.value.id, on: session.machine, to: sessionWork)
+                    try await awaitWorkChange { window.store.projection.workID(for: place) == sessionWork }
+                }
+                let target: ViewAddress.Target = switch surface.scene {
+                case .unboundSessionBrief: .brief
+                case .unboundSessionFile: .file(machineId: session.machine, workspace: checkout.value.id,
+                                                path: CompanionFixture.path, line: 3, revision: nil)
+                default: .files
+                }
+                window.navigate(to: .init(place: place, target: target))
             case .review, .reviewRevert, .reviewEmpty, .reviewUnavailable:
                 try await fixture.seedReview(surface.scene)
             case .repoScope, .workScope, .nestedScope, .collapsedScope:
@@ -477,20 +539,27 @@ struct OffscreenSnapshotHarnessTests {
                 }
                 for theme in themes {
                     let bitmap: NSBitmapImageRep
-                    if let peer {
+                    if surface.scene == .sessionTerminalFailure {
+                        let window = try #require(fixture.page)
+                        let transport = try #require(window.store.transport as? WorkFixtureTransport)
+                        let message = "relay: dial tcp: refused"
+                        let page = try await failedSessionTerminal(window, transport, message: message)
+                        bitmap = try await renderMounted(page, press: nil, visible: message, size: size,
+                                                         theme: theme, density: density, alsoVisible: "Reattach")
+                    } else if let peer {
                         bitmap = try await reviewSnapshot(surface.scene, peer: peer, size: size, theme: theme, density: density)
                     } else if let refusal {
                         bitmap = try await renderMounted(refusal.view.padding(Spacing.md), press: nil,
                                                          visible: refusal.visible, size: size, theme: theme,
                                                          density: density, alsoVisible: "Dismiss")
-                    } else if surface.scene == .fileRecovery {
-                        let message = "Incomplete save. Inspect retained files before continuing."
+                    } else if surface.scene == .memorySave {
+                        bitmap = try await memorySave(size: size, theme: theme, density: density)
+                    } else if surface.scene == .fileSource {
                         let files = WorkspaceAddress(workspace: CompanionFixture.workspace, machine: CompanionFixture.machine)
-                        let view = WorkSourceView(files: files, query: CompanionFixture.query(recovery: message),
+                        let view = WorkSourceView(files: files, query: CompanionFixture.query(),
                                                   path: CompanionFixture.path, line: nil, revision: nil)
-                        bitmap = try await renderMounted(view.padding(Spacing.md), press: nil, visible: message,
-                                                         size: size, theme: theme, density: density,
-                                                         alsoVisible: "import Foundation")
+                        bitmap = try await renderMounted(view.padding(Spacing.md), press: nil, visible: "import Foundation",
+                                                         size: size, theme: theme, density: density)
                     } else if let checkout = surface.checkout {
                         let view = RepositoriesWindowView(store: try #require(fixture.repositories),
                                                           settings: .constant(.init()))
@@ -499,7 +568,7 @@ struct OffscreenSnapshotHarnessTests {
                     } else if let card = try await Fixtures.card(for: surface.scene) {
                         bitmap = try await renderMounted(card.view, press: card.press, visible: card.visible,
                                                          size: size, theme: theme, density: density, alsoVisible: card.alsoVisible)
-                    } else if [.settings, .themeEditor, .themeProblems, .themeBanner].contains(surface.scene) {
+                    } else if [.settings, .themeEditor, .themeEditorErrors, .themeFailures, .themeProblems, .themeBanner].contains(surface.scene) {
                         bitmap = try await appearanceSnapshot(surface.scene, fixture: fixture, size: size, theme: theme, density: density)
                     } else if surface.scene == .indexAll {
                         let view = WorkWindowView(window: try #require(fixture.page))
@@ -517,13 +586,32 @@ struct OffscreenSnapshotHarnessTests {
                             press: nil, visible: "api, north/api", size: size, theme: theme, density: density,
                             alsoVisible: "api, south/api")
                         workWindow.switcher.cancel()
-                    } else if [.overview, .unboundSession].contains(surface.scene) {
+                    } else if [.unboundSessionBrief, .boundSessionPage, .crossBoundSessionPage].contains(surface.scene) {
+                        let window = try #require(fixture.page)
+                        await fixture.seedTranscripts(in: window, transcript: CompanionFixture.pageTranscript)
+                        if surface.scene == .boundSessionPage {
+                            bitmap = try await renderMounted(WorkWindowView(window: window), press: "Open full page",
+                                visible: "Two viewers", size: size, theme: theme, density: density, capture: capturePage)
+                        } else if surface.scene == .crossBoundSessionPage {
+                            // All themes share the same queue. A second press would deselect the option.
+                            bitmap = try await renderMounted(WorkWindowView(window: window),
+                                press: theme.name == themes.first?.name ? "Two viewers" : nil,
+                                visible: "Open", size: size, theme: theme, density: density, alsoVisible: "Two viewers")
+                        } else {
+                            bitmap = try await renderMounted(WorkWindowView(window: window), press: nil,
+                                visible: "Two viewers", size: size, theme: theme, density: density, alsoVisible: "Workspace")
+                        }
+                    } else if [.overview, .unboundSession, .unboundSessionFile].contains(surface.scene) {
                         let window = try #require(fixture.page)
                         await fixture.seedTranscripts(in: window)
-                        let repository = surface.scene == .overview
+                        let companion = switch surface.scene {
+                        case .overview: "Review"
+                        case .unboundSessionFile: "import Foundation"
+                        default: "README.md"
+                        }
                         bitmap = try await renderMounted(WorkWindowView(window: window),
-                            press: nil, visible: repository ? "Overview" : "Brief", size: size,
-                            theme: theme, density: density, alsoVisible: repository ? "Review" : "Files")
+                            press: nil, visible: surface.scene == .overview ? "Overview" : "Brief", size: size,
+                            theme: theme, density: density, alsoVisible: companion)
                     } else if [.agents, .agentsExpanded, .children].contains(surface.scene) {
                         let workWindow = try #require(fixture.page)
                         await fixture.seedTranscripts(in: workWindow)
@@ -552,7 +640,9 @@ struct OffscreenSnapshotHarnessTests {
                             press: reverting ? "Revert…" : nil, visible: visible, size: size, theme: theme,
                             density: density, alsoVisible: showsList ? "Landed" : nil,
                             capture: page ? capturePage : reverting ? captureRevert : nil)
-                    } else if [.queuedTUI, .queuedCheckpointTUI, .staleTUI, .staleShell, .endedShell, .staleChanges].contains(surface.scene) {
+                    } else if [.queuedTUI, .queuedCheckpointTUI, .staleTUI, .disconnectedTUI,
+                               .disconnectedEndTUI, .replacedTUI, .endedTUI, .staleShell, .endedShell,
+                               .staleChanges].contains(surface.scene) {
                         bitmap = try await connectionSnapshot(surface.scene, fixture: fixture, size: size, theme: theme, density: density)
                     } else if let stage = surface.stage, surface.scene != .workArea {
                         let workWindow = try #require(fixture.page)
@@ -564,7 +654,8 @@ struct OffscreenSnapshotHarnessTests {
                             if surface.scene == .shell { try? GhosttyManager.shared.applyTheme(previousTheme) }
                         }
                         switch surface.scene {
-                        case .work, .repoScope, .workScope, .nestedScope, .collapsedScope, .fresh, .live, .kickoff, .land:
+                        case .work, .workNoticeRefusal, .repoScope, .workScope, .nestedScope, .collapsedScope,
+                             .fresh, .live, .kickoff, .land:
                             workWindow.showCompanion(.brief)
                             visible = stage.brief
                         case .clean: workWindow.showCompanion(.changes); visible = "No changes"
@@ -583,10 +674,14 @@ struct OffscreenSnapshotHarnessTests {
                         case .workflow: workWindow.showCompanion(.workflow); visible = "Earlier workflows"
                         default: throw RegistryQueryError("Unknown Companion scene")
                         }
+                        let alsoVisible: String? = switch surface.scene {
+                        case .changes, .land: stage.question
+                        case .workNoticeRefusal: try #require(workWindow.notices.event?.text)
+                        default: nil
+                        }
                         bitmap = try await renderMounted(WorkWindowView(window: workWindow),
                             press: nil, visible: visible, size: size, theme: theme, density: density,
-                            openPalette: openPalette,
-                            alsoVisible: surface.scene == .changes || surface.scene == .land ? stage.question : nil)
+                            openPalette: openPalette, alsoVisible: alsoVisible)
                         if surface.scene == .palette { workWindow.switcher.cancel() }
                         if surface.scene == .shell { workWindow.toggleShell() }
                     } else {
@@ -622,7 +717,10 @@ struct OffscreenSnapshotHarnessTests {
         }
         declaration["value"] = choice
         declaration["entries"] = [["path": ["theme"], "value": choice]]
-        let appearance = AppearanceStore(paths: paths, systemDark: theme.isDark)
+        let location = ServerLocation(startsServer: false) { _ in
+            #"{"socket":"/fixture","ready":false,"error":"Connection refused"}"#
+        }
+        let appearance = AppearanceStore(paths: paths, systemDark: theme.isDark, location: location)
         let data = try JSONSerialization.data(withJSONObject: declaration)
         appearance.apply(try JSONDecoder().decode(ThemeDeclaration.self, from: data))
         if scene == .themeBanner {
@@ -634,6 +732,30 @@ struct OffscreenSnapshotHarnessTests {
         }
         let settings = SettingsWindow(navigation: .constant(SettingsNavigation(pane: .appearance)),
                                       appearance: appearance, checkout: nil)
+        if scene == .themeFailures {
+            await appearance.reload()
+            await appearance.selectTheme("Nope", notices: NoticeCenter(), manager: nil)
+            let guidance = "Loopflow's server isn't running. Open Loopflow, or run lf install server."
+            return try await renderMounted(settings, press: nil, visible: guidance, size: size,
+                                           theme: theme, density: density, alsoVisible: "No theme named “Nope”.", capture: { host in
+                try await host.expectMachineError("Connection refused")
+                return try OffscreenSnapshot.bitmap(of: host)
+            })
+        }
+        if scene == .themeEditorErrors {
+            appearance.editTheme { palette, terminal in
+                terminal.cursorText = terminal.cursor
+                palette.diffRemoved = palette.text
+            }
+            let errors = appearance.draftErrors
+            try #require(errors.first?.hasPrefix("Terminal cursor text on cursor ") == true)
+            try #require(errors.contains { $0.hasPrefix("App ") })
+            return try await renderMounted(settings, press: nil, visible: "Theme cannot be applied", size: size,
+                                           theme: theme, density: density, capture: { host in
+                try await host.expectMachineError(errors.joined(separator: "\n"))
+                return try OffscreenSnapshot.bitmap(of: host)
+            })
+        }
         if scene == .themeEditor {
             appearance.customize()
             // Accessibility exposes the picker labels before the disclosure finishes opening.
@@ -707,7 +829,7 @@ struct OffscreenSnapshotHarnessTests {
         let id = "session_work_fixture"
         let selection = ViewAddress.Place.session(machineId: studio, id: id)
         window.navigate(to: .init(place: selection))
-        await transport.failViewerLaunch(ServerError(code: "unavailable", message: "Ghostty is not installed.", data: .null))
+        await transport.failViewerLaunch(ServerError(code: "unavailable", failure: .sentence("Ghostty is not installed."), data: .null))
         let page = WorkPage(window: window, selection: selection)
         let (panel, host) = CompanionFixture.mount(
             OffscreenSnapshot.themed(page, size: size, theme: try #require(themes.first), density: density),
@@ -717,7 +839,8 @@ struct OffscreenSnapshotHarnessTests {
             panel.layoutIfNeeded()
             return await transport.hasSessionFeed(id, on: studio)
         }
-        await transport.finishSessionFeed(id, on: studio, throwing: RegistryQueryError(machine: "transport: stream reset"))
+        await transport.finishSessionFeed(id, on: studio, throwing: RegistryQueryError(
+            "The Machine closed this Session’s feed.", machine: "transport: stream reset"))
         try await host.waitForAX("Session “Fixture Work 4” unavailable")
         try await host.waitForAX("Retry")
         try await OpenViewerMenu().select(in: host)
@@ -785,11 +908,15 @@ struct OffscreenSnapshotHarnessTests {
         let previous = manager.theme
         try manager.applyTheme(theme)
         defer { try? manager.applyTheme(previous) }
-        let socket = fixture.directory.appendingPathComponent("socket")
-        let waitForExit = scene == .endedShell
-            ? "while [ -e \(shellEscape(socket.path)) ]; do sleep 0.05; done"
-            : "exec /bin/cat"
-        let isTUI = queued || scene == .staleTUI
+        let exit: (close: ServerConnectionReading.Close?, message: String, action: String?)? = switch scene {
+        case .disconnectedTUI: (nil, "Terminal disconnected.", "Reattach")
+        case .disconnectedEndTUI: (nil, "Session terminal ended while disconnected; reattach to continue.", "Reattach")
+        case .replacedTUI: (.replaced, "Session terminal replaced; reattach by Session.", "Reattach")
+        case .endedTUI: (.finished, "Session ended.", nil)
+        case .endedShell: (.retired, "Shell ended", "New shell")
+        default: nil
+        }
+        let isTUI = scene != .staleShell && scene != .endedShell
         let output = isTUI ? """
             Checked the reconnect path in Sources/Transport.swift.
 
@@ -804,16 +931,13 @@ struct OffscreenSnapshotHarnessTests {
             ✔ Failed writes keep the draft
             ✔ 2 tests passed
             """
-        let script = """
-            printf '%s' "$LF_SERVER_STATUS" > \(shellEscape(socket.path))
-            printf '\\n\\n%s\\n' \(shellEscape(output))
-            \(waitForExit)
-            """
+        let script = fixture.relayScript(output, exits: exit != nil)
         let id: TerminalIdentity
         if isTUI {
             await transport.setSessionScript(script)
             let address = try #require(deck.existingPanes(for: workWindow.canvas)?.focused)
             deck.setMode(.tui, for: address, model: nil)
+            workWindow.noteFocus(.terminal(address), on: workWindow.canvas)
             id = .session(address.id, machineId: address.machine)
         } else {
             await transport.setShellScript(script)
@@ -824,18 +948,14 @@ struct OffscreenSnapshotHarnessTests {
         }
         let view = deck.surfaces.view(for: id)
         defer { deck.surfaces.release(id) }
-        let visible = queued ? line : (isTUI ? WorkflowStage.live.brief : "Workspace shell")
+        let visible = queued ? line : (isTUI ? "TUI" : "Workspace shell")
         return try await renderMounted(window, press: nil, visible: visible,
                                        size: size, theme: theme, density: density, capture: { host in
             let lastLine = try #require(output.components(separatedBy: "\n").last)
-            try await waitForTerminal(view, timeout: .seconds(5)) {
+            let relay = try await fixture.connectRelay(to: view, showing: lastLine, timeout: .seconds(5)) {
                 host.layoutSubtreeIfNeeded()
-                return terminalViewport(view).contains(lastLine)
             }
-            let relay = try ServerConnectionTests.Relay(path: String(contentsOf: socket, encoding: .utf8))
             defer { withExtendedLifetime(relay) {} }
-            try relay.publish(generation: 1, state: "connected")
-            try await waitForTerminal(view) { view.connectionAcceptsInput }
             if queued {
                 try await host.waitForAX("2 notes ready for your next message")
                 let insert = try await host.waitForAX("Insert")
@@ -845,14 +965,17 @@ struct OffscreenSnapshotHarnessTests {
                 try #require(view.connectionBar.isHidden)
                 return try composited(await terminalImage(view), over: view, in: host)
             }
-            if scene == .endedShell {
-                try relay.write(ServerConnectionTests.Relay.reading(generation: 2, state: "ended",
-                    nativeReady: false, message: "Shell ended"))
-                try FileManager.default.removeItem(at: socket)
-                try await waitForTerminal(view) { view.childExited && view.connectionReading.state == .ended }
-                try #require(!view.retryConnection.isHidden && view.retryConnection.title == "New shell")
+            if let exit {
+                if scene != .disconnectedTUI {
+                    try relay.publish(generation: 2, state: .ended,
+                                      message: scene == .endedTUI ? nil : exit.message, close: exit.close)
+                }
+                try fixture.exitRelay()
+                try await waitForTerminal(view) { view.childExited && view.connectionLabel.stringValue == exit.message }
+                let action = view.retryConnection.isHidden ? nil : view.retryConnection.title
+                try #require(action == exit.action)
             } else {
-                try relay.publish(generation: 2, state: "reconnecting", nativeReady: false)
+                try relay.publish(generation: 2, state: .reconnecting, nativeReady: false)
                 try await waitForTerminal(view) { view.connectionReading.state == .reconnecting }
             }
             host.layoutSubtreeIfNeeded()
@@ -877,10 +1000,13 @@ struct OffscreenSnapshotHarnessTests {
             let pixels = CIImage(ioSurface: IOSurfaceRef(frame))
             guard let image = Self.renderer.createCGImage(pixels, from: pixels.extent) else { return false }
             let bitmap = NSBitmapImageRep(cgImage: image)
-            let background = bitmap.colorAt(x: 0, y: 0)
-            // Look past the cursor column for ink in the body of the fixture.
+            // A partially drawn frame can contain two background shades.
+            // Look for text contrast past the cursor column.
             for y in stride(from: 40, to: bitmap.pixelsHigh, by: 3) {
-                for x in stride(from: 50, to: min(bitmap.pixelsWide, 300), by: 5) where bitmap.colorAt(x: x, y: y) != background {
+                guard let background = bitmap.colorAt(x: 0, y: y)?.usingColorSpace(.sRGB) else { continue }
+                for x in stride(from: 50, to: min(bitmap.pixelsWide, 300), by: 5) {
+                    guard let pixel = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                          abs(pixel.brightnessComponent - background.brightnessComponent) > 0.2 else { continue }
                     rendered = image
                     return true
                 }
@@ -888,6 +1014,42 @@ struct OffscreenSnapshotHarnessTests {
             return false
         }
         return NSImage(cgImage: try #require(rendered), size: view.bounds.size)
+    }
+
+    private func memorySave(size: NSSize, theme: ThemeDefinition, density: InterfaceDensity) async throws -> NSBitmapImageRep {
+        let guidance = "The request may have gone through. Inspect the affected work before retrying."
+        let diagnostic = "database is locked"
+        let note = "Check the deployment log before restarting the service."
+        let query = RegistryQuery(change: { _, _ in
+            throw ServerError(code: "outcome_unknown", failure: .sentence(guidance, machine: diagnostic), data: .null)
+        }, subscribeRead: { _ in
+            let feed = AsyncThrowingStream<ServerSubscriptionUpdate, any Error>.makeStream()
+            @Sendable func publish(_ entries: String) {
+                feed.continuation.yield(.reading(ReadOutput("""
+                    {"answers":null,"unavailable":null,"read_at":null,
+                     "body":{"selected":"task_probe","entries":[\(entries)],"hub":null,"plan_error":null}}
+                    """)))
+            }
+            publish("")
+            return ServerWatch(updates: feed.stream, checkpoint: { _ in
+                publish("""
+                    {"id":"note","owner":"task_probe","owner_name":"Release checklist","body":"\(note)",
+                     "source":"manual","created_at":1,"updated_at":1,"retired_at":null}
+                    """)
+            }, cancel: { feed.continuation.finish() })
+        })
+        let view = WorkMemoryView(repository: WorkId("repo_demo"), work: WorkId("task_probe"),
+                                  name: "Release checklist", query: query)
+            .transaction { $0.disablesAnimations = true }
+        return try await renderMounted(view, press: nil, visible: "Add note",
+                                       size: size, theme: theme, density: density, capture: { host in
+            try await host.submitMemoryNote(note)
+            try await host.waitForAX("Note may not have been saved. \(guidance)")
+            try await host.waitForAX(diagnostic)
+            try await host.waitForAX("Local · Release checklist")
+            #expect(host.memoryEditor?.string == note)
+            return try OffscreenSnapshot.bitmap(of: host)
+        })
     }
 
     private func renderMounted(_ view: some View, press: String?, visible label: String, size: NSSize, theme: ThemeDefinition,
@@ -941,7 +1103,7 @@ struct OffscreenSnapshotHarnessTests {
     @MainActor
     fileprivate struct Fixtures {
         private static let liveTail = [
-            "Test Case 'TaskRowStatusTests.testWaiting' started.",
+            "Test Case 'WorkListRowStatusTests.testWaiting' started.",
             "Checking the waiting reason on the Task row…",
         ]
 
@@ -963,7 +1125,7 @@ struct OffscreenSnapshotHarnessTests {
             case .fileAccess:
                 try machines(viewport)
             case .shortcuts: KeyboardShortcutsView()
-            case .taskRows: mobileTaskRows()
+            case .workListRows: mobileWorkListRows()
             default: EmptyView()
             }
         }
@@ -993,7 +1155,7 @@ struct OffscreenSnapshotHarnessTests {
             }
             let request = item(0, .request(from: .person, body: ChatText("Review the waiting status on the Task row.")))
             func make(_ items: [ChatItem], checkpoint: Checkpoint? = nil, provenance: TranscriptTurnProvenance? = nil,
-                      page: TaskFileSnapshot? = nil, interval: SessionTurnDiff? = nil, patch: TaskDiffSnapshot? = nil,
+                      page: WorkspaceFileSnapshot? = nil, interval: SessionTurnDiff? = nil, patch: TaskDiffSnapshot? = nil,
                       press: String? = nil, visible: String, alsoVisible: String? = nil) -> CardFixture {
                 let turn = ChatTurn(key: request.key, conversation: conversation, state: .ended,
                                     items: items, provenance: provenance)
@@ -1003,13 +1165,12 @@ struct OffscreenSnapshotHarnessTests {
                 let actions = SessionChatActions(
                     steer: { _, _, _ in throw CancellationError() },
                     loadEarlier: {}, loadMore: { _ in }, retry: {}, openPullRequest: { _ in }, openLink: { _ in },
-                    readPage: page.map { file in
-                        { path, maxBytes in
+                    pages: page.map { file in
+                        ChatPages(comments: comments, read: { path, maxBytes in
                             #expect(path == file.path && maxBytes == 262_144)
                             return file
-                        }
+                        }, open: { _ in })
                     },
-                    openPage: { _ in },
                     readTurnDiffs: interval.map { interval in { [interval] } },
                     readPatch: patch.map { patch in { _, _ in patch } }
                 )
@@ -1030,7 +1191,7 @@ struct OffscreenSnapshotHarnessTests {
                 let text = "Show the reason beside the Task title."
                 let draft = ChatDraft(text: text, attachments: [
                     .quote(text: quote, source: message.key),
-                    .shell(command: "git status --short", output: " M TaskRow.swift", exitCode: 0, truncated: false)
+                    .shell(command: "git status --short", output: " M WorkListRow.swift", exitCode: 0, truncated: false)
                 ])
                 let id = "snapshot-draft"
                 model.restoreDraft(draft, id: id, confirmed: true)
@@ -1078,13 +1239,12 @@ struct OffscreenSnapshotHarnessTests {
                     }]}
                     </script>
                     """
-                let file = TaskFileSnapshot(recoveries: [], issueIdentifier: "LOO-1", taskId: "snapshot",
-                                            path: path, content: html, data: nil, state: .text,
-                                            revision: "snapshot", readOnlyReason: nil, sizeBytes: UInt64(html.utf8.count))
+                let file = WorkspaceFileSnapshot(path: path, content: html, data: nil, state: .text,
+                                                 revision: "snapshot", readOnlyReason: nil, sizeBytes: UInt64(html.utf8.count))
                 let page = try #require(ReviewPage.read(file))
                 comments.syncPage(path: path, buildID: page.buildId, state: .object([:]),
                                   items: ["#1 [Iterate] Task row — keep the reason beside the title"],
-                                  composites: [PageComposite(name: "task-row-marked.png", data: Data(count: 184_000))])
+                                  composites: [PageComposite(name: "work-list-row-marked.png", data: Data(count: 184_000))])
                 comments.select(["row"], for: try #require(page.controls.first), on: page)
                 let command = item(1, .tool(name: "exec", effect: .runs, status: .completed,
                     subject: .init(kind: .command, text: "lf page show \(path)"),
@@ -1092,11 +1252,11 @@ struct OffscreenSnapshotHarnessTests {
                 return make([request, command], page: file, visible: "Open full page")
 
             case .pinnedDiff:
-                let path = "TaskRow.swift"
+                let path = "WorkListRow.swift"
                 let rawPatch = """
-                    diff --git a/TaskRow.swift b/TaskRow.swift
-                    --- a/TaskRow.swift
-                    +++ b/TaskRow.swift
+                    diff --git a/\(path) b/\(path)
+                    --- a/\(path)
+                    +++ b/\(path)
                     @@ -24,2 +24,3 @@
                     -let subtitle = task.status
                     +let subtitle = task.waitingReason
@@ -1212,22 +1372,22 @@ struct OffscreenSnapshotHarnessTests {
                         .message(body: ChatText("The row shows the waiting reason beside the Task title.")),
                         command("swift test --filter SidebarStatus", status: .failed,
                                 output: "No tests matched SidebarStatus."),
-                        command("swift test --filter TaskRowStatusTests", status: running ? .running : .completed)
+                        command("swift test --filter WorkListRowStatusTests", status: running ? .running : .completed)
                     ])
                 ])
         }
 
-        private func mobileTaskRows() -> some View {
+        private func mobileWorkListRows() -> some View {
             VStack(alignment: .leading, spacing: Spacing.lg) {
-                TaskRow(id: "running", title: "Show why a Task is waiting", identifier: "LOO-1",
-                        status: .execution(word: "Working", mark: .hollow, sentence: nil), auto: true)
-                TaskRow(id: "ready", title: "Keep the row's reason on a narrow phone, even when it is long",
-                        identifier: "LOO-2", status: .execution(word: "Waiting", mark: .filled(.warning), sentence: nil))
-                TaskRow(id: "unavailable", title: "Open a Task another Machine owns", identifier: "LOO-3",
-                        status: .unavailable("Its Machine is unreachable"))
-                TaskRow(id: "failed", title: "Verify the release build", identifier: "LOO-4",
-                        status: .execution(word: "Failed", mark: .filled(.failure), sentence: "Gate failed."))
-                TaskRow(id: "idle", title: "Update the setup guide", identifier: "LOO-5", status: nil)
+                WorkListRow(id: "running", title: "Show why a Task is waiting", identifier: "LOO-1",
+                            status: .execution(word: "Working", mark: .hollow, sentence: nil), auto: true)
+                WorkListRow(id: "ready", title: "Keep the row's reason on a narrow phone, even when it is long",
+                            identifier: "LOO-2", status: .execution(word: "Waiting", mark: .filled(.warning), sentence: nil))
+                WorkListRow(id: "unavailable", title: "Open a Task another Machine owns", identifier: "LOO-3",
+                            status: .unavailable("Its Machine is unreachable"))
+                WorkListRow(id: "failed", title: "Verify the release build", identifier: "LOO-4",
+                            status: .execution(word: "Failed", mark: .filled(.failure), sentence: "Gate failed."))
+                WorkListRow(id: "idle", title: "Update the setup guide", identifier: "LOO-5", status: nil)
                 Divider()
                 StateView("No sessions yet", sentence: "Start a conversation to work through this Task.")
             }
@@ -1536,13 +1696,41 @@ final class WorkWindowSnapshotFixture {
         try #require(comments.sent.count == 1)
     }
 
+    private var relayPath: URL { directory.appendingPathComponent("socket") }
+
+    func relayScript(_ output: String, exits: Bool = true) -> String {
+        let path = shellEscape(relayPath.path)
+        let wait = exits ? "while [ -e \(path) ]; do sleep 0.02; done" : "exec /bin/cat"
+        return """
+            printf '%s' "$LF_SERVER_STATUS" > \(path)
+            printf '\\n\\n%s\\n' \(shellEscape(output))
+            \(wait)
+            """
+    }
+
+    func connectRelay(to view: GhosttyMetalView, showing line: String, timeout: Duration = .seconds(20),
+                      layout: () -> Void) async throws -> ServerConnectionTests.Relay {
+        try await waitForTerminal(view, timeout: timeout) {
+            layout()
+            return terminalViewport(view).contains(line)
+        }
+        let relay = try ServerConnectionTests.Relay(path: String(contentsOf: relayPath, encoding: .utf8))
+        try relay.publish(generation: 1, state: .connected)
+        try await waitForTerminal(view) { view.connectionAcceptsInput }
+        return relay
+    }
+
+    func exitRelay() throws {
+        try FileManager.default.removeItem(at: relayPath)
+    }
+
     // Unmounting the last host marks cached transcripts stale. Each capture
     // starts with the same fresh reading, independent of theme or scene order.
-    func seedTranscripts(in workWindow: WorkWindow) async {
+    func seedTranscripts(in workWindow: WorkWindow, transcript: ChatTranscript? = nil) async {
         // The detached view samples Session panes before their SwiftUI tasks run.
         let deck = workWindow.deck
         let projection = workWindow.store.projection
-        let transcript = stage?.transcript ?? OffscreenSnapshotHarnessTests.Fixtures.chatTranscript(running: false)
+        let transcript = transcript ?? stage?.transcript ?? OffscreenSnapshotHarnessTests.Fixtures.chatTranscript(running: false)
         for address in projection.retainedSessions {
             let key = deck.transcriptKey(for: address, in: projection)
             await deck.transcripts.open(key, query: deck.query).model.apply(.available(transcript))

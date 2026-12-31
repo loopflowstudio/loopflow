@@ -7,10 +7,10 @@ import Testing
 struct MobileAgentsTests {
     @Test func jumpTargetsTheRowContainingTheActiveTileOrTheHeading() throws {
         let agents = try (1...4).map { try row($0, session: nil, machine: "local") }
-        #expect(agents.agentJumpTarget(active: "task_3", columns: 2) == .tiles(2))
-        #expect(agents.agentJumpTarget(active: "task_4", columns: 2) == .tiles(2))
-        #expect(agents.agentJumpTarget(active: "task_4", columns: 1) == .tiles(3))
-        #expect(agents.agentJumpTarget(active: "idle", columns: 2) == .heading)
+        #expect(agents.agentJumpTarget(active: WorkId("task_3"), columns: 2) == .tiles(2))
+        #expect(agents.agentJumpTarget(active: WorkId("task_4"), columns: 2) == .tiles(2))
+        #expect(agents.agentJumpTarget(active: WorkId("task_4"), columns: 1) == .tiles(3))
+        #expect(agents.agentJumpTarget(active: WorkId("idle"), columns: 2) == .heading)
         #expect(agents.agentJumpTarget(active: nil, columns: 2) == .heading)
     }
 
@@ -66,8 +66,8 @@ struct MobileAgentsTests {
         let live = try row(1, session: nil, machine: "local")
         let unread = MobileWorkRow(id: live.id, title: live.title, placements: live.placements, unread: "Offline")
         let unavailable = try #require(unread.status)
-        let pending = TaskRowStatus.pending("Starting")
-        let refused = TaskRowStatus.pending("Refused", reason: "Start refused")
+        let pending = WorkListRowStatus.pending("Starting")
+        let refused = WorkListRowStatus.pending("Refused", reason: "Start refused")
         #expect(unavailable.mark == .none)
         #expect(unavailable.tone == nil)
         #expect(pending.mark == .none)

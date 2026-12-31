@@ -951,7 +951,7 @@ fn existing_asana_projects_take_nested_work_by_gid() {
                 .save_work(
                     &id,
                     &[
-                        PlanField::Parent(Some(root.as_str().parse().unwrap())),
+                        PlanField::Parent(Some(WorkId::from(&root))),
                         PlanField::ShortName(Some("existing".into())),
                         PlanField::Title(Some("Retain existing Work".into())),
                     ],
@@ -983,7 +983,7 @@ fn existing_asana_projects_take_nested_work_by_gid() {
             .store
             .sqlite
             .save_work(
-                &WorkId::parse(moved.id.as_str()).unwrap(),
+                &moved.id,
                 &[PlanField::Parent(Some(id.clone()))],
                 Some(Asana),
             )

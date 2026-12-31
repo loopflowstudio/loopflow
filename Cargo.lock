@@ -1941,6 +1941,7 @@ name = "loopflow-test-support"
 version = "0.0.0"
 dependencies = [
  "libc",
+ "parking_lot",
  "rusqlite",
  "serde",
  "serde_json",

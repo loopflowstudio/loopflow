@@ -22,12 +22,12 @@ public final class MobilePanelDeck {
     public private(set) var isDragging = false
     public private(set) var work: MobileWork?
 
-    private var modes: [String: CompanionMode] = [:]
+    private var modes: [WorkId: CompanionMode] = [:]
 
     public var mode: CompanionMode {
         get {
             guard let work, let saved = modes[work.id],
-                  CompanionMode.modes(for: WorkId(work.id)).contains(saved) else { return .brief }
+                  CompanionMode.modes(for: work.id).contains(saved) else { return .brief }
             return saved
         }
         set { if let work { modes[work.id] = newValue } }

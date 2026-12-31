@@ -23,7 +23,7 @@ fn session_inventory_distinguishes_primary_sessions_from_unassigned_tasks() {
         )
         .unwrap();
         for primary in [Some("primary"), None] {
-            let task = loopflow_model::durable::TaskId::new();
+            let task = loopflow_model::id::WorkId::new();
             conn.execute(
                 "INSERT INTO tasks(repository_id,id,created_at,issue_identifier)
                  VALUES(?1,?2,1,?2)",
@@ -66,7 +66,7 @@ fn input_replacement_retains_workspace_and_task_membership() {
     );
     let wave = loopflow_model::id::WaveId::new();
     let project = loopflow_storage::work::project::ProjectId::new();
-    let task = loopflow_model::durable::TaskId::new();
+    let task = loopflow_model::id::WorkId::new();
     {
         let conn = store.conn.lock().unwrap();
         conn.execute(

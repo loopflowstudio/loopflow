@@ -437,8 +437,10 @@ mod tests {
         assert_no_empty_writes, foreign_key_lookups, growing_scans, statements, GROWING, MEASURED,
     };
     use crate::sqlite::{SqliteStore, ViewerHold};
+    use crate::work::task::NewTask;
     use crate::write_holds::empty_writes;
-    use loopflow_model::durable::TaskId;
+
+    use loopflow_model::id::WorkId;
 
     fn take_the_lock_for_nothing(store: &SqliteStore) {
         let mut conn = store.conn.lock().unwrap();
@@ -551,13 +553,88 @@ mod tests {
     }
 
     #[test]
+    fn session_summaries_seek_the_closest_workspace_once() {
+        let (_home, store, _, _) = fixture();
+        let inputs = store.session_projection_inputs(1, None).unwrap();
+        let projection = crate::sqlite::sessions::SessionProjection::empty(1);
+        let traced = statements(&store, || {
+            store
+                .projected_session_summary("viewed", &inputs, &projection)
+                .unwrap()
+                .unwrap();
+            store
+                .projected_session_summaries(
+                    &crate::session::SessionFilter {
+                        after: Some(String::new()),
+                        limit: 20,
+                        ..Default::default()
+                    },
+                    &inputs,
+                    &projection,
+                )
+                .unwrap()
+                .unwrap();
+        });
+        let queries: Vec<_> = traced
+            .into_iter()
+            .filter(|sql| sql.contains("WITH page AS MATERIALIZED"))
+            .collect();
+        assert_eq!(queries.len(), 2);
+        let scans = growing_scans(&store, &queries);
+        assert!(scans.is_empty(), "{}", scans.join("\n"));
+        let conn = store.conn.lock().unwrap();
+        for query in queries {
+            let plan = super::query_plan(&conn, &query);
+            for seek in [
+                "workspaces_live_path (path=?)",
+                "sqlite_autoindex_workspaces_1 (id=?)",
+            ] {
+                assert_eq!(
+                    plan.iter().filter(|line| line.contains(seek)).count(),
+                    1,
+                    "{plan:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn session_inventory_seeks_owners_before_paging() {
+        let (_home, store, task, _) = crate::test_fixture::task();
+        let repo = WorkId::from(task.repository_id);
+        let inputs = store.session_projection_inputs(1, None).unwrap();
+        let projection = crate::sqlite::sessions::SessionProjection::empty(1);
+        let traced = statements(&store, || {
+            for orphan in [false, true] {
+                for headless in [false, true] {
+                    for after in [None, Some(String::new())] {
+                        let filter = crate::session::SessionFilter {
+                            orphan,
+                            work: (!orphan).then(|| repo.clone()),
+                            headless,
+                            after,
+                            limit: 20,
+                            ..Default::default()
+                        };
+                        store
+                            .projected_session_summaries(&filter, &inputs, &projection)
+                            .unwrap()
+                            .unwrap();
+                    }
+                }
+            }
+        });
+        let scans = growing_scans(&store, &traced);
+        assert!(scans.is_empty(), "{}", scans.join("\n"));
+    }
+
+    #[test]
     fn machine_sessions_plan_over_candidates_and_seek_by_work() {
         let (_home, store, task, _viewer) = fixture();
-        let work = loopflow_model::id::WorkId::parse(task.as_str()).unwrap();
         let traced = statements(&store, || {
             assert_no_empty_writes(&store, || {
                 store.machine_sessions(None).unwrap();
-                store.machine_sessions(Some(&work)).unwrap();
+                store.machine_sessions(Some(&task)).unwrap();
             });
         });
         let scans = growing_scans(&store, &traced);
@@ -565,19 +642,44 @@ mod tests {
         let conn = store.conn.lock().unwrap();
         let scoped = traced
             .iter()
-            .find(|sql| sql.contains("COALESCE(s.task_id,s.wave_id)=?1"))
+            .find(|sql| sql.contains("work_id=?1"))
             .unwrap();
-        let plan = super::query_plan(&conn, scoped);
-        assert_eq!(
-            plan.iter()
-                .filter(|line| line.contains("SEARCH ws USING INDEX workspaces_live_path (path=?)"))
-                .count(),
-            2,
-            "active and dormant Sessions must seek by path: {plan:?}"
-        );
+        assert_session_seeks(&super::query_plan(&conn, scoped));
+    }
+
+    #[test]
+    fn work_review_seeks_sessions_in_the_subtree() {
+        let (_home, store, task, _viewer) = fixture();
+        let traced = statements(&store, || {
+            store
+                .work_review(None, None, task.as_str(), None, None)
+                .unwrap()
+                .unwrap();
+        });
+        let scans = growing_scans(&store, &traced);
+        assert!(scans.is_empty(), "{}", scans.join("\n"));
+        let conn = store.conn.lock().unwrap();
+        let workspaces = traced
+            .iter()
+            .find(|sql| sql.contains("machine_session_candidates"))
+            .unwrap();
+        assert_session_seeks(&super::query_plan(&conn, workspaces));
+    }
+
+    fn assert_session_seeks(plan: &[String]) {
+        for (seek, count) in [
+            ("SEARCH ws USING INDEX workspaces_live_path (path=?)", 3),
+            ("SEARCH s USING INDEX machine_session_candidates", 2),
+        ] {
+            assert_eq!(
+                plan.iter().filter(|line| line.contains(seek)).count(),
+                count,
+                "{seek}: {plan:?}"
+            );
+        }
         assert!(
             plan.iter()
-                .any(|line| line.contains("SEARCH s USING INDEX machine_session_candidates")),
+                .any(|line| line.contains("repository_selected_plan (repo=?)")),
             "{plan:?}"
         );
     }
@@ -709,9 +811,9 @@ mod tests {
     #[test]
     fn auto_reads_and_writes_plan_by_index() {
         let (_home, store, _task, _viewer) = fixture();
-        let task = TaskId::new();
+        let task = WorkId::new();
         store
-            .create_task(&crate::work::task::NewTask {
+            .create_task(&NewTask {
                 parent_task_id: None,
                 id: task.clone(),
                 repository_id: crate::test_fixture::repository(&store, "/repo"),
@@ -836,38 +938,109 @@ mod tests {
         );
     }
 
+    fn planning_inputs(store: &SqliteStore, count: usize) -> [NewTask; 2] {
+        let repo = crate::test_fixture::repository(store, "/repo");
+        let project = crate::test_fixture::project(store, "/repo", "platform");
+        let board = project.wave_id.as_str();
+        let conn = store.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO work_links(id,repo_id,work_id,domain,provider,external_kind,external_id,created_at,updated_at)
+             VALUES('link_project',?1,?2,'tracker','linear','project','platform',1,1)",
+            rusqlite::params![repo.as_str(), board],
+        ).unwrap();
+        if count > 0 {
+            conn.execute(
+                "WITH RECURSIVE seed(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seed WHERE n<?1)
+                 INSERT INTO tasks(id,repository_id,parent_task_id,planning_rank,created_at)
+                 SELECT 'task_'||printf('%032x',n),?2,CASE WHEN n%2=0 THEN ?3 ELSE ?2 END,n,1 FROM seed",
+                rusqlite::params![count, repo.as_str(), board],
+            ).unwrap();
+        }
+        [None, Some(project.id)].map(|project_id| NewTask {
+            id: WorkId::new(),
+            repository_id: repo.clone(),
+            parent_task_id: None,
+            project_id,
+            title: "Append".into(),
+            description: String::new(),
+            due_date: None,
+        })
+    }
+
     #[test]
     fn local_planning_writes_read_the_task_by_index() {
         let home = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&home.path().join("loopflow.db")).unwrap();
-        let repo = store.home_dir().unwrap();
-        std::fs::create_dir_all(repo.join(".git")).unwrap();
-        let repository_id = crate::test_fixture::repository(&store, repo.to_str().unwrap());
+        let inputs = planning_inputs(&store, 0);
         let traced = statements(&store, || {
-            store
-                .create_task(&crate::work::task::NewTask {
-                    parent_task_id: None,
-                    repository_id,
-                    id: TaskId::from_raw("task_abcdef10000000000000000000000001"),
-                    project_id: None,
-                    title: "Plan by index".into(),
-                    description: String::new(),
-                    due_date: None,
-                })
-                .unwrap();
+            for input in &inputs {
+                store.create_task(input).unwrap();
+            }
         });
-        let scans: Vec<_> = growing_scans(&store, &traced)
-            .into_iter()
-            .filter(|scan| scan.contains("SCAN tasks"))
-            .collect();
+        let rank = traced
+            .iter()
+            .find(|sql| sql.contains("MAX(planning_rank)"))
+            .unwrap();
+        let check_seek = || {
+            let conn = store.conn.lock().unwrap();
+            let plan = super::query_plan(&conn, rank);
+            assert!(
+                plan.iter().any(|step| step.contains(
+                    "SEARCH tasks USING COVERING INDEX tasks_sync_channel_rank (sync_channel=?)"
+                )),
+                "{plan:?}"
+            );
+            let mut explain = conn.prepare(&format!("EXPLAIN {rank}")).unwrap();
+            let mut rows = explain.query([inputs[0].repository_id.as_str()]).unwrap();
+            while let Some(row) = rows.next().unwrap() {
+                if row.get::<_, String>(1).unwrap() == "SeekLE" {
+                    return;
+                }
+            }
+            panic!("expected a seek to the last rank in the channel");
+        };
+        check_seek();
+        let scans = growing_scans(&store, &traced);
         assert!(scans.is_empty(), "{}", scans.join("\n"));
+        check_seek();
+    }
+
+    #[test]
+    fn local_planning_writes_scale_on_root_and_linked_boards() {
+        use crate::instrumentation::testing::{measure, observe};
+
+        let sample = |count: usize| {
+            let home = tempfile::tempdir().unwrap();
+            let store = crate::test_fixture::open(&home.path().join("db")).unwrap();
+            let inputs = planning_inputs(&store, count);
+            {
+                let conn = store.conn.lock().unwrap();
+                conn.execute_batch("ANALYZE main").unwrap();
+                observe(&conn);
+            }
+            inputs.map(|input| {
+                // SQLite accumulates VM steps over the lifetime of a prepared statement.
+                store.conn.lock().unwrap().flush_prepared_statement_cache();
+                let (task, work) = measure(|| store.create_task(&input).unwrap());
+                assert!(task.rank as usize > count);
+                work
+            })
+        };
+        for (small, large) in sample(20).into_iter().zip(sample(2000)) {
+            assert!(small.vm_steps > 0);
+            assert_eq!(small.statements, large.statements);
+            assert!(
+                large.vm_steps <= small.vm_steps * 2,
+                "{small:?} -> {large:?}"
+            );
+        }
     }
 
     #[test]
     fn a_tasks_children_are_read_by_index() {
         let home = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&home.path().join("loopflow.db")).unwrap();
-        let parent = loopflow_model::durable::TaskId::new();
+        let parent = loopflow_model::id::WorkId::new();
         let traced = statements(&store, || {
             assert!(store.task_children(&parent).unwrap().is_empty());
         });
@@ -902,16 +1075,15 @@ mod tests {
         let traced = statements(&store, || {
             let _ = store.work_at(&repo, "LOO-999999").unwrap();
             let _ = store.work_at(&repo, "platform/sync").unwrap();
-            let work_id = loopflow_model::id::WorkId::parse(task_id.as_str()).unwrap();
             assert_eq!(
                 store.select_work_anywhere(None, None, "PROBE-1").unwrap(),
-                Some(work_id.clone())
+                Some(task_id.clone())
             );
             assert!(store
                 .select_work_anywhere(None, None, "platform/sync")
                 .unwrap()
                 .is_none());
-            let _ = store.work_links(&work_id).unwrap();
+            let _ = store.work_links(&task_id).unwrap();
             let _ = store.work_settings_for(&[&task_id]).unwrap();
         });
         assert!(
@@ -948,8 +1120,7 @@ mod tests {
     #[test]
     fn context_walk_reads_settings_memories_and_workspaces_by_index() {
         let (_home, store, task) = crate::test_fixture::store_with_task();
-        let work = loopflow_model::id::WorkId::parse(task.as_str()).unwrap();
-        store.add_memory(&work, "Task note", "fixture").unwrap();
+        store.add_memory(&task, "Task note", "fixture").unwrap();
         let traced = statements(&store, || {
             let walk = store
                 .work_context_walk(
@@ -971,7 +1142,7 @@ mod tests {
                     Some(std::path::Path::new("/repo.probe")),
                 )
                 .unwrap();
-            assert_eq!(inspected.nodes.last().unwrap().settings.id, work);
+            assert_eq!(inspected.nodes.last().unwrap().settings.id, task);
             let _ = store
                 .work_context_walk(None, &["org-area", "abcd"], None)
                 .unwrap();
@@ -1092,7 +1263,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&home.path().join("loopflow.db")).unwrap();
         let repo = crate::test_fixture::repository(&store, "/repo");
-        let work = loopflow_model::durable::TaskId::new();
+        let work = loopflow_model::id::WorkId::new();
         let conn = store.conn.lock().unwrap();
         conn.execute(
             "INSERT INTO tasks(id,repository_id,issue_identifier,created_at) VALUES (?1,?2,'PROOF-1',1)",

@@ -78,56 +78,39 @@
     "head_commit": null
   },
   "file": {
-    "issue_identifier": "TEST-1",
-    "task_id": "task-files",
     "path": ".lf/scratch/notes.md",
     "content": "\ufeffnotes\r\n",
     "data": null,
     "state": "text",
     "revision": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
     "size_bytes": 10,
-    "recoveries": [
-      {
-        "directory": "/task/git/loopflow-file-recovery/path/save",
-        "changed": true,
-        "message": "Recovered file changed. Inspect before continuing."
-      }
-    ],
     "read_only_reason": null
   },
   "image": {
-    "issue_identifier": "TEST-1",
-    "task_id": "task-files",
     "path": "icon.png",
     "content": null,
     "data": "iVBORw0KGgo=",
     "state": "binary",
     "revision": null,
     "size_bytes": 8,
-    "recoveries": [],
     "read_only_reason": "A committed version is read-only."
   },
   "save": {
     "file": {
-      "issue_identifier": "TEST-1",
-      "task_id": "task-files",
       "path": ".lf/scratch/notes.md",
       "content": "\ufeffnotes\r\n",
       "data": null,
       "state": "text",
       "revision": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
       "size_bytes": 10,
-      "recoveries": [
-        {
-          "directory": "/task/git/loopflow-file-recovery/path/save",
-          "changed": true,
-          "message": "Recovered file changed. Inspect before continuing."
-        }
-      ],
       "read_only_reason": null
     },
     "published": true,
-    "message": "Saved. Previous file retained."
+    "message": "Concurrent change retained in recovery. Inspect recovery; no automatic restore was attempted.",
+    "recovery": {
+      "directory": "/repo/.git/loopflow-file-recovery/path/save",
+      "changed": true
+    }
   },
   "directory": {
     "path": "",
@@ -148,9 +131,7 @@
     "next_cursor": null
   },
   "watch": {
-    "task_id": "task-files",
     "machine_id": "home_peer",
-    "machine_label": "mini",
     "checkout": "/peer/checkout",
     "revision": "r1",
     "scratch_files": [

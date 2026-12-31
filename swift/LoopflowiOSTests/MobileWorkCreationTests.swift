@@ -9,7 +9,7 @@ import XCTest
 @testable import LoopflowMobile
 
 @MainActor
-final class MobileTaskCreationTests: XCTestCase {
+final class MobileWorkCreationTests: XCTestCase {
     private let support = URL.temporaryDirectory.appending(component: UUID().uuidString)
     private var root: URL { support.appending(path: "Loopflow") }
     private var draftURL: URL { root.appending(path: "new-work.json") }
@@ -35,26 +35,17 @@ final class MobileTaskCreationTests: XCTestCase {
         try FileManager.default.createDirectory(at: draftURL, withIntermediateDirectories: true)
         XCTAssertFalse(model.saveDraft())
         let view = Color.clear.sheet(isPresented: .constant(true)) {
-            MobileNewTaskView(model: model, onFinish: { _ in XCTFail("No Task was requested") })
+            MobileNewWorkView(model: model, onFinish: { _ in XCTFail("No Task was requested") })
         }
-        try await capture(view, name: "new-task-storage-recovery") { [self] window in
-            let clock = ContinuousClock()
-            let presentedDeadline = clock.now + .seconds(3)
-            while window.rootViewController?.presentedViewController == nil && clock.now < presentedDeadline {
-                try await Task.sleep(for: .milliseconds(10))
-            }
+        try await capture(view, name: "new-work-storage-recovery") { [self] window in
+            try await Self.until(for: .seconds(3)) { window.rootViewController?.presentedViewController != nil }
             let sheet = try XCTUnwrap(window.rootViewController?.presentedViewController)
-            let protectedDeadline = clock.now + .seconds(3)
-            while !sheet.isModalInPresentation && clock.now < protectedDeadline {
-                try await Task.sleep(for: .milliseconds(10))
-            }
+            try await Self.until(for: .seconds(3)) { sheet.isModalInPresentation }
+            try await Self.until { sheet.transitionCoordinator == nil }
             XCTAssertTrue(sheet.isModalInPresentation, "A swipe must not discard instructions that failed to save")
             try FileManager.default.removeItem(at: draftURL)
             XCTAssertTrue(model.saveDraft())
-            let savedDeadline = clock.now + .seconds(3)
-            while sheet.isModalInPresentation && clock.now < savedDeadline {
-                try await Task.sleep(for: .milliseconds(10))
-            }
+            try await Self.until(for: .seconds(3)) { !sheet.isModalInPresentation }
             XCTAssertFalse(sheet.isModalInPresentation, "Saving restores ordinary sheet dismissal")
             let restored = client.creation(submissions(client))
             XCTAssertEqual(restored.draft.text, "Keep this unsaved idea on screen")
@@ -101,7 +92,7 @@ final class MobileTaskCreationTests: XCTestCase {
         client.repositories = [MobileRepository(.first, path: "/work/first")]
         XCTAssertEqual(model.draft.repository, .archive, "Refresh cannot silently retarget a saved draft")
         XCTAssertEqual(model.destinations?.canCreate, false)
-        let sheet = MobileNewTaskView(model: model, onFinish: { _ in XCTFail() })
+        let sheet = MobileNewWorkView(model: model, onFinish: { _ in XCTFail() })
         _ = try sheet.inspect().find(text: "The saved repository is unavailable. Choose a destination.")
         client.refreshFailure = "Machine went offline"
         await model.refreshDestinations()
@@ -118,16 +109,15 @@ final class MobileTaskCreationTests: XCTestCase {
         let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
-        let deadline = ContinuousClock.now + .seconds(3)
-        while !feed.loaded && ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        // Refresh completes after both subscriptions deliver the paired reading.
+        await feed.refresh()
         let before = await server.messages
         let model = feed.creation()
-        XCTAssertEqual(model.destinations?.repositories.map(\.id), [WorkId(HeldServer.repository), .archive])
-        XCTAssertEqual(model.destinations?.selected?.registration.path, "/src/fixture")
+        let cached = try XCTUnwrap(model.destinations)
+        XCTAssertEqual(cached.repositories.map(\.id), [WorkId(HeldServer.repository), .archive])
+        XCTAssertEqual(cached.selected?.registration.path, "/src/fixture")
         XCTAssertNil(model.progress)
-        let sheet = MobileNewTaskView(model: model, onFinish: { _ in XCTFail() })
+        let sheet = MobileNewWorkView(model: model, onFinish: { _ in XCTFail() })
         try await capture(sheet, name: "new-work-paired")
         XCTAssertEqual(try sheet.inspect().find(text: "studio").string(), "studio")
         let picker = MobileRepositoryPicker(model: model)
@@ -189,7 +179,7 @@ final class MobileTaskCreationTests: XCTestCase {
                                      ("current", "Cannot read /work/first.")] {
             client.repositories[0] = MobileRepository(.first, path: "/work/first", standing: standing, refusal: sentence)
             XCTAssertEqual(restored.destinations?.canCreate, false)
-            let sheet = MobileNewTaskView(model: restored, onFinish: { _ in XCTFail() })
+            let sheet = MobileNewWorkView(model: restored, onFinish: { _ in XCTFail() })
             _ = try sheet.inspect().find(text: sentence)
             let reason = try MobileRepositoryPicker(model: restored).inspect().find(text: sentence)
             XCTAssertThrowsError(try reason.find(ViewType.Button.self, relation: .parent))
@@ -202,7 +192,7 @@ final class MobileTaskCreationTests: XCTestCase {
         XCTAssertFalse(changed.hasUnsavedChanges)
     }
 
-    private let checkoutMissing = ServerError(code: "not_found", message: "Run lf repo --relocate",
+    private let checkoutMissing = ServerError(code: "not_found", failure: .sentence("Run lf repo --relocate"),
         data: .object(["reason": .string("checkout_missing"), "repository_id": .string(WorkId.first.rawValue)]))
     private let payments = MobileRepository(.first, path: "/Users/you/src/payments", standing: "checkout_missing",
         refusal: "Checkout missing at /Users/you/src/payments. Found at /Users/you/src/payments-api.",
@@ -221,9 +211,8 @@ final class MobileTaskCreationTests: XCTestCase {
         }
         XCTAssertEqual(buttons.count, 2)
         try XCTUnwrap(buttons.last).tap()
-        let deadline = ContinuousClock.now + .seconds(3)
-        while model.destinations?.repositories.last?.registration.launchable != true && ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
+        try await Self.until(for: .seconds(3)) {
+            model.destinations?.repositories.last?.registration.launchable == true
         }
         XCTAssertEqual(model.destinations?.selected?.id, .first)
         try picker.inspect().find(text: "/src/reports-api").find(ViewType.Button.self, relation: .parent).tap()
@@ -239,7 +228,7 @@ final class MobileTaskCreationTests: XCTestCase {
             let pending = submissions(client)
             let model = client.creation(pending)
             model.editText("Check the invoice totals.")
-            let sheet = MobileNewTaskView(model: model, onFinish: { _ in XCTFail() })
+            let sheet = MobileNewWorkView(model: model, onFinish: { _ in XCTFail() })
                 .environment(\.theme, theme).environment(\.palette, theme.palette)
                 .environment(\.colorScheme, theme.colorScheme)
             try await capture(sheet, name: "reconnect-destination-\(theme.name)") { [self] _ in
@@ -256,7 +245,6 @@ final class MobileTaskCreationTests: XCTestCase {
                 XCTAssertEqual(client.requests.count, 1)
                 XCTAssertEqual(model.destinations?.canCreate, false)
                 XCTAssertEqual(model.draft.text, "Check the invoice totals.")
-                try await Task.sleep(for: .milliseconds(250))
             }
             let picker = NavigationStack { MobileRepositoryPicker(model: model) }
                 .environment(\.theme, theme).environment(\.palette, theme.palette)
@@ -315,10 +303,9 @@ final class MobileTaskCreationTests: XCTestCase {
         }
         try await capture(NavigationStack { MobileRepositoryPicker(model: model) },
                           name: "repository-picker-search") { window in
-            let search = try XCTUnwrap(window.firstView(UITextField.self))
+            let search = try await Self.mounted(UITextField.self, in: window)
             XCTAssertTrue(search.becomeFirstResponder())
             search.insertText("experiments")
-            try await Task.sleep(for: .milliseconds(250))
         }
         client.repositories = []
         try await capture(NavigationStack { MobileRepositoryPicker(model: model) },
@@ -339,32 +326,29 @@ final class MobileTaskCreationTests: XCTestCase {
         await server.inspectCreation(inspect.id)
         try store.save(inspect)
         try store.save(client.request("Add retry metrics for webhook delivery"))
-        try store.save(client.request("Test the release build"), refusal: client.refusal.message)
+        try store.save(client.request("Test the release build"), refusal: client.refusal.failure.line)
         defer {
             for item in feed.submissions.pending { feed.submissions.discard(item.id) }
             try? feed.forget()
         }
         await feed.start()
-        let deadline = ContinuousClock.now + .seconds(5)
-        let task = WorkId(HeldServer.task(3))
-        while (!feed.loaded || feed.submissions.note(for: task) == nil) && ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        XCTAssertEqual(feed.submissions.note(for: task), client.explanation)
+        let workID = WorkId(HeldServer.task(3))
+        try await Self.until { feed.loaded && feed.submissions.note(for: workID) != nil }
+        XCTAssertEqual(feed.submissions.note(for: workID), client.explanation)
         XCTAssertEqual(feed.submissions.rows.count, 2)
         let send = try feed.submissions.start(client.request("Review the new sidebar"))
         let list = WorkListView(feed: feed, machineMenu: .fixture, open: { _ in },
                                 scope: nil, active: nil, agentsExpanded: .constant(false), stepIn: { _ in })
-        let row = try XCTUnwrap(feed.row(task))
+        let row = try XCTUnwrap(feed.row(workID))
         XCTAssertEqual(try list.link(row).inspect().find(text: client.explanation).string(), client.explanation)
         let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
         for (name, theme, size) in [("light", ThemeDefinition.light, DynamicTypeSize.large),
                                     ("dark", .dark, .large), ("terracotta", terracotta, .large),
                                     ("large-text", .light, .accessibility3)] {
-            let sheet = MobileNewTaskView(model: model, onFinish: { _ in })
+            let sheet = MobileNewWorkView(model: model, onFinish: { _ in })
                 .environment(\.theme, theme).environment(\.palette, theme.palette)
                 .environment(\.colorScheme, theme.colorScheme).environment(\.dynamicTypeSize, size)
-            try await capture(sheet, name: "new-task-\(name)")
+            try await capture(sheet, name: "new-work-\(name)")
             let work = list.environment(\.theme, theme).environment(\.palette, theme.palette)
                 .environment(\.colorScheme, theme.colorScheme).environment(\.dynamicTypeSize, size)
             try await capture(work, name: "pending-work-\(name)")
@@ -380,7 +364,7 @@ final class MobileTaskCreationTests: XCTestCase {
         model.editText("Open my conversation")
         var opened: MobileWork?
         await model.submit { opened = $0 }
-        XCTAssertEqual(opened?.id, client.work.id.rawValue)
+        XCTAssertEqual(opened?.id, client.work.id)
         XCTAssertEqual(opened?.primarySession, "session_fixture")
         XCTAssertEqual(client.requests.count, 1)
         XCTAssertTrue(client.lookups.isEmpty)
@@ -393,7 +377,7 @@ final class MobileTaskCreationTests: XCTestCase {
         let pending = submissions(client)
         let model = client.creation(pending)
         model.editText("\n   \n  Fix the retry test  \nMore detail")
-        client.failure = ServerError(code: "outcome_unknown", message: "Lost reply", data: .null)
+        client.failure = ServerError(code: "outcome_unknown", failure: .sentence("Lost reply"), data: .null)
         var dismissed = false
         await model.submit { work in XCTAssertNil(work); dismissed = true }
         XCTAssertTrue(dismissed)
@@ -413,7 +397,7 @@ final class MobileTaskCreationTests: XCTestCase {
         client.dispositions = [.complete]
         changes.linkLost()
         changes.linkReturned()
-        try await Self.until { restored.rows.first?.task == client.work.id }
+        try await Self.until { restored.rows.first?.work == client.work.id }
         XCTAssertEqual(client.requests.count, 1)
         XCTAssertEqual(client.lookups, client.requests.map(\.id))
         XCTAssertEqual(client.refreshes, 1)
@@ -459,7 +443,7 @@ final class MobileTaskCreationTests: XCTestCase {
             if updated == .complete {
                 XCTAssertTrue(restored.pending.isEmpty)
             } else {
-                XCTAssertEqual(restored.note(for: client.work.id), updated == .inspect ? client.explanation : client.refusal.message)
+                XCTAssertEqual(restored.note(for: client.work.id), updated == .inspect ? client.explanation : client.refusal.failure.line)
                 restored.opened(client.work.id)
                 XCTAssertTrue(submissions(client).pending.isEmpty)
             }
@@ -545,7 +529,7 @@ final class MobileTaskCreationTests: XCTestCase {
         for offline in [false, true] {
             client.catalogOffline = offline
             await model.submit { _ in XCTFail() }
-            XCTAssertEqual(model.error, client.noAgent.message)
+            XCTAssertEqual(model.error, client.noAgent.failure.line)
             XCTAssertTrue(model.agentChoices.isEmpty)
             XCTAssertEqual(model.instructions, "Keep this idea")
             XCTAssertEqual(model.destinations?.canCreate, true)
@@ -562,15 +546,15 @@ final class MobileTaskCreationTests: XCTestCase {
         await pending.reconcile()?.value
         await pending.reconcile()?.value
         XCTAssertEqual(client.requests, [request])
-        XCTAssertEqual(pending.rows.first?.state, .refused(client.noAgent.message))
+        XCTAssertEqual(pending.rows.first?.state, .refused(client.noAgent.failure.line))
 
         let retry = client.creation(pending, retrying: request)
         await retry.submit { _ in XCTFail() }
         XCTAssertEqual(retry.agentChoices, client.agents)
         let saved = submissions(client).rows
-        XCTAssertEqual(saved.map(\.state), [.refused(client.noAgent.message)])
+        XCTAssertEqual(saved.map(\.state), [.refused(client.noAgent.failure.line)])
         XCTAssertEqual(saved.first?.submission.request, request.request)
-        await retry.submit(defaultAgent: "claude") { work in XCTAssertEqual(work?.id, client.work.id.rawValue) }
+        await retry.submit(defaultAgent: "claude") { work in XCTAssertEqual(work?.id, client.work.id) }
         pending.opened(client.work.id)
         XCTAssertTrue(submissions(client).pending.isEmpty)
     }
@@ -595,15 +579,14 @@ final class MobileTaskCreationTests: XCTestCase {
                 client.agents = size == .large ? Array(agents.prefix(2)) : agents
                 let model = client.creation(pending)
                 model.editText("Make the Task sidebar easier to scan.")
-                let sheet = MobileNewTaskView(model: model, onFinish: { _ in XCTFail() })
+                let sheet = MobileNewWorkView(model: model, onFinish: { _ in XCTFail() })
                     .environment(\.theme, theme).environment(\.palette, theme.palette)
                     .environment(\.colorScheme, theme.colorScheme).environment(\.dynamicTypeSize, size)
                 try await capture(sheet, name: "agent-choice-\(theme.name)-\(size)") { window in
-                    let instructions = try XCTUnwrap(window.firstView(UITextView.self) { $0.isEditable })
+                    let instructions = try await Self.mounted(UITextView.self, in: window) { $0.isEditable }
                     assertTyping(instructions, .prose)
                     await model.submit { _ in XCTFail() }
                     XCTAssertEqual(model.agentChoices, client.agents)
-                    try await Task.sleep(for: .milliseconds(250))
                 }
             }
         }
@@ -618,7 +601,7 @@ final class MobileTaskCreationTests: XCTestCase {
         await model.submit { _ in XCTFail("Refusals stay open") }
         XCTAssertTrue(pending.pending.isEmpty)
         XCTAssertEqual(model.draft.text, "Try this")
-        XCTAssertEqual(model.error, client.refusal.message)
+        XCTAssertEqual(model.error, client.refusal.failure.line)
 
         client.hold = true
         let action = Task { await model.submit { _ in XCTFail("Closed sheet opened a Task") } }
@@ -638,7 +621,7 @@ final class MobileTaskCreationTests: XCTestCase {
         await restored.reconcile()?.value
         XCTAssertTrue(client.lookups.isEmpty)
         let refused = try XCTUnwrap(restored.rows.first)
-        XCTAssertEqual(refused.state, .refused(client.refusal.message))
+        XCTAssertEqual(refused.state, .refused(client.refusal.failure.line))
         let retry = client.creation(restored, retrying: refused.submission)
         XCTAssertEqual(retry.draft.text, "Try this")
         retry.editText("Revised")
@@ -665,9 +648,9 @@ final class MobileTaskCreationTests: XCTestCase {
             retry.editText(words)
             await retry.submit { _ in XCTFail("Refusals stay open") }
             XCTAssertEqual(retry.instructions, words)
-            XCTAssertEqual(retry.error, client.refusal.message)
+            XCTAssertEqual(retry.error, client.refusal.failure.line)
             XCTAssertEqual(pending.rows.map(\.submission.request), [words])
-            XCTAssertEqual(pending.rows.map(\.state), [.refused(client.refusal.message)])
+            XCTAssertEqual(pending.rows.map(\.state), [.refused(client.refusal.failure.line)])
         }
 
         XCTAssertTrue(retry.saveDraft(), "Close the retry sheet")
@@ -737,9 +720,9 @@ final class MobileTaskCreationTests: XCTestCase {
 }
 
 @MainActor
-private final class CreationClient: MobileTaskCreationClient {
+private final class CreationClient: MobileWorkCreationClient {
     var machineID = "machine-a"
-    var requests: [MobileTaskSubmission] = []
+    var requests: [MobileWorkSubmission] = []
     var lookups: [UUID] = []
     var refreshes = 0
     var repositories = [MobileRepository(.first, path: "/work/first"), MobileRepository(.second, path: "/work/second")]
@@ -752,8 +735,8 @@ private final class CreationClient: MobileTaskCreationClient {
     var dispositions: [CreationLookup.Disposition?] = []
     let work = MobileWorkRow(id: WorkId(HeldServer.task(1)), title: "Created")
     let explanation = "Task created; start unconfirmed"
-    let refusal = ServerError(code: "invalid", message: "Choose a repository with a checkout.", data: .null)
-    let noAgent = ServerError(code: "unavailable", message: "Select a default agent.",
+    let refusal = ServerError(code: "invalid", failure: .sentence("Choose a repository with a checkout."), data: .null)
+    let noAgent = ServerError(code: "unavailable", failure: .sentence("Select a default agent."),
                               data: .object(["reason": .string("agent_selection")]))
     var agents: [HarnessDetail] = []
     var catalogOffline = false
@@ -773,14 +756,14 @@ private final class CreationClient: MobileTaskCreationClient {
         reply = nil
     }
 
-    func request(_ text: String = "Fix the retry test") -> MobileTaskSubmission {
-        MobileTaskSubmission(id: UUID(), machineID: machineID, machineName: "Development Mac", repository: .first,
+    func request(_ text: String = "Fix the retry test") -> MobileWorkSubmission {
+        MobileWorkSubmission(id: UUID(), machineID: machineID, machineName: "Development Mac", repository: .first,
                              repositoryName: "First", request: text, submittedAt: .now)
     }
 
-    func creation(_ submissions: MobileSubmissions, retrying: MobileTaskSubmission? = nil,
-                  defaultRepository: WorkId? = nil) -> MobileTaskCreation {
-        MobileTaskCreation(submissions: submissions, retrying: retrying, defaultRepository: defaultRepository, destinations: {
+    func creation(_ submissions: MobileSubmissions, retrying: MobileWorkSubmission? = nil,
+                  defaultRepository: WorkId? = nil) -> MobileWorkCreation {
+        MobileWorkCreation(submissions: submissions, retrying: retrying, defaultRepository: defaultRepository, destinations: {
             MobileDestinations(name: "Development Mac", repositories: self.repositories, live: self.live)
         }, refresh: {
             if let failure = self.refreshFailure { throw RegistryQueryError(failure) }
@@ -809,7 +792,7 @@ private final class CreationClient: MobileTaskCreationClient {
         failure = nil
     }
 
-    func create(_ submission: MobileTaskSubmission) async throws -> TaskCreated {
+    func create(_ submission: MobileWorkSubmission) async throws -> TaskCreated {
         requests.append(submission)
         if hold {
             await withCheckedContinuation {
@@ -820,7 +803,8 @@ private final class CreationClient: MobileTaskCreationClient {
         }
         if let failure { throw failure }
         let object: [String: Any] = [
-            "task": ["id": work.id.rawValue, "identifier": "LOO-1", "title": work.title],
+            "task": ["id": work.id.rawValue, "identifier": "LOO-1", "title": work.title,
+                     "short_name": NSNull(), "parent_id": NSNull()],
             "milestone": "admitted", "graph": "code", "session_id": "session_fixture", "session": NSNull(),
             "launch_error": NSNull()
         ]

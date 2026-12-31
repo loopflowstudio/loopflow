@@ -1,6 +1,7 @@
 use crate::support::{self, prepare_conversation, record_native, CALLER};
 use loopflow_execution::process::attachment;
-use loopflow_execution::work::task::{GithubPr, PrPublication, TaskId, TaskPr, TaskPrId};
+use loopflow_execution::work::task::{GithubPr, PrPublication, TaskPr, TaskPrId};
+use loopflow_model::id::WorkId;
 
 use std::process::{Command, Output};
 
@@ -562,6 +563,14 @@ fn a_headless_steer_preserves_a_held_owners_capture_on_both_harnesses() {
     }
 }
 
+#[cfg(unix)]
+fn saved_claude_thread(home: &std::path::Path, id: &str, input: &str) {
+    support::record_native(home, id, input, "fixture-native");
+    let dir = home.join(".claude/projects/fixture");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("fixture-native.jsonl"), "").unwrap();
+}
+
 /// A stand-in `claude` in `bin` that answers one resumed turn and writes its
 /// cwd, arguments, caller, hook context and input beside `LF_TEST_RESUME_PROOF`.
 #[cfg(unix)]
@@ -823,7 +832,7 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
         store
             .insert_task_pr(&TaskPr {
                 id: TaskPrId::new(),
-                task_id: TaskId::parse(task).unwrap(),
+                task_id: WorkId::parse(task).unwrap(),
                 sequence: 1,
                 slug: branch.clone(),
                 branch,
@@ -1139,7 +1148,7 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
     );
     assert_eq!(
         freed["parent"]["parent_id"],
-        loopflow_model::id::WorkId::personal_root().as_str()
+        WorkId::personal_root().as_str()
     );
     assert_eq!(freed["parent"]["id"], freed["task"]["parent_id"]);
 }
@@ -1153,7 +1162,8 @@ fn a_closed_tasks_conversation_resumes_in_the_main_checkout() {
     claude_resume_probe(&bin);
     // The Task is done and its checkout was retired with the conversation's directory.
     let retired = home.path().join("retired-checkout");
-    let (id, _, _) = prepare_conversation(home.path(), &retired, "claude", "Original input");
+    let (id, input, _) = prepare_conversation(home.path(), &retired, "claude", "Original input");
+    saved_claude_thread(home.path(), &id, &input);
     let store = loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
     let repository = loopflow_execution::repository::location::ensure_repository(
         &store,
@@ -1170,7 +1180,7 @@ fn a_closed_tasks_conversation_resumes_in_the_main_checkout() {
         .unwrap();
     database
         .execute_batch(&format!(
-            "UPDATE agent_sessions SET provider_thread='fixture-native',task_id='task_00000000000000000000000000000001' WHERE id='{id}';
+            "UPDATE agent_sessions SET task_id='task_00000000000000000000000000000001' WHERE id='{id}';
              INSERT INTO task_primary_sessions(task_id,session_id) VALUES('task_00000000000000000000000000000001','{id}');"
         ))
         .unwrap();
@@ -1220,10 +1230,11 @@ fn a_headless_steer_reads_the_saved_workspace_and_names_its_caller() {
     }
     claude_resume_probe(&bin);
     let (id, input, dir) = prepare_conversation(home.path(), &saved, "claude", "Original input");
+    saved_claude_thread(home.path(), &id, &input);
     let database = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
     database
         .execute(
-            "UPDATE agent_sessions SET provider_thread='fixture-native',skill='missing-original-skill' WHERE id=?1",
+            "UPDATE agent_sessions SET skill='missing-original-skill' WHERE id=?1",
             [&id],
         )
         .unwrap();
@@ -1311,7 +1322,10 @@ fn a_headless_steer_reads_the_saved_workspace_and_names_its_caller() {
         .unwrap(),
     )
     .unwrap();
-    assert_eq!(manifest["cwd"], saved.to_str().unwrap());
+    assert_eq!(
+        manifest["cwd"],
+        saved.canonicalize().unwrap().to_str().unwrap()
+    );
     let agent_caller: loopflow_execution::process::AgentCaller =
         serde_json::from_slice(&std::fs::read(home.path().join("proof.caller")).unwrap()).unwrap();
     assert_eq!(agent_caller.session_id, id);
@@ -2033,7 +2047,7 @@ fn provider_switch_without_transcript_seeds_from_the_original_request() {
     assert!(!prepared.status.success());
     let error = String::from_utf8_lossy(&prepared.stderr);
     assert!(
-        error.contains("transcript") && error.contains("retry"),
+        error.contains("transcript") && error.contains("was not found"),
         "{error}"
     );
     let retained = store.session(&id).unwrap().unwrap();
@@ -2861,6 +2875,18 @@ fn live_session_reports_missing_checkout() {
                 "Checkout is missing on disk"
             );
             assert_eq!(session["workspace"]["task_id"], serde_json::json!(owner));
+        }
+        if let Some(task) = owner {
+            db.execute(
+                "INSERT INTO task_primary_sessions(task_id,session_id) VALUES(?1,?2)",
+                [task, &id],
+            )
+            .unwrap();
+            let status = lf(&["task", "status", task]);
+            assert!(
+                status.contains("Conversation: running · checkout missing"),
+                "{status}"
+            );
         }
     }
 }

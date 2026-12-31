@@ -3,9 +3,7 @@
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
-use crate::id::WaveId;
-
-use crate::id::prefixed_uuid_id;
+use crate::id::{prefixed_uuid_id, WaveId, WorkId};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
@@ -23,6 +21,12 @@ prefixed_uuid_id!(
     DurableDataError,
     DurableDataError::InvalidId
 );
+
+impl std::borrow::Borrow<str> for RepositoryId {
+    fn borrow(&self) -> &str {
+        self.as_str()
+    }
+}
 
 /// One selected plan and its retained Machine-local locators, read together.
 /// Locators prove explicit association, not portable Work or execution authority.
@@ -42,28 +46,23 @@ prefixed_uuid_id!(
     MachineId,
     "home_",
     DurableDataError,
-    DurableDataError::InvalidId
+    DurableDataError::InvalidId,
+    lenient
 );
 
 impl ProjectId {
-    /// A Wave's one Project shares the Wave's UUID, so every Machine that
-    /// makes it makes the same record. A historical Wave ID that is no UUID
-    /// names one through UUIDv5.
+    /// Every Machine uses the Wave's UUID for its Project.
     pub fn for_wave(wave: &WaveId) -> Self {
-        let uuid = uuid::Uuid::parse_str(wave.as_str()).unwrap_or_else(|_| {
-            uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_OID, wave.as_str().as_bytes())
-        });
+        let uuid = uuid::Uuid::parse_str(wave.as_str()).expect("WaveId is a UUID");
         Self(format!("proj_{}", uuid.simple()))
     }
 
     /// Whether `external` is the tracker id this Project's own `create` made:
     /// Loopflow sends the Project's UUID with it.
     pub fn made_as(&self, external: &str) -> bool {
-        let own = self
-            .0
-            .strip_prefix("proj_")
-            .and_then(|id| uuid::Uuid::parse_str(id).ok());
-        own.is_some() && own == uuid::Uuid::parse_str(external).ok()
+        let own =
+            uuid::Uuid::parse_str(&self.0["proj_".len()..]).expect("ProjectId contains a UUID");
+        uuid::Uuid::parse_str(external) == Ok(own)
     }
 }
 
@@ -71,96 +70,9 @@ prefixed_uuid_id!(
     MemoryId,
     "mem_",
     DurableDataError,
-    DurableDataError::InvalidId
+    DurableDataError::InvalidId,
+    lenient
 );
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(from = "String")]
-pub struct TaskId(String);
-
-// The tracker receives the creation UUID without a prefix. Reserve part of
-// UUIDv8 for new filings so tracker-only imports can recover the Work ID and
-// still derive the released task_ ID for older tracker items.
-const WORK_CREATION_MARKER: &[u8; 4] = b"lfw\0";
-
-impl TaskId {
-    pub fn new() -> Self {
-        let mut bytes = *uuid::Uuid::new_v4().as_bytes();
-        bytes[12..].copy_from_slice(WORK_CREATION_MARKER);
-        Self(
-            uuid::Builder::from_custom_bytes(bytes)
-                .into_uuid()
-                .to_string(),
-        )
-    }
-
-    pub fn parse(value: &str) -> Result<Self, DurableDataError> {
-        let canonical = value.to_ascii_lowercase();
-        let raw = canonical.strip_prefix("task_").unwrap_or(&canonical);
-        uuid::Uuid::parse_str(raw)
-            .map_err(|error| DurableDataError::InvalidId(error.to_string()))?;
-        Ok(Self(canonical))
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-
-    /// Retain historical identifiers read from the store or wire.
-    pub fn from_raw(value: impl Into<String>) -> Self {
-        Self::from(value.into())
-    }
-
-    /// The provider carries the UUID used by locally authored Work.
-    pub fn from_issue(id: &str) -> Self {
-        let uuid = uuid::Uuid::parse_str(id).unwrap_or_else(|_| {
-            uuid::Uuid::new_v5(
-                &uuid::Uuid::NAMESPACE_URL,
-                format!("https://linear.app/issue/{id}").as_bytes(),
-            )
-        });
-        Self::from(uuid)
-    }
-}
-
-impl From<uuid::Uuid> for TaskId {
-    fn from(uuid: uuid::Uuid) -> Self {
-        if uuid.get_version() == Some(uuid::Version::Custom)
-            && uuid.get_variant() == uuid::Variant::RFC4122
-            && uuid.as_bytes()[12..] == *WORK_CREATION_MARKER
-        {
-            Self(uuid.to_string())
-        } else {
-            Self(format!("task_{}", uuid.simple()))
-        }
-    }
-}
-
-impl Default for TaskId {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl std::fmt::Display for TaskId {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.0)
-    }
-}
-
-impl std::str::FromStr for TaskId {
-    type Err = DurableDataError;
-
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        Self::parse(value)
-    }
-}
-
-impl From<String> for TaskId {
-    fn from(value: String) -> Self {
-        Self(Self::parse(&value).map_or(value, |id| id.0))
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 /// The portable identity of a repository, Wave, Project or Task.
@@ -174,7 +86,7 @@ pub enum WorkRef {
     Repository(RepositoryId),
     Wave(WaveId),
     Project(ProjectId),
-    Task(TaskId),
+    Task(WorkId),
 }
 
 impl WorkRef {
@@ -241,14 +153,16 @@ prefixed_uuid_id!(
     OwnershipEntryId,
     "own_",
     DurableDataError,
-    DurableDataError::InvalidId
+    DurableDataError::InvalidId,
+    lenient
 );
 
 prefixed_uuid_id!(
     MoveId,
     "move_",
     DurableDataError,
-    DurableDataError::InvalidId
+    DurableDataError::InvalidId,
+    lenient
 );
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -287,7 +201,7 @@ impl OwnershipKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TaskOwnershipEntry {
     pub id: OwnershipEntryId,
-    pub task_id: TaskId,
+    pub task_id: WorkId,
     pub kind: OwnershipKind,
     pub person: Option<String>,
     /// The person's stable key; names are display only.

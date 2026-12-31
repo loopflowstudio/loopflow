@@ -756,13 +756,6 @@ fn run_admitted_agent(
     if launch.output_schema.is_some() && !capabilities.output_schema {
         eprintln!("warning: Loopflow native response-schema enforcement is Claude-specific; using ordinary provider output (Graph output validation still applies)");
     }
-    if launch.resume_token.is_none() {
-        if let Some(runtime) = &process.runtime {
-            launch.resume_token = runtime.conversation_resume_token().map_err(|error| {
-                CoreError::ExecutionFailed(format!("conversation recovery failed: {error}"))
-            })?;
-        }
-    }
     let harness = launch.agent.harness.as_str();
     let model = launch.agent.model.clone();
     let implicit_runtime = if process.runtime.is_none() {
@@ -781,11 +774,6 @@ fn run_admitted_agent(
         runtime.claim_session_attachment().map_err(|error| {
             CoreError::ExecutionFailed(format!("conversation admission failed: {error}"))
         })?;
-        if launch.resume_token.is_none() {
-            launch.resume_token = runtime.conversation_resume_token().map_err(|error| {
-                CoreError::ExecutionFailed(format!("conversation recovery failed: {error}"))
-            })?;
-        }
         launch.env.extend(runtime.environment());
         runtime.mark_spawn_requested();
     }
@@ -905,7 +893,7 @@ fn _run_with_retries(
             .iter()
             .enumerate()
             .skip(rung + 1)
-            .find(|(_, next)| !revoked || next.harness != agent.harness);
+            .find(|(_, next)| !revoked || !shares_credential(agent, next));
         if let Some((index, next)) = next {
             let retries = if refusal { waited } else { transient_failures };
             tracing::warn!(%agent, %failure, %error, %next, retries, "moving to the next agent");
@@ -978,6 +966,19 @@ fn _sleep_wall_clock(delay: Duration) {
 
 fn _with_original_task(prompt: &str, launch: &AgentConfig) -> String {
     format!("{prompt}\n\nOriginal task:\n\n{}", launch.task_prompt)
+}
+
+fn shares_credential(agent: &Agent, other: &Agent) -> bool {
+    use loopflow_harness::HarnessKind::{OpenCode, Pi};
+    fn upstream(agent: &Agent) -> Option<&str> {
+        agent
+            .model
+            .as_deref()?
+            .split_once('/')
+            .map(|(provider, _)| provider)
+    }
+    agent.harness == other.harness
+        && (!matches!(agent.harness, Pi | OpenCode) || upstream(agent) == upstream(other))
 }
 
 /// The order to move through when a provider cannot continue: the launch's agent,
@@ -1624,7 +1625,7 @@ mod tests {
                 Some(AgentFailure::Unavailable)
             );
             // A provider that retries its own transient failures leaves lf none.
-            assert_eq!(routing_failure("pi_error", message), None);
+            assert_eq!(routing_failure("opencode_error", message), None);
         }
     }
 
@@ -2320,6 +2321,37 @@ mod tests {
     }
 
     #[test]
+    fn a_missing_key_skips_only_models_on_the_same_upstream() {
+        for harness in ["pi", "opencode"] {
+            let agent = |name: &str| Agent::parse(&format!("{harness}:{name}")).unwrap();
+            let launch = AgentConfig {
+                agent: agent("anthropic/one"),
+                fallbacks: AgentFallbacks::Configured(vec![
+                    agent("anthropic/two"),
+                    agent("openai/three"),
+                ]),
+                ..AgentConfig::default()
+            };
+            let mut attempts = Vec::new();
+            _run_with_retries(
+                &launch,
+                &graph_process(),
+                |config, _| {
+                    attempts.push(config.agent.clone());
+                    Ok(if attempts.len() == 1 {
+                        failed_as("no key", AgentFailure::SignedOut)
+                    } else {
+                        done()
+                    })
+                },
+                |_| panic!("signed out should not wait"),
+            )
+            .unwrap();
+            assert_eq!(attempts, [agent("anthropic/one"), agent("openai/three")]);
+        }
+    }
+
+    #[test]
     fn a_refused_agent_retries_after_one_then_five_minutes_before_moving() {
         let launch = AgentConfig {
             agent: Agent::parse("claude:opus").unwrap(),
@@ -2460,7 +2492,7 @@ mod tests {
         let now = time::OffsetDateTime::now_utc();
         let task = crate::work::task::Task {
             parent_task_id: None,
-            id: crate::durable::TaskId::new(),
+            id: loopflow_model::id::WorkId::new(),
             revision: 0,
             identifier: "LOO-1".into(),
             title: "Continue work".into(),

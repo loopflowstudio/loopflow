@@ -7,17 +7,45 @@ struct FailureTextTests {
         let message = "Connection refused"
         #expect(FailureText(RegistryQueryError(message)) == .sentence(message))
         #expect(FailureText(RegistryQueryError(machine: message)) == .machine(message))
-        #expect(FailureText(ServerError(code: "invalid", message: message, data: .null)) == .machine(message))
+        #expect(FailureText(ServerError(code: "invalid", failure: .machine(message), data: .null)) == .machine(message))
         let error = POSIXError(.EACCES)
         #expect(FailureText(error) == .machine(error.localizedDescription))
     }
 
-    @Test func uncertainWriteKeepsItsDiagnosticVerbatim() {
+    @Test func onlyLocalUncertaintyOrAnInconclusiveMachineAnswerLeavesAWriteUnconfirmed() {
+        let local = UnconfirmedWrite("Loopflow stopped retrying after a day.")
+        #expect(local.leavesWriteUnconfirmed)
+        #expect(FailureText(local) == .sentence("Loopflow stopped retrying after a day."))
+        #expect(!URLError(.notConnectedToInternet).leavesWriteUnconfirmed)
+        for code in ["conflict", "outcome_unknown", "new_code"] {
+            let error = ServerError(code: code, failure: .sentence("Check Work."), data: .null)
+            #expect(error.leavesWriteUnconfirmed == (code != "conflict"))
+        }
+    }
+
+    @Test func unavailableWatchPreservesRegistryGuidance() {
+        let registry = RegistryQueryError("Open Loopflow.", machine: "Connection refused")
+        let watch = ServerWatchUnavailable(FailureText(registry))
+        #expect(FailureText(watch) == .sentence("Open Loopflow.", machine: "Connection refused"))
+        #expect(watch.localizedDescription == registry.localizedDescription)
+    }
+
+    @Test func noticeKeepsTheLeadAndVerbatimDiagnosticSeparate() {
         let diagnostic = "rpc: EOF\n  while committing"
-        let failure = FailureText(ServerError(code: "outcome_unknown", message: diagnostic, data: .null))
-        #expect(failure.sentence == "It may have happened; refresh before retrying.")
-        #expect(failure.machine == diagnostic)
-        #expect(failure.line == "It may have happened; refresh before retrying. " + diagnostic)
+        let notice = Notice("File couldn’t be shown", failure: .machine(diagnostic))
+        #expect(notice.text == "File couldn’t be shown")
+        #expect(notice.machine == diagnostic)
+        let retry = Notice("File couldn’t be shown", failure: .sentence("Try again.", machine: diagnostic))
+        #expect(retry.text == "File couldn’t be shown: Try again.")
+        #expect(retry.machine == diagnostic)
+    }
+
+    @Test func singleLinePresentationKeepsTheDiagnosticVerbatim() {
+        let diagnostic = "rpc: EOF\n  while committing"
+        for guidance in ["Retry.", "Retry!", "Retry?"] {
+            let failure = FailureText.sentence(guidance, machine: diagnostic)
+            #expect(failure.line == guidance + " " + diagnostic)
+        }
         #expect(FailureText.sentence("unreachable", machine: diagnostic).line == "unreachable: " + diagnostic)
     }
 }

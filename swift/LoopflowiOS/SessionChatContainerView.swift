@@ -13,8 +13,7 @@ struct SessionChatContainerView: View {
     let pullRequest: String?
     private var link: PendingChanges.Link { feed.pendingChanges.link }
     let links: MobileLinks
-    var readPage: ((String, UInt64) async throws -> TaskFileSnapshot)?
-    var openPage: ((String) -> Void)?
+    var pages: ChatPages?
     var readPatch: ((String, String) async throws -> TaskDiffSnapshot)?
     var visible: Bool
     @State private var receiptHeight: CGFloat?
@@ -79,7 +78,7 @@ struct SessionChatContainerView: View {
         }, loadMore: { key in
             Task { await stream.loadMore(key) }
         }, retry: stream.retry, openPullRequest: { links.openPullRequest($0, beside: pullRequest) },
-            openLink: links.open, readPage: readPage, openPage: openPage,
+            openLink: links.open, pages: pages,
             readTurnDiffs: stream.loadTurnDiffs, readPatch: readPatch, attachImage: stream.saveImage, modelSwitcher: machine.map { machine in
             (machine, { refresh in try await stream.loadHarnessCatalog(machine: machine, refresh: refresh) }, stream.switchAgent)
         }, mobileCheckpoint: liveCheckpoint,
@@ -121,12 +120,12 @@ struct SessionFileReferenceView: View {
     private func load() async {
         failure = nil
         do {
-            let changes = try await client.query.workChanges(work: WorkId(work.id), machine: machine)
+            let changes = try await client.query.workChanges(work: work.id, machine: machine)
             guard !Task.isCancelled else { return }
             func changed(_ path: String) -> Bool { changes.files.contains { $0.path == path } }
             let path = try await reference.resolvedPath {
                 if changed($0) { return false }
-                return try await client.file(task: work.id, path: $0, maxBytes: 0).state == .missing
+                return try await client.file(work: work.id, path: $0, maxBytes: 0).state == .missing
             }
             guard !Task.isCancelled else { return }
             let showDiff = changed(path)

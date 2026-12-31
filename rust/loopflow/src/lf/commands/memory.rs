@@ -86,18 +86,18 @@ impl Target {
         directory: &Path,
         repository: RepositoryId,
     ) -> Result<WorkId> {
-        match self.explicit(&repository)? {
+        match self.explicit(&repository) {
             Some(owner) => Ok(owner),
             None => memory::ambient_owner(store, directory, repository).await,
         }
     }
 
-    fn explicit(&self, repository: &RepositoryId) -> Result<Option<WorkId>> {
-        Ok(match self {
+    fn explicit(&self, repository: &RepositoryId) -> Option<WorkId> {
+        match self {
             Self::Ambient => None,
-            Self::Repository => Some(WorkId::parse(repository.as_str())?),
+            Self::Repository => Some(WorkId::from(repository)),
             Self::Work(id) => Some(id.clone()),
-        })
+        }
     }
 }
 
@@ -397,7 +397,7 @@ pub fn run(directory: &Path, cmd: &MemoryCommand, work: Option<&str>, json: bool
             let store = store::read_existing_registry()?.map(Arc::new);
             let entries = match target.registered(store, &repo)? {
                 Some((store, repository)) => {
-                    let owner = target.explicit(&repository)?;
+                    let owner = target.explicit(&repository);
                     store
                         .sqlite
                         .search_memory(&repo, owner.as_ref(), text, *retired)?
@@ -447,7 +447,7 @@ pub fn run(directory: &Path, cmd: &MemoryCommand, work: Option<&str>, json: bool
                     let repository = sqlite
                         .repository_id(&repo)?
                         .context("No Work is registered in this checkout")?;
-                    target.explicit(&repository)?
+                    target.explicit(&repository)
                 }
             };
             work::promote_memory(&sqlite, note, destination.as_ref())?

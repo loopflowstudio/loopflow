@@ -109,6 +109,8 @@ final class WorkWindow {
         !triaging && selection.contains { store.canApply(action, to: $0) }
     }
 
+    private static let triageUnavailable = RegistryQueryError("Work is unavailable for this action.")
+
     func triage(_ action: WorkTriageAction, works: [WorkId]) async {
         guard canTriage(action, selection: works) else { return }
         triaging = true
@@ -117,13 +119,13 @@ final class WorkWindow {
         // The sidebar is in preorder. Resolve selected children before their parent.
         for id in works.reversed() {
             guard store.canApply(action, to: id) else {
-                store.reportTriageFailure(action.rawValue, work: id, detail: "Work is unavailable for this action.", notices: notices)
+                notices.post(store.triageFailure(action.verb, for: id, error: Self.triageUnavailable))
                 continue
             }
             do {
                 switch action {
                 case .unattend:
-                    guard let write = store.setAttended(false, for: id, notices: notices, failureAction: "Unattend"), await write.value else { continue }
+                    guard let write = store.setAttended(false, for: id, notices: notices), await write.value else { continue }
                 case .pause:
                     guard let run = store.currentRun(of: id) else { continue }
                     try await store.transport.pauseWork(id, run: run)
@@ -134,7 +136,7 @@ final class WorkWindow {
                 selectedWorkIDs.remove(id)
                 if action != .pause { undoable.append(id) }
             } catch {
-                store.reportTriageFailure(action.rawValue, work: id, detail: error.localizedDescription, notices: notices)
+                notices.post(store.triageFailure(action.verb, for: id, error: error))
             }
         }
         if !undoable.isEmpty {
@@ -153,8 +155,8 @@ final class WorkWindow {
         for id in batch.works.reversed() {
             if batch.action == .unattend {
                 guard !store.isAttended(id) else { continue }
-                guard store.canSetAttended(id), let write = store.setAttended(true, for: id, notices: notices, failureAction: "Undo Unattend") else {
-                    store.reportTriageFailure("Undo Unattend", work: id, detail: "Work is unavailable for this action.", notices: notices)
+                guard store.canSetAttended(id), let write = store.setAttended(true, for: id, notices: notices) else {
+                    notices.post(store.triageFailure("attended", for: id, error: Self.triageUnavailable))
                     remaining.append(id)
                     continue
                 }
@@ -164,7 +166,7 @@ final class WorkWindow {
                     let revisions = try await store.transport.reopenWork(id)
                     store.confirm(id, ended: false, at: revisions)
                 } catch {
-                    store.reportTriageFailure("Undo Complete", work: id, detail: error.localizedDescription, notices: notices)
+                    notices.post(store.triageFailure("reopened", for: id, error: error))
                     remaining.append(id)
                 }
             }
@@ -348,8 +350,9 @@ final class WorkWindow {
         return composer
     }
 
+    // Files open in the supplied place. Pages keep the canvas when its Review includes the owner.
     enum LinkFiles {
-        case workspace(place: ViewAddress.Place, machine: String, workspace: WorkspaceId?)
+        case workspace(place: ViewAddress.Place, machine: String, workspace: WorkspaceId?, asking: WorkId?)
         case landed
     }
 
@@ -363,16 +366,23 @@ final class WorkWindow {
             openDeepLink(url, using: deck.query)
         case (.page, .landed), (.file, .landed):
             notices.post(Notice(ReviewLanding.filesUnavailable))
-        case let (.page(path, fragment), .workspace(_, machine, workspace)):
-            navigate(to: .init(place: canvas, target: .page(machineId: machine, workspace: workspace,
-                                                            path: path, fragment: fragment)))
-        case let (.file(file), .workspace(place, machine, workspace)):
+        case let (.page(path, fragment), .workspace(_, machine, workspace, asking)):
+            let projection = store.projection
+            let address = workspace.map { WorkspaceAddress(workspace: $0, machine: machine) }
+            guard let owner = projection.pageOwner(address, asking: asking) else {
+                notices.post(Notice("Review pages need a Work."))
+                return
+            }
+            let inScope = companionWork.map { projection.includes(owner, under: $0) } ?? false
+            let page = ViewAddress.Target.page(machineId: machine, workspace: workspace, path: path, fragment: fragment)
+            navigate(to: .init(place: inScope ? canvas : .work(owner), target: page))
+        case let (.file(file), .workspace(place, machine, workspace, _)):
             do {
                 let checkout = store.activeCheckout(machine: machine, workspace: workspace)
                 try openFileLink(file, in: place, machine: machine, checkout: checkout) {
                     NSWorkspace.shared.activateFileViewerSelecting([$0])
                 }
-            } catch { notices.post(Notice(error.localizedDescription)) }
+            } catch { notices.post(Notice("File couldn’t be shown", failure: FailureText(error))) }
         case (.refused(let reason), _):
             notices.post(Notice(reason))
         }
@@ -382,7 +392,7 @@ final class WorkWindow {
         Task {
             do { try await openChatLink(url, using: query) }
             catch is CancellationError {}
-            catch { notices.post(Notice(error.localizedDescription)) }
+            catch { notices.post(Notice("Link couldn’t be opened", failure: FailureText(error))) }
         }
     }
 
@@ -421,24 +431,44 @@ final class WorkWindow {
         if try revealFolder(reference.path) { return }
         guard !reference.fallbacks.isEmpty else { return try open(reference.path) }
 
+        let address = WorkspaceAddress(workspace: checkout.id, machine: machine)
         let generation = navigationGeneration
         Task {
             do {
                 let path = try await reference.resolvedPath {
                     if local, $0 != reference.path,
                        try TerminalHyperlink.File.localDirectory($0, in: checkout.path) != nil { return false }
-                    return try await deck.query.workspaceFile(checkout.id, machine: machine, path: $0, maxBytes: 0).state == .missing
+                    return try await deck.query.workspaceFile(address, path: $0, maxBytes: 0).state == .missing
                 }
                 guard navigationGeneration == generation else { return }
                 if path != reference.path, try revealFolder(path) { return }
                 try open(path)
             } catch {
-                if navigationGeneration == generation { notices.post(Notice(error.localizedDescription)) }
+                if navigationGeneration == generation { notices.post(Notice("File couldn’t be shown", failure: FailureText(error))) }
             }
         }
     }
 
-    func stageDrop(_ drop: WorkDrop, onto id: WorkId) async throws {
+    func stageDrops(_ drops: [Task<WorkDrop, any Error>], onto id: WorkId) async {
+        var failure: FailureText?
+        var confirmation: Notice?
+        for drop in drops {
+            do {
+                let staged = try await stageDrop(drop.value, onto: id)
+                notices.post(staged)
+                confirmation = staged
+            } catch {
+                failure = FailureText(error)
+            }
+        }
+        if let failure {
+            let lead = confirmation.map { "\($0.text). Another item couldn’t be staged" } ?? "Drop couldn’t be staged"
+            notices.post(Notice(lead, failure: failure, action: confirmation?.action))
+        }
+    }
+
+    @discardableResult
+    func stageDrop(_ drop: WorkDrop, onto id: WorkId) async throws -> Notice {
         let selection = ViewAddress.Place.work(id)
         let title = store.projection.title(for: selection)
         let text = try await drop.draftText(imageDirectory: store.imageDirectory)
@@ -456,7 +486,7 @@ final class WorkWindow {
             throw error
         }
         let warning = destination?.transcript.draftFile.warning.map { " · " + $0 } ?? ""
-        notices.post(Notice("Staged in \(title) draft" + warning, action: .init("Open") { [weak self] in
+        return Notice("Staged in \(title) draft" + warning, action: .init("Open") { [weak self] in
             guard let self else { return }
             let target = store.route(.init(place: selection), from: self, focus: .composer)
             guard let destination else { return }
@@ -464,7 +494,7 @@ final class WorkWindow {
             guard sessions.contains(destination.address) else { return }
             target.deck.setMode(.chat, for: destination.address, model: destination.transcript.model)
             target.deck.panes(for: selection, sessions: sessions)?.show(destination.address)
-        }))
+        })
     }
 
     private func dropDestination(for id: WorkId) async

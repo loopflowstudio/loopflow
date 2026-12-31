@@ -23,11 +23,11 @@ struct ChatTurnDiffTests {
         let betweenTurns = try turnDiffInterval(at: 20, reason: "Missing checkout")
         let joined = try turnDiffInterval(at: 35, turn: first.key)
         let later = try turnDiffInterval(at: 45)
-        let diffs = try [later, joined, beforeWindow, betweenTurns, joined,
+        let diffs = try [later, joined, beforeWindow, betweenTurns, turnDiffInterval(at: 35),
                          turnDiffInterval(at: 2, turn: older.key), turnDiffInterval(at: 50, files: 0)]
         #expect(timeline.scrollTargets(diffs, hasOlder: true, includePages: false) == [
-            .row(.item(first.key)), .row(.item(answer.key)), .diff(betweenTurns), .diff(joined),
-            .row(.item(second.key)), .diff(later),
+            .row(.item(first.key)), .row(.item(answer.key)), .diff(betweenTurns.id), .diff(joined.id),
+            .row(.item(second.key)), .diff(later.id),
         ])
         #expect(ChatTurnDiffCard.summary(betweenTurns) == "Snapshot skipped: Missing checkout")
         #expect(ChatTurnDiffCard.summary(joined) == "Checkout changes observed between snapshots · 1 file · +1 −1")
@@ -35,7 +35,7 @@ struct ChatTurnDiffTests {
 
     @Test func forkOutcomeOpensTheAnsweredURL() throws {
         var links: [TerminalHyperlink] = []
-        let forked = TurnFork(work: "task_2", identifier: "LOO-13", url: "loopflow://loopflow/task/LOO-13")
+        let forked = TurnFork(work: WorkId("task_2"), identifier: "LOO-13", url: "loopflow://loopflow/task/LOO-13")
         let actions = SessionChatActions(steer: { _, _, _ in throw CancellationError() },
             loadEarlier: {}, loadMore: { _ in }, retry: {}, openPullRequest: { _ in }, openLink: { links.append($0) })
         let view = SessionChatView(model: SessionChatModel(), actions: actions,
@@ -53,9 +53,9 @@ struct ChatTurnDiffTests {
     func expandedTurnFlagsOnlyTruncatedPatches(_ truncated: Bool) async throws {
         let interval = try turnDiffInterval(at: 10)
         let query = CompanionFixture.query(truncated: truncated)
-        let card = ChatTurnDiffCard(interval: interval, read: { before, after in
+        let card = ChatTurnDiffCard(interval: interval, model: SessionChatModel(), read: { before, after in
             try await query.workDiff(work: CompanionFixture.work, base: before, head: after)
-        }, fork: nil, comments: nil, canNote: false, willToggleDisclosure: { _ in })
+        }, fork: nil, canNote: false, willToggleDisclosure: { _ in })
         let (window, host) = CompanionFixture.mount(card)
         defer { window.contentView = nil }
         try await host.pressAX(ChatTurnDiffCard.summary(interval))
@@ -190,4 +190,14 @@ func turnDiffInterval(at time: Int, turn: ChatItemKey? = nil, files: Int = 1, re
     "missed_reason":\(String(decoding: reasonData, as: UTF8.self)),
     "turn":\(String(decoding: turnData, as: UTF8.self))}
     """.utf8))
+}
+
+func checkoutPatch(lines: Int) throws -> TaskDiffSnapshot {
+    let patch = "diff --git a/main.swift b/main.swift\n--- a/main.swift\n+++ b/main.swift\n@@ -0,0 +1,\(lines) @@\n"
+        + (1...lines).map { "+let value\($0) = \($0)\n" }.joined()
+    let data = try JSONSerialization.data(withJSONObject: [
+        "base_commit": "base", "head_commit": "head", "identifier": "LOO-1", "work_id": "task_1",
+        "path": "main.swift", "patch": patch, "binary": false, "truncated": false,
+    ])
+    return try JSONDecoder().decode(TaskDiffSnapshot.self, from: data)
 }

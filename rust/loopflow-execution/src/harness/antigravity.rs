@@ -382,7 +382,7 @@ impl super::Launcher for loopflow_harness::Antigravity {
             install_hint: "Install it with `brew install --cask antigravity-cli`.",
         }
     }
-    fn classify_failure(&self, code: &str, message: &str) -> Option<AgentFailure> {
+    fn classify_provider_failure(&self, code: &str, message: &str) -> Option<AgentFailure> {
         let words = message.to_ascii_lowercase();
         let says = |phrases: &[&str]| phrases.iter().any(|phrase| words.contains(phrase));
         // "authentication failed or timed out" is a signed-out `agy`; the

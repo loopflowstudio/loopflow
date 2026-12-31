@@ -13,13 +13,18 @@ typealias TerminalLinkAction = @MainActor (TerminalHyperlink) async -> Void
 
 @MainActor
 struct GhosttyTerminalView {
+    struct Recovery {
+        let reattach: () -> Void
+        var newShell: (() -> Void)?
+    }
+
     let attachment: WorkTerminalAttachment
     let terminal: TerminalIdentity
     let surfacePool: GhosttySurfacePool
     var isFocused = false
     var onSurfaceCreated: () -> Void = {}
     var onSurfaceFailed: (FailureText) -> Void = { _ in }
-    var recoveryAction: (title: String, perform: () -> Void)?
+    var recovery: Recovery?
     var onFocus: () -> Void = {}
     var chatModel: SessionChatModel? = nil
     var onOpenLink: TerminalLinkAction = { _ in }
@@ -98,7 +103,7 @@ extension GhosttyTerminalView: NSViewRepresentable {
             nsView.command = command
             nsView.onSurfaceCreated = onSurfaceCreated
             nsView.onSurfaceFailed = onSurfaceFailed
-            nsView.recoveryAction = recoveryAction
+            nsView.recovery = recovery
             nsView.onFocus = onFocus
             nsView.chatModel = chatModel
             nsView.onOpenLink = onOpenLink
@@ -522,9 +527,9 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     private var connectionReadonly = false
     var connectionReading: ServerConnectionReading { serverConnection.reading }
     var connectionAcceptsInput: Bool { !childExited && (command == nil || connectionReading.acceptsInput) }
-    var recoveryAction: (title: String, perform: () -> Void)? {
+    var recovery: GhosttyTerminalView.Recovery? {
         didSet {
-            if needsNewViewer, surface != nil { updateConnectionAction() }
+            if surface != nil, !connectionBar.isHidden { updateConnectionAction() }
         }
     }
     let connectionLabel = NSTextField(labelWithString: "")
@@ -552,19 +557,25 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
                                        width: button.width, height: button.height)
     }
 
-    private var needsNewViewer: Bool {
-        childExited || (connectionReading.state == .unavailable && !serverConnection.canRetry)
+    private var connectionAction: (title: String, perform: () -> Void)? {
+        switch connectionReading.state {
+        case .unavailable where serverConnection.canRetry: ("Retry connection", serverConnection.retry)
+        case .ended where isShellPane: childExited ? recovery?.newShell.map { ("New shell", $0) } : nil
+        case .ended where connectionReading.close == .finished: nil
+        case .unavailable, .ended: recovery.map { ("Reattach", $0.reattach) }
+        case .connecting, .connected, .reconnecting: nil
+        }
     }
 
     @objc private func retryServerConnection() {
-        if needsNewViewer { recoveryAction?.perform() }
-        else { serverConnection.retry() }
+        connectionAction?.perform()
     }
 
     private func updateConnectionAction() {
-        let title = serverConnection.canRetry ? "Retry connection" : (needsNewViewer ? recoveryAction?.title : nil)
-        retryConnection.title = title ?? ""
-        retryConnection.isHidden = title == nil
+        let title = connectionAction?.title ?? ""
+        guard retryConnection.title != title else { return }
+        retryConnection.title = title
+        retryConnection.isHidden = title.isEmpty
         superview?.needsLayout = true
     }
 
@@ -578,6 +589,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         connectionLabel.stringValue = reading.title ?? ""
         connectionLabel.toolTip = reading.title
         connectionBar.isHidden = reading.title == nil
+        superview?.needsLayout = true
         updateConnectionAction()
         if becameUsable {
             syncChatPlace()
@@ -848,7 +860,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     func destroySurface() {
         detaching = true
         reportedDirectory = nil
-        recoveryAction = nil
+        recovery = nil
         pendingChatPlace = nil
         scrollbar = nil
         updateFocus(isFocused: false, isEnabled: false)

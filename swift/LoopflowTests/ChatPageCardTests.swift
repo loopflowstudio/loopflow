@@ -211,9 +211,9 @@ struct ChatPageCardTests {
         var bytes = try #require(Data(base64Encoded: encoded))
         let bridge = ReviewPageBridge(comments: ReviewComments(), path: path, html: html) { path in
             reads.append(path)
-            return TaskFileSnapshot(recoveries: [], issueIdentifier: "LOO-1", taskId: "work", path: path,
-                                    content: nil, data: bytes, state: .binary, revision: nil, readOnlyReason: nil,
-                                    sizeBytes: UInt64(bytes.count))
+            return WorkspaceFileSnapshot(path: path,
+                                         content: nil, data: bytes, state: .binary, revision: nil, readOnlyReason: nil,
+                                         sizeBytes: UInt64(bytes.count))
         }
         func reply(_ src: String) async throws -> [String: String] {
             let value = await bridge.reply(to: ["type": "image", "src": src])
@@ -265,10 +265,10 @@ struct ChatPageCardTests {
         let b = try turnDiffInterval(at: 30, turn: first.key)
         let diffs = [b, prelude, a, b]
         #expect(timeline.scrollTargets(diffs, hasOlder: false, includePages: true) == [
-            .diff(prelude), .row(.item(second.key)), .page(path), .page(".lf/scratch/z.html"), .diff(a), .diff(b),
+            .diff(prelude.id), .row(.item(second.key)), .page(path), .page(".lf/scratch/z.html"), .diff(a.id), .diff(b.id),
         ])
         #expect(timeline.scrollTargets(diffs, hasOlder: true, includePages: false) == [
-            .row(.item(second.key)), .diff(a), .diff(b),
+            .row(.item(second.key)), .diff(a.id), .diff(b.id),
         ])
         #expect(timeline.indexByID == [.item(second.key): 0])
     }
@@ -278,10 +278,10 @@ struct ChatPageCardTests {
             subject: .init(kind: .command, text: text), input: nil, output: nil, duration: nil))
     }
 
-    private func snapshot(_ stamp: String, size: UInt64? = nil) -> TaskFileSnapshot {
+    private func snapshot(_ stamp: String, size: UInt64? = nil) -> WorkspaceFileSnapshot {
         let html = ReviewPageBridge.stamp + stamp + "</script>"
-        return TaskFileSnapshot(recoveries: [], issueIdentifier: "LOO-1", taskId: "work", path: path, content: html,
-            data: nil, state: .text, revision: "revision", readOnlyReason: nil, sizeBytes: size ?? UInt64(html.utf8.count))
+        return WorkspaceFileSnapshot(path: path, content: html,
+                                     data: nil, state: .text, revision: "revision", readOnlyReason: nil, sizeBytes: size ?? UInt64(html.utf8.count))
     }
 
     private var stamp: String {

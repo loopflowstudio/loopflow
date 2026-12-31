@@ -6,7 +6,8 @@ use std::{
 };
 
 use crate::{StoreError, StoreResult};
-use loopflow_model::durable::{MachineId, RepositoryId, RepositoryIdentity, TaskId};
+use loopflow_model::durable::{MachineId, RepositoryId, RepositoryIdentity};
+use loopflow_model::id::WorkId;
 use loopflow_model::plan::PlanField;
 
 use super::SqliteStore;
@@ -63,8 +64,7 @@ pub(super) fn registration_in(
     let mut selected = None;
     let mut removed = false;
     while let Some(row) = rows.next()? {
-        let id = RepositoryId::parse(&row.get::<_, String>(0)?)
-            .map_err(|error| StoreError::InvalidData(error.to_string()))?;
+        let id: RepositoryId = row.get(0)?;
         if row.get(1)? {
             selected = Some(id.clone());
             removed = row.get(2)?;
@@ -135,17 +135,13 @@ pub(super) fn register_in(
 
 pub(crate) fn repository_id_in(conn: &Connection, repo: &str) -> StoreResult<Option<RepositoryId>> {
     // Git checkout discovery reads this before an upgrade can create the repo_paths view.
-    let id: Option<String> = conn
+    Ok(conn
         .query_row(
             "SELECT id FROM repository_plans WHERE repo=?1 AND selected=1",
             [repo],
             |row| row.get(0),
         )
-        .optional()?;
-    id.map(|id| {
-        RepositoryId::parse(&id).map_err(|error| StoreError::InvalidData(error.to_string()))
-    })
-    .transpose()
+        .optional()?)
 }
 
 pub(super) fn repository_paths_in(conn: &Connection) -> StoreResult<Vec<PathBuf>> {
@@ -248,7 +244,7 @@ impl SqliteStore {
     pub fn observe_task_location(
         &self,
         repository: &RepositoryId,
-        task: &TaskId,
+        task: &WorkId,
         request: &str,
     ) -> StoreResult<crate::execution::TaskLocationObservation> {
         use crate::execution::{TaskLocation, TaskLocationObservation};
@@ -305,7 +301,7 @@ impl SqliteStore {
 
     pub fn task_execution_route_prepared(
         &self,
-        task: &TaskId,
+        task: &WorkId,
         me: &super::task_ownership::OwnershipFacts,
         hub: Option<&MachineId>,
     ) -> StoreResult<Option<SavedTaskRoute>> {
@@ -374,7 +370,7 @@ impl SqliteStore {
                 super::work_records::apply_work(
                     &tx,
                     repo,
-                    id.as_str(),
+                    &WorkId::from(id),
                     std::slice::from_ref(remote),
                     super::planning_write::WriteOrigin::Local,
                 )?;
@@ -415,24 +411,17 @@ impl SqliteStore {
              JOIN repository_plans locator ON locator.repo=selected.repo
              WHERE selected.repo=?1 AND selected.selected=1 ORDER BY locator.id",
         )?;
-        let rows = statement.query_map([repo], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })?;
+        let rows = statement.query_map([repo], |row| Ok((row.get(0)?, row.get(1)?)))?;
         let mut identity: Option<RepositoryIdentity> = None;
         for row in rows {
-            let (id, locator) = row?;
-            let parse = |value: &str| {
-                RepositoryId::parse(value)
-                    .map_err(|error| StoreError::InvalidData(error.to_string()))
-            };
-            let selected = parse(&id)?;
+            let (selected, locator) = row?;
             identity
                 .get_or_insert_with(|| RepositoryIdentity {
                     id: selected,
                     locators: Vec::new(),
                 })
                 .locators
-                .push(parse(&locator)?);
+                .push(locator);
         }
         Ok(identity)
     }
@@ -503,7 +492,7 @@ impl SqliteStore {
     /// This Machine's path for the repository a Task or Wave belongs to.
     pub fn work_repository_path(
         &self,
-        task: Option<&TaskId>,
+        task: Option<&WorkId>,
         wave: Option<&loopflow_model::id::WaveId>,
     ) -> StoreResult<Option<String>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
@@ -512,7 +501,7 @@ impl SqliteStore {
                 (SELECT r.repo FROM tasks t JOIN repository_plans r ON r.id=t.repository_id
                  WHERE t.id=?1),
                 (SELECT repo FROM waves WHERE id=?2))",
-            params![task.map(TaskId::as_str), wave.map(|wave| wave.as_str())],
+            params![task.map(WorkId::as_str), wave.map(|wave| wave.as_str())],
             |row| row.get(0),
         )
         .map_err(Into::into)
@@ -610,15 +599,15 @@ mod tests {
 
     #[test]
     fn relocation_rolls_back_and_moves_nested_checkouts() {
-        use loopflow_model::durable::{ProjectId, TaskId};
-        use loopflow_model::id::WaveId;
+        use loopflow_model::durable::ProjectId;
+        use loopflow_model::id::{WaveId, WorkId};
         use rusqlite::params;
         let dir = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
         let id = crate::test_fixture::repository(&store, "/before");
         let wave = WaveId::new();
         let project = ProjectId::new();
-        let task = TaskId::new();
+        let task = WorkId::new();
         {
             let conn = store.conn.lock().unwrap();
             conn.execute(

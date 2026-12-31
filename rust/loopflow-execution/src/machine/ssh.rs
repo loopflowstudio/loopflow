@@ -230,16 +230,12 @@ impl Pipe {
         let said = String::from_utf8_lossy(&said);
         let said = said.trim();
         let name = self.machine.configured_label();
-        let destination = |reason: String| match said {
-            "" => reason,
-            said => format!("{reason}; the destination said: {said}"),
-        };
         let message = match status.map(|status| status.code()) {
-            // Clap's usage error: this `lf` has no `server connect`.
+            // Clap's usage error: this lf has no server connect.
             Ok(Some(2)) => {
                 let refusal = Error::new(
                     ErrorCode::Incompatible,
-                    "lf does not support `server connect`",
+                    "lf does not support server connect",
                 );
                 return crate::runtime::block_on(super::client::incompatible_on(
                     &self.machine,
@@ -248,36 +244,48 @@ impl Pipe {
                 ))
                 .into();
             }
-            // SSH's own failure: no `lf` ran, and what SSH said names the check.
-            Ok(Some(255) | None) => {
-                super::connection::transport_failure(&self.machine.route, said).to_string()
-            }
-            Ok(Some(0)) => destination(format!(
+            // SSH's own failure: no lf ran, and what SSH said names the check.
+            Ok(Some(255) | None) => super::connection::connection_guidance(
+                &self.machine.route,
+                super::connection::transport_failure_kind(said),
+            ),
+            Ok(Some(0)) => format!(
                 "{} closed the connection before answering",
                 name.unwrap_or("Machine")
-            )),
-            // The destination's `lf` ran and failed, most often starting its server.
+            ),
             Ok(Some(code)) => {
                 let reason = format!("exited with status {code} before answering");
                 match name {
                     Some(name) => format!(
-                        "{}; check `{}`",
-                        destination(format!("lf --machine {name} {reason}")),
+                        "lf --machine {name} {reason}. Check {}.",
                         super::connection::status_command(name)
                     ),
-                    None => destination(format!("remote lf {reason}")),
+                    None => format!("remote lf {reason}"),
                 }
             }
-            Err(error) => destination(match name {
-                Some(name) => format!("ssh to {name} did not exit: {error}"),
-                None => format!("ssh did not exit: {error}"),
-            }),
+            Err(error) => {
+                let sentence = match name {
+                    Some(name) => format!("ssh to {name} did not exit"),
+                    None => "ssh did not exit".into(),
+                };
+                let detail = if said.is_empty() {
+                    error.to_string()
+                } else {
+                    format!("{error}\n{said}")
+                };
+                return Error::new(code, sentence)
+                    .because(detail)
+                    .with(super::client::machine_error_data(&self.machine))
+                    .into();
+            }
         };
-        match code {
-            ErrorCode::OutcomeUnknown => Error::outcome_unknown(&anyhow::anyhow!(message)),
-            code => Error::new(code, message),
+        let mut failure = Error::new(code, message);
+        if !said.is_empty() {
+            failure = failure.because(said);
         }
-        .into()
+        failure
+            .with(super::client::machine_error_data(&self.machine))
+            .into()
     }
 
     fn exit_status(&mut self, until: Option<Instant>) -> std::io::Result<std::process::ExitStatus> {
@@ -391,25 +399,46 @@ pub fn run_ssh(dest: &str, forward_agent: bool, preamble: &str) -> anyhow::Resul
 mod tests {
     use super::{build_preamble, command_result, EXPECTED_MACHINE_ID_ENV, REPO_ID_ENV};
 
+    use loopflow_model::durable::{Machine, MachineId};
+    use std::process::{Command, Stdio};
+    use time::OffsetDateTime;
+
+    fn peer(label: Option<&str>) -> Machine {
+        Machine {
+            id: MachineId::new(),
+            route: "mini".into(),
+            label: label.map(str::to_owned),
+            created_at: OffsetDateTime::UNIX_EPOCH,
+            observed_at: OffsetDateTime::UNIX_EPOCH,
+        }
+    }
+
+    #[test]
+    fn lost_write_keeps_ssh_stderr_separate_from_guidance() {
+        use crate::engine::{Error, ErrorCode};
+
+        let mut pipe = super::Pipe {
+            machine: peer(Some("mini")),
+            child: Command::new("/usr/bin/true").spawn().unwrap(),
+            said: Some(std::thread::spawn(|| b"connection reset".to_vec())),
+        };
+        let error = pipe
+            .ended(ErrorCode::OutcomeUnknown, None)
+            .downcast::<Error>()
+            .unwrap();
+        assert_eq!(error.sentence.as_deref(), Some("mini closed the connection before answering. Inspect the affected work before retrying."));
+        assert_eq!(error.machine.as_deref(), Some("connection reset"));
+    }
+
     #[test]
     fn a_pipe_that_does_not_exit_only_names_configured_peers() {
-        use loopflow_model::durable::{Machine, MachineId};
-        use std::process::{Command, Stdio};
-        use time::OffsetDateTime;
-
         for (label, prefix) in [
             (None, "ssh did not exit: "),
             (Some("   "), "ssh did not exit: "),
             (Some("mini"), "ssh to mini did not exit: "),
         ] {
             let mut pipe = super::Pipe {
-                machine: Machine {
-                    id: MachineId::new(),
-                    route: "mini".into(),
-                    label: label.map(str::to_owned),
-                    created_at: OffsetDateTime::UNIX_EPOCH,
-                    observed_at: OffsetDateTime::UNIX_EPOCH,
-                },
+                machine: peer(label),
                 // Keep stdin open until Pipe drops the child.
                 child: Command::new("/bin/cat")
                     .stdin(Stdio::piped())
@@ -501,14 +530,7 @@ mod tests {
 
     #[test]
     fn pipe_command_finds_lf_without_invoking_npm() {
-        let now = time::OffsetDateTime::UNIX_EPOCH;
-        let machine = loopflow_model::durable::Machine {
-            id: loopflow_model::durable::MachineId::new(),
-            route: "mini".into(),
-            label: Some("mini".into()),
-            created_at: now,
-            observed_at: now,
-        };
+        let machine = peer(Some("mini"));
         let command = super::Pipe::command(&machine).unwrap();
         let script = command
             .get_args()

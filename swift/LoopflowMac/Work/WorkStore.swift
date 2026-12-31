@@ -8,6 +8,14 @@ enum WorkTriageAction: String, CaseIterable {
     case unattend = "Unattend"
     case pause = "Pause"
     case complete = "Complete"
+
+    var verb: String {
+        switch self {
+        case .unattend: "unattended"
+        case .pause: "paused"
+        case .complete: "completed"
+        }
+    }
 }
 
 @MainActor @Observable
@@ -315,8 +323,8 @@ final class WorkStore {
             .first { $0.state != .ended }?.id
     }
 
-    func reportTriageFailure(_ action: String, work: WorkId, detail: String, notices: NoticeCenter) {
-        notices.post(Notice("\(action) \(projection.title(for: .work(work))) · \(detail)"))
+    func triageFailure(_ verb: String, for work: WorkId, error: any Error) -> Notice {
+        .write(projection.title(for: .work(work)), verb, unconfirmed: error.leavesWriteUnconfirmed, failure: FailureText(error))
     }
 
     func detail(for work: WorkId) async throws -> WorkDetail {
@@ -362,7 +370,7 @@ final class WorkStore {
                 address.id == session && (target.executionMachine == nil || address.machine == target.executionMachine)
             }
             if matches.count == 1, let address = matches.first {
-                return ViewAddress(place: .session(machineId: address.machine, id: address.id))
+                return ViewAddress(place: address.place)
             }
         }
         let work = try await target.workID(using: query)
@@ -456,7 +464,7 @@ final class WorkStore {
     }
 
     @discardableResult
-    func setAttended(_ attended: Bool, for id: WorkId, notices: NoticeCenter, failureAction: String? = nil) -> Task<Bool, Never>? {
+    func setAttended(_ attended: Bool, for id: WorkId, notices: NoticeCenter) -> Task<Bool, Never>? {
         guard pendingAttendance[id]?.isSending != true, isAttended(id) != attended else { return nil }
         let requestID = UUID().uuidString
         let change = Attendance(attended: attended, machines: attendedOwners(for: id))
@@ -470,7 +478,7 @@ final class WorkStore {
                 return receipt.attendance.execution.attended == attended
             } catch {
                 guard pendingAttendance[id]?.phase == .sending(requestID) else { return false }
-                if (error as? ServerError)?.mayHaveHappened == true {
+                if error.leavesWriteUnconfirmed {
                     if change.machines.isEmpty { pendingAttendance.restore(nil, for: id, requestID: requestID) }
                     else { pendingAttendance.markUnconfirmed(id, requestID: requestID) }
                 } else {
@@ -478,11 +486,7 @@ final class WorkStore {
                     // Its reading may have arrived while this change was in the way.
                     releaseAttendance(in: projection)
                 }
-                if let failureAction {
-                    reportTriageFailure(failureAction, work: id, detail: error.localizedDescription, notices: notices)
-                } else {
-                    notices.post(Notice("\(attended ? "Attend" : "Unattend") · \(error.localizedDescription)"))
-                }
+                notices.post(triageFailure(attended ? "attended" : "unattended", for: id, error: error))
                 return false
             }
         }

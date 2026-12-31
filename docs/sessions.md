@@ -259,12 +259,13 @@ next: lf session transcript session_675c · lf session steers session_675c
   recently active first. Repeated deaths back off from 1 minute up to 30
   minutes and stop after 5 attempts without a finished turn or step, printing
   the command to restart manually (which resets the counter).
-- **Missing transcripts and disposable history.** A launch can end before the
-  provider saves anything (`claude` missing from `PATH`, a failed login or trust
-  prompt, a crash, Ctrl+C before you typed), or the transcript can be deleted.
-  Opening it again, from the server, `lf resume` or a pane, starts a fresh
-  thread with its original request; the old thread stays in
-  `lf session ls --finished`.
+- **Missing transcripts and disposable history.** If a launch ends before
+  the provider saves history, `lf session ls`, `lf resume --explain`, and
+  Desktop show **Try again**. Reopening or forking the Session starts a
+  fresh thread with the original request, if any.
+  If a saved Claude or Codex transcript expires or disappears, reopening
+  the Session or running `lf -b steer` reports the loss and starts fresh.
+  Pi reports an error if its saved conversation file disappears.
   Loopflow creates `~/.lf/history.db` when it first records a turn or Session
   observation. Reading Work leaves the file absent and reports local spend as
   unavailable until then.
@@ -273,8 +274,9 @@ next: lf session transcript session_675c · lf session steers session_675c
   locking `history.db` degrades missing live usage to `null` (never `0`) without
   preventing Session resume, Run admission, checkpoint replies, or steers, and
   recreating `history.db` starts a new generation so prior synced hourly rollups
-  stay intact instead of being retracted to zero. A saved conversation always
-  resumes its thread; if the provider refuses, the Session stays as it was.
+  stay intact instead of being retracted to zero. A saved conversation with an
+  intact transcript always resumes its thread; if the provider refuses, the
+  Session stays as it was.
 
   ```bash
   lf resume 7f3a2c
@@ -327,9 +329,14 @@ To adopt a raw conversation into Loopflow, pass its provider ID to `lf resume`:
 lf resume 0199a213-81c0-7800…      # becomes a tracked Session you can rename, bind, and resume
 ```
 
-Filter flags include `--work <selector>` for a Work subtree and `--primary [task|wave|repository]`,
-`--orphan`, `--on claude[:opus]`, `--search <text>`, and `--page --json` /
-`--after <cursor>` for stable pagination.
+For open Sessions, `--work <selector>` lists a Work subtree. It includes the
+selected Repository Work's primary conversation (`lf session resume --repository`)
+even when dormant. `--orphan` lists conversations with [no Work owner](server.md#session-ownership),
+including plain unbound chats, raw conversations outside Task checkouts, and
+repository primaries without a selected Repository Work.
+
+Filter by `--primary [task|wave|repository]`, `--on claude[:opus]`, or
+`--search <text>`. Use `--page --json` and `--after <cursor>` for stable pagination.
 
 Transcripts show whether a turn is running and for how long, when the
 last turn ended or was interrupted, and its model and tokens. Transcripts
@@ -577,7 +584,13 @@ and print the reply in the calling terminal:
 
 ```bash
 lf -b steer <session> "now add the migration test"
+lf -b -a codex steer <session> "now add the migration test"  # switch harnesses for this turn
 ```
+
+`lf -b steer` resumes the saved thread. Switching harnesses with `-a` starts
+a new thread from the conversation log. In either case, if the provider
+never saved history or the Claude or Codex transcript is missing, the new
+thread gets the original request (if any) followed by your message.
 
 On a running Session this saves the steer and returns immediately. Only a
 worker’s own Flow can continue its finished step this way.
@@ -648,16 +661,25 @@ draft intact so an idle provider can shut down on schedule
 ([Chat and TUI in a Session pane](surfaces.md#chat-and-tui-in-a-session-pane)).
 
 An empty pane shows a spinner after a short delay. An open **TUI** or
-**Shell** keeps its screen, selection, and focus through a connection loss.
-You can still [scroll, find, and copy](surfaces.md#copy-in-terminal-panes).
+**Shell** keeps its screen, selection, and focus through a connection loss or
+terminal close. If `lf restart -a codex` replaces the Session terminal or it
+ends while your Mac is asleep, you can still
+[scroll, find, and copy](surfaces.md#copy-in-terminal-panes) on the last
+screen before clicking **Reattach**.
 The bar disappears when the terminal is live again.
 
 | Message | What to do |
 |---|---|
 | **Reconnecting…** | Leave the pane open. Desktop catches up on buffered output automatically. |
+| **Terminal unavailable** | Click **Reattach** to open a fresh Session viewer, or choose **Chat** or **Open in…** in the pane header. |
 | **Session unavailable** or **Shell unavailable** | Click **Retry connection** to try the same terminal again. |
-| **Session ended.** or **Shell ended** | Copy what you need from the final screen. Switch to **Chat** or leave the Session pane to release it. In Shell, **New shell** replaces only the ended tab. |
-| **Terminal disconnected.** or **Connection status unavailable** | The process may still be running. In Shell, click **Reattach**. In a Session, switch to **Chat** or use **Open in…**. |
+| **Session terminal replaced; reattach by Session.** | Click **Reattach** to join the new terminal after a restart, agent switch, or handoff. |
+| **Session terminal retired; resume when needed.** | Click **Reattach** to resume the Session after Task completion or unassignment. |
+| **Session terminal ended while disconnected; reattach to continue.** or **Session terminal ended; reattach to continue.** | Click **Reattach** to join a replacement terminal or resume the Session. |
+| **Session ended.** | The Session finished while connected. Copy what you need from the final screen, then switch to **Chat** or leave the pane. |
+| **Shell ended** | **New shell** replaces only the ended tab, even after Task completion or unassignment. |
+| **Terminal disconnected.** or **Connection status unavailable** | The process may still be running. Click **Reattach** to open a fresh viewer. If **Reattach** is missing in a Session, switch to **Chat** or use **Open in…**. |
+| An error opening the Session | Fix the cause and click **Reattach** to try again. |
 
 Retry and reattach leave running Flows and providers untouched and never replay
 keystrokes. See [Keep reading through a reconnect](surfaces.md#keep-reading-through-a-reconnect)

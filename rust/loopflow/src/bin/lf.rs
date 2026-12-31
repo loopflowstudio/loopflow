@@ -3014,7 +3014,7 @@ fn finish_command<T>(result: anyhow::Result<T>) -> anyhow::Result<T> {
         if missing_target(error) {
             // A server waiting on this launch gets the refusal, not the exit status.
             loopflow_execution::engine::launch::report::<()>(Err(
-                &loopflow_execution::engine::Error::new(
+                &loopflow_execution::engine::Error::machine(
                     loopflow_execution::engine::ErrorCode::NotFound,
                     error.to_string(),
                 )
@@ -3038,7 +3038,8 @@ mod tests {
 
     use clap::Parser;
     use loopflow::lf::{Cli, Commands, TaskCommand};
-    use loopflow_execution::work::task::{GithubPr, PrPublication, TaskId, TaskPr, TaskPrId};
+    use loopflow_execution::work::task::{GithubPr, PrPublication, TaskPr, TaskPrId};
+    use loopflow_model::id::WorkId;
 
     #[test]
     fn task_run_open_keeps_presentation_options_without_execution_selectors() {
@@ -3165,7 +3166,7 @@ mod tests {
         let now = time::OffsetDateTime::now_utc();
         TaskPr {
             id: TaskPrId::new(),
-            task_id: TaskId::new(),
+            task_id: WorkId::new(),
             sequence: 1,
             slug: "linear-pr-linkage".to_string(),
             branch: "jack/linear-pr-linkage".to_string(),

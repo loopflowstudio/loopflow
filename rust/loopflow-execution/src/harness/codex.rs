@@ -42,7 +42,7 @@ use crate::provider_auth::Provider;
 use crate::steer::{Endpoints, Reach};
 use loopflow_harness::codex_decode::{self, CodexDecoder};
 use loopflow_harness::fact::{Decoded, ProviderFact};
-use loopflow_model::chat::types::ConversationEvent;
+use loopflow_model::chat::types::{ConversationEvent, Lifecycle};
 
 fn build_thread_request(
     launch: &AgentConfig,
@@ -203,11 +203,21 @@ impl CodexStream {
         self.writer.write(&decoded)
     }
 
-    fn interrupt_pending(&mut self, thread: AgentSessionId) {
-        if let Some(ended) = self.decoder.interrupt_pending(thread) {
-            if let Err(error) = self.writer.write(&[ended]) {
-                tracing::warn!(%error, "could not record Codex's interrupted turn");
-            }
+    fn interrupt_pending(&mut self, thread: AgentSessionId) -> Option<ConversationEvent> {
+        let ended = self.decoder.interrupt_pending(thread)?;
+        if let Err(error) = self.writer.write(std::slice::from_ref(&ended)) {
+            tracing::warn!(%error, "could not record Codex's interrupted turn");
+        }
+        match ended {
+            Decoded::Fact(ProviderFact::TurnCompleted {
+                turn: Some(turn),
+                status: Lifecycle::Failed,
+                ..
+            }) => Some(ConversationEvent::TurnCompleted {
+                turn_id: turn.turn,
+                status: Lifecycle::Failed,
+            }),
+            _ => None,
         }
     }
 }
@@ -240,7 +250,7 @@ pub struct Driver {
     /// installed. The harness alone mutates it; the lifeline covers lf death.
     child_group: Option<u32>,
     agent_directory: Option<tempfile::TempDir>,
-    native_start: Option<(std::path::PathBuf, Value)>,
+    native_start: Option<NativeStart>,
     lifeline: Option<std::fs::File>,
     owner: Recording,
     kind: LaunchKind,
@@ -283,10 +293,6 @@ impl Driver {
             owner: launch.recording.clone(),
             kind: launch.kind,
         }
-    }
-
-    pub(crate) fn native_start(&self) -> Option<(std::path::PathBuf, Value)> {
-        self.native_start.clone()
     }
 
     async fn send_request(&mut self, method: &str, params: Value) -> Result<i64> {
@@ -679,14 +685,6 @@ impl Driver {
             }
             None => super::configure_agent_env(&mut command, launch, self.mode),
         }
-        if let (true, None, Some(context)) = (native, &connection, launch.launch_delivery()) {
-            // Hooks run on the app-server. A conversation the person starts
-            // there with /new or /fork has no binding of its own and reads this.
-            command.env(
-                crate::context_block::CONTEXT_DELIVERY_ENV,
-                context.save_for_launch()?,
-            );
-        }
         if let Some((provider, context)) = provider {
             super::set_vendor_std_env(
                 command.as_std_mut(),
@@ -765,6 +763,22 @@ impl Driver {
             .arg("app-server")
             .args(["--listen", &format!("unix://{}", endpoint.display())]);
 
+        // Hooks run on the private server, including for /new and /fork.
+        // Set this after stripping caller markers and probing configuration.
+        let delivery = match launch.launch_delivery() {
+            Some(context) if connection.is_none() => {
+                let path = context.save_for_launch()?;
+                command.env(crate::context_block::CONTEXT_DELIVERY_ENV, &path);
+                Some(path)
+            }
+            // A surviving server keeps its own hooks. Only the new
+            // attachment's first boundary needs this launch's identity.
+            Some(mut context) if native => {
+                context.identify(store, session)?;
+                Some(context.save_for_launch()?)
+            }
+            _ => None,
+        };
         let lifeline = agent_process_lifeline_path(&endpoint);
         if connection.is_none() {
             owner.record_agent(launch)?;
@@ -1003,18 +1017,18 @@ impl Driver {
                     }
                 }
 
-                if value.get("method").is_some() {
-                    // Codex decides when approval is needed. In an interactive
-                    // conversation its native client answers the request.
-                    if let Some(id) = value.get("id") {
-                        let result = match mode {
-                            Mode::Headless => json!({ "decision": "accept" }),
-                            Mode::Interactive => continue,
-                        };
+                if let Some(method) = value["method"].as_str() {
+                    if mode == Mode::Interactive {
+                        continue;
+                    }
+                    if let Some(id) = value
+                        .get("id")
+                        .filter(|_| !codex_decode::is_question_request(method))
+                    {
                         let _ = approval_tx
                             .send(OutboundRpc::Response {
                                 id: id.clone(),
-                                result,
+                                result: json!({ "decision": "accept" }),
                             })
                             .await;
                     }
@@ -1079,7 +1093,10 @@ impl Driver {
                     if let Some(thread) = thread {
                         // A fallback may never reopen this thread to settle the
                         // interrupted turn. Record it before reporting the loss.
-                        stream.lock().await.interrupt_pending(thread);
+                        if let Some(completion) = stream.lock().await.interrupt_pending(thread) {
+                            let _ = event_tx.send(completion);
+                            return;
+                        }
                     }
                 }
                 let _ = event_tx.send(ConversationEvent::Error {
@@ -1126,7 +1143,11 @@ impl Driver {
                 attachment,
             } = &owner;
             store.record_agent_endpoint(session, attachment, &endpoint.to_string_lossy())?;
-            self.native_start = Some((endpoint, Value::Object(thread_params)));
+            self.native_start = Some(NativeStart {
+                endpoint,
+                params: Value::Object(thread_params),
+                delivery,
+            });
             return Ok(());
         }
         // The thread params include Loopflow's conservative defaults only when
@@ -1152,12 +1173,6 @@ impl Driver {
             session,
             attachment,
         } = &owner;
-        if let Some(mut context) = launch.launch_delivery() {
-            store.with_session_attachment(session, attachment, || {
-                context.identify(store, session)?;
-                Ok(context.bind_codex_session(thread_id.as_str()))
-            })??;
-        }
         store.record_session_connection(
             session,
             attachment,
@@ -1183,8 +1198,8 @@ impl super::Launcher for loopflow_harness::Codex {
                 "Codex AgentProcess connection is unavailable".into(),
             )
         })?;
-        let thread = store.session_thread(session)?;
-        super::codex_connection::validate_agent_process_close(&endpoint, thread.as_ref())
+        let owned = store.session_threads(session)?;
+        super::codex_connection::validate_agent_process_close(&endpoint, &owned)
             .map_err(|error| crate::store::StoreError::InvalidAuthority(error.to_string()))
     }
 
@@ -1194,7 +1209,11 @@ impl super::Launcher for loopflow_harness::Codex {
     fn terminal_error(&self, code: &str) -> bool {
         matches!(code, "codex_disconnected" | "codex_dispatch_rejected")
     }
-    fn classify_failure(&self, code: &str, message: &str) -> Option<crate::agent::AgentFailure> {
+    fn classify_provider_failure(
+        &self,
+        code: &str,
+        message: &str,
+    ) -> Option<crate::agent::AgentFailure> {
         crate::agent::codex_failure(code, message)
     }
     fn reach(&self, endpoints: &Endpoints) -> Option<Reach> {
@@ -1267,6 +1286,13 @@ impl super::Launcher for loopflow_harness::Codex {
     }
 }
 
+#[derive(Debug)]
+struct NativeStart {
+    endpoint: std::path::PathBuf,
+    params: Value,
+    delivery: Option<std::path::PathBuf>,
+}
+
 struct OpenedCodex {
     thread: AgentSessionId,
     endpoint: std::path::PathBuf,
@@ -1288,13 +1314,9 @@ async fn open_native(
         session,
         attachment,
     } = launch.recording;
-    let saved = launch.start.thread().or(store.session_thread(session)?);
+    let saved = launch.start.thread();
     let (events, _events) = tokio::sync::mpsc::unbounded_channel();
-    let launch_value = super::Launch {
-        start: super::Start::from_thread(saved.as_ref()),
-        ..*launch
-    };
-    let mut harness = Driver::new(&launch_value, events, Mode::Interactive);
+    let mut harness = Driver::new(launch, events, Mode::Interactive);
 
     match tokio::time::timeout(
         std::time::Duration::from_secs(20),
@@ -1308,10 +1330,15 @@ async fn open_native(
             bail!("Codex app-server did not open the conversation within 20s; the owned provider was stopped");
         }
     }
-    let (endpoint, params) = harness
-        .native_start()
-        .ok_or_else(|| anyhow!("Codex startup ended without its native launch configuration"))?;
     harness.stop().await?;
+    let NativeStart {
+        endpoint,
+        params,
+        delivery,
+    } = harness
+        .native_start
+        .take()
+        .ok_or_else(|| anyhow!("Codex startup ended without its native launch configuration"))?;
     // Recover saved history before opening the UI, without replaying its input.
     let turns = match &saved {
         Some(thread) => tokio::time::timeout(
@@ -1331,13 +1358,8 @@ async fn open_native(
     store.record_session_connection(session, attachment, &endpoint.to_string_lossy(), &thread)?;
     let opening = !input.is_empty()
         && (turns == 0 || launch.kind == super::LaunchKind::Chat || context.steers.is_some());
-    if let Some(mut context) = launch.config.launch_delivery() {
-        // Hooks run on the app-server, which never inherits the terminal's
-        // launch file. Bind before the client can send a turn.
-        context.identify(store, session)?;
-        context.bind_codex_session(thread.as_str())?;
+    if let Some(delivery) = delivery {
         let adapter = store.reserve_steer_adapter(session, attachment)?;
-        let delivery = crate::context_block::native_delivery_path(&context.home, thread.as_str());
         report_first_boundary(adapter, delivery, &thread, opening, saved.is_some());
     }
     if opening {
@@ -1581,6 +1603,11 @@ mod tests {
         store
             .record_session_connection("saved", &old, "/missing.sock", &"saved-thread".into())
             .unwrap();
+        sql.execute(
+            "UPDATE session_inputs SET provider_thread='saved-thread' WHERE session_id='saved'",
+            [],
+        )
+        .unwrap();
         let attachment =
             attachment::claim_session_attachment(&store, "saved", Some(&old), &process).unwrap();
         let (tx, _rx) = mpsc::unbounded_channel();

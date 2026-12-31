@@ -344,8 +344,8 @@ mod tests {
     use crate::store::SharedStore;
     use crate::store::StorageConfig;
     use crate::work::wave::Wave;
-    use loopflow_model::durable::{ProjectId, TaskId, WorkRef};
-    use loopflow_model::id::WaveId;
+    use loopflow_model::durable::{ProjectId, WorkRef};
+    use loopflow_model::id::{WaveId, WorkId};
     use loopflow_storage::planning::ProjectInventory;
     use loopflow_storage::planning::TrackerProject;
     use loopflow_storage::work::project::Project;
@@ -390,7 +390,7 @@ mod tests {
                 wave.repo(),
             )
             .unwrap(),
-            id: TaskId::new(),
+            id: WorkId::new(),
 
             revision: 0,
             tracker_id: Some(LinearIssueId::new("runtime-research").unwrap()),
@@ -461,7 +461,7 @@ mod tests {
                 )
                 .unwrap(),
                 due_date: None,
-                id: TaskId::new(),
+                id: WorkId::new(),
                 project_id: Some(project.id),
                 title: "Inspect before starting".into(),
                 description: String::new(),
@@ -1036,7 +1036,7 @@ mod tests {
             std::env::set_var(crate::ops::WORK_DECLARATION_ENV, format!("task:{selector}"));
             crate::session_record::write_provider_session(
                 &capture.artifact_dir(),
-                &"saved-session".into(),
+                &format!("saved-{selector}").into(),
                 None,
             )
             .unwrap();
@@ -1093,7 +1093,7 @@ mod tests {
         project.slug = "desktop-renamed".into();
         store.create_project(&project).await.unwrap();
         let task = task(&store, &wave, &project, directory.path().join("workspace")).await;
-        let session = |task_id: Option<TaskId>, caller: Option<String>| crate::session::LfSession {
+        let session = |task_id: Option<WorkId>, caller: Option<String>| crate::session::LfSession {
             captured: None,
             id: uuid::Uuid::new_v4().to_string().into(),
             artifact_key: Some(crate::session_record::new_artifact_key()),

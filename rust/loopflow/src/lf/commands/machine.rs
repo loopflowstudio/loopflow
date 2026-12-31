@@ -947,7 +947,7 @@ fn rental_ended(
 
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 struct HeldTask {
-    id: loopflow_model::durable::TaskId,
+    id: loopflow_model::id::WorkId,
     identifier: String,
     /// Unix seconds when the Task's claim reached the Machine.
     since: i64,

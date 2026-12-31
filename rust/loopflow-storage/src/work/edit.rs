@@ -1,9 +1,6 @@
 //! Shared Work values. Execution, Workflow positions, paths and controls are absent.
 use crate::{StoreError, StoreResult};
-use loopflow_model::{
-    id::work_path_segments,
-    plan::{CommentId, WorkValue},
-};
+use loopflow_model::{id::work_path_segments, plan::WorkValue};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -25,34 +22,6 @@ impl WorkEdit {
             })
             .collect()
     }
-
-    pub fn canonicalized(&self) -> StoreResult<Self> {
-        let table = crate::sqlite::planning_write::table(&self.change);
-        let mut change = self.change.clone();
-        change
-            .canonicalize()
-            .map_err(|error| StoreError::InvalidData(error.to_string()))?;
-        Ok(Self {
-            target: canonical_target(table, &self.target)?,
-            change,
-        })
-    }
-}
-
-fn canonical_target(table: &str, id: &str) -> StoreResult<String> {
-    Ok(match table {
-        "waves" => loopflow_model::id::canonical_uuid(id),
-        "task_comments" => CommentId::parse(id)
-            .map_err(|error| StoreError::InvalidData(error.to_string()))?
-            .as_str()
-            .to_owned(),
-        "projects" => loopflow_model::id::canonical_prefixed(id, "proj_"),
-        "tasks" => loopflow_model::id::canonical_prefixed(id, "task_"),
-        "work_memories" => loopflow_model::durable::MemoryId::parse(id)
-            .map_err(|error| StoreError::InvalidData(error.to_string()))?
-            .to_string(),
-        _ => unreachable!("Work tables are exhaustive"),
-    })
 }
 
 /// Read a saved tracker baseline, skipping fields added by later builds.

@@ -1,5 +1,6 @@
 //! Rental declarations, observed hand-back and stale-command recovery.
-use loopflow_model::durable::{MachineId, OwnershipKind, TaskId};
+use loopflow_model::durable::{MachineId, OwnershipKind};
+use loopflow_model::id::WorkId;
 use loopflow_storage::rental::{Hardware, OnDemand, OwnershipUpdate, Provider, RentalState, Usd};
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::task::{LinearWritebackState, Observation, Task};
@@ -189,11 +190,11 @@ fn an_owned_machine_joins_a_pool_with_its_cost_and_leaves_when_the_pool_goes() {
         .is_empty());
 }
 
-pub(crate) fn open_task(store: &SqliteStore) -> TaskId {
+pub(crate) fn open_task(store: &SqliteStore) -> WorkId {
     let now = OffsetDateTime::now_utc();
     let task = Task {
         parent_task_id: None,
-        id: TaskId::new(),
+        id: WorkId::new(),
         revision: 0,
         identifier: "LOO-570".into(),
         title: "Rent a machine".into(),

@@ -544,7 +544,7 @@ print(json.dumps({
 fn build_cleanup_retains_unfinished_association_and_unknown_execution() {
     let fixture = Fixture::new();
     let conn = Connection::open(fixture.database()).unwrap();
-    let pending = loopflow_execution::durable::TaskId::new();
+    let pending = loopflow_model::id::WorkId::new();
     conn.execute("INSERT INTO tasks(id,repository_id,project_id,issue_identifier,created_at,planning_state) SELECT ?1,repository_id,project_id,'PROOF-2',1,'started' FROM tasks WHERE id=?2",params![pending.as_str(),fixture.task]).unwrap();
     conn.execute("INSERT INTO workspaces(work_id,repo_id,path) SELECT ?1,repo_id,path || '/.' FROM workspaces WHERE work_id=?2",params![pending.as_str(),fixture.task]).unwrap();
     let retained = fixture.entry(&fixture.prune(&[]));

@@ -6,14 +6,34 @@ use serde_json::Value;
 
 use crate::planning::StateHistory;
 use crate::sqlite::tracker_actions::{ActionKind, ActionPhase, Resolution, TrackerAction};
+use loopflow_model::id::WorkId;
 use loopflow_model::plan::WorkValue;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ObservedProject {
+    Work(WorkId),
+    Unlinked(String),
+    Absent,
+}
+
+impl ObservedProject {
+    fn id(&self) -> Option<&str> {
+        match self {
+            Self::Work(id) => Some(id.as_str()),
+            Self::Unlinked(external) => Some(external),
+            Self::Absent => None,
+        }
+    }
+}
 
 /// The provider's current copy of an action's owner, in store words.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Observed {
     pub remote_id: Option<String>,
     pub revision: Option<String>,
-    /// Field values, `Disposition` included.
+    /// None when membership was not observed.
+    pub project: Option<ObservedProject>,
+    /// Other field values, including disposition.
     pub values: Vec<WorkValue>,
     /// The owner's complete child order, when the provider answered with all of it.
     pub order: Option<Vec<String>>,
@@ -127,21 +147,41 @@ fn field(action: &TrackerAction, observed: Option<&Observed>) -> Decision {
     let Some(observed) = observed else {
         return Decision::Send;
     };
-    let Some(remote) = observed.values.iter().find(|v| v.field() == value.field()) else {
-        return Decision::Send;
+    let base = action.base.as_ref().and_then(|base| base.get("value"));
+    let at_base = if let WorkValue::TaskProject(desired) = &value {
+        let Some(remote) = &observed.project else {
+            return Decision::Send;
+        };
+        let landed = match remote {
+            ObservedProject::Work(id) => desired.as_ref() == Some(id),
+            ObservedProject::Absent => desired.is_none(),
+            ObservedProject::Unlinked(_) => false,
+        };
+        // An upgrade may have translated the destination of an outstanding move.
+        let original_landed = action.phase == ActionPhase::Sent
+            && action
+                .sent_project()
+                .is_some_and(|id| remote.id() == Some(id));
+        if landed || original_landed {
+            return confirmed(observed);
+        }
+        // Baselines can name unlinked tracker projects. Only explicit null means absent.
+        base.filter(|base| base["field"] == value.field())
+            .and_then(|base| base.get("value"))
+            .is_some_and(|id| match remote.id() {
+                Some(remote) => id == remote,
+                None => id.is_null(),
+            })
+    } else {
+        let Some(remote) = observed.values.iter().find(|v| v.field() == value.field()) else {
+            return Decision::Send;
+        };
+        if same(remote, &value) {
+            return confirmed(observed);
+        }
+        base.and_then(work_value)
+            .is_some_and(|base| same(&base, remote))
     };
-    // An upgrade may have translated the destination of an outstanding move.
-    // Seeing its original destination also acknowledges that send.
-    let original_move_landed = matches!(remote, WorkValue::TaskProject(Some(project))
-        if action.phase == ActionPhase::Sent && action.sent_project() == Some(project.as_str()));
-    if same(remote, &value) || original_move_landed {
-        return confirmed(observed);
-    }
-    let at_base = action
-        .base
-        .as_ref()
-        .and_then(|base| work_value(&base["value"]))
-        .is_some_and(|base| same(&base, remote));
     if !at_base {
         return keep_tracker_value();
     }
@@ -237,13 +277,13 @@ fn link(observed: Option<&Observed>) -> Decision {
 
 #[cfg(test)]
 mod tests {
-    use super::{decide, lost_reply, Decision, LostReply, Observed};
+    use super::{decide, lost_reply, Decision, LostReply, Observed, ObservedProject};
     use crate::planning::StateHistory;
     use crate::planning_sync::TrackerKind;
     use crate::sqlite::tracker_actions::{
         ActionKind, ActionOwner, ActionPhase, Resolution, TrackerAction,
     };
-    use loopflow_model::durable::TaskId;
+    use loopflow_model::id::WorkId;
     use loopflow_model::plan::{Disposition, WorkValue};
     use serde_json::json;
 
@@ -251,7 +291,7 @@ mod tests {
         TrackerAction {
             seq: 1,
             id: "action".into(),
-            owner: ActionOwner::Task(TaskId::new()),
+            owner: ActionOwner::Task(WorkId::new()),
             subject: None,
             kind,
             value,
@@ -338,34 +378,94 @@ mod tests {
 
     #[test]
     fn a_sent_move_compares_the_chapter_it_reached_before_upgrade() {
-        let membership = |project: Option<&str>| WorkValue::TaskProject(project.map(str::to_owned));
+        use ObservedProject::*;
+        let kept = WorkId::new();
         let mut sent = action(
             ActionKind::Field,
             ActionPhase::Sent,
-            json!(membership(Some("kept"))),
+            json!(WorkValue::TaskProject(Some(kept.clone()))),
         );
-        sent.base = Some(json!({"value":membership(Some("source")), "sent_project":"former"}));
-        let observed = |project| holding(vec![membership(project)], "r2");
-        for destination in ["former", "kept"] {
+        let source = "abcdef12-3456-4789-abcd-123456789abc";
+        sent.base =
+            Some(json!({"value":{"field":"task_project","value":source}, "sent_project":"former"}));
+        let observed = |project| Observed {
+            project: Some(project),
+            ..holding(vec![], "r2")
+        };
+        for destination in [Unlinked("former".into()), Work(kept.clone())] {
             assert!(matches!(
-                decide(&sent, Some(&observed(Some(destination))), false),
+                decide(&sent, Some(&observed(destination)), false),
                 Decision::Resolve(Resolution::Confirmed { .. })
             ));
         }
-        assert_eq!(
-            decide(&sent, Some(&observed(None)), false),
-            Decision::Resolve(Resolution::Retire {
-                reason: "the tracker kept a different value".into()
-            })
+        for changed in [Absent, Unlinked(kept.to_string()), Work(WorkId::new())] {
+            assert!(matches!(
+                decide(&sent, Some(&observed(changed)), false),
+                Decision::Resolve(Resolution::Retire { .. })
+            ));
+        }
+        let unchanged = observed(Unlinked(source.into()));
+        assert_eq!(decide(&sent, Some(&unchanged), false), Decision::Send);
+        assert_eq!(decide(&sent, Some(&unchanged), true), Decision::Hold);
+    }
+
+    #[test]
+    fn an_absent_project_matches_only_an_explicitly_empty_baseline() {
+        let mut sent = action(
+            ActionKind::Field,
+            ActionPhase::Sent,
+            json!(WorkValue::TaskProject(Some(WorkId::new()))),
         );
+        let empty = Observed {
+            project: Some(ObservedProject::Absent),
+            ..Default::default()
+        };
+        for base in [
+            json!({"field":"task_project"}),
+            json!({"field":"task_project","value":"1204429107704617"}),
+        ] {
+            sent.base = Some(json!({"value":base}));
+            assert!(matches!(
+                decide(&sent, Some(&empty), false),
+                Decision::Resolve(Resolution::Retire { .. })
+            ));
+        }
+        sent.base = Some(json!({"value":WorkValue::TaskProject(None)}));
+        assert_eq!(decide(&sent, Some(&empty), false), Decision::Send);
+    }
+
+    #[test]
+    fn a_sent_move_distinguishes_asana_membership_from_absent_and_unknown() {
+        let mut sent = action(
+            ActionKind::Field,
+            ActionPhase::Sent,
+            json!(WorkValue::TaskProject(None)),
+        );
+        let gid = "1204429107704617";
+        sent.base = Some(json!({"value":{"field":"task_project","value":gid}}));
+        let check = |project| {
+            decide(
+                &sent,
+                Some(&Observed {
+                    project,
+                    ..Default::default()
+                }),
+                false,
+            )
+        };
+        assert_eq!(check(None), Decision::Send);
         assert_eq!(
-            decide(&sent, Some(&observed(Some("source"))), false),
+            check(Some(ObservedProject::Unlinked(gid.into()))),
             Decision::Send
         );
-        assert_eq!(
-            decide(&sent, Some(&observed(Some("source"))), true),
-            Decision::Hold
-        );
+        assert!(matches!(
+            check(Some(ObservedProject::Unlinked("1204429107704618".into()))),
+            Decision::Resolve(Resolution::Retire { .. })
+        ));
+        assert!(matches!(
+            check(Some(ObservedProject::Absent)),
+            Decision::Resolve(Resolution::Confirmed { .. })
+        ));
     }
 
     #[test]

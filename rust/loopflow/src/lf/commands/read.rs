@@ -22,8 +22,9 @@ use crate::server::HostedSessions;
 use loopflow_execution::engine::steer::SteerDeliveryContext;
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::client::{Connection, Response};
-use loopflow_execution::ops::task::{
-    task_changes, task_diff, task_file, task_files, task_find, task_grep, task_symbols,
+use loopflow_execution::ops::task::{task_changes, task_diff};
+use loopflow_execution::ops::workspace::files::{
+    self, workspace_file, workspace_files, workspace_find, workspace_grep, workspace_symbols,
 };
 use loopflow_execution::ops::{machine_state, workspace};
 use loopflow_execution::read_stream::{ReadingClock, Subscription, Transport};
@@ -116,7 +117,7 @@ pub enum Read {
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::HarnessCatalog>()))]
     HarnessCatalog {
         #[serde(deserialize_with = "Option::deserialize")]
-        work_id: Option<String>,
+        work_id: Option<WorkId>,
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
         refresh: bool,
@@ -253,7 +254,7 @@ pub enum Read {
         creation_id: String,
         /// Look up this Work's current route only if no origin is known.
         #[serde(deserialize_with = "Option::deserialize")]
-        work_id: Option<String>,
+        work_id: Option<WorkId>,
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
     },
@@ -329,7 +330,7 @@ pub enum Read {
     },
     /// One file of a Workspace, or its version at a commit.
     #[serde(rename = "workspace.file.read")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskFileSnapshot>()))]
+    #[schemars(extend("x-result" = generator.subschema_for::<files::WorkspaceFileSnapshot>()))]
     WorkspaceFile {
         workspace_id: WorkspaceId,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -343,7 +344,7 @@ pub enum Read {
     },
     /// One page of a Workspace directory's immediate entries.
     #[serde(rename = "workspace.files.ls")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskDirectory>()))]
+    #[schemars(extend("x-result" = generator.subschema_for::<files::WorkspaceDirectory>()))]
     WorkspaceFiles {
         workspace_id: WorkspaceId,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -355,7 +356,7 @@ pub enum Read {
     },
     /// Matching paths across a Workspace.
     #[serde(rename = "workspace.files.find")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskFileInventory>()))]
+    #[schemars(extend("x-result" = generator.subschema_for::<files::WorkspaceFileInventory>()))]
     WorkspaceFind {
         workspace_id: WorkspaceId,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -367,7 +368,7 @@ pub enum Read {
     },
     /// Search a Workspace for literal text.
     #[serde(rename = "workspace.files.grep")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskGrepResults>()))]
+    #[schemars(extend("x-result" = generator.subschema_for::<files::WorkspaceGrepResults>()))]
     WorkspaceGrep {
         workspace_id: WorkspaceId,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -377,7 +378,7 @@ pub enum Read {
     },
     /// Find declarations of a name in a Workspace.
     #[serde(rename = "workspace.files.symbols")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskSymbols>()))]
+    #[schemars(extend("x-result" = generator.subschema_for::<files::WorkspaceSymbols>()))]
     WorkspaceSymbols {
         workspace_id: WorkspaceId,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -388,7 +389,7 @@ pub enum Read {
     },
     /// Subscribe to changes in a Workspace. A new revision invalidates the file tree.
     #[serde(rename = "workspace.files.watch")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskFilesRevision>()))]
+    #[schemars(extend("x-result" = generator.subschema_for::<files::WorkspaceFilesRevision>()))]
     WorkspaceFilesWatch {
         workspace_id: WorkspaceId,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -487,7 +488,7 @@ pub enum Read {
     MemoryBudget {
         directory: PathBuf,
         #[serde(deserialize_with = "Option::deserialize")]
-        work_id: Option<loopflow_model::id::WorkId>,
+        work_id: Option<WorkId>,
     },
     /// `lf server status`: this Machine's server and its clients.
     #[serde(rename = "server.status")]
@@ -508,7 +509,7 @@ pub enum Read {
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::UsageReport>()))]
     UsageReport {
         #[serde(deserialize_with = "Option::deserialize")]
-        work_id: Option<loopflow_model::id::WorkId>,
+        work_id: Option<WorkId>,
         from: String,
         before: String,
     },
@@ -585,8 +586,8 @@ macro_rules! address_of {
             }
             | Read::CreationGet {
                 work_id, machine, ..
-            } => (work_id.as_ref().map(String::as_str), Some(machine)),
-            Read::SessionTranscript {
+            }
+            | Read::SessionTranscript {
                 work_id, machine, ..
             }
             | Read::SessionTranscriptChunk {
@@ -616,14 +617,14 @@ macro_rules! address_of {
             }
             | Read::SessionInventory {
                 work_id, machine, ..
-            } => (work_id.as_ref().map(WorkId::as_str), Some(machine)),
+            } => (work_id.as_ref(), Some(machine)),
             Read::WorkProof { work_id, machine }
             | Read::WorkDiff {
                 work_id, machine, ..
             }
             | Read::WorkChanges {
                 work_id, machine, ..
-            } => (Some(work_id.as_str()), Some(machine)),
+            } => (Some::<&WorkId>(work_id), Some(machine)),
             Read::WorkReview { machine, .. }
             | Read::WorkReviewPage { machine, .. }
             | Read::WorkReviewPr { machine, .. }
@@ -896,7 +897,7 @@ impl Read {
             }
         }
         if let Some(route) = self.peer_route()? {
-            let machine = self.address_peer(&route)?;
+            let machine = super::work_route::owner_machine(&route.machine_id)?;
             let mut result = query(&machine, Some(route.repository_id.clone()), &self)?.result;
             self.localize_peer_reading(&mut result, &machine, &route)?;
             return Ok(result);
@@ -950,7 +951,7 @@ impl Read {
     }
 
     /// The Work this read follows to the Machine that runs it.
-    pub(crate) fn routing_work(&self) -> Option<&str> {
+    pub(crate) fn routing_work(&self) -> Option<&WorkId> {
         address_of!(self).0
     }
 
@@ -967,38 +968,12 @@ impl Read {
         }
     }
 
-    pub(crate) fn workspace_task_mut(&mut self) -> Option<&mut String> {
-        match self {
-            Self::HarnessCatalog {
-                work_id: Some(issue),
-                ..
-            }
-            | Self::CreationGet {
-                work_id: Some(issue),
-                ..
-            } => Some(issue),
-            _ => None,
-        }
-    }
-
     pub(crate) fn peer_route(
         &self,
     ) -> anyhow::Result<Option<loopflow_execution::durable::TaskExecutionRoute>> {
         let (work, machine) = address_of!(self);
         let machine = machine.and_then(Option::as_ref);
         work.map_or(Ok(None), |work| super::work_route::route_to(work, machine))
-    }
-
-    pub(crate) fn address_peer(
-        &mut self,
-        route: &loopflow_execution::durable::TaskExecutionRoute,
-    ) -> anyhow::Result<Machine> {
-        let machine = super::work_route::owner_machine(&route.machine_id)?;
-        // A read by Work ID already names exactly what the owner holds.
-        if let Some(selector) = self.workspace_task_mut() {
-            *selector = route.task_id.to_string();
-        }
-        Ok(machine)
     }
 
     /// `read` on this Machine, never sent on: what a request another Machine
@@ -1202,19 +1177,18 @@ impl Read {
                 at,
                 max_bytes,
                 ..
-            } => value(&task_file(
+            } => value(&workspace_file(
                 &workspace::live(workspace_id)?,
                 path,
                 at.as_deref(),
                 *max_bytes,
-                false,
             )?),
             Self::WorkspaceFind {
                 workspace_id,
                 query,
                 limit,
                 ..
-            } => value(&task_find(
+            } => value(&workspace_find(
                 &workspace::live(workspace_id)?.path,
                 query.as_deref(),
                 *limit,
@@ -1224,7 +1198,7 @@ impl Read {
                 query,
                 whole_word,
                 ..
-            } => value(&task_grep(
+            } => value(&workspace_grep(
                 &workspace::live(workspace_id)?.path,
                 query,
                 *whole_word,
@@ -1235,7 +1209,7 @@ impl Read {
                 name,
                 path,
                 ..
-            } => value(&task_symbols(
+            } => value(&workspace_symbols(
                 &workspace::live(workspace_id)?.path,
                 name,
                 path.as_deref(),
@@ -1247,7 +1221,7 @@ impl Read {
                 cursor,
                 show_ignored,
                 ..
-            } => value(&task_files(
+            } => value(&workspace_files(
                 &workspace::live(workspace_id)?.path,
                 path,
                 cursor.as_deref(),
@@ -1666,7 +1640,7 @@ fn value(value: &impl Serialize) -> anyhow::Result<serde_json::Value> {
 
 #[cfg(test)]
 mod tests {
-    use super::Read;
+    use super::{Read, WorkId};
 
     #[test]
     fn protocol_p1_checkpoint_readback_distinguishes_exact_generation_outcomes() {
@@ -1683,7 +1657,7 @@ mod tests {
         let store = opening::open_ephemeral(&path).unwrap();
         let machine = store.saved_local_machine().unwrap().id;
         let repo = home.path().to_str().unwrap();
-        let work = loopflow_model::durable::TaskId::new();
+        let work = loopflow_model::id::WorkId::new();
         store
             .create_task(&loopflow_storage::work::task::NewTask {
                 id: work.clone(),
@@ -1757,10 +1731,9 @@ mod tests {
     }
 
     #[test]
-    fn protocol_p1_addresses_a_pathless_peer_read_without_a_gateway_checkout() {
-        use loopflow_execution::durable::{TaskExecutionRoute, TaskExecutionSource};
+    fn peer_lookup_does_not_require_a_gateway_checkout() {
         use loopflow_execution::store::{machines, opening};
-        use loopflow_model::durable::{MachineId, RepositoryId, TaskId};
+        use loopflow_model::durable::{MachineId, RepositoryId};
 
         let _lock = loopflow_execution::journal::test_env_lock();
         let _restore = crate::test_ambient::EnvGuard::clear(&["LF_HOME"]);
@@ -1770,24 +1743,11 @@ mod tests {
         let peer = MachineId::new();
         machines::add_machine(&store, &peer, "peer-ssh", "peer").unwrap();
         let repository = RepositoryId::new();
-        let work = TaskId::new();
+        let work = WorkId::new();
         assert!(store.repository_path(&repository).unwrap().is_none());
-        let route = TaskExecutionRoute {
-            machine_id: peer.clone(),
-            repository_id: repository.clone(),
-            task_id: work.clone(),
-            checkout: None,
-            source: TaskExecutionSource::Owner,
-        };
-        let mut read: Read = serde_json::from_value(serde_json::json!({
-            "kind": "session.transcript", "session_id": "session_00000000000040008000000000000001", "work_id": work,
-            "before": null, "machine": null,
-        })).unwrap();
-        // One-shot requests and subscriptions both use this address step.
-        let machine = read.address_peer(&route).unwrap();
+        let machine = super::super::work_route::owner_machine(&peer).unwrap();
         assert_eq!(machine.id, peer);
-        let error =
-            super::super::work_route::require_peer_task(&repository, work.as_str()).unwrap_err();
+        let error = super::super::work_route::require_peer_task(&repository, &work).unwrap_err();
         assert_eq!(
             error
                 .downcast::<loopflow_execution::engine::Error>()
@@ -1853,15 +1813,24 @@ mod tests {
         );
     }
 
-    /// The JSON Desktop's `ServedRead` encodes.
     #[test]
-    fn desktop_encodings_name_their_reads() {
-        let read = |json: &str| serde_json::from_str::<Read>(json).unwrap().argv().unwrap();
+    fn receipt_argv_preserves_the_routing_work() {
+        let work = WorkId::new();
+        let read: Read = serde_json::from_value(serde_json::json!({
+            "kind": "creation.get", "creation_id": "reset", "work_id": work, "machine": null
+        }))
+        .unwrap();
+        assert_eq!(read.routing_work(), Some(&work));
         assert_eq!(
-            read(
-                r#"{"kind":"creation.get","creation_id":"reset","work_id":"LOO-1","machine":null}"#
-            ),
-            ["server", "receipt", "reset", "--task", "LOO-1", "--json"]
+            read.argv().unwrap(),
+            [
+                "server",
+                "receipt",
+                "reset",
+                "--task",
+                work.as_str(),
+                "--json"
+            ]
         );
     }
 
@@ -1918,7 +1887,8 @@ mod tests {
     mod peer_readings {
         use super::Read;
         use loopflow_execution::durable::{TaskExecutionRoute, TaskExecutionSource};
-        use loopflow_model::durable::{Machine, MachineId, RepositoryId, TaskId};
+        use loopflow_model::durable::{Machine, MachineId, RepositoryId};
+        use loopflow_model::id::WorkId;
         use serde_json::json;
 
         fn mini() -> Machine {
@@ -1933,10 +1903,10 @@ mod tests {
 
         fn route_on(machine: &Machine) -> TaskExecutionRoute {
             TaskExecutionRoute {
-                task_id: TaskId::new(),
+                task_id: WorkId::new(),
                 checkout: None,
                 // Bound on no Machine this test can see.
-                repository_id: RepositoryId::from_raw("github.com/acme/unbound"),
+                repository_id: RepositoryId::new(),
                 machine_id: machine.id.clone(),
                 source: TaskExecutionSource::Owner,
             }
@@ -1957,7 +1927,7 @@ mod tests {
             });
             Read::CreationGet {
                 creation_id: "r1".into(),
-                work_id: Some("LOO-7".into()),
+                work_id: Some(route.task_id.clone()),
                 machine: None,
             }
             .localize_peer_reading(&mut receipt, &machine, &route)

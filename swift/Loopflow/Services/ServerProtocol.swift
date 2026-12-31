@@ -4,10 +4,9 @@ import Foundation
 /// and requests multiplexed by id. Mirrors `rust/loopflow-execution/src/machine/wire.rs`;
 /// carriers add no Work authority.
 public enum ServerProtocol {
-    /// Revision 60 adds Work readiness and post-filing launch errors. Revision 59
-    /// moved Workspace membership onto SessionStatus.
-    public static let revision = 60
-    public static let minRevision = 60
+    /// Revision 65 moves Workspace file recovery from snapshots to save results.
+    public static let revision = 65
+    public static let minRevision = 65
     static func compatibleRevision(_ revision: Int, minimum: Int) throws -> Int {
         let selected = min(Self.revision, revision)
         guard selected >= minRevision, selected >= minimum else {
@@ -18,7 +17,7 @@ public enum ServerProtocol {
 
     static func incompatible(_ revision: Int, minimum: Int) -> ServerError {
         ServerError(code: "incompatible",
-                    message: "Server speaks protocol revisions \(minimum)–\(revision). Update the selected Loopflow installation.",
+                    failure: .sentence("Server speaks protocol revisions \(minimum)–\(revision). Update the selected Loopflow installation."),
                     data: .null)
     }
 
@@ -103,42 +102,39 @@ public enum ServerErrorCode: String, Sendable, Equatable {
 
 /// A server `error`, typed so callers branch on `code` rather than its text.
 /// `code` is nil for a code this client does not know yet.
-public struct ServerError: LocalizedError, Sendable, Equatable {
+public struct ServerError: StructuredError, Sendable, Equatable {
     public let code: ServerErrorCode?
-    public let message: String
+    public let failure: FailureText
     public let data: JSONValue
     /// The planning revision if it advanced while the failed write ran.
     /// Nil when the Machine observed no advance.
     public let revisions: Revisions?
 
-    public init(code: String, message: String, data: JSONValue, revisions: Revisions? = nil) {
+    public init(code: String, failure: FailureText, data: JSONValue, revisions: Revisions? = nil) {
         self.code = ServerErrorCode(rawValue: code)
-        self.message = message
+        self.failure = failure
         self.data = data
         self.revisions = revisions
     }
 
-    static let uncertainOutcome = "It may have happened; refresh before retrying."
-
-    /// Only `outcome_unknown` means the effect may have happened: read state
-    /// before retrying. Every other code means nothing changed.
+    /// The Machine explicitly reported an unknown outcome.
     public var mayHaveHappened: Bool { code == .outcomeUnknown }
-
-    public var errorDescription: String? {
-        mayHaveHappened ? "\(message). \(Self.uncertainOutcome)" : message
-    }
 }
 
 /// The Machine that refused the action may be a peer of the connected server.
 public struct CheckoutRefusal: Sendable, Equatable {
     public let machine: String?
     public let repository: WorkId
-    public let message: String
+    public let failure: FailureText
 }
 
 extension ServerError {
     /// An unfamiliar code cannot establish that the write was refused.
     public var isDefiniteRefusal: Bool { code != nil && !mayHaveHappened }
+
+    public var cursorExpired: Bool {
+        code == .invalid && data["reason"] == .string("cursor_expired")
+    }
 
     public var draftAlreadySent: Bool {
         code == .conflict && data["reason"] == .string("draft_sent")
@@ -149,13 +145,12 @@ extension ServerError {
     }
 
     public var chatSteerRejection: String {
-        idempotencyConflict ? "This draft was already sent. Sending it again adds a second message." : message
+        idempotencyConflict ? "This draft was already sent. Sending it again adds a second message." : failure.line
     }
 
     /// A Task with no checkout yet, wherever it runs: `not_found {reason: "not_started"}`.
     public var notStarted: Bool {
-        guard code == .notFound, case .object(let fields) = data else { return false }
-        return fields["reason"] == .string("not_started")
+        code == .notFound && data["reason"] == .string("not_started")
     }
 
     public var checkoutRefusal: CheckoutRefusal? {
@@ -163,7 +158,7 @@ extension ServerError {
               case .string(let repository) = data["repository_id"] else { return nil }
         // Older revision-49 peers omit machine_id. Keep their guidance without guessing a target.
         let machine: String? = if case .string(let id) = data["machine_id"] { id } else { nil }
-        return CheckoutRefusal(machine: machine, repository: WorkId(repository), message: message)
+        return CheckoutRefusal(machine: machine, repository: WorkId(repository), failure: failure)
     }
 
     public var needsAgentChoice: Bool {
@@ -261,23 +256,23 @@ public enum ServerOperation: Encodable, Sendable {
     case measuredWrite(ServedWrite)
     case command(ServedWrite)
     case config(ConfigOperation)
-    case sessionDraftSet(session: String, task: String?, seat: ContinuitySeat, text: String, draftID: String?, machine: String? = nil)
-    case sessionDraftClaim(session: String, task: String?, seat: ContinuitySeat, machine: String? = nil)
-    case sessionReadingHandoff(session: String, task: String?, seat: ContinuitySeat, lastReadKey: TranscriptItemKey,
+    case sessionDraftSet(session: String, task: WorkId?, seat: ContinuitySeat, text: String, draftID: String?, machine: String? = nil)
+    case sessionDraftClaim(session: String, task: WorkId?, seat: ContinuitySeat, machine: String? = nil)
+    case sessionReadingHandoff(session: String, task: WorkId?, seat: ContinuitySeat, lastReadKey: TranscriptItemKey,
                                machine: String? = nil, draft: String?, draftID: String?, expectedDraftRevision: String?)
     /// Continue a Session on `agent`; `creationID` names the request once.
-    case sessionRestart(session: String, work: String?, machine: String?, agent: String?, confirmRestart: Bool,
+    case sessionRestart(session: String, work: WorkId?, machine: String?, agent: String?, confirmRestart: Bool,
                         creationID: String)
-    case sessionImageSave(session: String, task: String?, machine: String?, name: String, contentBase64: String)
+    case sessionImageSave(session: String, task: WorkId?, machine: String?, name: String, contentBase64: String)
     /// A ticket for the Session's held terminal, answered `{ticket, terminal_id,
     /// expires_in_ms}`. Naming the Task attaches wherever it runs.
-    case sessionAttach(session: String, task: String?, machine: String? = nil)
+    case sessionAttach(session: String, task: WorkId?, machine: String? = nil)
     case steerPreview(target: SteerTarget, machine: String? = nil)
     case requestUpload(bytes: Int)
     /// Open an existing Session in its Machine's environment, answered
     /// `{terminal_id}`. Repeating `request` starts nothing. Naming the Task
     /// opens it wherever it runs.
-    case sessionOpen(session: String, request: String, rows: Int, cols: Int, task: String?, machine: String? = nil)
+    case sessionOpen(session: String, request: String, rows: Int, cols: Int, task: WorkId?, machine: String? = nil)
     /// Start a shell named `shellID` in a Workspace, answered `{terminal_id}`;
     /// repeating `shellID` starts nothing.
     case workspaceShellStart(WorkspaceId, machine: String?, shellID: String, rows: Int, cols: Int)
@@ -287,10 +282,8 @@ public enum ServerOperation: Encodable, Sendable {
     case workspaceShellClose(WorkspaceId, machine: String?, shellID: String)
 
     private enum Keys: String, CodingKey {
-        case kind, bytes, request, rows, cols, machine, settings, terminalID = "terminal_id"
-        case sessionID = "session_id", workID = "work_id"
+        case kind, bytes, rows, cols, machine
         case shellID = "shell_id", workspaceID = "workspace_id", bootstrap, command
-        case placement
         case query, change
     }
     public func encode(to encoder: Encoder) throws {
@@ -334,24 +327,15 @@ public enum ServerOperation: Encodable, Sendable {
         case .steerPreview(let target, let machine):
             try TaggedFields("steer.preview", ["target": target, "machine": machine]).encode(to: encoder, tag: "kind")
         case .sessionAttach(let session, let task, let machine):
-            var box = encoder.container(keyedBy: Keys.self)
-            try box.encode("session.attach", forKey: .kind)
-            try box.encode(session, forKey: .sessionID)
-            // Any of the Session's held terminals; naming one pins it.
-            try box.encodeNil(forKey: .terminalID)
-            try box.encode(task, forKey: .workID)
-            try box.encode(machine, forKey: .machine)
+            // A null terminal_id accepts any of the Session's held terminals.
+            try TaggedFields("session.attach", [
+                "session_id": session, "work_id": task, "machine": machine, "terminal_id": nil,
+            ]).encode(to: encoder, tag: "kind")
         case .sessionOpen(let session, let request, let rows, let cols, let task, let machine):
-            var box = encoder.container(keyedBy: Keys.self)
-            try box.encode("session.open", forKey: .kind)
-            try box.encode(session, forKey: .sessionID)
-            try box.encode(request, forKey: .request)
-            try box.encode(rows, forKey: .rows)
-            try box.encode(cols, forKey: .cols)
-            try box.encode(task, forKey: .workID)
-            try box.encode(machine, forKey: .machine)
-            try box.encodeNil(forKey: .settings)
-            try box.encodeNil(forKey: .placement)
+            try TaggedFields("session.open", [
+                "session_id": session, "work_id": task, "machine": machine, "request": request,
+                "rows": rows, "cols": cols, "settings": nil, "placement": nil,
+            ]).encode(to: encoder, tag: "kind")
         case .workspaceShellStart(let workspace, let machine, let shellID, let rows, let cols):
             var box = encoder.container(keyedBy: Keys.self)
             try box.encode("workspace.shell.start", forKey: .kind)
@@ -363,12 +347,6 @@ public enum ServerOperation: Encodable, Sendable {
             // A login shell with no Ghostty startup: the phone draws it itself.
             try box.encodeNil(forKey: .bootstrap)
             try box.encode([String](), forKey: .command)
-        case .workspaceShellClose(let workspace, let machine, let shellID):
-            var box = encoder.container(keyedBy: Keys.self)
-            try box.encode("workspace.shell.close", forKey: .kind)
-            try box.encode(workspace, forKey: .workspaceID)
-            try box.encode(machine, forKey: .machine)
-            try box.encode(shellID, forKey: .shellID)
         case .workspaceShellAttach(let workspace, let machine, let shellID):
             var box = encoder.container(keyedBy: Keys.self)
             try box.encode("workspace.shell.attach", forKey: .kind)
@@ -459,23 +437,26 @@ public enum ServerMessage: Sendable {
     /// its state); nothing follows for `id`.
     case ended(id: String)
     /// `id` is nil before a request exists. An error for a subscription ends it.
-    /// `code` is the Rust `ErrorCode`'s wire name: incompatible, invalid,
-    /// not_found, conflict, unavailable, outcome_unknown or busy. `data` is
-    /// structured detail, `.null` when there is none. `revisions` has the
-    /// same meaning as `ServerError.revisions`.
-    case error(id: String?, code: String, message: String, data: JSONValue, revisions: Revisions?)
+    case error(id: String?, ServerError)
 
     /// One message's line. The envelope is scanned, not parsed: a reading of
     /// hundreds of kilobytes is read once, by its consumer.
     public init(line: Data) throws {
         let fields = try RawJSON(line).fields()
         func field(_ key: String) throws -> RawJSON {
-            guard let value = fields[key] else { throw RegistryQueryError("Server message is missing `\(key)`; update the client") }
+            guard let value = fields[key] else {
+                throw RegistryQueryError("Update the client. The server omitted this field", machine: key)
+            }
             return value
         }
         func text(_ key: String) throws -> String {
-            guard let text = try field(key).string else { throw RegistryQueryError("Server message `\(key)` is not a string") }
+            guard let text = try field(key).string else {
+                throw RegistryQueryError("Update the client. This server field must be a string", machine: key)
+            }
             return text
+        }
+        func nullableText(_ key: String) throws -> String? {
+            try field(key).isNull ? nil : text(key)
         }
         switch try text("type") {
         case "welcome":
@@ -504,9 +485,17 @@ public enum ServerMessage: Sendable {
         case "admitted": self = .admitted
         case "ended": self = .ended(id: try text("id"))
         case "error":
-            self = .error(id: try fields["id"].flatMap { $0.isNull ? nil : try text("id") }, code: try text("code"),
-                          message: try text("message"), data: try field("data").decode(JSONValue.self),
-                          revisions: try field("revisions").decode(Revisions?.self))
+            let failure: FailureText
+            switch (try nullableText("sentence"), try nullableText("machine")) {
+            case (let sentence?, let machine): failure = .sentence(sentence, machine: machine)
+            case (nil, let machine?): failure = .machine(machine)
+            case (nil, nil):
+                throw RegistryQueryError("Update the client. The server omitted this field", machine: "sentence")
+            }
+            let error = try ServerError(code: text("code"), failure: failure,
+                                        data: field("data").decode(JSONValue.self),
+                                        revisions: field("revisions").decode(Revisions?.self))
+            self = .error(id: try nullableText("id"), error)
         default: throw RegistryQueryError("Unsupported server message; update the client")
         }
     }

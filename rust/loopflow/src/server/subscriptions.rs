@@ -672,13 +672,12 @@ impl Producer {
             let active = async {
                 match current {
                     Some(route) => {
-                        let mut placed = query.clone();
-                        let (placed, machine, route) = tokio::task::spawn_blocking(move || {
-                            let machine = placed.address_peer(&route)?;
-                            anyhow::Ok((placed, machine, route))
+                        let machine_id = route.machine_id.clone();
+                        let machine = tokio::task::spawn_blocking(move || {
+                            crate::lf::commands::work_route::owner_machine(&machine_id)
                         })
                         .await??;
-                        self.peer(&machine, placed, Some(&route))
+                        self.peer(&machine, query.clone(), Some(&route))
                             .await
                             .map_err(|error| client::unavailable_on(&machine, error))
                     }
@@ -808,6 +807,12 @@ impl Producer {
     }
 
     async fn files(&self, workspace: WorkspaceId) -> Result<()> {
+        use loopflow_execution::ops::workspace::files::{
+            WorkspaceFilesReading, WorkspaceFilesWatch,
+        };
+        use loopflow_execution::read_stream::retry_delay;
+        use tokio::time::{sleep_until, Instant};
+
         let wake = self.wake.clone();
         let mut revisions = match self.registry.upgrade() {
             Some(registry) => registry.revisions(&self.key.database).as_ref().clone(),
@@ -815,26 +820,95 @@ impl Producer {
         };
         let mut last_planning = revisions.borrow_and_update().map(|rev| rev.planning);
         let mut files = tokio::task::spawn_blocking(move || {
-            loopflow_execution::ops::task::TaskFilesWatch::open(
-                loopflow_execution::ops::workspace::live(&workspace)?,
-                move || wake.notify_one(),
-            )
+            WorkspaceFilesWatch::open(workspace, move || wake.notify_one())
         })
         .await??;
         self.latest.send_modify(|latest| latest.ready = true);
+
+        const WATCH_INSTALL_WAIT: Duration = Duration::from_secs(2);
+        let mut failures = 0u32;
+        enum Wait {
+            Idle,
+            Missing(PathBuf),
+            Installing(Instant),
+            Stalled,
+            Retry(Instant),
+        }
+        let mut wait = Wait::Idle;
         loop {
             let generation = lock(&self.requested).generation;
             let room = Materializing::reserve().await?;
-            let (returned, body) = tokio::task::spawn_blocking(move || {
-                let body = serde_json::to_value(files.reading()?)?;
-                anyhow::Ok((files, body))
+            let frame;
+            (files, frame, wait, failures) = tokio::task::spawn_blocking(move || {
+                let live = |body| own_frame(None, Some(&serde_json::to_value(body)?)).map(Some);
+                let frame = match files.reading() {
+                    Ok(WorkspaceFilesReading::Current(body)) => {
+                        failures = 0;
+                        wait = Wait::Idle;
+                        live(body)?
+                    }
+                    Ok(WorkspaceFilesReading::Missing(body, path)) => {
+                        failures = 0;
+                        wait = Wait::Missing(path.join(".git"));
+                        live(body)?
+                    }
+                    Ok(WorkspaceFilesReading::Installing) => {
+                        let now = Instant::now();
+                        match wait {
+                            Wait::Installing(bound) if now < bound => None,
+                            Wait::Installing(_) | Wait::Stalled => {
+                                wait = Wait::Stalled;
+                                Some(own_frame(
+                                    Some("filesystem watch is still starting".into()),
+                                    None,
+                                )?)
+                            }
+                            _ => {
+                                wait = Wait::Installing(now + WATCH_INSTALL_WAIT);
+                                None
+                            }
+                        }
+                    }
+                    Err(error) => {
+                        if Error::refused(&error, ErrorCode::Unavailable).code
+                            != ErrorCode::Unavailable
+                        {
+                            return Err(error);
+                        }
+                        // Joins, marks and planning writes can re-read the same refusal.
+                        if !matches!(wait, Wait::Retry(_)) {
+                            failures = failures.saturating_add(1);
+                            wait = Wait::Retry(Instant::now() + retry_delay(failures));
+                        }
+                        Some(own_frame(Some(error.to_string()), None)?)
+                    }
+                };
+                Ok((files, frame, wait, failures))
             })
             .await??;
-            files = returned;
-            self.publish(own_frame(None, Some(&body))?, generation, room)?;
+            if let Some(frame) = frame {
+                self.publish(frame, generation, room)?;
+            } else {
+                drop(room);
+            }
             tokio::select! {
                 _ = self.wake.notified() => {}
                 changed = wait_planning_change(&mut revisions, &mut last_planning) => changed?,
+                _ = async {
+                    match &wait {
+                        Wait::Idle | Wait::Stalled => std::future::pending().await,
+                        Wait::Installing(at) | Wait::Retry(at) => sleep_until(*at).await,
+                        Wait::Missing(git) => loop {
+                            tokio::time::sleep(Duration::from_secs(1)).await;
+                            if git.exists() { break; }
+                        },
+                    }
+                } => {
+                    if matches!(wait, Wait::Retry(_)) {
+                        files.retry();
+                        wait = Wait::Idle;
+                    }
+                }
             }
         }
     }
@@ -1176,6 +1250,131 @@ mod tests {
         );
     }
 
+    fn files_read(store: &SqliteStore, repo: &loopflow_test_support::TestRepo) -> Read {
+        let (_, _, mut task, pr) = loopflow_storage::test_fixture::task();
+        task.repository_id =
+            loopflow_storage::test_fixture::repository(store, repo.path().to_str().unwrap());
+        task.wave_id = None;
+        task.project_id = None;
+        task.worktree = Some(repo.path().to_owned());
+        store.seed_task(&task, &pr, None).unwrap();
+        Read::WorkspaceFilesWatch {
+            workspace_id: store.workspace_at(repo.path()).unwrap().unwrap().id,
+            machine: None,
+        }
+    }
+
+    async fn check_edit(files: &mut Consumer, repo: &loopflow_test_support::TestRepo, live: Value) {
+        assert!(live["unavailable"].is_null(), "{live}");
+        assert_eq!(live["body"]["checkout"], serde_json::json!(repo.path()));
+        assert!(live["body"]["revision"].is_string());
+        repo.create_file("after.txt", "edited");
+        let edited = files.reading().await;
+        assert!(edited["body"]["revision"].is_string(), "{edited}");
+        assert_ne!(edited["body"]["revision"], live["body"]["revision"]);
+    }
+
+    #[test]
+    fn files_recover_when_a_checkout_missing_at_open_appears() {
+        with_store(|store| async move {
+            let repo = loopflow_test_support::TestRepo::new();
+            let read = files_read(&store, &repo);
+            let away = repo.path().with_extension("away");
+            std::fs::rename(repo.path(), &away).unwrap();
+            let registry = Arc::new(Subscriptions::default());
+            let mut files = Consumer::new(&registry, "files", read);
+            let missing = files.initial().await;
+            assert!(missing["unavailable"].is_null(), "{missing}");
+            assert!(missing["body"].is_object());
+            assert!(missing["body"]["checkout"].is_null());
+            assert!(missing["body"]["revision"].is_null());
+            assert_eq!(missing["body"]["scratch_files"], serde_json::json!([]));
+            std::fs::rename(&away, repo.path()).unwrap();
+            let live = files.reading().await;
+            check_edit(&mut files, &repo, live).await;
+        });
+    }
+
+    #[test]
+    fn files_hold_refusal_across_marks_joins_and_retries() {
+        with_store(|store| async move {
+            let repo = loopflow_test_support::TestRepo::new();
+            let read = files_read(&store, &repo);
+            let (attempt, mut attempts) = mpsc::unbounded_channel();
+            let fault = loopflow_execution::observe::WatchFault::new(repo.path(), move || {
+                let _ = attempt.send(std::time::Instant::now());
+                Err("watch limit".into())
+            });
+            let registry = Arc::new(Subscriptions::default());
+            let mut files = Consumer::new(&registry, "files", read.clone());
+            let refused = files.initial().await;
+            assert_eq!(refused["unavailable"], "watch limit", "{refused}");
+            assert!(refused["body"].is_null());
+            let first = attempts.try_recv().unwrap();
+            let second = tokio::time::timeout(Duration::from_secs(5), attempts.recv())
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(second.duration_since(first) >= Duration::from_secs(1));
+            let mut sibling = Consumer::new(&registry, "sibling", read);
+            assert_eq!(sibling.initial().await["unavailable"], "watch limit");
+            store
+                .conn
+                .lock()
+                .unwrap()
+                .execute("UPDATE tasks SET issue_title='changed'", [])
+                .unwrap();
+            assert!(files.member.checkpoint(42));
+            let answer = files.reading().await;
+            assert_eq!(answer["answers"], 42, "{answer}");
+            assert_eq!(answer["unavailable"], "watch limit");
+            let third = tokio::time::timeout(Duration::from_secs(5), attempts.recv())
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(third.duration_since(second) >= Duration::from_secs(2));
+            drop(fault);
+            let live = files.reading().await;
+            check_edit(&mut files, &repo, live).await;
+        });
+    }
+
+    #[test]
+    fn files_stall_leaves_unrelated_reads_responsive_and_resumes() {
+        with_store(|store| async move {
+            let repo = loopflow_test_support::TestRepo::new();
+            let read = files_read(&store, &repo);
+            let (release, held) = std::sync::mpsc::channel();
+            let held = std::sync::Mutex::new(held);
+            let (started, mut installing) = mpsc::unbounded_channel();
+            let _fault = loopflow_execution::observe::WatchFault::new(repo.path(), move || {
+                let _ = started.send(());
+                held.lock()
+                    .unwrap()
+                    .recv_timeout(Duration::from_secs(8))
+                    .map_err(|e| e.to_string())
+            });
+            let registry = Arc::new(Subscriptions::default());
+            let mut files = Consumer::new(&registry, "files", read);
+            assert!(matches!(files.next().await, ServerMessage::Response { .. }));
+            tokio::time::timeout(Duration::from_secs(5), installing.recv())
+                .await
+                .unwrap()
+                .unwrap();
+            let mut other = Consumer::new(&registry, "sessions", sessions());
+            let frame = tokio::time::timeout(Duration::from_secs(2), other.initial())
+                .await
+                .unwrap();
+            assert!(frame["unavailable"].is_null(), "{frame}");
+            let waiting = files.reading().await;
+            assert_eq!(waiting["unavailable"], "filesystem watch is still starting");
+            assert!(waiting["body"].is_null());
+            release.send(()).unwrap();
+            let live = files.reading().await;
+            check_edit(&mut files, &repo, live).await;
+        });
+    }
+
     fn sessions() -> Read {
         Read::SessionInventory {
             work_id: None,
@@ -1484,7 +1683,8 @@ mod tests {
     fn a_session_list_subscription_reads_the_machine_that_runs_the_work() {
         use crate::server::peers::tests::peer_script;
         use loopflow_execution::store::machines::add_machine;
-        use loopflow_model::durable::{MachineId, TaskId};
+        use loopflow_model::durable::MachineId;
+        use loopflow_model::id::WorkId;
         use loopflow_storage::work::task::NewTask;
 
         with_store(|store| {
@@ -1497,7 +1697,7 @@ mod tests {
                 let project =
                     loopflow_execution::test_support::seed_wave_project(&store, repo, "inbox")
                         .unwrap();
-                let task = TaskId::new();
+                let task = WorkId::new();
                 store
                     .create_task(&NewTask {
                         parent_task_id: None,
@@ -1525,7 +1725,7 @@ while IFS= read -r ignored; do :; done"#,
                 );
                 let registry = Arc::new(Subscriptions::default());
                 let read = Read::SessionInventory {
-                    work_id: Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
+                    work_id: Some(task.clone()),
                     machine: Some(peer.clone()),
                     headless: false,
                     finished: false,

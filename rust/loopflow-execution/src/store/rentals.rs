@@ -1,6 +1,7 @@
 //! Personal capacity declarations acquired before synchronous rental commands.
 use crate::store::{StoreError, StoreResult};
-use loopflow_model::durable::{Machine, MachineId, TaskId, TaskOwnershipEntry};
+use loopflow_model::durable::{Machine, MachineId, TaskOwnershipEntry};
+use loopflow_model::id::WorkId;
 use loopflow_storage::rental::{OnDemand, OwnershipUpdate, Pool, Rental, Usd};
 use loopflow_storage::sqlite::SqliteStore;
 
@@ -117,7 +118,7 @@ pub fn set_machine_ownership(
 
 pub fn place_in_pool(
     store: &SqliteStore,
-    task: &TaskId,
+    task: &WorkId,
     name: &str,
 ) -> StoreResult<(Machine, TaskOwnershipEntry)> {
     loop {

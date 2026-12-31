@@ -6,12 +6,12 @@
     "disposition": "complete",
     "explanation": "Task created",
     "run": true,
-    "task_id": "original",
+    "task_id": "task_0123456789ab40008000000000000001",
     "session_id": null,
     "artifact_key": null,
     "result": {
       "task": {
-        "id": "original"
+        "id": "task_0123456789ab40008000000000000001"
       }
     },
     "launch": null,
@@ -25,7 +25,7 @@
     "disposition": "continue",
     "explanation": "Task created; start pending",
     "run": true,
-    "task_id": "original",
+    "task_id": "task_0123456789ab40008000000000000001",
     "session_id": null,
     "artifact_key": null,
     "result": null,
@@ -40,7 +40,7 @@
     "disposition": "inspect",
     "explanation": "Task created; start unconfirmed",
     "run": true,
-    "task_id": "original",
+    "task_id": "task_0123456789ab40008000000000000001",
     "session_id": null,
     "artifact_key": null,
     "result": null,
@@ -70,7 +70,7 @@
     "disposition": "inspect",
     "explanation": "The created Task was removed",
     "run": true,
-    "task_id": "original",
+    "task_id": "task_0123456789ab40008000000000000001",
     "session_id": null,
     "artifact_key": null,
     "result": null,

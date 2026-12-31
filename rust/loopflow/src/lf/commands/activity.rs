@@ -206,7 +206,7 @@ pub(crate) fn build_snapshot(
             .as_ref()
             .map_or(HistorySelection::All, HistorySelection::Work),
     )?;
-    let mut owner = |task: Option<&loopflow_model::durable::TaskId>,
+    let mut owner = |task: Option<&WorkId>,
                      wave: Option<&loopflow_model::id::WaveId>,
                      repo: Option<&str>|
      -> Result<Option<WorkOwner>> {
@@ -216,13 +216,13 @@ pub(crate) fn build_snapshot(
             }
         }
         let work = match (task, wave, repo) {
-            (Some(id), _, _) => WorkId::parse(id.as_str())?,
-            (None, Some(id), _) => WorkId::parse(id.as_str())?,
+            (Some(id), _, _) => id.clone(),
+            (None, Some(id), _) => WorkId::from(id),
             (None, None, Some(repo)) if scope.is_some() => {
                 let Some(repository) = store.repository_id(repo)? else {
                     return Ok(None);
                 };
-                WorkId::parse(repository.as_str())?
+                WorkId::from(repository)
             }
             _ => return Ok(None),
         };
@@ -508,7 +508,7 @@ mod tests {
             .create_task(&loopflow_execution::work::task::NewTask {
                 parent_task_id: None,
                 repository_id: repository,
-                id: loopflow_model::durable::TaskId::new(),
+                id: loopflow_model::id::WorkId::new(),
                 project_id: None,
                 title: "History".into(),
                 description: String::new(),

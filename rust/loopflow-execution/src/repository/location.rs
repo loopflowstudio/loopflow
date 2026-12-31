@@ -12,7 +12,8 @@ use anyhow::{anyhow, Context, Result};
 
 use crate::observe;
 use crate::repository::{selection, CanonicalRepo};
-use loopflow_model::durable::{MachineId, RepositoryId, TaskId};
+use loopflow_model::durable::{MachineId, RepositoryId};
+use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::{repositories::RepositoryCheckoutRecord, SqliteStore};
 
 const LOCATOR: &str = "loopflow-repository";
@@ -323,8 +324,9 @@ fn checkout_refusal_in(
             let standing = checkout.sentence(path);
             if let Err(error) = &checkout.live {
                 return refusal(format!(
-                    "{standing} {error}. Fix the path or run `lf repo --relocate {id}` from another checkout."
-                ));
+                    "{standing} Fix the path or run lf repo --relocate {id} from another checkout."
+                ))
+                .because(error.to_string());
             }
             let paths = matches(path).unwrap_or_default();
             let action = if paths.is_empty() {
@@ -347,7 +349,7 @@ fn checkout_refusal_in(
         _ => "the one to keep",
     };
     let mut message =
-        format!("{standing} Choose {action} in Repositories or run `{fix}` from {from}.");
+        format!("{standing} Choose {action} in Repositories or run {fix} from {from}.");
     if let Some(url) = record
         .remote_url
         .as_deref()
@@ -355,7 +357,7 @@ fn checkout_refusal_in(
         .and_then(|url| shlex::try_quote(url).ok())
     {
         message.push_str(&format!(
-            " To clone it, run `git clone {url}` and then `{fix}` from the new checkout."
+            " To clone it, run git clone {url} and then {fix} from the new checkout."
         ));
     }
     refusal(message)
@@ -390,7 +392,7 @@ fn require_registered_checkout(
     .into())
 }
 
-pub fn task_checkout(store: &SqliteStore, id: &TaskId) -> Result<CanonicalRepo> {
+pub fn task_checkout(store: &SqliteStore, id: &WorkId) -> Result<CanonicalRepo> {
     use crate::engine::{Error, ErrorCode};
     let task = store
         .task(id)?
@@ -857,10 +859,10 @@ mod tests {
         let machine = store.saved_local_machine().unwrap().id;
         let mut record = store.repository_checkout_record(&id).unwrap();
         record.remote_url = Some("git@github.com:acme/payments.git".into());
-        let refusal = || checkout_refusal_in(Some(&store), &root, &id, &record, None).message;
+        let refusal = || checkout_refusal_in(Some(&store), &root, &id, &record, None);
         let config = root.join("config.yaml");
         fs::write(&config, "repo_root: src\n").unwrap();
-        let unavailable = refusal();
+        let unavailable = refusal().sentence.unwrap();
         assert!(unavailable.contains("Choose Locate…"));
         assert!(unavailable.contains("git clone"));
 
@@ -873,9 +875,9 @@ mod tests {
         }
         let before = crate::observe::thread_spawns();
         assert_eq!(
-            refusal(),
+            refusal().sentence.unwrap(),
             format!(
-                "Checkout missing at {saved}. Found at {} and {}. Choose Reconnect in Repositories or run `lf repo --relocate {id}` from the one to keep.",
+                "Checkout missing at {saved}. Found at {} and {}. Choose Reconnect in Repositories or run lf repo --relocate {id} from the one to keep.",
                 a.display(), b.display()
             )
         );
@@ -887,8 +889,9 @@ mod tests {
         let cache = std::sync::Arc::new(crate::observe::Cache::default());
         let (message, dependencies) = cache.capture(refusal);
         let error = fs::canonicalize(saved).unwrap_err();
-        assert_eq!(message, format!(
-            "Checkout unreadable at {saved}. {error}. Fix the path or run `lf repo --relocate {id}` from another checkout."
+        assert_eq!(message.machine, Some(error.to_string()));
+        assert_eq!(message.sentence.unwrap(), format!(
+            "Checkout unreadable at {saved}. Fix the path or run lf repo --relocate {id} from another checkout."
         ));
         assert_eq!(crate::observe::thread_spawns(), before);
         fs::remove_dir_all(&a).unwrap();
@@ -917,7 +920,8 @@ mod tests {
                     "machine_id": store.saved_local_machine().unwrap().id,
                 }))
             );
-            error.message
+            assert!(error.machine.is_none());
+            error.sentence.unwrap()
         };
         let absent = RepositoryId::new();
         let message = refusal(&absent);

@@ -7,7 +7,7 @@ use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use crate::{StoreError, StoreResult};
 use loopflow_model::comment::TaskComments;
 use loopflow_model::comment::{TaskComment, TaskCommentAuthor};
-use loopflow_model::durable::TaskId;
+use loopflow_model::id::WorkId;
 
 use super::SqliteStore;
 
@@ -15,7 +15,7 @@ const TRACKER_COMMENT_CHANGED: &str = "the tracker kept a different comment";
 
 pub(super) fn ingest_task_comment(
     conn: &Connection,
-    task: &TaskId,
+    task: &WorkId,
     comment: &crate::planning::TrackerComment,
     machine_names: &std::collections::HashMap<loopflow_model::durable::MachineId, String>,
 ) -> StoreResult<Option<TaskCommentAuthor>> {
@@ -117,7 +117,7 @@ pub(super) fn read_comment(row: &rusqlite::Row<'_>) -> rusqlite::Result<TaskComm
 
 fn write_comment(
     conn: &Connection,
-    task: &TaskId,
+    task: &WorkId,
     comment: &TaskComment,
     origin: planning_write::WriteOrigin,
 ) -> StoreResult<()> {
@@ -127,7 +127,7 @@ fn write_comment(
         &crate::work::edit::WorkEdit::for_target(
             &comment.id,
             &[
-                Edit::CommentTask(task.to_string()),
+                Edit::CommentTask(task.clone()),
                 Edit::CommentContent(loopflow_model::plan::CommentContent {
                     body: comment.body.clone(),
                     author: comment.author.stored(),
@@ -143,7 +143,7 @@ fn write_comment(
 // queues the comment for the tracker.
 pub(super) fn insert_authored_comment(
     conn: &Connection,
-    task: &TaskId,
+    task: &WorkId,
     comment: &TaskComment,
 ) -> StoreResult<()> {
     write_comment(conn, task, comment, planning_write::WriteOrigin::Local)
@@ -160,7 +160,7 @@ impl SqliteStore {
     /// The Task's comments that are not direction. A direction comment
     /// reaches Sessions once, as the steer saved with source `comment:<id>`;
     /// a breakpoint reply reaches the next step as its handoff.
-    pub fn task_undirected_comments(&self, task: &TaskId) -> StoreResult<Vec<TaskComment>> {
+    pub fn task_undirected_comments(&self, task: &WorkId) -> StoreResult<Vec<TaskComment>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut query = conn.prepare_cached(
             "SELECT id,body,author,created_at FROM task_comments c
@@ -177,7 +177,7 @@ impl SqliteStore {
 
     /// Comments and delivery badges come from one SQLite snapshot, even when
     /// another foreground connection acknowledges or resolves a delivery.
-    pub fn task_comment_thread(&self, task: &TaskId) -> StoreResult<TaskCommentThread> {
+    pub fn task_comment_thread(&self, task: &WorkId) -> StoreResult<TaskCommentThread> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.savepoint()?;
         let task = super::children::task_on(&tx, task)?.ok_or(StoreError::NotFound)?;
@@ -219,13 +219,13 @@ impl SqliteStore {
         Ok(TaskCommentThread { repo, thread })
     }
 
-    pub fn append_task_comment(&self, task: &TaskId, comment: &TaskComment) -> StoreResult<()> {
+    pub fn append_task_comment(&self, task: &WorkId, comment: &TaskComment) -> StoreResult<()> {
         self.append_comment(task, comment, None, None).map(|_| ())
     }
 
     pub fn append_comment(
         &self,
-        task: &TaskId,
+        task: &WorkId,
         comment: &TaskComment,
         request: Option<&super::steer_receipts::SteerRequest>,
         fallback: Option<&loopflow_model::durable::MachineRef>,
@@ -286,7 +286,7 @@ impl SqliteStore {
     }
 
     /// Which transport has acknowledged this exact local comment, if any.
-    pub fn comment_carrier(&self, task: &TaskId, comment: &str) -> StoreResult<Option<String>> {
+    pub fn comment_carrier(&self, task: &WorkId, comment: &str) -> StoreResult<Option<String>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         Ok(conn
             .query_row(
@@ -305,7 +305,7 @@ impl SqliteStore {
             .optional()?)
     }
 
-    pub fn pending_task_comments(&self, task: &TaskId) -> StoreResult<Vec<TaskComment>> {
+    pub fn pending_task_comments(&self, task: &WorkId) -> StoreResult<Vec<TaskComment>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut query = conn.prepare_cached(
             "SELECT c.id,c.body,c.author,c.created_at FROM task_comments c
@@ -324,7 +324,7 @@ impl SqliteStore {
 /// steer's `(source, revision)` and text.
 pub(super) fn comment_steer_in(
     tx: &rusqlite::Transaction<'_>,
-    task: &TaskId,
+    task: &WorkId,
     comment: &TaskComment,
 ) -> StoreResult<Option<loopflow_model::id::SteerId>> {
     let name = match &comment.author {
@@ -372,8 +372,7 @@ mod tests {
 
     use crate::work::wave::Wave;
     use loopflow_model::comment::{TaskComment, TaskCommentAuthor};
-    use loopflow_model::durable::TaskId;
-    use loopflow_model::id::WaveId;
+    use loopflow_model::id::{WaveId, WorkId};
 
     #[test]
     fn ownership_uses_the_task_that_holds_the_tracker_comment() {
@@ -383,7 +382,7 @@ mod tests {
         let store = crate::test_fixture::open(&home.path().join("store.db")).unwrap();
         let repo = crate::test_fixture::repository(&store, "/repo");
         let issue = uuid::Uuid::new_v4().to_string();
-        let task = TaskId::from_issue(&issue);
+        let task = WorkId::from_issue(&issue);
         let machine = store.saved_local_machine().unwrap().id;
         store
             .create_task(&crate::work::task::NewTask {
@@ -398,7 +397,7 @@ mod tests {
             .unwrap();
         let marker = super::super::task_ownership::marker(&TaskOwnershipEntry {
             id: OwnershipEntryId::new(),
-            task_id: TaskId::new(),
+            task_id: WorkId::new(),
             kind: OwnershipKind::Claim,
             person: Some("Maya".into()),
             person_key: None,
@@ -448,7 +447,7 @@ mod tests {
         let wave = Wave::new(WaveId::new(), "planning".into(), "/repo".into());
         crate::test_fixture::wave(&store, &wave);
         let project = loopflow_model::durable::ProjectId::new();
-        let task = TaskId::new();
+        let task = WorkId::new();
         {
             let conn = store.conn.lock().unwrap();
             conn.execute("INSERT OR REPLACE INTO projects(id,wave_id,created_at,updated_at,project_slug,project_name,description)
@@ -506,7 +505,7 @@ mod tests {
         let wave = Wave::new(WaveId::new(), "planning".into(), "/repo".into());
         crate::test_fixture::wave(&store, &wave);
         let project = loopflow_model::durable::ProjectId::new();
-        let task = TaskId::new();
+        let task = WorkId::new();
         {
             let conn = store.conn.lock().unwrap();
             conn.execute("INSERT OR REPLACE INTO projects(id,wave_id,created_at,updated_at,project_slug,project_name,description)

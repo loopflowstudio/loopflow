@@ -13,7 +13,7 @@ public final class ReviewPageBridge {
     // nil until ready, then .null for an empty draft.
     private var documentState: JSONValue?
 
-    public typealias ReadImage = @MainActor (String) async throws -> TaskFileSnapshot
+    public typealias ReadImage = @MainActor (String) async throws -> WorkspaceFileSnapshot
     private let images: [String: ReviewPage.StampedImage]
     private let readImage: ReadImage
 
@@ -90,7 +90,7 @@ public final class ReviewPageBridge {
     }
 
     @concurrent
-    private static func verifiedImage(_ image: ReviewPage.StampedImage, file: TaskFileSnapshot) async -> String? {
+    private static func verifiedImage(_ image: ReviewPage.StampedImage, file: WorkspaceFileSnapshot) async -> String? {
         guard file.path == image.path, file.state == .binary, file.readOnlyReason == nil,
               let data = file.data else { return nil }
         switch image.mime {

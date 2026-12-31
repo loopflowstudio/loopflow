@@ -17,8 +17,7 @@ struct WorkDetailView: View {
     @State private var memoryRevision = 0
     @FocusState private var detailFocused: Bool
     @Environment(\.palette) private var palette
-    @State private var detail: WorkDetail?
-    @State private var detailError: String?
+    @State private var detail = Reading<WorkDetail>.loading
     @State private var showBind = false
 
     private var work: Work? {
@@ -91,8 +90,7 @@ struct WorkDetailView: View {
 
     @ViewBuilder private func changes(_ work: WorkId, machine: String?, turn: ViewAddress.Turn?) -> some View {
         let choices = window.store.projection.checkouts(for: .work(work))
-        let workspace = window.store.projection.workspace(selection)
-        let scope = ChangesScope(choices, requested: machine ?? workspace?.machine)
+        let scope = ChangesScope(choices, requested: machine, preferred: selection.machineId)
         if choices.isEmpty {
             StateView("No Workspace yet")
         } else {
@@ -121,7 +119,6 @@ struct WorkDetailView: View {
     @ViewBuilder private var filesMode: some View {
         let choices = window.store.projection.checkouts(for: selection)
         let chosen = companion.resolve(choices)
-        let work = window.store.projection.workID(for: selection)
         if choices.isEmpty {
             StateView("No Workspace yet")
         } else {
@@ -137,7 +134,7 @@ struct WorkDetailView: View {
                 .padding(Spacing.sm)
             }
             if let files = chosen {
-                WorkFilesView(window: window, companion: companion, files: files, query: query, bound: work != nil)
+                WorkFilesView(window: window, companion: companion, files: files, query: query)
                     .id(files)
             } else {
                 StateView("Select an active Workspace")
@@ -157,8 +154,10 @@ struct WorkDetailView: View {
                     Text(workEvidence(report)).foregroundStyle(palette.textSecondary)
                     workspaceFacet(report)
                 } else if let report = window.store.projection.session(selection) {
-                    Text(workEvidence(report)).foregroundStyle(palette.textSecondary)
                     WorkFacet("Session") { sessionLine(report.value, evidence: workEvidence(report)) }
+                    if let place = report.workspacePlace, let workspace = window.store.projection.workspace(place) {
+                        workspaceFacet(workspace)
+                    }
                     if report.machine == window.store.localMachineId, window.store.projection.workID(for: selection) == nil { bindFacet }
                 } else {
                     Text("No Machine reports this selection.")
@@ -189,15 +188,8 @@ struct WorkDetailView: View {
         }
         .task(id: DetailRead(work: work?.id, memoryRevision: memoryRevision)) {
             guard let id = work?.id else { return }
-            do {
-                let value = try await window.store.detail(for: id)
-                guard !Task.isCancelled else { return }
-                detail = value
-                detailError = nil
-            } catch {
-                guard !Task.isCancelled else { return }
-                detailError = error.localizedDescription
-            }
+            let next = await detail.refreshed { [store = window.store] in try await store.detail(for: id) }
+            if !Task.isCancelled { detail = next }
         }
         .sheet(isPresented: $showBind) {
             WorkBindSheet(window: window, selection: selection)
@@ -213,11 +205,11 @@ struct WorkDetailView: View {
         if let reference = work.shortName ?? work.repository?.remoteUrl, reference != work.title {
             MetaLine([.init(reference)])
         }
-        if let detailError {
-            InlineCallout("Work details unavailable", machine: detailError, tone: .failure)
+        if let failure = detail.failure {
+            InlineCallout("Work details unavailable", failure: failure)
         }
-        if let detail, !detail.brief.isEmpty {
-            WorkFacet("Brief") { Text(detail.brief).textSelection(.enabled) }
+        if let brief = detail.value?.brief, !brief.isEmpty {
+            WorkFacet("Brief") { Text(brief).textSelection(.enabled) }
         }
         let reports = window.store.projection.states[work.id] ?? []
         let children = window.store.projection.children(of: work.id)
@@ -252,7 +244,7 @@ struct WorkDetailView: View {
         if !children.isEmpty {
             WorkChildrenView(window: window, work: work.id, children: children)
         }
-        if let detail { WorkPlanningFacets(window: window, detail: detail) }
+        if let detail = detail.value { WorkPlanningFacets(window: window, detail: detail) }
     }
 
     private struct ProofRevision: Equatable {
@@ -301,10 +293,11 @@ struct WorkDetailView: View {
 
     private func workspaceFacet(_ report: WorkTreeProjection.Report<Workspace>) -> some View {
         let workspace = report.value
+        let place = ViewAddress.Place.workspace(machineId: report.machine, id: workspace.id)
         return WorkFacet("Workspace") {
-            Text(workEvidence(report)).metadataStyle(palette)
-            if case .work = selection {
-                Button { window.navigate(to: .init(place: .workspace(machineId: report.machine, id: workspace.id))) } label: {
+            if case .work = selection { Text(workEvidence(report)).metadataStyle(palette) }
+            if selection != place {
+                Button { window.navigate(to: .init(place: place)) } label: {
                     HStack(spacing: Spacing.xs) {
                         Text(workspace.branch).contentStrongFont()
                         Image(systemName: "chevron.right")
@@ -331,7 +324,7 @@ struct WorkDetailView: View {
                 Text("Failing checks · \(ci.failingChecks.joined(separator: ", "))")
                     .foregroundStyle(palette.textSecondary)
             }
-            WorkspaceActionsView(window: window, selection: .workspace(machineId: report.machine, id: workspace.id))
+            WorkspaceActionsView(window: window, selection: place)
         }
     }
 

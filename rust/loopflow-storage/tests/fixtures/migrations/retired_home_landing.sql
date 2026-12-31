@@ -7,5 +7,5 @@ INSERT INTO pr_landings (
 ) VALUES (
     ?1, 'owner/repo', ?2, '/tmp/landing', 'repair', 'requested',
     'observed', ?3, ?4, 7, ?5, ?6, 123, 30, ?7, 10, 40,
-    'landing_task', 'continue_task', 'follow-up'
+    ?8, 'continue_task', 'follow-up'
 );

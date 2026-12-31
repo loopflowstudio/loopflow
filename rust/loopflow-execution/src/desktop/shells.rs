@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 fn record(
     store: &loopflow_storage::sqlite::SqliteStore,
     id: &str,
-    task: Option<&loopflow_model::durable::TaskId>,
+    task: Option<&loopflow_model::id::WorkId>,
     checkout: &Path,
     initial: &[String],
     bootstrap: &Option<String>,
@@ -94,9 +94,7 @@ pub mod served {
                         cols,
                     })
                     // The shell may be running: repeating the start answers it.
-                    .map_err(|failure| {
-                        Error::new(ErrorCode::OutcomeUnknown, format!("{failure:#}"))
-                    })?;
+                    .map_err(|failure| Error::outcome_unknown(&failure))?;
                 store.bind_desktop_shell(id, &terminal).map_err(refused)?;
                 return Ok(terminal);
             }
@@ -106,11 +104,8 @@ pub mod served {
             .map_err(refused)?
             .ok_or_else(|| unknown(id))?;
         receipt.terminal.ok_or_else(|| {
-            Error::new(
-                ErrorCode::OutcomeUnknown,
-                "Shell startup was not acknowledged; no replacement was started",
-            )
-            .with(json!({ "shell_id": id }))
+            Error::unconfirmed("Shell startup was not acknowledged; no replacement was started")
+                .with(json!({ "shell_id": id }))
         })
     }
 

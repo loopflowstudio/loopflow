@@ -50,7 +50,7 @@ struct AppAppearanceTests {
         let server = LocalServerFixture(lf)
         let gone = Mutex(false)
         let location = ServerLocation(startsServer: true) { _ in
-            if gone.withLock({ $0 }) { throw RegistryQueryError("Loopflow's server isn't running.") }
+            if gone.withLock({ $0 }) { throw RegistryQueryError("Open Loopflow.", machine: "Connection refused") }
             return try await server.status()
         }
         let appearance = try await AppearanceStore.loaded(paths: .temporary(root: root), systemDark: false, location: location)
@@ -60,7 +60,7 @@ struct AppAppearanceTests {
         await appearance.reload()
         #expect(appearance.effectiveTheme.name == "Loopflow Dark")
         #expect(appearance.themeNotice == nil)
-        let failure = try #require(appearance.readFailure)
+        let failure = try #require(appearance.readFailure).line
         let window = Text("Work").modifier(AppAppearance(appearance: appearance))
         #expect(try window.inspect().find(text: failure).string() == failure)
         #expect(throws: (any Error).self) { try window.inspect().find(button: "Choose Theme…") }

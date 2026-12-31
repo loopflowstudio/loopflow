@@ -292,8 +292,8 @@ impl OpenScope {
         context.repository_path = ContextFact::bound(path.display(), "registry");
         let local = loopflow_execution::store::machines::local_machine(sqlite)?.id;
         context.machine = ContextFact::bound(&local, "local");
-        for task in
-            sqlite.open_workspace_tasks(&RepositoryId::parse(&repository)?, wave.as_ref())?
+        for task in sqlite
+            .open_workspace_tasks(&RepositoryId::parse(repository.as_str())?, wave.as_ref())?
         {
             let route = match loopflow_execution::store::ownership::task_execution_route(
                 sqlite, &task.id,

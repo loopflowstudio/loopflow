@@ -290,7 +290,7 @@ pub fn saved_wave_summary(
     wave: &super::Wave,
     checkout: &Path,
 ) -> anyhow::Result<String> {
-    let id = loopflow_model::id::WorkId::parse(wave.id().as_str())?;
+    let id = loopflow_model::id::WorkId::from(wave.id());
     let (description, imported) = store.work_brief(&id, wave.slug())?;
     if description.is_some() || imported {
         return Ok(description.map_or_else(String::new, |body| wave_summary(&body)));

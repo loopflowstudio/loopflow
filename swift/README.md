@@ -1,6 +1,7 @@
 # Loopflow for macOS
 
-User-visible Desktop behavior lives in `docs/surfaces.md`; visual rules and view architecture live in `DESIGN.md` and `docs/view-ontology.md`. Pure visual tokens, fonts, themes, frame primitives, and controls live in `swift/LoopflowDesign/`; domain adapters (`TaskRow`, `TaskWorkflowControls`) stay in `swift/Loopflow/Design/`.
+See [Desktop behavior](../docs/surfaces.md), [design rules](../DESIGN.md), and [view architecture](../docs/view-ontology.md).
+Browse [controls](LoopflowDesign/), [shared domain adapters](Loopflow/Design/), and [phone-only adapters](LoopflowMobile/Design/).
 
 ## Build & test
 
@@ -62,5 +63,8 @@ swift test --package-path swift \
 - Keep counts stable while loading. Show one delayed spinner per empty pane or toolbar progress over content.
 - Give icon-only `.plain` buttons a hover state, tooltip and toggle state.
 - Use [`InputField`](../DESIGN.md) for SwiftUI text input, search (`InputField.search`), and mono editors (`InputField.code`). Paint enclosing [surfaces](../DESIGN.md#surfaces-borders-radii--lift) with `.ground(_:)`, `.codeWell()`, or `.listRowGround(_:)` so selection follows the background.
-- Keep errors as `FailureText(error)` and pass them via `failure:` to `StateView` or `InlineCallout`. Both keep guidance in Atkinson and verbatim diagnostics in selectable Spline Sans Mono. Use `failure.line` for compact labels and notices.
+- Pass `FailureText(error)` via `failure:` to `StateView` or [`InlineCallout`](../DESIGN.md#signals-swiftloopflowdesignsignals). Use `.machine(text)` for raw wire or file diagnostics. `DesignDisciplineTests` checks for direct `tone: .failure` calls and errors flattened into `.machine(error.localizedDescription)`.
+- Use `Notice("File couldn’t be shown", failure: FailureText(error))` to keep diagnostics copyable below the guidance. Use `Notice.write` for failed writes and pass `FailureText?` to `NoticeCenter.read`. Reserve `failure.line` for tooltips and single-line labels.
+- Throw `UnconfirmedWrite` when the app stops waiting for a write’s answer. Only the Machine sends `outcome_unknown`. Use `error.leavesWriteUnconfirmed` to handle both cases and unfamiliar Machine codes.
 - Throw `RegistryQueryError("Check the connection.")` for guidance. Pass server, OS, or subprocess output via `machine:`, with or without guidance.
+- If the link drops before a reply, throw `RegistryQueryError(lost: .disconnected)`. Use `.unanswered` or `.handshakeExpired` for timeouts. Retry and watch recovery rely on the typed cause, which survives `machine:` diagnostics. Rebuilding the error from text loses that cause.

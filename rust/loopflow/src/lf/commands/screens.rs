@@ -12,6 +12,7 @@ use super::waves::{
 use loopflow_execution::durable::{GraphProcessDetail, TaskSection, TaskState};
 use loopflow_execution::ops::session::{SessionRecord, SessionState};
 use loopflow_model::comment::TaskComments;
+use loopflow_model::id::WorkId;
 use loopflow_storage::work::task::{CiCheck, CiState, Task};
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
@@ -22,7 +23,7 @@ pub struct PlanBoard {
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PlanBoardTask {
-    pub id: String,
+    pub id: WorkId,
     pub identifier: String,
     pub title: String,
     pub section: TaskSection,
@@ -271,16 +272,14 @@ pub fn task_detail(directory: &Path, issue: &str) -> Result<TaskDetail> {
 
 pub fn session_card(id: &str) -> Result<SessionCard> {
     let session = match loopflow_execution::store::read_existing_registry()?.map(Arc::new) {
-        Some(store) => loopflow_execution::runtime::block_on(
-            loopflow_execution::ops::session::card(&store, id),
-        )?,
+        Some(store) => loopflow_execution::ops::session::listed(&store, id)?,
         None => None,
     };
     let session = session.ok_or_else(|| {
         loopflow_execution::engine::Error::new(
             loopflow_execution::engine::ErrorCode::NotFound,
             format!(
-                "Session {id} is not recorded here. Try `lf --machine <machine> session show {id}` for another Machine or `lf session show {id} --history` for a provider ID."
+                "Session {id} is not recorded here. Try lf --machine <machine> session show {id} for another Machine or lf session show {id} --history for a provider ID."
             ),
         )
         .with(serde_json::json!({ "id": id }))

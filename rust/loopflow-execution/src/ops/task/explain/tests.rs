@@ -44,13 +44,11 @@ struct Table {
     task: Task,
     runtime: tokio::runtime::Runtime,
     home: SessionHome,
-    _lock: std::sync::MutexGuard<'static, ()>,
 }
 
 impl Table {
     /// `branch` exists locally when `created`; restoration reads it.
     fn new(branch: &str, created: bool) -> Self {
-        let lock = crate::journal::test_env_lock();
         let home = SessionHome::new();
         let repo = loopflow_test_support::TestRepo::new();
         crate::test_support::bind_task_planning(&repo);
@@ -74,7 +72,6 @@ impl Table {
             task: registered.task,
             runtime: tokio::runtime::Runtime::new().unwrap(),
             home,
-            _lock: lock,
         }
     }
 
@@ -131,7 +128,7 @@ impl Table {
     /// A Task with no checkout yet, as `lf task create` files it.
     fn unplaced(&self) -> Task {
         let mut task = self.task.clone();
-        task.id = loopflow_storage::work::task::TaskId::new();
+        task.id = loopflow_model::id::WorkId::new();
         task.identifier = "INF-124".into();
         task.tracker_id = None;
         task.worktree = None;

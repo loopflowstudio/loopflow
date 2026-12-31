@@ -14,7 +14,7 @@ use crate::engine::{Error, ErrorCode};
 use crate::ops::NullProgress;
 use crate::ops::{run, task, wave_lifecycle};
 use loopflow_model::contract::{FlowSelector, RunAdmitRequest, RunState};
-use loopflow_model::durable::{TaskId, WorkStatus};
+use loopflow_model::durable::WorkStatus;
 use loopflow_model::id::WorkId;
 use loopflow_storage::work::task::{
     LinearWritebackState, Observation, PrPhase, Task, TaskPr, TaskPrId,
@@ -81,10 +81,6 @@ fn proof_admission(work_id: WorkId) -> RunAdmitRequest {
     }
 }
 
-fn unsaved_work() -> WorkId {
-    WorkId::parse(TaskId::new().as_str()).unwrap()
-}
-
 #[test]
 fn run_admission_imports_unknown_work_through_the_task_entry() {
     with_planning_task(|runtime, fixture, repo, _, state| {
@@ -140,7 +136,7 @@ fn run_admission_imports_unknown_work_through_the_task_entry() {
             .task_by_issue(selector)
             .unwrap()
             .unwrap();
-        assert_eq!(imported.work_id.as_str(), saved.id.as_str());
+        assert_eq!(imported.work_id, saved.id);
         let calls = runtime.block_on(state.lock()).requests;
 
         // The first Process ended before Graph registration. The next Process
@@ -148,7 +144,7 @@ fn run_admission_imports_unknown_work_through_the_task_entry() {
         let retry = admit();
         assert_eq!(retry, imported);
         let changed = RunAdmitRequest {
-            work_id: unsaved_work(),
+            work_id: WorkId::new(),
             ..request
         };
         let error = task::admit_task_run(&changed, |_| false).unwrap_err();
@@ -163,7 +159,7 @@ fn run_admission_imports_unknown_work_through_the_task_entry() {
 #[test]
 fn run_admission_without_the_task_entry_does_not_fetch_work() {
     with_planning_task(|runtime, fixture, _, _, state| {
-        let request = proof_admission(unsaved_work());
+        let request = proof_admission(WorkId::new());
         let calls = runtime.block_on(state.lock()).requests;
         let error = runtime
             .block_on(run::admit(&fixture.store, &request, |_| false))
@@ -502,7 +498,7 @@ fn connecting_after_an_offline_rename_keeps_the_linear_projects_name() {
 
 #[test]
 fn a_lost_reply_distinguishes_retired_and_unlinked_projects_from_no_project() {
-    use loopflow_model::plan::WorkValue;
+    use loopflow_storage::planning::rules::ObservedProject;
 
     with_planning_task(|runtime, fixture, repo, task, _| {
         let mut item = fixture.retained_task(repo, "FIX-1").item;
@@ -518,10 +514,13 @@ fn a_lost_reply_distinguishes_retired_and_unlinked_projects_from_no_project() {
             for (external, expected) in [
                 (
                     Some("project-1"),
-                    Some(task.wave_id.as_ref().unwrap().to_string()),
+                    ObservedProject::Work(task.wave_id.as_ref().unwrap().into()),
                 ),
-                (Some("unlinked"), Some("unlinked".into())),
-                (None, None),
+                (
+                    Some("unlinked"),
+                    ObservedProject::Unlinked("unlinked".into()),
+                ),
+                (None, ObservedProject::Absent),
             ] {
                 item.project_id = external.map(str::to_owned);
                 let observed = crate::ops::tracker::observed_task(
@@ -532,7 +531,7 @@ fn a_lost_reply_distinguishes_retired_and_unlinked_projects_from_no_project() {
                 )
                 .await
                 .unwrap();
-                assert!(observed.values.contains(&WorkValue::TaskProject(expected)));
+                assert_eq!(observed.project, Some(expected));
             }
         });
     });
@@ -1165,7 +1164,7 @@ fn with_export_plan(
             )
             .unwrap(),
             due_date: None,
-            id: loopflow_model::durable::TaskId::new(),
+            id: WorkId::new(),
             project_id: Some(project),
             title: "Same title".into(),
             description: "Saved offline".into(),
@@ -1779,7 +1778,7 @@ fn a_work_project_recovers_its_create_and_admits_a_direct_issue_without_a_projec
                 .save_work(
                     &id,
                     &[
-                        PlanField::Parent(Some(root.as_str().parse().unwrap())),
+                        PlanField::Parent(Some(WorkId::from(&root))),
                         PlanField::ShortName(Some("delivery".into())),
                         PlanField::Title(Some("Deliver reliably".into())),
                     ],

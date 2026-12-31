@@ -24,24 +24,22 @@ public struct ThemeFile: Sendable {
         ("accent-text", \.accentText), ("accent-ink", \.accentInk),
         ("text-selection-fill", \.textSelectionFill), ("text-selection-ink", \.textSelectionInk),
         ("selection-fill", \.selectionFill.rgb),
-        ("working-ink", \.workingTone.inkRGB), ("working-fill", \.workingTone.fillRGB),
-        ("warning-ink", \.warningTone.inkRGB), ("warning-fill", \.warningTone.fillRGB),
-        ("failure-ink", \.failureTone.inkRGB), ("failure-fill", \.failureTone.fillRGB),
-        ("success-ink", \.successTone.inkRGB), ("success-fill", \.successTone.fillRGB),
+        ("warning-ink", \.warningInk), ("failure-ink", \.failureInk), ("success-ink", \.successInk),
         ("diff-added", \.diffAdded), ("diff-removed", \.diffRemoved),
     ]
     /// Keys an earlier release wrote. `waiting` was one role for warnings and
-    /// availability; its colors stay with the warning role it mostly served.
+    /// availability; its ink stays with the warning role it mostly served.
     public static let retiredRoles = [
         "loopflow-waiting-ink": "loopflow-warning-ink",
-        "loopflow-waiting-fill": "loopflow-warning-fill",
         "loopflow-work-selected-fill": "loopflow-text-selection-fill",
         "loopflow-work-selected-text": "loopflow-text-selection-ink",
     ]
     private static let removedRoles: Set<String> = [
         "loopflow-titlebar", "loopflow-work-selected-secondary-text",
         "loopflow-available-ink", "loopflow-available-fill",
-        "loopflow-stopped-ink", "loopflow-stopped-fill",
+        "loopflow-stopped-ink", "loopflow-stopped-fill", "loopflow-waiting-fill",
+        "loopflow-working-ink", "loopflow-working-fill",
+        "loopflow-warning-fill", "loopflow-failure-fill", "loopflow-success-fill",
     ]
     private static let terminalKeys: [(key: String, path: WritableKeyPath<TerminalPalette, ThemeRGB> & Sendable)] = [
         ("background", \.background), ("foreground", \.foreground), ("cursor-color", \.cursor),
@@ -155,16 +153,17 @@ public struct ThemeFile: Sendable {
             guard missing.isEmpty else { throw ThemeError("\(name) is incomplete: \(missing.joined(separator: ", ")).") }
         }
         func ink(_ key: String, on fill: ThemeRGB, using foreground: ThemeRGB) -> ThemeRGB {
-            let stated = colors[key]
-            if let stated, complete || stated.contrast(fill) >= 4.5 { return stated }
-
-            // On the terminal background this always starts from the authored foreground.
-            let seed = background.contrast(fill) > foreground.contrast(fill) ? background : foreground
-            let result = seed.contrast(fill) >= 4.5 ? seed : seed.readable(on: [fill], dark: fill.prefersLightText)
-            if let stated {
-                diagnostics.append(String(format: "Repaired: %@ %@ was %.2f:1 on %@; now %@.",
-                                          key, stated.css, stated.contrast(fill), fill.css, result.css))
+            func fallback() -> ThemeRGB {
+                // On the terminal background this always starts from the authored foreground.
+                let seed = background.contrast(fill) > foreground.contrast(fill) ? background : foreground
+                return seed.contrast(fill) >= 4.5 ? seed : seed.readable(on: [fill], dark: fill.prefersLightText)
             }
+            guard let stated = colors[key] else { return fallback() }
+            if complete { return stated }
+            let measured = stated.contrast(fill)
+            guard measured < 4.5 else { return stated }
+            let result = fallback()
+            diagnostics.append("Repaired: \(key) \(stated.css) was \(ThemeRGB.ratioText(measured)) on \(fill.css); now \(result.css).")
             return result
         }
         let dark = appearance ?? background.prefersLightText

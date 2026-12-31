@@ -34,7 +34,7 @@ nc -U ~/.lf/machine.sock
 ## Operation catalog & authority
 
 `catalog.rs` has one row per operation kind. `lf server describe --json`
-publishes revision 60 and each row's `x-effect`, `x-subscribable`, `x-callers`,
+publishes revision 65 and each row's `x-effect`, `x-subscribable`, `x-callers`,
 `x-audience`, `x-replay`, and `x-runs`. Schema tests check the routing fields
 against each wire type.
 
@@ -69,17 +69,38 @@ Two catalog fields stay internal.
 ## Work read, attendance, and Run admission
 
 Operations use typed IDs (`work_id`, `workspace_id`, `run_id`, `session_id`,
-`steer_id`). The server resolves the checkout directory. Both `work.changes`
+`steer_id`), with `WorkId` as the sole Work identity across `server_schema.json`
+(including `tracker.sync` claim targets and `rental.place`, which reject
+non-ID strings with `invalid` at decode). `RepositoryId` fields (`repository` on
+`memory.*`, `repositories.set` `relocate`, `repo.checkout`, `plan.tracker`,
+`rental.place`, and peer frames; `id` on `repo.path`) strictly require
+`repo_<uuid>` and likewise reject malformed strings with `invalid` at decode.
+The server resolves the checkout
+directory. Both `work.changes`
 and `work.diff` return `work_id` (`WorkId`) and `identifier`. Clients must
 accept explicit nulls and reject missing keys for `files[].old_path` and
 `files[].lines` in `work.changes`, and `head_commit` and `path` in `work.diff`.
-`work.create` returns `CreationAnswer<CreationTask>` (including required-nullable
-`launch_error`, populated when `run: true` filed the Task but conversation
-launch failed) so clients can open or reopen the saved Work without filing
-twice.
+`work.create` returns `CreationAnswer<CreationTask>`. If `run: true` filed
+the Task but conversation launch failed, `launch_error` explains why so the
+client can reopen the saved Work without filing twice.
+`work.link.resolve` returns `WorkLink` with `WorkId` values in `target.repo_id`
+and `target.task_id`. Every field on `CreationAnswer`, `CreationTask`, and
+`WorkLinkTarget` must be present, including nulls.
 
-`workspace.files.find` returns `TaskFileInventory` with two required fields,
+`workspace.files.find` returns `WorkspaceFileInventory` with two required fields,
 `paths` and `truncated`. Search includes ignored files under `.lf/scratch/`.
+`workspace.file.read`, `workspace.file.save`, and `workspace.files.watch` serve
+any live Workspace. Only [save replies](../../../../docs/server.md#saving-workspace-files)
+include `recovery`, either a `WorkspaceFileRecovery` after exchange or `null`
+on refusal. Clients must accept explicit nulls and reject missing keys on
+`WorkspaceFileSnapshot` (`content`, `data`, `revision`, `read_only_reason`),
+`WorkspaceFileSave` (`recovery`), and `WorkspaceFilesRevision` (`checkout`,
+`revision`).
+
+For [`workspace.files.watch`](../../../../docs/server.md#watching-workspace-files),
+release the blocking thread, cache lock and `Materializing` permit before
+waiting for installation. Marks, joins and unrelated planning writes may
+replay a refusal but must preserve its retry deadline.
 
 Work operations use typed IDs. `run.show`, `steer.get`, `steer.retract`, and
 Session-addressed operations carry their ID alongside required-nullable
@@ -159,8 +180,9 @@ or `{"kind":"inline","yaml":"..."}`.
   Run is already active on the Workspace, `run.admit` returns `conflict` naming
   that Run without advancing it.
 - **Receipt inspection and live replay.** `creation.get` takes `creation_id`,
-  `work_id`, and `machine`. It returns `null` or a `CreationReceipt` of kind
-  `work.create`, `run.admit`, or `session.new`. Replaying a completed
+  `work_id` (`WorkId | null`), and `machine`. It returns `null` or a
+  `CreationReceipt` of kind `work.create`, `run.admit`, or `session.new`.
+  The receipt's `task_id` holds a `WorkId` or `null`. Replaying a completed
   `creation_id` for `run.admit` after its Run was replaced or its Workspace
   retired looks up `(workspace_id, run_id)` directly and returns the live
   `RunAdmitResult` (`state: "ended"`, `workspace.ended_at` set when retired, and
@@ -180,7 +202,10 @@ ancestry before filtering by `status`.
 
 - `status: null` returns full `MachineState` (`observed_at`, `read_at`, `works`,
   `unbound_workspaces`, `unbound_sessions`, `provider_limits`, `disk`,
-  `repositories`).
+  `repositories`). A repository’s primary Session appears in
+  `works[].sessions` under the checkout’s selected Repository Work, keeping
+  the repository out of `set_aside` even while parked. See
+  [Session ownership](../../../../docs/server.md#session-ownership).
 - `status: [...]` retains matching `works`, clears `unbound_workspaces` and
   `unbound_sessions`, and passes `provider_limits`, `disk`, `repositories`, and
   the unfiltered `set_aside` through. `lf ready` passes `status: ["waiting"]`.
@@ -327,6 +352,9 @@ to the terminal. Preview text stays in memory.
 
 - The current protocol revision, Machine pinning rules, and request examples
   live in the [server protocol reference](../../../../docs/server.md).
+- [Error frames](../../../../docs/server.md#error-frames) separate guidance
+  (`sentence`) from diagnostics (`machine`). Put recovery predicates in `data`
+  so clients never need to parse either text field.
 - A subscription mark asks for a reading whose `frame.answers` echoes the mark.
   To resume, send the last reading's `resume` token in `subscribe.resume`.
 - `Workspace.pull_request`, `landing`, and `ci_incident` are scoped strictly to

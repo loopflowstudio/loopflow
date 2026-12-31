@@ -2490,7 +2490,7 @@ mod tests {
     use std::io::{Read, Write};
     use std::os::unix::net::UnixListener;
     use std::os::unix::process::ExitStatusExt;
-    use std::sync::{Mutex as StdMutex, OnceLock};
+    use std::sync::Mutex as StdMutex;
     use std::thread;
 
     use super::*;
@@ -2530,38 +2530,6 @@ mod tests {
                 responses: StdMutex::new(VecDeque::from(responses)),
             }
         }
-    }
-
-    struct EnvGuard {
-        vars: Vec<(&'static str, Option<std::ffi::OsString>)>,
-    }
-
-    impl EnvGuard {
-        fn snapshot(vars: &[&'static str]) -> Self {
-            Self {
-                vars: vars
-                    .iter()
-                    .map(|name| (*name, std::env::var_os(name)))
-                    .collect(),
-            }
-        }
-    }
-
-    impl Drop for EnvGuard {
-        fn drop(&mut self) {
-            for (name, value) in &self.vars {
-                if let Some(value) = value {
-                    std::env::set_var(name, value);
-                } else {
-                    std::env::remove_var(name);
-                }
-            }
-        }
-    }
-
-    fn env_lock() -> &'static StdMutex<()> {
-        static LOCK: OnceLock<StdMutex<()>> = OnceLock::new();
-        LOCK.get_or_init(|| StdMutex::new(()))
     }
 
     #[async_trait]
@@ -3074,8 +3042,7 @@ mod tests {
         const CLIENT_ID_ENV: &str = "LOOPFLOW_TEST_LINEAR_CLIENT_ID";
         const CLIENT_SECRET_ENV: &str = "LOOPFLOW_TEST_LINEAR_CLIENT_SECRET";
 
-        let _lock = env_lock().lock().expect("env lock");
-        let _env = EnvGuard::snapshot(&[CLIENT_ID_ENV, CLIENT_SECRET_ENV]);
+        let _env = crate::test_ambient::EnvGuard::snapshot(&[CLIENT_ID_ENV, CLIENT_SECRET_ENV]);
         std::env::set_var(CLIENT_ID_ENV, " env-client ");
         std::env::set_var(CLIENT_SECRET_ENV, " env-secret ");
 
@@ -3105,10 +3072,7 @@ mod tests {
         const CLIENT_ID_ENV: &str = "LOOPFLOW_TEST_LINEAR_CLIENT_ID";
         const CLIENT_SECRET_ENV: &str = "LOOPFLOW_TEST_LINEAR_CLIENT_SECRET";
 
-        let _lock = env_lock().lock().expect("env lock");
-        let _env = EnvGuard::snapshot(&[CLIENT_ID_ENV, CLIENT_SECRET_ENV]);
-        std::env::remove_var(CLIENT_ID_ENV);
-        std::env::remove_var(CLIENT_SECRET_ENV);
+        let _env = crate::test_ambient::EnvGuard::clear(&[CLIENT_ID_ENV, CLIENT_SECRET_ENV]);
 
         let mut doppler_calls = Vec::new();
         let credentials = oauth_client_credentials_with_doppler_runner(
@@ -3140,10 +3104,7 @@ mod tests {
         const CLIENT_ID_ENV: &str = "LOOPFLOW_TEST_LINEAR_CLIENT_ID";
         const CLIENT_SECRET_ENV: &str = "LOOPFLOW_TEST_LINEAR_CLIENT_SECRET";
 
-        let _lock = env_lock().lock().expect("env lock");
-        let _env = EnvGuard::snapshot(&[CLIENT_ID_ENV, CLIENT_SECRET_ENV]);
-        std::env::remove_var(CLIENT_ID_ENV);
-        std::env::remove_var(CLIENT_SECRET_ENV);
+        let _env = crate::test_ambient::EnvGuard::clear(&[CLIENT_ID_ENV, CLIENT_SECRET_ENV]);
 
         let result = oauth_client_credentials_with_doppler_runner(
             Provider::Linear,

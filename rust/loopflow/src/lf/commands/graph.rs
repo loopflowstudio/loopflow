@@ -917,10 +917,7 @@ fn execute(
 
 /// The interrupt cursor of the Task run this Graph belongs to, or its own when
 /// it was started directly.
-async fn interrupt_cursor(
-    store: &SharedStore,
-    task: &loopflow_model::durable::TaskId,
-) -> Result<i64> {
+async fn interrupt_cursor(store: &SharedStore, task: &loopflow_model::id::WorkId) -> Result<i64> {
     if let Some(cursor) = std::env::var(graph_process::TASK_INTERRUPT_CURSOR_ENV)
         .ok()
         .and_then(|value| value.parse().ok())
@@ -1079,7 +1076,7 @@ struct RunningGraph<'a> {
     message: Option<&'a str>,
     cwd: &'a Path,
     launcher: &'a Cli,
-    task: Option<loopflow_model::durable::TaskId>,
+    task: Option<loopflow_model::id::WorkId>,
     /// The `lf task run` this Graph carries its Task for: a stop keeps it from
     /// merging, and each checkpoint is where that run's next attempt sets out.
     task_run: Option<LfProcessId>,
@@ -2047,12 +2044,20 @@ mod tests {
         with_planning_task(|runtime, fixture, repo, task, _| {
             let _env = crate::test_ambient::EnvGuard::clear(&["LF_BIN"]);
             let started = fixture.directory.path().join("started");
+            // With no writer, the fixture agent stays alive until the Graph stops it.
+            let hold = fixture.directory.path().join("hold");
+            assert!(std::process::Command::new("mkfifo")
+                .arg(&hold)
+                .status()
+                .unwrap()
+                .success());
             let child = fixture.directory.path().join("lf-step");
             fs::write(
                 &child,
                 format!(
-                    "#!/bin/sh\necho >> '{}'\nexec sleep 30\n",
-                    started.display()
+                    "#!/bin/sh\necho >> '{}'\nread -r unused < '{}'\n",
+                    started.display(),
+                    hold.display(),
                 ),
             )
             .unwrap();
@@ -2085,20 +2090,23 @@ mod tests {
                 ),
             };
             record_run(&running);
-            let begun = std::time::Instant::now();
             let outcome = runtime.block_on(async {
-                let interrupt = async {
-                    while !started.exists() {
+                let wait_for_start = async {
+                    while !fs::metadata(&started).is_ok_and(|file| file.len() > 0) {
                         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
                     }
-                    fixture.store.append_interrupt(&task.id).await.unwrap();
                 };
                 let runner = GraphRunner::new(&running);
-                let (outcome, ()) = tokio::join!(runner.run(&steps, 0), interrupt);
-                outcome.unwrap()
+                let outcome = runner.run(&steps, 0);
+                tokio::pin!(outcome);
+                tokio::select! {
+                    result = &mut outcome => panic!("Graph returned before its agent started: {result:?}"),
+                    () = wait_for_start => {}
+                }
+                fixture.store.append_interrupt(&task.id).await.unwrap();
+                outcome.await.unwrap()
             });
             assert_eq!(outcome, GraphOutcome::Interrupted);
-            assert!(begun.elapsed() < std::time::Duration::from_secs(10));
             assert_eq!(fs::read_to_string(&started).unwrap().lines().count(), 1);
         });
     }

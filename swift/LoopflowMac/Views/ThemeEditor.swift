@@ -8,7 +8,7 @@ struct ThemeEditor: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.lg) {
+        VStack(alignment: .leading, spacing: Spacing.md) {
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 Text(appearance.removingTheme.map { "Remove personal theme “\($0)”" } ?? appearance.selectedName)
                     .font(Typography.lede)
@@ -45,9 +45,9 @@ struct ThemeEditor: View {
                     }
                 }
                 colors("Status", fields: [
-                    ("Warning", \.warningTone.inkRGB),
-                    ("Error", \.failureTone.inkRGB),
-                    ("Success", \.successTone.inkRGB),
+                    ("Warning", \.warningInk),
+                    ("Error", \.failureInk),
+                    ("Success", \.successInk),
                 ])
                 colors("Diffs", fields: [
                     ("Added", \.diffAdded), ("Removed", \.diffRemoved),
@@ -68,8 +68,9 @@ struct ThemeEditor: View {
                 }
                 .accessibilityIdentifier("appearance-delete-theme")
             }
-            ForEach(appearance.draftErrors, id: \.self) {
-                InlineCallout("Theme cannot be applied", detail: $0, tone: .failure)
+            let errors = appearance.draftErrors
+            if !errors.isEmpty {
+                InlineCallout("Theme cannot be applied", failure: .machine(errors.joined(separator: "\n")))
             }
             HStack {
                 Button("Cancel") { appearance.cancel() }.keyboardShortcut(.cancelAction)

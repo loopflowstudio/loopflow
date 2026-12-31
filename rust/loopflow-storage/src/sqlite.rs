@@ -13,7 +13,7 @@ use crate::{
     CredentialState, ProviderAccount, ProviderAccountId, ProviderTokenReplacement, StoreError,
     StoreResult, WaveLocatorUpdate,
 };
-use loopflow_model::durable::TaskId;
+
 use loopflow_model::id::{AgentSessionId, WaveId, WorkId, WorkSelector};
 
 mod admission;
@@ -502,7 +502,7 @@ fn home_dir_in(conn: &Connection) -> StoreResult<PathBuf> {
 /// A Task's checkout on this Machine, usable without project metadata.
 #[derive(Debug, Clone)]
 pub struct TaskCheckout {
-    pub task_id: TaskId,
+    pub task_id: WorkId,
     pub issue_identifier: String,
     pub worktree: PathBuf,
 }
@@ -527,7 +527,7 @@ pub fn read_nonterminal_task_worktrees(path: &Path) -> StoreResult<Vec<PathBuf>>
 
 #[derive(Debug)]
 pub struct TaskWorktreeOwnership {
-    pub task: String,
+    pub task: WorkId,
     pub path: PathBuf,
     pub completed: bool,
     pub unfinished: bool,
@@ -606,7 +606,7 @@ impl SqliteStore {
         task_worktree_ownership_in(&snapshot)?
             .into_iter()
             .map(|owner| {
-                let task_id = TaskId::from_raw(owner.task);
+                let task_id = owner.task;
                 let issue_identifier =
                     children::short_task_id(&snapshot, &task_id)?.ok_or(StoreError::NotFound)?;
                 Ok((
@@ -1028,9 +1028,7 @@ impl SqliteStore {
                 1 => ("project", row.get(3)?),
                 2 => (
                     "task",
-                    identifiers
-                        .short(&TaskId::from_raw(work.as_str()))
-                        .ok_or(StoreError::NotFound)?,
+                    identifiers.short(&work).ok_or(StoreError::NotFound)?,
                 ),
                 _ => unreachable!("identity query selects only Wave, Project, and Task"),
             };
@@ -1076,7 +1074,7 @@ impl SqliteStore {
             .unwrap_or_else(now_unix);
 
         validate_wave_parent(&tx, wave.name(), wave.repo(), wave.parent_wave_id())?;
-        let parent: Option<Option<String>> = tx
+        let parent: Option<Option<WorkId>> = tx
             .query_row(
                 "SELECT NULLIF(parent_task_id,repository_id) FROM tasks
                  WHERE id=?1 AND short_name IS NOT NULL",
@@ -1089,13 +1087,13 @@ impl SqliteStore {
             vec![loopflow_model::plan::WorkValue::WaveParent(
                 parent
                     .flatten()
-                    .or_else(|| wave.parent_wave_id().map(ToString::to_string)),
+                    .or_else(|| wave.parent_wave_id().map(WorkId::from)),
             )]
         } else {
             vec![
                 loopflow_model::plan::WorkValue::WaveName(wave.name().into()),
                 loopflow_model::plan::WorkValue::WaveParent(
-                    wave.parent_wave_id().map(ToString::to_string),
+                    wave.parent_wave_id().map(WorkId::from),
                 ),
                 loopflow_model::plan::WorkValue::WaveRetired(
                     wave.retired_at().map(|at| at.unix_timestamp()),
@@ -1542,7 +1540,7 @@ impl SqliteStore {
         selector: &WorkSelector<'_>,
     ) -> StoreResult<Vec<Wave>> {
         let address = selector.name_address().ok_or_else(|| {
-            StoreError::InvalidData(format!("invalid Work address {:?}", selector.id()))
+            StoreError::InvalidData(format!("invalid Work address {:?}", selector.input))
         })?;
         let (leaf, path) = address
             .rsplit_once('/')
@@ -1623,7 +1621,7 @@ impl SqliteStore {
                     update.wave_id.as_str(),
                     &[
                         loopflow_model::plan::WorkValue::WaveName(name.into()),
-                        loopflow_model::plan::WorkValue::WaveParent(parent.map(|p| p.to_string())),
+                        loopflow_model::plan::WorkValue::WaveParent(parent.map(WorkId::from)),
                     ],
                 ),
             )?;

@@ -158,20 +158,19 @@ On the page:
 
 Drafts are keyed by file path and build hash: reloading the page keeps them,
 and rebuilding the page starts clean. In a browser, run `lf page show` again
-after rebuilding. In **Chat** on Mac and iPhone, a compiled
-page referenced by a turn's `lf page build` or `lf page show` (or historical
-`lf page open`) call renders as an
-inline card built from the page's `#lf-page` stamp (`controls`) without parsing
-HTML. Picking an option in the card writes to the same saved selection state as
-the full page—so choices made inline appear selected when you click **Open full
-page** (opening **Companion → Review**), and the reverse—and adds the note to
-your next message. Pages built
-without `controls` in their stamp, missing files, or files larger than 256 KiB
-appear as plain links. If `lf server` stops or restarts while a
-page is open in a browser (or a stale URL fails to reconnect), the page shows a
-banner (`Loopflow server disconnected — run lf page show <path>`) and `⌘↩`
-falls back to copying. Browser loopback serves checkouts
-on this Machine. For peer-owned Tasks, open **Review** on Desktop or Mobile.
+after rebuilding.
+
+On Mac and iPhone, **Chat** reads the `controls` in the compiled page’s
+`#lf-page` stamp to show an inline card without parsing HTML. The card and
+**Companion → Review** share selections and a comment queue. Choose an option
+in either view and it appears selected in both. Missing files, pages without
+controls and files larger than 256 KiB appear as plain links.
+
+If `lf server` stops or restarts while a page is open in a browser (or a
+stale URL fails to reconnect), the page shows a banner
+(`Loopflow server disconnected — run lf page show <path>`) and `⌘↩` falls back
+to copying. Browser loopback serves checkouts on this Machine. For peer-owned
+Tasks, open **Review** on Desktop or Mobile.
 
 Desktop and Mobile load Review pages on `about:blank` without `localStorage`.
 Hand-written `.lf/scratch/*.html` pages open without a dock. Embed images,
@@ -180,8 +179,8 @@ can also display captures stamped by `lf page build`.
 
 Passing a raw `*.page.html` source to `lf page show` exits with the
 `lf page build` command instead of serving uncompiled tags. When a Task's PR
-merges, Loopflow copies compiled `.lf/scratch/**/*.html` pages into
-`~/.lf/review/<work_id>/` so they stay readable on the landed PR in
+merges, Loopflow copies compiled `.lf/scratch/**/*.html` pages from its bound
+checkout into `~/.lf/review/<work_id>/` so they stay readable on the landed PR in
 **Companion → Review** and `lf work review`. Loopflow refreshes the copies
 before retirement or pruning removes the checkout. See [retention limits and
 embedded images](work.md#review-pages-and-landed-work).
@@ -468,7 +467,7 @@ workflow alongside it.
   toggle icon (**⌘\\**) lives in the top `32 pt` zone clear of the window
   buttons, alongside the quiet `‹ <parent>` back link when scoped.
 - **Command Palette.** Press **⌘K** to search app-wide across Work,
-  Conversations, Companion modes, files in the selected bound Workspace and
+  Conversations, Companion modes, files in the active Workspace and
   available commands. **Esc** returns focus to the previous pane or terminal.
   - **⌘K** lists only Work that matches directly. Exact tracker identifiers
     and Work IDs come first, ahead of recent visits and commands, before
@@ -537,7 +536,8 @@ workflow alongside it.
     to **All children**, with a **Reporting here │ All children** switch on
     attended Work), Run status, Workspaces, Sessions, verification receipts and
     routing costs. Use the header bell to **Attend** or unattend Work, or manage
-    [memory](work.md#memory). A local unbound Session offers **Bind to Work…**.
+    [memory](work.md#memory). In a Session’s **Brief**, click the branch to
+    open its Workspace. A local unbound Session offers **Bind to Work…**.
   - **Changes (⌥⌘2)** compares the Workspace to its base. **Open in Changes**
     from Chat pins the comparison to that turn’s snapshots. Unknown line
     counts stay blank. Use `j`/`k` for files and `n`/`p` for hunks. Click a
@@ -554,15 +554,23 @@ workflow alongside it.
     and clear if the lines were rewritten or their new location is ambiguous.
     Changed words stay highlighted, and long lines scroll horizontally and copy
     in full. The grey cursor marks your place across **Whole file** and **Back
-    to diff**. Choose a Machine for Work on several Machines. Changes needs a
-    bound Work and cannot distinguish two of its active Workspaces on the same
-    Machine.
-  - **Files (⌥⌘3)** loads folders as you expand them. Press **⌘P** to search
-    filenames, click a file reference in Chat, or **⌘-click** a checkout path
-    in a Session TUI or Shell pane to jump to the cited line. The reader flags
-    binary, missing and truncated files and drafts retained after an incomplete
-    save. You can browse and search an unbound Workspace. Reading file contents
-    and following live edits require a bound Work.
+    to diff**. Choose a Machine for Work on several Machines. From a Workspace
+    or Session, Changes defaults to its Machine when the Work has a checkout
+    there. Changes needs a bound Work and cannot distinguish two of its active
+    Workspaces on the same Machine.
+  - **Files (⌥⌘3)** works in any live Workspace, including one opened from
+    an unbound Session. Expand folders to browse, press **⌘P** or **⌘K** to
+    find a file, or follow a file reference in Chat. **⌘-click** a checkout
+    path in a Session TUI or Shell pane to jump to the cited line. The reader
+    flags binary, missing and truncated files.
+
+    Files and Shell use the Session’s own live Workspace. A bound Session
+    without one falls back to its Work’s live checkouts. Binding or unbinding
+    a Workspace keeps the file open and live updates running.
+
+    If the watch fails or takes over two seconds to start, **Files** shows
+    **Live updates unavailable** and keeps the tree browsable. Updates resume
+    automatically when the watch recovers or a missing checkout returns.
   - **Workflow (⌥⌘4)** lists executed steps in order with status, exit
     codes, errors and links to conversations and checkpoints. Choose an
     earlier workflow to inspect its steps.
@@ -571,14 +579,15 @@ workflow alongside it.
     reporting Machines. Press **⇧⌘↩** to zoom. At 720 pt or wider the list
     stays beside the detail. In a narrower pane, use **‹ All N** to go back.
     - **Review pages** lists compiled HTML from live Workspaces’ `.lf/scratch`
-      newest first. Titled pages show the H1 above the filename. Untitled
-      pages show the filename. Comments, choices and confirmed actions go to
-      the page’s Work. Each row counts queued notes, marks and answers (`2 notes`).
-      On a descendant page, click **Open** in the footer to switch to the
-      owning Work in the same window. **Send** in **Chat**, **Steer**, or
-      **Insert** in **TUI** clears the count and footer. Once a landed Task’s
-      checkout is pruned, its retained pages move to its entry under **Open
-      merged** or **Landed**.
+      newest first, including [pages from unbound Workspaces](work.md#review-pages-and-landed-work)
+      hosting a Session listed in the subtree. Titled pages show the H1 above
+      the filename. Untitled pages show the filename.
+      Comments, choices and confirmed actions go to the page’s Work. Each row
+      counts queued notes, marks and answers (`2 notes`). On a descendant page,
+      click **Open** in the footer to switch to the owning Work in the same
+      window. **Send** in **Chat**, **Steer**, or **Insert** in **TUI** clears
+      the count and footer. Once a landed Task’s bound checkout is pruned, its
+      retained pages move to its entry under **Open merged** or **Landed**.
     - **Open merged** counts and lists open Work with merged PRs, newest
       first. The section disappears when empty. Click the **Complete**
       checkmark to move a row into **Landed** in all Desktop windows.
@@ -615,9 +624,9 @@ workflow alongside it.
       opening a page hides the list notice so you see only
       [the page’s own notice](#keep-reading-through-a-reconnect). If a live
       Machine fails to load a page, Review shows its error verbatim.
-- **Workspace Shell (⌘J).** The first open starts a shell in the selected
-  Workspace, even when unbound. If several are available, choose one when
-  prompted or switch using the Machine and branch in the Shell header.
+- **Workspace Shell (⌘J).** The first open starts a shell in the active
+  Workspace, even when unbound. If several checkouts are available, choose
+  one when prompted or switch using the Machine and branch in the Shell header.
   **⌘J** brings Shell forward in a narrow or zoomed window. When Shell is
   visible, **⌘J** hides it and keeps it running. Closing the last tab removes
   the dock. Desktop remembers tabs per Workspace. **New shell** replaces
@@ -730,10 +739,11 @@ pointer or scrolling dismisses the hint immediately.
   preview keeps everything above the tapped trigger pinned in place—expanding
   while following latest pauses auto-follow instead of snapping back down, and
   **Load more** continues the text from where its button sat.
-- Scroll up to a reply in **Chat** and press **⌘⇧G**. **TUI** looks for
-  that passage in recent scrollback. Press **⌘⇧G** again without scrolling
-  to return to the same spot. If a collapsed diff or another layout change
-  moved the text, Chat returns to the last message you saw.
+- Scroll up to a reply or an open checkout diff in **Chat** and press **⌘⇧G**.
+  **TUI** looks for the nearby passage in recent scrollback. Press **⌘⇧G**
+  again without scrolling to return to the same spot—open checkout diffs stay
+  loaded and return to the same lines. If that row or snapshot is no longer in
+  the loaded list, Chat returns to the last message you saw.
   Scroll elsewhere in TUI to open the matching turn in Chat, or scroll
   to the bottom to follow the latest reply. Switching back to a scrolled-up
   TUI or focusing it keeps your place.
@@ -743,11 +753,11 @@ pointer or scrolling dismisses the hint immediately.
   has aged past the loaded tail, Chat opens detached with **Latest**). Primary
   Desktop windows open each Session back in **Chat**; repository windows also
   restore their saved Chat-or-TUI mode. Headless Sessions always
-  open in Chat and still restore their reading place. Expanded rows and stashed
-  drafts stay in memory for the current Desktop session, surviving pane zoom,
-  hide, and Work switches. If every Desktop window showing a Chat is minimized
-  or covered, Chat stays connected and draws the newest transcript when you
-  return.
+  open in Chat and still restore their reading place. Expanded rows, open
+  checkout diffs, and stashed drafts stay in memory for the current Desktop
+  session, surviving pane zoom, hide, and Work switches. If every Desktop
+  window showing a Chat is minimized or covered, Chat stays connected and draws
+  the newest transcript when you return.
 - Switch transcript **Activity** between **Grouped**, **Full**, and **Essential**
   in the pane’s **…** menu, **Settings → General**, the **View → Activity**
   menu, **⌘⇧D**, or `v` while reading (the setting applies across Sessions and
@@ -832,12 +842,24 @@ Checkpoint · ship-review                         Steer instead
   reporting Machine. See [Loopflow Mobile](#loopflow-mobile) to check a reply
   after a disconnect.
 - **Inline `lf page` cards.** When a turn runs `lf page build` or
-  `lf page show` (or historical `lf page open`) on a compiled `.lf/scratch/*.html` page whose `#lf-page` stamp
-  includes `controls`, Chat shows its choices inline as flat selectable rows
-  beside **Open full page** (opening the compiled page inline in
-  **Companion → Review** on Desktop and Mobile). Picking an
-  option adds the same pending note to your next message and syncs selection
-  state with the full page.
+  `lf page show` (formerly `lf page open`), pick an option in Chat or use
+  **Open full page** to answer in **Companion → Review**. Both queue the
+  note on the same Work.
+
+  On Desktop, the Workspace’s Work owns the page. In an unbound Workspace,
+  the Session’s Work owns it. For a repository conversation, that’s the
+  selected Repository Work. If neither has an owner, Chat shows no card.
+  Find the page again in **Companion → Review** while the Session stays
+  listed and the Workspace stays live.
+
+  If the Session belongs to the page’s Work, your next Chat message sends
+  the note. Otherwise, once a note is queued, the card names the destination,
+  even for an unbound Session. Click **Open** to switch to that Work. Your
+  next message there sends the note.
+
+  ```text
+  1 note goes with your next message in Auth rollout   Open
+  ```
 - **Per-turn checkout diff cards.** After turns where tracked or untracked
   checkout files changed between turn-boundary snapshots, Chat inserts a
   collapsed card labelled **Checkout changes observed between snapshots · N
@@ -887,8 +909,8 @@ Checkpoint · ship-review                         Steer instead
   HEAD. The card then reads **Forked into \<id\>**; select it to open the
   child. The source Session and checkout are untouched. The child checkout must
   be clean, so a restore that finds changes fails and the card shows why. In the
-  primary Desktop window, **Fork** appears for local Sessions on this Mac
-  (remote Machine Sessions omit it for now).
+  primary Desktop window, **Fork** appears only for local, bound Sessions.
+  It uses the Session’s Work and Machine even from another Work’s Workspace.
 
 #### Compose, cite, and run local commands
 
@@ -917,8 +939,9 @@ Each completed reference stays editable at the caret and travels as typed.
   iPhone continues bullets, checkboxes, numbered lists, and blockquotes.
   Press it on an empty marker to leave the list or quote, or after an opening
   code fence to insert its closing fence and type between them.
-- **Complete a reference.** `@` searches files in a local or remote Task checkout
-  with the same ranking as **⌘P**. `#` searches Work and pull requests in
+- **Complete a reference.** `@` searches the Session’s local or remote
+  Workspace with the same ranking as **⌘P**, even when the Session or
+  Workspace is unbound. `#` searches Work and pull requests in
   repository windows. In the primary Desktop window, it searches tracked
   Work (skipping set-aside repositories and Work, matching
   **⌘K**) and the Session checkout’s pull request. `$` searches Skills in a local
@@ -1108,6 +1131,7 @@ Desktop’s bottom Notice bar.
 | A `loopflow://` address in prose or from `lf open --work LOO-12 --link` | Opens the Work, Session, or `?path=<file>&line=<n>` location |
 | An in-page `#section` anchor in a Review page | Scrolls to that anchor in place |
 | A relative page link in live Review, such as `tech-topics.html#topic:7` | Opens the linked panel or anchor in the current **Companion → Review**. Like selecting a page in the list, this adds no Back stop. |
+| A compiled Review page (`.lf/scratch/*.html`) in Chat, TUI, or Shell | Opens **Companion → Review** for the Workspace’s Work, falling back to the Session’s or pane’s Work. Switches to that Work only if it’s outside the current Review. Without a Work, posts `Review pages need a Work.` |
 | A relative path, absolute path, or `file://…` URL inside the active Workspace (including `.page.html` sources) | Opens **Companion → Files** at the cited line on local or remote Machines. Live Review pages open files in the owning Work, even from a repository or parent Work. |
 | A file or sibling page link in a retained Review page or landed PR summary | Posts `This Work landed. View files in the PR.` |
 | A folder inside a local Workspace, or a local file or folder outside it | Reveals it in Finder. Desktop blocks apps, packages, aliases, scripts, and executables. |
@@ -1198,6 +1222,10 @@ Work, Session, **Chat** or **TUI** mode, and keyboard focus.
   can keep reading and copying. When the same terminal reconnects, buffered
   output arrives without moving your place in scrollback or clearing your
   selection.
+- **Terminal unavailable** means the Session **TUI** could not attach or
+  start. Copy the error or click **Reattach** to open a fresh viewer. If
+  that fails, the new error replaces the old one. **Chat** and **Open in…**
+  stay available in the pane header.
 - **Chat** keeps your transcript visible. You can edit your draft, including
   quotes and file references, while you wait to send it.
 - If a **Session feed** fails, its pane shows the error and **Retry**. Look in
@@ -1243,11 +1271,27 @@ Up** and **Abandon Children**. The Notice then offers **Reopen** for the
 parent only. Children stay moved or abandoned. **Reopen Work** works on both
 done and abandoned Work.
 
-If the Machine pauses briefly, edits still show immediately and flush once it
-reconnects. On Mobile and Desktop's Work memory editor, mutation controls
-disable after ~10 seconds offline until the connection returns; Desktop Task
-edits retry lost links up to a 60-second wall-clock cap before surfacing
-`outcome_unknown`. See [Connect clients](server.md) for connection recovery.
+If the Machine disconnects briefly, Loopflow retries edits when it reconnects.
+Desktop retries Task edits for up to a minute. Mobile and Desktop’s Memory
+editor retry for up to a day and disable editing after about 10 seconds offline.
+
+An unconfirmed edit may have taken effect. On either device, you might see
+“Release checklist may not have been completed.” If the Machine reports
+`outcome_unknown`, it also says “Inspect the affected work before retrying.”
+
+In the iPhone Work list and Desktop’s Memory editor, Loopflow rolls back the
+preview and rereads the list after a cancellation or an unconfirmed write.
+In Memory, “Note may not have been saved.” appears and your draft reopens.
+Check the list before saving again.
+
+Both devices show up to three lines of a Notice message. To pause the timer,
+hover over any Notice on Desktop or hold a finger on it on iPhone. Moving
+away or lifting your finger gives you another six seconds.
+
+If a failure includes a diagnostic such as `database is locked`, it appears
+in monospace below the message. On Desktop, right-click it and choose
+**Copy**. On iPhone, select it, lift your finger and tap **Copy**.
+See [Connect clients](server.md) for connection recovery.
 
 ### Repositories
 
@@ -1979,6 +2023,13 @@ filters; see [Work](work.md#see-where-everything-stands)).
 `availability` is `"available"` when ready for your next turn and `null` while
 working. Raw provider sessions started outside `lf` appear with `"raw": true`
 and their provider conversation ID.
+
+For recorded Sessions, `workspace` describes the closest live Workspace
+containing `cwd`. Moving a Workspace can change `workspace.task_id` while
+the Session keeps its recorded `work`. Repository and Wave primaries keep
+`workspace.task_id` null. Outside a registered Workspace, `worktree` can
+still name a Git checkout. If the directory disappears, `lf session show`
+names the missing directory and live Sessions show `checkout missing`.
 
 `lf session transcript <id> --subscribe --json` streams replacement pages.
 Clients reading the same conversation share its cached tail. Each page holds

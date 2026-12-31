@@ -1,8 +1,6 @@
 pub mod planning;
 
-use loopflow_test_support::env_lock;
 use std::env;
-use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -10,8 +8,9 @@ use loopflow::id::WaveId;
 use loopflow::linear::{LinearIssueId, LinearProjectId};
 use loopflow::store::{StorageConfig, Store};
 use loopflow::work::project::{Project, ProjectId};
-use loopflow::work::task::{LinearWritebackState, Task, TaskId, TaskPr, TaskPrId};
+use loopflow::work::task::{LinearWritebackState, Task, TaskPr, TaskPrId};
 use loopflow::work::wave::Wave;
+use loopflow_model::id::WorkId;
 use loopflow_test_support::TestRepo;
 use tempfile::TempDir;
 use time::OffsetDateTime;
@@ -216,39 +215,12 @@ pub fn github_merge_response(
     }}}}).to_string()
 }
 
-struct HomeOverride {
-    _ambient: ambient::EnvGuard,
-    previous_lf_home: Option<OsString>,
-    _temp: TempDir,
-}
-
-impl HomeOverride {
-    fn new_temp() -> Self {
-        let ambient = ambient::EnvGuard::new();
-        let temp = TempDir::new().expect("temp home dir");
-        let previous_lf_home = env::var_os("LF_HOME");
-        env::set_var("LF_HOME", temp.path());
-        Self {
-            _ambient: ambient,
-            previous_lf_home,
-            _temp: temp,
-        }
-    }
-}
-
-impl Drop for HomeOverride {
-    fn drop(&mut self) {
-        match &self.previous_lf_home {
-            Some(prev) => env::set_var("LF_HOME", prev),
-            None => env::remove_var("LF_HOME"),
-        }
-    }
-}
-
 #[allow(dead_code)] // Shared helper compiled into multiple test crates.
 pub fn with_clean_home<T>(f: impl FnOnce() -> T) -> T {
-    let _lock = env_lock().lock().unwrap_or_else(|err| err.into_inner());
-    let _home = HomeOverride::new_temp();
+    let temp = TempDir::new().expect("temp home dir");
+    let _ambient = ambient::EnvGuard::new();
+    let _home = ambient::EnvGuard::snapshot(&["LF_HOME"]);
+    env::set_var("LF_HOME", temp.path());
     f()
 }
 
@@ -280,7 +252,21 @@ if [ -f "$LF_HOME/tool_turn.py" ]; then
     LF_AGENT_CALLER="$caller" python3 "$LF_HOME/tool_turn.py" "$thread" "$hooks" || exit 1
 fi
 if [ -f "$LF_HOME/ask-question" ]; then
-    echo '{"id":40,"method":"item/tool/requestUserInput","params":{"threadId":"'"$thread"'","turnId":"'"$turn"'","itemId":"question","questions":[{"id":"fixture","header":"Fixture","question":"Use the fixture?","options":null,"isOther":false,"isSecret":false}]}}'
+    if [ -f "$LF_HOME/async-disconnect" ]; then
+        echo '{"method":"item/started","params":{"threadId":"'"$thread"'","turnId":"'"$turn"'","item":{"type":"agentMessage","id":"question","delivery":"async","questions":[{"title":"Use the fixture?"}]}}}'
+    else
+        echo '{"id":40,"method":"item/tool/requestUserInput","params":{"threadId":"'"$thread"'","turnId":"'"$turn"'","itemId":"question","questions":[{"id":"fixture","header":"Fixture","question":"Use the fixture?","options":null,"isOther":false,"isSecret":false}]}}'
+    fi
+    read -r interrupt || exit 1
+    printf '%s' "$interrupt" | python3 -c 'import json, sys
+rpc = json.load(sys.stdin)
+assert rpc["method"] == "turn/interrupt" and rpc["params"] == {"threadId": sys.argv[1], "turnId": sys.argv[2]}
+print(rpc["id"])' "$thread" "$turn" > "$LF_HOME/interrupt-id" || exit 1
+    if [ -f "$LF_HOME/async-disconnect" ]; then exit 0; fi
+    echo '{"id":'"$(cat "$LF_HOME/interrupt-id")"',"result":{}}'
+    echo '{"method":"serverRequest/resolved","params":{"threadId":"'"$thread"'","requestId":40}}'
+    echo '{"method":"turn/completed","params":{"threadId":"'"$thread"'","turn":{"id":"'"$turn"'","status":"interrupted"}}}'
+    exit 0
 fi
 # A fixture that left `hold-turn` holds the turn open until it is removed.
 if [ -f "$LF_HOME/hold-turn" ]; then
@@ -411,14 +397,10 @@ impl Drop for InDirectory {
 }
 
 pub struct EnvGuard {
-    previous_path: Option<String>,
-    previous_home: Option<String>,
-    previous_lf_home: Option<OsString>,
-    previous_lf_bin: Option<OsString>,
+    _environment: ambient::EnvGuard,
     _ambient: ambient::EnvGuard,
     _bin: TempDir,
     _lf_home: TempDir,
-    _lock: std::sync::MutexGuard<'static, ()>,
 }
 
 impl EnvGuard {
@@ -442,7 +424,14 @@ impl EnvGuard {
         home: Option<&Path>,
         include_existing_path: bool,
     ) -> Self {
-        let lock = env_lock().lock().unwrap_or_else(|err| err.into_inner());
+        let ambient = ambient::EnvGuard::new();
+        let environment = ambient::EnvGuard::snapshot(&[
+            "PATH",
+            "HOME",
+            "LF_HOME",
+            "CODEX_HOME",
+            "CLAUDE_CONFIG_DIR",
+        ]);
         let cli = loopflow_test_support::lf_binary();
         let bin = TempDir::new().expect("temp bin dir");
         write_executable(bin.path(), "security", FAKE_SECURITY);
@@ -459,13 +448,9 @@ impl EnvGuard {
             _ => bin.path().display().to_string(),
         };
         env::set_var("PATH", new_path);
-        let previous_home = env::var("HOME").ok();
         if let Some(home) = home {
             env::set_var("HOME", home);
         }
-        let previous_lf_home = env::var_os("LF_HOME");
-        let ambient = ambient::EnvGuard::new();
-        let previous_lf_bin = env::var_os("LF_BIN");
         env::set_var("LF_BIN", cli);
         let lf_home = TempDir::new().expect("temp lf machine dir");
         if let Some(home) = home {
@@ -478,11 +463,7 @@ impl EnvGuard {
         env::set_var("CODEX_HOME", lf_home.path().join("native-codex"));
         env::set_var("CLAUDE_CONFIG_DIR", lf_home.path().join("native-claude"));
         Self {
-            _lock: lock,
-            previous_path,
-            previous_home,
-            previous_lf_home,
-            previous_lf_bin,
+            _environment: environment,
             _ambient: ambient,
             _bin: bin,
             _lf_home: lf_home,
@@ -494,32 +475,6 @@ impl EnvGuard {
         let guard = Self::with_home(entries, None);
         env::set_var("LF_HOME", home);
         guard
-    }
-}
-
-impl Drop for EnvGuard {
-    fn drop(&mut self) {
-        if let Some(prev) = &self.previous_path {
-            env::set_var("PATH", prev);
-        } else {
-            env::remove_var("PATH");
-        }
-        if let Some(prev) = &self.previous_home {
-            env::set_var("HOME", prev);
-        } else {
-            env::remove_var("HOME");
-        }
-        match &self.previous_lf_bin {
-            Some(previous) => env::set_var("LF_BIN", previous),
-            None => env::remove_var("LF_BIN"),
-        }
-        match &self.previous_lf_home {
-            Some(prev) => env::set_var("LF_HOME", prev),
-            None => env::remove_var("LF_HOME"),
-        }
-        // The pre-main scrub left no provider home to restore.
-        env::remove_var("CODEX_HOME");
-        env::remove_var("CLAUDE_CONFIG_DIR");
     }
 }
 
@@ -688,7 +643,7 @@ fn register_task_fixture(
             wave.repo(),
         )
         .unwrap(),
-        id: TaskId::from_issue(tracker_id.as_str()),
+        id: WorkId::from_issue(tracker_id.as_str()),
 
         revision: 0,
         tracker_id: Some(tracker_id),
@@ -787,7 +742,7 @@ pub fn register_sibling_task(
     let now = OffsetDateTime::now_utc();
     let mut task = registered.task.clone();
     let tracker_id = LinearIssueId::new(uuid::Uuid::new_v4().to_string()).expect("issue id");
-    task.id = TaskId::from_issue(tracker_id.as_str());
+    task.id = WorkId::from_issue(tracker_id.as_str());
     task.tracker_id = Some(tracker_id);
     task.identifier = identifier.to_string();
     task.title = format!("Sibling {identifier}");
@@ -1019,7 +974,7 @@ pub fn prepare_native_conversation(
         store
             .create_task(&loopflow_storage::work::task::NewTask {
                 parent_task_id: None,
-                id: loopflow_model::durable::TaskId::new(),
+                id: WorkId::new(),
                 repository_id: crate::repository::location::ensure_repository(
                     &store,
                     &crate::repository::discover(cwd).unwrap().to_string(),

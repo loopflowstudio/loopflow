@@ -257,6 +257,26 @@ struct WorkStoreTests {
 
     }
 
+    @Test func repositoryConversationAppearsOnItsWorkAndLeavesUnboundSessions() async throws {
+        let fixture = try WorkFixtureTransport()
+        let local = await fixture.localMachine()
+        let before = await fixture.snapshot()
+        let works = try #require(before.work?.works)
+        let repo = try #require(works.first(where: \.isRepository)?.id)
+        let state = try #require(before.machines[local]?.state)
+        let session = try #require(state.unboundSessions.first)
+        let workspace = try #require(state.unboundWorkspaces.first)
+        let address = WorkTreeProjection.SessionAddress(machine: local, id: session.id)
+
+        try await fixture.setSessionWorkspace(workspace.id, for: session.id, on: local)
+        try await fixture.bindSession(session.id, on: local, to: repo)
+        let tree = WorkTreeProjection(works: works, machines: await fixture.snapshot().machines)
+        #expect(tree.chatSessions(for: .work(repo)) == [address])
+        let files = try #require(tree.checkouts(for: .session(machineId: local, id: session.id)).first)
+        #expect(tree.pageOwner(files, asking: tree.work(for: address)) == repo)
+        #expect(!tree.unboundSessions.contains { $0.machine == local && $0.value.id == session.id })
+    }
+
     @Test(.timeLimit(.minutes(1)))
     func cachedAndPreparedSessionsAreReadableWithoutCountingAsLive() async throws {
         let fixture = try WorkFixtureTransport()
@@ -363,7 +383,7 @@ struct WorkStoreTests {
         let opened = try state(initial, attended: true, at: initial.observedAt)
         await fixture.publishState(.live(value: opened), to: owner)
         await fixture.handleAttendWrites { _, _, _ in
-            throw ServerError(code: "unavailable", message: "Owner refused the change", data: .null)
+            throw ServerError(code: "unavailable", failure: .sentence("Owner refused the change"), data: .null)
         }
         let store = WorkStore(transport: fixture, directory: directory)
         let window = store.window()
@@ -387,7 +407,8 @@ struct WorkStoreTests {
             #expect(window.sidebarEntries.contains { $0.id == work })
             #expect(window.canvas == (navigateToPortfolio ? .portfolio : page))
             #expect(store.canSetAttended(work))
-            #expect(window.notices.current?.text == "Unattend · Owner refused the change")
+            let title = store.projection.title(for: .work(work))
+            #expect(window.notices.current?.text == "\(title) couldn't be unattended: Owner refused the change")
         }
     }
 
@@ -400,7 +421,7 @@ struct WorkStoreTests {
         try seedWorkCache(seed, in: directory)
         let work = try #require(seed.machines.values.first { $0.name == "Laptop" }?.state?.works.first?.workId)
         let previousPage = ViewAddress.Place.work(try #require(seed.work?.works.first?.id))
-        let failure = ServerError(code: code.rawValue, message: "Owner did not confirm Open", data: .null)
+        let failure = ServerError(code: code.rawValue, failure: .sentence("Owner did not confirm Open"), data: .null)
         await fixture.handleAttendWrites { _, _, _ in throw failure }
         let store = WorkStore(transport: fixture, directory: directory)
         let window = store.window()
@@ -417,7 +438,11 @@ struct WorkStoreTests {
 
         #expect(!store.attendedWork.contains(work))
         #expect(window.state.visits == previousVisits)
-        #expect(window.notices.current?.text == "Attend · \(failure.localizedDescription)")
+        let title = store.projection.title(for: .work(work))
+        let expected = code == .outcomeUnknown
+            ? "\(title) may not have been attended. Owner did not confirm Open"
+            : "\(title) couldn't be attended: Owner did not confirm Open"
+        #expect(window.notices.current?.text == expected)
         #expect(await fixture.callCount == 1)
     }
 
@@ -544,8 +569,8 @@ struct WorkStoreTests {
         #expect(report.unavailability == .sentence("unreachable", machine: "offline"))
     }
 
-    @Test(.timeLimit(.minutes(1)))
-    func unconfirmedUnattendKeepsTheGuessUntilTheOwnerReports() async throws {
+    @Test(.timeLimit(.minutes(1)), arguments: [true, false])
+    func unconfirmedUnattendKeepsTheGuessUntilTheOwnerReports(local: Bool) async throws {
         let fixture = try WorkFixtureTransport()
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -556,9 +581,10 @@ struct WorkStoreTests {
         let opened = try state(initial, attended: true, at: initial.observedAt)
         let fresh = try state(opened, attended: true, at: UnixSeconds(rawValue: opened.observedAt.rawValue + 1))
         await fixture.publishState(.live(value: opened), to: owner)
-        await fixture.handleAttendWrites { _, _, _ in
-            throw ServerError(code: "outcome_unknown", message: "Owner did not confirm Close", data: .null)
-        }
+        let unconfirmed: any Error = local
+            ? UnconfirmedWrite("The link was lost.")
+            : ServerError(code: "outcome_unknown", failure: .sentence("Owner did not confirm Close"), data: .null)
+        await fixture.handleAttendWrites { _, _, _ in throw unconfirmed }
         let store = WorkStore(transport: fixture, directory: directory)
         let window = store.window()
 
@@ -572,7 +598,8 @@ struct WorkStoreTests {
             #expect(!(await closing.value))
             #expect(!store.attendedWork.contains(work))
             #expect(window.canvas == .work(work))
-            #expect(window.notices.current?.text == "Unattend · Owner did not confirm Close. It may have happened; refresh before retrying.")
+            let title = store.projection.title(for: .work(work))
+            #expect(window.notices.current?.text == "\(title) may not have been unattended. \(unconfirmed.localizedDescription)")
 
             await fixture.publishState(.cached(at: fresh.observedAt, value: fresh), to: owner)
             try await awaitWorkChange { store.machines[owner]?.state == fresh }
@@ -725,7 +752,7 @@ struct WorkStoreTests {
             if attend { return answer }
             var replies = refusals.makeAsyncIterator()
             _ = await replies.next()
-            throw ServerError(code: "conflict", message: "Owner refused the change", data: .null)
+            throw ServerError(code: "conflict", failure: .sentence("Owner refused the change"), data: .null)
         }
         let store = WorkStore(transport: fixture, directory: directory)
         let window = store.window()

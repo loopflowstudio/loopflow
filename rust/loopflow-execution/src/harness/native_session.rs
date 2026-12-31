@@ -307,7 +307,7 @@ pub fn prepare_held_provider(
                 crate::transcript::native_home_in(provider, &client.launch.env, &client.launch.cwd);
             crate::transcript::adopt_native_at(store, provider, thread, &home)?;
         }
-        if let Some(thread) = &client.thread {
+        if let (true, Some(thread)) = (remote, &client.thread) {
             crate::session_record::write_provider_session(
                 &crate::session_record::capture_dir(key)?,
                 thread,
@@ -823,7 +823,11 @@ fn run_provider(
     progress.finish();
     // Only an explicit remote connection is a client of a surviving AgentProcess.
     let owned = client.remote.is_none().then_some(attachment);
-    if let (Some(capture_dir), Some(agent_session)) = (capture_dir.as_deref(), agent_session) {
+    if let (Some(_), Some(capture_dir), Some(agent_session)) = (
+        client.remote.as_ref(),
+        capture_dir.as_deref(),
+        agent_session,
+    ) {
         crate::session_record::write_provider_session(capture_dir, agent_session, None)?;
     }
     tracing::debug!(
@@ -935,6 +939,9 @@ fn run_provider(
     // Leave the incompatible ledger untouched. The new process image
     // observes the old child's death under the attachment fence.
     let handoff = matches!(replacement, Some(ChatWakeTarget::Resume(_)));
+    if !handoff && owned.is_some() && capture_dir.is_some() {
+        super::exit::record_saved_thread(attachment, program, launch.kind);
+    }
     let outcome = observe_exit(
         (!handoff).then_some(attachment),
         owned.is_none(),
@@ -1010,7 +1017,8 @@ mod tests {
     #[test]
     fn a_machine_move_names_the_task_that_went_with_it() {
         use crate::process::Departure;
-        use loopflow_model::durable::{MachineId, TaskId};
+        use loopflow_model::durable::MachineId;
+        use loopflow_model::id::WorkId;
         let home = tempfile::tempdir().unwrap();
         let store = crate::store::opening::open_ephemeral(&home.path().join("db")).unwrap();
         let repo = home.path().canonicalize().unwrap();
@@ -1021,7 +1029,7 @@ mod tests {
                 repository_id: crate::repository::location::ensure_repository(&store, repo)
                     .unwrap(),
                 due_date: None,
-                id: TaskId::new(),
+                id: WorkId::new(),
                 project_id: Some(
                     crate::test_support::seed_wave_project(&store, repo, "inbox")
                         .unwrap()

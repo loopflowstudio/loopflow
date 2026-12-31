@@ -17,7 +17,7 @@ struct ListedMachine: Decodable, Sendable {
 }
 
 enum MachineConnectionHealth: Sendable {
-    case checking, reachable, error(String), endedRental(String)
+    case checking, reachable, error(FailureText), endedRental(String)
 
     /// An ended rental leaves the `machines.state` roster, so the listing says it first.
     init(id: String, listed: ListedMachine?, reading: MachineReadingValue<MachineState>?) {
@@ -29,9 +29,9 @@ enum MachineConnectionHealth: Sendable {
         case .live: self = .reachable
         case .cached(_, let value):
             let read = value.observedAt.date
-            self = .error("Not answering; last read \(read.formatted(date: .abbreviated, time: .shortened))")
-        case .unreachable(_, let reason): self = .error(reason)
-        case nil: self = .error("Machine \(id) is no longer registered")
+            self = .error(.sentence("Not answering; last read \(read.formatted(date: .abbreviated, time: .shortened))"))
+        case .unreachable(_, let reason): self = .error(.machine(reason))
+        case nil: self = .error(.sentence("Machine \(id) is no longer registered"))
         }
     }
 }
@@ -48,9 +48,9 @@ struct MachineConnectionRow: View {
             SettingRow(name) { ProgressView("Checking…").controlSize(.small) }
         case .reachable:
             SettingRow(name) { Text("Reachable").foregroundStyle(palette.textSecondary) }
-        case .error(let detail):
+        case .error(let failure):
             SettingRow(name) {} details: {
-                InlineCallout("Connection error", machine: detail, tone: .failure)
+                InlineCallout("Connection error", failure: failure)
             }
         case .endedRental(let detail):
             SettingRow(name) {} details: {
@@ -70,7 +70,7 @@ struct MachineConnections: View {
     var body: some View {
         SettingsGroup("Connection health") {
             if let failure = connections.failure {
-                InlineCallout("Connections unavailable", machine: failure, tone: .failure)
+                InlineCallout("Connections unavailable", failure: failure)
             } else if let machines = connections.machines {
                 if machines.isEmpty { StateView("No registered remote Machines", compact: true) }
                 ForEach(machines.keys.sorted(), id: \.self) { name in
@@ -95,7 +95,7 @@ final class MachineConnectionChecks {
     struct Connection: Decodable { let id: String }
     private(set) var machines: [String: Connection]?
     private(set) var health: [String: MachineConnectionHealth] = [:]
-    private(set) var failure: String?
+    private(set) var failure: FailureText?
 
     func refresh(_ declaration: ConfigurationScope.Authored, location: ServerLocation) async {
         do {
@@ -124,11 +124,12 @@ final class MachineConnectionChecks {
                 })
             } catch {
                 if !Task.isCancelled {
-                    health = Dictionary(uniqueKeysWithValues: ids.map { ($0, .error(error.localizedDescription)) })
+                    let failure = FailureText(error)
+                    health = Dictionary(uniqueKeysWithValues: ids.map { ($0, .error(failure)) })
                 }
             }
         } catch {
-            if !Task.isCancelled { failure = error.localizedDescription }
+            if !Task.isCancelled { failure = FailureText(error) }
         }
     }
 }

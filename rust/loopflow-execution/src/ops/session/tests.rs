@@ -213,10 +213,10 @@ fn session_metadata_wire_preserves_unknown_observation_and_occurrence() {
 
 /// An interactive Session's summary with recorded history and unknown process evidence.
 fn summary_fixture() -> crate::session::SessionSummary {
-    let task = TaskId::new();
+    let task = WorkId::new();
     let wave = loopflow_model::id::WaveId::new();
     crate::session::SessionSummary {
-        workspace_id: None,
+        workspace: None,
         transition: None,
         preview: None,
         has_provider_history: true,
@@ -599,7 +599,7 @@ fn the_pass_starts_what_the_outlook_says_the_server_starts() {
     let store = crate::store::opening::open_ephemeral(&home.path().join("store.db")).unwrap();
     let repo = loopflow_test_support::TestRepo::new();
     let checkout = repo.path().to_string_lossy().into_owned();
-    let task = loopflow_model::durable::TaskId::new();
+    let task = WorkId::new();
     store
         .create_task(&loopflow_storage::work::task::NewTask {
             parent_task_id: None,
@@ -642,8 +642,7 @@ fn the_pass_starts_what_the_outlook_says_the_server_starts() {
         "INSERT OR REPLACE INTO task_primary_sessions(task_id,session_id) VALUES(?1,?2)",
         params![task.as_str(), session.as_str()],
     );
-    let work = loopflow_model::id::WorkId::parse(task.as_str()).unwrap();
-    store.set_work_attended(&work, true, None).unwrap();
+    store.set_work_attended(&task, true, None).unwrap();
     // What the Session's outlook says, and whether the pass lists it.
     let read = || {
         let summary = super::session_projection::session_summary(&store, session.as_str(), NOW)
@@ -682,9 +681,9 @@ fn the_pass_starts_what_the_outlook_says_the_server_starts() {
     );
     crate::store::ownership::claim_task(&store, &task).unwrap();
     assert_eq!(read(), (Some((ComingBack, true)), true), "killed");
-    store.set_work_attended(&work, false, None).unwrap();
+    store.set_work_attended(&task, false, None).unwrap();
     assert_eq!(read(), (Some((WaitingForYou, false)), false), "unwatched");
-    store.set_work_attended(&work, true, None).unwrap();
+    store.set_work_attended(&task, true, None).unwrap();
     execute(
         "INSERT INTO task_auto(task_id,state,set_at,set_by) VALUES(?1,'on',?2,'{\"kind\":\"person\"}')",
         params![task.as_str(), NOW],
@@ -773,12 +772,11 @@ fn summary_in(state: super::SessionState, interactive: bool) -> crate::session::
     summary
 }
 
-#[tokio::test]
-async fn missing_checkout_warns_live_sessions_and_preserves_stopped_status() {
+#[test]
+fn missing_checkout_warns_live_sessions_and_preserves_stopped_status() {
     use super::SessionState::{Active, Closed, Detached};
-    let home = SessionHome::new();
-    let store = home.store().await;
-    let missing = home.home.path().join("gone");
+    let home = loopflow_model::durable::MachineId::new();
+    let missing = tempfile::tempdir().unwrap().path().join("gone");
     let mut restarted = summary_in(Active, true);
     restarted.primary_scope = Some("task".into());
     restarted.starts_since_turn = 3;
@@ -794,10 +792,8 @@ async fn missing_checkout_warns_live_sessions_and_preserves_stopped_status() {
     let stopped = sessions[2].status_line.clone();
     for session in &mut sessions {
         session.cwd = missing.display().to_string();
+        super::workspace::associate(&home, session, None, |_| panic!("missing checkout"));
     }
-    super::workspace::associate(&store, &mut sessions)
-        .await
-        .unwrap();
     for session in &sessions {
         let workspace = session.workspace.as_ref().unwrap();
         assert_eq!(workspace.worktree, missing);
@@ -819,10 +815,7 @@ fn session_metadata_keeps_unknown_position_visible() {
     let wave = summary.wave_id.clone().unwrap();
     let row = surfaced(&summary);
     assert_eq!(row.id, summary.id);
-    assert_eq!(
-        row.work,
-        Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap())
-    );
+    assert_eq!(row.work, Some(task.clone()));
     assert_eq!(row.wave_id, Some(wave));
     assert_eq!(row.work_path.as_deref(), Some("Infrastructure / INF-123"));
     assert_eq!(row.state, super::SessionState::Unknown);
@@ -901,7 +894,7 @@ use super::session_argv;
 use crate::session::LfSession;
 pub use crate::test_support::session::SessionHome;
 
-use loopflow_storage::work::task::TaskId;
+use loopflow_model::id::WorkId;
 
 #[test]
 fn session_action_fixtures_match_the_shared_boundary() {
@@ -1120,7 +1113,7 @@ async fn session_work_labels_follow_stable_ancestry_without_a_roadmap() {
         directory.path().display().to_string(),
     );
     store.create_wave(&wave).await.unwrap();
-    let session = |task_id: Option<loopflow_storage::work::task::TaskId>| LfSession {
+    let session = |task_id: Option<WorkId>| LfSession {
         captured: None,
         caller_artifact_key: None,
         id: "conversation".into(),
@@ -1160,7 +1153,7 @@ async fn session_work_labels_follow_stable_ancestry_without_a_roadmap() {
         super::session_work_path(&store, &unbound).await.unwrap(),
         None
     );
-    let missing = loopflow_storage::work::task::TaskId::new();
+    let missing = WorkId::new();
     assert_eq!(
         super::session_work_path(&store, &session(Some(missing.clone())))
             .await
@@ -1436,10 +1429,37 @@ fn opening_an_admitted_holder_of_unknown_liveness_takes_it_over() {
 
 #[test]
 fn resuming_an_ended_conversation_launches_its_provider_as_the_session() {
+    // Provider launch redirects process-wide diagnostics and can take the foreground TTY.
+    const CHILD: &str = "LOOPFLOW_TEST_RESUME_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        for name in crate::test_ambient::AMBIENT_TASK_ENV {
+            child.env_remove(name);
+        }
+        let output = child
+            .args(["--exact", std::thread::current().name().unwrap()])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "child exited with {}\nstdout:\n{}\nstderr:\n{}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr),
+        );
+        return;
+    }
+
+    let fixture = tempfile::tempdir().unwrap();
+    let home = fixture.path();
+    std::env::set_var("LF_HOME", home);
+    crate::journal::with_test_ledger(home.join("loopflow.db"), || resume_ended_conversation(home));
+}
+
+fn resume_ended_conversation(home: &std::path::Path) {
     use std::os::unix::fs::PermissionsExt;
-    let ledger = crate::journal::TestLedgerGuard::new();
-    let _ambient = crate::test_ambient::EnvGuard::new();
-    let home = ledger.home();
+
     let bin = tempfile::tempdir().unwrap();
     let received = bin.path().join("received");
     let claude = bin.path().join("claude");
@@ -1453,7 +1473,6 @@ fn resuming_an_ended_conversation_launches_its_provider_as_the_session() {
     .unwrap();
     std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
     // The thread's transcript is still here, so it resumes rather than starting fresh.
-    let _claude_home = crate::test_ambient::EnvGuard::clear(&["CLAUDE_CONFIG_DIR"]);
     let claude_home = tempfile::tempdir().unwrap();
     let project = claude_home.path().join("projects").join("-home");
     std::fs::create_dir_all(&project).unwrap();
@@ -1470,7 +1489,7 @@ fn resuming_an_ended_conversation_launches_its_provider_as_the_session() {
         .unwrap(),
     );
     let runtime = tokio::runtime::Runtime::new().unwrap();
-    let opened = crate::journal::with_runtime(home, &["lf".into(), "resume".into()], || {
+    crate::journal::with_runtime(home, &["lf".into(), "resume".into()], || {
         runtime.block_on(async {
             let store = std::sync::Arc::new(
                 crate::store::open_ephemeral_store(&crate::store::StorageConfig::sqlite(
@@ -1534,11 +1553,10 @@ fn resuming_an_ended_conversation_launches_its_provider_as_the_session() {
             .await
             .map(|_| ())
         })
-    });
-    std::env::set_var("PATH", path);
-    opened.unwrap();
+    })
+    .unwrap();
     let argv = std::fs::read_to_string(&received).unwrap();
-    assert!(argv.contains("claude-thread"), "{argv}");
+    assert!(argv.contains("--resume claude-thread"), "{argv}");
 }
 
 #[test]
@@ -1817,10 +1835,11 @@ fn a_session_switched_to_another_provider_resumes_on_it() {
         )
         .unwrap();
         assert_eq!(manifest.harness, "codex");
+        let thread = uuid::Uuid::new_v4().to_string();
         let observation = crate::session_record::provider_session_observation(
             &switched,
             switched.input_key().unwrap(),
-            &"codex-thread".into(),
+            &thread.clone().into(),
             None,
         );
         store
@@ -1829,13 +1848,34 @@ fn a_session_switched_to_another_provider_resumes_on_it() {
             .unwrap();
 
         // A plain resume stays on Codex, in Codex's conversation.
+        let _env = crate::test_ambient::EnvGuard::snapshot(&["CODEX_HOME"]);
+        std::env::set_var("CODEX_HOME", home.path());
+        let dir = home.path().join("sessions/2026/11/15");
+        std::fs::create_dir_all(&dir).unwrap();
+        let rollout = dir.join(format!("rollout-2026-11-15T10-00-00-{thread}.jsonl"));
+        std::fs::write(
+            &rollout,
+            serde_json::json!({"type":"session_meta","payload":{"id":thread}}).to_string(),
+        )
+        .unwrap();
         let resumed = store.session(&record.id).await.unwrap().unwrap();
         assert_eq!(resumed.provider.as_deref(), Some("codex"));
         let config =
             crate::agent::resolve_session_config(&resumed, serde_yaml_ng::Value::Null, None)
                 .unwrap();
         assert_eq!(config.agent.to_string(), "codex");
-        assert_eq!(config.resume_token, Some("codex-thread".into()));
+        assert_eq!(config.resume_token, Some(thread.into()));
+
+        std::fs::remove_file(rollout).unwrap();
+        let fresh =
+            crate::agent::resolve_session_config(&resumed, serde_yaml_ng::Value::Null, None)
+                .unwrap();
+        assert_eq!(fresh.resume_token, None);
+        assert!(
+            super::conversation_log::continuation(&store.sqlite, &resumed)
+                .unwrap()
+                .is_none()
+        );
     });
 }
 
@@ -2058,7 +2098,7 @@ async fn a_held_task_conversation_without_a_view_offers_attach() {
     let logins = LiveSessionFixture::new().await;
     let session = logins.codex_session("held", None);
     let _agent = logins.run(&session);
-    let task = TaskId::new();
+    let task = WorkId::new();
     let created = logins
         .store
         .sqlite
@@ -2097,25 +2137,26 @@ async fn a_held_task_conversation_without_a_view_offers_attach() {
     assert!(action.help.ends_with(&format!("lf resume {}", session.id)));
 }
 
-struct ListFilters {
-    home: SessionHome,
-    store: SharedStore,
+pub(super) struct ListFilters {
+    pub(super) home: SessionHome,
+    pub(super) store: SharedStore,
     wave: loopflow_model::id::WaveId,
-    repo: loopflow_test_support::TestRepo,
+    pub(super) repo: loopflow_test_support::TestRepo,
 }
 
 impl ListFilters {
-    async fn new() -> Self {
+    pub(super) async fn new() -> Self {
         let home = SessionHome::new();
         let store = home.store().await;
         let repo = loopflow_test_support::TestRepo::new();
+        let checkout = repo.path().canonicalize().unwrap();
         let path = crate::repository::discover(repo.path())
             .unwrap()
             .to_string();
         let repository =
             crate::repository::location::ensure_repository(&store.sqlite, &path).unwrap();
-        let wave = loopflow_model::id::WorkId::new();
-        let root = loopflow_model::id::WorkId::parse(repository.as_str()).unwrap();
+        let wave = WorkId::new();
+        let root = WorkId::from(&repository);
         store
             .sqlite
             .save_work(
@@ -2129,17 +2170,17 @@ impl ListFilters {
             .unwrap();
         let wave = loopflow_model::id::WaveId::parse(wave.as_str()).unwrap();
         let project = loopflow_storage::work::project::ProjectId::new();
-        let task = loopflow_model::durable::TaskId::new();
+        let task = WorkId::new();
         let db = rusqlite::Connection::open(home.home.path().join("loopflow.db")).unwrap();
         db.execute(
             "INSERT INTO projects(id,wave_id,created_at) VALUES(?1,?2,1)",
             rusqlite::params![project.as_str(), wave],
         )
         .unwrap();
-        db.execute("INSERT INTO tasks(id,repository_id,project_id,issue_identifier,created_at) VALUES(?1,?2,?3,'TEST-1',1)", rusqlite::params![task.as_str(), repository.as_str(), project.as_str()]).unwrap();
+        db.execute("INSERT INTO tasks(id,repository_id,project_id,issue_identifier,created_at,updated_at) VALUES(?1,?2,?3,'TEST-1',1,1)", rusqlite::params![task.as_str(), repository.as_str(), project.as_str()]).unwrap();
         db.execute(
             "INSERT INTO workspaces(work_id,path,repo_id) VALUES(?1,?2,(SELECT repository_id FROM tasks WHERE id=?1))",
-            rusqlite::params![task.as_str(), repo.path().to_str().unwrap()],
+            rusqlite::params![task.as_str(), checkout.to_str().unwrap()],
         )
         .unwrap();
         for id in [
@@ -2164,7 +2205,16 @@ impl ListFilters {
             [],
         )
         .unwrap();
-        db.execute("UPDATE agent_sessions SET primary_scope='repository', repo=id WHERE id IN ('repository-primary','repository-in-task')", []).unwrap();
+        db.execute(
+            "UPDATE agent_sessions SET primary_scope='repository', repo=?1 WHERE id='repository-primary'",
+            [&path],
+        )
+        .unwrap();
+        db.execute(
+            "UPDATE agent_sessions SET primary_scope='repository', repo=id WHERE id='repository-in-task'",
+            [],
+        )
+        .unwrap();
         db.execute(
             "UPDATE agent_sessions SET task_id=?1 WHERE id IN ('task-primary','former')",
             [task.as_str()],
@@ -2177,7 +2227,7 @@ impl ListFilters {
         .unwrap();
         db.execute(
             "UPDATE agent_sessions SET cwd=?1 WHERE id IN ('bare','repository-in-task')",
-            [repo.path().to_str().unwrap()],
+            [checkout.to_str().unwrap()],
         )
         .unwrap();
         db.execute(
@@ -2222,13 +2272,13 @@ fn list_nested_wave_includes_attribution_and_raw_checkout_conversations_before_p
         .save_work(
             &parent,
             &[
-                PlanField::Parent(Some(WorkId::parse(root.as_str()).unwrap())),
+                PlanField::Parent(Some(WorkId::from(&root))),
                 PlanField::ShortName(Some("platform".into())),
             ],
             None,
         )
         .unwrap();
-    let wave = WorkId::parse(fixture.wave.as_str()).unwrap();
+    let wave = WorkId::from(&fixture.wave);
     fixture
         .store
         .sqlite
@@ -2290,8 +2340,8 @@ fn list_task_keeps_each_session_with_its_task_after_a_move_and_path_reuse() {
         // Task A's checkout moved with its repository; Task C's clone took the
         // old path, where A's Session still says it ran.
         let (a, c) = (
-            loopflow_model::durable::TaskId::new(),
-            loopflow_model::durable::TaskId::new(),
+            WorkId::new(),
+            WorkId::new(),
         );
         for (task, identifier, worktree) in [(&a, "TEST-1", "/moved/task"), (&c, "TEST-2", path)] {
             db.execute("INSERT INTO tasks(id,repository_id,issue_identifier,created_at) VALUES(?1,'repo_00000000000000000000000000000001',?2,1)", [task.as_str(), identifier]).unwrap();
@@ -2311,7 +2361,7 @@ fn list_task_keeps_each_session_with_its_task_after_a_move_and_path_reuse() {
             )
             .unwrap();
         }
-        let listed = |task: &loopflow_model::durable::TaskId| {
+        let listed = |task: &WorkId| {
             let filter = crate::session::SessionFilter {
                 task: Some(task.to_string()),
                 ..Default::default()
@@ -2332,7 +2382,7 @@ fn list_task_keeps_each_session_with_its_task_after_a_move_and_path_reuse() {
 }
 
 #[test]
-fn list_orphan_means_no_task_and_no_wave_including_raw_conversations() {
+fn list_orphan_includes_only_unowned_sessions_and_raw_conversations() {
     let _lock = crate::journal::test_env_lock();
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let fixture = runtime.block_on(ListFilters::new());
@@ -2354,12 +2404,7 @@ fn list_orphan_means_no_task_and_no_wave_including_raw_conversations() {
             };
             assert_eq!(
                 fixture.ids(filter.clone()).await,
-                [
-                    "outside",
-                    "raw-outside",
-                    "repository-in-task",
-                    "repository-primary"
-                ]
+                ["outside", "raw-outside", "repository-in-task"]
             );
             assert_eq!(
                 fixture
@@ -2368,7 +2413,7 @@ fn list_orphan_means_no_task_and_no_wave_including_raw_conversations() {
                         ..filter
                     })
                     .await,
-                ["outside", "repository-in-task", "repository-primary"]
+                ["outside", "repository-in-task"]
             );
         })
     });

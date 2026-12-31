@@ -19,11 +19,17 @@ struct DTOFixtureTests {
         }
     }
 
-    @Test func fileInventoryRequiresPathsAndTruncation() throws {
+    @Test func workspaceFilesRequireEveryKeyIncludingNulls() throws {
         let files = try loadFixture("task_files.json")
-        let find = try #require(files["find"] as? [String: Any])
-        _ = try roundTrip(TaskFileInventory.self, find)
-        try requireKeys(TaskFileInventory.self, in: find, ["paths", "truncated"])
+        func check<T: Codable>(_ key: String, _ type: T.Type) throws {
+            let fields = try #require(files[key] as? [String: Any])
+            _ = try roundTrip(type, fields)
+            try requireKeys(type, in: fields, Array(fields.keys))
+        }
+        try check("file", WorkspaceFileSnapshot.self)
+        try check("image", WorkspaceFileSnapshot.self)
+        try check("watch", WorkspaceFilesRevision.self)
+        try check("find", WorkspaceFileInventory.self)
     }
 
     @Test func workChangesAndDiffShareIdentityAndRequireNullableKeys() throws {
@@ -45,7 +51,8 @@ struct DTOFixtureTests {
         let objects = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
         let receipts = try roundTrip([CreationLookup].self, objects)
         #expect(receipts.first?.kind == "work.create")
-        try requireKeys(CreationLookup.self, in: objects[0], ["task_id", "session_id", "artifact_key", "result", "launch"])
+        #expect(receipts.first?.taskId == WorkId("task_0123456789ab40008000000000000001"))
+        try requireKeys(CreationLookup.self, in: objects[0], Array(objects[0].keys))
     }
 
     @Test func sessionImageSavedRoundTripsAndRequiresEveryField() throws {
@@ -124,22 +131,6 @@ struct DTOFixtureTests {
         #expect(Set(delivery.keys) == Set(required))
         let reached = try #require(definitions["SteerReached"]?["enum"] as? [String])
         #expect(Set(SteerReached.allCases.map(\.rawValue)) == Set(reached))
-    }
-
-    private func roundTrip<T: Codable>(_ type: T.Type, _ object: Any) throws -> T {
-        let value = try JSONDecoder().decode(type, from: JSONSerialization.data(withJSONObject: object))
-        let encoded = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) as? NSObject)
-        #expect(encoded.isEqual(object))
-        return value
-    }
-
-    private func requireKeys<T: Decodable>(_ type: T.Type, in object: [String: Any], _ keys: [String]) throws {
-        for key in keys {
-            var missing = object
-            missing.removeValue(forKey: key)
-            let data = try JSONSerialization.data(withJSONObject: missing)
-            #expect(throws: DecodingError.self, "\(key)") { try JSONDecoder().decode(type, from: data) }
-        }
     }
 
     // Return one mutation at a time, including keys in nested items and
@@ -279,6 +270,9 @@ struct DTOFixtureTests {
         let data = try loadFixtureData("work_links.json")
         let links = try JSONDecoder().decode([WorkLink].self, from: data)
         #expect(links[0].conversation == .otherConversation)
+        #expect(links[0].target.task == "LOO-507")
+        #expect(links[0].target.taskId == WorkId("task_44444444444444444444444444444444"))
+        #expect(links[0].target.repositoryId == WorkId("repo_22222222222222222222222222222222"))
         #expect(links[0].target.executionMachine != nil)
         #expect(links[0].route.host == nil)
         #expect(links[1].target.kind == .wave)
@@ -286,23 +280,12 @@ struct DTOFixtureTests {
         #expect(links[1].target.path == "src/example.rs")
         #expect(links[1].target.line == 42)
         #expect(try JSONDecoder().decode([WorkLink].self, from: JSONEncoder().encode(links)) == links)
-        var wire = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
-        wire[0].removeValue(forKey: "fallback_argv")
-        #expect(throws: DecodingError.self) {
-            try JSONDecoder().decode([WorkLink].self, from: JSONSerialization.data(withJSONObject: wire))
-        }
-        #expect(throws: DecodingError.self) {
-            try JSONDecoder().decode(WorkLink.Route.self, from: Data(#"{"reason":"missing host"}"#.utf8))
-        }
-        for key in ["path", "line"] {
-            var incomplete = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
-            var target = try #require(incomplete[0]["target"] as? [String: Any])
-            target.removeValue(forKey: key)
-            incomplete[0]["target"] = target
-            #expect(throws: DecodingError.self) {
-                try JSONDecoder().decode([WorkLink].self, from: JSONSerialization.data(withJSONObject: incomplete))
-            }
-        }
+        let wire = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+        let target = try #require(wire[0]["target"] as? [String: Any])
+        let route = try #require(wire[0]["route"] as? [String: Any])
+        try requireKeys(WorkLink.self, in: wire[0], ["fallback_argv"])
+        try requireKeys(WorkLink.Target.self, in: target, Array(target.keys))
+        try requireKeys(WorkLink.Route.self, in: route, Array(route.keys))
     }
 
     @Test("Session states follow process evidence")
@@ -498,7 +481,7 @@ struct DTOFixtureTests {
         #expect(session.agentProcessId == AgentProcessId(rawValue: "ffffffff-ffff-4fff-8fff-ffffffffffff"))
         #expect(session.work?.id == "task_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
         #expect(session.workspace?.machineId == "home_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee")
-        #expect(session.workspace?.taskId == "task_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+        #expect(session.workspace?.taskId == WorkId("task_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"))
         #expect(session.workspace?.worktree == "/Case/Worktree")
         guard case .step(_, let graph, _, _, _, _) = session.graphMembership else {
             Issue.record("expected a Graph step")
@@ -509,6 +492,17 @@ struct DTOFixtureTests {
         #expect(session.preview?.providerTurn == "Turn-A")
         #expect(session.openArgv.last == "SESSION_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
         #expect(try JSONDecoder().decode(SessionRecord.self, from: JSONEncoder().encode(session)) == session)
+    }
+
+    @Test func sessionWorkspaceRequiresNullableWorkId() throws {
+        let session = try loadFixture("session.json")
+        var workspace = try #require(session["workspace"] as? [String: Any])
+        let bound = try roundTrip(SessionWorkspace.self, workspace)
+        #expect(bound.taskId == WorkId("task_00000000000000000000000000000001"))
+        workspace["task_id"] = NSNull()
+        let unbound = try roundTrip(SessionWorkspace.self, workspace)
+        #expect(unbound.taskId == nil)
+        try requireKeys(SessionWorkspace.self, in: workspace, ["task_id"])
     }
 
     @Test("Every Session kind retains its identity without a Run field")
@@ -567,9 +561,10 @@ struct DTOFixtureTests {
     func workCreationReceipt() throws {
         let data = try loadFixtureData("work_create_receipt.json")
         let answer = try JSONDecoder().decode(TaskCreated.self, from: data)
+        #expect(answer.receipt.task.id == WorkId("00000000-0000-4000-8000-000000000002"))
         #expect(answer.receipt.task.identifier == "platform/sync")
         #expect(answer.receipt.task.shortName == "sync")
-        #expect(answer.receipt.task.parentId == "00000000-0000-4000-8000-000000000001")
+        #expect(answer.receipt.task.parentId == WorkId("00000000-0000-4000-8000-000000000001"))
         let encoded = try JSONEncoder().encode(answer.receipt)
         #expect(try JSONDecoder().decode(TaskCreateReceipt.self, from: encoded) == answer.receipt)
     }
@@ -584,7 +579,28 @@ struct DTOFixtureTests {
         #expect(answers[1].session == nil)
         let objects = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
         #expect(objects.allSatisfy { $0["row"] == nil })
-        try requireKeys(TaskCreated.self, in: objects[1], ["session", "launch_error"])
+        try requireKeys(TaskCreated.self, in: objects[1], ["graph", "session_id", "session", "launch_error"])
+        let task = try #require(objects[1]["task"] as? [String: Any])
+        try requireKeys(TaskCreateReceipt.CreatedTask.self, in: task, ["short_name", "parent_id"])
+        var fields = task.filter { ["id", "identifier", "title", "short_name"].contains($0.key) }
+        fields["parent_id"] = NSNull()
+        _ = try roundTrip(TaskCreateReceipt.CreatedTask.self, fields)
+    }
+}
+
+func roundTrip<T: Codable>(_ type: T.Type, _ object: Any) throws -> T {
+    let value = try JSONDecoder().decode(type, from: JSONSerialization.data(withJSONObject: object))
+    let encoded = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) as? NSObject)
+    #expect(encoded.isEqual(object))
+    return value
+}
+
+func requireKeys<T: Decodable>(_ type: T.Type, in object: [String: Any], _ keys: [String]) throws {
+    for key in keys {
+        var missing = object
+        missing.removeValue(forKey: key)
+        let data = try JSONSerialization.data(withJSONObject: missing)
+        #expect(throws: DecodingError.self, "\(key)") { try JSONDecoder().decode(type, from: data) }
     }
 }
 

@@ -102,7 +102,7 @@ impl DiedRun {
 /// The Task's run, when its carrier died and nothing of the run still runs.
 pub fn died_run(
     sqlite: &loopflow_storage::sqlite::SqliteStore,
-    task: &loopflow_storage::work::task::TaskId,
+    task: &loopflow_model::id::WorkId,
 ) -> crate::store::StoreResult<Option<DiedRun>> {
     let read = || crate::store::task_work::task_graph_row(sqlite, task);
     let died = |carrier: &loopflow_storage::graph_process::TaskCarrier| {
@@ -189,7 +189,7 @@ pub(crate) fn restart_runs() -> OpsResult<Option<i64>> {
 /// claimed here, checked out, and not waiting out a limit.
 async fn continuable(
     store: &SharedStore,
-    id: &loopflow_storage::work::task::TaskId,
+    id: &loopflow_model::id::WorkId,
     now: i64,
 ) -> OpsResult<Option<(Task, std::path::PathBuf)>> {
     use loopflow_storage::execution::TaskState;

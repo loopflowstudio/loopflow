@@ -414,7 +414,7 @@ struct WorkDesktopTests {
             await fixture.beforeSteerReply {
                 #expect(composer.busy)
                 try await workWindow.stageDrop(.text("Next, check the third case"), onto: work)
-                throw ServerError(code: failure, message: "Unknown outcome", data: .null)
+                throw ServerError(code: failure, failure: .sentence("Unknown outcome"), data: .null)
             }
             await composer.submit(to: workWindow, target: target, delivery: .afterTurn)
             #expect(!composer.busy && composer.draftTarget == target)
@@ -442,7 +442,7 @@ struct WorkDesktopTests {
             composer.edit("Check again", to: target)
             await fixture.beforeSteerReply {
                 composer.edit(replacement, to: target)
-                throw ServerError(code: "outcome_unknown", message: "Lost reply", data: .null)
+                throw ServerError(code: "outcome_unknown", failure: .sentence("Lost reply"), data: .null)
             }
             await composer.submit(to: workWindow, target: target)
             #expect(composer.draft == replacement && composer.draftTarget == target)
@@ -458,7 +458,7 @@ struct WorkDesktopTests {
             await composer.submit(to: workWindow, target: target)
             #expect(composer.draft == "Keep this draft" && composer.draftTarget == target)
             #expect(!composer.busy && composer.receipt == nil)
-            #expect(workWindow.notices.current?.text == "No live Sessions match this Steer target.")
+            #expect(workWindow.notices.current?.text == "Steer couldn’t be sent: No live Sessions match this Steer target.")
         }
     }
 
@@ -518,7 +518,7 @@ struct WorkDesktopTests {
             let options = try strip.inspect().find(ViewType.Menu.self)
             _ = try options.find(text: "Sized by desktop-view-8 · 1 view")
             #expect(throws: (any Error).self) { try strip.inspect().find(text: "Available") }
-            let transient = ServerError(code: "unavailable", message: "Attachment is temporarily unavailable", data: .null)
+            let transient = ServerError(code: "unavailable", failure: .sentence("Attachment is temporarily unavailable"), data: .null)
             await fixture.failAttachments([transient])
             let attachment = try #require(try await workWindow.store.attachment(for: address))
             #expect(attachment.argv.first == "/bin/sh")
@@ -824,7 +824,7 @@ struct WorkDesktopTests {
             var retries = 0
             let notices = [
                 SessionNotice(id: .init(machine: "a", id: "raw"), title: " Review ", reason: .closed) { retries += 1 },
-                SessionNotice(id: .init(machine: "b", id: "raw"), title: "Review", reason: .failed("rpc: EOF")) { retries += 1 },
+                SessionNotice(id: .init(machine: "b", id: "raw"), title: "Review", reason: .failed(.machine("rpc: EOF"))) { retries += 1 },
             ]
             let brief = WorkDetailView(window: window, selection: window.canvas, sessionNotices: notices)
             let callouts = try brief.inspect().findAll(InlineCallout<Button<Text>?>.self).map { try $0.actualView() }
@@ -842,24 +842,18 @@ struct WorkDesktopTests {
 
     @Test func paneNoticesCarryToneAndMachineText() {
         let error = "transport: access denied\n  (exit 1)"
-        let cases: [(PaneNotice, String, String?, String?, CalloutTone)] = [
-            (.openViewerFailed(error), "Could not open viewer", nil, error, .failure),
-            (.insertNotesFailed(error), "Could not insert notes", nil, error, .failure),
-            (.startTerminalFailed(.machine(error)), "Terminal failed to start", nil, error, .failure),
-            (.startTerminalFailed(.sentence("Terminal unavailable.")), "Terminal failed to start", "Terminal unavailable.", nil, .failure),
-            (.startTerminalFailed(.sentence("Status unavailable.", machine: error)),
-             "Terminal failed to start", "Status unavailable.", error, .failure),
-            (.attachTerminalFailed(error), "Could not attach terminal", nil, error, .failure),
-            (.attachmentUnavailable, "Terminal attachment unavailable", "Use Open in… to try another viewer.", nil, .failure),
-            (.waitForTerminal, "Wait for the terminal to open before inserting notes.", nil, nil, .neutral),
-        ]
-        for (notice, sentence, detail, machine, tone) in cases {
-            let callout = notice.callout
-            #expect(callout.sentence == sentence)
-            #expect(callout.detail == detail)
-            #expect(callout.machine == machine)
-            #expect(callout.tone == tone)
-        }
+        let viewer = PaneNotice.openViewerFailed(.sentence("Install Ghostty.", machine: error)).callout
+        #expect(viewer.sentence == "Could not open viewer" && viewer.tone == .failure)
+        #expect(viewer.detail == "Install Ghostty.")
+        #expect(viewer.machine == error)
+
+        let notes = PaneNotice.insertNotesFailed(.machine(error)).callout
+        #expect(notes.sentence == "Could not insert notes" && notes.tone == .failure)
+        #expect(notes.detail == nil && notes.machine == error)
+
+        let waiting = PaneNotice.waitForTerminal.callout
+        #expect(waiting.sentence == "Wait for the terminal to open before inserting notes.")
+        #expect(waiting.tone == .neutral && waiting.detail == nil && waiting.machine == nil)
     }
 
     @Test func workPageReservesTheComposerForChatBeforeItsTranscriptOpens() async throws {
@@ -969,6 +963,126 @@ struct WorkDesktopTests {
             #expect(host.axElement("Spend unavailable") == nil)
             #expect(host.axElement("Edit implement routing") != nil)
             #expect(await transport.callCount == 4)
+        }
+    }
+
+    enum TerminalLoss { case relayExit, statusLoss, ended(ServerConnectionReading.Close?) }
+
+    @Test(arguments: [TerminalLoss.relayExit, .statusLoss, .ended(nil), .ended(.replaced), .ended(.retired)])
+    func sessionTerminalPostConnectReattach(loss: TerminalLoss) async throws {
+        _ = NSApplication.shared
+        GhosttyManager.shared.initialize()
+        try await WorkWindowSnapshotFixture.use(stage: .live) { fixture in
+            let page = try #require(fixture.page)
+            await fixture.seedTranscripts(in: page)
+            let transport = try #require(page.store.transport as? WorkFixtureTransport)
+            let deck = page.deck
+            let address = try #require(deck.existingPanes(for: page.canvas)?.focused)
+            let terminal = TerminalIdentity.session(address.id, machineId: address.machine)
+            await transport.setSessionScript(fixture.relayScript("retained"))
+            deck.setMode(.tui, for: address, model: nil)
+            let view = deck.surfaces.view(for: terminal)
+            let (window, _) = CompanionFixture.mount(WorkPage(window: page, selection: page.canvas), width: 1120)
+            defer { window.contentView = nil; deck.surfaces.release(terminal) }
+
+            let relay = try await fixture.connectRelay(to: view, showing: "retained", layout: window.layoutIfNeeded)
+            defer { withExtendedLifetime(relay) {} }
+            let calls = await transport.attachmentCalls
+            switch loss {
+            case .ended(let reason):
+                try relay.publish(generation: 2, state: .ended, message: "Terminal closed", close: reason)
+                try await waitForTerminal(view) { view.connectionReading.state == .ended }
+                #expect(!view.childExited)
+                #expect(!view.retryConnection.isHidden && view.retryConnection.title == "Reattach")
+                try fixture.exitRelay()
+                try await waitForTerminal(view) { view.childExited }
+                #expect(view.connectionReading.close == reason)
+                #expect(view.connectionLabel.stringValue == "Terminal closed")
+            case .relayExit:
+                try fixture.exitRelay()
+                try await waitForTerminal(view) { view.childExited }
+                #expect(view.connectionLabel.stringValue == "Terminal disconnected.")
+                let state = try #require(page.store.machines[address.machine]?.state)
+                await transport.disconnect(address.machine)
+                try await eventually("A cached Machine keeps its terminal without offering Reattach") {
+                    window.layoutIfNeeded()
+                    return !page.store.isLive(address.machine) && view.retryConnection.isHidden
+                }
+                #expect(terminalViewport(view).contains("retained"))
+                await transport.publishState(.live(value: state), to: address.machine)
+            case .statusLoss:
+                try relay.publish(generation: 2, state: .unavailable, nativeReady: false)
+                try await waitForTerminal(view) { view.connectionReading.state == .unavailable }
+                #expect(!view.retryConnection.isHidden && view.retryConnection.title == "Retry connection")
+                view.retryConnection.performClick(nil)
+                #expect(try relay.action()["kind"] as? String == "retry")
+                try #require(shutdown(relay.fd, SHUT_RDWR) == 0)
+                try await waitForTerminal(view) {
+                    view.connectionLabel.stringValue == "Connection status unavailable. Input paused."
+                }
+                #expect(!view.childExited)
+            }
+            try await eventually("The disconnected Session offers Reattach") {
+                window.layoutIfNeeded()
+                return !view.retryConnection.isHidden && view.retryConnection.title == "Reattach"
+            }
+            #expect(!view.connectionBar.isHidden && !view.connectionAcceptsInput)
+            #expect(terminalViewport(view).contains("retained"))
+            await transport.setSessionScript(fixture.relayScript("fresh"))
+            view.retryConnection.performClick(nil)
+            let fresh = deck.surfaces.view(for: terminal)
+            let replacement = try await fixture.connectRelay(to: fresh, showing: "fresh", layout: window.layoutIfNeeded)
+            #expect(view.surface == nil && fresh !== view)
+            #expect(await transport.attachmentCalls == calls + 1)
+
+            try replacement.publish(generation: 2, state: .ended, close: .finished)
+            try await waitForTerminal(fresh) { fresh.connectionReading.state == .ended }
+            #expect(fresh.retryConnection.isHidden)
+            try fixture.exitRelay()
+            try await waitForTerminal(fresh) { fresh.childExited }
+            window.layoutIfNeeded()
+            #expect(!fresh.connectionBar.isHidden && fresh.connectionBar.frame.height > 0)
+            #expect(fresh.connectionLabel.stringValue == "Session ended.")
+            #expect(fresh.retryConnection.isHidden)
+            fresh.selectAll(nil)
+            #expect(fresh.selectionForFind?.contains("fresh") == true)
+        }
+    }
+
+    @Test func sessionTerminalFailureOffersReattach() async throws {
+        try await withLiveFixture(query: RegistryQuery()) { window, transport in
+            let first = "relay: dial tcp: refused"
+            let second = "relay: permission denied"
+            let page = try await failedSessionTerminal(window, transport, message: first)
+            let comments = try #require(window.reviewComments(for: page.selection))
+            comments.syncPage(path: "review.html", buildID: "1", state: .null, items: ["Check retry"])
+            let (panel, host) = CompanionFixture.mount(page, width: 640, height: 620)
+            defer { panel.contentView = nil }
+
+            try await host.waitForAX("Terminal unavailable")
+            try await host.expectMachineError(first)
+            try await host.waitForAX("Pane options")
+            let insert = try await host.waitForAX("Insert")
+            #expect(insert.value(forKey: "accessibilityEnabled") as? Bool == false)
+            #expect(insert.value(forKey: "accessibilityHelp") as? String == "Reattach the terminal before inserting notes")
+            #expect(await transport.attachmentCalls == 1)
+
+            // A native startup failure leaves a cached attachment behind.
+            let address = try #require(window.deck.existingPanes(for: page.selection)?.focused)
+            _ = try #require(try await window.deck.attachment(for: address, from: window.store))
+            await transport.failAttachments([ServerError(code: "internal", failure: .machine(second), data: .null)])
+            try await host.pressAX("Reattach")
+            try await host.expectMachineError(second)
+            #expect(host.axElement(first) == nil)
+            #expect(host.axElement("Reattach") != nil)
+            #expect(await transport.attachmentCalls == 3)
+
+            try await host.pressAX("Chat")
+            try await eventually("Chat replaces the failed terminal") {
+                panel.layoutIfNeeded()
+                return host.axElement("Terminal unavailable") == nil && host.axElement("TUI") != nil
+            }
+            #expect(comments.items.count == 1)
         }
     }
 
@@ -1117,6 +1231,17 @@ func failedRouting(_ window: WorkWindow, _ transport: WorkFixtureTransport) asyn
     await transport.fail(.routing, with: .init("Check the routing file.", machine: "yaml: line 8: invalid key"))
     await transport.fail(.usage, with: .init(machine: "sqlite: database is locked (5)"))
     return WorkRoutingMatrixView(window: window, work: root.id)
+}
+
+@MainActor
+func failedSessionTerminal(_ window: WorkWindow, _ transport: WorkFixtureTransport, message: String) async throws -> WorkPage {
+    let studio = try #require(window.store.machines.first { $0.value.name == "Studio Mac" }?.key)
+    let address = WorkTreeProjection.SessionAddress(machine: studio, id: "session_work_fixture")
+    let selection = ViewAddress.Place.session(machineId: studio, id: address.id)
+    window.navigate(to: .init(place: selection))
+    window.deck.setMode(.tui, for: address, model: nil)
+    await transport.failAttachments([ServerError(code: "internal", failure: .machine(message), data: .null)])
+    return WorkPage(window: window, selection: selection)
 }
 
 @MainActor

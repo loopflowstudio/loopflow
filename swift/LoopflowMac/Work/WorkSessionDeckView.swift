@@ -30,7 +30,7 @@ final class WorkSessionDeckStore {
         let work = projection.work(for: address)
         let owner = work.flatMap { projection.work($0)?.owner?.machineId }
         return SessionTranscriptKey(machineId: owner == address.machine ? nil : address.machine,
-                                    sessionId: address.id, task: work?.rawValue)
+                                    sessionId: address.id, task: work)
     }
 
     func presentation(for address: WorkTreeProjection.SessionAddress, reading: Session?,
@@ -104,10 +104,14 @@ final class WorkSessionDeckStore {
         statusSurfaces[address] = surface
     }
 
+    func detach(_ address: WorkTreeProjection.SessionAddress) {
+        attachments.removeValue(forKey: address)
+        surfaces.release(address.terminal)
+    }
+
     func retain(_ sessions: Set<WorkTreeProjection.SessionAddress>) {
         for address in sessionAddresses.subtracting(sessions) {
-            attachments.removeValue(forKey: address)
-            surfaces.release(address.terminal)
+            detach(address)
         }
         sessionAddresses = sessions
     }
@@ -145,7 +149,7 @@ struct WorkSessionPresentation {
 struct SessionNotice: Identifiable {
     enum Reason {
         case closed
-        case failed(String)
+        case failed(FailureText)
     }
 
     let id: WorkTreeProjection.SessionAddress
@@ -160,7 +164,7 @@ struct SessionNotice: Identifiable {
         case .closed:
             return InlineCallout("\(subject) feed closed", tone: .neutral) { Button<Text>?.none }
         case .failed(let error):
-            return InlineCallout("\(subject) unavailable", machine: error, tone: .failure) {
+            return InlineCallout("\(subject) unavailable", failure: error) {
                 Button("Retry", action: retry)
             }
         }
@@ -412,7 +416,7 @@ struct WorkPage: View {
             }
             interruption = .closed
         } catch {
-            interruption = .failed(error.localizedDescription)
+            interruption = .failed(FailureText(error))
         }
         guard !Task.isCancelled else { return }
         feeds[address, default: Feed()].interruption = interruption
@@ -429,25 +433,16 @@ private extension WorkPage {
 }
 
 enum PaneNotice {
-    case openViewerFailed(String)
-    case insertNotesFailed(String)
-    case startTerminalFailed(FailureText)
-    case attachTerminalFailed(String)
-    case attachmentUnavailable
+    case openViewerFailed(FailureText)
+    case insertNotesFailed(FailureText)
     case waitForTerminal
 
     @MainActor var callout: InlineCallout<EmptyView> {
         switch self {
         case .openViewerFailed(let error):
-            InlineCallout("Could not open viewer", machine: error, tone: .failure)
+            InlineCallout("Could not open viewer", failure: error)
         case .insertNotesFailed(let error):
-            InlineCallout("Could not insert notes", machine: error, tone: .failure)
-        case .startTerminalFailed(let error):
-            InlineCallout("Terminal failed to start", failure: error)
-        case .attachTerminalFailed(let error):
-            InlineCallout("Could not attach terminal", machine: error, tone: .failure)
-        case .attachmentUnavailable:
-            InlineCallout("Terminal attachment unavailable", detail: "Use Open in… to try another viewer.", tone: .failure)
+            InlineCallout("Could not insert notes", failure: error)
         case .waitForTerminal:
             InlineCallout("Wait for the terminal to open before inserting notes.", tone: .neutral)
         }
@@ -479,8 +474,7 @@ private struct WorkSessionPane: View {
     @Environment(\.paneWindowVisible) private var windowVisible
     @State private var chatHost = UUID()
     @State private var steerFocus = 0
-    @State private var attachment: WorkTerminalAttachment?
-    @State private var readingAttachment = true
+    @State private var terminalState: TerminalState = .opening
     @State private var notice: PaneNotice?
     @State private var insertion: Task<Void, Never>?
     @State private var completions = SessionChatCompletions()
@@ -513,7 +507,7 @@ private struct WorkSessionPane: View {
                         do {
                             try await window.store.openViewer(viewer, for: address)
                             notice = nil
-                        } catch { notice = .openViewerFailed(error.localizedDescription) }
+                        } catch { notice = .openViewerFailed(FailureText(error)) }
                     }
                 }
                 .onTapGesture { if !focused { focus(showsTerminal) } }
@@ -540,10 +534,10 @@ private struct WorkSessionPane: View {
                     }
                     terminal()
                     if let comments = window.reviewComments(for: selection), !comments.items.isEmpty {
-                        let blocked = deck.waitingInTerminal(for: address) != nil
+                        let blocked = insertionBlockedReason
                         QueuedNotesLine.terminal(comments) { insertNotes(comments) }
-                            .disabled(blocked || insertion != nil)
-                            .help(blocked ? "Answer the terminal prompt first" : "")
+                            .disabled(blocked != nil || insertion != nil)
+                            .help(blocked ?? "")
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, Spacing.paneInset)
                             .padding(.bottom, Spacing.xs)
@@ -670,7 +664,7 @@ private struct WorkSessionPane: View {
                 }.padding([.horizontal, .top], Spacing.paneInset)
             }
             if let failure = transcript.pagingFailure {
-                InlineCallout("Could not load more transcript.", machine: failure, tone: .failure)
+                InlineCallout("Could not load more transcript.", failure: failure)
                     .padding([.horizontal, .top], Spacing.paneInset)
             }
             SessionChatView(model: transcript.model, actions: chatActions(for: transcript),
@@ -709,7 +703,14 @@ private struct WorkSessionPane: View {
     private func chatActions(for transcript: SessionTranscriptStore) -> SessionChatActions {
         let query = deck.query
         let key = presentation.key
-        let files = work.flatMap(checkoutFiles)
+        let projection = window.store.projection
+        let choices = projection.checkouts(for: address.place).filter { $0.machine == address.machine }
+        let files = choices.count == 1 ? choices.first : nil
+        let forkTurn = key.task.map { task -> SessionChatActions.ForkTurn in
+            { afterOID in
+                try await query.forkTurn(session: key.sessionId, task: task, machine: key.machineId, afterOID: afterOID)
+            }
+        }
         let directory = localDirectory
         let checkout = self.checkout.map { WorkspaceIdentity(machineId: address.machine, worktree: $0.path) }
         let runShell = directory.map { directory -> SessionChatActions.RunShell in
@@ -731,16 +732,17 @@ private struct WorkSessionPane: View {
             openTask: openTask,
             openPullRequest: { openLink(TerminalHyperlink(pullRequest: $0, beside: self.checkout?.pullRequest?.url)) },
             openLink: openLink,
-            readPage: files.map { files in
-                { path, maxBytes in
-                    try await query.workspaceFile(files.workspace, machine: files.machine, path: path, maxBytes: maxBytes)
-                }
-            },
-            openPage: files.map { files in
-                { path in
-                    window.navigate(to: .init(place: selection, target: .page(machineId: files.machine,
-                        workspace: files.workspace, path: path)))
-                }
+            pages: files.flatMap { files in
+                guard let owner = projection.pageOwner(files, asking: key.task) else { return nil }
+                return ChatPages(
+                    comments: deck.transcripts.reviewQueues[owner],
+                    read: { path, maxBytes in try await query.workspaceFile(files, path: path, maxBytes: maxBytes) },
+                    open: { path in openLink(.page(path: path, fragment: nil), in: files.workspace) },
+                    destination: owner == key.task ? nil : (
+                        title: projection.title(for: .work(owner)),
+                        open: { window.navigate(to: .init(place: .work(owner))) }
+                    )
+                )
             },
             openChanges: work.map { _ in
                 { before, after in
@@ -761,7 +763,7 @@ private struct WorkSessionPane: View {
                 case .file:
                     return await completions.files(matching: trigger.query, key: files) { text in
                         guard let files else { throw CancellationError() }
-                        return try await query.workspaceFind(files.workspace, machine: files.machine, query: text)
+                        return try await query.workspaceFind(files, query: text)
                     }
                 case .work:
                     return SessionChatCompletions.work(matching: trigger.query,
@@ -784,20 +786,8 @@ private struct WorkSessionPane: View {
         )
     }
 
-    private func forkTurn(afterOID: String) async throws -> TurnFork {
-        try await deck.query.forkTurn(session: address.id, task: work?.rawValue, machine: nil, afterOID: afterOID)
-    }
-
     private var checkout: Workspace? {
         window.store.activeCheckout(machine: address.machine, workspace: presentation.status.value.workspaceId)
-    }
-
-    private func checkoutFiles(_ work: WorkId) -> WorkspaceAddress? {
-        if let checkout, checkout.workId == work {
-            return WorkspaceAddress(workspace: checkout.id, machine: address.machine)
-        }
-        let choices = window.store.projection.checkouts(for: .work(work)).filter { $0.machine == address.machine }
-        return choices.count == 1 ? choices.first : nil
     }
 
     private var repository: WorkId? {
@@ -816,8 +806,12 @@ private struct WorkSessionPane: View {
     }
 
     private func openLink(_ link: TerminalHyperlink) {
+        openLink(link, in: presentation.status.value.workspaceId)
+    }
+
+    private func openLink(_ link: TerminalHyperlink, in workspace: WorkspaceId?) {
         window.openLink(link, files: .workspace(place: selection, machine: address.machine,
-                                                workspace: presentation.status.value.workspaceId))
+                                                workspace: workspace, asking: presentation.key.task))
     }
 
     private func openTask(_ id: String) {
@@ -827,6 +821,12 @@ private struct WorkSessionPane: View {
         link.path = "/task/\(id)"
         link.queryItems = repository.map { [URLQueryItem(name: "repository", value: $0.rawValue)] }
         if let url = link.url { window.openDeepLink(url, using: deck.query) }
+    }
+
+    private var insertionBlockedReason: String? {
+        if case .failed = terminalState { return "Reattach the terminal before inserting notes" }
+        if deck.waitingInTerminal(for: address) != nil { return "Answer the terminal prompt first" }
+        return nil
     }
 
     private func cancelInsertion() {
@@ -855,54 +855,83 @@ private struct WorkSessionPane: View {
                 }
                 focus(true)
             } catch {
-                if !Task.isCancelled { notice = .insertNotesFailed(error.localizedDescription) }
+                if !Task.isCancelled { notice = .insertNotesFailed(FailureText(error)) }
             }
         }
     }
 
+    private enum TerminalState {
+        case opening
+        case attached(WorkTerminalAttachment, mount: UUID)
+        case failed(FailureText)
+    }
+
     private func terminal() -> some View {
         VStack(spacing: 0) {
-            if let attachment {
+            switch terminalState {
+            case .opening:
+                SessionOpeningView().task { await attach() }
+            case .failed(let failure):
+                StateView("Terminal unavailable", failure: failure) {
+                    Button("Reattach", action: reattach)
+                }
+            case .attached(let attachment, let mount):
                 GhosttyTerminalView(attachment: attachment, terminal: address.terminal, surfacePool: deck.surfaces,
                     isFocused: terminalFocused,
                     onSurfaceCreated: {
                         Task {
-                            switch notice {
-                            case .waitForTerminal, .startTerminalFailed: notice = nil
-                            default: break
-                            }
+                            guard case .attached(_, mount) = terminalState else { return }
+                            if case .waitForTerminal = notice { notice = nil }
                             if let status = deck.surfaces.programStatus(for: address.terminal) {
                                 deck.trackProgramStatus(status, for: address)
                             }
                         }
                     },
-                    onSurfaceFailed: { error in Task { notice = .startTerminalFailed(error) } },
+                    onSurfaceFailed: { error in
+                        Task {
+                            guard case .attached(_, mount) = terminalState else { return }
+                            terminalFailed(error)
+                        }
+                    },
+                    recovery: presentation.canOpenTerminal ? .init(reattach: reattach) : nil,
                     onFocus: { focus(true) },
                     chatModel: presentation.transcript?.model, onOpenLink: openLink)
                     .padding(Spacing.paneInset)
-            } else if readingAttachment {
-                SessionOpeningView(screen: nil)
-            } else {
-                Spacer(minLength: 0)
-            }
-        }
-        .task {
-            guard attachment == nil else { return }
-            readingAttachment = true
-            defer { if !Task.isCancelled { readingAttachment = false } }
-            do {
-                let result = try await deck.attachment(for: address, from: window.store)
-                try Task.checkCancellation()
-                attachment = result
-                notice = result == nil ? .attachmentUnavailable : nil
-            } catch {
-                if !Task.isCancelled { notice = .attachTerminalFailed(error.localizedDescription) }
             }
         }
         .onDisappear {
             cancelInsertion()
-            notice = nil
+            switch notice {
+            case .waitForTerminal, .insertNotesFailed: notice = nil
+            case .openViewerFailed, nil: break
+            }
+            terminalState = .opening
         }
+    }
+
+    private func reattach() {
+        deck.detach(address)
+        terminalState = .opening
+    }
+
+    private func attach() async {
+        do {
+            let attachment = try await deck.attachment(for: address, from: window.store)
+            try Task.checkCancellation()
+            if let attachment {
+                terminalState = .attached(attachment, mount: UUID())
+            } else if deck.mode(for: address) == .tui {
+                terminalFailed(.sentence("Use Open in… to try another viewer."))
+            }
+        } catch {
+            if !Task.isCancelled { terminalFailed(FailureText(error)) }
+        }
+    }
+
+    private func terminalFailed(_ failure: FailureText) {
+        guard !deck.surfaces.hasSurface(address.terminal) else { return }
+        if case .waitForTerminal = notice { notice = nil }
+        terminalState = .failed(failure)
     }
 }
 

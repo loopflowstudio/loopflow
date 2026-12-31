@@ -119,7 +119,7 @@ struct RepositoriesWindowView: View {
             }
         }
         if let failure = store.curationError {
-            InlineCallout("Couldn’t change repository membership", machine: failure, tone: .failure) {
+            InlineCallout("Couldn’t change repository membership", failure: failure) {
                 Button("Dismiss") { store.curationError = nil }
             }
         }
@@ -237,10 +237,10 @@ struct RepositoriesWindowView: View {
             }
             if let repositories = store.repositories.current {
                 if let error = repositories.error {
-                    InlineCallout("Couldn’t scan \(repositories.root)", machine: error, tone: .failure)
+                    InlineCallout("Couldn’t scan \(repositories.root)", failure: .machine(error))
                 }
                 ForEach(stage.checkoutErrors, id: \.path) { repo in
-                    InlineCallout(repo.path, machine: repo.error, tone: .failure)
+                    InlineCallout(repo.path, failure: repo.failure)
                 }
                 if !stage.untracked.isEmpty {
                     let count = stage.untracked.count

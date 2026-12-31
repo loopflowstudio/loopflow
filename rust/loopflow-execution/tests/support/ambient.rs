@@ -7,6 +7,8 @@ pub const AMBIENT_TASK_ENV: &[&str] = &[
     "LF_CHROME_OVERRIDE",
     // Detached children must use the fixture binary, not the launching agent's installation.
     "LF_BIN",
+    "LF_SERVER_STATUS",
+    "LF_VIEWER_STREAM",
     "LF_TRACE_ID",
     "LF_PROCESS_ID",
     "LF_CAPTURE_KEY",
@@ -23,9 +25,11 @@ pub const AMBIENT_TASK_ENV: &[&str] = &[
     "REX_BLOCK",
 ];
 
-/// Call while holding the suite's environment lock; restore on drop.
 #[derive(Debug)]
-pub struct EnvGuard(Vec<(String, Option<OsString>)>);
+pub struct EnvGuard {
+    previous: Vec<(String, Option<OsString>)>,
+    _lock: loopflow_test_support::EnvLockGuard,
+}
 
 impl Default for EnvGuard {
     fn default() -> Self {
@@ -39,22 +43,27 @@ impl EnvGuard {
     }
 
     pub fn clear(names: &[&str]) -> Self {
-        Self(
-            names
+        let guard = Self::snapshot(names);
+        for name in names {
+            std::env::remove_var(name);
+        }
+        guard
+    }
+
+    pub fn snapshot(names: &[&str]) -> Self {
+        Self {
+            _lock: loopflow_test_support::env_lock().lock().unwrap(),
+            previous: names
                 .iter()
-                .map(|&name| {
-                    let value = std::env::var_os(name);
-                    std::env::remove_var(name);
-                    (name.to_owned(), value)
-                })
+                .map(|&name| (name.to_owned(), std::env::var_os(name)))
                 .collect(),
-        )
+        }
     }
 }
 
 impl Drop for EnvGuard {
     fn drop(&mut self) {
-        for (name, value) in &self.0 {
+        for (name, value) in &self.previous {
             match value {
                 Some(value) => std::env::set_var(name, value),
                 None => std::env::remove_var(name),

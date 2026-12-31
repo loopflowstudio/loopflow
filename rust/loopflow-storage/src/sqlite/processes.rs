@@ -9,8 +9,8 @@ use crate::process::{
     AgentProcess, AgentProcessState, AttachingLf, LfProcess, ProcessEntry, SessionAttachment,
 };
 use crate::{StoreError, StoreResult};
-use loopflow_model::durable::TaskId;
-use loopflow_model::id::{AgentProcessId, AgentSessionId, AttachmentToken, LfProcessId};
+
+use loopflow_model::id::{AgentProcessId, AgentSessionId, AttachmentToken, LfProcessId, WorkId};
 
 use super::{SessionCaller, SqliteStore};
 
@@ -88,6 +88,7 @@ impl SessionTransfer<'_> {
     pub fn claim_input(
         self,
         next: crate::session::LfSession,
+        resume_thread: Option<&AgentSessionId>,
         process: &LfProcessId,
         previous: PreviousAgentDisposition,
         start: Option<&AttachingLf>,
@@ -101,6 +102,7 @@ impl SessionTransfer<'_> {
             super::sessions::claim_session_input_in(
                 tx,
                 next,
+                resume_thread,
                 self.expected.as_ref(),
                 process,
                 start,
@@ -134,6 +136,13 @@ impl SessionTransfer<'_> {
         super::sessions::require_current_actor_in(&tx, session, caller)?;
         require_attachment_in(&tx, session, expected)?;
         let now = time::OffsetDateTime::now_utc().unix_timestamp();
+        // The former thread goes to the log. Never clear a saved thread merely
+        // because a new harness omitted it.
+        let previous_thread: Option<String> = tx.query_row(
+            "SELECT provider_thread FROM agent_sessions WHERE id=?1",
+            [session],
+            |row| row.get(0),
+        )?;
         end_agent_in(&tx, session, &expected.agent_process_id, now, !reserved)?;
         let next = attach_in(
             &tx,
@@ -144,13 +153,6 @@ impl SessionTransfer<'_> {
                 .as_ref()
                 .expect("attachment is owned"),
             start,
-        )?;
-        // The former thread goes to the log. Never clear a saved thread merely
-        // because a new harness omitted it.
-        let previous_thread: Option<String> = tx.query_row(
-            "SELECT provider_thread FROM agent_sessions WHERE id=?1",
-            [session],
-            |row| row.get(0),
         )?;
         tx.execute(
             "UPDATE agent_sessions SET provider_thread=?2 WHERE id=?1",
@@ -611,6 +613,7 @@ pub(super) fn attach_in(
     // once more. A moved conversation stays moved.
     tx.execute(
         "UPDATE agent_sessions SET agent_process_id=?2,agent_launcher_lf_process_id=?3,
+            provider_thread=(SELECT provider_thread FROM session_inputs WHERE seq=current_capture),
             agent_started_at=?4,agent_pid=NULL,agent_os_started_at=NULL,agent_ended_at=NULL,
             agent_exit_code=NULL,idle_stopped_at=NULL,agent_spawn_state='reserved',agent_command=NULL,
             agent_interactive=interactive,agent_endpoint=NULL,agent_inbox=NULL,agent_socket=NULL,
@@ -1001,6 +1004,15 @@ impl SqliteStore {
             .optional()?)
     }
 
+    /// Earlier conversations can remain loaded alongside the current one.
+    pub fn session_threads(&self, session: &str) -> StoreResult<HashSet<AgentSessionId>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut statement =
+            conn.prepare("SELECT provider_thread FROM session_threads WHERE session_id=?1")?;
+        let rows = statement.query_map([session], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn session_thread(&self, session: &str) -> StoreResult<Option<AgentSessionId>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         Ok(conn
@@ -1375,7 +1387,7 @@ impl SqliteStore {
     }
 
     /// Headless providers launched for a step of this Task's Graph.
-    pub fn task_worker_agents(&self, task: &TaskId) -> StoreResult<Vec<AgentProcessState>> {
+    pub fn task_worker_agents(&self, task: &WorkId) -> StoreResult<Vec<AgentProcessState>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut query = conn.prepare(&format!(
             "{AGENT_STATE} INDEXED BY agent_sessions_unended_agent WHERE {UNENDED_AGENT}
@@ -1669,7 +1681,8 @@ mod attachment_tests {
     fn replaced_callers_cannot_rename_bind_or_attach_either_title_source() {
         use crate::process::AgentCaller;
         use crate::session::TitleSource;
-        use loopflow_model::durable::TaskId;
+
+        use loopflow_model::id::WorkId;
 
         let home = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&home.path().join("store.db")).unwrap();
@@ -1730,7 +1743,7 @@ mod attachment_tests {
                     .bind_session_prepared(
                         &id,
                         session.captured,
-                        &TaskId::new(),
+                        &WorkId::new(),
                         &session.cwd,
                         &caller,
                     )

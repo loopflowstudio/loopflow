@@ -399,7 +399,7 @@ pub struct SessionRecord {
     pub program_status: Option<loopflow_model::program_status::Records>,
     /// The provider's current AgentProcess; absent when Loopflow never launched one.
     pub agent_process_id: Option<loopflow_model::id::AgentProcessId>,
-    pub task_ids: Vec<loopflow_model::durable::TaskId>,
+    pub task_ids: Vec<WorkId>,
     pub id: loopflow_model::id::LfSessionId,
     pub workspace: Option<SessionWorkspace>,
     pub interactive: bool,
@@ -908,20 +908,25 @@ pub async fn list(
     }
     let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let mut sessions = Vec::new();
+    let home = store.sqlite.saved_local_machine()?.id;
+    let mut roots = std::collections::HashMap::new();
     for mut summary in store.session_summaries(&selection, now).await? {
         switch::project_pending_agent(&store.sqlite, &mut summary)?;
         if on.as_ref().is_some_and(|agent| !runs_on(agent, &summary)) {
             continue;
         }
-        sessions.push(summary_surface(
-            &summary,
-            ending_here(&store.sqlite, &summary, now),
-        ));
+        let mut session = summary_surface(&summary, ending_here(&store.sqlite, &summary, now));
+        workspace::associate(&home, &mut session, summary.workspace.as_ref(), |cwd| {
+            roots
+                .entry(cwd.to_owned())
+                .or_insert_with(|| workspace::observed_worktree_root(cwd))
+                .clone()
+        });
+        sessions.push(session);
         if sessions.len() == filter.limit {
             break;
         }
     }
-    workspace::associate(store, &mut sessions).await?;
     turns::read(&store.sqlite, &mut sessions)?;
     if lists_raw(filter) {
         let subtree = match (&filter.work, &filter.wave) {
@@ -980,17 +985,22 @@ pub fn listed(store: &SharedStore, id: &str) -> Result<Option<SessionRecord>> {
             .find(|raw| raw.id.as_str() == id));
     };
     switch::project_pending_agent(&store.sqlite, &mut summary)?;
-    let mut session = summary_surface(&summary, ending_here(&store.sqlite, &summary, now));
-    turns::read(&store.sqlite, std::slice::from_mut(&mut session))?;
-    Ok(Some(session))
+    let session = summary_surface(&summary, ending_here(&store.sqlite, &summary, now));
+    finish_card(&store.sqlite, session, &summary).map(Some)
 }
 
-/// Resolve checkout ownership once for a single card, as list does for a page.
-pub async fn card(store: &SharedStore, id: &str) -> Result<Option<SessionRecord>> {
-    let mut session = listed(store, id)?;
-    if let Some(record) = session.as_mut().filter(|record| !record.raw) {
-        workspace::associate(store, std::slice::from_mut(record)).await?;
-    }
+fn finish_card(
+    store: &SqliteStore,
+    mut session: SessionRecord,
+    summary: &crate::session::SessionSummary,
+) -> Result<SessionRecord> {
+    workspace::associate(
+        &store.saved_local_machine()?.id,
+        &mut session,
+        summary.workspace.as_ref(),
+        workspace::observed_worktree_root,
+    );
+    turns::read(store, std::slice::from_mut(&mut session))?;
     Ok(session)
 }
 
@@ -1221,13 +1231,9 @@ pub async fn open(
         return self::fork(store, &target, resume, viewer).await;
     }
     if !resume {
-        if invocation_intent(
-            &target,
-            &current_summary(store, &target.id)?,
-            false,
-            false,
-            false,
-        ) == NewThread
+        let summary = current_summary(store, &target.id)?;
+        if summary.has_provider_history
+            && invocation_intent(&target, &summary, false, false, false) == NewThread
         {
             conversation_log::read(&store.sqlite, &target)?;
         }
@@ -1311,29 +1317,6 @@ pub async fn open(
     )
 }
 
-/// The provider thread this input can resume: the one recorded for it, if the
-/// provider saved its transcript. A launch that ended before the provider
-/// wrote anything, or a transcript deleted since, leaves none, and the
-/// conversation starts again from its first request.
-fn saved_thread(
-    store: &SharedStore,
-    artifact_key: &str,
-    provider: &str,
-    launch: Option<(&BTreeMap<String, String>, &Path)>,
-    progress: &dyn Fn(String),
-) -> Result<Option<AgentSessionId>> {
-    let Some(thread) = store.sqlite.input_provider_session(artifact_key)? else {
-        return Ok(None);
-    };
-    if !crate::transcript::thread_lost(&store.sqlite, provider, &thread.agent_session, launch)? {
-        return Ok(Some(thread.agent_session));
-    }
-    progress(format!(
-        "This conversation has no saved {provider} transcript; starting it again from its first request."
-    ));
-    Ok(None)
-}
-
 fn current_summary(store: &SharedStore, id: &str) -> Result<crate::session::SessionSummary> {
     let now = time::OffsetDateTime::now_utc().unix_timestamp();
     session_projection::session_summary(&store.sqlite, id, now)?
@@ -1351,8 +1334,7 @@ pub(super) fn invocation_intent(
 ) -> SessionResumeIntent {
     if !fork
         && !prepare_only
-        && summary.has_provider_history
-        && (rollover || handoff_agent(session).is_some())
+        && (handoff_agent(session).is_some() || (rollover && summary.has_provider_history))
     {
         return SessionResumeIntent::NewThread;
     }
@@ -1376,7 +1358,8 @@ async fn fork(
     launch: bool,
     viewer: crate::transport::ViewerOptions,
 ) -> Result<Opening> {
-    let request = conversation_log::continuation(&store.sqlite, source)?;
+    let request =
+        conversation_log::continuation(&store.sqlite, source)?.or_else(|| source.request.clone());
     let (provider, model) = match crate::config::agent_override() {
         Some(agent) => {
             let (provider, model) = crate::config::parse_agent(&agent);
@@ -1400,7 +1383,7 @@ async fn fork(
             interactive: true,
             title: format!("{} (fork)", source.title),
             title_source: crate::session::TitleSource::Generated,
-            request: Some(request),
+            request,
             completed_at: None,
             created_at: loopflow_storage::rows::now_unix(),
             ..source.clone()
@@ -1649,14 +1632,16 @@ async fn prepare_input(
         .provider
         .as_deref()
         .ok_or_else(|| anyhow!("Session {} input has no recorded provider", session.id))?;
-    let thread = saved_thread(
-        store,
-        key,
-        provider,
+    let thread = crate::transcript::saved_thread(
+        &store.sqlite,
+        &session,
         env.map(|env| (env, session.cwd.as_path())),
         progress,
     )?;
-    if thread.is_some() || can_retry_captured_prompt(provider, key)? {
+    if thread.is_some()
+        || (can_retry_captured_prompt(provider, key)?
+            && store.sqlite.input_provider_session(key)?.is_none())
+    {
         crate::harness::native_session::require_session_task(&store.sqlite, &session)?;
         return Ok(SessionInput::Resume(session, thread));
     }
@@ -1845,18 +1830,12 @@ async fn create_thread(
     if let Some(refusal) = run_refusal(&store.sqlite, &session)? {
         bail!(refusal);
     }
-    let threaded = match (continuation.is_some(), session.artifact_key.as_deref()) {
-        (true, _) => true,
-        (false, Some(key)) => saved_thread(store, key, &from, None, &resume_diagnostic)?.is_some(),
-        (false, None) => false,
-    };
-    // A conversation with no provider history, or whose transcript is gone,
-    // carries its original first prompt.
-    let request = match continuation {
+    let continuation = match continuation {
         Some(request) => Some(request),
-        None if threaded => Some(conversation_log::continuation(&store.sqlite, &session)?),
-        None => session.request.clone(),
+        None => conversation_log::continuation(&store.sqlite, &session)?,
     };
+    let threaded = continuation.is_some();
+    let request = continuation.or_else(|| session.request.clone());
     let lineage = threaded
         .then(|| session_projection::provider_lineage(&store.sqlite, &session))
         .transpose()?;
@@ -2001,7 +1980,7 @@ pub fn session_get(
             title: summary.title.clone(),
             state: session_state(&summary),
             availability: session_availability(&summary),
-            workspace_id: summary.workspace_id.clone(),
+            workspace_id: summary.workspace.as_ref().map(|ws| ws.id.clone()),
         },
         work_id: session_work_id(summary.task_id.as_ref(), summary.wave_id.as_ref()),
         run_id,
@@ -2018,12 +1997,10 @@ pub fn session_get(
 }
 
 fn session_work_id(
-    task: Option<&loopflow_model::durable::TaskId>,
+    task: Option<&WorkId>,
     wave: Option<&loopflow_model::id::WaveId>,
 ) -> Option<WorkId> {
-    task.map(|task| task.as_str())
-        .or_else(|| wave.map(|wave| wave.as_str()))
-        .map(|id| WorkId::parse(id).expect("saved Session owners are valid Work IDs"))
+    task.cloned().or_else(|| wave.map(WorkId::from))
 }
 
 /// A Session as its row and its current input describe it.
@@ -2061,7 +2038,7 @@ pub async fn surface(store: &SharedStore, session: &LfSession) -> Result<Session
             reason: format!("Graph {id} is unavailable"),
         },
     };
-    let mut reading = SessionRecord {
+    let reading = SessionRecord {
         transition: store.sqlite.provider_transition(&session.id)?,
         preview: metadata.preview.clone(),
         primary_scope: metadata.primary_scope.clone(),
@@ -2103,9 +2080,7 @@ pub async fn surface(store: &SharedStore, session: &LfSession) -> Result<Session
         outlook,
         status_line,
     };
-    workspace::associate(store, std::slice::from_mut(&mut reading)).await?;
-    turns::read(&store.sqlite, std::slice::from_mut(&mut reading))?;
-    Ok(reading)
+    finish_card(&store.sqlite, reading, &metadata)
 }
 
 /// The `provider[:model]` a captured input launched with.
@@ -2190,7 +2165,7 @@ pub async fn bind(store: &SharedStore, id: &str, task: &str) -> Result<SessionRe
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct SessionBindingPreview {
     pub session_id: loopflow_model::id::LfSessionId,
-    pub task_id: String,
+    pub task_id: WorkId,
     pub identifier: String,
     pub title: String,
 }
@@ -2203,7 +2178,7 @@ pub async fn preview_binding(
     let (session, task) = binding_target(store, id, task).await?;
     Ok(SessionBindingPreview {
         session_id: session.id.clone(),
-        task_id: task.id.to_string(),
+        task_id: task.id,
         identifier: task.identifier,
         title: task.title,
     })
@@ -2236,7 +2211,7 @@ pub(crate) fn session_not_found(id: &str) -> anyhow::Error {
     anyhow!("Session {id} was not found")
 }
 
-fn resume_diagnostic(line: String) {
+pub(crate) fn resume_diagnostic(line: String) {
     crate::journal::request::diagnostic(format_args!("{line}"));
 }
 

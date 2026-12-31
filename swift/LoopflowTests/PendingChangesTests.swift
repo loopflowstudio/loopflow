@@ -129,7 +129,7 @@ struct PendingChangesTests {
         let refused = retire()
         #expect(changes.memoryChange(id: id, readAt: previous) == true)
         #expect(changes.memoryChange(id: "other", readAt: previous) == nil)
-        await machine.fail(ServerError(code: "invalid", message: "Memory has moved", data: .null))
+        await machine.fail(ServerError(code: "invalid", failure: .sentence("Memory has moved"), data: .null))
         await refused.value
         #expect(changes.memoryChange(id: id, readAt: previous) == nil)
 
@@ -194,8 +194,8 @@ struct PendingChangesTests {
         let saved = SavedReadings(machine: "home_fixture", directory: directory)
         let (observation, joined, works, machines) = observeWork(saved)
         defer { observation.close() }
-        works.yield(.unavailable(.sentence(ServerLink.disconnected)))
-        machines.yield(.unavailable(.sentence(ServerLink.disconnected)))
+        works.yield(.unavailable(.sentence(LinkLoss.disconnected.sentence)))
+        machines.yield(.unavailable(.sentence(LinkLoss.disconnected.sentence)))
         let refresh = Task { try await observation.refresh() }
         refresh.cancel()
         await #expect(throws: CancellationError.self) { try await refresh.value }
@@ -245,7 +245,7 @@ struct PendingChangesTests {
         let (answer, fence) = try workAnswerRevisions()
         let changes = PendingChanges { _, _ in
             if reply == .accepted { return answer }
-            throw ServerError(code: "conflict", message: "Run changed", data: .null,
+            throw ServerError(code: "conflict", failure: .sentence("Run changed"), data: .null,
                               revisions: reply == .refused ? nil : answer)
         }
 
@@ -345,7 +345,7 @@ struct PendingChangesTests {
         let submit = complete(changes, "LOO-3", show: Notice.Action("Show") { shown = true })
         let reopenTask = undo(changes, "LOO-3")
         // An unrelated planning change can give even a refusal a revision.
-        await machine.fail(ServerError(code: "conflict", message: "its PR #12 is open", data: .null,
+        await machine.fail(ServerError(code: "conflict", failure: .sentence("its PR #12 is open"), data: .null,
                                        revisions: advanced ? at(6) : nil))
         await submit.value
         await reopenTask.value
@@ -359,12 +359,55 @@ struct PendingChangesTests {
         #expect(changes.changes.isEmpty)
     }
 
-    @Test func unknownCompleteChecksWorkWithoutSendingUndo() async {
+    @Test(arguments: [false, true])
+    func unconfirmedSaveRestoresDraftThenRereads(cancelled: Bool) async {
+        let guidance = "The request may have gone through. Inspect the affected work before retrying."
+        let diagnostic = "database is locked\n"
+        let changes = changes()
+        var events: [String] = []
+        let submit = changes.make(.memoryAdd(repository: WorkId("repo_demo"), workId: work, body: "Draft"),
+                                  subject: "Note", verb: "saved", notices: notices,
+                                  answered: { events.append("reread") }, refused: { events.append("restore") })
+        if cancelled {
+            await machine.fail(CancellationError())
+        } else {
+            await machine.fail(ServerError(code: "outcome_unknown", failure: .sentence(guidance, machine: diagnostic),
+                                           data: .null))
+        }
+        await submit.value
+        #expect(events == ["restore", "reread"])
+        #expect(changes.changes.isEmpty)
+        #expect(machine.sent.count == 1)
+        #expect(notices.current?.text == (cancelled ? "Note may not have been saved." : "Note may not have been saved. \(guidance)"))
+        #expect(notices.current?.machine == (cancelled ? nil : diagnostic))
+    }
+
+    @Test func refusalsKeepTheDiagnosticOutOfTheLead() async {
+        let changes = changes()
+        let diagnostic = "database is locked"
+        let reason = "Refresh Work."
+        let explained = "LOO-2 couldn't be completed: Refresh Work."
+        let refusals: [(any Error, String)] = [
+            (ServerError(code: "conflict", failure: .sentence(reason, machine: diagnostic), data: .null), explained),
+            (ServerError(code: "unavailable", failure: .machine(diagnostic), data: .null), "LOO-2 couldn't be completed"),
+            (RegistryQueryError(reason, machine: diagnostic), explained),
+        ]
+        for (error, expected) in refusals {
+            let submit = complete(changes)
+            await machine.fail(error)
+            await submit.value
+            #expect(notices.current?.text == expected)
+            #expect(notices.current?.machine == diagnostic)
+        }
+    }
+
+    @Test(arguments: ["outcome_unknown", "new_code"])
+    func unknownCompleteChecksWorkWithoutSendingUndo(code: String) async {
         var writes: [ServedWrite] = []
         var refreshed = false
         let changes = PendingChanges { write, _ in
             writes.append(write)
-            throw ServerError(code: "outcome_unknown", message: "Answer lost", data: .null)
+            throw ServerError(code: code, failure: .sentence("Answer lost"), data: .null)
         }
         let submit = complete(changes, answered: { refreshed = true })
         let reopenTask = undo(changes)
@@ -373,7 +416,8 @@ struct PendingChangesTests {
         #expect(writes == [.workComplete(work: work, children: nil)])
         #expect(refreshed)
         #expect(changes.changes.isEmpty)
-        #expect(notices.current?.text.contains("didn’t confirm") == true)
+        #expect(notices.current?.text == "LOO-2 may not have been completed. Answer lost")
+        #expect(notices.current?.machine == nil)
     }
 
     @Test(.timeLimit(.minutes(1)), arguments: [false, true])
@@ -384,7 +428,7 @@ struct PendingChangesTests {
         let reopenTask = undo(changes)
         await machine.answer(nil)
         if refused {
-            await machine.fail(ServerError(code: "conflict", message: "Work changed", data: .null))
+            await machine.fail(ServerError(code: "conflict", failure: .sentence("Work changed"), data: .null))
         } else {
             await machine.answer(at(6))
             changes.read("tasks", reading(6))
@@ -510,9 +554,11 @@ struct PendingChangesTests {
         let changes = changes()
         let submit = changes.make(.runContinue(work: work), subject: "LOO-2", verb: "started",
                                   notices: notices, inline: refusals)
-        await machine.fail(ServerError(code: "outcome_unknown", message: "Lost reply", data: missingCheckout().data))
+        let failure = FailureText.sentence("Check the Run.", machine: "Lost reply")
+        await machine.fail(ServerError(code: "outcome_unknown", failure: failure, data: missingCheckout().data))
         await submit.value
-        #expect(notices.current?.text.contains("Lost reply") == true)
+        #expect(notices.current?.text == "LOO-2 may not have been started. Check the Run.")
+        #expect(notices.current?.machine == "Lost reply")
         #expect(refusals.entries[work]?.refusal == nil)
     }
 
@@ -527,16 +573,16 @@ struct PendingChangesTests {
         #expect(!changes.hasPendingRunControl(for: work))
     }
 
-    @Test(arguments: [nil, URLError.networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost,
-                      .cannotFindHost, .dnsLookupFailed, .timedOut])
-    func aLostLinkSendsAgainUnderTheSameRequestID(_ code: URLError.Code?) async throws {
+    @Test(arguments: [
+        RegistryQueryError(lost: .disconnected, machine: "Connection reset by peer"),
+        POSIXError(.ECONNRESET),
+        URLError(.networkConnectionLost), URLError(.notConnectedToInternet), URLError(.cannotConnectToHost),
+        URLError(.cannotFindHost), URLError(.dnsLookupFailed), URLError(.timedOut)
+    ] as [any Error])
+    func aLostLinkSendsAgainUnderTheSameRequestID(_ error: any Error) async {
         let changes = changes()
         complete(changes)
-        if let code {
-            await machine.fail(URLError(code))
-        } else {
-            await machine.fail(RegistryQueryError(ServerLink.disconnected))
-        }
+        await machine.fail(error)
         // The change sends again only after it marked the link lost.
         await machine.nextSend()
         #expect(changes.link == .blip)
@@ -573,6 +619,30 @@ struct PendingChangesTests {
         #expect(newer.yields(to: newer.failed(.machine("offline"))))
     }
 
+    @Test(arguments: [nil, "database is locked"] as [String?])
+    func noticeHoldRestartsExpiryOnlyForTheCurrentEvent(diagnostic: String?) {
+        let first = Notice("Save failed", machine: diagnostic)
+        notices.post(first)
+        notices.setHeld(true, for: first.id)
+        notices.expire(notices.posted)
+        #expect(notices.current?.id == first.id)
+
+        let next = Notice("Edit failed", machine: diagnostic)
+        notices.post(next)
+        let posted = notices.posted
+        notices.setHeld(true, for: next.id)
+        notices.setHeld(false, for: first.id)
+        #expect(notices.posted == posted)
+        notices.expire(posted)
+        #expect(notices.current?.id == next.id)
+
+        notices.setHeld(false, for: next.id)
+        notices.expire(posted)
+        #expect(notices.current?.id == next.id)
+        notices.expire(notices.posted)
+        #expect(notices.current == nil)
+    }
+
     @Test func aNewEventReplacesTheLastAndARefreshedOneRestarts() {
         let center = NoticeCenter()
         center.post(Notice("LOO-5 completed"))
@@ -587,28 +657,33 @@ struct PendingChangesTests {
 
     @Test func aReadPostsOnlyWhenItTurnsIntoAFailureOverALiveLink() {
         let center = NoticeCenter()
-        center.read("sessions", "Sessions", from: nil, to: "offline", link: .blip)
+        let offline = FailureText.sentence("offline", machine: "socket: EOF")
+        let stillOffline = FailureText.sentence("still offline")
+        center.read("sessions", "Sessions", from: nil, to: offline, link: .blip)
         #expect(center.current == nil)
-        center.read("sessions", "Sessions", from: nil, to: "offline", link: .connected)
+        center.read("sessions", "Sessions", from: nil, to: offline, link: .connected)
         #expect(center.current?.text == "Sessions couldn't be read: offline")
+        #expect(center.current?.machine == "socket: EOF")
         let posted = center.posted
-        center.read("sessions", "Sessions", from: "offline", to: "still offline", link: .connected)
+        center.read("sessions", "Sessions", from: offline, to: stillOffline, link: .connected)
         #expect(center.posted == posted)
-        center.read("sessions", "Sessions", from: "still offline", to: nil, link: .connected)
+        center.read("sessions", "Sessions", from: stillOffline, to: nil, link: .connected)
         #expect(center.current == nil)
     }
 
     @Test func aFailureThatOutlastsALostLinkPostsOnceItReturns() {
         let center = NoticeCenter()
-        center.read("sessions", "Sessions", from: nil, to: "offline", link: .away)
-        center.read("sessions", "Sessions", from: "offline", to: "offline", link: .away)
+        let offline = FailureText.sentence("offline", machine: "socket: EOF")
+        let stillOffline = FailureText.sentence("still offline")
+        center.read("sessions", "Sessions", from: nil, to: offline, link: .away)
+        center.read("sessions", "Sessions", from: offline, to: offline, link: .away)
         #expect(center.current == nil)
-        center.read("sessions", "Sessions", from: "offline", to: "still offline", link: .connected)
+        center.read("sessions", "Sessions", from: offline, to: stillOffline, link: .connected)
         #expect(center.current?.text == "Sessions couldn't be read: still offline")
         let posted = center.posted
-        center.read("sessions", "Sessions", from: "still offline", to: "still offline", link: .connected)
+        center.read("sessions", "Sessions", from: stillOffline, to: stillOffline, link: .connected)
         #expect(center.posted == posted)
-        center.read("sessions", "Sessions", from: "still offline", to: nil, link: .connected)
+        center.read("sessions", "Sessions", from: stillOffline, to: nil, link: .connected)
         #expect(center.current == nil)
         center.read("sessions", "Sessions", from: nil, to: nil, link: .connected)
         #expect(center.posted == posted)

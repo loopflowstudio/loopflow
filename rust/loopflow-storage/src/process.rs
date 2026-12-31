@@ -1,7 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use loopflow_model::durable::TaskId;
-use loopflow_model::id::{AgentProcessId, LfProcessId, LfSessionId, TraceId};
+use loopflow_model::id::{AgentProcessId, LfProcessId, LfSessionId, TraceId, WorkId};
 
 /// One recorded lf process. Unknown historical caller and exit evidence stays absent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -269,7 +268,7 @@ pub enum Departure {
     Terminal { to: Option<String> },
     Machine {
         machine: loopflow_model::durable::MachineId,
-        task: Option<TaskId>,
+        task: Option<WorkId>,
     },
 }
 

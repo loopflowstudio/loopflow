@@ -7,6 +7,39 @@ import Testing
 
 @Suite(.serialized)
 struct ServerClientTests {
+    @Test(arguments: LinkLoss.allCases)
+    func linkLossDependsOnTheCauseEvenWithDiagnostics(_ loss: LinkLoss) {
+        let plain = RegistryQueryError(lost: loss)
+        let detailed = RegistryQueryError(lost: loss, machine: "Connection reset by peer")
+        #expect(plain.loss == loss)
+        #expect(detailed.loss == loss)
+        #expect(plain.message == loss.sentence)
+        #expect(detailed.failure == .sentence(loss.sentence, machine: "Connection reset by peer"))
+        #expect(ServerLink.lostLink(plain))
+        #expect(ServerLink.lostLink(detailed))
+        #expect(!ServerLink.lostLink(RegistryQueryError(loss.sentence)))
+        #expect(!ServerLink.lostLink(RegistryQueryError(machine: loss.sentence)))
+        #expect(!ServerLink.lostLink(RegistryQueryError(failure: plain.failure)))
+    }
+
+    @Test func linkLossExcludesClientCloseAndServerReplies() {
+        #expect(!ServerLink.lostLink(RegistryQueryError(ServerLink.closed)))
+        #expect(!ServerLink.lostLink(ServerError(code: "unavailable", failure: .sentence(LinkLoss.disconnected.sentence), data: .null)))
+    }
+
+    @Test func expiredTransferReportsTheTimeoutThatClosedTheCarrier() async throws {
+        let peer = try ServerPeer()
+        let carrier = try await ServerEndpoint.unix(path: peer.path).ticketed()
+        peer.stall()
+        await #expect {
+            try await ServerLink.bounded(.zero, carrier, expired: .unanswered) {
+                guard try await carrier.receive() != nil else { throw RegistryQueryError(lost: .disconnected) }
+            }
+        } throws: { error in
+            (error as? RegistryQueryError)?.loss == .unanswered
+        }
+    }
+
     @Test func reopeningRepositoriesSharesOnlyThePendingAgentDiscovery() async throws {
         let peer = try ServerPeer()
         let requests = Mutex(0)
@@ -50,7 +83,7 @@ struct ServerClientTests {
         let transport = LiveWorkTransport(location: location)
         var fleet = transport.observeFleet().makeAsyncIterator()
         #expect(try await fleet.next()?.failure?.machine?.contains("Offline at launch") == true)
-        #expect(try await fleet.next()?.failure == .sentence(ServerLink.disconnected))
+        #expect(try await fleet.next()?.failure == .sentence(LinkLoss.disconnected.sentence))
         let baseline = try loadFixtureData("contract_fleet_known.json")
         first.serve { message, respond in
             if message["type"] as? String == "mark" {
@@ -98,10 +131,10 @@ struct ServerClientTests {
         }
         defer { watch.cancel() }
         var frames = watch.updates.makeAsyncIterator()
-        #expect(try await frames.next()?.unavailable == .sentence(ServerLink.disconnected))
+        #expect(try await frames.next()?.unavailable == .sentence(LinkLoss.disconnected.sentence))
         #expect(try await frames.next()?.unavailable == .machine(POSIXError(.ECONNREFUSED).localizedDescription))
         #expect(try await frames.next()?.body == "current")
-        #expect(try await frames.next()?.unavailable == .sentence(ServerLink.disconnected))
+        #expect(try await frames.next()?.unavailable == .sentence(LinkLoss.disconnected.sentence))
         #expect(try await frames.next()?.body == "current")
         #expect(opens.get() == 4)
     }
@@ -118,7 +151,7 @@ struct ServerClientTests {
         refused.serve { message, respond in
             if message["type"] as? String == "subscribe" {
                 respond(["type": "error", "id": message["id"]!, "code": "unavailable",
-                         "message": "Refused by the owner", "data": NSNull(), "revisions": NSNull()])
+                         "machine": NSNull(), "sentence": "Refused by the owner", "data": NSNull(), "revisions": NSNull()])
             }
             return true
         }
@@ -133,13 +166,13 @@ struct ServerClientTests {
         }
         defer { watch.cancel() }
         var frames = watch.updates.makeAsyncIterator()
-        #expect(try await frames.next()?.unavailable == .sentence(ServerLink.unanswered))
+        #expect(try await frames.next()?.unavailable == .sentence(LinkLoss.unanswered.sentence))
         #expect(receivedSubscribe.get())
         do {
             _ = try await frames.next()
             Issue.record("Typed refusal did not end the watch")
         } catch let error as ServerError {
-            #expect(error.code == .unavailable && error.message == "Refused by the owner")
+            #expect(error.code == .unavailable && error.failure == .sentence("Refused by the owner"))
         }
         #expect(opens.get() == 2)
     }
@@ -152,7 +185,7 @@ struct ServerClientTests {
             guard message["type"] as? String == "subscribe" else { return true }
             if reason == "incompatible" {
                 respond(["type": "error", "id": NSNull(), "code": "incompatible",
-                         "message": "Upgrade needed", "data": NSNull(), "revisions": NSNull()])
+                         "machine": NSNull(), "sentence": "Upgrade needed", "data": NSNull(), "revisions": NSNull()])
             } else if reason == "bad DTO" {
                 respond(["type": "reading", "id": message["id"]!, "resume": "bad",
                          "frame": ["answers": NSNull(), "unavailable": NSNull(), "body": "not Work", "read_at": NSNull()]])
@@ -305,7 +338,7 @@ struct ServerClientTests {
             guard message["type"] as? String == "request" else { return true }
             if requests.increment() < 7 {
                 respond(["type": "error", "revisions": NSNull(), "id": message["id"]!, "code": "busy",
-                         "message": "server capacity reached; retry shortly",
+                         "machine": NSNull(), "sentence": "server capacity reached; retry shortly",
                          "data": ["limit": "retained_bytes", "max": 67108864]])
             } else {
                 _ = effects.increment()
@@ -348,7 +381,7 @@ struct ServerClientTests {
         let requests = Mutex(0)
         let target = SteerTarget.session(sessionId: "session_fixture")
         let change = ServedWrite.steerSend(target: target, body: "Check again", delivery: .afterTurn,
-                                           work: "task_fixture", machine: "studio")
+                                           work: WorkId("task_fixture"), machine: "studio")
         let expected = try JSONEncoder().encode(change)
         @Sendable func check(_ message: [String: Any]) {
             _ = requests.increment()
@@ -361,7 +394,7 @@ struct ServerClientTests {
             peer.serve { retry, respond in
                 check(retry)
                 respond(["type": "error", "revisions": NSNull(), "id": retry["id"]!, "code": code,
-                         "message": "Could not confirm delivery", "data": NSNull()])
+                         "machine": NSNull(), "sentence": "Could not confirm delivery", "data": NSNull()])
                 return false
             }
             return false
@@ -371,8 +404,13 @@ struct ServerClientTests {
             _ = try await transport.sendSteer("Check again", to: target, task: WorkId("task_fixture"), on: "studio",
                                                delivery: .afterTurn, requestID: "retry-steer")
             Issue.record("An unknown outcome was reported as saved")
-        } catch let error as ServerError {
-            #expect(error.code == .outcomeUnknown)
+        } catch {
+            #expect(error.leavesWriteUnconfirmed)
+            if code == "outcome_unknown" {
+                #expect((error as? ServerError)?.code == .outcomeUnknown)
+            } else {
+                #expect(error is UnconfirmedWrite)
+            }
         }
         #expect(requests.get() == 2)
     }
@@ -385,7 +423,7 @@ struct ServerClientTests {
             guard message["type"] as? String == "request" else { return true }
             _ = effects.increment()
             respond(["type": "error", "revisions": NSNull(), "id": message["id"]!, "code": code,
-                     "message": "reply could not be delivered", "data": ["limit": "retained_bytes"]])
+                     "machine": NSNull(), "sentence": "reply could not be delivered", "data": ["limit": "retained_bytes"]])
             return true
         }
         do {
@@ -398,12 +436,15 @@ struct ServerClientTests {
     @Test(arguments: [true, false])
     func aRequestTheServerCannotParseNamesBothBuilds(parse: Bool) async throws {
         let peer = try ServerPeer()
-        // What a 0.16.0 server answers for `config.theme` without `path`, or for an operation it lacks.
-        let refusal = parse ? "config.theme: missing field `path`" : "this server has no operation `config.theme`; update the selected installation"
+        // A malformed request and an unknown operation both identify the kind.
+        let diagnostic = "config.theme: missing field `path`"
+        let instruction = "this server has no operation config.theme; update the selected installation"
+        let refusal = parse ? FailureText.machine(diagnostic) : .sentence(instruction)
         peer.serve { message, respond in
             guard message["type"] as? String == "request" else { return true }
             respond(["type": "error", "revisions": NSNull(), "id": message["id"]!, "code": "invalid",
-                     "message": refusal, "data": ["kind": "config.theme"]])
+                     "sentence": refusal.sentence as Any, "machine": refusal.machine as Any,
+                     "data": ["kind": "config.theme"]])
             return true
         }
         do {
@@ -411,9 +452,8 @@ struct ServerClientTests {
             Issue.record("A refused request succeeded")
         } catch {
             let client = "\(LaunchJournal.appVersion)+\(DesktopLog.sourceRevision)"
-            #expect(error.localizedDescription == (parse
-                ? "The server (test) can't read what this Loopflow (\(client)) asked. Update the older one."
-                : refusal))
+            let guidance = "The server (test) can't read what this Loopflow (\(client)) asked. Update the older one."
+            #expect(FailureText(error) == (parse ? .sentence(guidance, machine: diagnostic) : refusal))
         }
     }
 
@@ -486,7 +526,7 @@ struct ServerClientTests {
             } else {
                 refused.set(true)
                 respond(["type": "error", "revisions": NSNull(), "id": message["id"]!, "code": "conflict",
-                         "message": "Dashboard changed; read it again before editing", "data": NSNull()])
+                         "machine": NSNull(), "sentence": "Dashboard changed; read it again before editing", "data": NSNull()])
             }
             return true
         }
@@ -516,10 +556,11 @@ struct ServerClientTests {
         let link = try await ServerLink.open(.unix(path: peer.path))
         let query = RegistryQuery.served(readDeadline: .milliseconds(20)) { link }
         do {
-            _ = try await query.repositoryPath("repo_fixture")
+            _ = try await query.repositoryPath(WorkId("repo_fixture"))
             Issue.record("An unanswered read returned")
         } catch {
-            #expect(error.localizedDescription == ServerLink.unanswered)
+            #expect(error.localizedDescription == LinkLoss.unanswered.sentence)
+            #expect(ServerLink.lostLink(error))
         }
         #expect(try await query.customizeGraph("code", cwd: "/r") == "/r/.lf/graphs/code.yaml")
         await link.close()
@@ -540,6 +581,7 @@ struct ServerClientTests {
                 Issue.record("A request outlived its connection")
             } catch {
                 #expect(error.localizedDescription.contains("Server disconnected"))
+                #expect(ServerLink.lostLink(error))
             }
         }
         peer.serve { message, respond in
@@ -548,7 +590,7 @@ struct ServerClientTests {
             }
             return true
         }
-        #expect(try await ServerClient.read(.repoPath(id: "repo_1"), location: peer.location).decode(String.self) == "/src/again")
+        #expect(try await ServerClient.read(.repoPath(id: WorkId("repo_1")), location: peer.location).decode(String.self) == "/src/again")
     }
 
     @Test func disconnectedWatchResumesItsBaselineAndNewestConfirmation() async throws {
@@ -591,7 +633,7 @@ struct ServerClientTests {
         // Only the newest confirmation needs replay; it answers every earlier request.
         for id in UInt64(1)...100 { subscription.checkpoint(id) }
         let outage = try #require(try await frames.next())
-        #expect(outage.unavailable == .sentence(ServerLink.disconnected))
+        #expect(outage.unavailable == .sentence(LinkLoss.disconnected.sentence))
         let confirmed = try #require(try await frames.next())
         #expect(confirmed.body == "confirmed")
         #expect(confirmed.answers == 100)
@@ -610,7 +652,7 @@ struct ServerClientTests {
         let attempts = Mutex(0)
         let subscription = ServerLink.subscribe(.workLs()) {
             switch attempts.increment() {
-            case 2, 3: throw ServerWatchUnavailable(.sentence(ServerLink.disconnected))
+            case 2, 3: throw ServerWatchUnavailable(.sentence(LinkLoss.disconnected.sentence))
             default: return try await ServerLink.open(.unix(path: peer.path))
             }
         }.frames(String.self)
@@ -640,7 +682,7 @@ struct ServerClientTests {
         #expect(baseline.body == "baseline")
         #expect(baseline.answers == nil)
         let outage = try #require(try await frames.next())
-        #expect(outage.unavailable == .sentence(ServerLink.disconnected))
+        #expect(outage.unavailable == .sentence(LinkLoss.disconnected.sentence))
         let confirmed = try #require(try await frames.next())
         #expect(confirmed.body == "baseline")
         #expect(confirmed.answers == 0)
@@ -657,7 +699,8 @@ struct ServerClientTests {
             _ = try await ServerClient.read(.machineLs, location: peer.location)
             Issue.record("A stalled handshake produced a reading")
         } catch {
-            #expect(error.localizedDescription == "Loopflow server did not answer within 10s; check `lf server status`")
+            #expect(error.localizedDescription == "Loopflow server did not answer within 10s; check lf server status")
+            #expect(ServerLink.lostLink(error))
         }
         let elapsed = Date().timeIntervalSince(started)
         #expect(elapsed >= 9 && elapsed < 20, "waited \(elapsed)s")
@@ -667,7 +710,7 @@ struct ServerClientTests {
             }
             return true
         }
-        #expect(try await ServerClient.read(.repoPath(id: "repo_1"), location: peer.location).decode(String.self) == "/src/after-stall")
+        #expect(try await ServerClient.read(.repoPath(id: WorkId("repo_1")), location: peer.location).decode(String.self) == "/src/after-stall")
     }
 
     @Test func delayedBulkReadingKeepsItsPlaceWithoutBlockingOtherRequests() async throws {
@@ -731,7 +774,7 @@ struct ServerClientTests {
             }
             return true
         }
-        #expect(try await ServerClient.read(.repoPath(id: "repo_1"), location: peer.location).decode(String.self) == big)
+        #expect(try await ServerClient.read(.repoPath(id: WorkId("repo_1")), location: peer.location).decode(String.self) == big)
         let output = try await ServerClient.configuration(.configTheme(value: big), location: peer.location)
         #expect(try output.decode(Int.self) == big.utf8.count)
     }
@@ -745,7 +788,7 @@ struct ServerClientTests {
             return true
         }
         do {
-            _ = try await ServerClient.read(.repoPath(id: "repo_1"), location: peer.location)
+            _ = try await ServerClient.read(.repoPath(id: WorkId("repo_1")), location: peer.location)
             Issue.record("An oversized response bypassed the control connection's limit")
         } catch { #expect(error is RegistryQueryError) }
     }
@@ -762,7 +805,7 @@ struct ServerClientTests {
             case "repo.path": result = "/repo"
             case "flow.customize": result = ["path": "/repo/code.yaml"]
             default:
-                respond(["type": "error", "id": id, "code": "invalid", "message": "Unknown operation: \(kind)",
+                respond(["type": "error", "id": id, "code": "invalid", "machine": NSNull(), "sentence": "Unknown operation: \(kind)",
                          "data": ["kind": kind], "revisions": NSNull()])
                 return true
             }
@@ -779,13 +822,13 @@ struct ServerClientTests {
             #expect(error.localizedDescription == "This Loopflow (\(client)) can't read what the server (test) sent. (missing works at root)")
         }
         do {
-            _ = try await query.workProof(work: "task_fixture")
+            _ = try await query.workProof(work: WorkId("task_fixture"))
             Issue.record("The older peer accepted an unknown operation")
         } catch let error as ServerError {
             #expect(error.code == .invalid)
-            #expect(error.message.contains("work.proof"))
+            #expect(error.failure.sentence?.contains("work.proof") == true)
         }
-        #expect(try await query.repositoryPath("repo_fixture") == "/repo")
+        #expect(try await query.repositoryPath(WorkId("repo_fixture")) == "/repo")
         #expect(try await query.customizeGraph("code", cwd: "/repo") == "/repo/code.yaml")
     }
 
@@ -804,7 +847,7 @@ struct ServerClientTests {
                 #expect(message["mark"] as? Int == 4)
                 let id = subscriptionID.get()!
                 respond(["type": "reading", "id": id, "resume": "fixture-checkpoint", "frame": ["read_at": NSNull(), "answers": 4, "unavailable": "gone", "body": NSNull()]])
-                respond(["type": "error", "revisions": NSNull(), "id": id, "code": "unavailable", "message": "gone", "data": NSNull()])
+                respond(["type": "error", "revisions": NSNull(), "id": id, "code": "unavailable", "machine": NSNull(), "sentence": "gone", "data": NSNull()])
             case ("request", _):
                 respond(["type": "response", "revisions": NSNull(), "id": message["id"]!, "trace_id": "trace", "result": "still here"])
             default: break
@@ -826,7 +869,7 @@ struct ServerClientTests {
             #expect(error.localizedDescription == "gone")
         }
         // The connection outlives the subscription.
-        #expect(try await ServerClient.read(.repoPath(id: "repo_1"), location: peer.location).decode(String.self) == "still here")
+        #expect(try await ServerClient.read(.repoPath(id: WorkId("repo_1")), location: peer.location).decode(String.self) == "still here")
         subscription.cancel()
     }
 
@@ -854,7 +897,7 @@ struct ServerClientTests {
         await #expect {
             try await location.path()
         } throws: { error in
-            error.localizedDescription == "Loopflow's server isn't running. Open Loopflow, or run `lf install server`. Connection refused"
+            error.localizedDescription == "Loopflow's server isn't running. Open Loopflow, or run lf install server. Connection refused"
         }
         #expect(try await location.path() == "/fixture")
     }
@@ -942,7 +985,7 @@ struct ServerClientTests {
                          "result": ["id": workID, "sync": ["actions": []]]])
             } else {
                 respond(["type": "error", "revisions": NSNull(), "id": message["id"]!, "code": "invalid",
-                         "message": "bad operation", "data": NSNull()])
+                         "sentence": NSNull(), "machine": "bad operation", "data": NSNull()])
             }
             return true
         }
@@ -957,7 +1000,7 @@ struct ServerClientTests {
             _ = try await ServerClient.rawOperation(.object(["kind": .string("unknown.op")]), location: peer.location)
             Issue.record("Expected ServerError")
         } catch let error as ServerError {
-            #expect(error.code == .invalid && error.message == "bad operation")
+            #expect(error.code == .invalid && error.failure == .machine("bad operation"))
         }
     }
 }

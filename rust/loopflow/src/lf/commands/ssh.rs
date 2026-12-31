@@ -11,8 +11,9 @@ use loopflow_execution::machine::ssh::{
     REPO_ID_ENV,
 };
 use loopflow_execution::machine::ssh::{run_ssh, ssh_argv};
-use loopflow_execution::machine::task::resolve_task_source;
+use loopflow_execution::machine::task;
 use loopflow_execution::ops::session::SessionRecord;
+use loopflow_execution::ops::task::remote::TaskSource;
 use loopflow_model::durable::{Machine, RepositoryId};
 use std::io::IsTerminal;
 
@@ -129,10 +130,6 @@ pub(super) fn run_with_io(
         None if cli.remote_repo.is_some() => None,
         None => super::work_route::resolve(cli)?,
     };
-    let mut source_task = work_route
-        .as_ref()
-        .map(|route| route.task_id.as_str())
-        .or(cli.task.as_deref());
     if let (
         Some(forwarded),
         Some(route),
@@ -143,14 +140,13 @@ pub(super) fn run_with_io(
     {
         let scratch = loopflow_execution::ops::task::remote::launch_scratch(route)?;
         if !scratch.is_empty() {
-            source_task = Some(route.task_id.as_str());
             forwarded.carry_task_scratch(scratch);
         }
     }
     let source = if preview || resident_operation || cli.remote_repo.is_some() {
         None
     } else {
-        loopflow_execution::runtime::block_on(resolve_task_source(source_task))?
+        forwarded_source(work_route.as_ref(), cli.task.as_deref())?
     };
     let owner = work_route.as_ref().filter(|route| {
         routed && route.machine_id.as_str() == target && route.source == TaskExecutionSource::Owner
@@ -175,15 +171,15 @@ pub(super) fn run_with_io(
         .filter(|route| route.machine_id != target.id)
     {
         // `resume --work X` continues the Task on M, so the Task moves there first.
-        let Some(task) = super::work_route::resumed_task(cli).filter(|_| !preview) else {
+        if preview || !super::work_route::resumes_task(cli) {
             return Err(anyhow!(
                 "Work is owned on Machine {}, not {}; use `lf work move <work> --machine <machine>` to move it",
                 route.machine_id,
                 target.id
             ));
-        };
+        }
         loopflow_execution::ops::work_move::move_task(
-            task,
+            &route.task_id,
             target.id.as_str(),
             None,
             super::write::continue_work,
@@ -198,7 +194,7 @@ pub(super) fn run_with_io(
     {
         Some(repository) => Some(repository),
         None if cli.remote_repo.is_some() => None,
-        None => loopflow_execution::machine::task::current_repository(directory)?,
+        None => task::current_repository(directory)?,
     };
     // An explicit launch on the hub can need a Task this Machine just saved.
     if launching && !routed && source.is_some() {
@@ -230,7 +226,7 @@ pub(super) fn run_with_io(
     cmd.extend(if preview {
         lf_args.to_vec()
     } else {
-        loopflow_execution::machine::task::resident_args(
+        task::resident_args(
             lf_args,
             cli.work.as_deref(),
             work_route
@@ -367,6 +363,23 @@ pub(super) fn run_with_io(
             unfocused,
         ),
         None => run_ssh(&target.route, forward_agent, &preamble),
+    }
+}
+
+fn forwarded_source(
+    route: Option<&TaskExecutionRoute>,
+    selector: Option<&str>,
+) -> anyhow::Result<Option<TaskSource>> {
+    let source = |work| loopflow_execution::runtime::block_on(task::task_source(work));
+    if let Some(route) = route {
+        return source(&route.task_id);
+    }
+    let Some(selector) = selector else {
+        return Ok(None);
+    };
+    match super::work_route::local_work(selector)? {
+        Some(work) => source(&work),
+        None => Ok(None),
     }
 }
 
@@ -550,7 +563,8 @@ mod tests {
     use super::{localize_remote_session, localize_remote_sessions};
     use loopflow_execution::durable::{TaskExecutionRoute, TaskExecutionSource};
     use loopflow_execution::machine::task::resident_args;
-    use loopflow_model::durable::{Machine, MachineId, RepositoryId, TaskId};
+    use loopflow_model::durable::{Machine, MachineId, RepositoryId};
+    use loopflow_model::id::WorkId;
     use serde_json::json;
 
     fn mini() -> Machine {
@@ -565,12 +579,54 @@ mod tests {
 
     fn route_on(machine: &Machine) -> TaskExecutionRoute {
         TaskExecutionRoute {
-            task_id: TaskId::new(),
+            task_id: WorkId::new(),
             checkout: None,
-            repository_id: RepositoryId::from_raw("github.com/acme/app"),
+            repository_id: RepositoryId::new(),
             machine_id: machine.id.clone(),
             source: TaskExecutionSource::Owner,
         }
+    }
+
+    #[test]
+    fn forwarding_resolves_local_labels_only_without_a_route() {
+        use super::forwarded_source;
+        use crate::lf::commands::work_route::addressed_work;
+        use loopflow_execution::test_support::register_task_without_pr;
+        use loopflow_test_support::TestRepo;
+
+        let ledger = loopflow_execution::journal::TestLedgerGuard::new();
+        let register = |repo: &TestRepo| {
+            register_task_without_pr(ledger.home(), repo.path(), "main", &repo.head_sha()).task
+        };
+        let repo = TestRepo::new();
+        let first = register(&repo);
+        repo.create_file("pending.txt", "local edits");
+        let label = &first.identifier;
+        assert!(forwarded_source(None, Some("UNKNOWN-1")).unwrap().is_none());
+        let error = forwarded_source(None, Some(label)).unwrap_err().to_string();
+        assert!(error.contains("commit and push"), "{error}");
+
+        let other = TestRepo::new();
+        let second = register(&other);
+        assert_eq!(second.identifier, *label);
+        for error in [
+            addressed_work(label).unwrap_err(),
+            forwarded_source(None, Some(label)).unwrap_err(),
+        ] {
+            assert!(
+                error.to_string().contains("multiple stable Tasks"),
+                "{error}"
+            );
+        }
+        for id in [&first.id, &second.id] {
+            assert_eq!(&addressed_work(id.as_str()).unwrap(), id);
+        }
+        let mut route = route_on(&mini());
+        route.task_id = second.id;
+        let source = forwarded_source(Some(&route), Some(label))
+            .unwrap()
+            .unwrap();
+        assert_eq!(source.task_id, route.task_id);
     }
 
     fn remote_record(peer_task: &str) -> serde_json::Value {
@@ -676,7 +732,7 @@ mod tests {
             "--work", "LOO-427", "skill", "debug", "--", "--work", "literal",
         ]
         .map(str::to_owned);
-        let task = TaskId::new();
+        let task = WorkId::new();
         assert_eq!(resident_args(&args, Some("LOO-427"), None), args);
         assert_eq!(
             resident_args(&args, Some("LOO-427"), Some(&task)),

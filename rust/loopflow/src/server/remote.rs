@@ -962,7 +962,7 @@ mod tests {
                     matches!(&answer, ServerMessage::Error {
                     id: Some(of),
                     code: loopflow_execution::engine::ErrorCode::Invalid,
-                    message, ..
+                    sentence: Some(message), ..
                 } if of == id && message.contains("over SSH")),
                     "{answer:?}"
                 );
@@ -1029,7 +1029,7 @@ mod tests {
                 let answer = receive(&mut client).await.unwrap();
                 assert!(
                     matches!(&answer, ServerMessage::Error {
-                    code: ErrorCode::Invalid, message, ..
+                    code: ErrorCode::Invalid, sentence: Some(message), ..
                 } if message.contains("over SSH")),
                     "{answer:?}"
                 );
@@ -1082,7 +1082,7 @@ mod tests {
                 let answer = receive(&mut client).await.unwrap();
                 assert!(
                     matches!(&answer, ServerMessage::Error {
-                    id: Some(answered), code: ErrorCode::Invalid, message, ..
+                    id: Some(answered), code: ErrorCode::Invalid, sentence: Some(message), ..
                 } if answered == id && message.contains("over SSH")),
                     "{answer:?}"
                 );

@@ -2,8 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
-use loopflow_model::durable::{RepositoryId, TaskId};
-use loopflow_model::id::WorkspaceId;
+use loopflow_model::durable::RepositoryId;
+use loopflow_model::id::{WorkId, WorkspaceId};
 use loopflow_model::plan::{PublishedPrPhase, PublishedPullRequest, WorkValue as Edit};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use time::OffsetDateTime;
@@ -20,12 +20,12 @@ use crate::{StoreError, StoreResult};
 #[derive(Debug, Clone)]
 pub struct WorkspaceRecord {
     pub id: WorkspaceId,
-    pub work_id: Option<TaskId>,
+    pub work_id: Option<WorkId>,
     pub repo_id: RepositoryId,
     pub path: PathBuf,
     pub branch: String,
     pub base_commit: String,
-    pub stack_parent_work_id: Option<TaskId>,
+    pub stack_parent_work_id: Option<WorkId>,
     pub stack_parent_branch: Option<String>,
     pub ended_at: Option<i64>,
 }
@@ -95,12 +95,12 @@ fn path_key(path: &Path) -> std::borrow::Cow<'_, str> {
 fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<WorkspaceRecord> {
     Ok(WorkspaceRecord {
         id: WorkspaceId::from_raw(r.get::<_, String>(0)?),
-        work_id: r.get::<_, Option<String>>(1)?.map(TaskId::from_raw),
-        repo_id: RepositoryId::from_raw(r.get::<_, String>(2)?),
+        work_id: r.get(1)?,
+        repo_id: r.get(2)?,
         path: PathBuf::from(r.get::<_, String>(3)?),
         branch: r.get(4)?,
         base_commit: r.get(5)?,
-        stack_parent_work_id: r.get::<_, Option<String>>(6)?.map(TaskId::from_raw),
+        stack_parent_work_id: r.get(6)?,
         stack_parent_branch: r.get(7)?,
         ended_at: r.get(8)?,
     })
@@ -132,7 +132,7 @@ pub(super) fn live_workspace_in(
 /// Live Workspaces of a single Work.
 pub(super) fn live_workspaces_in(
     conn: &Connection,
-    work: &TaskId,
+    work: &WorkId,
 ) -> StoreResult<Vec<WorkspaceRecord>> {
     let mut query = conn.prepare_cached(&format!(
         "SELECT {COLUMNS} FROM workspaces WHERE ended_at IS NULL AND work_id=?1 ORDER BY id"
@@ -162,7 +162,7 @@ fn workspace_pr_in(conn: &Connection, id: &WorkspaceId) -> StoreResult<Option<Cu
         .optional()?)
 }
 
-fn task_workspace_id(conn: &Connection, task_id: &TaskId) -> StoreResult<WorkspaceId> {
+fn task_workspace_id(conn: &Connection, task_id: &WorkId) -> StoreResult<WorkspaceId> {
     conn.query_row(
         "SELECT id FROM workspaces WHERE work_id=?1 AND ended_at IS NULL
             AND repo_id=(SELECT repository_id FROM tasks WHERE id=?1)",
@@ -224,7 +224,7 @@ impl SqliteStore {
 
     pub fn live_task_workspace(
         &self,
-        task: &TaskId,
+        task: &WorkId,
         repo: &RepositoryId,
     ) -> StoreResult<Option<WorkspaceRecord>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
@@ -319,7 +319,7 @@ impl SqliteStore {
     pub fn reserve_workspace_pr(&self, id: &WorkspaceId, now: OffsetDateTime) -> StoreResult<()> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let owner: Option<String> = tx
+        let owner: Option<WorkId> = tx
             .query_row(
                 "SELECT work_id FROM workspaces WHERE id=?1 AND ended_at IS NULL",
                 [id.as_str()],
@@ -362,7 +362,6 @@ impl SqliteStore {
         }
         let sequence = match owner {
             Some(owner) => {
-                let owner = TaskId::from_raw(owner);
                 let archived = tx.execute(
                     "UPDATE pull_requests SET historical=1 WHERE task_id=?1 AND historical=0
                         AND (merge_commit IS NOT NULL OR abandoned_at IS NOT NULL)",
@@ -416,7 +415,7 @@ impl SqliteStore {
                     Ok((
                         row.get::<_, String>(0)?,
                         row.get(1)?,
-                        row.get::<_, Option<String>>(2)?,
+                        row.get::<_, Option<WorkId>>(2)?,
                     ))
                 },
             )
@@ -430,7 +429,7 @@ impl SqliteStore {
         if let Some(owner) = owner.filter(|_| opened) {
             write_published_pr(
                 &tx,
-                &TaskId::from_raw(owner),
+                &owner,
                 PublishedPullRequest {
                     merged_at: None,
                     number: github.number,
@@ -571,7 +570,7 @@ pub fn read_placement_registration(
 impl SqliteStore {
     pub fn sync_task_placement(
         &self,
-        task_id: &TaskId,
+        task_id: &WorkId,
         new_base: &str,
         parent_pr_id: Option<&TaskPrId>,
         updated_at: OffsetDateTime,
@@ -704,12 +703,12 @@ impl SqliteStore {
         Ok(())
     }
 
-    pub fn next_task_pr_sequence(&self, task: &TaskId) -> StoreResult<u32> {
+    pub fn next_task_pr_sequence(&self, task: &WorkId) -> StoreResult<u32> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         next_task_pr_sequence_in(&conn, task)
     }
 
-    pub fn task_prs(&self, task_id: &TaskId) -> StoreResult<Vec<TaskPr>> {
+    pub fn task_prs(&self, task_id: &WorkId) -> StoreResult<Vec<TaskPr>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut statement = conn.prepare(&format!(
             "{TASK_PR_COLUMNS} WHERE task_id=?1 ORDER BY sequence"
@@ -738,7 +737,7 @@ impl SqliteStore {
         Ok(Some(parent))
     }
 
-    pub fn active_task_pr(&self, task_id: &TaskId) -> StoreResult<Option<TaskPr>> {
+    pub fn active_task_pr(&self, task_id: &WorkId) -> StoreResult<Option<TaskPr>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         active_task_pr_on(&conn, task_id)
     }
@@ -860,7 +859,7 @@ pub(super) fn validate_task_pr(pr: &TaskPr) -> StoreResult<()> {
         .map_err(|error| StoreError::InvalidData(error.to_string()))
 }
 
-pub(super) fn release_task_workspace_in(tx: &Connection, task: &TaskId) -> StoreResult<()> {
+pub(super) fn release_task_workspace_in(tx: &Connection, task: &WorkId) -> StoreResult<()> {
     let id = [task.as_str()];
     tx.execute(
         "UPDATE workspaces SET ended_at=unixepoch() WHERE work_id=?1 AND ended_at IS NULL",
@@ -874,7 +873,7 @@ pub(super) fn release_task_workspace_in(tx: &Connection, task: &TaskId) -> Store
     Ok(())
 }
 
-pub(super) fn archive_abandoned_prs(conn: &Connection, task: &TaskId) -> StoreResult<()> {
+pub(super) fn archive_abandoned_prs(conn: &Connection, task: &WorkId) -> StoreResult<()> {
     conn.execute(
         "UPDATE pull_requests SET historical=1
          WHERE task_id=?1 AND historical=0 AND abandoned_at IS NOT NULL",
@@ -920,7 +919,7 @@ pub(super) const TASK_PR_COLUMNS: &str = "SELECT
     merge_mode, merge_requested_at, merge_head_sha,
     pr_title, pr_body, pr_copy_head_sha, workspace_id
     FROM pull_requests";
-pub(super) fn next_task_pr_sequence_in(conn: &Connection, task: &TaskId) -> StoreResult<u32> {
+pub(super) fn next_task_pr_sequence_in(conn: &Connection, task: &WorkId) -> StoreResult<u32> {
     Ok(conn.query_row(
         "SELECT COALESCE(MAX(sequence),0)+1 FROM pull_requests WHERE task_id=?1",
         [task.as_str()],
@@ -960,7 +959,7 @@ fn publish_task_pr(conn: &Connection, pr: &TaskPr) -> StoreResult<()> {
 
 fn write_published_pr(
     conn: &Connection,
-    task: &TaskId,
+    task: &WorkId,
     pr: PublishedPullRequest,
 ) -> StoreResult<()> {
     planning_write::local(
@@ -1129,10 +1128,9 @@ pub(super) fn task_pr_on(conn: &Connection, pr_id: &TaskPrId) -> StoreResult<Opt
 pub(super) fn workspace_task_prs_in(
     conn: &Connection,
     ids: &str,
-) -> StoreResult<std::collections::HashMap<WorkspaceId, TaskPr>> {
-    let columns = TASK_PR_COLUMNS.replacen("task_id", "COALESCE(task_id,workspace_id)", 1);
+) -> StoreResult<std::collections::HashMap<WorkspaceId, super::machine_state::WorkspacePr>> {
     let mut query = conn.prepare_cached(&format!(
-        "{columns} WHERE workspace_id IN (SELECT value FROM json_each(?1)) AND historical=0"
+        "{TASK_PR_COLUMNS} WHERE workspace_id IN (SELECT value FROM json_each(?1)) AND historical=0"
     ))?;
     let rows = query.query_map([ids], |row| {
         Ok((
@@ -1145,7 +1143,7 @@ pub(super) fn workspace_task_prs_in(
 
 pub(super) fn active_task_pr_on(
     conn: &Connection,
-    task_id: &TaskId,
+    task_id: &WorkId,
 ) -> StoreResult<Option<TaskPr>> {
     let query = format!(
         "{TASK_PR_COLUMNS}
@@ -1320,7 +1318,9 @@ fn read_merge_request(
     }
 }
 
-pub(super) fn map_task_pr_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<TaskPr> {
+pub(super) fn map_task_pr_row<Owner: rusqlite::types::FromSql>(
+    row: &rusqlite::Row<'_>,
+) -> rusqlite::Result<TaskPr<Owner>> {
     let publication_requested_at = row.get::<_, Option<i64>>(6)?;
     let ci_observation = row
         .get::<_, Option<String>>(14)?
@@ -1365,7 +1365,7 @@ pub(super) fn map_task_pr_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<TaskP
     };
     let pr = TaskPr {
         id: TaskPrId::from_raw(row.get::<_, String>(0)?),
-        task_id: TaskId::from_raw(row.get::<_, String>(1)?),
+        task_id: row.get(1)?,
         sequence: row.get::<_, i64>(2)? as u32,
         slug: row.get(3)?,
         branch: row.get(4)?,

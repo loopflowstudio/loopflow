@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 extension SteerReceipt {
-    public func chatReceipt(task: String?) -> ChatSteerReceipt {
+    public func chatReceipt(task: WorkId?) -> ChatSteerReceipt {
         ChatSteerReceipt(steerID: steerID, sentence: delivery.sentence, task: task)
     }
 }
@@ -11,9 +11,9 @@ public struct ChatSteerReceipt: Equatable, Sendable {
     public let steerID: String
     public fileprivate(set) var sentence: String
     /// The route of the saved write, including local steers restored on iPhone.
-    public let task: String?
+    public let task: WorkId?
 
-    public init(steerID: String, sentence: String, task: String? = nil) {
+    public init(steerID: String, sentence: String, task: WorkId? = nil) {
         self.steerID = steerID
         self.sentence = sentence
         self.task = task
@@ -58,6 +58,27 @@ public final class SessionChatModel {
         fileprivate var receipt: ChatSteerReceipt? {
             guard case .saved(let receipt) = state else { return nil }
             return receipt
+        }
+    }
+
+    struct SavedViewport {
+        let target: ChatTimelineTarget
+        let deltaY: CGFloat
+    }
+
+    struct TurnPatch: Equatable, Sendable {
+        let baseCommit: String
+        let headCommit: String?
+        let binary: Bool
+        let truncated: Bool
+        let files: [ReviewFile]
+
+        init(_ snapshot: TaskDiffSnapshot) {
+            baseCommit = snapshot.baseCommit
+            headCommit = snapshot.headCommit
+            binary = snapshot.binary
+            truncated = snapshot.truncated
+            files = ReviewDiff.parse(snapshot.patch).files
         }
     }
 
@@ -145,7 +166,7 @@ public final class SessionChatModel {
         didSet { if oldValue != lastVisibleKey { reportReadingPlace() } }
     }
     var restoringPlace: ChatItemKey?
-    @ObservationIgnored var chatViewport: (offset: CGFloat, contentSize: CGSize)?
+    @ObservationIgnored var chatViewport: SavedViewport?
     @ObservationIgnored var tuiEntry: (offset: Int, atBottom: Bool)?
     @ObservationIgnored private var localReadingSavedAt: Date?
     @ObservationIgnored private var lastReportedPlace: ChatItemKey?
@@ -158,6 +179,8 @@ public final class SessionChatModel {
     private(set) var disclosureRevision = UUID()
     private(set) var expandedKeys: Set<ChatItemKey> = []
     private var expandedWorkKeys: Set<ChatItemKey> = []
+    private(set) var turnDiffs = Reading<[SessionTurnDiff]>.loading
+    private(set) var openDiffs: [SessionTurnDiff.ID: Reading<TurnPatch>] = [:]
     @ObservationIgnored private var presentKeys: Set<ChatItemKey> = []
 
     private(set) var find: ChatFindState?
@@ -465,6 +488,36 @@ public final class SessionChatModel {
         disclose {
             if expandedKeys.remove(key) == nil { expandedKeys.insert(key) }
         }
+    }
+
+    func apply(turnDiffs next: Reading<[SessionTurnDiff]>) {
+        guard !next.isLoading else { return }
+        let resolved: Reading<[SessionTurnDiff]>
+        if let reason = next.failure, next.value == nil {
+            resolved = turnDiffs.failed(reason)
+        } else {
+            resolved = next
+        }
+        if resolved != turnDiffs { turnDiffs = resolved }
+
+        // An interval outside the loaded transcript page can still be open.
+        guard let intervals = next.current, !openDiffs.isEmpty else { return }
+        let retained = Set(intervals.map(\.id))
+        for id in openDiffs.keys where !retained.contains(id) {
+            openDiffs.removeValue(forKey: id)
+        }
+    }
+
+    func toggleExpanded(_ id: SessionTurnDiff.ID) {
+        disclose {
+            openDiffs[id] = openDiffs[id] == nil ? .loading : nil
+        }
+    }
+
+    func apply(_ patch: Reading<TurnPatch>, for id: SessionTurnDiff.ID) {
+        guard let existing = openDiffs[id] else { return }
+        let resolved = patch.failure.map(existing.failed) ?? patch
+        if resolved != existing { openDiffs[id] = resolved }
     }
 
     func isExpanded(_ burst: ChatTimelineProjection.WorkBurst) -> Bool {

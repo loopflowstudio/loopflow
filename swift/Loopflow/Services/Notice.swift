@@ -3,9 +3,7 @@ import Foundation
 import Observation
 import SwiftUI
 
-/// The one line that tells a person about something they did, or a read that
-/// failed: at most one action, gone after six seconds unless it is a condition
-/// (the Machine is away), which stays until it ends.
+/// An event or standing condition with optional diagnostic text and at most one action.
 public struct Notice: Identifiable {
     public enum Kind: Sendable { case event, condition }
 
@@ -26,14 +24,26 @@ public struct Notice: Identifiable {
     /// replacing it: one Notice per failing part, not one per failure.
     public let key: String
     public let text: String
+    public let machine: String?
     public let action: Action?
     public let kind: Kind
 
-    public init(_ text: String, key: String? = nil, action: Action? = nil, kind: Kind = .event) {
+    public init(_ text: String, machine: String? = nil, key: String? = nil, action: Action? = nil, kind: Kind = .event) {
         self.key = key ?? text
         self.text = text
+        self.machine = machine
         self.action = action
         self.kind = kind
+    }
+
+    public init(_ lead: String, failure: FailureText?, key: String? = nil, action: Action? = nil) {
+        self.init(FailureText.join(lead, failure?.sentence), machine: failure?.machine, key: key, action: action)
+    }
+
+    public static func write(_ subject: String, _ verb: String, unconfirmed: Bool, failure: FailureText?,
+                             key: String? = nil, action: Action? = nil) -> Notice {
+        let lead = unconfirmed ? "\(subject) may not have been \(verb)." : "\(subject) couldn't be \(verb)"
+        return Notice(lead, failure: failure, key: key, action: action)
     }
 }
 
@@ -46,9 +56,10 @@ public final class NoticeCenter {
     public static let eventLifetime = Duration.seconds(6)
 
     public private(set) var event: Notice?
+    @ObservationIgnored private var held = false
     /// Standing conditions, oldest first; one per key.
     public private(set) var conditions: [Notice] = []
-    /// Moves on every event posted, so a refreshed event restarts its six seconds.
+    /// Restarts the six seconds when an event is posted or a hold ends.
     public private(set) var posted = 0
 
     public init() {}
@@ -60,6 +71,7 @@ public final class NoticeCenter {
         switch notice.kind {
         case .event:
             event = notice
+            held = false
             posted += 1
         case .condition:
             if let index = conditions.firstIndex(where: { $0.key == notice.key }) {
@@ -82,7 +94,7 @@ public final class NoticeCenter {
     /// failure posts one event keyed by its part, and its return clears it. A lost
     /// link posts nothing: the away condition says it once. A part whose failure
     /// was held back then posts its first failing reading once the link is back.
-    public func read(_ part: String, _ what: String, from previous: String?, to next: String?,
+    public func read(_ part: String, _ what: String, from previous: FailureText?, to next: FailureText?,
                      link: PendingChanges.Link, action: Notice.Action? = nil) {
         let key = "read-\(part)"
         guard let reason = next else {
@@ -96,7 +108,7 @@ public final class NoticeCenter {
             return
         }
         heldFailures.remove(part)
-        post(Notice("\(what) couldn't be read: \(reason)", key: key, action: action))
+        post(Notice("\(what) couldn't be read", failure: reason, key: key, action: action))
     }
 
     /// Read failures held back while the Machine was away or explaining a refused write.
@@ -111,14 +123,20 @@ public final class NoticeCenter {
         }
     }
 
+    func setHeld(_ holding: Bool, for id: UUID) {
+        guard event?.id == id, held != holding else { return }
+        held = holding
+        if !holding { posted += 1 }
+    }
+
     /// What the overlay runs after showing an event for its lifetime.
     func expire(_ posted: Int) {
-        guard posted == self.posted else { return }
+        guard posted == self.posted, !held else { return }
         event = nil
     }
 }
 
-/// The overlay at the bottom of a window: one line, at most one action.
+/// The Notice at the bottom of a window.
 public struct NoticeView: View {
     let center: NoticeCenter
     @Environment(\.palette) private var palette
@@ -161,26 +179,44 @@ struct NoticePill: View {
     var widthLimit: CGFloat?
 
     var body: some View {
+        NoticeLayout(widthLimit: widthLimit) { content }
+    }
+
+    private var content: some View {
         let shape = RoundedRectangle(cornerRadius: CornerRadius.row)
-        HStack(spacing: Spacing.md) {
-            Text(notice.text)
-                .lineLimit(1)
-                .accessibilityIdentifier("notice")
-            if let action = notice.action {
-                Button(action.title) {
-                    center.dismiss()
-                    action.perform()
+        return VStack(alignment: .leading, spacing: Spacing.xs) {
+            HStack(spacing: Spacing.md) {
+                Text(notice.text)
+                    .lineLimit(3)
+                    .accessibilityIdentifier("notice")
+                if let action = notice.action {
+                    Button(action.title) {
+                        center.dismiss()
+                        action.perform()
+                    }
+                    #if os(iOS)
+                    .buttonStyle(LoopflowButtonStyle(.quiet))
+                    #else
+                    .buttonStyle(.plain)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(palette.success)
+                    #endif
+                    .layoutPriority(1)
+                    .help(action.help ?? action.title)
+                    .accessibilityIdentifier("notice-action")
                 }
-                #if os(iOS)
-                .buttonStyle(LoopflowButtonStyle(.quiet))
-                .layoutPriority(1)
-                #else
-                .buttonStyle(.plain)
-                .fontWeight(.semibold)
-                .foregroundStyle(palette.success)
-                #endif
-                .help(action.help ?? action.title)
-                .accessibilityIdentifier("notice-action")
+            }
+            if let machine = notice.machine {
+                MachineDiagnostic(machine)
+                    .lineLimit(3)
+                    .accessibilityIdentifier("notice-machine")
+                    #if os(macOS)
+                    .contextMenu {
+                        Button("Copy") { copyToPasteboard(machine) }
+                    }
+                    #else
+                    .textSelection(.enabled)
+                    #endif
             }
         }
         .font(Typography.text)
@@ -191,7 +227,21 @@ struct NoticePill: View {
         .ground(.surfaceElement, in: shape)
         .overlay(shape.strokeBorder(palette.border, lineWidth: 1))
         .environment(\.palette, palette) // The Desktop panel has its own hosting view.
-        .frame(maxWidth: widthLimit)
-        .fixedSize(horizontal: widthLimit != nil, vertical: widthLimit != nil)
+        .modifier(NoticeHold(id: notice.id, center: center))
+        .onDisappear { center.setHeld(false, for: notice.id) }
+    }
+}
+
+/// The panel asks for intrinsic size without proposing a width. Offer the
+/// available width so text wraps, but only claim what the Notice uses.
+private struct NoticeLayout: Layout {
+    let widthLimit: CGFloat?
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews[0].sizeThatFits(ProposedViewSize(width: widthLimit ?? proposal.width, height: nil))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }

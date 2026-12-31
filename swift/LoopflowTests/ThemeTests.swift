@@ -42,6 +42,11 @@ func savedTheme(_ location: ServerLocation) async throws -> String? {
     try await ServerClient.configuration(.configTheme(value: nil), location: location).decode(ConfigurationFileValue.self).text
 }
 
+private func mobileTheme(_ location: ServerLocation) async throws -> MachineTheme {
+    try await ServerClient.configuration(.configTheme(value: nil), location: location)
+        .decode(MachineThemeAnswer.self).read()
+}
+
 /// A server whose `LF_HOME` holds the test's theme files and `config.yaml`.
 @MainActor
 func withThemeServer(_ run: @MainActor (ServerLocation, ThemePaths) async throws -> Void) async throws {
@@ -73,7 +78,7 @@ extension AppearanceStore {
     static func loaded(paths: ThemePaths, systemDark: Bool, location: ServerLocation) async throws -> AppearanceStore {
         let store = AppearanceStore(paths: paths, systemDark: systemDark, location: location)
         await store.reload()
-        if let failure = store.readFailure { throw RegistryQueryError(failure) }
+        if let failure = store.readFailure { throw RegistryQueryError(failure: failure) }
         return store
     }
 }
@@ -249,27 +254,40 @@ struct ThemeTests {
         let before = store.selectedTheme.palette.definition
         #expect(before.diffAdded.hex == 0x808080)
         #expect(!store.canApply)
-        #expect(store.draftErrors.count == 1)
-        #expect(store.draftErrors.first?.contains("App diff text requires 4.5:1 contrast on Added") == true)
+        #expect(store.draftErrors == [
+            "App secondary text on added word has 2.96:1 contrast; requires 4.5:1 (#383838 on #808080)."
+        ])
         store.editTheme { palette, _ in palette.diffAdded = ThemeRGB(0xB8D4F0) }
         #expect(store.canApply)
-        #expect(store.effectiveTheme.palette.definition.successTone == before.successTone)
+        #expect(store.effectiveTheme.palette.definition.successInk == before.successInk)
         #expect(store.effectiveTheme.palette.definition.diffRemoved == before.diffRemoved)
         store.editTheme { palette, _ in palette.diffRemoved = palette.text }
         #expect(!store.canApply)
-        #expect(store.draftErrors.contains { $0.contains("contrast on Removed") })
-        #expect(store.draftErrors.contains { $0.contains("text selection on removed word requires 1.2:1") })
+        let errors = store.draftErrors
+        #expect(errors.contains("App text on removed word has 1.00:1 contrast; requires 4.5:1 (#000000 on #000000)."))
+        #expect(errors.contains("App secondary text on removed word has 1.79:1 contrast; requires 4.5:1 (#383838 on #000000)."))
+        #expect(errors.contains { $0.contains("text selection on removed word has ") && $0.contains(" requires 1.2:1") })
+        #expect(errors == store.selectedTheme.readabilityErrors)
+
+        let editor = try ThemeEditor(appearance: store).inspect()
+        #expect(try editor.find(button: "Apply").isDisabled())
+        let callouts = editor.findAll(InlineCallout<EmptyView>.self)
+        try #require(callouts.count == 1)
+        let callout = try callouts[0].actualView()
+        #expect(callout.sentence == "Theme cannot be applied")
+        #expect(callout.tone == .failure)
+        #expect(callout.detail == nil)
+        #expect(callout.machine == errors.joined(separator: "\n"))
     }
 
-    @Test func ghosttyMappingUsesAnsiForAccentAndTones() throws {
+    @Test func ghosttyMappingUsesAnsiForAccentAndStatusInks() throws {
         let first = try imported("background=ffffff\nforeground=000000\npalette=4=000088\npalette=1=880000").theme.palette.definition
         let second = try imported("background=ffffff\nforeground=000000\npalette=4=006600\npalette=1=880066").theme.palette.definition
         #expect(first.background == second.background)
         #expect(first.accent != second.accent)
         #expect(first.emphasisInk == second.emphasisInk)
         #expect(first.accentInk != second.accentInk)
-        #expect(first.workingTone != second.workingTone)
-        #expect(first.failureTone != second.failureTone)
+        #expect(first.failureInk != second.failureInk)
         #expect(first.diffRemoved != second.diffRemoved)
         #expect(first.diffAdded == second.diffAdded)
         #expect(first.diffAdded.contrast(first.stage) >= 1.5)
@@ -279,7 +297,9 @@ struct ThemeTests {
     }
 
     @Test(arguments: ["loopflow-titlebar", "loopflow-available-ink", "loopflow-available-fill",
-                      "loopflow-stopped-ink", "loopflow-stopped-fill"])
+                      "loopflow-stopped-ink", "loopflow-stopped-fill", "loopflow-waiting-fill",
+                      "loopflow-working-ink", "loopflow-working-fill",
+                      "loopflow-warning-fill", "loopflow-failure-fill", "loopflow-success-fill"])
     func retiredRolesReportTheirLineAndDropOnExport(key: String) throws {
         let source = "background=171924\nforeground=CAD2EF\nloopflow-accent=#224466"
         let current = try imported(source)
@@ -289,32 +309,39 @@ struct ThemeTests {
         #expect(!ThemeFile.text(legacy.theme).contains(key))
     }
 
-    @Test func webColorsSurviveApplyAndMobileResolution() async throws {
+    @Test func oldStatusColorsLoadOnMobileAndDropOnApply() async throws {
         try await withThemeServer { location, paths in
-            let store = try await AppearanceStore.loaded(paths: paths, systemDark: false, location: location)
-            let webColors = """
+            try paths.write("""
+            background=ffffff
+            foreground=000000
             loopflow-working-ink = #FFFFFF
             loopflow-working-fill = #EEEEEE
             loopflow-warning-fill = #332211
             loopflow-failure-fill = #224422
             loopflow-success-fill = #331122
-            """
-            try store.importTheme("background=ffffff\nforeground=000000\n\(webColors)")
-            store.editTheme { palette, _ in palette.warningTone.inkRGB = palette.background }
+            loopflow-waiting-fill = #FFEABB
+            """, theme: "Personal")
+            try paths.writeConfig("theme: Personal\n")
+            let store = try await AppearanceStore.loaded(paths: paths, systemDark: false, location: location)
+            let before = try await mobileTheme(location)
+            #expect(before.notice == nil)
+            #expect(before.resolved.light.name == "Personal")
+            #expect(before.resolved.light == store.selectedTheme)
+
+            store.editTheme { palette, _ in palette.warningInk = palette.background }
             #expect(!store.canApply)
-            #expect(store.draftErrors.contains { $0.contains("selected status glyph") })
-            store.editTheme { palette, _ in palette.warningTone.inkRGB = palette.warningTone.fillRGB }
+            #expect(store.draftErrors.contains { $0.hasPrefix("App selected row warning ink on desk ") })
+            store.editTheme { palette, _ in palette.warningInk = ThemeRGB(0x7A4A00) }
             #expect(store.canApply)
             let preview = store.selectedTheme
             await store.apply()
-            let saved = try String(contentsOf: paths.themes.appendingPathComponent("Personal"), encoding: .utf8)
-            for line in webColors.split(separator: "\n") {
-                #expect(saved.contains(line))
-            }
-            let mobile = try await ServerClient.configuration(.configTheme(value: nil), location: location)
-                .decode(MachineThemeAnswer.self).read()
-            #expect(mobile.notice == nil)
-            #expect(mobile.resolved.light == preview)
+
+            let saved = try ThemeFile.read(paths.themes.appendingPathComponent("Personal"), complete: true)
+            #expect(saved.diagnostics.isEmpty)
+            #expect(saved.theme == preview)
+            let after = try await mobileTheme(location)
+            #expect(after.notice == nil)
+            #expect(after.resolved.light == preview)
         }
     }
 
@@ -323,14 +350,12 @@ struct ThemeTests {
         let theme = try imported("""
         \(source)
         loopflow-accent = #224466
-        loopflow-working-ink = #99CCFF
         loopflow-warning-ink = #FFCC99
         loopflow-selection-opacity = 0.30
         """).theme
         let palette = theme.palette.definition
         #expect(palette.accent.hex == 0x224466)
-        #expect(palette.workingTone.inkRGB.hex == 0x99CCFF)
-        #expect(palette.warningTone.inkRGB.hex == 0xFFCC99)
+        #expect(palette.warningInk.hex == 0xFFCC99)
         #expect(palette.selectionFill.opacity == 0.30)
         #expect(theme.readabilityErrors.isEmpty)
         #expect(try palette.surface == imported(source).theme.palette.definition.surface)
@@ -417,8 +442,7 @@ struct ThemeTests {
                 try paths.writeConfig(text.map { "theme: \($0)\n" } ?? "")
                 await store.reload()
                 try #require(store.readFailure == nil)
-                let mobile = try await ServerClient.configuration(.configTheme(value: nil), location: location)
-                    .decode(MachineThemeAnswer.self).read()
+                let mobile = try await mobileTheme(location)
                 #expect(store.themeNotice?.problems == mobile.notice?.problems)
                 for systemDark in [false, true] {
                     store.setSystemDark(systemDark)
@@ -562,8 +586,7 @@ struct ThemeTests {
         let palette = paper.palette.definition
         #expect(palette.textSelectionFill == ThemeRGB(0x123456))
         #expect(palette.textSelectionInk == ThemeRGB(0xFFF0D0))
-        #expect(palette.warningTone.inkRGB == ThemeRGB(0x7A4A00))
-        #expect(palette.warningTone.fillRGB == ThemeRGB(0xFFEABB))
+        #expect(palette.warningInk == ThemeRGB(0x7A4A00))
 
         let personal = paths.themes.appendingPathComponent("Paper")
         let retired = "Line 5: loopflow-work-selected-secondary-text was retired; not applied."
@@ -573,9 +596,12 @@ struct ThemeTests {
         loopflow-text-selection-ink=#FFF0D0
         loopflow-work-selected-secondary-text = #EEEEEE
         loopflow-warning-ink = #7A4A00
-        loopflow-warning-fill=#FFEABB
+        loopflow-waiting-fill=#FFEABB
         """)
-        #expect(try ThemeFile.read(personal).diagnostics.contains(retired))
+        let waitingFill = "Line 7: loopflow-waiting-fill was retired; not applied."
+        let diagnostics = try ThemeFile.read(personal).diagnostics
+        #expect(diagnostics.contains(retired))
+        #expect(diagnostics.contains(waitingFill))
         let exported = ThemeFile.text(paper)
         #expect(!exported.contains("work-selected"))
         #expect(try imported(exported).theme.palette.definition == palette)
@@ -587,7 +613,19 @@ struct ThemeTests {
         #expect(file.diagnostics.contains("Line 3: loopflow-work-selected-fill is now loopflow-text-selection-fill; not applied."))
         #expect(file.diagnostics.contains("Line 4: loopflow-work-selected-text is now loopflow-text-selection-ink; not applied."))
         #expect(file.diagnostics.contains(retired))
+        #expect(file.diagnostics.contains(waitingFill))
         #expect(file.diagnostics.contains("Line 6: loopflow-waiting-ink is now loopflow-warning-ink; not applied."))
+    }
+
+    @Test func failedReadAndMissingThemeKeepSeparateGuidance() async {
+        let location = ServerLocation(startsServer: false) { _ in
+            throw RegistryQueryError("Open Loopflow.", machine: "Connection refused")
+        }
+        let store = AppearanceStore(paths: .temporary(), systemDark: false, location: location)
+        await store.reload()
+        await store.selectTheme("Nope", notices: NoticeCenter(), manager: nil)
+        #expect(store.readFailure == .sentence("Open Loopflow.", machine: "Connection refused"))
+        #expect(store.failure == .sentence("No theme named “Nope”."))
     }
 
     @Test func migrationFailureSurvivesPublishingAValidTheme() throws {
@@ -596,7 +634,7 @@ struct ThemeTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let store = AppearanceStore(paths: ThemePaths(themes: root, ghostty: nil), systemDark: false)
         let failure = try #require(store.failure)
-        #expect(failure.contains(root.path))
+        #expect(failure.machine?.contains(root.path) == true)
         store.setSystemDark(true)
         #expect(store.effectiveTheme == .dark)
         #expect(store.failure == failure)
@@ -621,12 +659,21 @@ struct ThemeTests {
         }
     }
 
-    @Test func explicitAppInksStillBlockApply() throws {
+    @Test func unreadableDraftDropsTheLastActionFailure() throws {
         let store = AppearanceStore(paths: .temporary(), systemDark: false)
+        try store.importTheme("background=red\nforeground=000000")
+        #expect(store.failure != nil)
+        #expect(!store.editing)
+
         try store.importTheme("background=ffffff\nforeground=000000\nloopflow-text=ffffff")
+        #expect(store.editing)
+        #expect(store.failure == nil)
         #expect(store.selectedTheme.palette.definition.text.hex == 0xFFFFFF)
         #expect(!store.canApply)
         #expect(store.draftErrors.contains { $0.contains("App text") })
+        let chooser = ThemeChooser(appearance: store, notices: NoticeCenter())
+        let callouts = try chooser.inspect().findAll(InlineCallout<EmptyView>.self)
+        #expect(try callouts.map { try $0.actualView().sentence } == ["Theme cannot be applied"])
         store.cancel()
         #expect(store.diagnostics.isEmpty)
     }
@@ -677,15 +724,18 @@ struct ThemeTests {
         let original = store.selectedTheme.palette.definition.textSelectionFill
         store.editTheme { palette, _ in palette.textSelectionFill = ThemeRGB(0xE5E5E2) }
         #expect(!store.canApply)
-        #expect(store.draftErrors.contains { $0.contains("Mobile text selection on stage code well requires 1.25:1") })
+        #expect(store.draftErrors.contains(
+            "App Mobile text selection on stage code well, background code well has 1.13:1 contrast; requires 1.25:1 (#E5E5E2 on #F3F3F3)."
+        ))
 
         store.editTheme { palette, _ in palette.textSelectionFill = ThemeRGB(0xF0F0ED) }
         let errors = store.draftErrors
-        for ground in ["desk", "stage", "unfocused stage", "surface", "code well", "request tint"] {
-            #expect(errors.contains { $0.contains("App text selection on \(ground) requires 1.25:1") })
+        #expect(errors.contains("App Mobile text selection on background, surface has 1.14:1 contrast; requires 1.25:1 (#F0F0ED on #FFFFFF)."))
+        for ground in ["desk", "stage, surface", "unfocused stage", "code well", "request tint"] {
+            #expect(errors.contains { $0.contains("App text selection on \(ground) has ") && $0.contains(" requires 1.25:1") })
         }
-        for tint in ["added word", "removed word", "note line on stage", "cursor row on unfocused stage"] {
-            #expect(errors.contains { $0.contains("text selection on \(tint) requires 1.2:1") })
+        for tint in ["added word", "removed word", "selected diff line on stage", "cursor row on unfocused stage"] {
+            #expect(errors.contains { $0.contains("text selection on \(tint) has ") && $0.contains(" requires 1.2:1") })
         }
         store.editTheme { palette, _ in palette.textSelectionFill = original }
         #expect(store.canApply)
@@ -695,7 +745,7 @@ struct ThemeTests {
         let store = AppearanceStore(paths: .temporary(), systemDark: true)
         store.editTheme { palette, _ in palette.textSelectionFill = ThemeRGB(0x5A5C5F) }
         #expect(!store.canApply)
-        #expect(store.draftErrors.contains { $0.contains("selected text on added word requires 4.5:1") })
+        #expect(store.draftErrors.contains { $0.contains("selected text on added word has ") && $0.contains(" requires 4.5:1") })
         #expect(!store.draftErrors.contains { $0.contains("selected text on stage ") })
     }
 
@@ -706,14 +756,18 @@ struct ThemeTests {
         #expect(store.draftErrors.contains { $0.contains("App selected text") })
     }
 
-    @Test func unreadableEditsKeepTheLastAppearanceAndDisableApply() throws {
-        let store = AppearanceStore(paths: .temporary(), systemDark: false)
+    @Test func unreadableEditsKeepTheLastAppearanceAndDisableApply() {
+        let store = AppearanceStore(paths: .temporary(), systemDark: false) { theme, _ in
+            if theme != .light { throw CocoaError(.fileWriteUnknown) }
+        }
+        store.editTheme { _, terminal in terminal.indexed[1] = ThemeRGB(0x123456) }
+        #expect(store.failure != nil)
+
         store.editTheme { _, terminal in terminal.foreground = terminal.background }
         #expect(!store.canApply)
-        #expect(store.draftErrors.first?.hasPrefix("Loopflow Light:") == true)
-        #expect(store.effectiveTheme.terminal.foreground != store.effectiveTheme.terminal.background)
+        #expect(store.draftErrors.first?.hasPrefix("Terminal foreground on background has 1.00:1 contrast") == true)
+        #expect(store.effectiveTheme == .light)
         #expect(store.failure == nil)
-        #expect(store.draftErrors.contains { $0.contains("Default text") })
     }
 
     @Test func boundedImportRetainsColorsAndReportsOmissions() throws {
@@ -761,7 +815,7 @@ struct ThemeTests {
         cursor-color=0969da
         cursor-text=3c9cff
         """)
-        #expect(github.diagnostics.first == "Repaired: cursor-text #3C9CFF was 1.83:1 on #0969DA; now #FFFFFF.")
+        #expect(github.diagnostics.first == "Repaired: cursor-text #3C9CFF was 1.82:1 on #0969DA; now #FFFFFF.")
         #expect(github.theme.terminal.cursor.hex == 0x0969DA)
         #expect(github.theme.terminal.cursorText.hex == 0xFFFFFF)
         #expect(github.theme.readabilityErrors.isEmpty)
@@ -797,7 +851,7 @@ struct ThemeTests {
             #expect(store.canApply)
             #expect(store.failure == nil)
             #expect(store.diagnostics.prefix(2) == [
-                "Repaired: cursor-text #EFF1F5 was 2.34:1 on #DC8A78; now #333547.",
+                "Repaired: cursor-text #EFF1F5 was 2.33:1 on #DC8A78; now #333547.",
                 "Repaired: selection-foreground #4C4F69 was 3.69:1 on #ACB0BE; now #404258.",
             ])
             let labels = try ThemeEditor(appearance: store).inspect().findAll(ViewType.Text.self).map { try $0.string() }
@@ -858,10 +912,12 @@ struct ThemeTests {
     }
 
     @Test(arguments: [
-        ("1e1e2e", "8c8fa1", "#ACB2BA", Ground.surface),
-        ("ffffff", "171615", "#3F5A7F", Ground.desk),
+        ("1e1e2e", "8c8fa1", "#ACB2BA", Ground.surface, "2.99:1"),
+        ("ffffff", "171615", "#3F5A7F", Ground.desk, "2.96:1"),
     ])
-    func selectedRowFocusRingBlocksApply(background: String, foreground: String, ink: String, ground: Ground) throws {
+    func selectedRowFocusRingBlocksApply(
+        background: String, foreground: String, ink: String, ground: Ground, measured: String
+    ) throws {
         let store = AppearanceStore(paths: .temporary(), systemDark: true)
         let source = "background=\(background)\nforeground=\(foreground)\nloopflow-selection-opacity=0.30"
         try store.importTheme("\(source)\nloopflow-accent-ink=\(ink)")
@@ -873,7 +929,7 @@ struct ThemeTests {
         let selected = colors.selectionFill.over(colors[ground])
         #expect(colors.accentInk.contrast(selected) < 3)
         #expect(store.draftErrors == [
-            "Personal: App selected row focus ring requires 3.0:1 contrast (\(ink) on \(selected.css))."
+            "App selected row focus ring on \(ground.name) has \(measured) contrast; requires 3:1 (\(ink) on \(selected.css))."
         ])
         #expect(!store.canApply)
 
@@ -887,7 +943,7 @@ struct ThemeTests {
         let store = AppearanceStore(paths: .temporary(), systemDark: false)
         try store.importTheme("background=\(background)\nforeground=\(foreground)\nloopflow-selection-opacity=\(opacity)")
         #expect(store.selectedTheme.palette.definition.selectionFill.opacity == opacity)
-        #expect(store.draftErrors.contains { $0.contains("selected row text") })
+        #expect(store.draftErrors.contains { $0.hasPrefix("App selected row text on ") })
         #expect(!store.canApply)
     }
 
@@ -913,7 +969,7 @@ struct ThemeTests {
         let store = AppearanceStore(paths: .temporary(), systemDark: false)
         try store.importTheme("background=ffffff\nforeground=000000\nloopflow-text=#606060\nloopflow-accent-ink=#38547B")
         #expect(!store.canApply)
-        #expect(store.draftErrors.contains { $0.contains("selected diff line text") })
+        #expect(store.draftErrors.contains { $0.hasPrefix("App selected diff line text on code well ") })
         store.editTheme { palette, _ in palette.text = ThemeRGB(0x242424) }
         #expect(store.canApply)
     }

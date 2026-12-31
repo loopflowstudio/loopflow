@@ -42,7 +42,7 @@ public struct FollowUpSubmission: Sendable {
 extension FollowUp {
     public init(submission: FollowUpSubmission, task: TaskCreateReceipt.CreatedTask) {
         follows = submission.follows.workId
-        workId = WorkId(task.id)
+        workId = task.id
         title = task.title
         kind = submission.follows.kind
         pullRequest = nil
@@ -71,19 +71,18 @@ public struct LandedDetail: View {
     private let machineName: (String) -> String
     private let select: (ViewAddress.Target) -> Void
     private let readPr: () async throws -> LandedPr
-    @State private var fetched: LandedPr?
-    @State private var readError: String?
+    @State private var fetched = Reading<LandedPr>.loading
     @State private var attempt = 0
 
     private var item: ReviewLanding {
         var item = landing
-        item.mergeCommit = landing.mergeCommit ?? fetched?.mergeCommit
+        item.mergeCommit = landing.mergeCommit ?? fetched.value?.mergeCommit
         return item
     }
 
-    private var failure: String? {
-        if case .unavailable(let reason) = fetched?.body { return reason }
-        return readError
+    private var failure: FailureText? {
+        if case .unavailable(let reason) = fetched.value?.body { return .machine(reason) }
+        return fetched.failure
     }
 
     private let proof: () async throws -> WorkProof
@@ -112,11 +111,11 @@ public struct LandedDetail: View {
             VStack(alignment: .leading, spacing: Spacing.md) {
                 header
                 if let failure {
-                    InlineCallout("PR summary unavailable", machine: failure, tone: .failure) {
+                    InlineCallout("PR summary unavailable", failure: failure) {
                         Button("Retry") { attempt += 1 }
                     }
                 }
-                if let summary = landing.row.summary(using: fetched?.body) {
+                if let summary = landing.row.summary(using: fetched.value?.body) {
                     MarkdownBlocks(source: summary)
                         .environment(\.openURL, OpenURLAction { url in
                             openLink(TerminalHyperlink(url: url))
@@ -154,15 +153,14 @@ public struct LandedDetail: View {
             .padding(Spacing.sm)
         }
         .task(id: landing.row.summary == nil ? SummaryRequest(machine: landing.proofMachine, attempt: attempt) : nil) {
-            readError = nil
-            fetched = nil
+            fetched = .loading
             guard landing.row.summary == nil else { return }
             do {
                 let pr = try await readPr()
                 guard !Task.isCancelled else { return }
-                fetched = pr
+                fetched = .available(pr)
             } catch {
-                if !Task.isCancelled { readError = error.localizedDescription }
+                if !Task.isCancelled { fetched = fetched.failed(FailureText(error)) }
             }
         }
     }
@@ -170,7 +168,7 @@ public struct LandedDetail: View {
     private var header: some View {
         let metadata = MetaLine(item.metadata.map { .init($0) })
         return VStack(alignment: .leading, spacing: Spacing.xs) {
-            Text(verbatim: fetched?.title ?? item.row.title).font(Typography.textStrong)
+            Text(verbatim: fetched.value?.title ?? item.row.title).font(Typography.textStrong)
             if let url = TerminalHyperlink(target: item.row.url).webURL {
                 Link(destination: url) {
                     HStack(spacing: Spacing.xs) {
@@ -194,9 +192,8 @@ struct FollowUpForm: View {
     let close: () -> Void
 
     @State private var note = ""
-    @State private var retry: FollowUpSubmission?
+    @State private var retry: (submission: FollowUpSubmission, failure: FailureText)?
     @State private var submitting = false
-    @State private var failure: String?
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -210,8 +207,8 @@ struct FollowUpForm: View {
             }
             InputField(reverting ? "Reason (optional)" : "What needs following up?", text: $note, focus: $focused)
                 .prose()
-            if let failure {
-                InlineCallout("Could not confirm creation", machine: failure, tone: .failure)
+            if let retry {
+                InlineCallout("Could not confirm creation", failure: retry.failure)
             }
             HStack(spacing: Spacing.sm) {
                 Button(reverting ? "Open revert PR" : "File Work") {
@@ -224,16 +221,13 @@ struct FollowUpForm: View {
         }
         .disabled(submitting)
         .onAppear { focused = true }
-        .onChange(of: note) {
-            failure = nil
-            retry = nil
-        }
+        .onChange(of: note) { retry = nil }
     }
 
     private func submit() {
         // Reuse the entire request after a lost reply, even if the Machine
         // supplying the merge commit changed while the form was open.
-        guard let submission = retry ?? FollowUpSubmission(item: item, kind: kind, note: note, id: UUID().uuidString) else { return }
+        guard let submission = retry?.submission ?? FollowUpSubmission(item: item, kind: kind, note: note, id: UUID().uuidString) else { return }
         submitting = true
         Task {
             defer { submitting = false }
@@ -241,8 +235,7 @@ struct FollowUpForm: View {
                 try await file(submission)
                 close()
             } catch {
-                retry = submission
-                failure = error.localizedDescription
+                retry = (submission, FailureText(error))
             }
         }
     }

@@ -15,8 +15,8 @@ use crate::ops::tracker::{
 };
 use crate::ops::OpsResult;
 use crate::store::Store;
+use loopflow_model::id::WorkId;
 use loopflow_model::plan::{ProjectStatus, WorkValue};
-use loopflow_model::{durable::TaskId, id::WorkId};
 use loopflow_storage::planning::rules::Observed;
 use loopflow_storage::planning::{StateHistory, TrackerProject};
 use loopflow_storage::planning_sync::TrackerKind;
@@ -95,7 +95,7 @@ impl LinearClient {
         &self,
         store: &Store,
         repo: &Path,
-        task: &TaskId,
+        task: &WorkId,
         action: &TrackerAction,
     ) -> OpsResult<Sent> {
         let team = repository_scope(repo)?;
@@ -111,7 +111,7 @@ impl LinearClient {
                 WorkValue::TaskAssignee(assignee) => input["assigneeId"] = json!(assignee),
                 WorkValue::TaskDueDate(due) => input["dueDate"] = json!(due),
                 WorkValue::TaskParent(parent) => {
-                    if let Some(parent) = remote_parent(store, parent.as_deref()).await? {
+                    if let Some(parent) = remote_parent(store, parent.as_ref()).await? {
                         input["parentId"] = json!(parent);
                     }
                 }
@@ -159,7 +159,7 @@ impl LinearClient {
     async fn task_field(
         &self,
         store: &Store,
-        task: &TaskId,
+        task: &WorkId,
         action: &TrackerAction,
     ) -> OpsResult<Sent> {
         let external = remote_task(store, task).await?;
@@ -168,10 +168,10 @@ impl LinearClient {
             WorkValue::TaskDescription(description) => json!({"description": description}),
             WorkValue::TaskAssignee(assignee) => json!({"assigneeId": assignee}),
             WorkValue::TaskProject(project) => {
-                json!({"projectId": project_id(store, project.as_deref()).await?})
+                json!({"projectId": project_id(store, project.as_ref()).await?})
             }
             WorkValue::TaskParent(parent) => {
-                json!({"parentId": remote_parent(store, parent.as_deref()).await?})
+                json!({"parentId": remote_parent(store, parent.as_ref()).await?})
             }
             other => {
                 return Err(message(format!(
@@ -239,7 +239,7 @@ impl LinearClient {
 
     // Linear has no expected-revision guard here: a reopening between the
     // look and this mutation can be overwritten.
-    async fn state(&self, store: &Store, task: &TaskId, action: &TrackerAction) -> OpsResult<Sent> {
+    async fn state(&self, store: &Store, task: &WorkId, action: &TrackerAction) -> OpsResult<Sent> {
         let external = remote_task(store, task).await?;
         let target = target_state(action)?;
         let state = self
@@ -256,7 +256,7 @@ impl LinearClient {
     async fn task_comment(
         &self,
         store: &Store,
-        task: &TaskId,
+        task: &WorkId,
         action: &TrackerAction,
     ) -> OpsResult<Sent> {
         let external = remote_task(store, task).await?;
@@ -273,7 +273,7 @@ impl LinearClient {
         }
     }
 
-    async fn delete(&self, store: &Store, task: &TaskId) -> OpsResult<Sent> {
+    async fn delete(&self, store: &Store, task: &WorkId) -> OpsResult<Sent> {
         let external = remote_task(store, task).await?;
         match self.delete_issue(&external).await {
             Ok(()) => Ok(Sent::acknowledged(None, Some(external))),
@@ -348,7 +348,7 @@ impl LinearClient {
     async fn task_link(
         &self,
         store: &Store,
-        task: &TaskId,
+        task: &WorkId,
         action: &TrackerAction,
     ) -> OpsResult<Sent> {
         let issue = remote_task(store, task).await?;
@@ -388,7 +388,7 @@ impl LinearClient {
     /// earlier send confirmed.
     async fn pr_link(
         &self,
-        task: &TaskId,
+        task: &WorkId,
         issue: &str,
         url: &str,
         action: &TrackerAction,
@@ -485,7 +485,7 @@ impl LinearClient {
         &self,
         store: &Store,
         repo: &Path,
-        task: &TaskId,
+        task: &WorkId,
     ) -> OpsResult<Option<Observed>> {
         let Some((item, project)) = self
             .find_export_issue(&creation_id(task.as_str())?)
@@ -504,7 +504,7 @@ impl LinearClient {
         &self,
         store: &Store,
         repo: &Path,
-        task: &TaskId,
+        task: &WorkId,
         action: &TrackerAction,
     ) -> OpsResult<Option<Observed>> {
         let external = remote_task(store, task).await?;
@@ -566,7 +566,7 @@ impl LinearClient {
         &self,
         store: &Store,
         repo: &Path,
-        task: &TaskId,
+        task: &WorkId,
         action: &TrackerAction,
     ) -> OpsResult<Option<Observed>> {
         let external = remote_task(store, task).await?;
@@ -581,7 +581,7 @@ impl LinearClient {
         }
     }
 
-    async fn look_comments(&self, store: &Store, task: &TaskId) -> OpsResult<Option<Observed>> {
+    async fn look_comments(&self, store: &Store, task: &WorkId) -> OpsResult<Option<Observed>> {
         let external = remote_task(store, task).await?;
         let event = self.fetch_issue(&external).await.map_err(message)?;
         Ok(Some(Observed {
@@ -665,7 +665,7 @@ impl LinearClient {
 const ALREADY_LINKED: &str = "This URL has already been linked with";
 
 /// The id of a PR's managed comment: one per Task and PR URL.
-fn pr_comment_id(task: &TaskId, url: &str) -> OpsResult<String> {
+fn pr_comment_id(task: &WorkId, url: &str) -> OpsResult<String> {
     let id = uuid::Uuid::new_v5(
         &uuid::Uuid::NAMESPACE_URL,
         format!("loopflow/task/{task}/pr/{url}").as_bytes(),
@@ -674,7 +674,7 @@ fn pr_comment_id(task: &TaskId, url: &str) -> OpsResult<String> {
 }
 
 /// A Task's Project as Linear knows it.
-async fn project_id(store: &Store, project: Option<&str>) -> OpsResult<Option<String>> {
+async fn project_id(store: &Store, project: Option<&WorkId>) -> OpsResult<Option<String>> {
     let Some(project) = project else {
         return Ok(None);
     };
@@ -690,7 +690,7 @@ async fn action_project(
 ) -> OpsResult<String> {
     match action.project_destination() {
         Some(external) => Ok(external.to_owned()),
-        None => remote_project(store, project.as_str(), action.tracker).await,
+        None => remote_project(store, project, action.tracker).await,
     }
 }
 
@@ -795,7 +795,7 @@ mod tests {
     use crate::linear::{request_log, LinearClient};
     use crate::ops::tracker::Sent;
     use crate::store::Store;
-    use loopflow_model::durable::TaskId;
+    use loopflow_model::id::WorkId;
     use loopflow_storage::sqlite::tracker_actions::{ActionOwner, Resolution};
 
     const URL: &str = "https://github.com/acme/repo/pull/7";
@@ -826,12 +826,12 @@ mod tests {
     const ALREADY: &str = "This URL has already been linked with LOO-1.";
 
     /// One Task with a Linear issue, in a fresh store.
-    fn task_store(home: &tempfile::TempDir) -> (Store, TaskId) {
+    fn task_store(home: &tempfile::TempDir) -> (Store, WorkId) {
         let path = home.path().join("store.db");
         let store = Store {
             sqlite: crate::store::opening::open_ephemeral(&path).unwrap(),
         };
-        let task = TaskId::new();
+        let task = WorkId::new();
         store
             .sqlite
             .create_task(&loopflow_storage::work::task::NewTask {
@@ -859,7 +859,7 @@ mod tests {
     /// what the tracker said and the GraphQL operation of each request.
     async fn send(
         store: &Store,
-        task: &TaskId,
+        task: &WorkId,
         state: &str,
         responses: Vec<test_server::QueuedResponse>,
     ) -> (Sent, Vec<String>) {

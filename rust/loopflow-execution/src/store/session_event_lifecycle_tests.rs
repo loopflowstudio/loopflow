@@ -13,7 +13,7 @@ fn delayed_origin_preserves_pre_bind_assignment_through_a_conflicting_repeat() {
     let process = loopflow_model::id::LfProcessId::new();
     let wave = loopflow_model::id::WaveId::new();
     let project = loopflow_storage::work::project::ProjectId::new();
-    let task = loopflow_model::durable::TaskId::new();
+    let task = loopflow_model::id::WorkId::new();
     {
         let conn = store.conn.lock().unwrap();
         conn.execute(
@@ -143,7 +143,7 @@ fn session_exit_retires_orphans_and_headless_runs_but_preserves_primary_and_task
     let store = crate::store::opening::open_ephemeral(&home.path().join("store.db")).unwrap();
     let wave = loopflow_model::id::WaveId::new();
     let project = loopflow_storage::work::project::ProjectId::new();
-    let task = loopflow_storage::work::task::TaskId::new();
+    let task = loopflow_model::id::WorkId::new();
     {
         let conn = store.conn.lock().unwrap();
         conn.execute(
@@ -398,6 +398,15 @@ fn recovered_completion_keeps_missing_start_and_usage_and_its_first_answer() {
         .unwrap();
     store
         .record_agent_process_identity("conversation", &original, 12345, 12)
+        .unwrap();
+    store
+        .conn
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE session_inputs SET provider_thread='thread' WHERE session_id='conversation'",
+            [],
+        )
         .unwrap();
     store.record_session_turn_origin(
         &"thread".into(),

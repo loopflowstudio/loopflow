@@ -9,7 +9,8 @@ use crate::rental::{
 };
 use crate::rows::now_unix;
 use crate::{StoreError, StoreResult};
-use loopflow_model::durable::{Machine, MachineId, RepositoryId, TaskId, TaskOwnershipEntry};
+use loopflow_model::durable::{Machine, MachineId, RepositoryId, TaskOwnershipEntry};
+use loopflow_model::id::WorkId;
 
 use super::durable::SavedMachine;
 use super::task_ownership::{hand_off_in, held_in, OwnershipFacts};
@@ -142,7 +143,7 @@ impl SqliteStore {
     /// between. `None` means the prepared Task scope changed, not that the pool is full.
     pub fn place_in_pool_prepared(
         &self,
-        task: &TaskId,
+        task: &WorkId,
         pool: &Pool,
         me: &OwnershipFacts,
         present: impl Fn(SavedMachine) -> StoreResult<Machine>,
@@ -253,7 +254,7 @@ impl SqliteStore {
     }
 
     /// Unfinished Tasks `machine` owns, each with when its claim reached it.
-    pub fn tasks_held_by(&self, machine: &MachineId) -> StoreResult<Vec<(TaskId, i64)>> {
+    pub fn tasks_held_by(&self, machine: &MachineId) -> StoreResult<Vec<(WorkId, i64)>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
         super::task_ownership::held_in(&snapshot, machine)?
@@ -363,9 +364,8 @@ impl SqliteStore {
             "SELECT repository_id FROM rental_repositories
              WHERE rental_id=(SELECT id FROM rentals WHERE machine_id=?1)",
         )?;
-        let rows = query.query_map([machine.as_str()], |row| row.get::<_, String>(0))?;
-        rows.map(|row| RepositoryId::parse(&row?).map_err(invalid))
-            .collect()
+        let rows = query.query_map([machine.as_str()], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// The partial admission index contains only rentals the provider can still hold.
@@ -403,9 +403,9 @@ impl SqliteStore {
         state: RentalState,
         prepared: Option<&(
             super::task_ownership::HeldPlanningScope,
-            std::collections::HashMap<TaskId, bool>,
+            std::collections::HashMap<WorkId, bool>,
         )>,
-    ) -> StoreResult<Option<(Rental, Vec<TaskId>)>> {
+    ) -> StoreResult<Option<(Rental, Vec<WorkId>)>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let rental = rental_in(&tx, id)?;

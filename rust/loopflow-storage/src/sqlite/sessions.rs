@@ -8,7 +8,6 @@ use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBe
 
 use crate::session::{LfSession, PrimaryScope, TitleSource, WorkSource};
 use crate::{StoreError, StoreResult};
-use loopflow_model::durable::TaskId;
 
 use super::{graph_inventory::WAITING_AT_BREAKPOINT, SqliteStore};
 use loopflow_model::id::{LfProcessId, TerminalId};
@@ -115,7 +114,7 @@ pub struct SessionProcessIdentity {
 
 const SESSION_PROCESS_IDENTITY: &str =
     "s.agent_process_id,s.agent_pid,s.agent_os_started_at,s.agent_started_at,
-     s.attached_lf_process_id IS NOT NULL,s.attached_pid,s.attached_os_started_at";
+     s.attached_lf_process_id IS NOT NULL AS attached,s.attached_pid,s.attached_os_started_at";
 
 fn session_process_identity(
     row: &rusqlite::Row<'_>,
@@ -153,6 +152,17 @@ pub struct SessionProjection {
 }
 
 impl SessionProjection {
+    #[cfg(test)]
+    pub(crate) fn empty(now: i64) -> Self {
+        Self {
+            now,
+            live_agents: "[]".into(),
+            evidence: Default::default(),
+            holders: Default::default(),
+            graph_results: Default::default(),
+        }
+    }
+
     fn evidence(
         &self,
         id: Option<&loopflow_model::id::AgentProcessId>,
@@ -364,6 +374,9 @@ pub(super) fn primary_scope_sql(s: &str) -> String {
     )
 }
 
+const REPOSITORY_OWNER: &str = "(SELECT r.id FROM repository_plans r
+    WHERE s.primary_scope='repository' AND r.repo=s.repo AND r.selected=1)";
+
 const SESSION_SELECT: &str = concat!("SELECT s.id,c.receipt_key AS artifact_key,s.title,s.title_source,
     s.completed_at,s.created_at,s.request,s.interactive,s.repo,
     s.task_id,s.wave_id,", session_graph!(), " AS graph_lf_process_id,s.work_source,s.bound_at,
@@ -391,11 +404,7 @@ fn read_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoreResult<LfSessi
             request: row.get(6)?,
             interactive: row.get(7)?,
             repo: row.get(8)?,
-            task_id: row
-                .get::<_, Option<String>>(9)?
-                .map(|id| crate::session_record::recorded_work_id(&id))
-                .transpose()
-                .map_err(invalid)?,
+            task_id: row.get(9)?,
             wave_id: row
                 .get::<_, Option<String>>(10)?
                 .map(|id| loopflow_model::id::WaveId::parse(&id))
@@ -512,45 +521,63 @@ pub struct MachineSession {
     pub available_at: Option<i64>,
 }
 
+// Split open Sessions so SQLite can push the caller's work_id filter down
+// to the Task/Wave expression index and seek unbound rows by NULL.
+pub(super) fn listed_sessions_sql(active: &str, dormant: &str) -> String {
+    let identity = format!("s.id AS id, {} AS workspace_id", session_workspace_sql("s"));
+    let binding = "COALESCE(s.task_id,s.wave_id)";
+    let open = "s.completed_at IS NULL AND s.agent_ended_at IS NULL";
+    format!(
+        "SELECT {active}, {identity}, {binding} AS work_id
+         FROM agent_sessions s INDEXED BY machine_session_candidates
+         WHERE {open} AND {binding} IS NOT NULL
+         UNION ALL
+         SELECT {active}, {identity}, {REPOSITORY_OWNER} AS work_id
+         FROM agent_sessions s INDEXED BY machine_session_candidates
+         WHERE {open} AND {binding} IS NULL
+         UNION ALL
+         SELECT {dormant}, {identity}, COALESCE(s.task_id,s.wave_id,{REPOSITORY_OWNER}) AS work_id
+         FROM agent_sessions s INDEXED BY agent_sessions_dormant
+         LEFT JOIN tasks t ON t.id=s.task_id
+         WHERE {DORMANT_SESSION} AND s.agent_ended_at IS NOT NULL
+           AND ({attended} OR {scope_kind} IS NOT 'task')",
+        attended = super::session_recovery::attended_task_conversation_sql("s", "t"),
+        scope_kind = primary_scope_sql("s"),
+    )
+}
+
 impl SqliteStore {
     pub fn machine_sessions(&self, work: Option<&WorkId>) -> StoreResult<Vec<MachineSession>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        let scope = if work.is_some() {
-            "AND COALESCE(s.task_id,s.wave_id)=?1"
-        } else {
-            ""
-        };
+        let listed = listed_sessions_sql(
+            &format!(
+                "{SESSION_PROCESS_IDENTITY},s.title,s.interactive,
+                 {} AS unviewed,{} AS available_at,0 AS dormant",
+                unviewed_sql("s"),
+                availability_at_sql("s"),
+            ),
+            "NULL,NULL,NULL,NULL,0,NULL,NULL,s.title,s.interactive,0,NULL,1",
+        );
+        let scope = work.map_or("", |_| "WHERE work_id=?1");
         let mut query = conn.prepare_cached(&format!(
-            "SELECT {SESSION_PROCESS_IDENTITY},s.id AS id,s.title AS title,
-                    COALESCE(s.task_id,s.wave_id),s.interactive,{unviewed},{available_at},0,{workspace}
-             FROM agent_sessions s INDEXED BY machine_session_candidates
-             WHERE s.completed_at IS NULL AND s.agent_ended_at IS NULL {scope}
-             UNION ALL
-             SELECT NULL,NULL,NULL,NULL,0,NULL,NULL,s.id,s.title,
-                    COALESCE(s.task_id,s.wave_id),s.interactive,0,NULL,1,{workspace}
-             FROM agent_sessions s INDEXED BY agent_sessions_dormant
-             LEFT JOIN tasks t ON t.id=s.task_id
-             WHERE {DORMANT_SESSION} AND s.agent_ended_at IS NOT NULL
-               AND ({attended} OR {scope_kind} IS NOT 'task')
-               {scope}
-             ORDER BY title,id",
-            unviewed = unviewed_sql("s"),
-            available_at = availability_at_sql("s"),
-            workspace = session_workspace_sql("s"),
-            attended = super::session_recovery::attended_task_conversation_sql("s", "t"),
-            scope_kind = primary_scope_sql("s"),
+            "SELECT agent_process_id,agent_pid,agent_os_started_at,agent_started_at,
+                    attached,attached_pid,attached_os_started_at,
+                    title,interactive,unviewed,available_at,dormant,id,workspace_id,work_id
+             FROM ({listed}) {scope} ORDER BY title,id"
         ))?;
         let rows = query.query_map(rusqlite::params_from_iter(work), |row| {
             Ok(MachineSession {
                 agent: session_process_identity(row)?,
-                id: row.get(7)?,
-                title: row.get(8)?,
-                work: row.get(9)?,
-                interactive: row.get(10)?,
-                unviewed: row.get(11)?,
-                available_at: row.get(12)?,
-                dormant: row.get(13)?,
-                workspace: row.get::<_, Option<String>>(14)?.map(WorkspaceId::from_raw),
+                id: row.get("id")?,
+                title: row.get("title")?,
+                interactive: row.get("interactive")?,
+                unviewed: row.get("unviewed")?,
+                available_at: row.get("available_at")?,
+                dormant: row.get("dormant")?,
+                work: row.get("work_id")?,
+                workspace: row
+                    .get::<_, Option<String>>("workspace_id")?
+                    .map(WorkspaceId::from_raw),
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -622,18 +649,17 @@ fn inventory_query(
         let subtree = crate::work::ancestry::subtree(&work);
         sql = format!(
             "{subtree}, work_sessions(id) AS (
-                SELECT members.id FROM agent_sessions members
-                WHERE members.task_id IN (SELECT id FROM subtree)
-                UNION
-                SELECT members.id FROM agent_sessions members
-                WHERE members.wave_id IN (SELECT id FROM subtree)
-                  AND members.task_id IS NULL
-                UNION
-                SELECT members.id FROM agent_sessions members
-                WHERE members.repo IN (
-                    SELECT r.repo FROM subtree t JOIN repository_plans r ON r.id=t.id
-                    WHERE t.parent IS NULL)
-                  AND members.task_id IS NULL AND members.wave_id IS NULL
+                SELECT s.id FROM agent_sessions s
+                WHERE s.task_id IN (SELECT id FROM subtree)
+                UNION ALL
+                SELECT s.id FROM agent_sessions s
+                WHERE s.wave_id IN (SELECT id FROM subtree)
+                  AND s.task_id IS NULL
+                UNION ALL
+                SELECT s.id FROM agent_sessions s
+                WHERE s.primary_scope='repository' AND s.completed_at IS NULL
+                  AND s.task_id IS NULL AND s.wave_id IS NULL
+                  AND {REPOSITORY_OWNER} IN (SELECT id FROM subtree)
             ) {sql} AND s.id IN work_sessions"
         );
     }
@@ -648,7 +674,9 @@ fn inventory_query(
         });
     }
     if filter.orphan {
-        sql.push_str(" AND s.wave_id IS NULL AND s.task_id IS NULL");
+        sql.push_str(&format!(
+            " AND s.task_id IS NULL AND s.wave_id IS NULL AND {REPOSITORY_OWNER} IS NULL"
+        ));
     }
     if let Some(search) = &filter.search {
         let search = bind(Value::Text(search.clone()));
@@ -711,8 +739,9 @@ fn summary_query(page: &str, by_id: bool, now_param: &str) -> String {
         a.agent_pid IS NULL AND a.agent_ended_at IS NULL
          AND EXISTS(SELECT 1 FROM held_terminals t WHERE t.id=a.held_terminal_id AND t.ended_at IS NULL),
         ({WAITING_AT_BREAKPOINT}),g.continued_by,a.routed_agent,a.fallback_reason,
-        {attended},a.idle_stopped_at,{workspace}
+        {attended},a.idle_stopped_at,ws.id,ws.path,ws.work_id
         FROM page a
+        LEFT JOIN workspaces ws ON ws.id={workspace}
         LEFT JOIN session_inputs captured ON captured.seq=a.current_capture
         LEFT JOIN run_steps gs ON gs.lf_process_id=captured.lf_process_id
         LEFT JOIN run_attempts g ON g.lf_process_id=gs.graph_lf_process_id
@@ -729,16 +758,12 @@ fn summary_query(page: &str, by_id: bool, now_param: &str) -> String {
 
 fn read_summary(
     conn: &Connection,
-    labels: &mut std::collections::HashMap<TaskId, Option<String>>,
+    labels: &mut std::collections::HashMap<WorkId, Option<String>>,
     row: &rusqlite::Row<'_>,
     projection: &SessionProjection,
 ) -> rusqlite::Result<StoreResult<crate::session::SessionSummary>> {
     Ok((|| {
-        let task_id = row
-            .get::<_, Option<String>>(6)?
-            .map(|id| crate::session_record::recorded_work_id(&id))
-            .transpose()
-            .map_err(invalid)?;
+        let task_id = row.get::<_, Option<WorkId>>(6)?;
         let wave_id = row
             .get::<_, Option<String>>(7)?
             .map(|id| loopflow_model::id::WaveId::parse(&id))
@@ -787,11 +812,7 @@ fn read_summary(
             .as_ref()
             .map(|id| {
                 if primary_scope.as_deref() == Some("wave") {
-                    super::work_tree::label(
-                        conn,
-                        &loopflow_model::id::WorkId::parse(id.as_str()).map_err(invalid)?,
-                    )
-                    .map(Some)
+                    super::work_tree::label(conn, id).map(Some)
                 } else {
                     super::children::cached_short_task_id(conn, labels, id)
                 }
@@ -822,7 +843,14 @@ fn read_summary(
                 })
                 .transpose()?,
             idle_stopped_at: row.get(52)?,
-            workspace_id: row.get::<_, Option<String>>(53)?.map(WorkspaceId::from_raw),
+            workspace: match row.get::<_, Option<String>>(53)? {
+                Some(id) => Some(crate::session::SessionSummaryWorkspace {
+                    id: WorkspaceId::from_raw(id),
+                    path: row.get::<_, String>(54)?.into(),
+                    work_id: row.get(55)?,
+                }),
+                None => None,
+            },
             starts_since_turn: row.get(42)?,
             last_started_at: row.get(43)?,
             start_failure: row.get(44)?,
@@ -929,6 +957,7 @@ pub(super) fn primary_session_in(
 pub(super) fn claim_session_input_in(
     tx: &Transaction<'_>,
     mut next: LfSession,
+    resume_thread: Option<&loopflow_model::id::AgentSessionId>,
     expected: Option<&crate::process::SessionAttachment>,
     process: &LfProcessId,
     start: Option<&crate::process::AttachingLf>,
@@ -948,6 +977,13 @@ pub(super) fn claim_session_input_in(
         ));
     }
     replace_input_in(tx, &mut next, Some(process))?;
+    // A failed launch still resumes its predecessor, even before the first hook.
+    if let Some(thread) = resume_thread {
+        tx.execute(
+            "UPDATE session_inputs SET provider_thread=?2 WHERE seq=?1",
+            params![next.captured, thread],
+        )?;
+    }
     let attachment = super::processes::attach_in(tx, &next.id, expected, process, start)?;
     let next = session_in(tx, &next.id)?.ok_or(StoreError::NotFound)?;
     Ok((next, attachment))
@@ -992,7 +1028,7 @@ pub(super) fn complete_primary_session_in(
 /// Task now, by the rule a new Session would.
 pub(super) fn admit_task_primary_in(
     conn: &Connection,
-    task: &TaskId,
+    task: &WorkId,
     session: &LfSession,
     caller_process: Option<&loopflow_model::id::LfProcessId>,
 ) -> StoreResult<LfSession> {
@@ -1028,7 +1064,7 @@ fn ensure_primary_session_in(
         let released = conn
             .prepare_cached("SELECT 1 FROM waves WHERE id=?1")?
             .exists([work])?;
-        session.task_id = (!released).then(|| TaskId::from_raw(work.as_str()));
+        session.task_id = (!released).then(|| work.clone());
         session.wave_id = if released {
             Some(loopflow_model::id::WaveId::parse(work.as_str()).map_err(invalid)?)
         } else {
@@ -1107,7 +1143,7 @@ pub struct PendingInput {
     input: Option<String>,
     caller: Option<String>,
     started: i64,
-    task: Option<String>,
+    task: Option<WorkId>,
     wave: Option<String>,
     names: (Option<String>, Option<String>),
     current_input: Option<i64>,
@@ -1149,7 +1185,7 @@ pub struct HistoryInput {
 pub(super) fn bind_session_in(
     conn: &Connection,
     session: &LfSession,
-    task: &TaskId,
+    task: &WorkId,
 ) -> StoreResult<()> {
     let id = session.id.as_str();
     if let Some(bound) = &session.task_id {
@@ -1180,7 +1216,7 @@ pub(super) fn bind_session_in(
 
 pub(super) fn choose_task_primary_in(
     conn: &Connection,
-    task: &TaskId,
+    task: &WorkId,
     session: &str,
 ) -> StoreResult<()> {
     let chosen = mark_task_primary_in(
@@ -1201,7 +1237,7 @@ pub(super) fn choose_task_primary_in(
 /// meets `condition`. Answers how many Sessions took the mark.
 fn mark_task_primary_in(
     conn: &Connection,
-    task: &TaskId,
+    task: &WorkId,
     session: &str,
     condition: &str,
 ) -> StoreResult<usize> {
@@ -1326,7 +1362,7 @@ impl SqliteStore {
     }
 
     /// A Task's unfinished interactive conversations, each with its last opening.
-    pub fn task_conversations(&self, task: &TaskId) -> StoreResult<Vec<(LfSession, Option<i64>)>> {
+    pub fn task_conversations(&self, task: &WorkId) -> StoreResult<Vec<(LfSession, Option<i64>)>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut query = conn.prepare(&format!(
             "{SESSION_SELECT} WHERE s.interactive=1 AND s.completed_at IS NULL AND {}",
@@ -1347,7 +1383,7 @@ impl SqliteStore {
     pub fn checkout_conversation(
         &self,
         root: &Path,
-        for_task: Option<&TaskId>,
+        for_task: Option<&WorkId>,
     ) -> StoreResult<Option<LfSession>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let root = root.to_string_lossy();
@@ -1359,7 +1395,7 @@ impl SqliteStore {
                 AND (s.cwd=?1 OR substr(s.cwd,1,length(?1)+1)=?1||'/')
                 ORDER BY COALESCE(s.opened_at, s.created_at*1000) DESC, s.id DESC LIMIT 1"
             ),
-            params![root.as_ref(), for_task.map(TaskId::as_str)],
+            params![root.as_ref(), for_task.map(WorkId::as_str)],
             read_session,
         )
         .optional()?
@@ -1377,14 +1413,14 @@ impl SqliteStore {
     }
 
     /// The Task's primary conversation, while it is unfinished.
-    pub fn task_primary(&self, task: &TaskId) -> StoreResult<Option<LfSession>> {
+    pub fn task_primary(&self, task: &WorkId) -> StoreResult<Option<LfSession>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         primary_session_in(&conn, &PrimaryScope::Task(task.clone()))
     }
 
     /// Name one of the Task's own unfinished interactive conversations its
     /// primary. The earlier choice stays an ordinary conversation of the Task.
-    pub fn choose_task_primary(&self, task: &TaskId, session: &str) -> StoreResult<LfSession> {
+    pub fn choose_task_primary(&self, task: &WorkId, session: &str) -> StoreResult<LfSession> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         choose_task_primary_in(&conn, task, session)?;
         primary_session_in(&conn, &PrimaryScope::Task(task.clone()))?
@@ -1572,7 +1608,7 @@ impl SqliteStore {
             .map(|selector| self.resolve_task_id(selector, None))
             .transpose()?
             .flatten();
-        let task = task_id.as_ref().map(TaskId::as_str).or(task);
+        let task = task_id.as_ref().map(WorkId::as_str).or(task);
         // A captured input cannot outlive its lf process. Terminal and provider
         // turn evidence describe outcomes; attachment exit events do not own life.
         let inputs = {
@@ -1857,16 +1893,10 @@ impl SqliteStore {
             let mut inputs = Vec::new();
             let mut labels = std::collections::HashMap::new();
             while let Some(row) = rows.next()? {
-                let task: Option<String> = row.get(4)?;
+                let task: Option<WorkId> = row.get(4)?;
                 let task_identifier = task
                     .as_ref()
-                    .map(|id| {
-                        super::children::cached_short_task_id(
-                            &conn,
-                            &mut labels,
-                            &TaskId::from_raw(id),
-                        )
-                    })
+                    .map(|id| super::children::cached_short_task_id(&conn, &mut labels, id))
                     .transpose()?
                     .flatten();
                 inputs.push(PendingInput {
@@ -1965,11 +1995,7 @@ impl SqliteStore {
                 .map(crate::session_record::parse_artifact_key)
                 .transpose()
                 .map_err(invalid)?,
-            task_id: task
-                .as_deref()
-                .map(crate::session_record::recorded_work_id)
-                .transpose()
-                .map_err(invalid)?,
+            task_id: task,
             wave_id: wave
                 .as_deref()
                 .map(loopflow_model::id::WaveId::parse)
@@ -2164,12 +2190,8 @@ impl SqliteStore {
             return Ok(None);
         };
         match (kind.as_str(), scope) {
-            ("task", Some(task)) => Ok(Some(PrimaryScope::Task(
-                crate::session_record::recorded_work_id(&task).map_err(invalid)?,
-            ))),
-            ("wave", Some(wave)) => Ok(Some(PrimaryScope::Named(
-                loopflow_model::id::WorkId::parse(&wave).map_err(invalid)?,
-            ))),
+            ("task", Some(task)) => Ok(Some(PrimaryScope::Task(WorkId::parse(&task)?))),
+            ("wave", Some(wave)) => Ok(Some(PrimaryScope::Named(WorkId::parse(&wave)?))),
             ("repository", Some(repo)) => Ok(Some(PrimaryScope::Repository(
                 crate::address::CanonicalRepo::from_canonical_path(repo.into()),
             ))),
@@ -2245,7 +2267,7 @@ impl SqliteStore {
         &self,
         id: &str,
         expected_capture: Option<i64>,
-        task: &TaskId,
+        task: &WorkId,
         cwd: &Path,
         caller: &SessionCaller,
     ) -> StoreResult<LfSession> {
@@ -2277,7 +2299,7 @@ impl SqliteStore {
         let mut binds = Vec::new();
         let mut labels = std::collections::HashMap::new();
         while let Some(row) = rows.next()? {
-            let task = TaskId::from_raw(row.get::<_, String>(2)?);
+            let task = row.get::<_, WorkId>(2)?;
             binds.push(crate::session::SessionBind {
                 session_id: row.get(0)?,
                 at: row.get(1)?,
@@ -2363,7 +2385,7 @@ impl SqliteStore {
     /// `task`'s conversation left with it: complete it here, bound to the Task
     /// as it arrives there, rather than naming a Machine. It resumes wherever
     /// the Task runs, even after its checkout here is gone.
-    pub fn complete_task_conversation(&self, id: &str, task: &TaskId) -> StoreResult<()> {
+    pub fn complete_task_conversation(&self, id: &str, task: &WorkId) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let updated = conn.execute(
             "UPDATE agent_sessions SET completed_at=COALESCE(completed_at,?3),moved_to_machine_id=NULL,
@@ -2487,7 +2509,7 @@ pub(super) fn repair_session_title_in(
 
 pub(super) fn repair_task_titles_in(
     conn: &Connection,
-    task: &TaskId,
+    task: &WorkId,
     previous: Option<&str>,
 ) -> StoreResult<()> {
     let mut query = conn.prepare_cached("SELECT id FROM agent_sessions WHERE task_id=?1 AND primary_scope IS NULL AND title_source='generated' AND completed_at IS NULL")?;
@@ -2707,7 +2729,7 @@ fn capture_in(
         "provider":session.provider,"model":session.model,"work_source":session.work_source});
     conn.execute("INSERT INTO session_inputs(session_id,receipt_key,lf_process_id,task_id,wave_id,observed_at,payload)
         VALUES(?1,?2,?3,?4,?5,?6,?7)",
-        params![session.id,session.artifact_key,process,session.task_id.as_ref().map(TaskId::as_str),
+        params![session.id,session.artifact_key,process,session.task_id.as_ref().map(WorkId::as_str),
             wave.as_ref().map(loopflow_model::id::WaveId::as_str),observed_at,serde_json::to_string(&payload)?])?;
     Ok(conn.last_insert_rowid())
 }
@@ -2736,7 +2758,7 @@ fn insert_session_in(
             session.request,
             session.interactive,
             session.repo,
-            session.task_id.as_ref().map(TaskId::as_str),
+            session.task_id.as_ref().map(WorkId::as_str),
             session
                 .wave_id
                 .as_ref()
@@ -2861,6 +2883,69 @@ impl SqliteStore {
 #[cfg(test)]
 mod metadata_tests {
     #[test]
+    fn machine_sessions_list_only_repository_primaries_with_a_selected_plan() {
+        let (_dir, store, task, _) = crate::test_fixture::task();
+        let repo = super::WorkId::from(task.repository_id);
+        let earlier = loopflow_model::durable::RepositoryId::new();
+        assert!(store.locate_repository("/repo", &earlier).unwrap());
+        let earlier = super::WorkId::from(earlier);
+        let update = |sql: &str| store.conn.lock().unwrap().execute_batch(sql).unwrap();
+        update(
+            "INSERT INTO agent_sessions(id,title,title_source,created_at,cwd,repo,primary_scope,interactive,input_published)
+             VALUES('plain','Plain','human',1,'/repo','/repo',NULL,1,1),
+                   ('primary','Primary','human',1,'/repo','/repo','repository',1,1),
+                   ('unknown','Unknown','human',1,'/other','/other','repository',1,1)",
+        );
+        let listed = |work| {
+            store
+                .machine_sessions(work)
+                .unwrap()
+                .into_iter()
+                .map(|s| (s.id, s.work, s.dormant))
+                .collect::<Vec<_>>()
+        };
+        let check = |dormant| {
+            let all = listed(None);
+            let primary = ("primary".into(), Some(repo.clone()), dormant);
+            assert_eq!(
+                all,
+                [
+                    ("plain".into(), None, dormant),
+                    primary.clone(),
+                    ("unknown".into(), None, dormant),
+                ]
+            );
+            assert_eq!(listed(Some(&repo)), [primary]);
+            assert!(listed(Some(&earlier)).is_empty());
+            let inputs = store.session_projection_inputs(10, None).unwrap();
+            let projection = super::SessionProjection::empty(10);
+            for work in [None, Some(repo.clone()), Some(earlier.clone())] {
+                let expected = all
+                    .iter()
+                    .filter(|(_, owner, _)| *owner == work)
+                    .map(|(id, _, _)| id.clone())
+                    .collect::<Vec<_>>();
+                let filter = crate::session::SessionFilter {
+                    orphan: work.is_none(),
+                    work,
+                    ..Default::default()
+                };
+                let ids = store
+                    .projected_session_summaries(&filter, &inputs, &projection)
+                    .unwrap()
+                    .unwrap()
+                    .into_iter()
+                    .map(|s| s.id)
+                    .collect::<Vec<_>>();
+                assert_eq!(ids, expected);
+            }
+        };
+        check(false);
+        update("UPDATE agent_sessions SET agent_ended_at=2,idle_stopped_at=2");
+        check(true);
+    }
+
+    #[test]
     fn machine_sessions_follow_the_closest_live_workspace() {
         let (_dir, store, task, _) = crate::test_fixture::task();
         let reserve = |path: &str, branch: &str| {
@@ -2889,6 +2974,19 @@ mod metadata_tests {
             let sessions = store.machine_sessions(None).unwrap();
             assert_eq!(sessions.len(), 1);
             assert_eq!(sessions[0].workspace.as_ref(), expected, "{cwd}");
+            let inputs = store.session_projection_inputs(10, None).unwrap();
+            let projection = super::SessionProjection::empty(10);
+            let card = store
+                .projected_session_summary("here", &inputs, &projection)
+                .unwrap()
+                .unwrap()
+                .unwrap();
+            let list = store
+                .projected_session_summaries(&Default::default(), &inputs, &projection)
+                .unwrap()
+                .unwrap();
+            assert_eq!(card.workspace.as_ref().map(|ws| &ws.id), expected, "{cwd}");
+            assert_eq!(list[0].workspace, card.workspace, "{cwd}");
         };
         check("/a/ws", Some(&outer));
         check("/a/ws/src/", Some(&outer));
@@ -3110,7 +3208,7 @@ mod metadata_tests {
             &conn,
             "task_facts_once",
         );
-        let task = loopflow_model::durable::TaskId::new();
+        let task = loopflow_model::id::WorkId::new();
         conn.execute_batch(&format!(
             "INSERT INTO repository_plans(id,repo,selected) VALUES('repo_1','/repo',1);
              INSERT INTO tasks(id,repository_id,issue_identifier,created_at)

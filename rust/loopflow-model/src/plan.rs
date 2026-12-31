@@ -20,7 +20,7 @@ impl SyncScope {
 
     pub fn repository(repository_id: RepositoryId) -> Self {
         Self::Repository {
-            work_id: WorkId::parse(repository_id.as_str()).expect("repository plans have Work IDs"),
+            work_id: WorkId::from(repository_id),
         }
     }
 
@@ -482,7 +482,7 @@ macro_rules! plan_fields {
 plan_fields! {
     WorkValue;
     (WaveName, "wave_name", String),
-    (WaveParent, "wave_parent", Option<String>),
+    (WaveParent, "wave_parent", Option<WorkId>),
     // Captured only once a Wave is removed, so live Waves exchange as before.
     (WaveRetired, "wave_retired", Option<i64>),
     (MemoryOwner, "memory_owner", crate::id::WorkId),
@@ -491,7 +491,7 @@ plan_fields! {
     (MemoryRetiredAt, "memory_retired_at", Option<i64>),
     (MemorySource, "memory_source", String),
     (MemoryCreatedAt, "memory_created_at", i64),
-    (ProjectWave, "project_wave", String),
+    (ProjectWave, "project_wave", WorkId),
     (ProjectLinearId, "project_linear_id", Option<String>),
     (ProjectSlug, "project_slug", Option<String>),
     (ProjectName, "project_name", Option<String>),
@@ -501,9 +501,9 @@ plan_fields! {
     (ProjectRank, "project_rank", u32),
     (ProjectInitiatives, "project_initiatives", Vec<String>),
     (ProjectTeams, "project_teams", Vec<String>),
-    (TaskProject, "task_project", Option<String>),
+    (TaskProject, "task_project", Option<WorkId>),
     // The Task this one was filed from.
-    (TaskParent, "task_parent", Option<String>),
+    (TaskParent, "task_parent", Option<WorkId>),
     (TaskLinearId, "task_linear_id", Option<String>),
     (TaskIdentifier, "task_identifier", Option<String>),
     (TaskTitle, "task_title", Option<String>),
@@ -516,7 +516,7 @@ plan_fields! {
     (TaskBranch, "task_branch", Option<String>),
     (TaskTeam, "task_team", Option<String>),
     (TaskPullRequest, "task_pull_request", PublishedPullRequest),
-    (CommentTask, "comment_task", String),
+    (CommentTask, "comment_task", WorkId),
     (Disposition, "disposition", Disposition),
     (CommentContent, "comment_content", CommentContent),
 }
@@ -629,21 +629,15 @@ impl PlanField {
 
 impl WorkValue {
     pub fn canonicalize(&mut self) -> Result<(), DurableDataError> {
-        use crate::id::{canonical_prefixed, canonical_task_identifier, canonical_uuid};
+        use crate::id::{canonical_task_identifier, canonical_uuid};
         match self {
-            Self::WaveParent(v)
-            | Self::ProjectLinearId(v)
+            Self::ProjectLinearId(v)
             | Self::TaskLinearId(v)
             | Self::TaskAssignee(v)
             | Self::TaskTeam(v) => {
                 if let Some(v) = v {
                     *v = canonical_uuid(v);
                 }
-            }
-            Self::TaskProject(Some(v)) => *v = canonical_prefixed(v, "proj_"),
-            Self::ProjectWave(v) => *v = canonical_uuid(v),
-            Self::CommentTask(v) | Self::TaskParent(Some(v)) => {
-                *v = canonical_prefixed(&canonical_uuid(v), "task_");
             }
             Self::TaskIdentifier(Some(v)) => *v = canonical_task_identifier(v),
             Self::ProjectInitiatives(values) | Self::ProjectTeams(values) => {
@@ -668,6 +662,27 @@ impl WorkValue {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn work_references_require_valid_ids_and_serialize_canonically() {
+        let id = "abcdef12-3456-4789-abcd-123456789abc";
+        for field in [
+            "task_parent",
+            "wave_parent",
+            "comment_task",
+            "project_wave",
+            "task_project",
+        ] {
+            let decode = |value: &str| {
+                serde_json::from_value::<super::WorkValue>(json!({"field":field,"value":value}))
+            };
+            assert!(decode("1204429107704617").is_err(), "{field}");
+            assert_eq!(
+                json!(decode(&id.to_uppercase()).unwrap()),
+                json!({"field":field,"value":id})
+            );
+        }
+    }
+
     use serde_json::json;
 
     use super::{

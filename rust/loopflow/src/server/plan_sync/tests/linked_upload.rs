@@ -3,7 +3,8 @@ use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::ops::{tracker, tracker_events};
 use loopflow_execution::store::opening;
 use loopflow_execution::test_support::planning_tasks::with_planning_task;
-use loopflow_model::durable::{MachineId, TaskId};
+use loopflow_model::durable::MachineId;
+use loopflow_model::id::WorkId;
 use loopflow_model::plan::{PlanApplyRequest, SyncScope};
 use loopflow_storage::planning_sync::TrackerKind;
 use loopflow_storage::sqlite::tracker_actions::{
@@ -19,11 +20,11 @@ struct Pair<'a> {
     spoke: SqliteStore,
     repo: String,
     scope: SyncScope,
-    task: &'a TaskId,
+    task: &'a WorkId,
 }
 
 impl<'a> Pair<'a> {
-    fn new(hub: &'a SqliteStore, checkout: &Path, task: &'a TaskId) -> Self {
+    fn new(hub: &'a SqliteStore, checkout: &Path, task: &'a WorkId) -> Self {
         let dir = checkout.parent().unwrap().join("spoke");
         let repo = dir.to_str().unwrap().to_owned();
         let spoke = opening::open_ephemeral(&dir.join("loopflow.db")).unwrap();
@@ -402,7 +403,7 @@ fn only_the_effective_tracker_must_be_valid() {
 fn clearing_a_saved_tracker_restores_the_checkout_selection() {
     with_planning_task(|_, fixture, repo, task, _| {
         let pair = Pair::new(&fixture.store.sqlite, repo, &task.id);
-        let work = loopflow_model::id::WorkId::parse(pair.scope.channel_id()).unwrap();
+        let work = WorkId::parse(pair.scope.channel_id()).unwrap();
         pair.hub
             .edit_work_settings(&work, None, |settings| {
                 settings.insert(

@@ -15,9 +15,9 @@ public struct WorkLink: Codable, Equatable, Sendable {
     public struct Target: Codable, Equatable, Sendable {
         public let kind: WorkWorkspaceKey.Kind
         public let repositoryPath: String
-        public let repositoryId: String?
+        public let repositoryId: WorkId?
         public let task: String?
-        public let taskId: String?
+        public let taskId: WorkId?
         public let wave: String?
         public let session: String?
         public let executionMachine: String?
@@ -75,12 +75,12 @@ extension WorkLink.Target {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         kind = try values.decode(WorkWorkspaceKey.Kind.self, forKey: .kind)
         repositoryPath = try values.decode(String.self, forKey: .repositoryPath)
-        repositoryId = try values.decodeIfPresent(String.self, forKey: .repositoryId)
-        task = try values.decodeIfPresent(String.self, forKey: .task)
-        taskId = try values.decodeIfPresent(String.self, forKey: .taskId)
-        wave = try values.decodeIfPresent(String.self, forKey: .wave)
-        session = try values.decodeIfPresent(String.self, forKey: .session)
-        executionMachine = try values.decodeIfPresent(String.self, forKey: .executionMachine)
+        repositoryId = try values.decode(WorkId?.self, forKey: .repositoryId)
+        task = try values.decode(String?.self, forKey: .task)
+        taskId = try values.decode(WorkId?.self, forKey: .taskId)
+        wave = try values.decode(String?.self, forKey: .wave)
+        session = try values.decode(String?.self, forKey: .session)
+        executionMachine = try values.decode(String?.self, forKey: .executionMachine)
         path = try values.decode(String?.self, forKey: .path)
         line = try values.decode(UInt32?.self, forKey: .line)
     }
@@ -89,12 +89,12 @@ extension WorkLink.Target {
         var values = encoder.container(keyedBy: CodingKeys.self)
         try values.encode(kind, forKey: .kind)
         try values.encode(repositoryPath, forKey: .repositoryPath)
-        try values.encodeIfPresent(repositoryId, forKey: .repositoryId)
-        try values.encodeIfPresent(task, forKey: .task)
-        try values.encodeIfPresent(taskId, forKey: .taskId)
-        try values.encodeIfPresent(wave, forKey: .wave)
-        try values.encodeIfPresent(session, forKey: .session)
-        try values.encodeIfPresent(executionMachine, forKey: .executionMachine)
+        try values.encode(repositoryId, forKey: .repositoryId)
+        try values.encode(task, forKey: .task)
+        try values.encode(taskId, forKey: .taskId)
+        try values.encode(wave, forKey: .wave)
+        try values.encode(session, forKey: .session)
+        try values.encode(executionMachine, forKey: .executionMachine)
         try values.encode(path, forKey: .path)
         try values.encode(line, forKey: .line)
     }
@@ -104,14 +104,13 @@ extension WorkLink.Target {
     public func workID(using query: RegistryQuery) async throws -> WorkId {
         switch kind {
         case .task:
-            if let taskId { return WorkId(taskId) }
+            if let taskId { return taskId }
         case .repository:
-            if let repositoryId { return WorkId(repositoryId) }
+            if let repositoryId { return repositoryId }
         case .wave:
-            guard let repositoryId, let wave, !wave.isEmpty else { break }
+            guard let root = repositoryId, let wave, !wave.isEmpty else { break }
             // work.link.resolve returns a canonical path relative to the repository.
             // Served clients have no local checkout in which to run lf work show.
-            let root = WorkId(repositoryId)
             let path = wave.components(separatedBy: "/")
             let works = try await query.works(root: root, depth: UInt32(path.count))
             let children = Dictionary(grouping: works, by: \.parentId)

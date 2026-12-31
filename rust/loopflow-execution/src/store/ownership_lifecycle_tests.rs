@@ -3,12 +3,13 @@
 use crate::durable::{OwningMachineSource, TaskExecutionSource};
 use crate::store::ownership::local_label;
 use loopflow_model::comment::{TaskComment, TaskCommentAuthor};
-use loopflow_model::durable::{MachineId, OwnershipKind, RepositoryId, TaskId};
+use loopflow_model::durable::{MachineId, OwnershipKind, RepositoryId};
+use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::work_moves::MoveStage;
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::task::NewTask;
 use loopflow_test_support::TestRepo;
-fn published_bodies(store: &SqliteStore, task: &TaskId) -> Vec<String> {
+fn published_bodies(store: &SqliteStore, task: &WorkId) -> Vec<String> {
     let conn = store.conn.lock().unwrap();
     let mut statement = conn
         .prepare("SELECT body FROM task_comments WHERE task_id=?1")
@@ -206,7 +207,7 @@ struct Side {
 struct Pair {
     laptop: Side,
     mini: Side,
-    task: TaskId,
+    task: WorkId,
     _dir: tempfile::TempDir,
 }
 
@@ -235,7 +236,7 @@ impl Pair {
                     &mini.path,
                 )
                 .unwrap(),
-                id: TaskId::new(),
+                id: WorkId::new(),
                 project_id: Some(project.id),
                 title: "Ownership demo".into(),
                 description: String::new(),

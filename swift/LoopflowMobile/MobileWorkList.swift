@@ -4,14 +4,14 @@ import Loopflow
 /// Work opened from a list row, a deep link or a creation receipt.
 /// Seeds the panels until the live tree has a row for this Work.
 public struct MobileWork: Hashable, Sendable {
-    public let id: String
+    public let id: WorkId
     public let identifier: String?
     public let title: String
     public internal(set) var primarySession: String?
     public let workspace: WorkspaceIdentity?
 
     public init(_ row: MobileWorkRow) {
-        id = row.id.rawValue
+        id = row.id
         identifier = row.identifier
         title = row.title
         primarySession = row.primarySession
@@ -19,7 +19,7 @@ public struct MobileWork: Hashable, Sendable {
     }
 
     init(_ detail: WorkDetail, primarySession: String?) {
-        id = detail.work.id.rawValue
+        id = detail.work.id
         identifier = detail.work.tracker?.identifier
         title = detail.work.title
         self.primarySession = primarySession
@@ -191,10 +191,10 @@ public struct MobileWorkRow: Equatable, Identifiable, Sendable {
         ended || unread != nil ? nil : execution
     }
 
-    public var status: TaskRowStatus? {
+    public var status: WorkListRowStatus? {
         if let unread { return .unavailable(unread) }
         guard let visibleExecution else { return nil }
-        return pausing ? .pending("Pausing…") : TaskRowStatus(visibleExecution)
+        return pausing ? .pending("Pausing…") : WorkListRowStatus(visibleExecution)
     }
 
     /// The Machine's sentence while something is happening or asked.

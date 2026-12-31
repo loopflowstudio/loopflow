@@ -6,7 +6,7 @@ actor LiveWorkTransport: WorkTransport {
     let location: ServerLocation
     private let runLf: RegistryRunner
     private var catalogRead: Task<HarnessCatalog, any Error>?
-    private var repositoryPaths: [String: String] = [:]
+    private var repositoryPaths: [WorkId: String] = [:]
 
     init(location: ServerLocation = .shared, runLf: @escaping RegistryRunner = { args, cwd in
         try await LocalWaveAgentLauncher.queryLf(args, cwd: cwd)
@@ -25,7 +25,7 @@ actor LiveWorkTransport: WorkTransport {
 
     func workDetail(_ work: WorkId) async throws -> WorkDetail {
         // A canonical ID resolves in the entire saved tree even without a local checkout.
-        try await read(.workShow(work: work.rawValue))
+        try await read(.workShow(work: work))
     }
 
     func workReviewPage(_ work: WorkId, path: String, on machine: String) async throws -> RetainedReviewPage {
@@ -41,7 +41,7 @@ actor LiveWorkTransport: WorkTransport {
     }
 
     func workProof(_ work: WorkId, on machine: String?) async throws -> WorkProof {
-        try await read(.workProof(work: work.rawValue, machine: machine))
+        try await read(.workProof(work: work, machine: machine))
     }
 
     func fileFollowUp(_ submission: FollowUpSubmission) async throws -> TaskCreateReceipt {
@@ -83,7 +83,7 @@ actor LiveWorkTransport: WorkTransport {
     func routing(for work: WorkId) async throws -> [ConfigExplain] {
         let detail = try await workDetail(work)
         // Skills are listed from a repository; Work outside one has none to route.
-        guard let repository = detail.lineage.first(where: \.isRepository)?.id.rawValue else { return [] }
+        guard let repository = detail.lineage.first(where: \.isRepository)?.id else { return [] }
         let directory = try await repositoryPath(repository)
         struct Entry: Decodable, Sendable { let kind: String; let name: String }
         let entries: [Entry] = try await read(.skillLs(directory: directory, path: ["skill"]))
@@ -164,7 +164,7 @@ actor LiveWorkTransport: WorkTransport {
     func sendSteer(_ body: String, to target: SteerTarget, task: WorkId?, on machine: String?,
                    delivery: SteerDeliveryMode, requestID: String) async throws -> SteerReceipt {
         let change = ServedWrite.steerSend(target: target, body: body, delivery: delivery,
-                                           work: task?.rawValue, machine: machine)
+                                           work: task, machine: machine)
         return try await write(change, requestID: requestID).decode()
     }
 
@@ -177,12 +177,12 @@ actor LiveWorkTransport: WorkTransport {
     }
 
     nonisolated func observeFiles(_ workspace: WorkspaceId, on machine: String)
-        -> AsyncThrowingStream<Reading<TaskFilesRevision>, any Error> {
+        -> AsyncThrowingStream<Reading<WorkspaceFilesRevision>, any Error> {
         readings(.workspaceFilesWatch(workspace, machine: machine))
     }
 
     func run(_ id: RunId, on machine: String) async throws -> Run {
-        try await read(.runShow(id, task: nil, machine: machine))
+        try await read(.runShow(id, work: nil, machine: machine))
     }
 
     nonisolated func observeSession(_ id: String, on machine: String) -> AsyncThrowingStream<Session, any Error> {
@@ -191,7 +191,7 @@ actor LiveWorkTransport: WorkTransport {
 
     func bindSession(_ id: String, on machine: String, to work: WorkId) async throws {
         try await requireLocal(machine, action: "Binding the Session")
-        _ = try await write(.sessionBind(id: id, task: work.rawValue, preview: false, work: nil, machine: machine),
+        _ = try await write(.sessionBind(id: id, target: work, preview: false, work: nil, machine: machine),
                             requestID: UUID().uuidString)
     }
 
@@ -282,7 +282,7 @@ actor LiveWorkTransport: WorkTransport {
         }
     }
 
-    private func repositoryPath(_ repository: String) async throws -> String {
+    private func repositoryPath(_ repository: WorkId) async throws -> String {
         if let path = repositoryPaths[repository] { return path }
         let path: String = try await read(.repoPath(id: repository))
         repositoryPaths[repository] = path
@@ -321,9 +321,7 @@ actor LiveWorkTransport: WorkTransport {
                 delay = min(delay * 2, .seconds(4))
             }
         }
-        throw ServerError(code: ServerErrorCode.outcomeUnknown.rawValue,
-                          message: "The server link was lost before the change was confirmed",
-                          data: .null)
+        throw UnconfirmedWrite("The link to the Machine was lost before the change was confirmed.")
     }
 
     private nonisolated func readings<Value: Decodable & Sendable>(_ query: ServedRead)

@@ -17,14 +17,15 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
-use loopflow_model::durable::{DurableDataError, MachineId, TaskId};
-use loopflow_model::id::prefixed_uuid_id;
+use loopflow_model::durable::{DurableDataError, MachineId};
+use loopflow_model::id::{prefixed_uuid_id, WorkId};
 
 prefixed_uuid_id!(
     RentalId,
     "rent_",
     DurableDataError,
-    DurableDataError::InvalidId
+    DurableDataError::InvalidId,
+    lenient
 );
 
 /// How long a rented machine lasts when its on-demand names no other window.
@@ -755,7 +756,7 @@ pub struct PoolMachine {
     pub machine: loopflow_model::durable::Machine,
     pub ownership: Ownership,
     /// Unfinished Tasks this machine owns.
-    pub tasks: Vec<TaskId>,
+    pub tasks: Vec<WorkId>,
 }
 
 impl PoolMachine {
@@ -841,7 +842,7 @@ pub struct RemoteHoldings {
 pub struct Holdings {
     /// It has been handed a Task; until then it is still being prepared.
     pub placed: bool,
-    pub tasks: Vec<TaskId>,
+    pub tasks: Vec<WorkId>,
     /// When the last Task it held was completed or abandoned.
     pub finished_at: Option<OffsetDateTime>,
     pub remote: RemoteHoldings,
@@ -866,7 +867,7 @@ pub enum GiveBack {
 pub fn keep_locally(
     rental: &Rental,
     placed: bool,
-    tasks: &[TaskId],
+    tasks: &[WorkId],
     finished_at: Option<OffsetDateTime>,
     explicit: bool,
     now: OffsetDateTime,

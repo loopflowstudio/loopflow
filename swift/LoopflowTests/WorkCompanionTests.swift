@@ -10,6 +10,19 @@ import WebKit
 @testable import LoopflowMac
 
 @MainActor
+func sessionChat(_ window: WorkWindow, for address: WorkTreeProjection.SessionAddress,
+                 on place: ViewAddress.Place? = nil) async throws -> SessionChatView {
+    let place = place ?? address.place
+    window.navigate(to: .init(place: place))
+    let projection = window.store.projection
+    let panes = try #require(window.deck.panes(for: place, sessions: projection.chatSessions(for: place)))
+    panes.show(address)
+    let key = window.deck.transcriptKey(for: address, in: projection)
+    await window.deck.transcripts.open(key, query: window.deck.query)
+    return try WorkPage(window: window, selection: place).inspect().find(SessionChatView.self).actualView()
+}
+
+@MainActor
 struct WorkCompanionTests {
     typealias Fixture = CompanionFixture
     let files = WorkspaceAddress(workspace: Fixture.workspace, machine: Fixture.machine)
@@ -61,7 +74,67 @@ struct WorkCompanionTests {
         #expect(ChangesScope(choices, requested: remote.machine).destination == .checkout(remote))
     }
 
-    @Test(.timeLimit(.minutes(1))) func remoteFileLinkBrowsesUntilTheWorkspaceIsBound() async throws {
+    @Test func changesPrefersAnAvailableMachineButHonorsExplicitRequests() {
+        let remote = WorkspaceAddress(workspace: files.workspace, machine: "remote")
+        let choices = [files, remote]
+        #expect(ChangesScope(choices, requested: nil, preferred: remote.machine).destination == .checkout(remote))
+        #expect(ChangesScope(choices, requested: files.machine, preferred: remote.machine).destination == .checkout(files))
+        #expect(ChangesScope([files], requested: nil, preferred: remote.machine).destination == .checkout(files))
+        #expect(ChangesScope([files], requested: remote.machine, preferred: files.machine).destination == .chooseMachine)
+    }
+
+    @Test func changesDefaultsToTheSessionMachineAndAsksOnItsWork() async throws {
+        let log = CheckoutReadLog()
+        try await withLiveFixture(query: Fixture.query { await log.append($0) }) { window, transport in
+            let machine = await transport.localMachine()
+            let work = try #require(window.store.machines[machine]?.state?.works.first)
+            let session = try #require(work.sessions.first)
+            let remote = try #require(window.store.projection.unboundWorkspaces.first { $0.machine != machine })
+            let place = ViewAddress.Place.work(work.workId)
+            try await transport.reportWorkspace(remote.value, on: remote.machine, for: work.workId)
+            try await awaitWorkChange { window.store.projection.checkouts(for: place).count == 2 }
+
+            window.navigate(to: .init(place: place, target: .changes()))
+            let (mounted, host) = Fixture.mount(WorkDetailView(window: window, selection: place))
+            defer { mounted.contentView = nil }
+            try await host.waitForAX("Select a Machine")
+            #expect(await log.reads.isEmpty)
+
+            let address = ViewAddress.Place.session(machineId: machine, id: session.id)
+            window.navigate(to: .init(place: address, target: .changes()))
+            host.rootView = WorkDetailView(window: window, selection: address)
+            try await host.waitForAX(Fixture.signature)
+            #expect(await log.reads.first == .workChanges(work: work.workId, base: "parent", head: nil, machine: machine))
+        }
+    }
+
+    @Test func sessionBriefLinksOnlyItsReportedWorkspace() async throws {
+        try await withLiveFixture { window, transport in
+            let machine = await transport.localMachine()
+            let state = try #require(window.store.machines[machine]?.state)
+            let session = try #require(state.unboundSessions.first)
+            let workspace = try #require(state.unboundWorkspaces.first)
+            let place = ViewAddress.Place.session(machineId: machine, id: session.id)
+            window.navigate(to: .init(place: place, target: .brief))
+            let (mounted, host) = Fixture.mount(WorkDetailView(window: window, selection: place))
+            defer { mounted.contentView = nil }
+            try await host.waitForAX("Bind to Work…")
+            #expect(host.axElement("Workspace") == nil)
+
+            let missing = WorkspaceId(rawValue: "ws_pruned")
+            try await transport.setSessionWorkspace(missing, for: session.id, on: machine)
+            try await awaitWorkChange { window.store.projection.session(place)?.value.workspaceId == missing }
+            mounted.layoutIfNeeded()
+            #expect(host.axElement("Workspace") == nil)
+
+            try await transport.setSessionWorkspace(workspace.id, for: session.id, on: machine)
+            try await host.waitForAX("Workspace")
+            try await host.pressAX(workspace.branch)
+            #expect(window.canvas == .workspace(machineId: machine, id: workspace.id))
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1))) func remoteFileLinkOpensAndKeepsItsWatchThroughBinding() async throws {
         try await WorkWindowSnapshotFixture.use { fixture in
             let log = CheckoutReadLog()
             let query = Fixture.query { await log.append($0) }
@@ -75,19 +148,73 @@ struct WorkCompanionTests {
             let view = WorkPage(window: workWindow, selection: place)
             let (window, host) = Fixture.mount(view, width: 644, height: 670)
             defer { window.contentView = nil }
-            try await host.waitForAX("Sources")
-            let listing = ServedRead.workspaceFilesLs(remote.value.id, machine: remote.machine,
-                                                      path: ".", cursor: nil, showIgnored: false)
-            #expect(await log.reads == [listing])
-            #expect(await transport.fileWatches.isEmpty)
-
+            try await host.waitForAX(Fixture.signature)
+            #expect(await transport.fileWatches == [remote.value.id])
             try await transport.reportWorkspace(remote.value, on: remote.machine, for: work)
-            try await host.waitForAX("func reconnect(to machine: Machine) async throws -> Connection {")
+            try await awaitWorkChange { workWindow.store.projection.workID(for: place) == work }
+            try await host.waitForAX(Fixture.signature)
             #expect(await log.reads == [
-                listing,
                 .workspaceFileRead(remote.value.id, machine: remote.machine, path: Fixture.path, at: nil, maxBytes: 1_048_576)
             ])
             #expect(await transport.fileWatches == [remote.value.id])
+        }
+    }
+
+    @Test(arguments: [false, true], [false, true])
+    func sessionFilesAndPaletteUseTheReportedWorkspace(sessionBound: Bool, workspaceBound: Bool) async throws {
+        try await withLiveFixture(query: Fixture.query()) { window, transport in
+            let machine = await transport.localMachine()
+            let state = try #require(window.store.machines[machine]?.state)
+            let work = try #require(state.works.first)
+            let session = try #require(state.unboundSessions.first)
+            let workspace = try #require(workspaceBound ? work.workspaces.first : state.unboundWorkspaces.first)
+            let address = WorkTreeProjection.SessionAddress(machine: machine, id: session.id)
+            try await transport.setSessionWorkspace(workspace.id, for: session.id, on: machine)
+            if sessionBound { try await transport.bindSession(session.id, on: machine, to: work.workId) }
+            try await awaitWorkChange {
+                window.store.projection.sessionStatus(at: address)?.value.workspaceId == workspace.id &&
+                    (window.store.projection.work(for: address) != nil) == sessionBound
+            }
+            window.navigate(to: .init(place: address.place, target: .files))
+            let (mounted, host) = Fixture.mount(WorkDetailView(window: window, selection: address.place))
+            defer { mounted.contentView = nil }
+            try await host.waitForAX("README.md")
+            WorkAction.search.perform(window)
+            window.switcher.text = "Transport.swift"
+            await window.switcher.findFiles(using: RegistryQuery(serve: { read in
+                #expect(read == .workspaceFilesFind(workspace.id, machine: machine, query: "Transport.swift", limit: 20))
+                return ReadOutput(#"{"paths":["Sources/Transport.swift"],"truncated":false}"#)
+            }))
+            window.switcher.commit(in: window)
+            try await host.waitForAX(Fixture.signature)
+            #expect(await transport.fileWatches == [workspace.id])
+            let chat = try await sessionChat(window, for: address).actions
+            #expect((chat.pages != nil) == (sessionBound || workspaceBound))
+            #expect((chat.pages?.destination != nil) == (workspaceBound && !sessionBound))
+            if !sessionBound { #expect(chat.forkTurn == nil) }
+        }
+    }
+
+    @Test func unboundSessionUsesItsWorkspaceForShellAndFileCompletion() async throws {
+        try await withLiveFixture { window, transport in
+            let machine = await transport.localMachine()
+            let state = try #require(window.store.machines[machine]?.state)
+            let session = try #require(state.unboundSessions.first)
+            let workspace = try #require(state.unboundWorkspaces.first)
+            let address = WorkTreeProjection.SessionAddress(machine: machine, id: session.id)
+            try await transport.setSessionWorkspace(workspace.id, for: session.id, on: machine)
+            try await awaitWorkChange { window.store.projection.sessionStatus(at: address)?.value.workspaceId == workspace.id }
+            let query = RegistryQuery(serve: { read in
+                #expect(read == .workspaceFilesFind(workspace.id, machine: machine, query: nil, limit: nil))
+                return ReadOutput(#"{"paths":["README.md"],"truncated":false}"#)
+            })
+            let page = window.store.fixtureWindow(for: WorkWindowID(), query: query)
+            let chat = try await sessionChat(page, for: address).actions
+            let trigger = try #require(ChatCompletionTrigger(in: "@READ", caret: 5))
+            let matches = await chat.completions?(trigger)
+            #expect(matches?.candidates.first?.token == "@README.md")
+            page.toggleShell()
+            #expect(page.shellDock?.checkout == WorkspaceAddress(workspace: workspace.id, machine: machine))
         }
     }
 
@@ -98,8 +225,8 @@ struct WorkCompanionTests {
         await tree.load("", cursor: tree.listings[""]?.value?.nextCursor)
         #expect(tree.listings[""]?.value?.entries.map(\.path) == ["Sources", "README.md", "Package.swift"])
         await tree.toggle("Sources")
-        let frame = try JSONDecoder().decode(TaskFilesRevision.self, from: Data("""
-            {"task_id":"work_review","machine_id":"home_studio","machine_label":null,
+        let frame = try JSONDecoder().decode(WorkspaceFilesRevision.self, from: Data("""
+            {"machine_id":"home_studio",
              "checkout":"path","revision":"1","scratch_files":[]}
             """.utf8))
         await tree.receive(.available(frame))
@@ -190,7 +317,8 @@ struct WorkCompanionTests {
         let query = Fixture.query { try await outage.read($0) }
         try await WorkWindowSnapshotFixture.use { fixture in
             let workWindow = try #require(fixture.page)
-            let view = WorkFilesView(window: workWindow, companion: WorkCompanionStore(), files: files, query: query, bound: false)
+            let checkout = try #require(workWindow.store.projection.checkouts(for: workWindow.canvas).first)
+            let view = WorkFilesView(window: workWindow, companion: WorkCompanionStore(), files: checkout, query: query)
             let (window, host) = Fixture.mount(view)
             defer { window.contentView = nil }
             try await host.waitForAX("README.md")
@@ -241,7 +369,7 @@ struct WorkCompanionTests {
             workWindow.navigate(to: .init(place: place, target: .changes(machineId: machine)))
             let (window, host) = Fixture.mount(WorkDetailView(window: workWindow, selection: place))
             defer { window.contentView = nil }
-            let line = "func reconnect(to machine: Machine) async throws -> Connection {"
+            let line = Fixture.signature
             try await host.waitForAX(line)
             await outage.fail(.patch)
             try await host.pressAX("Refresh changes")
@@ -271,7 +399,7 @@ struct WorkCompanionTests {
             let view = WorkDetailView(window: workWindow, selection: place)
             let (window, host) = Fixture.mount(view)
             defer { window.contentView = nil }
-            let line = "func reconnect(to machine: Machine) async throws -> Connection {"
+            let line = Fixture.signature
             try await host.waitForAX(line)
             await outage.fail(.patch)
             try await host.pressAX("Refresh changes")
@@ -426,7 +554,7 @@ struct WorkCompanionTests {
                 """)
             case .runLs(work: Fixture.work, machine: Fixture.machine, after: primary, limit: 20):
                 return Fixture.earlierRuns
-            case .runShow(earlier, task: Fixture.work.rawValue, machine: Fixture.machine):
+            case .runShow(earlier, work: Fixture.work, machine: Fixture.machine):
                 let runs = try #require(try loadFixture("contract_run.json")["runs"] as? [[String: Any]])
                 return ReadOutput(String(decoding: try JSONSerialization.data(withJSONObject: runs[1]), as: UTF8.self))
             default: throw RegistryQueryError("Unexpected history read \(read)")
@@ -779,6 +907,20 @@ private actor CheckoutReadLog {
 }
 
 enum CompanionFixture {
+    static let designPage = ".lf/scratch/design.html"
+
+    static var pageTranscript: ChatTranscript {
+        let request = ChatItem(key: .init(sourceGen: "agent", recordLocator: "0", partOrdinal: 0),
+                               content: .request(from: .person, body: ChatText("Show me the design.")))
+        let command = ChatItem(key: .init(sourceGen: "agent", recordLocator: "1", partOrdinal: 0),
+            content: .tool(name: "exec", effect: .runs, status: .completed,
+                           subject: .init(kind: .command, text: "lf page show \(designPage)"),
+                           input: nil, output: nil, duration: nil))
+        let turn = ChatTurn(key: request.key, conversation: .init(harness: "codex", agentSessionID: "agent"),
+                            state: .ended, items: [request, command])
+        return ChatTranscript(source: .read, turns: [turn])
+    }
+
     @MainActor static func mount<Content: View>(_ view: Content, width: CGFloat = 650,
                                                 height: CGFloat = 760) -> (NSWindow, NSHostingView<Content>) {
         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
@@ -797,14 +939,21 @@ enum CompanionFixture {
     static let machine = "home_studio"
     static let path = "Sources/Transport.swift"
 
+    static let signature = "func reconnect(to machine: Machine) async throws -> Connection {"
     static let source = """
         import Foundation
 
-        func reconnect(to machine: Machine) async throws -> Connection {
+        \(signature)
             let connection = try await machine.connect()
             return try await connection.handshake()
         }
         """
+
+    static func textFile(_ path: String, content: String) throws -> ReadOutput {
+        let file = WorkspaceFileSnapshot(path: path, content: content, data: nil,
+                                         state: .text, revision: "1", readOnlyReason: nil, sizeBytes: UInt64(content.utf8.count))
+        return ReadOutput(try JSONEncoder().encode(file))
+    }
 
     static func diff(path: String?, base: String, head: String?, patch: String,
                      binary: Bool = false, truncated: Bool = false) throws -> ReadOutput {
@@ -817,7 +966,6 @@ enum CompanionFixture {
     }
 
     static func query(stage: WorkflowStage? = nil, binary: Bool = false, truncated: Bool = false,
-                      recovery: String? = nil,
                       willRead: @escaping @Sendable (ServedRead) async throws -> Void = { _ in },
                       subscribeRead: (@Sendable (ServedRead) -> ServerWatch<ServerSubscriptionUpdate>)? = nil) -> RegistryQuery {
         RegistryQuery(serve: { read in
@@ -848,9 +996,18 @@ enum CompanionFixture {
                     {"path":"Sources/Welcome.swift","kind":"file"}]}
                     """)
             case .workspaceFileRead(_, _, let path, _, _) where path.hasSuffix(".html"):
+                let stamp = path == designPage ? """
+                    {"path":"\(path)","build_id":"design","controls":[{
+                        "kind":"choice","id":"test","label":"Which case should we test first?",
+                        "reference":"Reconnect review: ","options":[
+                            {"value":"handshake","label":"Interrupted handshake","reply":"Interrupted handshake"},
+                            {"value":"viewers","label":"Two viewers","reply":"Two viewers"}
+                        ]
+                    }]}
+                    """ : "{}"
                 let html = """
                     <!doctype html><title>Reconnect review</title>
-                    \(ReviewPageBridge.stamp){}</script>
+                    \(ReviewPageBridge.stamp)\(stamp)</script>
                     <script>addEventListener("hashchange", () => { document.title = location.hash; });</script>
                     <style>html {color-scheme:light dark} body {margin:24px;font:16px/1.5 system-ui}
                     h1 {font-size:24px} h2 {font-size:18px;margin-top:32px}</style>
@@ -861,18 +1018,9 @@ enum CompanionFixture {
                     <h2>Two viewers</h2>
                     <p>Send once from the laptop. Both machines show the same message, with a single receipt.</p>
                     """
-                let file: [String: Any] = ["path": path, "issue_identifier": "LOO-12", "task_id": work.rawValue,
-                    "content": html, "state": "text", "recoveries": [], "size_bytes": html.utf8.count]
-                return ReadOutput(String(decoding: try JSONSerialization.data(withJSONObject: file), as: UTF8.self))
+                return try textFile(path, content: html)
             case .workspaceFileRead(_, _, path, _, _):
-                let recoveries: [[String: Any]] = recovery.map {
-                    [["directory": ".git/loopflow-file-recovery/ab12/34cd", "changed": true, "message": $0]]
-                } ?? []
-                let file: [String: Any] = [
-                    "path": path, "issue_identifier": "Review", "task_id": work.rawValue,
-                    "content": source, "state": "text", "recoveries": recoveries, "size_bytes": source.utf8.count
-                ]
-                return ReadOutput(String(decoding: try JSONSerialization.data(withJSONObject: file), as: UTF8.self))
+                return try textFile(path, content: source)
             case .workChanges where stage == .kickoff:
                 return ReadOutput("""
                     {"identifier":"LOO-12","work_id":"work_review","base_commit":"abc","head_commit":"abc",
@@ -895,7 +1043,7 @@ enum CompanionFixture {
                     @@ -1,5 +1,6 @@
                      import Foundation
                     \u{20}
-                     func reconnect(to machine: Machine) async throws -> Connection {
+                     \(signature)
                     -    try await machine.connect()
                     +    let connection = try await machine.connect()
                     +    return try await connection.handshake()

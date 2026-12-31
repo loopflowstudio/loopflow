@@ -17,7 +17,7 @@ public struct MobileDestinations {
     public fileprivate(set) var canCreate = false
 }
 
-public struct MobileTaskDraft: Codable, Equatable {
+public struct MobileWorkDraft: Codable, Equatable {
     public internal(set) var text = ""
     public internal(set) var repository: WorkId?
     var machineID: String?
@@ -25,7 +25,7 @@ public struct MobileTaskDraft: Codable, Equatable {
 
 @MainActor
 @Observable
-public final class MobileTaskCreation: Identifiable {
+public final class MobileWorkCreation: Identifiable {
     private enum Activity {
         case refreshing, reconnecting, starting(String)
     }
@@ -35,8 +35,8 @@ public final class MobileTaskCreation: Identifiable {
     private var defaultRepository: WorkId?
     private let readDestinations: @MainActor () -> MobileDestinations?
     private let refresh: @MainActor () async throws -> Void
-    public private(set) var draft = MobileTaskDraft()
-    private var savedDraft = MobileTaskDraft()
+    public private(set) var draft = MobileWorkDraft()
+    private var savedDraft = MobileWorkDraft()
     private var activity: Activity?
     public var busy: Bool { activity != nil }
     public var progress: String? {
@@ -57,7 +57,7 @@ public final class MobileTaskCreation: Identifiable {
     public private(set) var error: String?
     public private(set) var storageUnavailable = false
 
-    public init(submissions: MobileSubmissions, retrying: MobileTaskSubmission? = nil, defaultRepository: WorkId? = nil,
+    public init(submissions: MobileSubmissions, retrying: MobileWorkSubmission? = nil, defaultRepository: WorkId? = nil,
                 destinations: @escaping @MainActor () -> MobileDestinations?,
                 refresh: @escaping @MainActor () async throws -> Void) {
         self.readDestinations = destinations
@@ -67,9 +67,9 @@ public final class MobileTaskCreation: Identifiable {
         do {
             if submissions.storageUnavailable { throw RegistryQueryError("Saved Work is unavailable.") }
             if let retrying {
-                draft = MobileTaskDraft(text: retrying.request, repository: retrying.repository, machineID: retrying.machineID)
+                draft = MobileWorkDraft(text: retrying.request, repository: retrying.repository, machineID: retrying.machineID)
             } else {
-                draft = try MobileSubmissionStore.read(MobileTaskDraft.self, at: submissions.store.draftURL) ?? MobileTaskDraft()
+                draft = try MobileSubmissionStore.read(MobileWorkDraft.self, at: submissions.store.draftURL) ?? MobileWorkDraft()
             }
             if draft.machineID != submissions.client.machineID {
                 draft.repository = nil
@@ -177,7 +177,7 @@ public final class MobileTaskCreation: Identifiable {
             guard !Task.isCancelled else { return }
         }
         agentChoices = []
-        let submission = MobileTaskSubmission(id: UUID(), machineID: submissions.client.machineID, machineName: destinations.machineName,
+        let submission = MobileWorkSubmission(id: UUID(), machineID: submissions.client.machineID, machineName: destinations.machineName,
             repository: repository.id, repositoryName: repository.name, request: draft.text, submittedAt: .now)
         do {
             let send = try submissions.start(submission)
@@ -206,7 +206,7 @@ public final class MobileTaskCreation: Identifiable {
                 } else if refusal.needsAgentChoice {
                     agentChoices = (try? await submissions.client.installedAgents()) ?? []
                 }
-                if agentChoices.isEmpty { error = refusal.message }
+                if agentChoices.isEmpty { error = refusal.failure.line }
             }
         } catch {
             self.error = "Couldn’t save your request on this phone. \(error.localizedDescription)"

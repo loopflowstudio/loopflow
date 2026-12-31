@@ -1,12 +1,13 @@
 @testable import Loopflow
 import Foundation
+import LoopflowDesign
 import Testing
 import ViewInspector
 @testable import LoopflowMac
 
 func missingCheckout(on machine: String? = "away", repository: WorkId = WorkId("repo_app"),
                      revisions: Revisions? = nil) -> ServerError {
-    ServerError(code: "not_found", message: "Checkout missing at /work/app.", data: .object([
+    ServerError(code: "not_found", failure: .sentence("Checkout missing at /work/app."), data: .object([
         "reason": .string("checkout_missing"), "machine_id": machine.map(JSONValue.string) ?? .null,
         "repository_id": .string(repository.rawValue),
     ]), revisions: revisions)
@@ -16,6 +17,15 @@ func missingCheckout(on machine: String? = "away", repository: WorkId = WorkId("
 struct LaunchRefusalsTests {
     private let refusals = LaunchRefusals()
     private let work = WorkId("task_one")
+
+    @Test func unreadableCheckoutKeepsTheOSDiagnosticSeparate() throws {
+        let failure = FailureText.sentence("Check access to /work/app.", machine: "Permission denied (os error 13)")
+        let error = ServerError(code: "not_found", failure: failure, data: missingCheckout().data)
+        #expect(refusals.take(error, for: work))
+        let view = try #require(callout(nil))
+        #expect(try view.inspect().find(text: "Check access to /work/app.").attributes().font() == Typography.meta)
+        #expect(try view.inspect().find(text: "Permission denied (os error 13)").attributes().font() == Typography.mono)
+    }
 
     @Test func staleButtonsCannotMoveAnotherCheckout() async throws {
         let machines = try PortfolioFixture.checkouts(local: .checkoutMissing, peer: .checkoutMissing,
@@ -89,10 +99,13 @@ struct LaunchRefusalsTests {
         let refusal = try #require(error.checkoutRefusal)
         await refusals.reconnect(refusal, for: work, at: "/moved", report: { machines[$0] }) { _, _, _ in
             #expect(refusals.reconnecting)
-            throw ServerError(code: "invalid", message: "Folder changed.", data: .null)
+            throw ServerError(code: "invalid", failure: .sentence("Folder changed.", machine: "Permission denied"), data: .null)
         }
         #expect(!refusals.reconnecting)
-        #expect(refusals.entries[work]?.failure == "Folder changed.")
+        #expect(refusals.entries[work]?.failure == .sentence("Folder changed.", machine: "Permission denied"))
+        let view = try #require(callout(machines["away"]))
+        #expect(try view.inspect().find(text: "Folder changed.").attributes().font() == Typography.meta)
+        #expect(try view.inspect().find(text: "Permission denied").attributes().font() == Typography.mono)
         #expect(refusals.entries[work]?.refusal == refusal)
         await refusals.reconnect(refusal, for: sibling, at: "/moved", report: { machines[$0] }) { _, _, _ in }
         #expect(Set(refusals.entries.keys) == [local, other, unknown])

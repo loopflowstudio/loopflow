@@ -70,7 +70,7 @@ struct RepositorySetup: View {
             InlineCallout("Couldn’t read the Machine for new Runs", failure: error)
         }
         if let error = settings.saveError {
-            InlineCallout("Couldn’t save setting", machine: error, tone: .failure)
+            InlineCallout("Couldn’t save setting", failure: error)
         }
     }
 
@@ -114,7 +114,7 @@ struct RepositorySetup: View {
             } details: {
                 if let hub = status.hub {
                     MetaText(status.provider?.capitalized, hub.line)
-                    if let error = hub.error { InlineCallout("Tracker unavailable", machine: error, tone: .failure) }
+                    if let error = hub.error { InlineCallout("Tracker unavailable", failure: .machine(error)) }
                 } else {
                     MetaText(status.provider?.capitalized ?? "No tracker configured")
                 }

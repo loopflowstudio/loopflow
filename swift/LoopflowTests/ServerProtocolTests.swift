@@ -125,7 +125,7 @@ struct ServerProtocolTests {
         let id = "live-tail-1"
         let read = ServedRead.sessionLiveTail(
             session: "session_00000000000000000000000000000001",
-            task: "task_00000000000000000000000000000001",
+            task: WorkId("task_00000000000000000000000000000001"),
             machine: "home_00000000000000000000000000000001"
         )
         let request = try value("session_live_tail")
@@ -147,7 +147,7 @@ struct ServerProtocolTests {
     @Test func sessionTurnDiffRequestsAndAnswersMatchTheWire() throws {
         let read = ServedRead.sessionTurnDiffs(
             session: "session_00000000000000000000000000000001",
-            task: "task_00000000000000000000000000000001",
+            task: WorkId("task_00000000000000000000000000000001"),
             machine: "home_00000000000000000000000000000001"
         )
         #expect(try encoded(.request(id: "turn-diffs-1", operation: .read(read), idempotencyKey: nil))
@@ -177,6 +177,7 @@ struct ServerProtocolTests {
         }
         let fork = try result.decode(TurnFork.self)
         #expect(id == "turn-fork-1")
+        #expect(fork.work == WorkId("task_00000000000000000000000000000002"))
         #expect(fork.identifier == "LOO-13")
         #expect(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(fork))
             == value("session_turn_forked")["result"])
@@ -198,10 +199,10 @@ struct ServerProtocolTests {
     }
 
     @Test func workProofRequestsAndPartialReceiptsMatchTheWire() throws {
-        let read = ServedRead.workProof(work: "task_00000000000040008000000000000001", machine: nil)
+        let read = ServedRead.workProof(work: WorkId("task_00000000000040008000000000000001"), machine: nil)
         #expect(try encoded(.request(id: "proof-1", operation: .read(read), idempotencyKey: nil))
                 == value("work_proof"))
-        let remote = ServedRead.workProof(work: "merged", machine: "other")
+        let remote = ServedRead.workProof(work: WorkId("merged"), machine: "other")
         let routed = try encoded(.request(id: "proof-2", operation: .read(remote), idempotencyKey: nil))
         #expect(routed["operation"]["machine"] == .string("other"))
         guard case .response("proof-1", _, let result, _) = try message("work_proof_answer") else {
@@ -280,7 +281,7 @@ struct ServerProtocolTests {
         #expect(try encoded(.request(id: "session-transcript-1", operation: .read(.sessionTranscript(
             id: id, task: nil, before: nil)), idempotencyKey: nil)) == value("session_transcript"))
         #expect(try encoded(.request(id: "session-transcript-chunk-1", operation: .read(.sessionTranscriptChunk(
-            id: id, task: "task_00000000000000000000000000000001", more: "v1:next")), idempotencyKey: nil))
+            id: id, task: WorkId("task_00000000000000000000000000000001"), more: "v1:next")), idempotencyKey: nil))
                 == value("session_transcript_chunk"))
         guard case .response(_, _, let page, _) = try message("session_transcript_answer"),
               case .response(_, _, let chunk, _) = try message("session_transcript_chunk_answer") else {
@@ -316,7 +317,7 @@ struct ServerProtocolTests {
         #expect(try arms("Write", tag: "kind", of: described)["steer.send"] == ["target", "body", "delivery", "sender_session_id", "work_id", "machine"])
         #expect(try arms("Read", tag: "kind", of: described)["steer.get"] == ["steer_id", "work_id", "machine"])
         #expect(try arms("ServerOperation", tag: "kind", of: described)["steer.get"] == nil)
-        let read = ServedRead.steerGet(steer: "11111111-1111-4111-8111-111111111111", task: "task_00000000000000000000000000000001")
+        let read = ServedRead.steerGet(steer: "11111111-1111-4111-8111-111111111111", task: WorkId("task_00000000000000000000000000000001"))
         #expect(try encoded(.request(id: "steer-get-1", operation: .read(read), idempotencyKey: nil))
                 == value("steer_get"))
         #expect(try encoded(.subscribe(id: "steer-get-1", operation: read, resume: nil)) == .object([
@@ -473,6 +474,8 @@ struct ServerProtocolTests {
             Issue.record("The earlier greeting must be refused")
         } catch let error as ServerError {
             #expect(error.code == .incompatible)
+            #expect(error.failure.sentence?.contains("Update the selected Loopflow installation.") == true)
+            #expect(error.failure.machine == nil)
         }
     }
 
@@ -505,27 +508,41 @@ struct ServerProtocolTests {
     }
 
     @Test func errorsBranchOnTheirCode() {
-        let unknown = ServerError(code: "outcome_unknown", message: "launch ended without a result", data: .null)
+        let unknown = ServerError(code: "outcome_unknown", failure: .machine("launch ended without a result"), data: .null)
         #expect(unknown.code == .outcomeUnknown)
-        #expect(unknown.mayHaveHappened)
-        #expect(unknown.localizedDescription == "launch ended without a result. It may have happened; refresh before retrying.")
-        let busy = ServerError(code: "busy", message: "too many connections", data: .null)
-        #expect(busy.code == .busy && !busy.mayHaveHappened)
-        // A newer server's code is still an error this client can show.
-        #expect(ServerError(code: "throttled", message: "later", data: .null).code == nil)
+        #expect(unknown.mayHaveHappened && !unknown.isDefiniteRefusal)
+        #expect(FailureText(unknown) == .machine("launch ended without a result"))
+        #expect(unknown.localizedDescription == FailureText(unknown).line)
+        let busy = ServerError(code: "busy", failure: .sentence("too many connections"), data: .null)
+        #expect(busy.code == .busy && busy.isDefiniteRefusal)
+        let unfamiliar = ServerError(code: "throttled", failure: .sentence("later"), data: .null)
+        #expect(unfamiliar.code == nil && !unfamiliar.isDefiniteRefusal)
+    }
+
+    @Test func uncertainAnswerKeepsTheServersGuidanceAndDiagnostic() throws {
+        guard case .error("wu-1", let error) = try message("error_outcome_unknown") else {
+            Issue.record("Missing uncertain answer")
+            return
+        }
+        #expect(error.mayHaveHappened)
+        #expect(FailureText(error) == .sentence("The request may have gone through. Inspect the affected work before retrying.",
+                                               machine: "database is locked"))
+        #expect(error.localizedDescription == "The request may have gone through. Inspect the affected work before retrying. database is locked")
     }
 
     @Test func checkoutMissingPreservesRepositoryAndGuidance() throws {
-        guard case .error(let id, let code, let text, let data, let revisions) = try message("error_checkout_missing") else {
+        guard case .error(let id, let error) = try message("error_checkout_missing") else {
             Issue.record("Missing checkout refusal")
             return
         }
-        let error = ServerError(code: code, message: text, data: data, revisions: revisions)
         #expect(id == "run-1")
+        let failure = error.failure
+        #expect(failure.sentence?.contains("lf repo --relocate repo_30115cfb3a8ecb51494082029703a1fa") == true)
+        #expect(failure.machine == nil)
         #expect(error.code == .notFound)
         #expect(!error.notStarted)
         #expect(!error.mayHaveHappened)
-        #expect(error.localizedDescription == text)
+        #expect(error.localizedDescription == failure.sentence)
         #expect(error.revisions == nil)
         let repository = WorkId("repo_30115cfb3a8ecb51494082029703a1fa")
         let encoded = try JSONEncoder().encode(error.data)
@@ -534,7 +551,7 @@ struct ServerProtocolTests {
             "repository_id": .string(repository.rawValue),
             "machine_id": .null
         ]))
-        #expect(error.checkoutRefusal == CheckoutRefusal(machine: nil, repository: repository, message: text))
+        #expect(error.checkoutRefusal == CheckoutRefusal(machine: nil, repository: repository, failure: failure))
     }
 
     @Test func checkoutRefusalTargetsOnlyTheMachineNamedInTheError() {
@@ -544,28 +561,27 @@ struct ServerProtocolTests {
             "reason": .string("checkout_missing"),
             "repository_id": .string(repository.rawValue)
         ]
-        let older = ServerError(code: "not_found", message: "Moved", data: .object(fields))
-        #expect(older.checkoutRefusal == CheckoutRefusal(machine: nil, repository: repository, message: "Moved"))
+        let older = ServerError(code: "not_found", failure: .sentence("Moved"), data: .object(fields))
+        #expect(older.checkoutRefusal == CheckoutRefusal(machine: nil, repository: repository, failure: .sentence("Moved")))
         fields["machine_id"] = .string(machine)
-        let peer = ServerError(code: "not_found", message: "Moved", data: .object(fields))
-        #expect(peer.checkoutRefusal == CheckoutRefusal(machine: machine, repository: repository, message: "Moved"))
-        let unknown = ServerError(code: "outcome_unknown", message: "Moved", data: .object(fields))
+        let peer = ServerError(code: "not_found", failure: .sentence("Moved"), data: .object(fields))
+        #expect(peer.checkoutRefusal == CheckoutRefusal(machine: machine, repository: repository, failure: .sentence("Moved")))
+        let unknown = ServerError(code: "outcome_unknown", failure: .sentence("Moved"), data: .object(fields))
         #expect(unknown.checkoutRefusal == nil)
     }
 
     @Test func onlyTheAgentSelectionRefusalOffersAChoice() throws {
-        guard case .error(let id, let code, let text, let data, let revisions) = try message("error_agent_selection") else {
+        guard case .error(let id, let error) = try message("error_agent_selection") else {
             Issue.record("Missing agent selection error")
             return
         }
-        let error = ServerError(code: code, message: text, data: data, revisions: revisions)
         #expect(id == "wc-1")
         #expect(error.needsAgentChoice)
         #expect(!error.mayHaveHappened)
-        #expect(error.localizedDescription == text)
+        #expect(error.localizedDescription == error.failure.sentence)
         #expect(error.revisions == nil)
-        #expect(!ServerError(code: code, message: text, data: .null).needsAgentChoice)
-        #expect(!ServerError(code: "outcome_unknown", message: text, data: data).needsAgentChoice)
+        #expect(!ServerError(code: "unavailable", failure: error.failure, data: .null).needsAgentChoice)
+        #expect(!ServerError(code: "outcome_unknown", failure: error.failure, data: error.data).needsAgentChoice)
     }
 
     @Test func subscriptionsCarryTheirRequestId() throws {
@@ -585,10 +601,10 @@ struct ServerProtocolTests {
     @Test func writesAnswerWithTheRevisionsTheyAdvanced() throws {
         guard case .response(_, _, _, let revisions) = try message("response") else { Issue.record("Missing response"); return }
         #expect(revisions == Revisions(["sessions": 41]))
-        guard case .error(_, _, _, _, let partly) = try message("error_written") else { Issue.record("Missing error"); return }
-        #expect(partly == Revisions(["planning": 13]))
-        guard case .error(_, _, _, _, let refused) = try message("not_found") else { Issue.record("Missing error"); return }
-        #expect(refused == nil)
+        guard case .error(_, let partly) = try message("error_written") else { Issue.record("Missing error"); return }
+        #expect(partly.revisions == Revisions(["planning": 13]))
+        guard case .error(_, let refused) = try message("not_found") else { Issue.record("Missing error"); return }
+        #expect(refused.revisions == nil)
         guard case .reading(_, _, let frame) = try message("reading") else { Issue.record("Missing reading"); return }
         struct Frame: Decodable { let read_at: Revisions? }
         #expect(try frame.decode(Frame.self).read_at?.domains["task_updates"] == 5)
@@ -642,9 +658,17 @@ struct ServerProtocolTests {
     }
 
     @Test func mobileOperationsUseTheSharedFixtures() throws {
-        #expect(try encoded(.request(id: "open-1", operation: .sessionOpen(
-            session: "session_5e55105e000040008000000000000001", request: "3f2a7c1e-9b4d-4e8a-a1c6-5d0e7f9b2c34",
-            rows: 40, cols: 60, task: "task_00000000000000000000000000000001"), idempotencyKey: nil)) == value("session_open"))
+        func open(_ work: WorkId?) throws -> JSONValue {
+            try encoded(.request(id: "open-1", operation: .sessionOpen(
+                session: "session_5e55105e000040008000000000000001", request: "3f2a7c1e-9b4d-4e8a-a1c6-5d0e7f9b2c34",
+                rows: 40, cols: 60, task: work), idempotencyKey: nil))
+        }
+        #expect(try open(WorkId("task_00000000000000000000000000000001")) == value("session_open"))
+        guard case .object(let operation) = try open(nil)["operation"] else {
+            Issue.record("Missing session.open operation")
+            return
+        }
+        #expect(operation["work_id"] == .null)
     }
 
     @Test func plainRequestsMatchTheSharedFixtures() throws {
@@ -664,7 +688,7 @@ struct ServerProtocolTests {
             ("machine_doctor", .read(.machineDoctor)),
             ("machine_file_access", .read(.machineFileAccess)),
             ("machine_ls", .read(.machineLs)),
-            ("repo_path", .read(.repoPath(id: "id"))),
+            ("repo_path", .read(.repoPath(id: WorkId("repo_00000000000040008000000000000001")))),
             ("repo_tracker", .read(.repoTracker(directory: directory))),
             ("work_link_resolve", .read(.workLinkResolve(directory: directory, url: "url"))),
             ("workspace_ls", .read(.workspaceLs())),
@@ -679,7 +703,7 @@ struct ServerProtocolTests {
                                                              machine: nil, shellID: "one")),
             ("workspace_shell_close", .workspaceShellClose(WorkspaceId(rawValue: "ws_00000000000000000000000000000001"),
                                                             machine: nil, shellID: "one")),
-            ("session_bind", .command(.sessionBind(id: session, task: "task", preview: false, work: nil, machine: nil))),
+            ("session_bind", .command(.sessionBind(id: session, target: WorkId("task"), preview: false, work: nil, machine: nil))),
             ("session_rename", .command(.sessionRename(id: session, name: "name", work: nil, machine: nil))),
         ]
         #expect(try encoded(.request(id: "config-show-1", operation: .read(
@@ -713,16 +737,17 @@ struct ServerProtocolTests {
 
 
     @Test func workReadAndRunAdmissionMatchTheRustRequests() throws {
+        let work = WorkId("task_00000000000040008000000000000001")
         let read = ServerClientMessage.request(id: "wg-1", operation: .read(
-            .workShow(work: "task_00000000000040008000000000000001")), idempotencyKey: nil)
-        let request = RunAdmitRequest(creationId: "req-1", workId: "task_00000000000040008000000000000001",
+            .workShow(work: work)), idempotencyKey: nil)
+        let request = RunAdmitRequest(creationId: "req-1", workId: work, machine: nil,
                                       flow: .named(name: "deliver"), from: nil, agent: nil, approve: false)
         let write = ServerClientMessage.request(id: "run-1", operation: .command(.runAdmit(request)),
                                                 idempotencyKey: nil)
         #expect(try encoded(read) == value("work_show"))
         #expect(try encoded(write) == value("run_admit"))
         let flow = "- cmd: help task\n- checkpoint: review\n"
-        let ephemeral = ServedWrite.runAdmit(RunAdmitRequest(creationId: "req-2", workId: "task_00000000000040008000000000000001",
+        let ephemeral = ServedWrite.runAdmit(RunAdmitRequest(creationId: "req-2", workId: work, machine: nil,
             flow: .inline(yaml: flow), from: nil, agent: nil, approve: false))
         var inline = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(ephemeral)) as? [String: Any])
         inline.removeValue(forKey: "kind")
@@ -794,18 +819,16 @@ struct ServerProtocolTests {
     }
 
     @Test func connectionErrorsHaveNoRequestId() throws {
-        guard case .error(let id, let code, let message, let data, _) = try message("error") else { Issue.record("Missing error"); return }
-        #expect(id == nil)
-        #expect(code == "incompatible")
-        #expect(message.contains("update the selected installation"))
-        guard case .object(let detail) = data else { Issue.record("Missing error data"); return }
-        #expect(detail["update"] == .string("server"))
-        guard case .error(let missing, let absent, _, .object(let named), _) = try self.message("not_found") else {
+        guard case .error(nil, let error) = try message("error") else { Issue.record("Missing error"); return }
+        #expect(error.code == .incompatible)
+        #expect(error.failure.sentence?.contains("update the selected installation") == true)
+        #expect(error.failure.machine == nil)
+        #expect(error.data["update"] == .string("server"))
+        guard case .error("view-1", let missing) = try message("not_found") else {
             Issue.record("Missing not_found"); return
         }
-        #expect(missing == "view-1")
-        #expect(absent == "not_found")
-        #expect(named["expression"] == .string("task:INF-404"))
+        #expect(missing.code == .notFound)
+        #expect(missing.data["expression"] == .string("task:INF-404"))
     }
 
     @Test func theMirrorSpeaksTheDescribedRevision() throws {
@@ -856,7 +879,7 @@ struct ServerProtocolTests {
             ("machines_state_request", "machines-state-1", .read(.machinesState())),
             ("work_ls", "work-tree-1", .read(.workLs(root: WorkId("repo_00000000000000000000000000000002"), depth: 1))),
             ("run_ls", "run_ls", .read(.runLs(work: nil, machine: nil, after: nil, limit: 1))),
-            ("run_show", "run-1", .read(.runShow(RunId(rawValue: "run_00000000000000000000000000000001"), task: nil))),
+            ("run_show", "run-1", .read(.runShow(RunId(rawValue: "run_00000000000000000000000000000001"), work: nil))),
             ("usage_report", "usage-1", .read(.usageReport(work: nil, from: "2026-12-01", before: "2026-12-08"))),
             ("session_ls", "session_ls", .read(.sessionLs(work: nil, headless: false, machine: nil, limit: 1))),
             ("run_continue", "run-continue-1", .command(.runContinue(
@@ -981,8 +1004,10 @@ struct ServerProtocolTests {
     }
 
     @Test func missingRequiredFieldsDoNotBecomeDefaults() {
-        #expect(throws: (any Error).self) {
-            try ServerMessage(line: Data(#"{"type":"reading","id":"x"}"#.utf8))
+        #expect {
+            try ServerMessage(line: Data(#"{"type":"reading","id":"x","frame":{}}"#.utf8))
+        } throws: { error in
+            FailureText(error) == .sentence("Update the client. The server omitted this field", machine: "resume")
         }
         #expect(throws: (any Error).self) {
             try ServerMessage(line: Data(#"{"type":"welcome","revision":5}"#.utf8))
@@ -992,6 +1017,31 @@ struct ServerProtocolTests {
         }
         #expect(throws: (any Error).self) {
             try ServerMessage(line: Data(#"{"type":"bridged"}"#.utf8))
+        }
+    }
+
+    @Test(arguments: ["sentence", "machine", "id"])
+    func errorFieldsAreRequiredNullableStrings(_ key: String) throws {
+        var frame = try #require(JSONSerialization.jsonObject(with: fixture("error_outcome_unknown")) as? [String: Any])
+        frame[key] = nil
+        #expect {
+            try ServerMessage(line: JSONSerialization.data(withJSONObject: frame))
+        } throws: { error in
+            FailureText(error) == .sentence("Update the client. The server omitted this field", machine: key)
+        }
+        frame[key] = 42
+        #expect {
+            try ServerMessage(line: JSONSerialization.data(withJSONObject: frame))
+        } throws: { error in
+            FailureText(error) == .sentence("Update the client. This server field must be a string", machine: key)
+        }
+    }
+
+    @Test func errorsRequireAtLeastOneTextField() {
+        #expect {
+            try ServerMessage(line: Data(#"{"type":"error","id":null,"code":"invalid","sentence":null,"machine":null,"data":null,"revisions":null}"#.utf8))
+        } throws: { error in
+            FailureText(error) == .sentence("Update the client. The server omitted this field", machine: "sentence")
         }
     }
 }

@@ -25,6 +25,8 @@ pub enum NativeBoundary<'a> {
         source: &'a str,
     },
     Turn,
+    /// A provider turn that confirms the selected conversation has history.
+    SavedTurn,
 }
 
 /// What a steer addressed to a Work is saved on.
@@ -33,7 +35,7 @@ pub enum SteerOwner {
     /// This Machine's checkout path of the repository.
     Repository(String),
     Wave(loopflow_model::id::WaveId),
-    Task(loopflow_model::durable::TaskId),
+    Task(loopflow_model::id::WorkId),
 }
 
 /// Unread direction carried by a moving Task. The Work owns the steer on

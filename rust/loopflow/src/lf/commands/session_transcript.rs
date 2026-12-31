@@ -80,7 +80,12 @@ fn read<T>(id: &str, read: impl FnOnce(&SqliteStore) -> Result<T>) -> Result<T> 
     let _snapshot = store.sqlite.read_snapshot()?;
     read(&store.sqlite).map_err(|error| {
         if error.is::<CursorExpired>() {
-            Error::new(ErrorCode::Invalid, "cursor_expired").into()
+            Error::new(
+                ErrorCode::Invalid,
+                "Transcript cursor expired. Reload the transcript.",
+            )
+            .with(serde_json::json!({"reason":"cursor_expired"}))
+            .into()
         } else {
             error
         }

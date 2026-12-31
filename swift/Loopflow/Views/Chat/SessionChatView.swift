@@ -16,6 +16,25 @@ public struct SessionChatCommand: Identifiable {
     }
 }
 
+/// Inline choices belong to the Work that opens the full page, which can differ from the Session's.
+@MainActor
+public struct ChatPages {
+    public typealias Destination = (title: String, open: () -> Void)
+
+    let comments: ReviewComments
+    let read: (String, UInt64) async throws -> WorkspaceFileSnapshot
+    let open: (String) -> Void
+    let destination: Destination?
+
+    public init(comments: ReviewComments, read: @escaping (String, UInt64) async throws -> WorkspaceFileSnapshot,
+                open: @escaping (String) -> Void, destination: Destination? = nil) {
+        self.comments = comments
+        self.read = read
+        self.open = open
+        self.destination = destination
+    }
+}
+
 @MainActor
 public struct SessionChatActions {
     public typealias Complete = @MainActor (ChatCompletionTrigger) async -> ChatCompletions
@@ -32,9 +51,8 @@ public struct SessionChatActions {
     let retry: () -> Void
     let openTerminal: (() -> Void)?
     let openLink: @MainActor (TerminalHyperlink) -> Void
-    let readPage: ((String, UInt64) async throws -> TaskFileSnapshot)?
+    let pages: ChatPages?
     let openChanges: ((String, String) -> Void)?
-    let openPage: ((String) -> Void)?
     let readTurnDiffs: (() async throws -> [SessionTurnDiff])?
     let readPatch: ChatTurnDiffCard.ReadPatch?
     let openTask: ((String) -> Void)?
@@ -58,8 +76,7 @@ public struct SessionChatActions {
         openTask: ((String) -> Void)? = nil,
         openPullRequest: @escaping (UInt64) -> Void,
         openLink: @escaping @MainActor (TerminalHyperlink) -> Void,
-        readPage: ((String, UInt64) async throws -> TaskFileSnapshot)? = nil,
-        openPage: ((String) -> Void)? = nil,
+        pages: ChatPages? = nil,
         openChanges: ((String, String) -> Void)? = nil,
         readTurnDiffs: (() async throws -> [SessionTurnDiff])? = nil,
         readPatch: ((_ before: String, _ after: String) async throws -> TaskDiffSnapshot)? = nil,
@@ -81,9 +98,8 @@ public struct SessionChatActions {
         self.openTask = openTask
         self.openPullRequest = openPullRequest
         self.openLink = openLink
-        self.readPage = readPage
+        self.pages = pages
         self.openChanges = openChanges
-        self.openPage = openPage
         self.readTurnDiffs = readTurnDiffs
         self.readPatch = readPatch
         self.commands = commands
@@ -169,9 +185,8 @@ public struct SessionChatView: View {
     @AppStorage(UserDefaults.chatActivityKey) private var activity = ChatActivity.grouped
     @AppStorage(UserDefaults.chatLiveTailKey) private var liveTailEnabled = true
     @State private var position = ScrollPosition(idType: ChatTimelineTarget.self)
+    @State private var restoredViewport: SessionChatModel.SavedViewport?
     @State private var visible = ChatVisibleRows()
-    @State private var turnDiffs: [SessionTurnDiff] = []
-    @State private var turnDiffFailure: String?
     @State private var turnHover = ChatTurnHover()
     @State private var userScrolling = false
     @State private var collapseRevision: UUID?
@@ -361,6 +376,8 @@ public struct SessionChatView: View {
         let endedAt: UnixSeconds?
     }
 
+    private var turnDiffs: [SessionTurnDiff] { model.turnDiffs.value ?? [] }
+
     private var turnDiffRefresh: TurnDiffRefresh {
         let latest = model.timeline.turns.last
         return TurnDiffRefresh(connected: link == .connected && model.awaitingFirstLive == nil,
@@ -376,18 +393,12 @@ public struct SessionChatView: View {
             }
             let intervals = try await read()
             try Task.checkCancellation()
-            turnDiffs = intervals
-            turnDiffFailure = nil
+            model.apply(turnDiffs: .available(intervals))
         } catch is CancellationError {
         } catch {
             guard !Task.isCancelled else { return }
-            turnDiffFailure = error.localizedDescription
+            model.apply(turnDiffs: .unavailable(lastGood: nil, reason: FailureText(error)))
         }
-    }
-
-    private var pageCard: ((String) -> ChatPageCard)? {
-        guard let comments = model.review, let read = actions.readPage, let open = actions.openPage else { return nil }
-        return { ChatPageCard(path: $0, comments: comments, read: read, open: open) }
     }
 
     private func willToggleDisclosure(_ wasExpanded: Bool) {
@@ -395,13 +406,22 @@ public struct SessionChatView: View {
         model.setFollowingLatest(false)
     }
 
+    private enum Space { case transcript }
+
+    private struct Restore: Equatable {
+        let target: ChatTimelineProjection.Row.ID?
+        let materialize: ChatTimelineTarget?
+    }
+
     private func timeline(hasOlder: Bool) -> some View {
-        // A remounted lazy stack reports its visible rows after laying out its
-        // document. Wait for that before comparing its size to the saved one.
-        let target = model.chatViewport != nil && visible.targets.isEmpty ? nil : model.continuityScrollTarget
         let timeline = model.timeline
-        let pageCard = pageCard
-        let targets = timeline.scrollTargets(turnDiffs, hasOlder: hasOlder, includePages: pageCard != nil)
+        let pages = actions.pages
+        let diffs = turnDiffs
+        let targets = timeline.scrollTargets(diffs, hasOlder: hasOlder, includePages: pages != nil)
+        // Wait for the initial bottom layout before asking the lazy stack to jump.
+        let target = model.chatViewport != nil && visible.targets.isEmpty ? nil : model.continuityScrollTarget
+        let saved = model.chatViewport.flatMap { targets.contains($0.target) ? $0 : nil }
+        let materialize = saved.flatMap { visible.targets.contains($0.target) ? nil : $0.target }
         return ScrollView {
             let commands = actions.commands()
             let copyShortcut = commands.first { $0.id == "chat-copy-turn" }?.keys
@@ -427,20 +447,37 @@ public struct SessionChatView: View {
                                                     linkAction: linkAction)
                             }
                         case .page(let path):
-                            pageCard?(path)
-                        case .diff(let interval):
-                            ChatTurnDiffCard(interval: interval, openChanges: actions.openChanges, read: actions.readPatch,
-                                             fork: actions.forkTurn, comments: model.review,
-                                             canNote: showsComposer && session?.isEndedHeadless != true,
-                                             willToggleDisclosure: willToggleDisclosure)
+                            if let pages { ChatPageCard(path: path, pages: pages) }
+                        case .diff(let id):
+                            if let interval = diffs.first(where: { $0.id == id }) {
+                                ChatTurnDiffCard(interval: interval, model: model, openChanges: actions.openChanges,
+                                                 read: actions.readPatch, fork: actions.forkTurn,
+                                                 canNote: showsComposer && session?.isEndedHeadless != true,
+                                                 willToggleDisclosure: willToggleDisclosure)
+                            }
+                        }
+                    }
+                    .background {
+                        model.transcriptScroll.marker(for: target)
+                        // The lazy stack can revise a row's origin even after the
+                        // first aligned frame. Keep the point relative to that row.
+                        if let restoredViewport, restoredViewport.target == target {
+                            Color.clear.onGeometryChange(for: CGFloat.self) { geometry in
+                                let row = geometry.frame(in: .named(Space.transcript))
+                                return row.minY + min(restoredViewport.deltaY, row.height)
+                            } action: { offset in
+                                position.scrollTo(point: CGPoint(x: 0, y: offset))
+                            }
                         }
                     }
                 }
-                if link == .connected, let turnDiffFailure {
-                    Text("Could not read checkout snapshots. \(turnDiffFailure)")
-                        .font(Typography.meta)
-                        .foregroundStyle(palette.textSecondary)
-                        .padding(.horizontal, density.textInset)
+                if link == .connected, let failure = model.turnDiffs.failure {
+                    VStack(alignment: .leading, spacing: Spacing.xxs) {
+                        Text("Could not read checkout snapshots.").font(Typography.meta)
+                        failure.inlineText
+                    }
+                    .foregroundStyle(palette.textSecondary)
+                    .padding(.horizontal, density.textInset)
                     Button("Retry checkout snapshots") { Task { await refreshTurnDiffs() } }
                         .buttonStyle(LoopflowButtonStyle())
                 }
@@ -453,7 +490,8 @@ public struct SessionChatView: View {
             .scrollTargetLayout()
             .padding(.vertical, Spacing.md)
             .readingColumn(density)
-            .background { model.transcriptScroll }
+            .background { model.transcriptScroll.marker() }
+            .coordinateSpace(name: Space.transcript)
         }
         .chatTranscriptInteraction {
             userScrolling = false
@@ -464,23 +502,28 @@ public struct SessionChatView: View {
         .onScrollTargetVisibilityChange(idType: ChatTimelineTarget.self, threshold: 0.01) {
             visible.targets = $0
         }
-        .task(id: target) {
+        .task(id: Restore(target: target, materialize: materialize)) {
             // The rule and its target are installed by the same view update.
             // Scroll after that update, not from its synchronous change callback.
             guard let target, !Task.isCancelled, target == model.continuityScrollTarget else { return }
-            let savedOffset: CGFloat?
-            if case .item = target { savedOffset = model.takeChatOffset() }
-            else { savedOffset = nil }
-            model.followContinuity(to: target)
-            if let savedOffset {
-                position.scrollTo(y: savedOffset)
+            // Let the lazy stack lay out the saved card before measuring it.
+            if case .item = target, let materialize {
+                position.scrollTo(id: materialize, anchor: .top)
                 return
             }
-            let anchor: UnitPoint = switch target {
-            case .item: .bottom
-            default: .top
+            model.followContinuity(to: target)
+            if case .item = target {
+                model.chatViewport = nil
+                restoredViewport = saved
+                if saved == nil {
+                    position.scrollTo(id: ChatTimelineTarget.row(target), anchor: .bottom)
+                }
+            } else {
+                position.scrollTo(id: ChatTimelineTarget.row(target), anchor: .top)
             }
-            position.scrollTo(id: ChatTimelineTarget.row(target), anchor: anchor)
+        }
+        .onChange(of: position.point) { _, point in
+            if point == nil { restoredViewport = nil }
         }
         .onScrollPhaseChange { _, phase, context in
             let scrolling = phase.isScrolling && phase != .tracking
@@ -508,6 +551,11 @@ public struct SessionChatView: View {
                 dismissGhostHint()
             }
             let resized = old.content != new.content || old.viewport != new.viewport
+            // AppKit paging keys move the clip without clearing ScrollPosition.
+            if !resized, old.offset != new.offset, let point = position.point,
+               abs(old.offset - point.y) <= 0.5 {
+                restoredViewport = nil
+            }
             guard resized || old.nearLatest != new.nearLatest else { return }
             let collapsed = old.content >= new.content && old.viewport == new.viewport
                 && collapseRevision == model.timelineRevision

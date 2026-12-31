@@ -3,8 +3,6 @@ pub mod limit_recovery;
 pub use adoption::TaskAdoptionOptions;
 pub mod remote;
 pub use remote::TASK_SOURCE_ENV;
-mod workspace;
-pub use workspace::{TaskFilesRevision, TaskFilesWatch, TaskScratchFile};
 mod planning_explain;
 pub use planning_explain::{
     explain_task_planning, TaskPlanningAction, TaskPlanningExplanation, TaskPlanningRequest,
@@ -16,13 +14,6 @@ pub use checkout_explain::{
 pub(super) mod definitions;
 mod explain;
 pub use explain::{explain_task_run, TaskRunAction, TaskRunExplanation};
-mod directory;
-mod find;
-mod grep;
-mod symbols;
-pub use find::{task_find, TaskFileInventory};
-pub use grep::{task_grep, TaskGrepHit, TaskGrepResults};
-pub use symbols::{task_symbols, TaskSymbol, TaskSymbols};
 mod handoff;
 mod lifecycle;
 #[cfg(test)]
@@ -42,26 +33,20 @@ pub use delivery::{
     task_diff_base, TaskPrContext,
 };
 pub(super) mod snapshot;
+use snapshot::read_task_snapshot;
 pub use snapshot::task_workspace_context;
-pub use snapshot::{
-    checkout_file_diff, task_changes, task_diff, task_file, task_snapshot, MAX_BINARY_DATA_BYTES,
-    MAX_FILE_BYTES,
-};
-use snapshot::{
-    file_snapshot, git_output, read_task_snapshot, resolve_file_base, validate_task_relative_path,
-};
+pub use snapshot::{task_changes, task_diff, task_snapshot};
 pub mod auto;
-mod file_save;
 pub mod pause;
 pub mod run_recovery;
 pub(super) mod unassign;
-pub use directory::{task_files, TaskDirectory, TaskFileEntry, TaskFileKind};
-pub use file_save::{task_save, TaskFileRecovery, TaskFileSave};
 
 use loopflow_model::comment::TaskComments;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use super::util::git_output;
+use super::workspace::files::{resolve_file_base, CheckoutComparison};
 #[cfg(test)]
 use super::workspace::prepare_task_placement;
 use super::workspace::{
@@ -201,7 +186,7 @@ pub struct TaskCreateInput {
 )]
 pub struct TaskControlResult {
     pub issue_id: String,
-    pub task_id: String,
+    pub task_id: WorkId,
     pub receipt: super::child::WorkControlReceipt,
     pub observation: Observation,
 }
@@ -211,7 +196,7 @@ pub struct TaskSnapshot {
     pub machine_id: Option<loopflow_model::durable::MachineId>,
     pub issue_id: Option<String>,
     pub issue_identifier: String,
-    pub task_id: String,
+    pub task_id: WorkId,
     pub external_project_id: Option<String>,
     pub project: Option<String>,
     #[serde(deserialize_with = "Option::deserialize")]
@@ -338,73 +323,39 @@ pub struct TaskDiffSnapshot {
     pub truncated: bool,
 }
 
-#[derive(
-    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum TaskFileState {
-    Text,
-    Binary,
-    UnsupportedEncoding,
-    Truncated,
-    Missing,
-}
-
-#[derive(
-    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
-)]
-pub struct TaskFileSnapshot {
-    pub recoveries: Vec<TaskFileRecovery>,
-    pub issue_identifier: String,
-    pub task_id: String,
-    pub path: String,
-    pub content: Option<String>,
-    /// A `binary` file's bytes, base64, up to `MAX_BINARY_DATA_BYTES`.
-    pub data: Option<String>,
-    pub state: TaskFileState,
-    pub revision: Option<String>,
-    pub read_only_reason: Option<String>,
-    pub size_bytes: u64,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct TaskWorkspace<'a> {
-    issue_identifier: &'a str,
-    task_id: &'a loopflow_storage::work::task::TaskId,
-    worktree: &'a Path,
-}
-
-impl<'a> From<&'a TaskCheckout> for TaskWorkspace<'a> {
-    fn from(checkout: &'a TaskCheckout) -> Self {
-        Self {
-            issue_identifier: &checkout.issue_identifier,
-            task_id: &checkout.task_id,
-            worktree: &checkout.worktree,
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy)]
 struct TaskComparison<'a> {
-    checkout: TaskWorkspace<'a>,
-    base_commit: &'a str,
-    head_commit: Option<&'a str>,
+    issue_identifier: &'a str,
+    task_id: &'a WorkId,
+    checkout: CheckoutComparison<'a>,
 }
 
 impl<'a> TaskComparison<'a> {
-    fn work_id(&self) -> OpsResult<WorkId> {
-        WorkId::parse(self.checkout.task_id.as_str()).map_err(task_error)
+    fn from_checkout(
+        checkout: &'a TaskCheckout,
+        base_commit: &'a str,
+        head_commit: Option<&'a str>,
+    ) -> Self {
+        Self {
+            issue_identifier: &checkout.issue_identifier,
+            task_id: &checkout.task_id,
+            checkout: CheckoutComparison {
+                worktree: &checkout.worktree,
+                base_commit,
+                head_commit,
+            },
+        }
     }
 
     fn new(task: &'a Task) -> OpsResult<Self> {
         Ok(Self {
-            checkout: TaskWorkspace {
-                issue_identifier: &task.identifier,
-                task_id: &task.id,
+            issue_identifier: &task.identifier,
+            task_id: &task.id,
+            checkout: CheckoutComparison {
                 worktree: task.worktree()?,
+                base_commit: &task.base_commit,
+                head_commit: None,
             },
-            base_commit: &task.base_commit,
-            head_commit: None,
         })
     }
 }
@@ -429,17 +380,6 @@ pub fn file_store() -> OpsResult<SqliteStore> {
     };
     SqliteStore::open_read_only(&path, crate::store::token_key::encryption_key)
         .map_err(|error| task_error(format!("cannot read Task registry: {error}")))
-}
-
-fn workspace_checkout(
-    record: &loopflow_storage::sqlite::workspaces::WorkspaceRecord,
-) -> OpsResult<TaskCheckout> {
-    let task_id = super::workspace::file_owner(record)?;
-    Ok(TaskCheckout {
-        issue_identifier: file_store()?.work_label(task_id).map_err(task_error)?,
-        task_id: task_id.clone(),
-        worktree: record.path.clone(),
-    })
 }
 
 pub fn file_context(store: &SqliteStore, issue: &str) -> OpsResult<TaskCheckout> {
@@ -488,7 +428,7 @@ fn ownership_error(error: crate::store::StoreError) -> OpsError {
 }
 
 pub(super) fn task_error(message: impl std::fmt::Display) -> OpsError {
-    OpsError::Message(message.to_string())
+    OpsError::message(message)
 }
 
 pub(super) fn block_on_task<T>(
@@ -809,10 +749,7 @@ pub fn admit_task_run(
 /// The Work `selector` names in `directory`'s repository, for a caller that
 /// then addresses it by ID. A Task this Machine has not saved is fetched from
 /// the repository's tracker.
-pub fn admission_work(
-    directory: &Path,
-    selector: &str,
-) -> anyhow::Result<loopflow_model::id::WorkId> {
+pub fn admission_work(directory: &Path, selector: &str) -> anyhow::Result<WorkId> {
     crate::runtime::block_on(async {
         let store = task_store().await?;
         let repo = crate::git::worktrees::main_repo_root(directory)?.canonicalize()?;
@@ -821,7 +758,7 @@ pub fn admission_work(
             Some(task) => task,
             None => fetch_from_tracker(&repo, selector, super::linear::LinearRefresh::Auto).await?,
         };
-        Ok(loopflow_model::id::WorkId::parse(task.id.as_str())?)
+        Ok(task.id)
     })
 }
 
@@ -830,7 +767,7 @@ pub use super::run::checkpoint::CONTINUE;
 /// `run.answer`: answer the exact waiting step and generation once.
 pub fn reply_checkpoint(
     request: &loopflow_model::contract::CheckpointReplyRequest,
-    work: Option<&loopflow_model::id::WorkId>,
+    work: Option<&WorkId>,
     from: Option<loopflow_model::durable::MachineId>,
     by: Option<&loopflow_model::id::LfSessionId>,
     merges: fn(&[String]) -> bool,
@@ -1452,7 +1389,7 @@ pub(super) async fn validate_task_target(
         .map_err(task_error)?;
     if destination.machine_id != store.local_machine().await.map_err(task_error)?.id {
         return Err(crate::engine::Error::conflict(format!(
-            "Task {} is owned on Machine {}; launch it through `lf --work {}` so the command reaches its owner",
+            "Task {} is owned on Machine {}; launch it through lf --work {} so the command reaches its owner",
             task.identifier, destination.machine_id, task.id,
         )).into());
     }
@@ -1851,7 +1788,7 @@ fn stack_parent_branch(main_repo: &Path, parent: &StackParent) -> OpsResult<Stac
 
 async fn place_prepared_task(
     store: &SharedStore,
-    task_id: &loopflow_model::durable::TaskId,
+    task_id: &WorkId,
     prepared: TaskPlacement,
     options: &TaskProcessOptions,
 ) -> OpsResult<Task> {
@@ -2041,7 +1978,7 @@ async fn creation_record(
     store: &SharedStore,
     main: &Path,
     existing: Option<&Task>,
-    id: &loopflow_model::durable::TaskId,
+    id: &WorkId,
     title: &str,
     wave: Option<&str>,
     source: &adoption::Source,
@@ -2134,9 +2071,7 @@ async fn file_task_in(
             match selected {
                 Some(work) => Some(
                     store
-                        .get_task(&loopflow_model::durable::TaskId::from_raw(
-                            work.id.to_string(),
-                        ))
+                        .get_task(&work.id)
                         .await
                         .map_err(task_error)?
                         .ok_or_else(|| task_error("parent Work is missing"))?,
@@ -2209,7 +2144,7 @@ async fn file_task_in(
     };
     let creation = loopflow_storage::work::task::NewTask {
         due_date: None,
-        id: loopflow_model::durable::TaskId::new(),
+        id: WorkId::new(),
         repository_id,
         project_id: None,
         parent_task_id: parent.map(|parent| parent.id),
@@ -2562,7 +2497,7 @@ pub fn repository_root_work(
         return Ok(None);
     }
     Ok(store
-        .task(&loopflow_model::durable::TaskId::from_raw(id.as_str()))
+        .task(&WorkId::from(id))
         .map_err(task_error)?
         .filter(|task| task.id.as_str() == task.repository_id.as_str()))
 }
@@ -2611,7 +2546,7 @@ fn planning_stale(status: &TaskStatus) -> bool {
 
 /// Sessions copied here from rented Machines this Task ran on.
 pub fn task_copied_sessions(
-    task: &loopflow_model::durable::TaskId,
+    task: &WorkId,
 ) -> OpsResult<Vec<crate::machine_records::CopiedSession>> {
     block_on_task(async {
         let store = task_store().await?;
@@ -3163,7 +3098,7 @@ pub(crate) fn validate_task_edit_input(
 pub(crate) async fn resolve_parent_update(
     store: &SharedStore,
     parent: Option<&str>,
-) -> OpsResult<Option<Option<loopflow_model::durable::TaskId>>> {
+) -> OpsResult<Option<Option<WorkId>>> {
     match parent {
         None => Ok(None),
         Some("none") => Ok(Some(None)),
@@ -3280,10 +3215,10 @@ pub(crate) fn append_direction(
     let id =
         super::work::append_comment(&store.sqlite, &task.id, &comment, message.request, fallback)?
             .ok_or_else(|| {
-                crate::engine::Error::new(
-                    crate::engine::ErrorCode::OutcomeUnknown,
-                    format!("comment {} derived no steer", comment.id),
-                )
+                crate::engine::Error::unconfirmed(format!(
+                    "Comment {} derived no steer",
+                    comment.id
+                ))
             })?;
     Ok((comment.id, id))
 }
@@ -3393,7 +3328,7 @@ pub fn task_interrupt(issue: &str) -> OpsResult<TaskControlResult> {
         };
         Ok(TaskControlResult {
             issue_id: task.identifier.clone(),
-            task_id: task.id.to_string(),
+            task_id: task.id,
             receipt,
             observation: task.observation.clone(),
         })

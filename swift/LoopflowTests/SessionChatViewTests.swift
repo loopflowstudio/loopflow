@@ -148,7 +148,7 @@ struct SessionChatViewTests {
         let actions = actions(readTurnDiffs: {
             reads += 1
             if reads == 1 { return [diff] }
-            if reads == 2 { throw URLError(.notConnectedToInternet) }
+            if reads == 2 { throw RegistryQueryError("Reconnect to the Machine.", machine: "transport: EOF") }
             return [diff, next]
         })
         model.apply(.available(ChatTranscript(source: .read, turns: [original])))
@@ -160,6 +160,9 @@ struct SessionChatViewTests {
         let retry = "Retry checkout snapshots"
         try await settle(window, "failed checkout refresh") { element(retry, in: window) != nil }
         #expect(element(label, in: window) != nil)
+        #expect(element("Could not read checkout snapshots.", in: window) != nil)
+        #expect(element("Reconnect to the Machine.", in: window) != nil)
+        #expect(element("transport: EOF", in: window) != nil)
         try press(retry, in: window)
         try await settle(window, "both snapshots after retry") {
             element(label, in: window) != nil && element(ChatTurnDiffCard.summary(next), in: window) != nil
@@ -167,45 +170,104 @@ struct SessionChatViewTests {
         }
     }
 
-    @Test func findAndFocusReturnFromInsideAnExpandedDiff() async throws {
+    @Test func checkoutOnlyChatRendersBeforeRefreshAndRetriesAFailedPatchOnRemount() async throws {
+        let model = SessionChatModel()
+        let interval = try turnDiffInterval(at: 10)
+        let session = TranscriptSession(interactive: false, title: "", skill: nil, endedAt: nil,
+                                        agent: nil, modelSwitch: nil)
+        model.apply(turnDiffs: .available([interval]))
+        let label = ChatTurnDiffCard.summary(interval)
+        var reads = 0
+        let actions = actions(readPatch: { _, _ in
+            reads += 1
+            if reads == 1 { throw URLError(.networkConnectionLost) }
+            return try checkoutPatch(lines: 1)
+        })
+        func chat() -> SessionChatView { SessionChatView(model: model, actions: actions, session: session) }
+        _ = try chat().inspect().find(text: label)
+        model.apply(.available(ChatTranscript(source: .read, session: session)))
+        _ = try chat().inspect().find(text: label)
+        let first = host(chat())
+        defer { first.contentView = nil }
+        try await settle(first, "checkout card without messages") { element(label, in: first) != nil }
+        try press(label, in: first)
+        try await settle(first, "failed patch") { element("Retry patch", in: first) != nil }
+        first.contentView = nil
+
+        let second = host(chat())
+        defer { second.contentView = nil }
+        try await settle(second, "patch after reconnect") { element("main.swift", in: second) != nil }
+        #expect(reads == 2)
+        #expect(element("Retry patch", in: second) == nil)
+    }
+
+    @Test func joiningAnOpenDiffKeepsItsLoadedPatch() async throws {
+        let model = SessionChatModel()
+        let first = turn([item(1, .message(body: ChatText("First change")))])
+        let next = turn([item(2, .message(body: ChatText("Next change")))])
+        let unjoined = try turnDiffInterval(at: 10)
+        let joined = try turnDiffInterval(at: 10, turn: first.key)
+        let skipped = try turnDiffInterval(at: 20, turn: next.key, reason: "Missing checkout")
+        var patchReads = 0
+        let actions = actions(readTurnDiffs: {
+            model.latestKey == next.key ? [joined, skipped] : [unjoined]
+        }, readPatch: { _, _ in
+            patchReads += 1
+            return try checkoutPatch(lines: 1)
+        })
+        model.apply(.available(ChatTranscript(source: .read, turns: [first])))
+        let window = host(SessionChatView(model: model, actions: actions, session: endedSession))
+        defer { window.contentView = nil }
+        let label = ChatTurnDiffCard.summary(unjoined)
+        try await settle(window, "unjoined checkout changes") { element(label, in: window) != nil }
+        try press(label, in: window)
+        try await settle(window, "loaded patch") { element("main.swift", in: window) != nil }
+
+        model.apply(.available(ChatTranscript(source: .read, turns: [first, next])))
+        try await settle(window, "joined patch and next snapshot") {
+            element(ChatTurnDiffCard.summary(skipped), in: window) != nil && element("main.swift", in: window) != nil
+        }
+        #expect(patchReads == 1)
+    }
+
+    // Remount with the patch far above the tail and with it near the bottom.
+    @Test(arguments: [80, 16])
+    func findAndFocusReturnFromInsideAnExpandedDiff(rowCount: Int) async throws {
         let model = SessionChatModel()
         var saved: ChatItemKey?
         model.restoreReadingPlace(nil, savedAt: .distantPast) { saved = $0 }
         let passage = "A unique passage before the patch"
-        let rows = (0..<80).map { index in
+        let rows = (0..<rowCount).map { index in
             let detail = index.isMultiple(of: 4) ? "\n\nMore context" : ""
             return item(index, .message(body: ChatText(index == 10 ? passage : "Message \(index)\(detail)")))
         }
         let interval = try turnDiffInterval(at: 10, turn: rows[10].key)
         model.apply(.available(ChatTranscript(source: .read, turns: rows.map { turn([$0]) })))
-        let actions = actions(readTurnDiffs: { [interval] }, readPatch: { _, _ in
-            let patch = "diff --git a/main.swift b/main.swift\n--- a/main.swift\n+++ b/main.swift\n@@ -0,0 +1,80 @@\n"
-                + (1...80).map { "+let value\($0) = \($0)\n" }.joined()
-            let data = try JSONSerialization.data(withJSONObject: [
-                "base_commit": "base", "head_commit": "head", "identifier": "LOO-1", "work_id": "task_1",
-                "path": "main.swift", "patch": patch, "binary": false, "truncated": false,
-            ])
-            return try JSONDecoder().decode(TaskDiffSnapshot.self, from: data)
-        })
-        let window = host(SessionChatView(model: model, actions: actions, session: endedSession))
+        // Lay out the loaded patch before Find sets the reading position.
+        model.apply(turnDiffs: .available([interval]))
+        model.toggleExpanded(interval.id)
+        model.apply(.available(.init(try checkoutPatch(lines: 80))), for: interval.id)
+        var patchReads = 0
+        let readPatch: ChatTurnDiffCard.ReadPatch = { _, _ in
+            patchReads += 1
+            return try checkoutPatch(lines: 80)
+        }
+        let window = host(SessionChatView(model: model, actions: actions(readPatch: readPatch), session: endedSession))
         defer { window.contentView = nil }
-        try await settle(window, "the tail") { model.lastVisibleKey == rows.last?.key }
+        try await settle(window, "the first transcript layout") { model.transcriptScroll.viewport != nil }
         let scroll = try #require(model.transcriptScroll.scrollView(in: window))
         func findPassage() async throws {
             model.openFind()
             model.queryFind(passage)
-            try await settle(window, "Find scrolls to the passage above the patch") {
+            try await settle(window, "Find scrolls to the passage above the patch", showing: {
+                "clip \(scroll.contentView.bounds), visible \(String(describing: model.lastVisibleKey))"
+            }) {
                 model.find?.current?.key == rows[10].key && messageIsVisible(passage, in: scroll)
+                    && model.lastVisibleKey == rows[10].key
             }
             model.closeFind()
         }
         try await findPassage()
-        let label = ChatTurnDiffCard.summary(interval)
-        try await settle(window, "checkout changes below the passage") { element(label, in: window) != nil }
-        try press(label, in: window)
-        try await settle(window, "expanded patch below the passage") {
-            element("main.swift", in: window) != nil && model.lastVisibleKey == rows[10].key
-        }
         func scrollIntoPatch() async throws {
             try #require(model.scrollTranscript(for: .pageDown, in: window))
             try await settle(window, "only the expanded patch in the viewport", showing: {
@@ -217,7 +279,6 @@ struct SessionChatViewTests {
         }
         try await scrollIntoPatch()
         try await findPassage()
-        try await settle(window, "passage visible again") { model.lastVisibleKey == rows[10].key }
         try await scrollIntoPatch()
         model.focusTurn(-1)
         model.focusTurn(10 - (rows.count - 1))
@@ -226,15 +287,64 @@ struct SessionChatViewTests {
                 && model.lastVisibleKey == rows[10].key
         }
         try await scrollIntoPatch()
+        // Lazy layout can change the document origin. Compare the actual ink
+        // against the top of the clip on each side of the round trip.
+        func lineOffset(in window: NSWindow) -> CGFloat? {
+            guard let clip = model.transcriptScroll.scrollView(in: window)?.contentView,
+                  let line = element("let value30 = 30", in: window),
+                  let frame = line.value(forKey: "accessibilityFrame") as? NSValue else { return nil }
+            let viewport = window.convertToScreen(clip.convert(clip.bounds, to: nil))
+            guard viewport.intersects(frame.rectValue) else { return nil }
+            return viewport.maxY - frame.rectValue.maxY
+        }
+        let original = try #require(lineOffset(in: window))
         model.saveChatViewport()
+        try #require(model.chatViewport?.target == .diff(interval.id))
         window.contentView = nil
         model.enteredTerminal(offset: 12, atBottom: false)
         model.returnToChat(offset: 12, atBottom: false) { nil }
+        var refresh: CheckedContinuation<[SessionTurnDiff], Never>?
+        defer { refresh?.resume(returning: [interval]) }
+        let actions = actions(readTurnDiffs: {
+            await withCheckedContinuation { refresh = $0 }
+        }, readPatch: readPatch)
         let restored = host(SessionChatView(model: model, actions: actions, session: endedSession))
         defer { restored.contentView = nil }
-        try await settle(restored, "reading passage after the expanded patch collapses") {
-            guard let reader = model.transcriptScroll.scrollView(in: restored) else { return false }
-            return messageIsVisible(passage, in: reader) && model.lastSeenKey == rows[10].key
+        try await settle(restored, "same diff line while checkout snapshots reload", showing: {
+            "Expected \(original), got \(String(describing: lineOffset(in: restored)))"
+        }) {
+            guard refresh != nil, model.chatViewport == nil, let offset = lineOffset(in: restored) else { return false }
+            return abs(offset - original) <= 0.5
+        }
+        let reader = try #require(model.transcriptScroll.scrollView(in: restored))
+        #expect(!messageIsVisible(passage, in: reader))
+        #expect(model.lastSeenKey == rows[10].key)
+        #expect(patchReads == 0)
+        try #require(model.scrollTranscript(for: .pageDown, in: restored))
+        try await settle(restored, "paging away from the restored line") {
+            lineOffset(in: restored) == nil
+        }
+    }
+
+    @Test(arguments: [true, false])
+    func restoringPastTheEndOfAShorterCardFallsBackToThePassageOnlyIfRemoved(removed: Bool) async throws {
+        let model = SessionChatModel()
+        let rows = (0..<60).map { item($0, .message(body: ChatText("Message \($0)"))) }
+        let interval = try turnDiffInterval(at: 10, turn: rows[25].key)
+        model.apply(.available(ChatTranscript(source: .read, turns: rows.map { turn([$0]) })))
+        model.apply(turnDiffs: .available([interval]))
+        model.toggleExpanded(interval.id)
+        let snapshot = try checkoutPatch(lines: 1)
+        model.apply(.available(.init(snapshot)), for: interval.id)
+        model.restoreReadingPlace(rows[25].key, savedAt: .now) { _ in }
+        model.chatViewport = .init(target: .diff(interval.id), deltaY: 2000)
+        if removed { model.apply(turnDiffs: .available([])) }
+        let window = host(SessionChatView(model: model, actions: actions(readPatch: { _, _ in snapshot })))
+        defer { window.contentView = nil }
+        try await settle(window, "restored after the card shrank or disappeared") {
+            guard model.chatViewport == nil, let scroll = model.transcriptScroll.scrollView(in: window) else { return false }
+            if removed { return messageIsVisible("Message 25", in: scroll) }
+            return !messageIsVisible("Message 25", in: scroll) && messageIsVisible("Message 26", in: scroll)
         }
     }
 
@@ -293,7 +403,7 @@ struct SessionChatViewTests {
                 && readingPlace == model.lastVisibleKey
         }
         model.saveChatViewport()
-        let saved = try #require(model.chatViewport?.offset)
+        let saved = try #require(model.chatViewport)
         let originalClipOrigin = scroll.contentView.bounds.origin.y
         let place = try #require(model.lastVisibleKey)
         first.contentView = nil
@@ -1079,18 +1189,15 @@ struct SessionChatViewTests {
         #expect(model.composerDraft.isEmpty)
     }
 
-    @Test func linksRouteThroughTheViewAndCodeUsesTheHostClipboard() throws {
+    @Test func linksRouteThroughTheView() throws {
         let model = SessionChatModel()
         let prompt = item(1, .request(from: .person, body: ChatText("Read README.md")))
-        let reply = item(2, .message(body: ChatText("""
+        let replySource = """
             See `README.md:8` for LOO-12.
 
             [docs](slack://channel) [notes](file:///Applications/Calculator.app) [books](https://bücher.example/a) [invalid](https://user@example.com) [parser](src/parser.rs:12) [work](loopflow://open/task/LOO-1)
-
-            ~~~sh
-            cat README.md
-            ~~~
-            """)))
+            """
+        let reply = item(2, .message(body: ChatText(replySource)))
         let run = item(0, .tool(name: "bash", effect: .runs, status: .completed,
                                 input: nil, output: nil, duration: nil, workingDirectory: "swift"))
         let later = item(3, .tool(name: "bash", effect: .runs, status: .completed,
@@ -1099,18 +1206,19 @@ struct SessionChatViewTests {
         var tasks: [String] = []
         var opened: [URL] = []
         var links: [TerminalHyperlink] = []
-        var copied: [String] = []
         let view = SessionChatView(model: model, actions: actions(
             openTask: { tasks.append($0) }, openLink: { links.append($0) }), referencePrefixes: ["LOO"])
-        .environment(\.copyText, { copied.append($0) })
         .environment(\.openURL, OpenURLAction { opened.append($0); return .handled })
-        let chat = try view.inspect().find(ViewType.VStack.self)
-        let prose = try chat.find(text: "See README.md:8 for LOO-12.")
-        let action = try prose.environment(\.openURL)
-        for url in try prose.attributedString().runs.compactMap(\.link) { action(url) }
-        let markdown = try chat.find(text: "docs notes books invalid parser work").attributedString()
-        for url in markdown.runs.compactMap(\.link) { action(url) }
-        action(try #require(URL(string: "loopflow-ref://pr?number=0")))
+        let matches = try view.inspect().findAll(MarkdownBlocks.self).filter {
+            try $0.actualView().source == replySource
+        }
+        let replyMarkdown = try #require(matches.first, "The reply renders Markdown")
+        for text in replyMarkdown.findAll(ViewType.Text.self) {
+            guard let attributed = try? text.attributedString() else { continue }
+            let action = try text.environment(\.openURL)
+            for url in attributed.runs.compactMap(\.link) { action(url) }
+        }
+        try replyMarkdown.environment(\.openURL)(#require(URL(string: "loopflow-ref://pr?number=0")))
         #expect(tasks == ["LOO-12"])
         #expect(links == [
             .file(.init(path: "README.md", host: nil, line: 8, directories: ["swift"])),
@@ -1122,8 +1230,6 @@ struct SessionChatViewTests {
             .work(URL(string: "loopflow://open/task/LOO-1")!),
         ])
         #expect(opened.isEmpty)
-        try chat.find(button: "Copy code").tap()
-        #expect(copied == ["cat README.md"])
     }
 
     @Test(arguments: InterfaceDensity.allCases)

@@ -29,6 +29,19 @@ public struct ServerEndpoint: Sendable {
     }
 }
 
+/// The link dropped or timed out before an answer arrived. The request's outcome is unknown.
+public enum LinkLoss: Hashable, Sendable, CaseIterable {
+    case disconnected, unanswered, handshakeExpired
+
+    public var sentence: String {
+        switch self {
+        case .disconnected: "Server disconnected; refresh state before retrying a command"
+        case .unanswered: "Loopflow server did not answer in time; check lf server status"
+        case .handshakeExpired: "Loopflow server did not answer within 10s; check lf server status"
+        }
+    }
+}
+
 /// One server connection: hello and welcome once, then requests, subscriptions
 /// and cancels by id. One reader demultiplexes answers. Losing the connection
 /// fails pending requests; watches resume their retained stream on the next
@@ -58,11 +71,7 @@ public actor ServerLink {
     public static let baselineDeadline = Duration.seconds(15)
     /// Bounded requests in a row that went unanswered before the link counts as stalled.
     public static let stalledReads = 3
-    /// A lost connection: requests in flight have unknown outcomes, not failures.
-    public static let disconnected = "Server disconnected; refresh state before retrying a command"
     public static let closed = "Server connection closed"
-    public static let unanswered = "Loopflow server did not answer in time; check `lf server status`"
-    static let handshakeExpired = "Loopflow server did not answer within 10s; check `lf server status`"
 
     /// Whether `error` lost the connection before an answer arrived, so a
     /// change sent again under its request ID still runs once.
@@ -77,7 +86,7 @@ public actor ServerLink {
             }
         }
         if let error = error as? RegistryQueryError {
-            return [disconnected, handshakeExpired, unanswered].contains(error.message)
+            return error.loss != nil
         }
         return (error as NSError).domain == NSPOSIXErrorDomain
     }
@@ -85,15 +94,15 @@ public actor ServerLink {
     public static func open(_ endpoint: ServerEndpoint) async throws -> ServerLink {
         let carrier = try await endpoint.control()
         do {
-            let welcome = try await bounded(handshake, carrier, expired: handshakeExpired) {
+            let welcome = try await bounded(handshake, carrier, expired: .handshakeExpired) {
                 try await carrier.send(try line(.hello(ServerHello(
                     revision: ServerProtocol.revision, minRevision: ServerProtocol.minRevision, client: endpoint.client))))
                 guard let first = try await carrier.receive() else {
-                    throw RegistryQueryError(disconnected)
+                    throw RegistryQueryError(lost: .disconnected)
                 }
                 switch try ServerMessage(line: first) {
                 case .welcome(let welcome): return welcome
-                case .error(_, let code, let message, let data, _): throw ServerError(code: code, message: message, data: data)
+                case .error(_, let error): throw error
                 default: throw RegistryQueryError("Server did not welcome the connection")
                 }
             }
@@ -122,16 +131,14 @@ public actor ServerLink {
         closeAction = action
     }
 
-    /// The server (`refused_operation` in `rust/loopflow/src/server/service.rs`) refuses a
-    /// request it can't decode as `invalid`, with the operation's `kind` and a message
-    /// starting "<kind>: ". Released servers send that shape, so it is matched as sent.
+    /// Only decode failures from `refused_operation` carry a kind and a bare diagnostic.
     /// Either build may be the older one, so the sentence names both.
-    private func answered(_ code: String, _ message: String, _ data: JSONValue, _ revisions: Revisions?) -> ServerError {
-        var message = message
-        if code == ServerErrorCode.invalid.rawValue, case .string(let kind) = data["kind"], message.hasPrefix("\(kind): ") {
-            message = "The server (\(welcome.build)) can't read what this Loopflow (\(endpoint.client.version)) asked. Update the older one."
-        }
-        return ServerError(code: code, message: message, data: data, revisions: revisions)
+    private func answered(_ error: ServerError) -> ServerError {
+        guard error.code == .invalid, case .string = error.data["kind"],
+              case .machine(let detail) = error.failure else { return error }
+        let guidance = "The server (\(welcome.build)) can't read what this Loopflow (\(endpoint.client.version)) asked. Update the older one."
+        return ServerError(code: ServerErrorCode.invalid.rawValue, failure: .sentence(guidance, machine: detail),
+                           data: error.data, revisions: error.revisions)
     }
 
     /// Ends the connection on purpose: requests fail and watches end rather than resume.
@@ -221,7 +228,7 @@ public actor ServerLink {
         } catch is Expired {
             unansweredReads += 1
             if unansweredReads >= Self.stalledReads { await carrier.close() }
-            throw RegistryQueryError(Self.unanswered)
+            throw RegistryQueryError(lost: .unanswered)
         }
     }
 
@@ -384,7 +391,7 @@ public actor ServerLink {
             let ended: any Error
             do {
                 while let message = try await carrier.receive() { try await self.dispatch(message) }
-                ended = RegistryQueryError(Self.disconnected)
+                ended = RegistryQueryError(lost: .disconnected)
             } catch { ended = error }
             await self.fail(ended, resumable: true)
         }
@@ -420,10 +427,8 @@ public actor ServerLink {
             }
         case .ended(let id):
             subscriptions.removeValue(forKey: id)?.end(from: self)
-        case .error(let id?, let code, let message, let data, let revisions):
-            settle(id, throwing: answered(code, message, data, revisions))
-        case .error(nil, let code, let message, let data, _):
-            throw ServerError(code: code, message: message, data: data)
+        case .error(let id?, let error): settle(id, throwing: answered(error))
+        case .error(nil, let error): throw error
         case .welcome, .status, .readiness, .bridged, .admitted:
             throw RegistryQueryError("Server repeated its greeting; update the client")
         }
@@ -442,18 +447,18 @@ public actor ServerLink {
     private nonisolated func ticketed<T: Sendable>(_ ticket: String, _ body: @Sendable (any ServerCarrier) async throws -> T) async throws -> T {
         let carrier = try await endpoint.ticketed()
         do {
-            try await Self.bounded(Self.handshake, carrier, expired: Self.handshakeExpired) {
+            try await Self.bounded(Self.handshake, carrier, expired: .handshakeExpired) {
                 try await carrier.send(Self.line(.attach(ticket: ticket)))
                 guard let first = try await carrier.receive() else {
                     throw RegistryQueryError("Server closed the ticketed connection without admitting it")
                 }
                 switch try ServerMessage(line: first) {
                 case .admitted: break
-                case .error(_, let code, let message, let data, _): throw ServerError(code: code, message: message, data: data)
+                case .error(_, let error): throw error
                 default: throw RegistryQueryError("Server did not admit the ticket; update the client")
                 }
             }
-            let value = try await Self.bounded(Self.transfer, carrier, expired: Self.unanswered) { try await body(carrier) }
+            let value = try await Self.bounded(Self.transfer, carrier, expired: .unanswered) { try await body(carrier) }
             await carrier.close()
             return value
         } catch {
@@ -471,7 +476,7 @@ public actor ServerLink {
         let (waiting, watching) = (pending.values, subscriptions.values)
         pending = [:]
         subscriptions = [:]
-        for continuation in waiting { continuation.resume(throwing: RegistryQueryError(Self.disconnected)) }
+        for continuation in waiting { continuation.resume(throwing: RegistryQueryError(lost: .disconnected)) }
         for subscription in watching {
             if resumable { subscription.disconnected(from: self, error: error) }
             else { subscription.finish(throwing: error, from: self) }
@@ -480,11 +485,11 @@ public actor ServerLink {
     }
 
     fileprivate func recycleStalledWatch() {
-        fail(RegistryQueryError(Self.unanswered), resumable: true)
+        fail(RegistryQueryError(lost: .unanswered), resumable: true)
     }
 
     /// `body` within `limit`; on expiry the carrier closes and the failure reads as a timeout.
-    static func bounded<T: Sendable>(_ limit: Duration, _ carrier: any ServerCarrier, expired message: String,
+    static func bounded<T: Sendable>(_ limit: Duration, _ carrier: any ServerCarrier, expired loss: LinkLoss,
                                      _ body: () async throws -> T) async throws -> T {
         let expired = Expiry()
         let timer = Task {
@@ -493,10 +498,8 @@ public actor ServerLink {
             await carrier.close()
         }
         defer { timer.cancel() }
-        do { return try await body() } catch {
-            if expired.fired { throw RegistryQueryError(message) }
-            throw error
-        }
+        do { return try await body() }
+        catch where expired.fired { throw RegistryQueryError(lost: loss) }
     }
 
     static func line(_ message: ServerClientMessage) throws -> Data {
@@ -553,10 +556,9 @@ public enum ServerSubscriptionUpdate: Sendable {
 }
 
 /// The local server is not ready to connect, rather than refusing an operation.
-public struct ServerWatchUnavailable: LocalizedError {
-    let failure: FailureText
+public struct ServerWatchUnavailable: StructuredError {
+    public let failure: FailureText
     public init(_ failure: FailureText) { self.failure = failure }
-    public var errorDescription: String? { failure.line }
 }
 
 /// A live subscription's updates and its two controls.
@@ -648,7 +650,7 @@ final class ServerSubscription: @unchecked Sendable {
             guard !stopped, attempt == id else { return }
             baselineTimer = Task { [weak self] in
                 do { try await Task.sleep(for: deadline) } catch { return }
-                self?.failed(RegistryQueryError(ServerLink.unanswered), attempt: id, expired: true)
+                self?.failed(RegistryQueryError(lost: .unanswered), attempt: id, expired: true)
             }
         }
     }
@@ -692,7 +694,7 @@ final class ServerSubscription: @unchecked Sendable {
                 // checks cancellation before calling `failed`.
                 guard ServerLink.lostLink(error) || error is ServerWatchUnavailable
                         || error is CancellationError else { return false }
-                let reason = error is CancellationError ? .sentence(ServerLink.disconnected) : FailureText(error)
+                let reason = error is CancellationError ? .sentence(LinkLoss.disconnected.sentence) : FailureText(error)
                 if unavailability != reason {
                     guard try deliver(.unavailable(reason)) else { return false }
                     unavailability = reason

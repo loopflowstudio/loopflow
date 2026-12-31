@@ -9,8 +9,8 @@ use crate::store::ProcessIdentityEvidence;
 use crate::harness::LaunchKind;
 use crate::store::{StoreError, StoreResult};
 use anyhow::{anyhow, Result};
-use loopflow_model::durable::TaskId;
-use loopflow_model::id::LfSessionId;
+
+use loopflow_model::id::{LfSessionId, WorkId};
 use loopflow_storage::process::AgentProcessState;
 use loopflow_storage::sqlite::{task_pause::StoppingSession, SqliteStore};
 use std::collections::{HashMap, HashSet};
@@ -185,9 +185,11 @@ pub(crate) fn require_server() -> Result<crate::machine::client::Connection> {
             _ => String::new(),
         };
         if !detail.is_empty() {
-            error
-                .message
-                .push_str(&format!(" (lf install server: {detail})"));
+            let setup = format!("lf install server: {detail}");
+            match &mut error.machine {
+                Some(machine) => machine.push_str(&format!(" ({setup})")),
+                None => error.machine = Some(setup),
+            }
         }
         error.into()
     })
@@ -411,25 +413,28 @@ pub(crate) fn close_session_agent_process(store: &SqliteStore, session: &str) ->
     let Some((pid, started)) = agent.pid.zip(agent.os_started_at) else {
         return Ok(false);
     };
+    let identity = process_identity_evidence(pid, started);
     if agent.interactive {
-        return Ok(process_identity_evidence(pid, started) == ProcessIdentityEvidence::Dead);
+        return Ok(identity == ProcessIdentityEvidence::Dead);
     }
-    match process_identity_evidence(pid, started) {
-        ProcessIdentityEvidence::Dead => {
-            return confirmed_group_death(pid)
-                .map(|()| true)
-                .map_err(|error| StoreError::InvalidAuthority(error.to_string()));
-        }
+    match identity {
+        ProcessIdentityEvidence::Dead => confirmed_group_death(pid),
         ProcessIdentityEvidence::Unknown => {
             return Err(StoreError::InvalidAuthority(
                 "AgentProcess OS identity is unavailable".into(),
             ))
         }
-        ProcessIdentityEvidence::Live => {}
+        ProcessIdentityEvidence::Live => match validate_worker_close(store, &agent, pid, started) {
+            Ok(()) => close_agent_process(pid, started),
+            // The watchdog can stop the provider during inspection. A lost
+            // connection alone never authorizes a signal.
+            Err(_) if process_identity_evidence(pid, started) == ProcessIdentityEvidence::Dead => {
+                confirmed_group_death(pid)
+            }
+            Err(error) => return Err(error),
+        },
     }
-    validate_worker_close(store, &agent, pid, started)?;
-    close_agent_process(pid, started)
-        .map_err(|error| StoreError::InvalidAuthority(error.to_string()))?;
+    .map_err(|error| StoreError::InvalidAuthority(error.to_string()))?;
     Ok(true)
 }
 
@@ -460,7 +465,7 @@ fn validate_worker_close(
 
 pub(crate) fn capture_worker_sessions(
     store: &SqliteStore,
-    task: &TaskId,
+    task: &WorkId,
 ) -> Result<Vec<StoppingSession>> {
     let mut sessions = Vec::new();
     for agent in store.task_worker_agents(task)? {
@@ -892,7 +897,7 @@ mod tests {
             },
             Departure::Machine {
                 machine: loopflow_model::durable::MachineId::new(),
-                task: Some(loopflow_model::durable::TaskId::new()),
+                task: Some(loopflow_model::id::WorkId::new()),
             },
         ];
         for departure in departures {
@@ -1687,6 +1692,52 @@ mod close_tests {
             let _ = crate::os_process::terminate_process_group(self.0.id());
             let _ = self.0.wait();
         }
+    }
+
+    #[tokio::test]
+    async fn codex_exit_during_close_inspection_settles_the_dead_group() -> anyhow::Result<()> {
+        let home = tempfile::tempdir_in("/tmp")?;
+        let store = crate::store::opening::open_ephemeral(&home.path().join("db"))?;
+        let session = store.test_session("closing", &crate::session_record::new_artifact_key());
+        let attachment = crate::process::attachment::claim_session_attachment(
+            &store,
+            &session.id,
+            None,
+            &store.test_lf_process(),
+        )?;
+        let owner = crate::harness::Recording {
+            store: store.clone(),
+            session: session.id.to_string(),
+            attachment,
+        };
+        owner.record_agent(&crate::agent::AgentConfig::new(
+            crate::config::Agent::parse("codex")?,
+        ))?;
+        let endpoint = home.path().join("agent.sock");
+        let listener = tokio::net::UnixListener::bind(&endpoint)?;
+        let mut command = Command::new("/bin/cat");
+        command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .process_group(0);
+        store.record_agent_process_launch(&session.id, &owner.attachment, &command, false)?;
+        let mut group = Group(command.spawn()?);
+        let pid = group.0.id();
+        let started = crate::process::os_process::process_started_at(pid)?.unwrap();
+        store.record_agent_process_identity(&session.id, &owner.attachment, pid, started)?;
+        store.record_agent_endpoint(&session.id, &owner.attachment, endpoint.to_str().unwrap())?;
+        let closing = tokio::task::spawn_blocking(move || {
+            super::close_session_agent_process(&store, &session.id)
+        });
+        let (socket, _) =
+            tokio::time::timeout(std::time::Duration::from_secs(5), listener.accept()).await??;
+        // The inspection started with a live provider. Lose the socket only
+        // after the recorded leader has exited, as on watchdog termination.
+        drop(group.0.stdin.take());
+        group.0.wait()?;
+        drop(socket);
+        assert!(closing.await??);
+        Ok(())
     }
 
     #[test]

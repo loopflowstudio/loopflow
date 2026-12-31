@@ -2,11 +2,10 @@
 
 use std::sync::Arc;
 
-use loopflow_model::id::WaveId;
+use loopflow_model::id::{WaveId, WorkId};
 use loopflow_storage::work::project::{Project, ProjectId};
 use loopflow_storage::work::task::{
-    Task, TaskEvent, TaskEventKind, TaskId, TaskPr, TaskPrId, TaskTrackerCursor,
-    TrackerEventOutcome,
+    Task, TaskEvent, TaskEventKind, TaskPr, TaskPrId, TaskTrackerCursor, TrackerEventOutcome,
 };
 use time::OffsetDateTime;
 
@@ -15,7 +14,7 @@ use super::{run_planning_write, run_sqlite, Store, StoreResult};
 impl Store {
     pub(crate) async fn promote_task(
         &self,
-        task_id: &TaskId,
+        task_id: &WorkId,
         creation: Option<(loopflow_storage::work::task::NewTask, Option<WaveId>)>,
         placement: Option<(std::path::PathBuf, TaskPr)>,
         session: Option<crate::session::LfSession>,
@@ -39,7 +38,7 @@ impl Store {
 
     pub async fn edit_task(
         &self,
-        id: &TaskId,
+        id: &WorkId,
         expected_revision: u64,
         patch: &loopflow_storage::work::task::TaskUpdate,
     ) -> StoreResult<Task> {
@@ -53,15 +52,12 @@ impl Store {
 
     pub async fn task_checkout(
         &self,
-        task: &TaskId,
+        task: &WorkId,
     ) -> StoreResult<Option<super::sqlite::TaskCheckout>> {
         let task = task.clone();
         run_sqlite(&self.sqlite, move |store| store.task_checkout(&task)).await
     }
 
-    pub async fn task_checkout_paths(&self) -> StoreResult<Vec<(TaskId, std::path::PathBuf)>> {
-        run_sqlite(&self.sqlite, |store| store.task_checkout_paths()).await
-    }
     pub(crate) async fn lock_checkout_roots(
         &self,
         roots: Vec<std::path::PathBuf>,
@@ -75,7 +71,7 @@ impl Store {
 
     pub async fn place_task(
         &self,
-        task_id: &TaskId,
+        task_id: &WorkId,
         worktree: &std::path::Path,
         workspace_slug: &str,
         pr: &TaskPr,
@@ -103,7 +99,7 @@ impl Store {
         .await
     }
 
-    pub async fn get_task(&self, task_id: &TaskId) -> StoreResult<Option<Task>> {
+    pub async fn get_task(&self, task_id: &WorkId) -> StoreResult<Option<Task>> {
         let task_id = task_id.clone();
         run_sqlite(&self.sqlite, move |store| store.task(&task_id)).await
     }
@@ -151,7 +147,7 @@ impl Store {
 
     pub async fn sync_task_placement(
         &self,
-        task_id: &TaskId,
+        task_id: &WorkId,
         new_base: &str,
         parent_pr_id: Option<&TaskPrId>,
         updated_at: OffsetDateTime,
@@ -175,14 +171,14 @@ impl Store {
         run_sqlite(&self.sqlite, move |store| store.update_task_pr(&pr)).await
     }
 
-    pub async fn task_prs(&self, task_id: &TaskId) -> StoreResult<Vec<TaskPr>> {
+    pub async fn task_prs(&self, task_id: &WorkId) -> StoreResult<Vec<TaskPr>> {
         let task_id = task_id.clone();
         run_sqlite(&self.sqlite, move |store| store.task_prs(&task_id)).await
     }
 
     pub async fn latest_task_event_at(
         &self,
-        task_id: &TaskId,
+        task_id: &WorkId,
     ) -> StoreResult<Option<OffsetDateTime>> {
         let task_id = task_id.clone();
         run_sqlite(&self.sqlite, move |store| {
@@ -193,7 +189,7 @@ impl Store {
 
     pub async fn recent_task_events(
         &self,
-        task_id: &TaskId,
+        task_id: &WorkId,
         limit: u32,
     ) -> StoreResult<Vec<TaskEvent>> {
         let task_id = task_id.clone();
@@ -203,7 +199,7 @@ impl Store {
         .await
     }
 
-    pub async fn latest_task_event(&self, task_id: &TaskId) -> StoreResult<Option<TaskEvent>> {
+    pub async fn latest_task_event(&self, task_id: &WorkId) -> StoreResult<Option<TaskEvent>> {
         let task_id = task_id.clone();
         run_sqlite(&self.sqlite, move |store| store.latest_task_event(&task_id)).await
     }
@@ -213,7 +209,7 @@ impl Store {
         run_sqlite(&self.sqlite, move |store| store.task_pr(&pr_id)).await
     }
 
-    pub async fn active_task_pr(&self, task_id: &TaskId) -> StoreResult<Option<TaskPr>> {
+    pub async fn active_task_pr(&self, task_id: &WorkId) -> StoreResult<Option<TaskPr>> {
         let task_id = task_id.clone();
         run_sqlite(&self.sqlite, move |store| store.active_task_pr(&task_id)).await
     }
@@ -237,7 +233,7 @@ impl Store {
 
     pub async fn task_tracker_cursor(
         &self,
-        task_id: &TaskId,
+        task_id: &WorkId,
     ) -> StoreResult<Option<TaskTrackerCursor>> {
         let task_id = task_id.clone();
         run_sqlite(&self.sqlite, move |store| {
@@ -248,7 +244,7 @@ impl Store {
 
     pub(crate) async fn apply_tracker_event(
         &self,
-        task_id: &TaskId,
+        task_id: &WorkId,
         event: loopflow_storage::planning::TrackerEvent,
         observed_at: OffsetDateTime,
         tracker: Option<loopflow_storage::planning_sync::TrackerKind>,
@@ -268,7 +264,7 @@ impl Store {
 
     pub async fn mark_task_linear_degraded(
         &self,
-        task_id: &TaskId,
+        task_id: &WorkId,
         reason: String,
     ) -> StoreResult<()> {
         let task_id = task_id.clone();
@@ -280,7 +276,7 @@ impl Store {
 
     pub async fn append_task_event(
         &self,
-        task_id: &TaskId,
+        task_id: &WorkId,
         kind: &TaskEventKind,
     ) -> StoreResult<TaskEvent> {
         let task_id = task_id.clone();
@@ -293,7 +289,7 @@ impl Store {
 
     pub async fn task_events_after(
         &self,
-        task_id: &TaskId,
+        task_id: &WorkId,
         cursor: i64,
     ) -> StoreResult<Vec<TaskEvent>> {
         let task_id = task_id.clone();
@@ -305,7 +301,7 @@ impl Store {
 
     pub async fn get_task_event(
         &self,
-        task_id: &TaskId,
+        task_id: &WorkId,
         event_id: i64,
     ) -> StoreResult<Option<TaskEvent>> {
         let task_id = task_id.clone();
@@ -367,7 +363,7 @@ pub fn resolve_task_id(
     store: &super::sqlite::SqliteStore,
     issue: &str,
     repo: Option<&str>,
-) -> StoreResult<Option<TaskId>> {
+) -> StoreResult<Option<WorkId>> {
     let Some(repo) = repo else {
         return store.resolve_task_id(issue, None);
     };
@@ -432,7 +428,7 @@ mod identity_tests {
             store
                 .create_task(&loopflow_storage::work::task::NewTask {
                     parent_task_id: None,
-                    id: loopflow_model::durable::TaskId::parse(task).unwrap(),
+                    id: loopflow_model::id::WorkId::parse(task).unwrap(),
                     repository_id: loopflow_model::durable::RepositoryId::parse(repo_id).unwrap(),
                     project_id: None,
                     title: task.into(),

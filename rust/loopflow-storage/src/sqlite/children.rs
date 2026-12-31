@@ -568,6 +568,14 @@ impl SqliteStore {
         Ok(request)
     }
 
+    pub fn stacked_completion_refusal(&self, pr: Option<&TaskPr>) -> StoreResult<Option<String>> {
+        let Some(pr) = pr.filter(|pr| pr.phase() == PrPhase::Working) else {
+            return Ok(None);
+        };
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        stacked_completion_refusal(&conn, &pr.id)
+    }
+
     /// Preview one selection in the same snapshot as its projected Work rows.
     pub fn completion_preview(&self, work_ids: &[WorkId]) -> StoreResult<CompletionPreview> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
@@ -598,9 +606,7 @@ impl SqliteStore {
             }
             let children = preview_children(&mut child_ids, id, &selected)?;
             // The write checks for a recent merge before asking about these children.
-            if children.is_empty()
-                || active_task_pr_on(&tx, id)?.is_some_and(|pr| pr.blocks_completion())
-            {
+            if children.is_empty() || completion_blocker(&tx, id)?.is_some() {
                 continue;
             }
             preview_descendants(&mut child_ids, &children, &selected, &mut descendants)?;
@@ -702,7 +708,7 @@ impl SqliteStore {
         if current != Some(request) {
             return Ok(CompletionSettlement::Superseded);
         }
-        require_verified_merge(&tx, &task.id)?;
+        require_delivery(&tx, &task.id)?;
         if state == TaskState::Abandoned {
             return Err(StoreError::InvalidData(format!(
                 "Task {} is abandoned and cannot be completed",
@@ -753,7 +759,7 @@ impl SqliteStore {
             }
             _ => {}
         }
-        require_verified_merge(&tx, &task.id)?;
+        require_delivery(&tx, &task.id)?;
         let open = check_completion_children(&tx, &task.id, children)?;
         if open && children.is_none() {
             return Err(StoreError::OpenChildren(format!(
@@ -2238,11 +2244,39 @@ fn check_completion_children(
     Ok(open)
 }
 
-fn require_verified_merge(conn: &Connection, task: &WorkId) -> StoreResult<()> {
-    if active_task_pr_on(conn, task)?.is_some_and(|pr| pr.blocks_completion()) {
-        return Err(StoreError::InvalidAuthority(
-            "Task requires a verified merge".into(),
-        ));
+fn stacked_completion_refusal(conn: &Connection, pr: &TaskPrId) -> StoreResult<Option<String>> {
+    let stacked: Option<String> = conn
+        .query_row(
+            &format!(
+                "SELECT COALESCE(t.issue_identifier,t.id) FROM workspaces w
+            JOIN tasks t ON t.id=w.work_id
+            WHERE w.parent_pr_id=?1 AND w.ended_at IS NULL AND {} LIMIT 1",
+                open_task_children_where()
+            ),
+            [pr.as_str()],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(stacked.map(|id| format!("{id} is stacked on this Task; run `lf sync main` in its Workspace or publish and merge this Task's PR")))
+}
+
+fn completion_blocker(conn: &Connection, task: &WorkId) -> StoreResult<Option<String>> {
+    let Some(pr) = active_task_pr_on(conn, task)? else {
+        return Ok(None);
+    };
+    if pr.blocks_completion() {
+        return Ok(Some("Task requires a verified merge".into()));
+    }
+    if pr.phase() == PrPhase::Working {
+        stacked_completion_refusal(conn, &pr.id)
+    } else {
+        Ok(None)
+    }
+}
+
+fn require_delivery(conn: &Connection, task: &WorkId) -> StoreResult<()> {
+    if let Some(reason) = completion_blocker(conn, task)? {
+        return Err(StoreError::InvalidAuthority(reason));
     }
     Ok(())
 }
@@ -3134,6 +3168,36 @@ mod completion_tests {
     }
 
     #[test]
+    fn unpublished_completion_waits_only_for_live_stacks() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
+        let parent = file(&store, None, "Parent");
+        let child = file(&store, Some(&parent), "Child");
+        let mut dependent = file(&store, None, "Stacked");
+        let pr = crate::test_fixture::task_pr(parent.id.clone(), OffsetDateTime::now_utc());
+        store.insert_task_pr(&pr).unwrap();
+        dependent.worktree = Some(dir.path().join("stack"));
+        dependent.workspace_slug = "stack".into();
+        dependent.branch = "test/stack".into();
+        dependent.base_commit = "deadbeef".into();
+        dependent.parent_pr_id = Some(pr.id.clone());
+        write_task_checkout_in(&store.conn.lock().unwrap(), &dependent).unwrap();
+        let preview = || {
+            store
+                .completion_preview(std::slice::from_ref(&parent.id))
+                .unwrap()
+        };
+        assert!(preview().parents.is_empty());
+        let error = store.complete_task_now(&parent, None, None).unwrap_err();
+        assert!(error.to_string().contains(dependent.id.as_str()), "{error}");
+        store.complete_task_now(&dependent, None, None).unwrap();
+        assert_eq!(preview().descendants, [child.id.clone()]);
+        store.complete_task_now(&child, None, None).unwrap();
+        store.complete_task_now(&parent, None, None).unwrap();
+        assert_eq!(store.active_task_pr(&parent.id).unwrap().unwrap().id, pr.id);
+    }
+
+    #[test]
     fn preview_excludes_a_blocked_subtree_until_the_parent_pr_merges() {
         let dir = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
@@ -3151,8 +3215,11 @@ mod completion_tests {
                 .unwrap()
         };
         let working = preview();
-        assert!(working.parents.is_empty() && working.descendants.is_empty());
-        assert!(!working.all_merged && !working.open_grandchildren);
+        assert_eq!(
+            working.descendants,
+            [child.id.clone(), grandchild.id.clone()]
+        );
+        assert!(!working.all_merged && working.open_grandchildren);
 
         pr.publication = Some(publication(2));
         store.update_task_pr(&pr).unwrap();

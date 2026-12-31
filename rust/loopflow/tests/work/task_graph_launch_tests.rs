@@ -90,7 +90,7 @@ fn task_run_checks_admission_while_standalone_graphs_run_with_task_context() {
         let home = tempfile::tempdir().unwrap();
         let _env = support::EnvGuard::new(&[
             ("open", "#!/bin/sh\nexit 0\n"),
-            ("gh", "#!/bin/sh\nexit 1\n"),
+            ("gh", "#!/bin/sh\necho '[]'\n"),
         ]);
         let registered = support::register_task_with_pr(
             home.path(),
@@ -185,7 +185,15 @@ fn task_run_checks_admission_while_standalone_graphs_run_with_task_context() {
         }
         // Each launch has finished when its command returns, and is its own
         // Graph; none continues another. The Task run takes up `proof` and
-        // reaches its end with the PR still open.
+        // reaches its end while publication is pending.
+        let mut pr = registered.pr.clone();
+        pr.publication = Some(PrPublication {
+            requested_at: time::OffsetDateTime::now_utc(),
+            presentation: None,
+            github: None,
+            merge: None,
+        });
+        registered.store.sqlite.update_task_pr(&pr).unwrap();
         for (launched, launch) in LAUNCHES.iter().enumerate() {
             let output = run(launch);
             let error = String::from_utf8_lossy(&output.stderr);
@@ -214,7 +222,7 @@ fn task_run_checks_admission_while_standalone_graphs_run_with_task_context() {
         let error = String::from_utf8_lossy(&output.stderr);
         assert_eq!(
             error.trim(),
-            "Error: No pull request has been published; publish and merge one, or abandon the Task"
+            "Error: The pull request has not opened; merge it once it does, or abandon the Task"
         );
         assert_eq!(support::recorded_graphs(home.path()).len(), 3);
         let status = run(&["work", "pane", "INF-123", "--json"]);

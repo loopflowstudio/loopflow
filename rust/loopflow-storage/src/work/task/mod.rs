@@ -265,7 +265,10 @@ impl<Owner> TaskPr<Owner> {
     }
 
     pub fn blocks_completion(&self) -> bool {
-        self.phase() != PrPhase::Merged
+        matches!(
+            self.phase(),
+            PrPhase::Publishing | PrPhase::Open | PrPhase::Abandoned
+        )
     }
 
     pub fn github(&self) -> Option<&GithubPr> {

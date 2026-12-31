@@ -2447,6 +2447,13 @@ pub fn task_complete(
                 refusal = Some(reason.clone());
             }
         }
+        if let Some(reason) = store
+            .sqlite
+            .stacked_completion_refusal(pr.as_ref())
+            .map_err(task_error)?
+        {
+            return Err(refused(reason));
+        }
         if let Some(refusal) = refusal.or_else(|| completion_refusal(pr.as_ref())) {
             // Only a leaf can wait for its merge.
             let Some(request) = store
@@ -2863,7 +2870,7 @@ async fn finish_completion(store: &SharedStore, task: &Task) -> OpsResult<()> {
 }
 
 // ---------------------------------------------------------------------------
-// Completion requires the Task's recorded PR to be merged. Follow-up comments
+// Completion requires the Task's published PR to be merged. Follow-up comments
 // are ordinary Work and do not supply completion or cleanup authority.
 // ---------------------------------------------------------------------------
 
@@ -2874,10 +2881,7 @@ fn completion_refusal(pr: Option<&TaskPr>) -> Option<String> {
         None => format!("The pull request {reason}"),
     };
     Some(match pr.phase() {
-        PrPhase::Merged => return None,
-        PrPhase::Working => {
-            "No pull request has been published; publish and merge one, or abandon the Task".into()
-        }
+        PrPhase::Merged | PrPhase::Working => return None,
         PrPhase::Publishing => {
             "The pull request has not opened; merge it once it does, or abandon the Task".into()
         }
@@ -2893,7 +2897,11 @@ pub(crate) async fn task_completion_refusal(
     task: &Task,
 ) -> OpsResult<Option<String>> {
     let pr = store.active_task_pr(&task.id).await.map_err(task_error)?;
-    Ok(completion_refusal(pr.as_ref()))
+    Ok(store
+        .sqlite
+        .stacked_completion_refusal(pr.as_ref())
+        .map_err(task_error)?
+        .or_else(|| completion_refusal(pr.as_ref())))
 }
 
 pub(crate) async fn reconcile_task_completion(

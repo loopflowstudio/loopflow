@@ -12,7 +12,7 @@ use crate::store::{
 use loopflow_model::durable::WorkStatus;
 use loopflow_model::id::{TerminalId, WorkId};
 use loopflow_storage::lock_file;
-use loopflow_storage::work::task::Task;
+use loopflow_storage::work::task::{PrPhase, Task};
 
 fn now() -> i64 {
     time::OffsetDateTime::now_utc().unix_timestamp()
@@ -286,7 +286,12 @@ async fn prepare_deletion(
     task: &Task,
     intent: &TaskRetirement,
 ) -> OpsResult<crate::ops::wt::BranchDeletion> {
-    let Some(pr) = store.active_task_pr(&task.id).await.map_err(task_error)? else {
+    let Some(pr) = store
+        .active_task_pr(&task.id)
+        .await
+        .map_err(task_error)?
+        .filter(|pr| pr.phase() != PrPhase::Working)
+    else {
         return Err(task_error("Retained PR-less checkout"));
     };
     if pr.branch != intent.branch {

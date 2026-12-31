@@ -3056,8 +3056,27 @@ async fn breakpoint_edges_cover_launch_failure_terminal_auto_race_and_named_rest
         .is_some());
 }
 
-const UNPUBLISHED: &str =
-    "No pull request has been published; publish and merge one, or abandon the Task";
+const PUBLISHING: &str =
+    "The pull request has not opened; merge it once it does, or abandon the Task";
+
+fn no_github_pr(home: &std::path::Path) -> EnvRestore {
+    let restore = EnvRestore::capture(&["PATH"]);
+    let gh = home.join("gh");
+    std::fs::write(&gh, "#!/bin/sh\necho '[]'\n").unwrap();
+    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::env::set_var(
+        "PATH",
+        format!("{}:{}", home.display(), std::env::var("PATH").unwrap()),
+    );
+    restore
+}
+
+fn request_publication(fixture: &TaskFixture) {
+    let store = &fixture.store.sqlite;
+    let mut pr = store.active_task_pr(&fixture.task.id).unwrap().unwrap();
+    pr.publication = Some(publication(None));
+    store.update_task_pr(&pr).unwrap();
+}
 
 fn publication(number: Option<u32>) -> PrPublication {
     PrPublication {
@@ -3083,7 +3102,7 @@ async fn completion_refusal_tracks_the_blocking_pr_phase() {
     };
 
     assert_eq!(super::completion_refusal(None), None);
-    check(&pr, Some(UNPUBLISHED));
+    check(&pr, None);
 
     pr.abandoned_at = Some(pr.created_at);
     check(
@@ -3116,16 +3135,45 @@ async fn completion_refusal_tracks_the_blocking_pr_phase() {
 }
 
 #[test]
+fn completion_settles_an_unpublished_request_and_keeps_local_work() {
+    let ledger = crate::journal::TestLedgerGuard::new();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let repo = loopflow_test_support::TestRepo::new();
+    repo.create_file("local.txt", "unpublished work");
+    let mut fx = runtime.block_on(task_fixture_at("WORK-1", repo.path().into()));
+    std::env::set_var("LF_HOME", fx._database.path());
+    ledger.set_db_path(fx.database_path.clone());
+    fx.store
+        .sqlite
+        .request_task_completion(&fx.task.id, None)
+        .unwrap()
+        .unwrap();
+    runtime
+        .block_on(super::reconcile_task_completion(&fx.store, &mut fx.task))
+        .unwrap();
+    assert_eq!(
+        runtime.block_on(fx.store.work_status(&fx.work)).unwrap(),
+        WorkStatus::Done
+    );
+    assert_eq!(
+        std::fs::read_to_string(repo.path().join("local.txt")).unwrap(),
+        "unpublished work"
+    );
+}
+
+#[test]
 fn completion_pending_follows_publication_without_a_retry() {
     let ledger = crate::journal::TestLedgerGuard::new();
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let repo = loopflow_test_support::TestRepo::new();
     let fx = runtime.block_on(task_fixture_at("WORK-1", repo.path().into()));
+    let _environment = no_github_pr(ledger.home());
+    request_publication(&fx);
     std::env::set_var("LF_HOME", fx._database.path());
     ledger.set_db_path(fx.database_path.clone());
 
     let error = super::task_complete(repo.path(), fx.task.id.as_str(), None, None).unwrap_err();
-    assert_eq!(error.to_string(), UNPUBLISHED);
+    assert_eq!(error.to_string(), PUBLISHING);
     runtime.block_on(async {
         let mut pr = fx.store.active_task_pr(&fx.task.id).await.unwrap().unwrap();
         pr.publication = Some(publication(Some(1979)));
@@ -3145,6 +3193,8 @@ fn completion_of_an_unmerged_parent_refuses_before_checking_any_child_choice() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let repo = loopflow_test_support::TestRepo::new();
     let fixture = runtime.block_on(task_fixture_at("WORK-1", repo.path().to_owned()));
+    let _environment = no_github_pr(ledger.home());
+    request_publication(&fixture);
     std::env::set_var("LF_HOME", fixture._database.path());
     ledger.set_db_path(fixture.database_path.clone());
     let id = &fixture.task.id;
@@ -3165,7 +3215,7 @@ fn completion_of_an_unmerged_parent_refuses_before_checking_any_child_choice() {
         let error = crate::engine::Error::written(&refusal.into());
         assert_eq!(error.code, crate::engine::ErrorCode::Conflict);
         assert_eq!(error.data, None);
-        assert_eq!(error.to_string(), UNPUBLISHED);
+        assert_eq!(error.to_string(), PUBLISHING);
         assert!(store.task_completion_pending(id).unwrap().is_none());
         assert_eq!(store.open_task_child_count(id).unwrap(), 1);
     }
@@ -3191,6 +3241,8 @@ fn completion_of_an_unmerged_leaf_is_requested_even_with_a_child_choice() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let repo = loopflow_test_support::TestRepo::new();
     let fixture = runtime.block_on(task_fixture_at("WORK-1", repo.path().to_owned()));
+    let _environment = no_github_pr(ledger.home());
+    request_publication(&fixture);
     std::env::set_var("LF_HOME", fixture._database.path());
     ledger.set_db_path(fixture.database_path.clone());
     let id = &fixture.task.id;
@@ -3199,7 +3251,7 @@ fn completion_of_an_unmerged_leaf_is_requested_even_with_a_child_choice() {
         seen: Some(vec![]),
     };
     let error = super::task_complete(repo.path(), id.as_str(), None, Some(&choice)).unwrap_err();
-    assert_eq!(error.to_string(), UNPUBLISHED);
+    assert_eq!(error.to_string(), PUBLISHING);
     let store = &fixture.store.sqlite;
     let pending = || store.task_completion_pending(id).unwrap();
     let request = pending().expect("a leaf waits for its merge");
@@ -3372,6 +3424,7 @@ fn abandoning_children_waits_for_live_work_but_not_an_idle_conversation() {
 #[tokio::test]
 async fn a_completion_refused_inside_the_transaction_is_a_conflict() {
     let fixture = task_fixture("RACE-1").await;
+    request_publication(&fixture);
     let complete = || {
         fixture
             .store

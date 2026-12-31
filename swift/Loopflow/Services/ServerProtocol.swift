@@ -117,8 +117,7 @@ public struct ServerError: StructuredError, Sendable, Equatable {
         self.revisions = revisions
     }
 
-    /// Only `outcome_unknown` means the effect may have happened: read state
-    /// before retrying. Every other code means nothing changed.
+    /// The Machine explicitly reported an unknown outcome.
     public var mayHaveHappened: Bool { code == .outcomeUnknown }
 }
 

@@ -557,7 +557,7 @@ public enum ServerSubscriptionUpdate: Sendable {
 
 /// The local server is not ready to connect, rather than refusing an operation.
 public struct ServerWatchUnavailable: StructuredError {
-    let failure: FailureText
+    public let failure: FailureText
     public init(_ failure: FailureText) { self.failure = failure }
 }
 

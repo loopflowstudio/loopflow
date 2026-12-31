@@ -788,7 +788,7 @@ struct WorkReviewTests {
             #expect(!workWindow.canUndoTriage)
             pending.continuation.finish()
             try await eventually("Show the refusal") {
-                workWindow.notices.current?.text == "Complete Pair a second Mac · There are open children."
+                workWindow.notices.current?.text == "Pair a second Mac couldn't be completed: There are open children."
             }
             #expect(!workWindow.canUndoTriage)
             try await eventually("Re-enable completion after refusal") {

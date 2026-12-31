@@ -72,7 +72,10 @@ struct DesignDisciplineTests {
 
     @Test("Failure callouts preserve guidance and diagnostics")
     func failureCalloutsUseFailureText() throws {
-        let violations = try Self.violations(in: ["Loopflow", "LoopflowMac", "LoopflowiOS", "LoopflowMobile"], [
+        let violations = try Self.violations(in: Self.appTargets, [
+            (#"\bNotice\(.*\.(localizedDescription|line)\b"#, "pass failure: to Notice", false),
+            (#"\bServerError\(\s*code:\s*("outcome_unknown"|(?:ServerErrorCode)?\.outcomeUnknown\.rawValue)"#,
+             "throw UnconfirmedWrite for local unconfirmed writes", false),
             (#"\btone:\s*\.failure\b"#, "pass `failure:` to InlineCallout", true),
             (#"\.machine\(\s*\w+\.localizedDescription\s*\)"#, "preserve guidance with FailureText(error)", false),
         ]).filter { !$0.hasPrefix("Loopflow/Services/FailureText.swift:") }

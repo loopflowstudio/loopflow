@@ -12,7 +12,7 @@ final class WorkFeed {
     private var works: Reading<MobileWorkTree> = .loading {
         didSet {
             cachedTree = nil
-            notices.read("tasks", "Work", from: oldValue.failure?.line, to: works.failure?.line, link: pendingChanges.link,
+            notices.read("tasks", "Work", from: oldValue.failure, to: works.failure, link: pendingChanges.link,
                          action: Notice.Action("Try again") { [weak self] in Task { await self?.start() } })
         }
     }
@@ -68,7 +68,7 @@ final class WorkFeed {
         self.client = client
         sessionChats = SessionChats(client: client)
         pendingChanges = PendingChanges(send: { try await client.change($0, requestID: $1) },
-                                        describe: { machineConnectionMessage($0).line }, transportReportsLink: true)
+                                        describe: machineConnectionMessage, transportReportsLink: true)
         ready = MobileReadyFeed(client: client, changes: pendingChanges, notices: notices)
     }
 

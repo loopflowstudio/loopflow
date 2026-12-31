@@ -198,7 +198,7 @@ final class RepositoriesStore {
             work.refusals.dismiss(id)
         } catch {
             if !work.refusals.take(error, for: id) {
-                notices.post(Notice(error.localizedDescription))
+                notices.post(Notice("Run couldn’t be continued", failure: FailureText(error)))
             }
         }
     }

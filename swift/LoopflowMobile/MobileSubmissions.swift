@@ -212,7 +212,7 @@ public final class MobileSubmissions {
             pending.remove(at: index)
             return true
         } catch {
-            notices.post(Notice("Couldn’t remove the saved request. \(error.localizedDescription)"))
+            notices.post(Notice("Saved request couldn’t be removed", failure: FailureText(error)))
             return false
         }
     }
@@ -255,7 +255,7 @@ public final class MobileSubmissions {
             let explanation = error.failure.line
             pending[index].state = .refused(explanation)
             do { try store.save(submission, refusal: explanation) }
-            catch { notices.post(Notice("Couldn’t save the refusal. \(error.localizedDescription)")) }
+            catch { notices.post(Notice("Refusal couldn’t be saved", failure: FailureText(error))) }
             return .refused(error)
         } catch {
             if let index = activeIndex(of: id) { pending[index].state = .waiting }

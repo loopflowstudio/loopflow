@@ -229,7 +229,7 @@ struct MobileReadyTests {
         await feed.answer("missing", at: target)
         #expect(sends.isEmpty)
         await feed.answer("land", at: target)
-        #expect(notices.current?.text == "Choice refused" && feed.receipts.isEmpty && phone().receipts.isEmpty)
+        #expect(notices.current?.text == "Reply couldn’t be sent: Choice refused" && feed.receipts.isEmpty && phone().receipts.isEmpty)
         await feed.answer("land", at: target)
         let reply = try #require(feed.receipt(for: target))
         try await eventually { feed.canReply(to: target) }

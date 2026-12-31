@@ -744,9 +744,9 @@ pub(super) fn select(
     Ok(store.work_by_id(&id)?)
 }
 
-pub fn label(task: &loopflow_storage::work::task::Task) -> Result<String> {
+pub fn label(id: &WorkId) -> Result<String> {
     let store = read_existing_registry()?.context("no saved Work")?;
-    Ok(store.sqlite.work_label(&task.id)?)
+    Ok(store.sqlite.work_label(id)?)
 }
 
 fn require_work(store: &Store, repo: &str, address: &str) -> Result<WorkRow> {

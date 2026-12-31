@@ -1310,17 +1310,14 @@ posts a Notice without asking about children. If the PR just merged, a child
 failed to complete, or a new child arrived, Desktop checks the affected
 parents again and shows any remaining choices. Earlier completions stand.
 
-If a batch includes a failed write, the Notice shows the failure. Otherwise,
-a queued completion takes priority. When every selected Task completes, the Notice
-offers **Reopen** for parents whose children moved or ended. You can also
-run `lf work reopen <ID>` for a completed parent. **⌘Z** reopens the other
-Tasks completed in that batch.
+A leaf with an open or publishing PR stays open and selected. Desktop shows
+a Notice such as `LOO-12 will complete when PR #1979 merges`. To cancel the
+request, run `lf work reopen LOO-12`.
 
-Completing a leaf whose PR is open or publishing queues completion instead of
-failing: the row stays open and selected, and Desktop shows the Machine’s
-waiting Notice (for example, `LOO-12 will complete when PR #1979 merges`) with
-no action button. A queued leaf does not join **⌘Z**; run `lf work reopen <ID>`
-to cancel the queued request.
+In a batch, a failed write takes priority over a waiting Notice. If every
+Task completes, the Notice offers **Reopen** for parents whose children
+moved or ended. You can always run `lf work reopen <ID>` for those parents.
+**⌘Z** reopens only the other Tasks that completed.
 
 On Loopflow Mobile, swipe left and tap **Complete**, choose **Complete Work**
 in `···`, or tap **Complete** in Review’s **Open merged** list. Choose
@@ -1335,12 +1332,13 @@ The row stays in place until you choose. Completing a parent this way
 offers **Reopen**. If the check fails, Mobile posts a Notice and writes nothing.
 
 Completing a leaf skips the check and keeps offline queueing and **Undo**.
-If the leaf’s PR is open or publishing, Mobile replaces the completion Notice
-with the Machine’s waiting sentence while keeping **Undo** to cancel the queued
-request, and the row returns open once the feed reads past the answer. If a new
-child blocks either action, Mobile clears any completion Notice and asks again
-with the updated list. If no children remain, Mobile shows the original refusal
-and stops.
+If the PR is open or publishing, Mobile replaces the completion Notice with
+the Machine’s waiting sentence. **Undo** cancels the request. The row returns
+open when the feed catches up.
+
+If a new child blocks either action, Mobile clears any completion Notice and
+asks again with the updated list. If no children remain, Mobile shows the
+original refusal and stops.
 
 On both platforms **Reopen** restores only the parent. Children stay moved,
 done, or abandoned. You can reopen both done and abandoned Work.
@@ -1774,8 +1772,7 @@ steering and switching Work preserve the terminal grid on your Machine.
   drops, the row shows the last report time.
 - **Undo a completion.** Swipe left on a Work, tap **Complete**, then tap
   **Undo** (or **Reopen** for a parent whose children moved or ended).
-  The row returns immediately, and tapping **Undo** on a waiting leaf Notice
-  cancels the queued completion request. If the connection drops, Mobile waits for the
+  The row returns immediately. If the connection drops, Mobile waits for the
   Machine to confirm completion before reopening the Work. If you quit before
   it reconnects, check **All** and **Done** when you return. Mobile reads the
   Machine’s state on launch without replaying either action.

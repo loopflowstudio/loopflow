@@ -676,20 +676,16 @@ on every write. The CLI uses `seen: null` to accept whatever is open.
   descendant must appear in `seen`. If any Work to be abandoned below the
   parent has live work, the Machine returns `conflict` (`data: null`).
 
-Before checking `children`, `work.complete` refreshes a published unmerged
-PR from GitHub and records the result. Its `TaskCompleted` result flattens the
-Task row alongside `children` and required-nullable `pending` (the waiting
-sentence while queued, or `null` once completed).
+Before checking `children`, `work.complete` refreshes any published unmerged
+PR from GitHub. It returns `conflict` (`data: null`) and queues nothing if
+GitHub is unreachable, the PR closed without merging, or a parent with open
+children still needs a merge.
 
-- A leaf ignores `children`. When its active PR is open or publishing,
-  `work.complete` queues completion, leaves the Task open, and returns `pending`
-  with the waiting sentence (for example,
-  `"LOO-12 will complete when PR #1979 merges"`) and `children: []`.
-- If the active PR closed without merging or GitHub is unreachable,
-  `work.complete` returns `conflict` (`data: null`) and queues nothing.
-- A parent with open children also returns `conflict` (`data: null`) when its
-  active PR blocks completion or GitHub is unreachable; the children stay open
-  and no completion is queued.
+A leaf ignores the child choice. If its PR is open or publishing, the Machine
+queues completion and leaves the leaf open. The
+[`TaskCompleted` result](../tests/fixtures/dto/work_completed.json) includes
+the Task fields, `children`, and `pending`. While queued, `children` is empty
+and `pending` holds the waiting sentence. Once completed, `pending` is `null`.
 
 The Machine checks the choice inside the transaction that settles the
 parent and its children. Completion also rechecks the PR. A missing choice

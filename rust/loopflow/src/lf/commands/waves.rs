@@ -1187,6 +1187,7 @@ pub struct CompletedChild {
 pub(crate) fn task_completed(
     completion: loopflow_execution::ops::task::TaskCompletion,
 ) -> Result<TaskCompleted> {
+    use loopflow_execution::ops::task::TaskCompletion;
     use loopflow_storage::sqlite::children::ChildCompletion;
 
     fn ids<'a>(children: &'a [ChildCompletion], into: &mut Vec<&'a WorkId>) {
@@ -1212,16 +1213,9 @@ pub(crate) fn task_completed(
             })
             .collect()
     }
-    use loopflow_execution::ops::task::TaskCompletion;
-    let (task, children) = match completion {
-        TaskCompletion::Waiting { task, wait } => {
-            return Ok(TaskCompleted {
-                task,
-                pending: Some(wait),
-                children: Vec::new(),
-            })
-        }
-        TaskCompletion::Done { task, children, .. } => (task, children),
+    let (task, pending, children) = match completion {
+        TaskCompletion::Waiting { task, wait } => (task, Some(wait), Vec::new()),
+        TaskCompletion::Done { task, settled, .. } => (task, None, settled.children),
     };
     let mut settled = Vec::new();
     ids(&children, &mut settled);
@@ -1244,7 +1238,7 @@ pub(crate) fn task_completed(
     }
     Ok(TaskCompleted {
         task,
-        pending: None,
+        pending,
         children: join(&children, &mut rows)?,
     })
 }

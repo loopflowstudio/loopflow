@@ -3142,7 +3142,7 @@ fn completion_settles_an_unpublished_request_and_keeps_local_work() {
         .unwrap()
         .unwrap();
     runtime
-        .block_on(super::reconcile_task_completion(&fx.store, &mut fx.task))
+        .block_on(super::settle_pending_completion(&fx.store, &mut fx.task))
         .unwrap();
     assert_eq!(
         runtime.block_on(fx.store.work_status(&fx.work)).unwrap(),
@@ -3472,15 +3472,15 @@ fn abandoning_children_waits_for_live_work_but_not_an_idle_conversation() {
         ],
     )
     .unwrap();
-    let super::TaskCompletion::Done { children, .. } = complete(abandon).unwrap() else {
+    let super::TaskCompletion::Done { settled, .. } = complete(abandon).unwrap() else {
         panic!("parent should settle with the chosen policy")
     };
-    assert_eq!(children.len(), 1);
+    assert_eq!(settled.children.len(), 1);
     assert_eq!(
-        children[0].outcome,
+        settled.children[0].outcome,
         loopflow_storage::sqlite::children::ChildOutcome::Abandoned
     );
-    assert_eq!(children[0].step.as_deref(), Some("ship-review"));
+    assert_eq!(settled.children[0].step.as_deref(), Some("ship-review"));
 }
 
 #[tokio::test]

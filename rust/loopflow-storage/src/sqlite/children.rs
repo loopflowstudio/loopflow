@@ -133,7 +133,7 @@ fn merged(pr: Option<&TaskPr>) -> bool {
 pub struct ParentCompletion {
     pub children: Vec<ChildCompletion>,
     /// Where rehomed children moved; `None` when they became top-level.
-    pub rehomed_to: Option<Task>,
+    pub rehomed_to: Option<WorkId>,
 }
 
 #[derive(Debug)]
@@ -615,7 +615,7 @@ impl SqliteStore {
                 continue;
             }
             preview_descendants(&mut child_ids, &children, &selected, &mut descendants)?;
-            let destination = rehome_destination_in(&tx, id, &selected)?.map(|task| task.id);
+            let destination = rehome_destination_in(&tx, id, &selected)?;
             projected.insert(id.clone());
             projected.extend(children.iter().chain(&destination).cloned());
             groups.push((id, children, destination));
@@ -658,7 +658,7 @@ impl SqliteStore {
     }
 
     /// Where `--children rehome` moves `parent`'s open children.
-    pub fn rehome_destination(&self, parent: &WorkId) -> StoreResult<Option<Task>> {
+    pub fn rehome_destination(&self, parent: &WorkId) -> StoreResult<Option<WorkId>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.savepoint()?;
         let destination = rehome_destination_in(&tx, parent, &HashSet::new())?;
@@ -2431,10 +2431,9 @@ fn rehome_children(conn: &Connection, parent: &WorkId) -> StoreResult<ParentComp
         return Ok(ParentCompletion::default());
     }
     let destination = rehome_destination_in(conn, parent, &HashSet::new())?;
-    let parent_id = match destination.as_ref() {
-        Some(task) => task.id.clone(),
-        None => WorkId::from(&open[0].repository_id),
-    };
+    let parent_id = destination
+        .clone()
+        .unwrap_or_else(|| WorkId::from(&open[0].repository_id));
     let mut children = Vec::with_capacity(open.len());
     for child in open {
         place_work_child(conn, &child.id, &parent_id)?;
@@ -2472,7 +2471,7 @@ fn rehome_destination_in(
     conn: &Connection,
     parent: &WorkId,
     skipping: &HashSet<WorkId>,
-) -> StoreResult<Option<Task>> {
+) -> StoreResult<Option<WorkId>> {
     let mut statement = conn.prepare_cached(&format!(
         "SELECT t.id, {} FROM tasks child JOIN tasks t ON t.id=child.parent_task_id
          WHERE child.id=?1 AND t.id<>t.repository_id AND t.planning_deleted_at IS NULL",
@@ -2488,7 +2487,7 @@ fn rehome_destination_in(
     {
         current = ancestor;
         if open && !skipping.contains(&current) {
-            return task_on(conn, &current);
+            return Ok(Some(current));
         }
     }
     Ok(None)
@@ -3145,12 +3144,12 @@ mod completion_tests {
         let moved = store
             .complete_task_now(&child, None, Some(&choice))
             .unwrap();
-        assert_eq!(moved.rehomed_to.unwrap().id, parent.id);
+        assert_eq!(moved.rehomed_to.unwrap(), parent.id);
         let moved = store
             .complete_task_now(&parent, None, Some(&choice))
             .unwrap();
         assert_eq!(moved.children.len(), 2);
-        assert_eq!(moved.rehomed_to.unwrap().id, top.id);
+        assert_eq!(moved.rehomed_to.unwrap(), top.id);
         let empty = store
             .completion_preview(&[parent.id, sibling.id], WorkEnding::Complete)
             .unwrap();
@@ -3188,7 +3187,7 @@ mod completion_tests {
                 }),
             )
             .unwrap();
-        assert_eq!(moved.rehomed_to.unwrap().id, top.id);
+        assert_eq!(moved.rehomed_to.unwrap(), top.id);
     }
 
     fn publication(number: u32) -> crate::work::task::PrPublication {

@@ -227,7 +227,7 @@ public final class RemoteMobileClient: MobileWorkCreationClient {
 
     public func reconnect(_ repository: WorkId, at path: String, on machine: String?) async throws {
         let move = RepositoryChange.relocate(repository: repository, path: path)
-        _ = try await change(.repositoriesSet(move, machine: machine), requestID: UUID().uuidString)
+        _ = try await query.change(.repositoriesSet(move, machine: machine), UUID().uuidString)
     }
 
     public func installedAgents() async throws -> [HarnessDetail] {
@@ -326,11 +326,6 @@ public final class RemoteMobileClient: MobileWorkCreationClient {
             await link.close()
             throw error
         }
-    }
-
-    /// A Work change under its request ID; a repeat after a lost answer runs nothing.
-    public func change(_ change: ServedWrite, requestID: String) async throws -> ServerAnswer {
-        try await connection().write(change, requestID: requestID)
     }
 
     public func reply(_ value: String, to target: WaitingStop,

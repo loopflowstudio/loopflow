@@ -146,7 +146,7 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
                 writeln!(
                     io.output,
                     "{}: reopened; its Graph unchanged",
-                    super::work::label(&task)?
+                    super::work::label(&task.id)?
                 )?;
             }
             Ok(())
@@ -168,20 +168,23 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
             if json {
                 let completed = super::waves::task_completed(completion)?;
                 writeln!(io.output, "{}", serde_json::to_string_pretty(&completed)?)?;
-            } else {
-                match completion {
-                    TaskCompletion::Waiting { wait, .. } => writeln!(io.output, "{wait}")?,
-                    TaskCompletion::Done {
-                        label,
-                        children,
-                        rehomed_to,
-                        ..
-                    } => {
-                        writeln!(io.output, "{label} done")?;
-                        let destination =
-                            rehomed_to.as_deref().map(super::work::label).transpose()?;
-                        write_child_completions(io.output, &children, destination.as_deref(), 1)?;
-                    }
+                return Ok(());
+            }
+            match completion {
+                TaskCompletion::Waiting { wait, .. } => writeln!(io.output, "{wait}")?,
+                TaskCompletion::Done { label, settled, .. } => {
+                    writeln!(io.output, "{label} done")?;
+                    let destination = settled
+                        .rehomed_to
+                        .as_ref()
+                        .map(super::work::label)
+                        .transpose()?;
+                    write_child_completions(
+                        io.output,
+                        &settled.children,
+                        destination.as_deref(),
+                        1,
+                    )?;
                 }
             }
             Ok(())
@@ -436,7 +439,7 @@ fn child_completion_line(
 ) -> Result<String> {
     use loopflow_storage::sqlite::children::ChildOutcome;
 
-    let id = super::work::label(&child.task)?;
+    let id = super::work::label(&child.task.id)?;
     let pr = child.pr.as_ref().and_then(|pr| {
         pr.github()
             .map(|github| format!("#{} {}", github.number, pr.phase().as_str()))

@@ -407,7 +407,8 @@ public struct ReadOutput: Sendable {
 public struct RegistryQuery: Sendable {
     private let run: RegistryRunner
     private let serve: @Sendable (ServedRead) async throws -> ReadOutput
-    private let change: @Sendable (ServedWrite, String) async throws -> ServerAnswer
+    /// Reusing a request ID returns the first answer, including its revisions.
+    public let change: @Sendable (_ write: ServedWrite, _ requestID: String) async throws -> ServerAnswer
     private let operate: @Sendable (ServerOperation) async throws -> RawJSON
     private let observeRead: (@Sendable (ServedRead) -> ServerWatch<ServerSubscriptionUpdate>)?
 
@@ -602,13 +603,6 @@ public struct RegistryQuery: Sendable {
         // Without a repository it customizes from `/`, where the app runs.
         struct Customized: Decodable { let path: String }
         return try await write(.flowCustomize(directory: cwd ?? "/", name: name), as: Customized.self).path
-    }
-
-    /// Send `change` under `requestID`; a repeat under it gets the first answer.
-    /// Returns the result and revisions observed across the write. A Machine failure
-    /// carries its code and revisions in `ServerError`.
-    public func change(_ change: ServedWrite, requestID: String) async throws -> ServerAnswer {
-        try await self.change(change, requestID)
     }
 
     public func steerSession(session: String, task: WorkId?, message: String,

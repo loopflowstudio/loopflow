@@ -1,7 +1,9 @@
 //! Task PR delivery: managed-Task resolution, PR copy and range proofs,
 //! merge requests and GitHub observation of the Task's current PR.
 
-use super::{block_on_task, reconcile_task_completion, repository_for_task, task_error};
+use super::{
+    block_on_task, repository_for_task, settle_pending_completion, task_error, task_work_status,
+};
 use crate::ops::util::git_output;
 use std::fs::{File, OpenOptions};
 use std::path::Path;
@@ -953,7 +955,10 @@ pub(super) async fn apply_merged_task_landing(
             landing.pr_number, task.identifier
         )));
     }
-    reconcile_task_completion(store, task).await
+    if task_work_status(store, task).await? == loopflow_model::durable::WorkStatus::Ready {
+        settle_pending_completion(store, task).await?;
+    }
+    Ok(())
 }
 
 /// Read the open PR's required checks and classify them for `head_sha`. Returns

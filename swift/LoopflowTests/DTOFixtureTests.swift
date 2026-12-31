@@ -11,12 +11,11 @@ struct DTOFixtureTests {
         let fixture = try loadFixture("work_completed.json")
         for key in ["waiting", "done"] {
             let fields = try #require(fixture[key] as? [String: Any])
-            let receipt = try JSONDecoder().decode(TaskCompletionReceipt.self, from: JSONSerialization.data(withJSONObject: fields))
-            #expect(receipt.pending == (key == "waiting" ? "INF-123 will complete when PR #912 merges" : nil))
-            #expect(receipt.children.isEmpty)
             let keys = ["pending", "children"]
             try requireKeys(TaskCompletionReceipt.self, in: fields, keys)
-            _ = try roundTrip(TaskCompletionReceipt.self, fields.filter { keys.contains($0.key) })
+            let receipt = try roundTrip(TaskCompletionReceipt.self, fields.filter { keys.contains($0.key) })
+            #expect(receipt.pending == (key == "waiting" ? "INF-123 will complete when PR #912 merges" : nil))
+            #expect(receipt.children.isEmpty)
         }
     }
 

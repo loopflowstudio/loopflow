@@ -977,7 +977,7 @@ fn run_work_status(
         if task.tracker_id.is_some() {
             println!("{}", tracker_state()?);
         }
-        let label = loopflow::lf::commands::work::label(&task)?;
+        let label = loopflow::lf::commands::work::label(&task.id)?;
         println!("{} · {label}", task.title);
         println!(
             "Planning: {} · {}",

@@ -8,14 +8,28 @@ Each has an assumed answer the plan builds on. All are reversible.
 2. **No undo for abandon.** Assumed: not in ⌘Z, no Reopen Notice, matching
    Mobile. Reopen restores planning only. Alternative: a "Reopen" Notice whose
    copy says the branch and PR stay gone.
-3. **Two red buttons.** Under abandon both child answers end the parent, so
-   both are `.destructive` and nothing is the Return default. Alternative:
-   **Move Children** neutral, only **Abandon Children** red. Decide on the
-   screenshots.
+3. **Two red buttons.** Under abandon both child answers end the parent (including
+   **Finish Children** when `allMerged` is true), so both proceeding buttons are
+   `.destructive` and nothing is the Return default — matching Mobile.
+   Alternative: **Move Children** neutral, only **Abandon Children** red.
+   Decide on the screenshots.
 4. **Rename `CompleteChildrenSheet` to `EndWorkSheet`.** Assumed yes since it
    now confirms Work with no children. Costs three renamed snapshot scenes.
 5. **Batch wording "Abandon 3 selected Work?"** Treats Work as a mass noun.
    Alternative: "3 Tasks" when every selected row is a Task.
-6. **Retained checkout is invisible.** A dirty worktree keeps its checkout and
-   PR after abandon and neither Desktop nor Mobile hears about it. Left as a
-   follow-up because the fix is on the wire.
+6. **Two-row triage bar at sidebar width.** Five `.quiet` buttons (~294 pt) do
+   not fit in the 244 pt Compact or 268 pt Comfortable sidebar on one line.
+   Assumed: `ViewThatFits(in: .horizontal)` with `.fixedSize()` buttons wrapping
+   to Row 1 (`Unattend · Pause · Complete`) and Row 2 (`Abandon…` left, `Clear`
+   right). Decide on the `sidebar-triage` screenshots in both densities.
+7. **Retained checkout is invisible.** A dirty worktree or a live Run keeps
+   the checkout, branch and PR after abandon; the Machine knows (`cleaned:
+   false`) and the CLI says so, but the served answer drops it, so the sheet's
+   "closes its PRs and deletes its branches" can be false. Left as a follow-up
+   because the fix changes the `work.abandon` answer shape (plan.md Deferred
+   findings 1).
+8. **Child notes name the button.** Assumed: "Abandon Children also ends their
+   open children." and "Abandon Children marks merged children done and
+   abandons the rest." in both endings, since "Abandoning…" inside an abandon
+   sheet reads as the parent. Changes the two complete-sheet notes too.
+   Alternative: reword only under abandon.

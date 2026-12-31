@@ -1,0 +1,125 @@
+<h1>Concept review: ending Work from the Desktop sidebar</h1>
+
+<p>Area: how Loopflow Desktop ends Work (complete or abandon) from the sidebar triage bar, for one Mac running Desktop against its own Machine and possibly a second always-on one. This is a plan review: the branch has no code yet, so every excerpt below is <code>main</code> as it stands and every change is marked proposed. Clear fixes are already applied to <code>.lf/scratch/plan.md</code>.</p>
+
+<section data-region="concepts">
+<h2>Domain vs code concepts</h2>
+<table>
+<thead><tr><th>Domain concept</th><th>Code today</th><th>Plan</th><th>Verdict</th></tr></thead>
+<tbody>
+<tr><td>An ending (complete or abandon)</td><td><code>WorkEnding</code> on the wire and in Mobile; Desktop hardcodes <code>.complete</code> in <code>LiveWorkTransport.completionPreview</code> and the sheet headline</td><td><code>ending</code> threaded through preview, question and sheet</td><td>Aligned. One type, already shared.</td></tr>
+<tr><td>The question asked before an ending</td><td>Desktop <code>ChildQuestion</code> / <code>completing</code>; Mobile <code>EndingQuestion</code> / <code>asking</code></td><td>Desktop renames to <code>EndingQuestion</code> / <code>asking</code>, sheet to <code>EndWorkSheet</code></td><td>Aligned. The old names said "children" and "complete"; neither is true for a childless abandon.</td></tr>
+<tr><td>The answer to that question</td><td><code>TaskChildChoice?</code> where nil means "not asked yet"</td><td>Was: <code>confirmed: Bool</code> beside <code>answer: TaskChildChoice?</code></td><td><strong>Mismatch, fixed in the plan.</strong> See below.</td></tr>
+<tr><td>What abandoning does</td><td>Machine: cancels, then tries to close PRs and delete branches, and reports <code>cleaned</code></td><td>One shared sentence, <code>WorkEnding.consequence</code></td><td>Sentence is shared correctly but promises more than the wire can confirm. Deferred, finding 1.</td></tr>
+<tr><td>Who decides which children are open</td><td>The Machine: <code>work.completion</code> preview plus an in-transaction <code>seen</code> recheck</td><td>Unchanged; Desktop never infers</td><td>Aligned. The preview already leaves selected children out of each parent's list, so a batch sheet never offers to "move" a row that is itself being abandoned.</td></tr>
+<tr><td>Undo</td><td>⌘Z and Reopen Notice for completion</td><td>None for abandon</td><td>Aligned with what <code>work.reopen</code> can restore (planning state, not the branch).</td></tr>
+</tbody>
+</table>
+<p>No <code>## Review targets</code> were recorded in the plan, so there are none to mark.</p>
+</section>
+
+<section data-region="mismatch">
+<h2>Biggest mismatch: one answer carried as two parameters</h2>
+<p>Today one function both asks and writes. It tells the two visits apart by whether <code>answer</code> is nil:</p>
+<lf-file path="swift/LoopflowMac/Work/WorkWindow.swift" lines="133-151"></lf-file>
+<p>That works for completion because a childless complete never opens a sheet. A childless abandon does open one, and its answer is "yes, no child policy" — also nil. The plan's first draft patched this with a <code>confirmed: Bool</code> so the second visit would skip the preview. The flag is derived state: it only records which caller you are.</p>
+
+<lf-component name="before-after">
+<div slot="before">
+<p><strong>Plan as drafted (proposed, not built)</strong></p>
+<pre><code>func triage(_ action, works) async {
+    await applyTriage(action, works: works,
+                      confirmed: false, answer: nil)
+}
+
+func answer(_ question, with policy: TaskChildPolicy?) async {
+    asking = nil
+    await applyTriage(WorkTriageAction(question.ending),
+                      works: ..., confirmed: true,
+                      answer: policy.map { ... })
+}
+
+private func applyTriage(_ action, works,
+                         confirmed: Bool,
+                         answer: TaskChildChoice?) async {
+    if let ending = action.ending, !confirmed {
+        // preview, maybe set asking, return
+    }
+    // write loop
+}</code></pre>
+</div>
+<div slot="after">
+<p><strong>Plan as revised (proposed, not built)</strong></p>
+<pre><code>func triage(_ action, works) async {
+    if let ending = action.ending {
+        guard let preview = await preview(ending, for: eligible)
+        else { return }
+        if ending == .abandon || !preview.parents.isEmpty {
+            asking = EndingQuestion(ending, eligible, preview)
+            return
+        }
+    }
+    await write(action, works: works, children: nil)
+}
+
+func answer(_ question, with policy: TaskChildPolicy?) async {
+    guard asking?.id == question.id else { return }
+    asking = nil
+    await write(WorkTriageAction(question.ending),
+                works: question.works.map(\.id),
+                children: policy.map { ... })
+}
+
+private func write(_ action, works,
+                   children: TaskChildChoice?) async {
+    // write loop; never previews first
+}</code></pre>
+</div>
+</lf-component>
+
+<p>Asking belongs to <code>triage</code>, writing to <code>answer</code>. A nil policy now means exactly one thing (no children to settle), the same shape Mobile already uses in <code>feed.answer(question, with: nil)</code>. The <code>open_children</code> recheck at the end of the write loop keeps calling <code>preview</code> directly, as it does today.</p>
+</section>
+
+<section data-region="findings">
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="1. The sheet says branches are deleted; the Machine may keep them" recommendation="File Task">
+<p><em>Separate outcome.</em> Abandon commits the cancellation first, then attempts cleanup. A dirty checkout or a still-live Run leaves the checkout, branch and PR in place:</p>
+<lf-file path="rust/loopflow-execution/src/ops/task/lifecycle.rs" lines="126-136"></lf-file>
+<p>The CLI reports it (<code>canceled; checkout and branches retained</code>). The served write throws the fact away:</p>
+<lf-file path="rust/loopflow/src/lf/commands/write.rs" lines="434-443"></lf-file>
+<p>So on Desktop you would confirm "Cancels the Work, closes its PRs and deletes its branches", the row would vanish, and the PR could still be open. Mobile ships this way today. The fix is a wire shape change (<code>String</code> to <code>{ label, cleaned }</code>): protocol bump, DTO fixture, Swift mirror, one Notice per surface. That is the one hard-to-undo choice near this work, which is why it stays out of a Swift-only Task.</p>
+<button data-lf='{"kind":"work.create","title":"Report retained checkout and PR on work.abandon to Desktop and Mobile"}'>File Task now</button>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. “Abandoning…” is ambiguous inside an abandon sheet" recommendation="Fix here">
+<p><em>This work; applied to the plan.</em> The existing notes read "Abandoning also ends their open children." Under a complete sheet "abandoning" can only mean the <strong>Abandon Children</strong> button. Under an abandon sheet it reads as the parent's abandonment, and is then false if you choose <strong>Move Children</strong>.</p>
+<lf-file path="swift/LoopflowMac/Work/CompleteChildrenSheet.swift" lines="24-33"></lf-file>
+<p>The plan now has both notes name the button ("Abandon Children also ends their open children."), in both endings, matching how <code>docs/surfaces.md</code> already words it. Reversible; recorded as question 8.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. Abandoning one Work means multi-selecting it first" recommendation="File Task">
+<p><em>Separate outcome, small.</em> The triage bar only appears after ⌘- or ⇧-click. A row's context menu offers only window actions, and the Work page has no lifecycle menu. Mobile has <strong>Abandon Work…</strong> in <code>···</code>. One context-menu item calling <code>triage(.abandon, works: [id])</code> would close the gap; the brief asks only for the triage action, so it stays out.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. A fifth text button makes the bar two rows" recommendation="Drop">
+<p><em>Note.</em> Recorded direction prefers icon buttons over text in sidebars. Four lifecycle verbs have no unambiguous glyphs, and the wrap happens to put <strong>Abandon…</strong> on its own row away from <strong>Complete</strong>. If the <code>sidebar-triage</code> screenshots look heavy, swap <strong>Clear</strong> for an <code>xmark</code> icon button. Decide on the screenshots (question 6).</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="5. Child notes are spelled out separately on Mobile and Desktop" recommendation="Drop">
+<p><em>Note.</em> Only the consequence sentence becomes shared. The all-merged and open-grandchildren notes stay duplicated, already with different wording. They could live beside <code>CompletionPreview.moveTitle</code>. Not needed for this outcome.</p>
+</lf-component>
+</section>
+
+<section data-region="questions">
+<h2>Open questions</h2>
+<p>All reversible, all with an assumed answer in <code>.lf/scratch/questions.md</code>; none blocks implementation.</p>
+<ol>
+<li>Questions 3 and 6 (two red buttons; two-row bar) are decided on screenshots.</li>
+<li>Question 8 is new: child notes name the button in both endings (a), or only under abandon (b).</li>
+</ol>
+<div data-choice="q8" data-label="Child note wording">
+<button data-value="a">8a: both endings</button>
+<button data-value="b">8b: abandon only</button>
+</div>
+</section>

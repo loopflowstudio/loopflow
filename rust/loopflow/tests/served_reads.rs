@@ -9,6 +9,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use isolated_lf::{isolated_lf, isolated_read as read, Server};
+use loopflow_execution::git::{git_stdout, turn_snapshots::Boundary};
+use loopflow_model::id::LfSessionId;
 use loopflow_test_support::TestRepo;
 use serde_json::Value;
 use support::{register_task_with_pr, EnvGuard};
@@ -1443,6 +1445,35 @@ fn headless_session_transcript_and_steering_follow_the_recorded_end() {
     );
 }
 
+// Publish the staged tree under a retained ref without advancing HEAD or
+// depending on the live recorder's best-effort capture deadline.
+fn publish_turn_snapshot(cwd: &Path, session: &LfSessionId, boundary: Boundary) {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap();
+    let git = |args: &[&str]| git_stdout(cwd, args).unwrap().trim().to_owned();
+    let head = git(&["rev-parse", "HEAD"]);
+    git(&["add", "."]);
+    let tree = git(&["write-tree"]);
+    let message = serde_json::json!({
+        "version": 1,
+        "session_id": session,
+        "boundary": boundary,
+        "recorded_at": now.as_secs(),
+        "head_oid": head,
+    });
+    let oid = git(&[
+        "commit-tree",
+        &tree,
+        "-p",
+        &head,
+        "-m",
+        &message.to_string(),
+    ]);
+    let reference = format!("refs/lf/turns/{session}/{:020}", now.as_nanos());
+    git(&["update-ref", &reference, &oid, ""]);
+}
+
 #[test]
 fn turn_pair_matches_chat_for_a_bound_session_in_an_unbound_checkout() {
     use loopflow::lf::commands::read::Read;
@@ -1476,45 +1507,16 @@ fn turn_pair_matches_chat_for_a_bound_session_in_an_unbound_checkout() {
     let workspace = store.workspace_at(&cwd).unwrap().unwrap();
     assert!(workspace.work_id.is_none());
     drop(db);
-    // Exercise the read endpoints with published snapshots without relying
-    // on the live capture deadline under CI load.
     let base = repo.head_sha();
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap();
-    let snapshot = |boundary, sequence| {
-        repo.stage_all();
-        repo.commit(
-            &serde_json::json!({
-                "version": 1,
-                "session_id": session.id,
-                "boundary": boundary,
-                "recorded_at": now.as_secs(),
-                "head_oid": base,
-            })
-            .to_string(),
-        );
-        let reference = format!("refs/lf/turns/{}/{sequence:020}", session.id);
-        let output = std::process::Command::new("git")
-            .current_dir(&cwd)
-            .args(["update-ref", &reference, "HEAD"])
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-    };
     repo.create_file("source.txt", "before\n");
     repo.create_file(".lf/note", "old note\n");
-    snapshot("start", now.as_nanos());
+    publish_turn_snapshot(&cwd, &session.id, Boundary::Start);
     repo.create_file(".lf/note", "new note\n");
     repo.stage_all();
     repo.commit("Update the tracked Loopflow note");
     repo.create_file("source.txt", "after\n");
     repo.create_file("new.txt", "new\n");
-    snapshot("end", now.as_nanos() + 1);
+    publish_turn_snapshot(&cwd, &session.id, Boundary::End);
     repo.create_file("later.txt", "outside the interval\n");
     drop(store);
 
@@ -1589,16 +1591,35 @@ fn turn_pair_matches_chat_for_a_bound_session_in_an_unbound_checkout() {
         .files
         .iter()
         .any(|file| file.path == "later.txt" && file.untracked));
+
+    // The same commits compared as a Workspace include the tracked note.
+    let fixed = changes(before.clone(), Some(after.clone()));
+    assert_eq!(
+        fixed
+            .files
+            .iter()
+            .map(|file| file.path.as_str())
+            .collect::<Vec<_>>(),
+        [".lf/note", "new.txt", "source.txt"]
+    );
+    let note = query(Read::WorkspaceDiff {
+        workspace_id: workspace.id,
+        machine: None,
+        base: before,
+        head: Some(after),
+        path: Some(".lf/note".into()),
+        draft: None,
+    });
+    assert!(note["patch"]
+        .as_str()
+        .unwrap()
+        .contains("-old note\n+new note\n"));
 }
 
 #[test]
 fn turn_patch_and_fork_survive_removing_the_last_workspace() {
     use loopflow::lf::commands::{read::Read, write::Write};
     use loopflow_execution::engine::{Error, ErrorCode};
-    use loopflow_execution::git::{
-        git_stdout,
-        turn_snapshots::{record, Boundary},
-    };
     use loopflow_execution::machine::client::Connection;
     use loopflow_execution::ops::{turn_fork::TurnFork, workspace::files::WorkspaceDiffSnapshot};
     use loopflow_model::contract::{SessionTurnDiff, SessionTurnFile};
@@ -1637,20 +1658,20 @@ fn turn_patch_and_fork_survive_removing_the_last_workspace() {
     )
     .unwrap();
 
-    record(&store, &cwd, session.clone(), Boundary::Start, None);
+    publish_turn_snapshot(&cwd, &session, Boundary::Start);
     // Commit the note so the two captured trees really differ inside .lf.
     fs::write(cwd.join(".lf/note"), "new note\n").unwrap();
     git_stdout(&cwd, &["commit", "-qm", "Update note", "--", ".lf/note"]).unwrap();
     let head = git_stdout(&cwd, &["rev-parse", "HEAD"]).unwrap();
     fs::write(cwd.join("source.txt"), "after\n").unwrap();
     fs::write(cwd.join("new.txt"), "new\n").unwrap();
-    record(&store, &cwd, session.clone(), Boundary::End, None);
+    publish_turn_snapshot(&cwd, &session, Boundary::End);
 
-    record(&store, &cwd, session.clone(), Boundary::Start, None);
+    publish_turn_snapshot(&cwd, &session, Boundary::Start);
     fs::rename(cwd.join("new.txt"), cwd.join("[id].txt")).unwrap();
     fs::write(cwd.join("i.txt"), "unrelated\n").unwrap();
     fs::write(cwd.join("binary.dat"), [0, 1, 2]).unwrap();
-    record(&store, &cwd, session.clone(), Boundary::End, None);
+    publish_turn_snapshot(&cwd, &session, Boundary::End);
     git_stdout(
         repo.path(),
         &["worktree", "remove", "--force", cwd.to_str().unwrap()],
@@ -1854,7 +1875,6 @@ fn session_live_tail_tracks_canonical_flushes_on_either_side_of_a_repaint() {
     use loopflow_execution::transport::registry::{self, Registry, Start};
     use loopflow_execution::transport::wire::{self, Incoming, Request, Tag};
     use loopflow_harness::HarnessKind;
-    use loopflow_model::id::LfSessionId;
     use serde_json::json;
     use sha2::{Digest, Sha256};
 
@@ -2287,7 +2307,6 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
     use loopflow_execution::engine::{Error, ErrorCode};
     use loopflow_execution::machine::client::Connection;
     use loopflow_model::contract::{ContinuitySeat, DraftText, SteerTarget, TranscriptItemKey};
-    use loopflow_model::id::LfSessionId;
     use serde_json::json;
 
     let home = tempfile::tempdir().unwrap();

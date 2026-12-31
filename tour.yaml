@@ -2,10 +2,9 @@ at: 48bcf35bd96f9407af03b79481438de0194356e2
 first:
   - path: docs/surfaces.md
     why: Outcome and behavior of single-Work Abandon
+  - path: swift/LoopflowMac/Work/WorkStore.swift
+    why: Three-state triage availability behind show vs disable
   - path: swift/LoopflowMac/Work/WorkActions.swift
-    why: Shared Abandon action used by every entry
+    why: Shared Abandon action and sectioned row menu
   - path: swift/LoopflowMac/Work/WorkPalette.swift
-    why: Command palette entry
-hide:
-  - path: swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift
-    why: Harness signature fallout
+    why: Command palette entry and unified command destination

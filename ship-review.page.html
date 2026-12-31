@@ -1,0 +1,131 @@
+<h1>Ship review: single-Work Abandon on Loopflow Desktop</h1>
+
+<p><strong>Task:</strong> <code>6ab07a</code> · <strong>PR:</strong> #2518 · <strong>HEAD:</strong> <code>48bcf35bd9</code> · <strong>Scope:</strong> Swift Desktop + docs (no wire, Rust, <code>LoopflowDesign</code>, or SQLite changes). Follow-up to PR #2512 (<code>261ec0</code>).</p>
+
+<section data-region="what-changes">
+<h2>What changes for the person</h2>
+
+<p>Any open, non-repository Work inside a repository can now be abandoned directly from where you are looking at it, without entering sidebar multi-select:</p>
+
+<ul>
+  <li><strong>Sidebar row context menu</strong> — right-click a row → <strong>Abandon Work…</strong> below a divider after navigation items.</li>
+  <li><strong>All Work / All repositories table row context menu</strong> — right-click a row → <strong>Abandon Work…</strong> below a divider after navigation items.</li>
+  <li><strong>Command Palette (<code>⌘K</code>) on a Work page</strong> — type <code>abandon</code> → <strong>Abandon Work…</strong> with the Work's name shown in muted secondary ink beside it (tail-truncated; VoiceOver reads <code>"Abandon Work…, &lt;name&gt;"</code>). Appended after other commands so an immediate Return never hits it.</li>
+</ul>
+
+<p>All three call the existing <code>window.triage(.abandon, works: [id])</code> and open <code>EndWorkSheet</code> naming that one Work (and any open children). Nothing writes before clicking <strong>Abandon Work</strong>; <code>Return</code> never confirms; <code>Esc</code> cancels and leaves any marked <code>sidebarSelection</code> untouched.</p>
+
+<pre><code>uv run python scripts/loopflow-dev.py run-debug</code></pre>
+<p>Try it: right-click an open Task in the sidebar → <strong>Abandon Work…</strong> → confirm or press <code>Esc</code>; repeat on an <strong>All Work</strong> table row; then open a Task page, press <code>⌘K</code>, type <code>aban</code>, and press <code>Return</code>.</p>
+
+<h3>Rendered UI verification (Dark, Light, Terracotta)</h3>
+
+<p>Directly inspected <code>work-palette-abandon</code> and <code>end-work-abandon</code> captures from <code>.lf/scratch/screenshots/</code> across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and <strong>Terracotta</strong>:</p>
+<ul>
+  <li><strong>Pane alignment &amp; chrome budget:</strong> sidebar, main header breadcrumb, chat stage, and right Brief/Workflow/Workspace/Children inspector stay aligned with zero chrome added to <code>WindowHeader</code> or <code>PaneHeader</code>.</li>
+  <li><strong>Control styling &amp; hierarchy:</strong> <code>PaletteShell.Row</code> renders <code>⌘</code> + <strong>Abandon Work…</strong> in plain primary ink with the Work title in <code>Typography.meta</code> secondary ink on the same baseline; <code>EndWorkSheet</code> renders on <code>SheetSurface</code> using <code>LoopflowDesign</code> buttons with destructive styling only on the final confirmation button.</li>
+  <li><strong>Clean copy:</strong> readable contrast in all three themes, no clipped labels, and no leaked internal Work IDs or raw filesystem paths.</li>
+</ul>
+
+<p>
+  <button data-show="theme:dark">Loopflow Dark</button>
+  <button data-show="theme:light">Loopflow Light</button>
+  <button data-show="theme:terracotta">Terracotta</button>
+</p>
+
+<section data-panel="theme:dark">
+  <h4>Loopflow Dark</h4>
+  <img src="screenshots/desktop-work-palette-abandon-wide-loopflow-dark.png" alt="Command Palette filtered to Abandon Work on Resume after sleep in Loopflow Dark">
+  <img src="screenshots/desktop-end-work-abandon-sheet-loopflow-dark.png" alt="EndWorkSheet confirming single-Work Abandon in Loopflow Dark">
+</section>
+
+<section data-panel="theme:light">
+  <h4>Loopflow Light</h4>
+  <img src="screenshots/desktop-work-palette-abandon-wide-loopflow-light.png" alt="Command Palette filtered to Abandon Work on Resume after sleep in Loopflow Light">
+  <img src="screenshots/desktop-end-work-abandon-sheet-loopflow-light.png" alt="EndWorkSheet confirming single-Work Abandon in Loopflow Light">
+</section>
+
+<section data-panel="theme:terracotta">
+  <h4>Terracotta</h4>
+  <img src="screenshots/desktop-work-palette-abandon-wide-terracotta.png" alt="Command Palette filtered to Abandon Work on Resume after sleep in Terracotta">
+  <img src="screenshots/desktop-end-work-abandon-sheet-terracotta.png" alt="EndWorkSheet confirming single-Work Abandon in Terracotta">
+</section>
+</section>
+
+<section data-region="how-it-works">
+<h2>How it works</h2>
+
+<p>Three small types carry the feature without adding a new write path, sheet, or wire shape:</p>
+<ul>
+  <li><code>WorkStore.TriageAvailability</code> (<code>ineligible</code> / <code>offline</code> / <code>available</code>) — splits structural eligibility (open via revision-fenced <code>ended(id)</code>, non-repository, inside a repository) from Machine reachability. Shared by single-Work entry points and batch <code>canApply</code>.</li>
+  <li><code>WorkRowAction</code> + <code>WorkWindow.rowMenu(for:) -&gt; [[WorkRowAction]]</code> — returns sectioned menu items so both the SwiftUI sidebar menu and AppKit table <code>NSMenu</code> render one divider between navigation and destructive actions.</li>
+  <li><code>WorkWindow.abandonAction(for:)</code> — single builder used by both row menus and <code>⌘K</code>; <code>WorkPaletteController.Destination.command(@MainActor (WorkWindow) -&gt; Void)</code> unifies keyless commands without adding another enum case.</li>
+</ul>
+
+<lf-diff path="swift/LoopflowMac/Work/WorkStore.swift">
+  <lf-note line="312">Splits "never applies" (hide item) from "Machine offline" (disable in menus, omit in ⌘K), and switches eligibility to revision-fenced <code>ended(id)</code>.</lf-note>
+  <lf-note line="326">Batch triage now shares the same availability check, closing the pre-stream fence lag.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/LoopflowMac/Work/WorkActions.swift">
+  <lf-note line="100">Closure receives <code>WorkWindow</code> at invocation time instead of capturing <code>self</code> or <code>store</code>.</lf-note>
+  <lf-note line="122">One builder feeds sidebar menu, table menu, and ⌘K; <code>triage(.abandon, works: [id])</code> re-checks eligibility at invocation so stale open menus no-op safely.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/LoopflowMac/Work/WorkPalette.swift">
+  <lf-note line="12">Collapses <code>.command(WorkAction)</code> and <code>.repositories</code> into one closure-bearing case.</lf-note>
+  <lf-note line="205">Uses <code>PaletteShell.Row.note</code> (not fixed-width <code>detail</code>) so the Work title tail-truncates cleanly and VoiceOver reads action + name.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/LoopflowMac/Work/WorkSidebarView.swift">
+  <lf-note line="388">Section dividers and disabled state mirror the AppKit table menu.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/LoopflowMac/Work/WorkOutlinerTable.swift">
+  <lf-note line="295">Attend/Unattend stays hand-built above <code>rowMenu</code> for now (see Outside findings <code>d1</code>).</lf-note>
+</lf-diff>
+</section>
+
+<section data-region="tradeoffs-security">
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong><code>⌘K</code> instead of a Work-page <code>···</code> menu (Mobile parity difference):</strong> Mobile puts <strong>Abandon Work…</strong> in a Work-page <code>···</code> menu. Desktop has no Work-level header menu today, so adding a header button for one rare destructive action would add chrome the page does not otherwise need.</li>
+  <li><strong>Plain ink in menus, destructive styling only in the sheet:</strong> AppKit <code>NSMenu</code> and SwiftUI <code>.contextMenu</code> cannot share a destructive tint without attributed-string workarounds; keeping both in plain ink keeps the two row menus identical, while <code>EndWorkSheet</code> carries the destructive button and ignores <code>Return</code>.</li>
+  <li><strong>Disabled in row menus vs omitted in <code>⌘K</code> when offline or busy:</strong> Matches the sidebar batch bar (greyed out when offline) and <code>WorkAction.commands</code> (palette lists only runnable commands).</li>
+  <li><strong>Revision-fenced batch triage:</strong> Moving <code>canApply</code> onto <code>triageAvailability</code> makes batch triage respect <code>ended(id)</code> immediately after an abandon or reopen before the stream update arrives.</li>
+  <li><strong>Security &amp; architecture reviews:</strong> No credential forwarding, telemetry, outbound data, auth, storage schema, or wire contract changes. Neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed.</li>
+</ul>
+</section>
+
+<section data-region="outside-findings">
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="d1" title="1. Unify Desktop row menus with Attend/Unattend and disabled-item tooltips" recommendation="File Task">
+  <p>Bundles two deferred findings from <code>plan.md</code> and <code>questions.md</code> #4:</p>
+  <ul>
+    <li><code>Attend</code>/<code>Unattend</code> is still hand-built in <code>WorkOutlinerTable</code> above <code>rowMenu(for:)</code> while the sidebar only exposes it on the hover bell. Folding it in as the first section gives both surfaces one menu model and brings Attend/Unattend to the sidebar context menu.</li>
+    <li>That requires adding a <code>help</code> string to <code>WorkRowAction</code> (the table item already sets <code>attendanceHelp(id)</code> as a tooltip). Once present, disabled <strong>Abandon Work…</strong> (when <code>TriageAvailability.offline</code> or triage is busy) can show why it is greyed out instead of a silent disabled item. (If Mobile should share the refusal sentence, move the sentence to Rust on the wire.)</li>
+  </ul>
+  <p><button data-lf='{"kind":"work.create","title":"Unify Desktop row menus with Attend/Unattend and disabled-item tooltips"}'>File Task</button></p>
+</lf-component>
+
+<lf-component name="decision" id="d2" title="2. Add a Work-page ··· header menu for Mobile parity" recommendation="Drop">
+  <p>From <code>questions.md</code> #1. The brief allowed "row context menu and/or Work page menu"; this PR puts Work-page Abandon in <code>⌘K</code> to avoid adding a <code>···</code> button to <code>WindowHeader</code> for a single destructive item. File only if a visible pointer target on the Work page is wanted alongside <code>⌘K</code>.</p>
+</lf-component>
+
+<h3>Dropped (no follow-up)</h3>
+<ul>
+  <li><strong>Right-click on a marked row targets only that row</strong> (<code>questions.md</code> #2) — consistent with <code>Open in New Window</code> and <code>Scope Window to…</code> in the same menu, while the batch bar handles multi-row selection. Revisit only if interactive use surprises.</li>
+  <li><strong>No destructive tint in row context menus</strong> (<code>questions.md</code> #3) — plain ink keeps SwiftUI and AppKit menus identical; <code>EndWorkSheet</code> carries destructive styling.</li>
+  <li><strong>Page stays on an abandoned Work after confirming</strong> (<code>questions.md</code> #5) — matches Review's single-Work Complete and batch Abandon today; watch how it reads interactively before adding automatic Back navigation.</li>
+  <li><strong>Review hides Complete where row menus grey Abandon</strong> (concept review <code>f3</code>) — different control types (inline button vs menu item), and <code>⌘K</code> already follows the hide rule; only worth revisiting if <code>d1</code> adds a shared refusal reason.</li>
+</ul>
+
+<h3>Open checks for interactive review</h3>
+<ol>
+  <li><strong>Row menu unification &amp; tooltips (<code>d1</code>):</strong> <strong>1a</strong> File one bundled Task (Recommended) · <strong>1b</strong> Drop.</li>
+  <li><strong>Work-page <code>···</code> menu (<code>d2</code>):</strong> <strong>2a</strong> Drop and keep <code>⌘K</code> only (Recommended) · <strong>2b</strong> File a Task for a Mobile-parity <code>···</code> menu.</li>
+  <li><strong>Interactive sanity checks not reachable headless:</strong> physical right-click on a sidebar row (native SwiftUI context menus cannot be opened by ViewInspector; covered by shared-action test + AppKit table <code>NSMenu</code> test) and how the open Work page reads right after confirming Abandon.</li>
+</ol>
+</section>

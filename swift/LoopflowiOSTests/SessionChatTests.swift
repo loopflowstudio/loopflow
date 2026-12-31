@@ -10,6 +10,12 @@ import XCTest
 @testable import LoopflowiOS
 @testable import LoopflowMobile
 
+private extension UIScrollView {
+    var atBottom: Bool {
+        abs(bounds.maxY - contentSize.height - adjustedContentInset.bottom) < 1
+    }
+}
+
 private extension UINavigationBar {
     func shows(_ title: String) -> Bool {
         guard let navigation = delegate as? UINavigationController else { return false }
@@ -37,6 +43,11 @@ final class SessionChatTests: XCTestCase {
         }
     }
 
+    private func actions(loadEarlier: @escaping () -> Void = {}) -> SessionChatActions {
+        SessionChatActions(steer: { _, _, _ in throw CancellationError() },
+            loadEarlier: loadEarlier, loadMore: { _ in }, retry: {}, openPullRequest: { _ in }, openLink: { _ in })
+    }
+
     func testFindAndCommandFieldsKeepTypedWords() async throws {
         let body = ChatText("""
             The tests are running on the Machine where you started the Task. You can close this window while they finish.
@@ -47,11 +58,9 @@ final class SessionChatTests: XCTestCase {
                                content: .message(body: body))
         let turn = ChatTurn(key: message.key, conversation: .init(harness: "codex", agentSessionID: "find"),
                             state: .running, items: [message])
-        let actions = SessionChatActions(steer: { _, _, _ in throw CancellationError() },
-            loadEarlier: {}, loadMore: { _ in }, retry: {}, openPullRequest: { _ in }, openLink: { _ in })
 
         func type(_ text: String, in window: UIWindow, line: UInt = #line) async throws {
-            let field = try await Self.mounted(UITextField.self, in: window, line: line)
+            let field = try await Self.mounted(UITextField.self, in: window, line: line) { $0.isFirstResponder }
             assertTyping(field, .literal, line: line)
             field.insertText(text)
             XCTAssertEqual(field.text, text, line: line)
@@ -61,8 +70,7 @@ final class SessionChatTests: XCTestCase {
         for theme in [ThemeDefinition.light, .dark, terracotta] {
             let model = SessionChatModel()
             model.apply(.available(ChatTranscript(source: .read, turns: [turn])))
-            let chat = SessionChatView(model: model, actions: actions).ground(.surface).scene(theme)
-            // Mount each field with its layer already open so typing does not depend on a focus transition.
+            let chat = SessionChatView(model: model, actions: actions()).ground(.surface).scene(theme)
             model.openFind()
             try await capture(chat, name: "chat-find-\(theme.name)") { window in
                 try await type("lf status", in: window)
@@ -74,6 +82,12 @@ final class SessionChatTests: XCTestCase {
             try await capture(chat, name: "chat-command-list-\(theme.name)") { window in
                 try await type("find", in: window)
             }
+        }
+    }
+
+    private static func transcriptScroll(in window: UIWindow, line: UInt = #line) async throws -> UIScrollView {
+        try await mounted(UIScrollView.self, in: window, line: line) {
+            $0.contentSize.height > $0.bounds.height
         }
     }
 
@@ -99,20 +113,11 @@ final class SessionChatTests: XCTestCase {
                 model.apply(.available(ChatTranscript(source: .read, hasOlder: range.lowerBound > 0, turns: [turn])))
             }
             show(20...99)
-            let actions = SessionChatActions(steer: { _, _, _ in throw CancellationError() },
-                loadEarlier: { show(0...100) }, loadMore: { _ in }, retry: {}, openPullRequest: { _ in }, openLink: { _ in })
-            let chat = SessionChatView(model: model, actions: actions)
-                .ground(.surface)
-                .environment(\.theme, theme).environment(\.colorScheme, theme.colorScheme)
-                .environment(\.palette, theme.palette)
+            let chat = SessionChatView(model: model, actions: actions { show(0...100) })
+                .ground(.surface).scene(theme)
             try await capture(chat, name: "chat-history-\(theme.name)") { window in
-                let scroll = try await Self.mounted(UIScrollView.self, in: window) {
-                    $0.contentSize.height > $0.bounds.height
-                }
-                @MainActor func atBottom() -> Bool {
-                    abs(scroll.bounds.maxY - scroll.contentSize.height - scroll.adjustedContentInset.bottom) < 1
-                }
-                try await Self.until { atBottom() && model.lastVisibleKey == messages[99].key }
+                let scroll = try await Self.transcriptScroll(in: window)
+                try await Self.until { scroll.atBottom && model.lastVisibleKey == messages[99].key }
 
                 let key = try JSONSerialization.jsonObject(with: JSONEncoder().encode(messages[48].key))
                 let data = try JSONSerialization.data(withJSONObject: [
@@ -120,14 +125,14 @@ final class SessionChatTests: XCTestCase {
                 ])
                 model.applyReadingHandoff(try JSONDecoder().decode(SessionReadingHandoff.self, from: data), follow: true)
                 try await Self.until {
-                    !atBottom() && model.lastSeenKey == messages[48].key && model.lastVisibleKey == messages[49].key
+                    !scroll.atBottom && model.lastSeenKey == messages[48].key && model.lastVisibleKey == messages[49].key
                 }
                 XCTAssertFalse(model.isFollowingLatest)
 
                 model.jumpToLatest()
-                try await Self.until { atBottom() }
+                try await Self.until { scroll.atBottom }
                 show(20...100)
-                try await Self.until { atBottom() && model.lastVisibleKey == messages[100].key }
+                try await Self.until { scroll.atBottom && model.lastVisibleKey == messages[100].key }
                 XCTAssertTrue(model.isFollowingLatest)
 
                 try chat.inspect().find(button: "Load earlier").tap()
@@ -146,6 +151,35 @@ final class SessionChatTests: XCTestCase {
                 }
                 XCTAssertFalse(model.isFollowingLatest)
             }
+        }
+    }
+
+    func testMountHoldsADetachedPassageOutsideLoadedHistory() async throws {
+        let turns = (1...30).map { number in
+            let message = ChatItem(key: .init(sourceGen: "test", recordLocator: String(number), partOrdinal: 0),
+                                   content: .message(body: ChatText("Reading passage \(number)")))
+            return ChatTurn(key: message.key, conversation: .init(harness: "codex", agentSessionID: "chat"),
+                            state: .ended, items: [message])
+        }
+        let place = turns[0].items[0].key
+        let model = SessionChatModel()
+        var reported: Set<ChatItemKey?> = []
+        model.restoreReadingPlace(nil, savedAt: .distantPast) { reported.insert($0) }
+        model.apply(.available(ChatTranscript(source: .read, turns: turns)))
+        model.setFollowingLatest(false)
+        model.lastVisibleKey = place
+
+        // Leaving Chat can discard the earlier page while keeping its reading place.
+        model.apply(.available(ChatTranscript(source: .read, hasOlder: true, turns: Array(turns.dropFirst()))))
+        XCTAssertNil(model.pendingRestore)
+        reported.removeAll()
+        let chat = SessionChatView(model: model, actions: actions()).ground(.surface).scene(.light)
+        try await capture(chat, name: "chat-detached-history") { _ in
+            try await Self.until { model.lastVisibleKey == model.latestKey }
+            XCTAssertEqual(model.pendingRestore?.place, place)
+            XCTAssertFalse(model.isFollowingLatest)
+            XCTAssertEqual(model.latestLabel, "Latest")
+            XCTAssertEqual(reported, [place])
         }
     }
 

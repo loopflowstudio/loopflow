@@ -1,0 +1,167 @@
+<h1>Ship review: cross-surface failure Notices, local unconfirmed writes, and iPhone touch hold</h1>
+<p>Task <code>c3c5ce</code> · PR #2472 · Swift and docs only (43 files, no wire revision bump, no SQLite migration, no release upgrade note). Reading order: <code>.lf/scratch/tour.yaml</code>.</p>
+<p><strong>Recommendation: advance.</strong> Concept review passed with zero review targets, QA passed focused macOS suites, the multiplatform boundary check, and iPhone Simulator <code>WorkActionsTests</code> with rendered captures across three themes, and CI checks are running without failures.</p>
+
+<h2>What changes for the person</h2>
+<p>Every failure Notice across Desktop and iPhone now puts what failed (plus any recovery sentence) on line 1 and keeps the verbatim diagnostic in monospace beneath it. Local retry give-ups report what this app did instead of forging a Machine <code>outcome_unknown</code> error, and resting a finger on an iPhone diagnostic Notice holds it open until release.</p>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <p><strong>Before</strong></p>
+    <pre>Desktop attend/triage:
+  Attend · database is locked
+  Complete Release checklist · Work is unavailable for this action.
+
+Desktop Memory / iPhone 24 h expiry:
+  Note may not have been saved. The retry window expired
+  (synthesized ServerError(code: "outcome_unknown"))
+
+iPhone diagnostic Notice:
+  Expires after 6 s even while reading or selecting text</pre>
+  </div>
+  <div slot="after">
+    <p><strong>After</strong></p>
+    <pre>Desktop attend/triage:
+  Release checklist couldn't be attended
+  database is locked                        (mono, right-click Copy)
+
+  Release checklist couldn't be completed: Work is unavailable for this action.
+
+Desktop Memory / iPhone 24 h expiry:
+  Note may not have been saved. Loopflow stopped retrying after a day.
+  (local UnconfirmedWrite, no fake outcome_unknown)
+
+iPhone diagnostic Notice:
+  LOO-2 may not have been completed. Inspect the affected work before retrying.
+  database is locked                        (mono, selectable; held while touching)</pre>
+  </div>
+</lf-component>
+
+<p>Reproduce locally (focused macOS tests, multiplatform boundary check, and iPhone Simulator capture):</p>
+<pre><code>LOOPFLOW_TEST_LF="$(command -v lf)" swift test --package-path swift --filter 'FailureTextTests|PendingChangesTests|WorkStoreTests|WorkDesktopTests|WorkDesktopNavigationTests|WorkReviewTests|DesktopCheckpointSteerTests|MobileReadyTests|ServerClientTests|WorkPaletteTests|DesignDisciplineTests|DesignRatchetTests' &lt; /dev/null
+uv run python scripts/check_swift_multiplatform_boundaries.py
+uv run python scripts/test_ios.py --screenshots -only-testing:LoopflowiOSTests/WorkActionsTests</code></pre>
+
+<h2>Rendered UI verification</h2>
+<p>Inspected the current QA renders in <code>Loopflow Dark</code>, <code>Loopflow Light</code>, and <code>Terracotta</code> across iPhone (390 pt) and Desktop:</p>
+<ul>
+  <li><strong>Alignment &amp; wrapping:</strong> On iPhone, the two-row Notice aligns cleanly inside the 390 pt Work list margins with zero text clipping; on Desktop, the Memory sheet Notice sits centered above the bottom margin without overlapping the draft editor or list rows.</li>
+  <li><strong>Design/ controls &amp; theming:</strong> Reuses <code>NoticePill</code>, <code>MachineDiagnostic</code>, <code>.ground(.surfaceElement)</code>, <code>CornerRadius.row</code>, and <code>palette.border</code>; failure Notices stay neutral across all three themes with zero new palette tokens (<code>DesignRatchetTests</code> flat; <code>LoopflowMac/middleDotJoin</code> decreased from 11 to 10).</li>
+  <li><strong>Hierarchy &amp; data hygiene:</strong> Primary sans guidance dominates over recessed secondary monospace <code>database is locked</code>; no raw file paths or internal UUIDs leak into either surface.</li>
+</ul>
+
+<h3>iPhone Work list (390 pt)</h3>
+<img src="screenshots/notice-diagnostic-Loopflow-Dark.png" alt="iPhone Work list in Loopflow Dark with two-row diagnostic Notice">
+<img src="screenshots/notice-diagnostic-Loopflow-Light.png" alt="iPhone Work list in Loopflow Light with two-row diagnostic Notice">
+<img src="screenshots/notice-diagnostic-Terracotta.png" alt="iPhone Work list in Terracotta with two-row diagnostic Notice">
+
+<h3>Desktop Memory failed-save sheet</h3>
+<img src="screenshots/desktop-memory-save-sheet-loopflow-dark.png" alt="Desktop Memory sheet in Loopflow Dark with unconfirmed Notice and monospace diagnostic">
+<img src="screenshots/desktop-memory-save-sheet-loopflow-light.png" alt="Desktop Memory sheet in Loopflow Light with unconfirmed Notice and monospace diagnostic">
+<img src="screenshots/desktop-memory-save-sheet-terracotta.png" alt="Desktop Memory sheet in Terracotta with unconfirmed Notice and monospace diagnostic">
+
+<h2>How it works</h2>
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map group="part">
+      <lf-tier label="Errors">errors</lf-tier>
+      <lf-tier label="Notice">notice</lf-tier>
+      <lf-tier label="Surfaces">callers hold</lf-tier>
+
+      <lf-node key="errors" title="UnconfirmedWrite &amp; predicate" kicker="FailureText.swift" delta="+30 / -6" diff="changed">Public StructuredError, local UnconfirmedWrite, leavesWriteUnconfirmed, shared join.</lf-node>
+      <lf-node key="notice" title="One Notice shape" kicker="Notice.swift" delta="+22 / -10" diff="changed">Notice(_:failure:), Notice.write, and FailureText-based NoticeCenter.read.</lf-node>
+      <lf-node key="callers" title="16 posters &amp; discipline" kicker="Mac + iOS + Tests" delta="20 sites" diff="changed">All remaining posters, PendingChanges, WorkStore, WorkWindow, and DesignDisciplineTests.</lf-node>
+      <lf-node key="hold" title="Desktop hover &amp; iPhone touch" kicker="NoticePresentation.swift" delta="+57" diff="added">Whole-file-gated NoticeHold modifier with non-cancelling UILongPressGestureRecognizer.</lf-node>
+
+      <lf-edge from="errors" to="notice"/>
+      <lf-edge from="notice" to="callers"/>
+      <lf-edge from="notice" to="hold"/>
+    </lf-map>
+  </div>
+
+  <div>
+    <section data-panel="part:errors">
+      <h3>Local unconfirmed errors &amp; predicate</h3>
+      <p><code>StructuredError</code> is now <code>public</code> so <code>LoopflowMobile.machineConnectionMessage(_:)</code> passes <code>UnconfirmedWrite</code> through without wrapping it as a Tailscale link failure. Three resend loops throw <code>UnconfirmedWrite</code> (<code>PendingChanges.deliver</code>, <code>CheckpointReplyResult.read</code>, <code>LiveWorkTransport.answer</code>), leaving <code>ServerError(code: "outcome_unknown")</code> strictly for Machine-sent wire errors.</p>
+      <lf-diff path="swift/Loopflow/Services/FailureText.swift">
+        <lf-note line="12">Thrown only when this app stopped waiting for a write's answer; never forged as a wire ServerError.</lf-note>
+        <lf-note line="20">Partitions Machine answers cleanly with isDefiniteRefusal so unfamiliar Machine codes are treated as unconfirmed instead of rolled back.</lf-note>
+        <lf-note line="46">Shared punctuation join: leads ending in .!? join with a space; definite-failure leads join with ": ".</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="part:notice">
+      <h3>One failure Notice shape</h3>
+      <p><code>Notice(_:failure:)</code> keeps guidance on line 1 and verbatim diagnostics in <code>machine</code>. <code>Notice.write</code> owns both the definite and unconfirmed write sentences for <code>PendingChanges.make</code> and <code>WorkStore.triageFailure</code>. <code>NoticeCenter.read</code> accepts <code>FailureText?</code> instead of pre-flattened strings.</p>
+      <lf-diff path="swift/Loopflow/Services/Notice.swift">
+        <lf-note line="39">Lead states what failed; optional failure sentence joins it and verbatim machine bytes move below.</lf-note>
+        <lf-note line="43">Single owner of "&lt;subject&gt; couldn't be &lt;verb&gt;" and "&lt;subject&gt; may not have been &lt;verb&gt;." across Desktop and iPhone.</lf-note>
+        <lf-note line="97">Preserves FailureText from read failures so WorkListView diagnostics stay selectable.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="part:callers">
+      <h3>All 16 callers &amp; discipline guard</h3>
+      <p>Desktop triage and attend now share <code>WorkStore.triageFailure</code> and branch on <code>error.leavesWriteUnconfirmed</code>. <code>PendingChanges.describe</code> returns <code>FailureText</code> directly, <code>WorkWindow.stageDrops</code> posts each staged confirmation while preserving its Open action on partial batch failure, and <code>DesignDisciplineTests</code> blocks future regressions.</p>
+      <lf-diff path="swift/LoopflowMac/Work/WorkStore.swift">
+        <lf-note line="326">Replaces Action Title · detail flattening with Notice.write using the Work display name.</lf-note>
+        <lf-note line="481">Timed-out attend writes now mark attendance unconfirmed instead of restoring as refused.</lf-note>
+      </lf-diff>
+      <lf-diff path="swift/LoopflowTests/DesignDisciplineTests.swift">
+        <lf-note line="76">Forbids Notice(...localizedDescription / .line) and client-constructed outcome_unknown ServerErrors across all four app targets.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="part:hold">
+      <h3>Platform hold adapter</h3>
+      <p><code>NoticeHold</code> lives inside wholly platform-gated <code>NoticePresentation.swift</code> so <code>import UIKit</code> satisfies <code>check_swift_multiplatform_boundaries.py</code> with zero project-file changes. On iOS, <code>NoticeTouchHoldRecognizer</code> mirrors <code>TranscriptSelectionPress</code> so touch-down holds expiry without stealing taps or the system Copy menu.</p>
+      <lf-file path="swift/Loopflow/Services/NoticePresentation.swift" lines="156-207" changes="inline"></lf-file>
+    </section>
+  </div>
+</div>
+
+<h2>Trade-offs &amp; security</h2>
+<ul>
+  <li><strong>All 16 posters migrated, not just the 6 named in the brief:</strong> Moving the other 10 flattening sites in the same PR lets <code>DesignDisciplineTests</code> enforce zero flattened Notices immediately instead of adding an allowlist.</li>
+  <li><strong>Local <code>UnconfirmedWrite</code> omits Rust's inspect step:</strong> Sentences end at the local fact (<code>Loopflow stopped retrying after a day.</code>) rather than duplicating Rust's <code>Inspect the affected work before retrying.</code> string in Swift, since every surface rereads automatically.</li>
+  <li><strong><code>UIGestureRecognizerRepresentable</code> over <code>DragGesture</code>:</strong> A non-cancelling simultaneous <code>UILongPressGestureRecognizer</code> guarantees release on <code>.ended</code>, <code>.cancelled</code>, and <code>.failed</code> when system gestures or the Copy menu take over, avoiding a stuck-held Notice.</li>
+  <li><strong>Unfamiliar Machine error codes count as unconfirmed:</strong> <code>PendingChanges.make</code> and <code>WorkStore.setAttended</code> now reread instead of rolling back as refused when a newer Machine returns an unknown error code.</li>
+  <li><strong>Security &amp; architecture reviews:</strong> Swift error formatting and UI gesture handling only — no auth, credential forwarding, telemetry, Tailscale auth, wire format, schema, or release paths changed. Neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed.</li>
+</ul>
+
+<h2>Fixed here</h2>
+<ul>
+  <li>Updated <code>.lf/scratch/tour.yaml</code> to lead with docs and remove a phantom <code>SimulatorCapture.swift</code> entry carried from the base merge. No code changes were needed.</li>
+</ul>
+
+<h2>Outside findings</h2>
+<lf-component name="decision" id="f1" title="1 · iPhone write Notices name the Work two ways (deferred d5)" recommendation="File Task">
+  <p>Predates this branch. iPhone success Notices post <code>Completed \(row.noticeName)</code> (<code>shortName ?? identifier ?? title</code>), while failure Notices pass <code>row.issue</code> (<code>identifier ?? "Work"</code>) to <code>PendingChanges.make</code>, producing bare <code>Work couldn't be completed</code> when a Work has no tracker identifier. Desktop uses <code>displayName</code>. Passing <code>row.noticeName</code> at the eight <code>row.issue</code> sites in <code>WorkListView.swift</code> and <code>WorkPanelsView.swift</code> (~1 hour) removes <code>MobileWorkRow.issue</code> and brings iPhone in line with <code>docs/surfaces.md</code>.</p>
+  <button data-lf='{"kind":"work.create","title":"Use noticeName for iPhone write failure Notices"}'>File Task</button>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2 · Unify foreign-error and unfamiliar-code handling across all eight write consumers (deferred d1 + d6)" recommendation="Drop">
+  <p><code>PendingChanges.make</code> and <code>WorkStore.setAttended</code> read <code>leavesWriteUnconfirmed</code> (foreign error = refused), five other consumers read <code>isDefiniteRefusal</code> (foreign error = unconfirmed), and <code>TerminalLink.swift:182</code> reads <code>!mayHaveHappened</code> (unfamiliar Machine code = refused). No real post-send foreign error or unfamiliar-code bug has occurred in practice; unifying all eight consumers onto one predicate is about a day of work, mostly tests.</p>
+  <button data-lf='{"kind":"work.create","title":"Unify write-outcome predicate across all eight Swift consumers"}'>File Task</button>
+</lf-component>
+
+<h3>Dropped (one line each)</h3>
+<ul>
+  <li><strong>d2 · Two resend windows (60 s vs 24 h):</strong> Deliberate split between Desktop Task edits (<code>LiveWorkTransport</code>) and offline-tolerant Memory/Mobile writes (<code>PendingChanges</code>).</li>
+  <li><strong>d3 · Local unconfirmed sentences lack an inspect suffix:</strong> Intentional to avoid duplicating Rust's constant while every surface rereads automatically.</li>
+  <li><strong>d4 · Straight apostrophes in <code>Notice.write</code> / <code>NoticeCenter.read</code>:</strong> Preserves existing <code>PendingChanges</code> bytes; copy-only, fold into any later copy pass.</li>
+  <li><strong>d7 / f3 · Live finger hold on iPhone not exercised in Simulator:</strong> Recognizer flags, simultaneous recognition, and <code>NoticeHold.changed</code> → <code>setHeld</code> are unit-tested; left as a manual check on a physical iPhone or interactive Simulator (rest finger &gt;6 s on a diagnostic Notice, lift, tap Copy).</li>
+  <li><strong>d8 · Mixed sidebar drop lead with draft warning:</strong> Three clauses on a two-line cap when one dropped item warns and another fails; speculative with no report.</li>
+</ul>
+
+<h3>Open questions</h3>
+<div data-choice="q1" data-label="1 · iPhone write failure subject (f1)">
+  <p><strong>1.</strong> How should we handle iPhone write failure Notices using <code>row.issue</code> (bare <code>Work couldn't be completed</code> without a tracker identifier)?</p>
+  <button data-value="1a">1a · File Task to switch to row.noticeName (Recommended)</button>
+  <button data-value="1b">1b · Drop and leave row.issue as is</button>
+</div>
+<div data-choice="q2" data-label="2 · Unify write-outcome predicate + TerminalLink (f2)">
+  <p><strong>2.</strong> Should we unify the remaining write-outcome predicate split (including <code>TerminalLink.swift:182</code> treating unfamiliar Machine codes as refusals)?</p>
+  <button data-value="2a">2a · Drop until a real case appears (Recommended)</button>
+  <button data-value="2b">2b · File Task (~1 day, includes TerminalLink)</button>
+</div>

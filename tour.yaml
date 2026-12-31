@@ -1,13 +1,30 @@
 at: afac6892a377c2df345ad56083fa37535804304a
 first:
-  - path: swift/Loopflow/Services/Notice.swift
-    why: One failure Notice shape
+  - path: docs/surfaces.md
+    why: Updated unconfirmed write and iPhone hold copy
+  - path: docs/server.md
+    why: Retry wording without client-side outcome_unknown
+  - path: swift/README.md
+    why: Notice, UnconfirmedWrite, and leavesWriteUnconfirmed rules
   - path: swift/Loopflow/Services/FailureText.swift
-    why: Local unconfirmed errors, shared wording
+    why: UnconfirmedWrite, leavesWriteUnconfirmed, shared join
+  - path: swift/Loopflow/Services/Notice.swift
+    why: Notice(_:failure:), Notice.write, NoticeCenter.read
   - path: swift/Loopflow/Services/NoticePresentation.swift
-    why: iPhone touch hold, Desktop hover
+    why: Desktop hover and iOS touch-hold recognizer
+  - path: swift/Loopflow/Services/PendingChanges.swift
+    why: Local 24 h UnconfirmedWrite and FailureText describe hook
+  - path: swift/Loopflow/Services/CheckpointReply.swift
+    why: UnconfirmedWrite on lost reply and structured Notices
+  - path: swift/LoopflowMac/Work/LiveWorkTransport.swift
+    why: Local 60 s UnconfirmedWrite on lost answer
+  - path: swift/LoopflowMac/Work/WorkStore.swift
+    why: Shared triageFailure and leavesWriteUnconfirmed
+  - path: swift/LoopflowMac/Work/WorkWindow.swift
+    why: Structured triage, link, file, and drop-batch Notices
+  - path: swift/LoopflowMobile/MachineConnection.swift
+    why: StructuredError passthrough for UnconfirmedWrite
+  - path: swift/LoopflowTests/DesignDisciplineTests.swift
+    why: Rules preventing flattened Notices and fake outcome_unknown
   - path: swift/LoopflowiOSTests/WorkActionsTests.swift
-    why: Hold recognizer behavior
-hide:
-  - path: swift/LoopflowiOSTests/SimulatorCapture.swift
-    why: Shared capture helper refactor
+    why: Touch-hold recognizer tests and iPhone Notice capture

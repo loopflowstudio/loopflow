@@ -1,0 +1,14 @@
+<h1>QA: Open in Changes reads the turn from its Session</h1>
+<h2>Walked</h2>
+<ul>
+<li><b>Served reads</b> (real server, real Git): <code>cargo test -p loopflow --test served_reads turn_</code> passes 2/2. After the last worktree is removed, <code>session.turn_changes</code> lists the turn's files and <code>session.turn_patch</code> serves per-path patches (empty for untouched, <code>.lf/</code>, <code>../x</code>, absolute and empty paths). A rename reports <code>old_path</code> in both reads.</li>
+<li><b>Desktop render</b>: the pinned turn opens <i>before → after</i> with the file, <code>+2 −1</code> and the diff. No Workspace picker, <b>Workspace changes</b>, <b>Whole file</b> or "No Workspace yet" appears. Checked in the Dark render below; Light and Terracotta captures are in <code>.lf/scratch/screenshots/desktop-work-turn-changes-wide-*.png</code>.</li>
+</ul>
+<img src="screenshots/desktop-work-turn-changes-wide-loopflow-dark.png" style="max-width:100%">
+<h2>Not reached</h2>
+<ul>
+<li>A live click-through in a built Desktop bundle against a removed checkout, and a keyboard run of <code>j</code>/<code>k</code>/<code>n</code>/<code>p</code>. This run is headless, so I used the offscreen render and served tests instead.</li>
+<li>Light and Terracotta PNGs were not re-inspected this pass.</li>
+</ul>
+<h2>Broken</h2>
+<p>Nothing found. No fixes were needed.</p>

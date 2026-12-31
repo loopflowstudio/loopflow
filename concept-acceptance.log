@@ -1,0 +1,16 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.28s
+     Running tests/served_reads.rs (target/debug/deps/served_reads-542f9f1adc1c2c8d)
+
+running 2 tests
+test turn_patch_and_fork_survive_removing_the_last_workspace ... ok
+test turn_pair_matches_chat_for_a_bound_session_in_an_unbound_checkout ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 28 filtered out; finished in 6.77s
+
+exit=0

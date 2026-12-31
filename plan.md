@@ -306,3 +306,14 @@ For `ship-review`; none block this outcome.
   lands where the captures are. Worth one assertion in `WorkCompanionTests`
   if cheap; not a target.
 
+- **Built concept review at d3213dba84: advance.** The headless acceptance
+  check passed (`served_reads turn_`, 2 tests). Below-bar notes:
+  - `Target.turn(Turn)` persists as `{"turn":{"_0":{…}}}` because the encoder
+    is synthesized. Label the case before merge or leave it; renaming later
+    orphans stored pins.
+  - A pin restored after retention (64 captures / 14 days) shows
+    **Changes unavailable** with a Retry that cannot succeed. No real case.
+  - Line notes on a pinned turn with no checkout attach to the canvas's Work
+    (`pageOwner(nil, asking:)`), so they need no follow-up.
+  - `session.turn_patch` answers in `WorkspaceDiffSnapshot`; fold into the
+    `Capture::tree()` rename if that Task is filed.

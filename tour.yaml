@@ -1,0 +1,14 @@
+at: 80c1e5a110f3dccebf4f0c020f798c01edac7d65
+first:
+  - path: docs/surfaces.md
+    why: Intended behavior of the row menu
+  - path: swift/LoopflowMac/Work/WorkActions.swift
+    why: Shared rowMenu and attendance gate
+  - path: swift/LoopflowMac/Work/WorkStore.swift
+    why: Attendance help and checks
+  - path: swift/LoopflowMac/Work/WorkOutlinerTable.swift
+    why: Table now uses the shared menu
+  - path: swift/LoopflowMac/Work/WorkSidebarView.swift
+  - path: swift/LoopflowMac/Work/WorkDetailView.swift
+  - path: swift/LoopflowTests/
+    why: Navigation and rendered menu tests

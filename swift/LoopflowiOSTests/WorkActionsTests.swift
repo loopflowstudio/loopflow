@@ -209,7 +209,7 @@ final class WorkActionsTests: XCTestCase {
         await feed.start()
         try await Self.until { feed.loaded }
         let row = try XCTUnwrap(feed.row(WorkId(HeldServer.task(title == nil ? 2 : 5))))
-        feed.complete(row)
+        feed.end(row, .complete)
         let completed = try XCTUnwrap(feed.notices.event)
         XCTAssertEqual(completed.text, "Completed \(title ?? "LOO-2")")
         try await Self.until { feed.notices.event?.id != completed.id }

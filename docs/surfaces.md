@@ -1308,27 +1308,27 @@ children moved or ended. **⌘Z** reopens the other Tasks completed in that
 batch. If a write fails, the Notice shows the failure. Use `lf work reopen`
 for any completed parent.
 
-On Loopflow Mobile, completing a parent (by swiping left in the list, choosing
-**Complete Work** in `···`, or tapping **Complete** in Review’s **Open merged**
-list) or tapping **Abandon Work…** in `···` checks the Machine for open
-children first. If the check fails, Mobile posts a Notice and writes nothing.
+On Loopflow Mobile, swipe left in the list, choose **Complete Work** in
+`···`, or tap **Complete** in Review’s **Open merged** list. To abandon Work,
+choose **Abandon Work…** in `···`. When the phone shows open children, both
+actions check the Machine first. A failed check posts a Notice and writes
+nothing. A recorded unmerged PR skips the question for completion only.
 
-When open children exist (and, for completion, the parent’s PR is not recorded
-unmerged), a confirmation dialog names up to five direct children (plus “and N
-more”), notes open grandchildren or that every open child’s PR has merged, and
-offers **Move Children to …** (naming the destination or **Top Level**)
-alongside **Finish Children** (when every open descendant’s PR has merged) or
-**Abandon Children**. For **Abandon Work…**, the dialog warns that abandoning
-cancels the Work, closes its PRs, and deletes its branches, and every action
-button is destructive; abandoning a leaf (or a parent whose children already
-closed) asks that same confirmation with a single **Abandon Work** button. The
-row stays in place until you choose, and completing a parent posts a Notice
-offering **Reopen**.
+The dialog names up to five direct children (plus “and N more”) and notes
+open grandchildren or merged PRs. Choose **Move Children to …** (the nearest
+open ancestor or **Top Level**), **Finish Children** when every open
+descendant’s PR has merged, or **Abandon Children** otherwise. The row stays
+in place until you choose. Completing a parent this way offers **Reopen**.
 
-Leaf completes still go straight out so they keep offline queueing and
-**Undo**. If a new child arrives before a leaf or parent write reaches the
-Machine, Mobile clears any optimistic Notice, rereads the open children, and
-opens or reopens the dialog without showing a refusal Notice.
+Every **Abandon Work…** dialog warns that abandoning cancels the Work, closes
+its PRs, and deletes its branches. Even moving the children abandons the
+parent. If there are no open children, the only action besides **Cancel** is
+**Abandon Work**.
+
+Completing a leaf skips the check and keeps offline queueing and **Undo**.
+If the Machine refuses either action because a child arrived, Mobile clears
+the completion Notice and checks again. It opens the dialog with the updated
+children. If none remain, Mobile shows the original refusal and stops.
 
 On both platforms **Reopen** restores only the parent. Children stay moved,
 done, or abandoned. You can reopen both done and abandoned Work.
@@ -1761,7 +1761,7 @@ steering and switching Work preserve the terminal grid on your Machine.
   reports a new status. A refusal restores the prior status. If the link
   drops, the row shows the last report time.
 - **Undo a completion.** Swipe left on a Work, tap **Complete**, then tap
-  **Undo** (or **Reopen** for a parent whose children moved or were abandoned).
+  **Undo** (or **Reopen** for a parent whose children moved or ended).
   The row returns immediately. If the connection drops, Mobile waits for the
   Machine to confirm completion before reopening the Work. If you quit before
   it reconnects, check **All** and **Done** when you return. Mobile reads the

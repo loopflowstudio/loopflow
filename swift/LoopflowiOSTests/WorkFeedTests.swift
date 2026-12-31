@@ -38,6 +38,8 @@ actor HeldServer: ServerCarrier {
     private var supportsContinuity = false
     private var workLinks: [String: JSONValue] = [:]
     private(set) var requestCounts: [String: Int] = [:]
+    private(set) var completionReads: [JSONValue] = []
+    private var completion: [String: Any]?
     private(set) var reviewReads: [JSONValue] = []
     private var briefFailure: String?
     private var waitingFailure: FailureText?
@@ -332,6 +334,30 @@ actor HeldServer: ServerCarrier {
     func refuse(_ message: String, code: String = "conflict", machine: String? = nil) {
         refusal = (message, code, machine)
     }
+
+    // The preview can be newer than the list the phone is showing.
+    func preview(_ titles: [String], merged: Bool = false, grandchild: Bool = false,
+                 destination: String? = nil) throws {
+        let parent = Self.task(2)
+        let children = titles.enumerated().map { index, title in
+            Self.work("task_new_\(index)", parent: parent, title: title)
+        }
+        let target: Any = destination.map { Self.work("task_target", parent: Self.repository, title: $0) } ?? NSNull()
+        let entry: [String: Any] = ["work": try XCTUnwrap(works.first { $0["id"] as? String == parent }),
+                                    "children": children, "destination": target]
+        var descendants = children.compactMap { $0["id"] as? String }
+        if grandchild { descendants.append("task_nested") }
+        completion = ["parents": titles.isEmpty ? [] : [entry], "descendants": descendants,
+                      "all_merged": merged, "open_grandchildren": grandchild]
+    }
+
+    func refuseOpenChildren() throws {
+        let id = try XCTUnwrap(heldWrites.first)
+        heldWrites.removeFirst()
+        deliver(["type": "error", "id": id, "code": "conflict", "machine": NSNull(),
+                 "sentence": "Children changed.", "data": ["reason": "open_children"], "revisions": NSNull()])
+    }
+
     func acceptNextWrite() throws {
         let id = try XCTUnwrap(heldWrites.first)
         heldWrites.removeFirst()
@@ -556,6 +582,10 @@ actor HeldServer: ServerCarrier {
             let url = try XCTUnwrap(operation?["url"] as? String)
             guard let link = workLinks[url] else { notFound(id); return }
             answer(id, result: try JSONSerialization.jsonObject(with: JSONEncoder().encode([link])))
+        case "request" where kind == "work.completion":
+            completionReads.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
+            guard let completion else { return notFound(id) }
+            answer(id, result: completion)
         case "request" where kind == "work.proof":
             answer(id, result: ["receipts": [Any](), "availability": ["kind": "available"], "truncated": false])
         case "request" where kind == "run.ls":
@@ -848,7 +878,7 @@ final class WorkFeedTests: XCTestCase {
         let preview = feed.sessionChats.preview(for: "preview", on: id)
         await feed.start()
         try await Self.until { feed.loaded }
-        feed.complete(try XCTUnwrap(feed.row(work)))
+        feed.end(try XCTUnwrap(feed.row(work)), .complete)
         feed.notices.current?.action?.perform()
         try await Self.until { await server.writes.count == 1 }
         chat.model.draft = "draft"
@@ -1390,7 +1420,7 @@ final class WorkFeedTests: XCTestCase {
         await feed.start()
         try await Self.until { identifiers(feed) == ["LOO-1", "LOO-2", "LOO-3"] }
         let working = try XCTUnwrap(feed.shown(in: nil).agents.first)
-        feed.complete(working)
+        feed.end(working, .complete)
         XCTAssertEqual(identifiers(feed), ["LOO-2", "LOO-3"], "gone in the swipe")
         XCTAssertTrue(feed.shown(in: nil).agents.isEmpty)
         XCTAssertEqual(feed.notices.current?.text, "Completed LOO-1")
@@ -1422,30 +1452,165 @@ final class WorkFeedTests: XCTestCase {
         await feed.start()
         try await Self.until { identifiers(feed) == ["LOO-1", "LOO-2", "LOO-3"] }
         let parent = feed.shown(in: WorkId(HeldServer.repository)).rows[1]
-        feed.complete(parent)
-        XCTAssertEqual(feed.completing?.identifier, "LOO-2")
-        XCTAssertEqual(WorkEnding.complete.question(issue: "LOO-2", openChildren: parent.openChildren),
-                       "Complete LOO-2? 3 children are open")
+        try await server.preview(["Release notes", "Update clients"], grandchild: true, destination: "Release")
+        feed.end(parent, .complete)
+        try await Self.until { feed.asking != nil }
+        XCTAssertEqual(feed.asking?.title, "Complete LOO-2? 2 children are open")
+        XCTAssertEqual(feed.asking?.message, "Release notes\nUpdate clients\n\nAbandoning also ends their open children.")
+        XCTAssertEqual(feed.asking?.children?.moveTitle, "Move Children to Release")
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"], "the row stays while the dialog asks")
-        let unasked = await server.writes
-        XCTAssertEqual(unasked, [], "nothing is written before the answer")
-
-        feed.completing = nil
+        let reads = await server.completionReads
+        XCTAssertEqual(reads, [.object(["kind": .string("work.completion"), "ending": .string("complete"),
+                                        "work_ids": .array([.string(parent.id.rawValue)])])])
+        feed.asking = nil
         let deck = MobileDeckView(feed: feed, machineMenu: .fixture)
         deck.deck.select(MobileWork(parent))
         try deck.inspect().find(WorkPanelsView.self).find(button: "Complete Work").tap()
-        XCTAssertEqual(feed.completing?.identifier, "LOO-2")
+        try await Self.until { feed.asking != nil }
         XCTAssertNil(feed.notices.current)
         let stillUnasked = await server.writes
         XCTAssertEqual(stillUnasked, [], "Complete Work waits for the child policy")
 
-        feed.complete(parent, children: .rehome)
-        XCTAssertNil(feed.completing)
-        XCTAssertEqual(feed.notices.current?.action?.title, "Reopen", "Reopening the parent leaves the children where they moved")
+        feed.answer(try XCTUnwrap(feed.asking), with: .rehome)
+        XCTAssertNil(feed.asking)
+        XCTAssertEqual(feed.notices.current?.action?.title, "Reopen")
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-3"])
         try await Self.until { await server.writes.count == 1 }
         let commands = await server.commands
-        XCTAssertEqual(commands.first?["children"], .object(["policy": .string("rehome"), "seen": .null]))
+        XCTAssertEqual(commands.first?["kind"], .string("work.complete"))
+        XCTAssertEqual(commands.first?["children"], .object(["policy": .string("rehome"), "seen": .array([
+            .string("task_new_0"), .string("task_new_1"), .string("task_nested")
+        ])]))
+
+        try await server.preview(["Release notes", "Update clients", "Tag release"], merged: true)
+        try await server.refuseOpenChildren()
+        try await Self.until { feed.asking != nil }
+        XCTAssertEqual(feed.asking?.title, "Complete LOO-2? 3 children are open")
+        XCTAssertNil(feed.notices.current)
+        XCTAssertEqual(feed.row(parent.id)?.ended, false)
+    }
+
+    func testAbandonMenuAsksAgainForANewChildBeforeSettlingTheTree() async throws {
+        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())", openChildren: [1: 1])
+        try await server.preview(["Release notes"])
+        let feed = WorkFeed(client: server.client())
+        defer { try? feed.forget() }
+        await feed.start()
+        try await Self.until { feed.loaded }
+        let parent = try XCTUnwrap(feed.row(WorkId(HeldServer.task(2))))
+        let deck = MobileDeckView(feed: feed, machineMenu: .fixture)
+        deck.deck.select(MobileWork(parent))
+        try deck.inspect().find(WorkPanelsView.self).find(button: "Abandon Work…").tap()
+        try await Self.until { feed.asking != nil }
+        let question = try XCTUnwrap(feed.asking)
+        XCTAssertEqual(question.title, "Abandon LOO-2? 1 child is open")
+        XCTAssertTrue(question.message.hasPrefix("Cancels the Work, closes its PRs and deletes its branches."))
+        XCTAssertEqual(feed.row(parent.id)?.ended, false)
+        XCTAssertTrue(feed.pendingChanges.changes.isEmpty)
+        feed.answer(question, with: .abandon)
+        XCTAssertNil(feed.asking)
+        XCTAssertEqual(feed.row(parent.id)?.ended, true)
+        try await Self.until { await server.heldWrites.count == 1 }
+        try await server.preview(["Release notes", "Update clients"], grandchild: true)
+        try await server.refuseOpenChildren()
+        try await Self.until { feed.asking != nil }
+        let updated = try XCTUnwrap(feed.asking)
+        XCTAssertEqual(updated.title, "Abandon LOO-2? 2 children are open")
+        XCTAssertTrue(updated.message.contains("Update clients"))
+        XCTAssertNil(feed.notices.current)
+        XCTAssertEqual(feed.row(parent.id)?.ended, false)
+        let reads = await server.completionReads
+        XCTAssertEqual(reads.map { $0["ending"] }, [.string("abandon"), .string("abandon")])
+        feed.answer(updated, with: .rehome)
+        try await Self.until { await server.commands.count == 2 }
+        let commands = await server.commands
+        XCTAssertEqual(commands.map { $0["kind"] }, [.string("work.abandon"), .string("work.abandon")])
+        XCTAssertEqual(commands[0]["work_id"], .string(parent.id.rawValue))
+        XCTAssertEqual(commands[0]["children"], .object(["policy": .string("abandon"),
+                                                        "seen": .array([.string("task_new_0")])]))
+        XCTAssertEqual(commands[1]["children"], .object(["policy": .string("rehome"), "seen": .array([
+            .string("task_new_0"), .string("task_new_1"), .string("task_nested")
+        ])]))
+        XCTAssertNil(feed.notices.current)
+    }
+
+    func testRefusedLeafAsksAboutChildrenWithoutAPrematureNotice() async throws {
+        for ending in [WorkEnding.complete, .abandon] {
+            let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())")
+            let feed = WorkFeed(client: server.client())
+            defer { try? feed.forget() }
+            await feed.start()
+            try await Self.until { feed.loaded }
+            let row = try XCTUnwrap(feed.row(WorkId(HeldServer.task(2))))
+            feed.end(row, ending)
+            if ending == .abandon {
+                let question = try XCTUnwrap(feed.asking)
+                XCTAssertEqual(question.title, "Abandon LOO-2?")
+                XCTAssertNil(question.children)
+                XCTAssertTrue(feed.pendingChanges.changes.isEmpty)
+                feed.answer(question, with: nil)
+            } else {
+                XCTAssertEqual(feed.notices.current?.text, "Completed LOO-2")
+            }
+            try await Self.until { await server.heldWrites.count == 1 }
+            let commands = await server.commands
+            XCTAssertEqual(commands.first?["kind"], .string("work.\(ending.rawValue)"))
+            XCTAssertEqual(commands.first?["children"], .null)
+            let posted = feed.notices.posted
+            try await server.preview(["Release notes"], merged: true)
+            try await server.refuseOpenChildren()
+            try await Self.until { feed.asking != nil }
+            let reads = await server.completionReads
+            XCTAssertEqual(reads.map { $0["ending"] }, [.string(ending.rawValue)])
+            XCTAssertEqual(feed.asking?.ending, ending)
+            XCTAssertEqual(feed.asking?.children?.allMerged, true)
+            XCTAssertEqual(feed.notices.posted, posted)
+            XCTAssertNil(feed.notices.current)
+            XCTAssertEqual(feed.row(row.id)?.ended, false)
+        }
+    }
+
+    func testEmptyPreviewConfirmsAbandonButNeverRetriesARefusedWrite() async throws {
+        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())", openChildren: [1: 1])
+        try await server.preview([])
+        let feed = WorkFeed(client: server.client())
+        defer { try? feed.forget() }
+        await feed.start()
+        try await Self.until { feed.loaded }
+        let row = try XCTUnwrap(feed.row(WorkId(HeldServer.task(2))))
+        feed.end(row, .abandon)
+        try await Self.until { feed.asking != nil }
+        XCTAssertNil(feed.asking?.children)
+        XCTAssertTrue(feed.pendingChanges.changes.isEmpty)
+        feed.asking = nil
+
+        var shown = false
+        feed.end(row, .complete) { shown = true }
+        try await Self.until { await server.heldWrites.count == 1 }
+        XCTAssertEqual(feed.notices.current?.action?.title, "Undo")
+        try await server.refuseOpenChildren()
+        try await Self.until { feed.notices.current?.text == "LOO-2 couldn't be completed: Children changed." }
+        feed.notices.current?.action?.perform()
+        XCTAssertTrue(shown)
+        XCTAssertNil(feed.asking)
+        let writes = await server.writes
+        XCTAssertEqual(writes.count, 1)
+    }
+
+    func testFailedPreviewLeavesTheParentInPlace() async throws {
+        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())", openChildren: [1: 1])
+        let feed = WorkFeed(client: server.client())
+        defer { try? feed.forget() }
+        await feed.start()
+        try await Self.until { feed.loaded }
+        let row = try XCTUnwrap(feed.row(WorkId(HeldServer.task(2))))
+        feed.end(row, .abandon)
+        try await Self.until { feed.notices.current != nil }
+        XCTAssertTrue(try XCTUnwrap(feed.notices.current).text.hasPrefix("Couldn’t check open children"))
+        XCTAssertNil(feed.asking)
+        XCTAssertEqual(feed.row(row.id)?.ended, false)
+        let writes = await server.writes
+        XCTAssertTrue(writes.isEmpty)
     }
 
     func testASwipedLeafSendsNoChildren() async throws {
@@ -1457,8 +1622,8 @@ final class WorkFeedTests: XCTestCase {
         try await Self.until { identifiers(feed).count == 3 }
         let row = feed.shown(in: WorkId(HeldServer.repository)).rows[0]
         let leaf = MobileWorkRow(id: row.id, title: row.title)
-        feed.complete(leaf)
-        XCTAssertNil(feed.completing)
+        feed.end(leaf, .complete)
+        XCTAssertNil(feed.asking)
         XCTAssertEqual(feed.notices.current?.text, "Completed Session input study")
         try await Self.until { await server.writes.count == 1 }
         let commands = await server.commands
@@ -1475,7 +1640,7 @@ final class WorkFeedTests: XCTestCase {
         await feed.start()
         try await Self.until { identifiers(feed).count == 3 }
         var shown = false
-        feed.complete(feed.shown(in: WorkId(HeldServer.repository)).rows[1]) { shown = true }
+        feed.end(feed.shown(in: WorkId(HeldServer.repository)).rows[1], .complete) { shown = true }
         try await Self.until { feed.notices.current?.text.contains("couldn't be completed") == true }
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"])
         XCTAssertEqual(feed.notices.current?.text, "LOO-2 couldn't be completed: its PR #12 is open")

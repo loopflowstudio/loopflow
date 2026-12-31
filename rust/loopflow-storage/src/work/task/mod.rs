@@ -264,6 +264,10 @@ impl<Owner> TaskPr<Owner> {
         }
     }
 
+    pub fn blocks_completion(&self) -> bool {
+        self.phase() != PrPhase::Merged
+    }
+
     pub fn github(&self) -> Option<&GithubPr> {
         self.publication
             .as_ref()

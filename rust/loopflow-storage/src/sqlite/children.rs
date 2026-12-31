@@ -595,10 +595,16 @@ impl SqliteStore {
             if !eligible.exists(params![id, WorkId::PERSONAL_ROOT_ID])? {
                 continue;
             }
-            let children = preview_children(&mut child_ids, id, &selected, &mut descendants)?;
-            if children.is_empty() {
+            let children = preview_children(&mut child_ids, id, &selected)?;
+            // The write checks for a recent merge before asking about these children.
+            if children.is_empty()
+                || active_task_pr_on(&tx, id)?
+                    .as_ref()
+                    .is_some_and(TaskPr::blocks_completion)
+            {
                 continue;
             }
+            preview_descendants(&mut child_ids, &children, &selected, &mut descendants)?;
             let destination = rehome_destination_in(&tx, id, &selected)?.map(|task| task.id);
             projected.insert(id.clone());
             projected.extend(children.iter().chain(&destination).cloned());
@@ -697,8 +703,10 @@ impl SqliteStore {
         if current != Some(request) {
             return Ok(CompletionSettlement::Superseded);
         }
-        let current_pr = active_task_pr_on(&tx, &task.id)?;
-        if current_pr.is_some_and(|pr| pr.phase() != PrPhase::Merged) {
+        if active_task_pr_on(&tx, &task.id)?
+            .as_ref()
+            .is_some_and(TaskPr::blocks_completion)
+        {
             return Err(StoreError::InvalidAuthority(
                 "Task requires a verified merge".into(),
             ));
@@ -720,7 +728,7 @@ impl SqliteStore {
         Ok(CompletionSettlement::Settled)
     }
 
-    /// Check the choice before PR reconciliation. Repeat under the write lock.
+    /// Check the choice before checking for live work. Repeat under the write lock.
     pub fn check_completion_children(
         &self,
         parent: &WorkId,
@@ -753,7 +761,10 @@ impl SqliteStore {
             }
             _ => {}
         }
-        if active_task_pr_on(&tx, &task.id)?.is_some_and(|pr| pr.phase() != PrPhase::Merged) {
+        if active_task_pr_on(&tx, &task.id)?
+            .as_ref()
+            .is_some_and(TaskPr::blocks_completion)
+        {
             return Err(StoreError::InvalidAuthority(
                 "Task requires a verified merge".into(),
             ));
@@ -2429,7 +2440,6 @@ fn preview_children(
     query: &mut rusqlite::Statement<'_>,
     parent: &WorkId,
     selected: &HashSet<WorkId>,
-    descendants: &mut Vec<WorkId>,
 ) -> StoreResult<Vec<WorkId>> {
     let mut children = Vec::new();
     for id in query.query_map([parent], |row| row.get::<_, WorkId>(0))? {
@@ -2438,11 +2448,21 @@ fn preview_children(
             children.push(id);
         }
     }
-    for id in &children {
-        descendants.push(id.clone());
-        preview_children(query, id, selected, descendants)?;
-    }
     Ok(children)
+}
+
+fn preview_descendants(
+    query: &mut rusqlite::Statement<'_>,
+    children: &[WorkId],
+    selected: &HashSet<WorkId>,
+    descendants: &mut Vec<WorkId>,
+) -> StoreResult<()> {
+    for id in children {
+        descendants.push(id.clone());
+        let next = preview_children(query, id, selected)?;
+        preview_descendants(query, &next, selected, descendants)?;
+    }
+    Ok(())
 }
 
 fn open_descendants_in(conn: &Connection, parent: &WorkId) -> StoreResult<Vec<OpenDescendant>> {
@@ -3094,31 +3114,74 @@ mod completion_tests {
         assert_eq!(moved.rehomed_to.unwrap().id, top.id);
     }
 
-    #[test]
-    fn finish_requires_every_unselected_descendant_to_have_merged() {
+    fn publication(number: u32) -> crate::work::task::PrPublication {
         use crate::work::task::{GithubPr, PrPublication};
+        PrPublication {
+            requested_at: OffsetDateTime::now_utc(),
+            presentation: None,
+            github: Some(GithubPr {
+                number,
+                url: format!("https://example.test/{number}"),
+                head_sha: None,
+            }),
+            merge: None,
+        }
+    }
+
+    fn merge(store: &SqliteStore, task: &Task, number: u32) {
+        let mut pr = crate::test_fixture::task_pr(task.id.clone(), OffsetDateTime::now_utc());
+        pr.publication = Some(publication(number));
+        pr.merge_commit = Some("deadbeef".into());
+        store.insert_task_pr(&pr).unwrap();
+    }
+
+    #[test]
+    fn preview_excludes_a_blocked_subtree_until_the_parent_pr_merges() {
         let dir = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
         let parent = file(&store, None, "Parent");
         let child = file(&store, Some(&parent), "Child");
         let grandchild = file(&store, Some(&child), "Grandchild");
-        let merge = |task: &Task, number| {
-            let now = OffsetDateTime::now_utc();
-            let mut pr = crate::test_fixture::task_pr(task.id.clone(), now);
-            pr.publication = Some(PrPublication {
-                requested_at: now,
-                presentation: None,
-                github: Some(GithubPr {
-                    number,
-                    url: format!("https://example.test/{number}"),
-                    head_sha: None,
-                }),
-                merge: None,
-            });
-            pr.merge_commit = Some("deadbeef".into());
-            store.insert_task_pr(&pr).unwrap();
+        let other = file(&store, None, "No PR");
+        let finished = file(&store, Some(&other), "Merged child");
+        merge(&store, &finished, 1);
+        let mut pr = crate::test_fixture::task_pr(parent.id.clone(), OffsetDateTime::now_utc());
+        store.insert_task_pr(&pr).unwrap();
+        let preview = || {
+            store
+                .completion_preview(std::slice::from_ref(&parent.id))
+                .unwrap()
         };
-        merge(&child, 1);
+        let working = preview();
+        assert!(working.parents.is_empty() && working.descendants.is_empty());
+        assert!(!working.all_merged && !working.open_grandchildren);
+
+        pr.publication = Some(publication(2));
+        store.update_task_pr(&pr).unwrap();
+        let mixed = store
+            .completion_preview(&[parent.id.clone(), other.id.clone()])
+            .unwrap();
+        assert_eq!(mixed.parents.len(), 1);
+        assert_eq!(mixed.parents[0].work.id, other.id);
+        assert_eq!(mixed.descendants, [finished.id]);
+        assert!(mixed.all_merged && !mixed.open_grandchildren);
+
+        pr.merge_commit = Some("deadbeef".into());
+        store.update_task_pr(&pr).unwrap();
+        let merged = preview();
+        assert_eq!(merged.parents[0].work.id, parent.id);
+        assert_eq!(merged.descendants, [child.id, grandchild.id]);
+        assert!(!merged.all_merged && merged.open_grandchildren);
+    }
+
+    #[test]
+    fn finish_requires_every_unselected_descendant_to_have_merged() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
+        let parent = file(&store, None, "Parent");
+        let child = file(&store, Some(&parent), "Child");
+        let grandchild = file(&store, Some(&child), "Grandchild");
+        merge(&store, &child, 1);
         let preview = || {
             store
                 .completion_preview(std::slice::from_ref(&parent.id))
@@ -3133,7 +3196,7 @@ mod completion_tests {
             .unwrap();
         assert_eq!(pruned.descendants, [child.id]);
         assert!(pruned.all_merged && !pruned.open_grandchildren);
-        merge(&grandchild, 2);
+        merge(&store, &grandchild, 2);
         let finish = preview();
         assert!(finish.all_merged && finish.open_grandchildren);
         let settled = store

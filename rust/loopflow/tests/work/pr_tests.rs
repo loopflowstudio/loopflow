@@ -1009,16 +1009,12 @@ fn pushed_task_commit_revokes_auto_before_exposing_the_new_head() {
     assert!(disable < push, "Auto must be revoked before push:\n{log}");
 }
 
-#[test]
-fn task_complete_observes_a_manual_merge_despite_a_warm_open_pr_cache() {
-    let home = tempfile::TempDir::new().expect("temp home");
-    let _env = EnvGuard::with_lf_home(&[("gh", gh_merged_pr_script())], home.path());
-    let repo = TestRepo::new();
+fn warm_open_pr(home: &std::path::Path, repo: &TestRepo) -> support::RegisteredTask {
     let base = repo.head_sha();
     let branch = "jack/task-pr-proof";
     repo.create_branch(branch);
-    point_origin_at_github(&repo);
-    let task = register_task_with_pr(home.path(), repo.path(), branch, &base);
+    point_origin_at_github(repo);
+    let task = register_task_with_pr(home, repo.path(), branch, &base);
     let head = repo.head_sha();
     let now = time::OffsetDateTime::now_utc();
     let mut pr = task.pr.clone();
@@ -1045,6 +1041,122 @@ fn task_complete_observes_a_manual_merge_despite_a_warm_open_pr_cache() {
         .block_on(task.store.update_task_pr(&pr))
         .expect("mark PR as completing");
 
+    task
+}
+
+fn add_open_child(task: &support::RegisteredTask) -> loopflow_model::id::WorkId {
+    let mut child = task.task.clone();
+    child.id = loopflow_model::id::WorkId::new();
+    child.identifier = "INF-124".into();
+    child.tracker_id = None;
+    child.parent_task_id = Some(task.task.id.clone());
+    task.store.sqlite.seed_unplaced_task(&child);
+    child.id
+}
+
+#[test]
+fn task_complete_reports_the_open_pr_before_asking_about_children() {
+    let home = tempfile::tempdir().unwrap();
+    let gh = gh_open_auto_script(home.path().join("gh.log").to_str().unwrap());
+    let _env = EnvGuard::with_lf_home(&[("gh", &gh)], home.path());
+    let repo = TestRepo::new();
+    let task = warm_open_pr(home.path(), &repo);
+    add_open_child(&task);
+
+    let output = Command::new(loopflow_test_support::lf_binary())
+        .current_dir(repo.path())
+        .args(["work", "complete", "INF-123"])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(
+        stderr.contains("cannot complete: its pull request has not merged"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("--children"), "{stderr}");
+    assert!(task
+        .store
+        .sqlite
+        .task_completion_pending(&task.task.id)
+        .unwrap()
+        .is_none());
+}
+
+#[test]
+fn task_complete_keeps_parent_and_children_open_when_github_is_unavailable() {
+    use loopflow_execution::engine::{Error, ErrorCode};
+    let home = tempfile::tempdir().unwrap();
+    let gh = r#"#!/bin/sh
+if [ "$1" = "--version" ]; then exit 0; fi
+echo 'GitHub is unavailable' >&2
+exit 1
+"#;
+    let _env = EnvGuard::with_lf_home(&[("gh", gh)], home.path());
+    let repo = TestRepo::new();
+    let task = warm_open_pr(home.path(), &repo);
+    add_open_child(&task);
+
+    let refusal = task_complete(repo.path(), "INF-123", None, None).unwrap_err();
+    let error = Error::written(&refusal.into());
+    assert_eq!(error.code, ErrorCode::Conflict);
+    assert_eq!(error.data, None);
+    assert!(
+        error.to_string().contains("GitHub is unavailable"),
+        "{error}"
+    );
+    let store = &task.store.sqlite;
+    assert!(!store.task_state(&task.task.id).unwrap().is_terminal());
+    assert_eq!(store.open_task_child_count(&task.task.id).unwrap(), 1);
+    assert!(store
+        .task_completion_pending(&task.task.id)
+        .unwrap()
+        .is_none());
+}
+
+#[test]
+fn task_complete_refreshes_a_parent_pr_before_asking_about_children() {
+    use loopflow_execution::engine::{Error, ErrorCode};
+    let home = tempfile::tempdir().unwrap();
+    let _env = EnvGuard::with_lf_home(&[("gh", gh_merged_pr_script())], home.path());
+    let repo = TestRepo::new();
+    let task = warm_open_pr(home.path(), &repo);
+    let child = add_open_child(&task);
+    let store = &task.store.sqlite;
+    let preview = || {
+        store
+            .completion_preview(std::slice::from_ref(&task.task.id))
+            .unwrap()
+    };
+    assert!(preview().parents.is_empty());
+
+    let refusal = task_complete(repo.path(), "INF-123", None, None).unwrap_err();
+    let error = Error::written(&refusal.into());
+    assert_eq!(error.code, ErrorCode::Conflict);
+    assert_eq!(
+        error.data,
+        Some(serde_json::json!({"reason": "open_children"}))
+    );
+    assert_eq!(
+        store
+            .active_task_pr(&task.task.id)
+            .unwrap()
+            .unwrap()
+            .phase(),
+        PrPhase::Merged
+    );
+    let refreshed = preview();
+    assert_eq!(refreshed.parents[0].work.id, task.task.id);
+    assert_eq!(refreshed.descendants, [child]);
+}
+
+#[test]
+fn task_complete_observes_a_manual_merge_despite_a_warm_open_pr_cache() {
+    let home = tempfile::TempDir::new().expect("temp home");
+    let _env = EnvGuard::with_lf_home(&[("gh", gh_merged_pr_script())], home.path());
+    let repo = TestRepo::new();
+    let task = warm_open_pr(home.path(), &repo);
+    let runtime = tokio::runtime::Runtime::new().unwrap();
     let before = task_status(
         repo.path(),
         Some("INF-123"),

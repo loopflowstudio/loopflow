@@ -3057,6 +3057,49 @@ async fn breakpoint_edges_cover_launch_failure_terminal_auto_race_and_named_rest
 }
 
 #[test]
+fn an_unmerged_parent_refuses_before_checking_any_child_choice() {
+    use loopflow_storage::sqlite::children::{ChildChoice, ChildPolicy};
+    let ledger = crate::journal::TestLedgerGuard::new();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let repo = loopflow_test_support::TestRepo::new();
+    let fixture = runtime.block_on(task_fixture_at("WORK-1", repo.path().to_owned()));
+    std::env::set_var("LF_HOME", fixture._database.path());
+    ledger.set_db_path(fixture.database_path.clone());
+    let id = &fixture.task.id;
+    let store = &fixture.store.sqlite;
+    let mut child = fixture.task.clone();
+    child.id = WorkId::new();
+    child.identifier = "WORK-2".into();
+    child.tracker_id = None;
+    child.parent_task_id = Some(id.clone());
+    store.seed_unplaced_task(&child);
+
+    let stale = ChildChoice {
+        policy: ChildPolicy::Abandon,
+        seen: Some(vec![]),
+    };
+    for choice in [
+        None,
+        Some(stale),
+        Some(ChildChoice::any(ChildPolicy::Rehome)),
+    ] {
+        let refusal =
+            super::task_complete(repo.path(), id.as_str(), None, choice.as_ref()).unwrap_err();
+        let error = crate::engine::Error::written(&refusal.into());
+        assert_eq!(error.code, crate::engine::ErrorCode::Conflict);
+        assert_eq!(error.data, None);
+        assert!(
+            error
+                .to_string()
+                .contains("cannot complete: its pull request has not merged"),
+            "{error}"
+        );
+        assert!(store.task_completion_pending(id).unwrap().is_none());
+        assert_eq!(store.open_task_child_count(id).unwrap(), 1);
+    }
+}
+
+#[test]
 fn a_child_choice_on_an_unmerged_leaf_still_requests_completion() {
     use loopflow_storage::sqlite::children::{ChildChoice, ChildPolicy};
     let ledger = crate::journal::TestLedgerGuard::new();

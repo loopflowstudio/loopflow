@@ -3198,7 +3198,7 @@ mod completion_tests {
         let error = store.complete_task_now(&parent, None, None).unwrap_err();
         assert!(error.to_string().contains(dependent.id.as_str()), "{error}");
         store.complete_task_now(&dependent, None, None).unwrap();
-        assert_eq!(preview().descendants, [child.id.clone()]);
+        assert_eq!(preview().descendants, std::slice::from_ref(&child.id));
         store.complete_task_now(&child, None, None).unwrap();
         store.complete_task_now(&parent, None, None).unwrap();
         assert_eq!(store.active_task_pr(&parent.id).unwrap().unwrap().id, pr.id);

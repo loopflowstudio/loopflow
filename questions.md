@@ -48,3 +48,10 @@ the rendered screenshot.
 `lf work complete P` on a parent with an unmerged PR now prints the PR
 sentence and not the tree with both `--children` choices. The tree shows on
 the next attempt, after the merge. Assumed acceptable: same moot question.
+
+## 4. Retrying a pending leaf after a child arrives
+
+Keep the existing request untouched and refuse the retry as a parent. Check
+for open children in the request transaction before reusing a pending ID.
+The Run end path ignores the return value, and the explicit completion path
+already refused in this case before reaching the transaction.

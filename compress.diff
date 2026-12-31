@@ -1,0 +1,598 @@
+diff --git a/docs/server.md b/docs/server.md
+index 7f140c0e47..1008412701 100644
+--- a/docs/server.md
++++ b/docs/server.md
+@@ -650,18 +650,15 @@ the first occurrence of each ID in request order and skips unknown IDs,
+ ended Work, repositories and the personal root.
+ 
+ The [preview](../rust/loopflow-execution/tests/fixtures/dto/server/work_completion_answer.json)
+-groups open direct children under their selected `parents`. Each group includes
+-the parent `work`, its `children` and the nearest open ancestor outside the
+-selection as `destination` (`null` for top level). Selected children are handled
+-separately. Parents without unselected open children, or with a recorded
+-unmerged active PR, are omitted.
+-
+-- `descendants` lists all open descendants reached from the kept `parents`,
+-  stopping at selected Work.
+-- `all_merged` is true when `descendants` is nonempty and every listed Work has
+-  a recorded merged PR.
+-- `open_grandchildren` is true when `descendants` extends beyond direct
+-  children.
++omits parents whose active PR is recorded as unmerged. Each remaining
++parent with open children outside the selection appears in `parents` with
++its `work`, those direct `children` and the nearest open ancestor outside
++the selection as `destination` (`null` for top level).
++
++- `descendants` lists open descendants of those parents, stopping at selected Work.
++- `all_merged` is true when the list is nonempty and every listed Work has a
++  recorded merged PR.
++- `open_grandchildren` is true when the list extends beyond direct children.
+ 
+ An absent registry gives the same empty lists and false flags as a selection
+ without open children.
+@@ -674,11 +671,10 @@ policy completes merged descendants and abandons the rest. The CLI and iOS
+ send `seen: null` to accept whatever is open. A leaf ignores the choice and
+ can still queue completion while waiting for a merge.
+ 
+-For `work.complete`, the Machine checks the active PR before `children`.
+-It refreshes a published unmerged PR from GitHub and records the result.
+-If the PR is still unmerged or GitHub is unreachable, a parent with open
+-children fails with a plain `conflict` (`data: null`). The Machine leaves the
+-children alone and queues no completion.
++Before checking `children`, `work.complete` refreshes a published unmerged
++PR from GitHub and records the result. If the active PR still blocks
++completion or GitHub is unreachable, a parent with open children returns
++`conflict` (`data: null`). The children stay open and no completion is queued.
+ 
+ The Machine rechecks both the PR and the choice inside the write transaction.
+ A missing choice or an affected ID omitted from `seen` returns
+diff --git a/docs/surfaces.md b/docs/surfaces.md
+index 40587625db..fadc3f7b1b 100644
+--- a/docs/surfaces.md
++++ b/docs/surfaces.md
+@@ -1269,14 +1269,10 @@ settling children.
+ 
+ In the Desktop sidebar or Review’s **Open merged** list, **Complete** checks
+ the Machine for open children. If the check fails, Desktop posts a Notice,
+-keeps the selection and writes nothing. A parent whose recorded PR has not
+-merged is left out of the sheet. If other parents have children outside the
+-selection, one sheet lists them by parent. Your choice applies to the batch.
++keeps the selection and writes nothing.
+ 
+-When Desktop tries to complete a skipped parent, the Machine checks any
+-published PR with GitHub. If the PR is still unmerged, Desktop posts a Notice
+-without asking about that parent’s children. If it merged since the last read,
+-Desktop opens the sheet for any remaining open children.
++One sheet groups children outside the selection by parent. It skips parents
++whose PR is recorded as unmerged. Your choice applies to the batch.
+ 
+ - **Move Children** keeps children and their subtrees open. The button names
+   the nearest open ancestor outside the selection, **Top Level** if there
+@@ -1288,10 +1284,11 @@ Desktop opens the sheet for any remaining open children.
+   The Machine refuses if any descendant it would abandon has live work.
+ - **Cancel** keeps the selection and writes nothing.
+ 
+-Desktop completes selected children first. If a child fails to complete,
+-a new child arrives, or a skipped parent’s PR merged on GitHub, the Machine
+-can refuse the affected parent. Desktop checks those parents again and opens
+-the sheet with the updated list. Earlier completions stand.
++Desktop completes selected children first. For a skipped parent, the Machine
++checks any published PR with GitHub. If it still blocks completion, Desktop
++posts a Notice without asking about children. If the PR just merged, a child
++failed to complete, or a new child arrived, Desktop checks the affected
++parents again and shows any remaining choices. Earlier completions stand.
+ 
+ After a successful batch, the Notice offers **Reopen** for parents whose
+ children moved or ended. **⌘Z** reopens the other Tasks completed in that
+diff --git a/docs/work.md b/docs/work.md
+index a0926a77f8..c319c49723 100644
+--- a/docs/work.md
++++ b/docs/work.md
+@@ -613,11 +613,10 @@ LOO-12 done
+   LOO-16 abandoned: no merged PR
+ ```
+ 
+-If any descendant that `--children abandon` would abandon has live work — a
+-running Flow, headless run, or active turn — the command refuses without
+-writing, names each blocker, and suggests `lf run pause <run-id> --stop` or
+-`--children rehome`. Idle Task conversations waiting at a checkpoint are closed
+-cleanly and do not block.
++If a descendant that would be abandoned has a running Flow, headless run,
++or active turn, the command leaves the tree open. It names each blocker and
++suggests `lf work interrupt <WORK>` or `--children rehome`. Idle Task
++conversations waiting at a checkpoint close cleanly and do not block.
+ 
+ Loopflow Desktop [asks about open children](surfaces.md#changes-show-at-once)
+ once the parent’s PR allows completion. On iOS the same choices appear
+@@ -1605,20 +1604,14 @@ once a PR merges on a Task that stays open (conducting children, or after
+ `lf work reopen`), `lf run <ID> --from <step>` (or `lf submit`) starts
+ the next pass and opens the next PR linked to the same issue.
+ 
+-`lf work complete` updates status only on a leaf Task (or queues completion if
+-the leaf's PR is still open). On a parent with open children, `lf work complete`
+-checks the parent’s PR first. If it remains unmerged, the command refuses
+-without queuing completion. Otherwise bare `lf work complete` lists the open
+-descendants. Pass `--children rehome` to move
+-direct open children up to the nearest open ancestor (or top level) or
+-`--children abandon` to mark merged descendants `done` and abandon the rest
+-(refusing without writing if any descendant it would abandon has a running
+-Flow, headless run, or active turn).
++`lf work complete` can queue completion for a leaf awaiting a merge. For a
++parent with open children, it reports an unmerged PR first. Otherwise the
++bare command lists the open descendants and asks for [a child policy](#finish).
+ `lf work complete --json` carries `children`: each affected child's row, its
+ `outcome` (`done`, `abandoned`, or `rehomed`), and its own `children` (`[]`
+ when none or when `rehomed`). `lf work abandon <WORK>` accepts the same
+ `--children rehome|abandon` and `--reason` flags. See [End Work](#end-work)
+-for checkout cleanup and `--force`, and [Finish](#finish) for reopening.
++for checkout cleanup and `--force`.
+ 
+ **Idempotent creation (`--request-id`).** Scripts and Desktop can pass
+ `--request-id <id>` to `lf work create` so a lost reply never creates a
+diff --git a/rust/loopflow-execution/src/ops/task.rs b/rust/loopflow-execution/src/ops/task.rs
+index d0a76fbc75..ba1119cd15 100644
+--- a/rust/loopflow-execution/src/ops/task.rs
++++ b/rust/loopflow-execution/src/ops/task.rs
+@@ -2450,25 +2450,18 @@ pub fn task_complete(
+             }
+         }
+         if let Some(refusal) = refusal.or_else(|| completion_refusal(pr.as_ref(), &label)) {
+-            if store
++            // Only a leaf can wait for its merge.
++            let Some(request) = store
+                 .sqlite
+-                .open_task_child_count(&task.id)
++                .request_task_completion(&task.id, note)
+                 .map_err(task_error)?
+-                > 0
+-            {
++            else {
+                 return Err(refused(refusal));
+-            }
+-            // A leaf waits for its merge, as a Graph's `end` does.
+-            if let Some(request) = store
++            };
++            store
+                 .sqlite
+-                .request_task_completion(&task.id, note)
+-                .map_err(task_error)?
+-            {
+-                store
+-                    .sqlite
+-                    .fail_task_completion(&task.id, request, &refusal)
+-                    .map_err(task_error)?;
+-            }
++                .fail_task_completion(&task.id, request, &refusal)
++                .map_err(task_error)?;
+             return Err(task_error(refusal));
+         }
+         let open = store
+diff --git a/rust/loopflow-execution/src/ops/task/retirement.rs b/rust/loopflow-execution/src/ops/task/retirement.rs
+index c4c70fd645..2f8abcca49 100644
+--- a/rust/loopflow-execution/src/ops/task/retirement.rs
++++ b/rust/loopflow-execution/src/ops/task/retirement.rs
+@@ -294,7 +294,7 @@ async fn prepare_deletion(
+             "Task delivery branch changed; retained checkout",
+         ));
+     }
+-    if super::completion_refusal(Some(&pr), &task.identifier).is_some() {
++    if pr.blocks_completion() {
+         return Err(task_error("Delivery is unresolved"));
+     }
+     let repo = crate::git::worktrees::main_repo_root(&super::repository_for_task(store, task)?)?;
+diff --git a/rust/loopflow-execution/src/ops/task/tests.rs b/rust/loopflow-execution/src/ops/task/tests.rs
+index 30a5368ee2..ab2e1022ed 100644
+--- a/rust/loopflow-execution/src/ops/task/tests.rs
++++ b/rust/loopflow-execution/src/ops/task/tests.rs
+@@ -3067,12 +3067,7 @@ fn an_unmerged_parent_refuses_before_checking_any_child_choice() {
+     ledger.set_db_path(fixture.database_path.clone());
+     let id = &fixture.task.id;
+     let store = &fixture.store.sqlite;
+-    let mut child = fixture.task.clone();
+-    child.id = WorkId::new();
+-    child.identifier = "WORK-2".into();
+-    child.tracker_id = None;
+-    child.parent_task_id = Some(id.clone());
+-    store.seed_unplaced_task(&child);
++    store.seed_open_child(&fixture.task, "WORK-2");
+ 
+     let stale = ChildChoice {
+         policy: ChildPolicy::Abandon,
+@@ -3115,12 +3110,16 @@ fn a_child_choice_on_an_unmerged_leaf_still_requests_completion() {
+     };
+     let error = super::task_complete(repo.path(), id.as_str(), None, Some(&choice)).unwrap_err();
+     assert!(error.to_string().contains("not merged"), "{error}");
+-    assert!(fixture
+-        .store
+-        .sqlite
+-        .task_completion_pending(id)
+-        .unwrap()
+-        .is_some());
++    let store = &fixture.store.sqlite;
++    let pending = || store.task_completion_pending(id).unwrap();
++    let request = pending().expect("a leaf waits for its merge");
++
++    store.seed_open_child(&fixture.task, "WORK-2");
++    let retry = super::task_complete(repo.path(), id.as_str(), None, Some(&choice)).unwrap_err();
++    let error = crate::engine::Error::written(&retry.into());
++    assert_eq!(error.code, crate::engine::ErrorCode::Conflict);
++    assert_eq!(error.data, None);
++    assert_eq!(pending(), Some(request));
+ }
+ 
+ #[test]
+@@ -3302,12 +3301,10 @@ async fn a_completion_refused_inside_the_transaction_is_a_conflict() {
+         [fixture.task.id.as_str()],
+     )
+     .unwrap();
+-    let mut child = fixture.task.clone();
+-    child.id = WorkId::new();
+-    child.identifier = "RACE-2".into();
+-    child.tracker_id = None;
+-    child.parent_task_id = Some(fixture.task.id.clone());
+-    fixture.store.sqlite.seed_unplaced_task(&child);
++    fixture
++        .store
++        .sqlite
++        .seed_open_child(&fixture.task, "RACE-2");
+     let refused = conflict(complete());
+     assert_eq!(refused.code, crate::engine::ErrorCode::Conflict);
+     assert!(refused.to_string().contains("open children"));
+diff --git a/rust/loopflow-storage/src/sqlite/children.rs b/rust/loopflow-storage/src/sqlite/children.rs
+index bc4cf8a8ea..f1724bb55a 100644
+--- a/rust/loopflow-storage/src/sqlite/children.rs
++++ b/rust/loopflow-storage/src/sqlite/children.rs
+@@ -555,6 +555,7 @@ impl SqliteStore {
+         rows.collect::<rusqlite::Result<_>>().map_err(Into::into)
+     }
+ 
++    /// Create or reuse a request only while the Task is an unfinished leaf.
+     pub fn request_task_completion(
+         &self,
+         task: &WorkId,
+@@ -598,9 +599,7 @@ impl SqliteStore {
+             let children = preview_children(&mut child_ids, id, &selected)?;
+             // The write checks for a recent merge before asking about these children.
+             if children.is_empty()
+-                || active_task_pr_on(&tx, id)?
+-                    .as_ref()
+-                    .is_some_and(TaskPr::blocks_completion)
++                || active_task_pr_on(&tx, id)?.is_some_and(|pr| pr.blocks_completion())
+             {
+                 continue;
+             }
+@@ -703,14 +702,7 @@ impl SqliteStore {
+         if current != Some(request) {
+             return Ok(CompletionSettlement::Superseded);
+         }
+-        if active_task_pr_on(&tx, &task.id)?
+-            .as_ref()
+-            .is_some_and(TaskPr::blocks_completion)
+-        {
+-            return Err(StoreError::InvalidAuthority(
+-                "Task requires a verified merge".into(),
+-            ));
+-        }
++        require_verified_merge(&tx, &task.id)?;
+         if state == TaskState::Abandoned {
+             return Err(StoreError::InvalidData(format!(
+                 "Task {} is abandoned and cannot be completed",
+@@ -761,14 +753,7 @@ impl SqliteStore {
+             }
+             _ => {}
+         }
+-        if active_task_pr_on(&tx, &task.id)?
+-            .as_ref()
+-            .is_some_and(TaskPr::blocks_completion)
+-        {
+-            return Err(StoreError::InvalidAuthority(
+-                "Task requires a verified merge".into(),
+-            ));
+-        }
++        require_verified_merge(&tx, &task.id)?;
+         let open = check_completion_children(&tx, &task.id, children)?;
+         if open && children.is_none() {
+             return Err(StoreError::OpenChildren(format!(
+@@ -2261,6 +2246,15 @@ fn check_completion_children(
+     Ok(open)
+ }
+ 
++fn require_verified_merge(conn: &Connection, task: &WorkId) -> StoreResult<()> {
++    if active_task_pr_on(conn, task)?.is_some_and(|pr| pr.blocks_completion()) {
++        return Err(StoreError::InvalidAuthority(
++            "Task requires a verified merge".into(),
++        ));
++    }
++    Ok(())
++}
++
+ fn completion_request(conn: &Connection, task: &WorkId) -> StoreResult<(Option<i64>, bool)> {
+     Ok(conn.query_row(
+         "SELECT r.completion_request,t.planning_state IS 'completed' FROM tasks t
+@@ -2276,12 +2270,12 @@ pub(super) fn request_completion_in(
+     note: Option<&str>,
+ ) -> StoreResult<Option<i64>> {
+     let (pending, completed) = completion_request(conn, task)?;
+-    if pending.is_some() {
+-        return Ok(pending);
+-    }
+     if completed || open_task_child_count(conn, task)? > 0 {
+         return Ok(None);
+     }
++    if pending.is_some() {
++        return Ok(pending);
++    }
+     let event = TaskEventKind::CompletionRequested {
+         reason: note.map(str::to_string),
+     };
+@@ -2530,6 +2524,18 @@ fn list_tasks_in(
+ 
+ #[cfg(any(test, feature = "test-support"))]
+ impl SqliteStore {
++    pub fn seed_open_child(&self, parent: &Task, identifier: &str) -> WorkId {
++        let child = Task {
++            id: WorkId::new(),
++            identifier: identifier.into(),
++            tracker_id: None,
++            parent_task_id: Some(parent.id.clone()),
++            ..parent.clone()
++        };
++        self.seed_unplaced_task(&child);
++        child.id
++    }
++
+     pub fn seed_unplaced_task(&self, task: &Task) {
+         let mut task = task.clone();
+         task.worktree = None;
+diff --git a/rust/loopflow/tests/work/pr_tests.rs b/rust/loopflow/tests/work/pr_tests.rs
+index 50a327252f..7d90c9dcf9 100644
+--- a/rust/loopflow/tests/work/pr_tests.rs
++++ b/rust/loopflow/tests/work/pr_tests.rs
+@@ -6,6 +6,7 @@ use std::os::unix::fs::PermissionsExt;
+ use std::process::Command;
+ 
+ use loopflow_execution::durable::WorkStatus;
++use loopflow_execution::engine::{Error, ErrorCode};
+ use loopflow_execution::ops::task::{task_complete, task_snapshot, task_status};
+ use loopflow_execution::ops::{
+     commit_workflow, current_pr, CommitOptions, CommitPush, NullProgress, OpsError, PrOptions,
+@@ -1014,10 +1015,10 @@ fn warm_open_pr(home: &std::path::Path, repo: &TestRepo) -> support::RegisteredT
+     let branch = "jack/task-pr-proof";
+     repo.create_branch(branch);
+     point_origin_at_github(repo);
+-    let task = register_task_with_pr(home, repo.path(), branch, &base);
++    let mut task = register_task_with_pr(home, repo.path(), branch, &base);
+     let head = repo.head_sha();
+     let now = time::OffsetDateTime::now_utc();
+-    let mut pr = task.pr.clone();
++    let pr = &mut task.pr;
+     pr.publication = Some(PrPublication {
+         requested_at: now,
+         presentation: Some(reviewer_copy(&head)),
+@@ -1036,24 +1037,10 @@ fn warm_open_pr(home: &std::path::Path, repo: &TestRepo) -> support::RegisteredT
+         checked_at: now,
+         result: GithubObservationResult::Fresh,
+     });
+-    let runtime = tokio::runtime::Runtime::new().expect("task runtime");
+-    runtime
+-        .block_on(task.store.update_task_pr(&pr))
+-        .expect("mark PR as completing");
+-
++    task.store.sqlite.update_task_pr(pr).unwrap();
+     task
+ }
+ 
+-fn add_open_child(task: &support::RegisteredTask) -> loopflow_model::id::WorkId {
+-    let mut child = task.task.clone();
+-    child.id = loopflow_model::id::WorkId::new();
+-    child.identifier = "INF-124".into();
+-    child.tracker_id = None;
+-    child.parent_task_id = Some(task.task.id.clone());
+-    task.store.sqlite.seed_unplaced_task(&child);
+-    child.id
+-}
+-
+ #[test]
+ fn task_complete_reports_the_open_pr_before_asking_about_children() {
+     let home = tempfile::tempdir().unwrap();
+@@ -1061,7 +1048,7 @@ fn task_complete_reports_the_open_pr_before_asking_about_children() {
+     let _env = EnvGuard::with_lf_home(&[("gh", &gh)], home.path());
+     let repo = TestRepo::new();
+     let task = warm_open_pr(home.path(), &repo);
+-    add_open_child(&task);
++    task.store.sqlite.seed_open_child(&task.task, "INF-124");
+ 
+     let output = Command::new(loopflow_test_support::lf_binary())
+         .current_dir(repo.path())
+@@ -1085,7 +1072,6 @@ fn task_complete_reports_the_open_pr_before_asking_about_children() {
+ 
+ #[test]
+ fn task_complete_keeps_parent_and_children_open_when_github_is_unavailable() {
+-    use loopflow_execution::engine::{Error, ErrorCode};
+     let home = tempfile::tempdir().unwrap();
+     let gh = r#"#!/bin/sh
+ if [ "$1" = "--version" ]; then exit 0; fi
+@@ -1095,7 +1081,7 @@ exit 1
+     let _env = EnvGuard::with_lf_home(&[("gh", gh)], home.path());
+     let repo = TestRepo::new();
+     let task = warm_open_pr(home.path(), &repo);
+-    add_open_child(&task);
++    task.store.sqlite.seed_open_child(&task.task, "INF-124");
+ 
+     let refusal = task_complete(repo.path(), "INF-123", None, None).unwrap_err();
+     let error = Error::written(&refusal.into());
+@@ -1116,13 +1102,12 @@ exit 1
+ 
+ #[test]
+ fn task_complete_refreshes_a_parent_pr_before_asking_about_children() {
+-    use loopflow_execution::engine::{Error, ErrorCode};
+     let home = tempfile::tempdir().unwrap();
+     let _env = EnvGuard::with_lf_home(&[("gh", gh_merged_pr_script())], home.path());
+     let repo = TestRepo::new();
+     let task = warm_open_pr(home.path(), &repo);
+-    let child = add_open_child(&task);
+     let store = &task.store.sqlite;
++    let child = store.seed_open_child(&task.task, "INF-124");
+     let preview = || {
+         store
+             .completion_preview(std::slice::from_ref(&task.task.id))
+@@ -1156,7 +1141,7 @@ fn task_complete_observes_a_manual_merge_despite_a_warm_open_pr_cache() {
+     let _env = EnvGuard::with_lf_home(&[("gh", gh_merged_pr_script())], home.path());
+     let repo = TestRepo::new();
+     let task = warm_open_pr(home.path(), &repo);
+-    let runtime = tokio::runtime::Runtime::new().unwrap();
++    let store = &task.store.sqlite;
+     let before = task_status(
+         repo.path(),
+         Some("INF-123"),
+@@ -1167,8 +1152,8 @@ fn task_complete_observes_a_manual_merge_despite_a_warm_open_pr_cache() {
+     .expect("execution");
+     assert!(!before.status.is_terminal());
+     assert_eq!(
+-        runtime
+-            .block_on(task.store.active_task_pr(&task.task.id))
++        store
++            .active_task_pr(&task.task.id)
+             .unwrap()
+             .unwrap()
+             .phase(),
+@@ -1177,12 +1162,10 @@ fn task_complete_observes_a_manual_merge_despite_a_warm_open_pr_cache() {
+ 
+     task_complete(repo.path(), "INF-123", None, None).expect("complete hand-merged Task");
+     assert_eq!(
+-        task.store.sqlite.task_state(&task.task.id).unwrap(),
++        store.task_state(&task.task.id).unwrap(),
+         loopflow_execution::durable::TaskState::Done
+     );
+-    let prs = runtime
+-        .block_on(task.store.task_prs(&task.task.id))
+-        .expect("read completing PR");
++    let prs = store.task_prs(&task.task.id).expect("read completing PR");
+     assert_eq!(prs.len(), 1);
+     assert_eq!(prs[0].phase(), PrPhase::Merged);
+ }
+diff --git a/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift b/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift
+index 1c788c563b..dd6df0c099 100644
+--- a/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift
++++ b/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift
+@@ -453,9 +453,9 @@ struct OffscreenSnapshotHarnessTests {
+                 let task = try #require(tree.workID(for: window.canvas))
+                 let transport = try #require(window.store.transport as? WorkFixtureTransport)
+                 if surface.scene == .workNoticeParentPr {
+-                    await transport.setUnmerged([task])
++                    await transport.setPR(.open, for: [task])
+                 } else if surface.scene == .completeChildrenFinish {
+-                    await transport.setMerged(tree.children(of: task).map(\.id))
++                    await transport.setPR(.merged, for: tree.children(of: task).map(\.id))
+                 }
+                 if surface.scene == .completeChildrenBatch {
+                     let connections = try #require(tree.scopeParent(of: task))
+diff --git a/swift/LoopflowTests/WorkDesktopNavigationTests.swift b/swift/LoopflowTests/WorkDesktopNavigationTests.swift
+index 34a7f46e4f..4dd70580eb 100644
+--- a/swift/LoopflowTests/WorkDesktopNavigationTests.swift
++++ b/swift/LoopflowTests/WorkDesktopNavigationTests.swift
+@@ -1033,7 +1033,7 @@ struct WorkDesktopNavigationTests {
+         try await withLiveFixture(WorkFixtureTransport(workCount: 7, branchSize: 1)) { window, fixture in
+             let tree = window.store.projection
+             let parent = try #require(tree.catalog.first { $0.work.shortName == "fixture-4" }?.id)
+-            await fixture.setUnmerged([parent])
++            await fixture.setPR(.open, for: [parent])
+             window.setScope(tree.scopeParent(of: parent))
+             window.selectSidebarWork(parent, ordered: window.sidebarEntries.map(\.id), extending: false, toggling: true)
+             await window.triage(.complete, works: window.sidebarSelection)
+@@ -1051,10 +1051,10 @@ struct WorkDesktopNavigationTests {
+             let tree = window.store.projection
+             let parent = try #require(tree.catalog.first { $0.work.shortName == "fixture-4" }?.id)
+             let child = try #require(tree.children(of: parent).first?.id)
+-            await fixture.setUnmerged([parent])
++            await fixture.setPR(.open, for: [parent])
+             #expect(try await fixture.completionPreview([parent]).parents.isEmpty)
+             await fixture.handleTriageWrites { [weak fixture] _, _ in
+-                await fixture?.setUnmerged([])
++                await fixture?.setPR(.merged, for: [parent])
+                 throw Self.openChildren
+             }
+             await window.triage(.complete, works: [parent])
+@@ -1071,7 +1071,7 @@ struct WorkDesktopNavigationTests {
+             let tree = window.store.projection
+             let blocked = try #require(tree.catalog.first { $0.work.shortName == "fixture-4" }?.id)
+             let other = try #require(tree.catalog.first { $0.work.shortName == "fixture-6" }?.id)
+-            await fixture.setUnmerged([blocked])
++            await fixture.setPR(.open, for: [blocked])
+             await window.triage(.complete, works: [blocked, other])
+             let question = try #require(window.completing)
+             #expect(question.preview.parents.map(\.work.id) == [other])
+@@ -1223,7 +1223,7 @@ struct WorkDesktopNavigationTests {
+             let child = try #require(tree.children(of: parent).first?.id)
+             let leaf = try #require(tree.catalog.first { $0.work.shortName == "fixture-6" }?.id)
+             let arriving = try #require(tree.catalog.first { $0.work.shortName == "fixture-7" }?.id)
+-            await fixture.setMerged([child])
++            await fixture.setPR(.merged, for: [child])
+             await window.triage(.complete, works: [parent, leaf])
+             let original = try #require(window.completing)
+             #expect(original.preview.allMerged)
+diff --git a/swift/LoopflowTests/WorkFixtureTransport.swift b/swift/LoopflowTests/WorkFixtureTransport.swift
+index 7c7ff5ea96..2669aba72e 100644
+--- a/swift/LoopflowTests/WorkFixtureTransport.swift
++++ b/swift/LoopflowTests/WorkFixtureTransport.swift
+@@ -359,11 +359,16 @@ actor WorkFixtureTransport: WorkTransport {
+ 
+     func pauseWork(_ work: WorkId, run: RunId) async throws { try await recordTriage("pause", work) }
+ 
+-    private var merged: Set<WorkId> = []
+-    private var unmerged: Set<WorkId> = []
++    private var prPhases: [WorkId: PrPhase] = [:]
+ 
+-    func setMerged(_ ids: [WorkId]) { merged = Set(ids) }
+-    func setUnmerged(_ ids: [WorkId]) { unmerged = Set(ids) }
++    func setPR(_ phase: PrPhase, for ids: [WorkId]) {
++        for id in ids { prPhases[id] = phase }
++    }
++
++    private func hasUnmergedPR(_ work: WorkId) -> Bool {
++        guard let phase = prPhases[work] else { return false }
++        return phase != .merged
++    }
+ 
+     func completionPreview(_ selection: [WorkId]) throws -> CompletionPreview {
+         if let error = failures[.completion] { throw error }
+@@ -379,7 +384,7 @@ actor WorkFixtureTransport: WorkTransport {
+             children(work.id).forEach(visit)
+         }
+         var parents: [CompletionParent] = []
+-        for id in selection where !unmerged.contains(id) {
++        for id in selection where !hasUnmergedPR(id) {
+             let direct = children(id)
+             guard let parent = tree.works[id], parent.isOpen, !direct.isEmpty else { continue }
+             direct.forEach(visit)
+@@ -387,7 +392,7 @@ actor WorkFixtureTransport: WorkTransport {
+             parents.append(CompletionParent(work: parent, children: direct, destination: destination))
+         }
+         return CompletionPreview(parents: parents, descendants: descendants,
+-                                 allMerged: !descendants.isEmpty && merged.isSuperset(of: descendants),
++                                 allMerged: !descendants.isEmpty && descendants.allSatisfy { prPhases[$0] == .merged },
+                                  openGrandchildren: descendants.count > parents.flatMap(\.children).count)
+     }
+ 
+@@ -430,7 +435,7 @@ actor WorkFixtureTransport: WorkTransport {
+ 
+     private func recordTriage(_ action: String, _ work: WorkId, children: TaskChildChoice? = nil) async throws {
+         try await triageWrite?(action, work)
+-        if action == "complete", unmerged.contains(work), let parent = works[work] {
++        if action == "complete", hasUnmergedPR(work), let parent = works[work] {
+             let sentence = "Task \(parent.displayName) cannot complete: its pull request has not merged; merge it or abandon the Task"
+             throw ServerError(code: "conflict", failure: .sentence(sentence), data: .null)
+         }
+diff --git a/swift/LoopflowTests/WorkReviewTests.swift b/swift/LoopflowTests/WorkReviewTests.swift
+index 05888b6b61..468e0306d8 100644
+--- a/swift/LoopflowTests/WorkReviewTests.swift
++++ b/swift/LoopflowTests/WorkReviewTests.swift
+@@ -767,7 +767,7 @@ struct WorkReviewTests {
+             let item = try #require(sample.landed.first)
+             let wave = try #require(item.parentId)
+             let child = try #require(window.store.projection.catalog.first { $0.work.title == "Retain queued drafts" }?.id)
+-            if merged { await transport.setMerged([child]) }
++            if merged { await transport.setPR(.merged, for: [child]) }
+             try await transport.moveWork(child, to: item.workId)
+             try await awaitWorkChange { window.store.projection.hasOpenChildren(item.workId) }
+             await transport.onReview { _, _, _ in sample }

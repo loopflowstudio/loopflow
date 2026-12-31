@@ -1,0 +1,15 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a2db7a-surface-parent-pr/rust/loopflow-definitions)
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a2db7a-surface-parent-pr/rust/loopflow-storage)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a2db7a-surface-parent-pr/rust/loopflow-execution)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 21.39s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-a875ce42a99a1668)
+
+running 4 tests
+test ops::task::tests::a_completion_refused_inside_the_transaction_is_a_conflict ... ok
+test ops::task::tests::a_child_choice_on_an_unmerged_leaf_still_requests_completion ... ok
+test ops::task::tests::an_unmerged_parent_refuses_before_checking_any_child_choice ... ok
+test ops::task::retirement::tests::retirement_sweep_preserves_deleted_tasks_open_delivery ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 2083 filtered out; finished in 0.94s
+

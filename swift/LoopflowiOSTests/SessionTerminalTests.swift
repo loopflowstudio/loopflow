@@ -68,7 +68,7 @@ final class SessionTerminalTests: XCTestCase {
         let link = TerminalLink(client: client, work: work, target: .session(try XCTUnwrap(work.primarySession)))
         defer { link.close() }
         link.fit(columns: 46, rows: 40)
-        try await until { carrier.waiting }
+        try await Self.until { carrier.waiting }
         link.close()
         XCTAssertTrue(carrier.closed)
     }
@@ -117,9 +117,9 @@ final class SessionTerminalTests: XCTestCase {
         var links: [TerminalHyperlink] = []
         controller.onLink = { links.append($0) }
         controller.terminal.feed(Data((0..<200).map { "https://example.org/\($0)\r\n\r\n" }.joined().utf8))
-        try await until { scroll.contentOffset.y > 0 }
+        try await Self.until { scroll.contentOffset.y > 0 }
         controller.terminal.scroll(toRow: 40)
-        try await until { abs(scroll.contentOffset.y - 40 * controller.terminal.rowHeight) < 1 }
+        try await Self.until { abs(scroll.contentOffset.y - 40 * controller.terminal.rowHeight) < 1 }
         tap(controller, row: 2)
         tap(controller, row: 3)
         XCTAssertEqual(links, Array(repeating: .init(target: "https://example.org/21"), count: 2))
@@ -169,18 +169,18 @@ final class SessionTerminalTests: XCTestCase {
         let directory = "/checkout/loo-1/swift"
         let report = Data("\u{1b}]7;file://remote.example\(directory)\u{7}".utf8)
         surface.feed(report)
-        try await until { surface.reportedDirectory == directory }
+        try await Self.until { surface.reportedDirectory == directory }
         surface.feed(Data("\u{1b}]7;\u{7}".utf8))
-        try await until { surface.reportedDirectory == nil }
+        try await Self.until { surface.reportedDirectory == nil }
         surface.feed(report)
-        try await until { surface.reportedDirectory == directory }
+        try await Self.until { surface.reportedDirectory == directory }
         surface.feed(report) // Still queued when the snapshot replaces the screen.
         controller.link.render?(Data(), true)
         XCTAssertNil(surface.reportedDirectory)
         ghostty_app_tick(try XCTUnwrap(GhosttyRuntime.shared.app))
         XCTAssertNil(surface.reportedDirectory)
         controller.link.render?(report, true)
-        try await until { surface.reportedDirectory == directory }
+        try await Self.until { surface.reportedDirectory == directory }
         surface.close()
         XCTAssertNil(surface.reportedDirectory)
     }
@@ -200,15 +200,15 @@ final class SessionTerminalTests: XCTestCase {
             defer { workspace.terminal.close(); root.feed.stop() }
             let view = root.environment(\.scenePhase, .active)
             try await capture(view, name: "terminal-\(subdir)-\(target)") { window in
-                try await self.until { carrier.waiting }
+                try await Self.until { carrier.waiting }
                 try carrier.attach()
-                try await self.until { workspace.terminal.link?.state == .live }
+                try await Self.until { workspace.terminal.link?.state == .live }
                 let surface = try await Self.mounted(GhosttySurfaceView.self, in: window)
                 let controller = try XCTUnwrap(surface.superview?.next as? SessionTerminalController)
                 let directory = "/checkout/loo-1/\(subdir)"
                 surface.feed(Data("\u{1b}]7;kitty-shell-cwd://remote.example\(directory)\u{7}\u{1b}[5;1H\(target)".utf8))
                 surface.prepareFrame()
-                try await self.until { surface.reportedDirectory == directory }
+                try await Self.until { surface.reportedDirectory == directory }
                 if panel == .chat {
                     let model = try XCTUnwrap(controller.chatModel)
                     let tool = ChatItem(key: .init(sourceGen: "test", recordLocator: "1", partOrdinal: 0),
@@ -226,8 +226,8 @@ final class SessionTerminalTests: XCTestCase {
                     XCTAssertNil(workspace.sheet.top)
                     return
                 }
-                try await self.until { workspace.sheet.top == destination }
-                try await self.until {
+                try await Self.until { workspace.sheet.top == destination }
+                try await Self.until {
                     guard let sheet = window.rootViewController?.presentedViewController else { return false }
                     return workspace.terminal.link == nil && sheet.transitionCoordinator == nil
                 }
@@ -251,9 +251,9 @@ final class SessionTerminalTests: XCTestCase {
                     .environment(\.colorScheme, theme.colorScheme).environment(\.palette, theme.palette)
                     .environment(\.openURL, OpenURLAction { opened = $0; return .handled })
                 try await capture(view, name: "terminal-\(scene.rawValue)-\(theme.name)", width: 375) { window in
-                    try await self.until { carrier.waiting }
+                    try await Self.until { carrier.waiting }
                     try carrier.attach()
-                    try await self.until { workspace.terminal.link?.state == .live }
+                    try await Self.until { workspace.terminal.link?.state == .live }
                     let surface = try await Self.mounted(GhosttySurfaceView.self, in: window)
                     let controller = try XCTUnwrap(surface.superview?.next as? SessionTerminalController)
                     let pr = "github.com/loopflowstudio/loopflow/pull/2252"
@@ -277,12 +277,12 @@ final class SessionTerminalTests: XCTestCase {
                     case .file:
                         self.tap(controller, row: 8)
                         XCTAssertEqual(workspace.sheet.top, .fileReference(.init(path: "AGENTS.md", line: 12)))
-                        try await self.until { workspace.sheet.top == .file(path: "AGENTS.md", line: 12) }
-                        try await self.until { workspace.terminal.link == nil }
+                        try await Self.until { workspace.sheet.top == .file(path: "AGENTS.md", line: 12) }
+                        try await Self.until { workspace.terminal.link == nil }
                         try await Self.until { await server.fileReads.contains { $0.path == "AGENTS.md" } }
                     case .diff:
                         self.tap(controller, row: 10)
-                        try await self.until { workspace.sheet.top == .diff(path: "src/changed.swift", line: 42) }
+                        try await Self.until { workspace.sheet.top == .diff(path: "src/changed.swift", line: 42) }
                     }
                     try await Self.until {
                         guard let sheet = window.rootViewController?.presentedViewController else { return false }
@@ -300,15 +300,15 @@ final class SessionTerminalTests: XCTestCase {
         let session = try XCTUnwrap(workspace.work.primarySession)
         let link = try XCTUnwrap(workspace.terminal.link)
         try await ViewHosting.host(root.environment(\.scenePhase, .active)) {
-            try await self.until { carrier.waiting }
+            try await Self.until { carrier.waiting }
             try carrier.attach()
-            try await self.until { link.state == .live }
+            try await Self.until { link.state == .live }
             let original = "Check the last command"
             link.replies.edit(original, for: .session(session))
             XCTAssertTrue(link.reply(original, bracketed: false))
-            try await self.until { carrier.stalled }
+            try await Self.until { carrier.stalled }
             workspace.sheet.present(.headlessSessions)
-            try await self.until { workspace.terminal.link == nil }
+            try await Self.until { workspace.terminal.link == nil }
             workspace.sheet.dismissAll()
             let copy = try workspace.inspect().find(TerminalRecoveryView.self)
             XCTAssertNoThrow(try copy.find(text: original))
@@ -330,7 +330,7 @@ final class SessionTerminalTests: XCTestCase {
         let view = TerminalView(link: link, replyTitle: { _ in MetaText("Session") },
                                 openLink: { _ in }, showChanges: {})
         try await capture(view, name: "terminal-reply") { window in
-            try await self.until { carrier.waiting }
+            try await Self.until { carrier.waiting }
             try carrier.attach()
 
             let reply = try await Self.mounted(UITextView.self, in: window) { $0.isEditable }
@@ -338,7 +338,7 @@ final class SessionTerminalTests: XCTestCase {
             assertTyping(reply, .literal)
 
             reply.insertText("lf status")
-            try await self.until { link.replies.draft(for: .session(session)) == "lf status" }
+            try await Self.until { link.replies.draft(for: .session(session)) == "lf status" }
         }
     }
 
@@ -349,9 +349,9 @@ final class SessionTerminalTests: XCTestCase {
         let link = TerminalLink(client: client, work: work, target: .session(session))
         defer { link.close() }
         link.fit(columns: 46, rows: 40)
-        try await until { carrier.waiting }
+        try await Self.until { carrier.waiting }
         try carrier.attach()
-        try await until { link.state == .live }
+        try await Self.until { link.state == .live }
         let view = TerminalView(link: link, replyTitle: { _ in MetaText("Session") },
                                 openLink: { _ in }, showChanges: {})
         let text = "Check the changed files"
@@ -371,9 +371,9 @@ final class SessionTerminalTests: XCTestCase {
         XCTAssertNil(link.replies.warning)
         XCTAssertTrue(link.reply(text, bracketed: false))
         XCTAssertEqual(try view.inspect().find(ViewType.TextField.self).input(), "")
-        try await until { carrier.stalled }
+        try await Self.until { carrier.stalled }
         carrier.close()
-        try await until { if case .disconnected = link.state { return true }; return false }
+        try await Self.until { if case .disconnected = link.state { return true }; return false }
         XCTAssertNoThrow(try view.inspect().find(text: text))
         try view.inspect().find(button: "Dismiss").tap()
         XCTAssertTrue(link.replies.uncertain.isEmpty)
@@ -392,9 +392,9 @@ final class SessionTerminalTests: XCTestCase {
             let controller = SessionTerminalController(link: link)
             defer { link.close(); controller.terminal.close() }
             link.fit(columns: 46, rows: 40)
-            try await until { carrier.waiting }
+            try await Self.until { carrier.waiting }
             try carrier.attach()
-            try await until { link.state == .live }
+            try await Self.until { link.state == .live }
             let original = "one\ntwo\u{1b}"
             link.replies.edit(original, for: .session(session))
             XCTAssertFalse(TerminalActions().reply(original))
@@ -404,7 +404,7 @@ final class SessionTerminalTests: XCTestCase {
             XCTAssertEqual(link.replies.draft(for: .session(session)), "")
             XCTAssertTrue(link.replies.uncertain.isEmpty)
             link.replies.edit("next", for: .session(session))
-            try await until { carrier.stalled || carrier.written == 1 }
+            try await Self.until { carrier.stalled || carrier.written == 1 }
             link.close()
             XCTAssertFalse(controller.reply("next"))
             XCTAssertEqual(link.replies.uncertain.map(\.text), [original])
@@ -433,16 +433,8 @@ final class SessionTerminalTests: XCTestCase {
         let feed = WorkFeed(client: client)
         addTeardownBlock { @MainActor in try feed.forget() }
         await feed.start()
-        try await until { feed.loaded }
+        try await Self.until { feed.loaded }
         return (server, feed, MobileWork(try XCTUnwrap(feed.shown(in: WorkId(HeldServer.repository)).rows.first)))
-    }
-
-    private func until(_ condition: () -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(5)
-        while !condition() {
-            guard ContinuousClock.now < deadline else { throw RegistryQueryError("The terminal fixture did not respond") }
-            try await Task.sleep(for: .milliseconds(10))
-        }
     }
 
     private final class HeldTerminal: TerminalCarrier {

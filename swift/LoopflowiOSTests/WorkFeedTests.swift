@@ -799,14 +799,6 @@ final class WorkFeedTests: XCTestCase {
         feed.shown(in: WorkId(HeldServer.repository)).rows.compactMap(\.identifier)
     }
 
-    private func until(_ condition: () async -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while await !condition() {
-            guard ContinuousClock.now < deadline else { return XCTFail("condition did not hold in time") }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-    }
-
     func testReplacementRetiresSuspendedWritersAndDependentUndoBeforeReadingThePairing() async throws {
         let id = "home_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: id)
@@ -820,10 +812,10 @@ final class WorkFeedTests: XCTestCase {
         let chat = feed.sessionChats.stream(for: "session", work: work)
         let preview = feed.sessionChats.preview(for: "preview", on: id)
         await feed.start()
-        try await until { feed.loaded }
+        try await Self.until { feed.loaded }
         feed.complete(try XCTUnwrap(feed.row(work)))
         feed.notices.current?.action?.perform()
-        try await until { await server.writes.count == 1 }
+        try await Self.until { await server.writes.count == 1 }
         chat.model.draft = "draft"
         feed.reviewQueues[work].items.append(ReviewComment(pagePath: "study.html", reference: "Check retry"))
         chat.suspend()
@@ -865,7 +857,7 @@ final class WorkFeedTests: XCTestCase {
         preview.resume()
         XCTAssertNil(preview.model.awaitingFirstLive)
         await feed.start()
-        try await until { await link.isClosed }
+        try await Self.until { await link.isClosed }
         XCTAssertFalse(feed.loaded)
         XCTAssertThrowsError(try feed.forget(), "A retired feed no longer owns these files")
         let cache = SessionTranscriptCache(machineID: id)
@@ -900,7 +892,7 @@ final class WorkFeedTests: XCTestCase {
         }
         other.save(Data("keep".utf8), .works)
         await feed.start()
-        try await until { feed.loaded }
+        try await Self.until { feed.loaded }
         let saved = SavedReadings(machine: id)
         XCTAssertNotNil(saved.load(.works))
         let chat = feed.sessionChats.stream(for: "session", work: WorkId(HeldServer.task(1)))
@@ -954,10 +946,10 @@ final class WorkFeedTests: XCTestCase {
         defer { try? feed.forget() }
         let watch = Task { await feed.ready.follow(client) }
         let work = WorkId(HeldServer.task(1))
-        try await until { feed.ready.readyTarget(for: work) != nil }
+        try await Self.until { feed.ready.readyTarget(for: work) != nil }
         let target = try XCTUnwrap(feed.ready.readyTarget(for: work))
         await feed.ready.answer("continue", at: target)
-        try await until { feed.ready.receipt(for: target)?.canSubmit == true }
+        try await Self.until { feed.ready.receipt(for: target)?.canSubmit == true }
         watch.cancel()
         await watch.value
         feed.stop()
@@ -979,7 +971,7 @@ final class WorkFeedTests: XCTestCase {
         let receipt = try XCTUnwrap(reopened.ready.receipt(for: target))
         XCTAssertEqual(receipt.state, .unconfirmed("continue"))
         await reopened.start()
-        try await until { !receipt.isPending }
+        try await Self.until { !receipt.isPending }
         guard case .recorded(let answer) = receipt.state else { return XCTFail("Expected the recorded answer") }
         XCTAssertEqual(answer.answeredValue, "hold")
         let writes = await returned.checkpointWrites
@@ -994,7 +986,7 @@ final class WorkFeedTests: XCTestCase {
         let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
-        try await until { feed.loaded }
+        try await Self.until { feed.loaded }
         let work = WorkId(HeldServer.task(1))
         let row = try XCTUnwrap(feed.row(work))
         let run = try XCTUnwrap(row.runningRun)
@@ -1017,7 +1009,7 @@ final class WorkFeedTests: XCTestCase {
         let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
-        try await until { identifiers(feed).count == 3 }
+        try await Self.until { identifiers(feed).count == 3 }
         let subscribed = await server.subscriptions
         XCTAssertEqual(Set(subscribed), ["work.ls", "machines.state"])
         await server.refuse("land is still finishing")
@@ -1029,7 +1021,7 @@ final class WorkFeedTests: XCTestCase {
         let agents = feed.shown(in: nil).agents
         XCTAssertEqual(agents.map(\.identifier), ["LOO-1", "LOO-2", "LOO-3"])
         XCTAssertNil(agents.last?.primarySession)
-        try await until { feed.notices.current != nil }
+        try await Self.until { feed.notices.current != nil }
         XCTAssertEqual(feed.shown(in: WorkId(HeldServer.repository)).rows[1].status?.word, "Stopped")
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"])
     }
@@ -1042,7 +1034,7 @@ final class WorkFeedTests: XCTestCase {
         let repo = WorkId(HeldServer.repository)
         let work = WorkId(HeldServer.task(1))
         await feed.start()
-        try await until { !feed.liveMachines.isEmpty }
+        try await Self.until { !feed.liveMachines.isEmpty }
         let firstLink = try XCTUnwrap(feed.currentReadingLink)
         let live = try XCTUnwrap(feed.tree)
         let checkpoints = live.reviewCheckpoints(in: repo)
@@ -1124,7 +1116,7 @@ final class WorkFeedTests: XCTestCase {
         let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
-        try await until { feed.liveMachines.contains("mini") }
+        try await Self.until { feed.liveMachines.contains("mini") }
         let repo = WorkId(HeldServer.repository)
         let query = feed.client.query
         func load(_ checkpoints: ReviewCheckpoints) async -> ReviewContents {
@@ -1141,7 +1133,7 @@ final class WorkFeedTests: XCTestCase {
         XCTAssertEqual(both.waiting, Set(pages))
 
         await server.setPeerOnline(false)
-        try await until { feed.liveMachines == [feed.client.machineID] }
+        try await Self.until { feed.liveMachines == [feed.client.machineID] }
         let local = try XCTUnwrap(feed.tree).reviewCheckpoints(in: repo)
         XCTAssertEqual(local.waiting, [try XCTUnwrap(pages.first)])
         review.apply(await load(local), appending: false)
@@ -1156,26 +1148,26 @@ final class WorkFeedTests: XCTestCase {
         defer { try? feed.forget() }
         let machine = feed.client.machineID
         await feed.start()
-        try await until { feed.liveMachines == [machine] }
+        try await Self.until { feed.liveMachines == [machine] }
         let tree = try XCTUnwrap(feed.tree)
 
         await server.showArchive(foundAt: [], source: .unavailable)
         await feed.refresh()
-        try await until { feed.failed }
+        try await Self.until { feed.failed }
         XCTAssertTrue(feed.liveMachines.isEmpty)
         XCTAssertEqual(feed.tree, tree.cached)
         XCTAssertTrue(feed.shown(in: nil).agents.isEmpty)
 
         await server.showArchive(foundAt: ["/src/moved"], source: .cached)
         await feed.refresh()
-        try await until { !feed.failed }
+        try await Self.until { !feed.failed }
         XCTAssertNotNil(feed.currentReadingLink)
         XCTAssertTrue(feed.liveMachines.isEmpty)
         XCTAssertEqual(feed.machines[machine]?.registration(WorkId(HeldServer.archive))?.foundAt, ["/src/moved"])
 
         await server.showArchive(foundAt: ["/src/moved"], source: .live)
         await feed.refresh()
-        try await until { feed.liveMachines == [machine] }
+        try await Self.until { feed.liveMachines == [machine] }
         XCTAssertFalse(feed.shown(in: nil).agents.isEmpty)
         feed.pendingChanges.linkLost()
         XCTAssertEqual(feed.machines[machine]?.registration(WorkId(HeldServer.archive))?.foundAt, ["/src/moved"])
@@ -1187,12 +1179,12 @@ final class WorkFeedTests: XCTestCase {
         let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
-        try await until { feed.loaded }
+        try await Self.until { feed.loaded }
         let work = WorkId(HeldServer.task(4))
         let archived = MobileWorkRow(id: work, identifier: "LOO-4", title: "Archived study")
         await server.refuseNextLaunch(on: "mini")
         feed.change(.runContinue(work: work), for: archived, verb: "started")
-        try await until { !feed.pendingChanges.hasPendingRunControl(for: work) }
+        try await Self.until { !feed.pendingChanges.hasPendingRunControl(for: work) }
         XCTAssertNil(feed.notices.current)
 
         func callout() throws -> MissingCheckoutCallout { try XCTUnwrap(feed.checkoutCallout(for: work)) }
@@ -1211,16 +1203,16 @@ final class WorkFeedTests: XCTestCase {
         let archive = WorkId(HeldServer.archive)
         await server.showArchive(foundAt: paths, source: .peer)
         await feed.refresh()
-        try await until {
+        try await Self.until {
             feed.liveMachines == ["mini"] && feed.machines["mini"]?.registration(archive)?.foundAt == paths
         }
         try live.tap()
         let choices = try callout().inspect().findAll(ViewType.Button.self) { try $0.labelView().text().string() == "Reconnect" }
         XCTAssertEqual(choices.count, paths.count)
         try XCTUnwrap(choices.dropFirst().first).tap()
-        try await until { await server.heldWrites.count == 1 }
+        try await Self.until { await server.heldWrites.count == 1 }
         try await server.acceptNextWrite()
-        try await until { feed.checkoutCallout(for: work) == nil }
+        try await Self.until { feed.checkoutCallout(for: work) == nil }
         XCTAssertEqual(feed.notices.current?.text, "Reconnected archive")
         let commands = await server.commands
         XCTAssertEqual(commands.count, 2)
@@ -1240,7 +1232,7 @@ final class WorkFeedTests: XCTestCase {
         try root.inspect().find(button: "Work").tap()
         defer { try? feed.forget() }
         await feed.start()
-        try await until { feed.loaded }
+        try await Self.until { feed.loaded }
         let row = try XCTUnwrap(feed.shown(in: WorkId(HeldServer.repository)).rows.first)
         XCTAssertEqual(feed.shown(in: nil).rows.map(\.id), [WorkId(HeldServer.repository)])
         XCTAssertTrue(feed.shown(in: WorkId("other-repository")).rows.isEmpty)
@@ -1263,7 +1255,7 @@ final class WorkFeedTests: XCTestCase {
         let terminal = try workspace.inspect().find(SessionTerminal.self).actualView()
         XCTAssertEqual(terminal.link.target, .session(try XCTUnwrap(row.primarySession)))
         terminal.link.fit(columns: 46, rows: 40)
-        try await until { terminal.link.state == .notRunning }
+        try await Self.until { terminal.link.state == .notRunning }
         let after = await server.terminalOperations
         XCTAssertEqual(after, ["session.attach"])
         terminal.link.close()
@@ -1278,7 +1270,7 @@ final class WorkFeedTests: XCTestCase {
         let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
-        try await until { feed.loaded }
+        try await Self.until { feed.loaded }
         XCTAssertEqual(feed.tree?.repositories, [WorkId(HeldServer.repository)])
         let archived = try await feed.client.work(id: WorkId(HeldServer.task(4)))
         XCTAssertEqual(archived.title, "Archived study")
@@ -1289,7 +1281,7 @@ final class WorkFeedTests: XCTestCase {
         let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
-        try await until { identifiers(feed).count == 3 }
+        try await Self.until { identifiers(feed).count == 3 }
         let first = WorkId(HeldServer.task(1))
         XCTAssertEqual(feed.shown(in: nil).agents.map(\.id), [first])
         feed.search = " LOO-2 "
@@ -1318,7 +1310,7 @@ final class WorkFeedTests: XCTestCase {
         let feed = WorkFeed(client: client)
         defer { try? feed.forget() }
         await feed.start()
-        try await until { feed.loaded }
+        try await Self.until { feed.loaded }
         let live = try XCTUnwrap(feed.shown(in: WorkId(HeldServer.repository)).rows.first)
         let list = WorkListView(feed: feed, machineMenu: .fixture,
                                 open: { _ in }, scope: nil, active: nil, agentsExpanded: .constant(false), stepIn: { _ in })
@@ -1345,7 +1337,7 @@ final class WorkFeedTests: XCTestCase {
         let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
-        try await until { feed.loaded }
+        try await Self.until { feed.loaded }
         let parent = try XCTUnwrap(feed.shown(in: WorkId("project_flow")).rows.first)
         XCTAssertEqual(parent.context, "Waiting for approval.")
         let list = WorkListView(feed: feed, machineMenu: .fixture,
@@ -1361,14 +1353,14 @@ final class WorkFeedTests: XCTestCase {
         let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
-        try await until { identifiers(feed) == ["LOO-1", "LOO-2", "LOO-3"] }
+        try await Self.until { identifiers(feed) == ["LOO-1", "LOO-2", "LOO-3"] }
         let working = try XCTUnwrap(feed.shown(in: nil).agents.first)
         feed.complete(working)
         XCTAssertEqual(identifiers(feed), ["LOO-2", "LOO-3"], "gone in the swipe")
         XCTAssertTrue(feed.shown(in: nil).agents.isEmpty)
         XCTAssertEqual(feed.notices.current?.text, "Completed LOO-1")
         XCTAssertEqual(feed.notices.current?.action?.title, "Undo")
-        try await until { await server.writes.count == 1 }
+        try await Self.until { await server.writes.count == 1 }
         XCTAssertEqual(identifiers(feed), ["LOO-2", "LOO-3"], "still gone while the Machine holds its answer")
         feed.notices.current?.action?.perform()
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"], "Undo restores the row in the tap")
@@ -1377,13 +1369,13 @@ final class WorkFeedTests: XCTestCase {
         let held = await server.writes
         XCTAssertEqual(held.count, 1, "Undo waits for the command answer even across a fresh reading")
         try await server.acceptNextWrite()
-        try await until { await server.writes.count == 2 }
+        try await Self.until { await server.writes.count == 2 }
         let commands = await server.commands
         XCTAssertEqual(commands.map { $0["kind"] }, [.string("work.complete"), .string("work.reopen")])
         let keys = await server.writes
         XCTAssertNotEqual(keys[0], keys[1])
         try await server.acceptNextWrite()
-        try await until { feed.pendingChanges.changes.isEmpty }
+        try await Self.until { feed.pendingChanges.changes.isEmpty }
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"])
     }
 
@@ -1393,7 +1385,7 @@ final class WorkFeedTests: XCTestCase {
         let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
-        try await until { identifiers(feed) == ["LOO-1", "LOO-2", "LOO-3"] }
+        try await Self.until { identifiers(feed) == ["LOO-1", "LOO-2", "LOO-3"] }
         let parent = feed.shown(in: WorkId(HeldServer.repository)).rows[1]
         feed.complete(parent)
         XCTAssertEqual(feed.completing?.identifier, "LOO-2")
@@ -1416,7 +1408,7 @@ final class WorkFeedTests: XCTestCase {
         XCTAssertNil(feed.completing)
         XCTAssertEqual(feed.notices.current?.action?.title, "Reopen", "Reopening the parent leaves the children where they moved")
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-3"])
-        try await until { await server.writes.count == 1 }
+        try await Self.until { await server.writes.count == 1 }
         let sent = await server.children
         XCTAssertEqual(sent, ["rehome"])
     }
@@ -1427,13 +1419,13 @@ final class WorkFeedTests: XCTestCase {
         let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
-        try await until { identifiers(feed).count == 3 }
+        try await Self.until { identifiers(feed).count == 3 }
         let row = feed.shown(in: WorkId(HeldServer.repository)).rows[0]
         let leaf = MobileWorkRow(id: row.id, title: row.title)
         feed.complete(leaf)
         XCTAssertNil(feed.completing)
         XCTAssertEqual(feed.notices.current?.text, "Completed Session input study")
-        try await until { await server.writes.count == 1 }
+        try await Self.until { await server.writes.count == 1 }
         let commands = await server.commands
         XCTAssertEqual(commands.first?["work_id"], .string(leaf.id.rawValue))
         let sent = await server.children
@@ -1447,10 +1439,10 @@ final class WorkFeedTests: XCTestCase {
         let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
-        try await until { identifiers(feed).count == 3 }
+        try await Self.until { identifiers(feed).count == 3 }
         var shown = false
         feed.complete(feed.shown(in: WorkId(HeldServer.repository)).rows[1]) { shown = true }
-        try await until { feed.notices.current?.text.contains("couldn't be completed") == true }
+        try await Self.until { feed.notices.current?.text.contains("couldn't be completed") == true }
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"])
         XCTAssertEqual(feed.notices.current?.text, "LOO-2 couldn't be completed: its PR #12 is open")
         XCTAssertEqual(feed.notices.current?.action?.title, "Show")

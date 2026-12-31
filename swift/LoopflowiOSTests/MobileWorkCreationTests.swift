@@ -211,9 +211,8 @@ final class MobileWorkCreationTests: XCTestCase {
         }
         XCTAssertEqual(buttons.count, 2)
         try XCTUnwrap(buttons.last).tap()
-        let deadline = ContinuousClock.now + .seconds(3)
-        while model.destinations?.repositories.last?.registration.launchable != true && ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
+        try await Self.until(for: .seconds(3)) {
+            model.destinations?.repositories.last?.registration.launchable == true
         }
         XCTAssertEqual(model.destinations?.selected?.id, .first)
         try picker.inspect().find(text: "/src/reports-api").find(ViewType.Button.self, relation: .parent).tap()
@@ -333,11 +332,8 @@ final class MobileWorkCreationTests: XCTestCase {
             try? feed.forget()
         }
         await feed.start()
-        let deadline = ContinuousClock.now + .seconds(5)
         let workID = WorkId(HeldServer.task(3))
-        while (!feed.loaded || feed.submissions.note(for: workID) == nil) && ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await Self.until { feed.loaded && feed.submissions.note(for: workID) != nil }
         XCTAssertEqual(feed.submissions.note(for: workID), client.explanation)
         XCTAssertEqual(feed.submissions.rows.count, 2)
         let send = try feed.submissions.start(client.request("Review the new sidebar"))

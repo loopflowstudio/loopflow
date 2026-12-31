@@ -1,0 +1,11 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/20d976-polish-completion-refusal/rust/loopflow-execution)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 10.51s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-a875ce42a99a1668)
+
+running 2 tests
+test ops::task_actions::tests::a_merged_task_with_open_children_is_not_asked_to_complete ... ok
+test ops::task_actions::tests::a_task_with_no_pr_at_the_end_of_its_graph_is_finished ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 2086 filtered out; finished in 0.00s
+

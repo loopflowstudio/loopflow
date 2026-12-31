@@ -30,6 +30,8 @@
   settled rows and creates a new PR row (reopening on GitHub also clears `abandoned_at`). Both
   `Abandoned` arms (with and without a GitHub PR number) stay in `completion_refusal`.
 
+- **Screenshot title.** The first capture identified the actual parent as `Resume after sleep`. Pin that title in the full Notice assertion and keep the current scene. `Pair a second Mac` is a different fixture.
+
 ## Genuinely open, not decided here
 
 5. **A queued leaf completion is reported as a failure.** For a leaf with an unmerged PR,

@@ -1,0 +1,19 @@
+Another instance of SwiftPM (PID: 96362) is already running using '/Users/jack/.lf/workspaces/loopflow-306e2db2/20d976-polish-completion-refusal/swift/.build', waiting until that process has finished execution...[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-31 04:55:19.093.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-31 04:55:19.094.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-31 04:55:19.094.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-31 04:55:19.094.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite WorkDesktopNavigationTests started.
+◇ Test unmergedParentKeepsSelectionAndShowsTheRefusalWithoutAQuestion() started.
+✔ Test unmergedParentKeepsSelectionAndShowsTheRefusalWithoutAQuestion() passed after 0.013 seconds.
+◇ Test freshlyMergedParentOpensTheChildQuestionOnRecheck() started.
+✔ Test freshlyMergedParentOpensTheChildQuestionOnRecheck() passed after 0.005 seconds.
+◇ Test mixedBatchAsksOnlyAboutTheParentThatCanComplete() started.
+✔ Test mixedBatchAsksOnlyAboutTheParentThatCanComplete() passed after 0.006 seconds.
+✔ Suite WorkDesktopNavigationTests passed after 0.026 seconds.
+✔ Test run with 3 tests in 1 suite passed after 0.026 seconds.

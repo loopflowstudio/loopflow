@@ -1,0 +1,65 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling serde v1.0.229
+   Compiling tokio-util v0.7.19
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/20d976-polish-completion-refusal/rust/loopflow-storage)
+   Compiling tower v0.5.3
+   Compiling tokio-rustls v0.26.4
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/20d976-polish-completion-refusal/rust/loopflow-execution)
+   Compiling tokio-tungstenite v0.30.0
+   Compiling schemars v1.2.2
+   Compiling tower-http v0.6.11
+   Compiling h2 v0.4.13
+   Compiling serde_yaml_ng v0.10.0
+   Compiling serde_urlencoded v0.7.1
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/20d976-polish-completion-refusal/rust/loopflow-definitions)
+   Compiling hyper v1.8.1
+   Compiling secrecy v0.8.0
+   Compiling chrono v0.4.45
+   Compiling hyper-util v0.1.20
+   Compiling loopflow-test-support v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/20d976-polish-completion-refusal/rust/loopflow-test-support)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/20d976-polish-completion-refusal/rust/loopflow)
+   Compiling hyper-rustls v0.27.7
+   Compiling reqwest v0.13.5
+   Compiling axum v0.8.9
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/20d976-polish-completion-refusal/rust/loopflow-model)
+   Compiling ahash v0.8.12
+   Compiling fluent-uri v0.4.1
+   Compiling jsonschema-value v0.60.2
+   Compiling email_address v0.2.9
+   Compiling referencing v0.60.2
+   Compiling jsonschema v0.60.2
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/20d976-polish-completion-refusal/rust/loopflow-harness)
+   Compiling loopflow-terminal v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/20d976-polish-completion-refusal/rust/loopflow-terminal)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+warning: `loopflow` (lib test) generated 1 warning (1 duplicate)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 04s
+     Running unittests src/lib.rs (target/debug/deps/loopflow-2a256d5762033838)
+
+running 5 tests
+test lf::commands::waves::tests::task_condition_uses_execution_evidence_before_dirty_work ... ok
+test pr_tests::end_is_refused_while_a_published_pr_is_unmerged ... ok
+test pr_tests::task_complete_reports_the_open_pr_before_asking_about_children ... ok
+test task_graph_launch_tests::pause_stops_the_worker_and_keeps_its_task_conversation_open ... FAILED
+test task_graph_launch_tests::task_run_checks_admission_while_standalone_graphs_run_with_task_context ... ok
+
+failures:
+
+---- task_graph_launch_tests::pause_stops_the_worker_and_keeps_its_task_conversation_open stdout ----
+
+thread 'task_graph_launch_tests::pause_stops_the_worker_and_keeps_its_task_conversation_open' (52359638) panicked at rust/loopflow/src/../tests/work/task_graph_launch_tests.rs:3294:5:
+assertion `left == right` failed
+  left: "Error: PR #42 has not merged; merge it or abandon the Task"
+ right: "Error: No pull request has been published; publish and merge one, or abandon the Task"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    task_graph_launch_tests::pause_stops_the_worker_and_keeps_its_task_conversation_open
+
+test result: FAILED. 4 passed; 1 failed; 0 ignored; 0 measured; 789 filtered out; finished in 48.71s
+
+error: test failed, to rerun pass `-p loopflow --lib`

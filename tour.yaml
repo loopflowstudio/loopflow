@@ -1,0 +1,15 @@
+at: e3f67b44e2df4221b814a29cdd67b72d3c0865c2
+first:
+  - path: docs/server.md
+    why: the new session.turn_patch read
+  - path: rust/loopflow-execution/src/git/turn_snapshots.rs
+    why: retained pair lookup and patch
+  - path: rust/loopflow/src/lf/commands/read.rs
+    why: server handler
+  - path: rust/loopflow-execution/src/ops/turn_fork.rs
+    why: fork from captured tree
+  - path: rust/loopflow/tests/served_reads.rs
+    why: acceptance test
+hide:
+  - path: tests/fixtures/dto/server_schema.json
+    why: regenerated schema

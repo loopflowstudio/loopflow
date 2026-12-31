@@ -3112,10 +3112,7 @@ async fn completion_refusal_tracks_the_blocking_pr_phase() {
 
     pr.abandoned_at = None;
     pr.publication = Some(publication(None));
-    check(
-        &pr,
-        Some("The pull request has not opened; merge it once it does, or abandon the Task"),
-    );
+    check(&pr, Some(PUBLISHING));
 
     pr.publication = Some(publication(Some(1979)));
     check(

@@ -3813,73 +3813,75 @@ fn completion_is_independent_of_graph_position() {
         .success());
 }
 
-#[test]
-fn unpublished_pr_record_completes_while_published_and_stacked_block_at_end() {
+fn unpublished_task_held_at_end() -> GraphTask {
     use loopflow_execution::task_graph::CapturedGraph;
     use loopflow_storage::process::Starter;
 
-    for case in ["empty", "committed", "open", "stacked"] {
-        let task = GraphTask::with_tools(&[("gh", support::OPEN_GITHUB_PRS)]);
-        let sqlite = &task.registered.store.sqlite;
-        let id = &task.registered.task.id;
-        sqlite.insert_task_pr(&task.registered.pr).unwrap();
-        let blocker = match case {
-            "open" => {
-                support::set_fixture_github_origin(&task.repo);
-                task.publish(false);
-                Some("PR #42 has not merged; merge it or abandon the Task")
-            }
-            "stacked" => {
-                let path = task.repo.create_named_worktree("neighbor");
-                let child =
-                    support::register_sibling_task(&task.registered, "INF-124", "neighbor", &path);
-                sqlite
-                    .stack_task_placement(&child, &task.registered.pr.id, &task.repo.head_sha())
-                    .unwrap();
-                Some("INF-124 is stacked on this Task; run `lf sync main` in its Workspace or publish and merge this Task's PR")
-            }
-            "committed" => {
-                task.repo.create_file("local.txt", "keep this");
-                task.repo.stage_all();
-                task.repo.commit("Local work");
-                None
-            }
-            _ => None,
-        };
-        let graph = CapturedGraph::load("proof", task.repo.path())
-            .unwrap()
-            .unwrap();
-        loopflow_execution::store::task_work::take_up_task_graph(sqlite, id, &graph).unwrap();
-        assert!(sqlite.set_task_graph_step(id, "end").unwrap());
-        sqlite
-            .begin_task_pause(id, &Starter::Person { name: None }, Vec::new())
-            .unwrap();
-        sqlite.settle_task_pause(id, false).unwrap();
-        let hint = blocker.unwrap_or("`lf work complete INF-123` finishes it");
+    let task = GraphTask::new();
+    let sqlite = &task.registered.store.sqlite;
+    let id = &task.registered.task.id;
+    sqlite.insert_task_pr(&task.registered.pr).unwrap();
+    let graph = CapturedGraph::load("proof", task.repo.path())
+        .unwrap()
+        .unwrap();
+    loopflow_execution::store::task_work::take_up_task_graph(sqlite, id, &graph).unwrap();
+    assert!(sqlite.set_task_graph_step(id, "end").unwrap());
+    sqlite
+        .begin_task_pause(id, &Starter::Person { name: None }, Vec::new())
+        .unwrap();
+    sqlite.settle_task_pause(id, false).unwrap();
+    task
+}
+
+#[test]
+fn unpublished_task_completes_at_end_and_keeps_its_checkout() {
+    for committed in [false, true] {
+        let task = unpublished_task_held_at_end();
+        if committed {
+            task.repo.create_file("local.txt", "keep this");
+            task.repo.stage_all();
+            task.repo.commit("Local work");
+        }
         assert_eq!(
             task.status()["actions"]["reason"],
-            format!("Task is at the end. {hint}."),
-            "{case}"
+            "Task is at the end. `lf work complete INF-123` finishes it."
         );
-        let complete = &["work", "complete", "INF-123"];
-        if let Some(reason) = blocker {
+        task.ok(&["work", "complete", "INF-123"]);
+        assert_eq!(task.state(), "done");
+        assert!(task.repo.path().is_dir());
+        if committed {
             assert_eq!(
-                refusal(task.run(complete)).trim(),
-                format!("Error: {reason}")
+                fs::read_to_string(task.repo.path().join("local.txt")).unwrap(),
+                "keep this"
             );
-            assert_eq!(task.state(), "idle");
-        } else {
-            task.ok(complete);
-            assert_eq!(task.state(), "done");
-            assert!(task.repo.path().is_dir());
-            if case == "committed" {
-                assert_eq!(
-                    fs::read_to_string(task.repo.path().join("local.txt")).unwrap(),
-                    "keep this"
-                );
-            }
         }
     }
+}
+
+#[test]
+fn unpublished_task_names_the_stack_blocking_completion_at_end() {
+    let task = unpublished_task_held_at_end();
+    let path = task.repo.create_named_worktree("neighbor");
+    let child = support::register_sibling_task(&task.registered, "INF-124", "neighbor", &path);
+    let sqlite = &task.registered.store.sqlite;
+    sqlite
+        .stack_task_placement(&child, &task.registered.pr.id, &task.repo.head_sha())
+        .unwrap();
+
+    let reason = "INF-124 is stacked on this Task; run `lf sync main` in its Workspace or publish and merge this Task's PR";
+    assert_eq!(
+        task.status()["actions"]["reason"],
+        format!("Task is at the end. {reason}.")
+    );
+    assert_eq!(
+        refusal(task.run(&["work", "complete", "INF-123"])).trim(),
+        format!("Error: {reason}")
+    );
+    assert_eq!(task.state(), "idle");
+    assert!(sqlite
+        .task_completion_pending(&task.registered.task.id)
+        .unwrap()
+        .is_none());
 }
 
 #[test]

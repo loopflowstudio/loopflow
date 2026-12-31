@@ -2011,14 +2011,16 @@ async fn snapshot_task_detail(
         at_end,
         breakpoint.is_some(),
     );
-    let conducting = finished
+    let finished_reason = finished.map(|state| state.reason(open_children, refusal.as_deref()));
+    let conducting = finished_reason
+        .as_ref()
         .filter(|_| {
             !held
                 && elsewhere.is_none()
                 && open_children > 0
                 && execution.state != TaskExecutionState::Running
         })
-        .map(|finished| finished.reason(open_children, refusal.as_deref()));
+        .cloned();
     let run_control = loopflow_execution::ops::task_run::task_run_control(
         &loopflow_execution::ops::task_run::TaskRunEvidence {
             status,
@@ -2065,15 +2067,10 @@ async fn snapshot_task_detail(
             owner: NextMoveOwner::Work,
             reason: execution.reason.clone(),
         }
-    } else if let Some(reason) = conducting.clone() {
+    } else if let Some(reason) = finished_reason {
         NextMove {
             owner: NextMoveOwner::Work,
             reason,
-        }
-    } else if let Some(finished) = finished {
-        NextMove {
-            owner: NextMoveOwner::Work,
-            reason: finished.reason(open_children, refusal.as_deref()),
         }
     } else {
         next_move_for_task(

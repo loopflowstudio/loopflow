@@ -569,11 +569,11 @@ impl SqliteStore {
     }
 
     pub fn stacked_completion_refusal(&self, pr: Option<&TaskPr>) -> StoreResult<Option<String>> {
-        let Some(pr) = pr.filter(|pr| pr.phase() == PrPhase::Working) else {
+        let Some(pr) = unpublished_pr(pr) else {
             return Ok(None);
         };
         let conn = self.conn.lock().expect("store mutex poisoned");
-        stacked_completion_refusal(&conn, &pr.id)
+        stacked_completion_refusal(&conn, pr)
     }
 
     /// Preview one selection in the same snapshot as its projected Work rows.
@@ -2244,33 +2244,40 @@ fn check_completion_children(
     Ok(open)
 }
 
+fn unpublished_pr(pr: Option<&TaskPr>) -> Option<&TaskPrId> {
+    pr.filter(|pr| pr.phase() == PrPhase::Working)
+        .map(|pr| &pr.id)
+}
+
 fn stacked_completion_refusal(conn: &Connection, pr: &TaskPrId) -> StoreResult<Option<String>> {
     let stacked: Option<String> = conn
         .query_row(
             &format!(
                 "SELECT COALESCE(t.issue_identifier,t.id) FROM workspaces w
-            JOIN tasks t ON t.id=w.work_id
-            WHERE w.parent_pr_id=?1 AND w.ended_at IS NULL AND {} LIMIT 1",
+                 JOIN tasks t ON t.id=w.work_id
+                 WHERE w.parent_pr_id=?1 AND w.ended_at IS NULL AND {} LIMIT 1",
                 open_task_children_where()
             ),
             [pr.as_str()],
             |row| row.get(0),
         )
         .optional()?;
-    Ok(stacked.map(|id| format!("{id} is stacked on this Task; run `lf sync main` in its Workspace or publish and merge this Task's PR")))
+    Ok(stacked.map(|id| {
+        format!(
+            "{id} is stacked on this Task; run `lf sync main` in its Workspace \
+             or publish and merge this Task's PR"
+        )
+    }))
 }
 
 fn completion_blocker(conn: &Connection, task: &WorkId) -> StoreResult<Option<String>> {
-    let Some(pr) = active_task_pr_on(conn, task)? else {
-        return Ok(None);
-    };
-    if pr.blocks_completion() {
+    let pr = active_task_pr_on(conn, task)?;
+    if pr.as_ref().is_some_and(TaskPr::blocks_completion) {
         return Ok(Some("Task requires a verified merge".into()));
     }
-    if pr.phase() == PrPhase::Working {
-        stacked_completion_refusal(conn, &pr.id)
-    } else {
-        Ok(None)
+    match unpublished_pr(pr.as_ref()) {
+        Some(id) => stacked_completion_refusal(conn, id),
+        None => Ok(None),
     }
 }
 

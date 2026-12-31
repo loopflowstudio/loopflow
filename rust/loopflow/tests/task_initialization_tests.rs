@@ -809,8 +809,7 @@ fn research_checkout_restores_and_reads_files_without_a_pull_request() {
         .unwrap()
         .unwrap();
     let changes =
-        loopflow_execution::ops::workspace::files::workspace_changes(&record, "parent", None)
-            .unwrap();
+        loopflow_execution::ops::workspace::files::changes(&record, "parent", None).unwrap();
     assert!(changes
         .files
         .iter()

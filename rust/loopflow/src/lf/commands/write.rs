@@ -783,7 +783,7 @@ writes! {
         ..
     } => {
         let workspace = loopflow_execution::ops::workspace::live(workspace_id)?;
-        files::workspace_file_save(&workspace.path, path, revision, content)?
+        files::save(&workspace.path, path, revision, content)?
     },
 
     /// `lf -b [--agent <agent>] graph <name> [message]`, started detached: the

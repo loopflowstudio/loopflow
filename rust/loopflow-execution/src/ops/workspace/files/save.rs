@@ -74,7 +74,7 @@ fn revision_of(file: File) -> OpsResult<String> {
     Ok(hex::encode(Sha256::digest(bytes)))
 }
 
-pub fn workspace_file_save(
+pub fn save(
     worktree: &Path,
     path: &str,
     revision: &str,
@@ -219,7 +219,7 @@ mod tests {
     use std::path::Path;
 
     use super::{file_snapshot, git_output};
-    use super::{recovery_root, workspace_file_save, BEFORE_EXCHANGE};
+    use super::{recovery_root, save, BEFORE_EXCHANGE};
 
     #[test]
     fn workspace_file_save_retains_late_descriptor_writes_and_refuses_stale_revision() {
@@ -231,7 +231,7 @@ mod tests {
         fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
         let original = file_snapshot(worktree, "notes.txt", None).unwrap();
         let mut writer = OpenOptions::new().write(true).open(&path).unwrap();
-        let saved = workspace_file_save(
+        let saved = save(
             worktree,
             "notes.txt",
             original.revision.as_ref().unwrap(),
@@ -260,7 +260,7 @@ mod tests {
             "late writer\n"
         );
         assert_eq!(fs::read_to_string(&path).unwrap(), "\u{feff}draft\r\n");
-        let refused = workspace_file_save(
+        let refused = save(
             worktree,
             "notes.txt",
             original.revision.as_ref().unwrap(),
@@ -306,7 +306,7 @@ mod tests {
                     }
                 }))
             });
-            let result = workspace_file_save(
+            let result = save(
                 worktree,
                 "notes.txt",
                 original.revision.as_ref().unwrap(),
@@ -358,16 +358,16 @@ mod tests {
         let worktree = repo.path();
         fs::write(outside.path().join("notes"), "external").unwrap();
         symlink(outside.path(), repo.path().join("link")).unwrap();
-        assert!(workspace_file_save(worktree, "link/notes", "revision", "draft").is_err());
+        assert!(save(worktree, "link/notes", "revision", "draft").is_err());
         assert_eq!(
             fs::read_to_string(outside.path().join("notes")).unwrap(),
             "external"
         );
         fs::write(repo.path().join("binary"), [0, 255]).unwrap();
-        let refused = workspace_file_save(worktree, "binary", "revision", "draft").unwrap();
+        let refused = save(worktree, "binary", "revision", "draft").unwrap();
         assert!(!refused.published);
         assert!(refused.recovery.is_none());
         assert_eq!(fs::read(repo.path().join("binary")).unwrap(), [0, 255]);
-        assert!(workspace_file_save(worktree, ".git/config", "revision", "draft").is_err());
+        assert!(save(worktree, ".git/config", "revision", "draft").is_err());
     }
 }

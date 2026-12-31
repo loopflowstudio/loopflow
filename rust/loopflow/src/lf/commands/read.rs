@@ -22,9 +22,7 @@ use crate::server::HostedSessions;
 use loopflow_execution::engine::steer::SteerDeliveryContext;
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::client::{Connection, Response};
-use loopflow_execution::ops::workspace::files::{
-    self, workspace_file, workspace_files, workspace_find, workspace_grep, workspace_symbols,
-};
+use loopflow_execution::ops::workspace::files;
 use loopflow_execution::ops::{machine_state, workspace};
 use loopflow_execution::read_stream::{ReadingClock, Subscription, Transport};
 use loopflow_execution::session::SessionFilter;
@@ -1112,7 +1110,7 @@ impl Read {
                 base,
                 head,
                 ..
-            } => value(&files::workspace_changes(
+            } => value(&files::changes(
                 &workspace::live(workspace_id)?,
                 base,
                 head.as_deref(),
@@ -1124,7 +1122,7 @@ impl Read {
                 head,
                 draft,
                 ..
-            } => value(&files::workspace_diff(
+            } => value(&files::diff(
                 &workspace::live(workspace_id)?,
                 path.as_deref(),
                 base,
@@ -1137,7 +1135,7 @@ impl Read {
                 at,
                 max_bytes,
                 ..
-            } => value(&workspace_file(
+            } => value(&files::read(
                 &workspace::live(workspace_id)?,
                 path,
                 at.as_deref(),
@@ -1148,7 +1146,7 @@ impl Read {
                 query,
                 limit,
                 ..
-            } => value(&workspace_find(
+            } => value(&files::find(
                 &workspace::live(workspace_id)?.path,
                 query.as_deref(),
                 *limit,
@@ -1158,7 +1156,7 @@ impl Read {
                 query,
                 whole_word,
                 ..
-            } => value(&workspace_grep(
+            } => value(&files::grep(
                 &workspace::live(workspace_id)?.path,
                 query,
                 *whole_word,
@@ -1169,7 +1167,7 @@ impl Read {
                 name,
                 path,
                 ..
-            } => value(&workspace_symbols(
+            } => value(&files::symbols(
                 &workspace::live(workspace_id)?.path,
                 name,
                 path.as_deref(),
@@ -1181,7 +1179,7 @@ impl Read {
                 cursor,
                 show_ignored,
                 ..
-            } => value(&workspace_files(
+            } => value(&files::list(
                 &workspace::live(workspace_id)?.path,
                 path,
                 cursor.as_deref(),

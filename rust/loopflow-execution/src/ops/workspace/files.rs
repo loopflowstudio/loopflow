@@ -15,15 +15,15 @@ use std::path::{Component, Path, PathBuf};
 
 pub(in crate::ops) use diff::checkout_summary;
 pub use diff::{
-    checkout_file_diff, workspace_changes, workspace_diff, ChangedLines, CheckoutDiff,
-    WorkspaceChangedFile, WorkspaceChangesSnapshot, WorkspaceCommit, WorkspaceDiffSnapshot,
+    changes, checkout_file_diff, diff, ChangedLines, CheckoutDiff, WorkspaceChangedFile,
+    WorkspaceChangesSnapshot, WorkspaceCommit, WorkspaceDiffSnapshot,
 };
-pub use directory::{workspace_files, WorkspaceDirectory, WorkspaceFileEntry, WorkspaceFileKind};
-pub use find::{workspace_find, WorkspaceFileInventory};
-pub use grep::{workspace_grep, WorkspaceGrepHit, WorkspaceGrepResults};
-pub use read::{workspace_file, WorkspaceFileSnapshot, WorkspaceFileState};
-pub use save::{workspace_file_save, WorkspaceFileRecovery, WorkspaceFileSave};
-pub use symbols::{workspace_symbols, WorkspaceSymbol, WorkspaceSymbols};
+pub use directory::{list, WorkspaceDirectory, WorkspaceFileEntry, WorkspaceFileKind};
+pub use find::{find, WorkspaceFileInventory};
+pub use grep::{grep, WorkspaceGrepHit, WorkspaceGrepResults};
+pub use read::{read, WorkspaceFileSnapshot, WorkspaceFileState};
+pub use save::{save, WorkspaceFileRecovery, WorkspaceFileSave};
+pub use symbols::{symbols, WorkspaceSymbol, WorkspaceSymbols};
 pub use watch::{
     WorkspaceFilesReading, WorkspaceFilesRevision, WorkspaceFilesWatch, WorkspaceScratchFile,
 };

@@ -1,0 +1,17 @@
+at: e329216b64930369afb4ee5ec00eb003f93d1a67
+first:
+  - path: release/README.md
+    why: Outcome and release rules
+  - path: rust/loopflow-storage/build.rs
+    why: Two order sources, no seed-append
+  - path: rust/loopflow-storage/src/migration_build.rs
+    why: Order helper
+  - path: scripts/check_migrations.py
+    why: CI prefix check, release completeness
+  - path: scripts/ci_release.py
+    why: Planning refuses lagging file
+  - path: scripts/test_task_installation.py
+    why: Tarball uses real path
+hide:
+  - path: rust/loopflow-storage/migration-order.txt
+    why: Refreshed slug list

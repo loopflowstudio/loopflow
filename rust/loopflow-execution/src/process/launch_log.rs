@@ -1,5 +1,4 @@
 use anyhow::{Context, Result};
-use loopflow_model::id::LfProcessId;
 
 pub fn graph_log_path(id: &str) -> std::path::PathBuf {
     crate::store::lf_home_dir()
@@ -7,8 +6,7 @@ pub fn graph_log_path(id: &str) -> std::path::PathBuf {
         .join(format!("graph-{id}.log"))
 }
 
-/// A run's output once its launcher lets go: an attempt's until it registers,
-/// when it becomes that Graph process's log, or a ship's for its whole run.
+/// A detached launch's output after releasing its launcher.
 #[derive(Debug)]
 pub struct PendingLog {
     pub file: std::fs::File,
@@ -23,31 +21,11 @@ impl PendingLog {
         let file = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
-            .read(true)
             .mode(0o600)
             .custom_flags(libc::O_NOFOLLOW)
             .open(&path)
             .with_context(|| format!("could not open the Graph log {}", path.display()))?;
         Ok(Self { file, path })
-    }
-
-    /// Name the log for the registered Process; open descriptors follow the rename.
-    pub fn settle(&mut self, registered: &LfProcessId) -> Result<()> {
-        let path = graph_log_path(registered.as_str());
-        std::fs::rename(&self.path, &path)
-            .with_context(|| format!("could not name the Graph log {}", path.display()))?;
-        self.path = path;
-        Ok(())
-    }
-
-    /// An attempt that ended before registering tells its launcher why.
-    pub fn replay(mut self) {
-        use std::io::{Read, Seek, Write};
-        let mut bytes = Vec::new();
-        if self.file.rewind().is_ok() && self.file.read_to_end(&mut bytes).is_ok() {
-            let _ = std::io::stderr().write_all(&bytes);
-        }
-        let _ = std::fs::remove_file(&self.path);
     }
 }
 

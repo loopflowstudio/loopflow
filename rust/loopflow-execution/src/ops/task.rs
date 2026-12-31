@@ -848,11 +848,7 @@ pub(super) fn select_task_run_at<'a>(
     let requested = options.graph.as_deref();
     let from = options.from.as_deref();
     if let Some(row) = current.as_ref() {
-        if row
-            .run
-            .as_ref()
-            .is_some_and(|(_, carrier)| crate::store::task_work::carrier_may_run(carrier))
-        {
+        if row.evidence != crate::store::ProcessIdentityEvidence::Dead {
             return Err(task_error(format!(
                 "Task {issue} is running graph {} from {}; read `lf work show {issue}`, or `lf run pause {issue} --stop` to stop it",
                 row.graph.name, row.step

@@ -5,11 +5,11 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use loopflow_model::contract::{FlowSelector, RunAdmitRequest, RunAdmitResult, RunState};
-use loopflow_model::id::{LfProcessId, WorkId};
-use loopflow_storage::graph_process::{ExecutionStart, RunOwner};
+use loopflow_model::id::WorkId;
+use loopflow_storage::graph_process::{GraphLaunch, RunOwner};
 use loopflow_storage::sqlite::creation::{CreationReceipt, RecoveryDisposition};
 use loopflow_storage::sqlite::run_admission::{
-    AdmissionCarrier, InitialRun, PreparedRunAdmission, PrimaryRun, RunAdmissionIds, KIND,
+    InitialRun, PreparedRunAdmission, PrimaryRun, RunAdmissionIds, KIND,
 };
 use loopflow_storage::sqlite::{Auto, SqliteStore};
 use loopflow_storage::work::task::Task;
@@ -18,9 +18,9 @@ use crate::engine::{creation, Error, ErrorCode};
 use crate::journal;
 use crate::ops::task::{self, definitions::DefinitionRoot, pause, TaskProcessOptions};
 use crate::ops::workspace::{self, CheckoutSource};
-use crate::store::task_work::{carrier_may_run, decode_row};
+use crate::store::task_work::decode_row;
 
-/// The CLI process carries a newly admitted Run until its Graph registers.
+/// A primary Run and the launch this process owes it, if any.
 #[derive(Debug)]
 pub struct Admission {
     store: crate::store::SharedStore,
@@ -30,7 +30,7 @@ pub struct Admission {
     /// Label and interrupt cursor when this process must start the Graph.
     pub start: Option<(String, i64)>,
     pub(in crate::ops) newly_ended: bool,
-    // Keep retries out until registration or until this process stops trying.
+    // Keep retries out until checkout restoration and launch reporting finish.
     _request_lock: Option<File>,
 }
 
@@ -47,15 +47,27 @@ impl Admission {
     }
 }
 
-fn carrier() -> Result<(LfProcessId, ExecutionStart)> {
-    let carrier = journal::current_lf_process_id()
+fn launch(
+    graph: &crate::task_graph::CapturedGraph,
+    repo: &Path,
+    cwd: &Path,
+) -> Result<GraphLaunch> {
+    let (id, started) = journal::current_lf_process_id()
         .zip(journal::current_execution_start())
         .context("a Run requires a registered Process")?;
-    journal::mark_run_owner(RunOwner::TaskCarrier);
-    Ok(carrier)
+    let compiled = crate::graph::compiled::compile(&graph.name, &graph.steps);
+    journal::mark_run_owner(RunOwner::GraphRun);
+    Ok(GraphLaunch {
+        id,
+        started,
+        compiled,
+        repo: Some(repo.display().to_string()),
+        cwd: Some(cwd.display().to_string()),
+        held_terminal: crate::transport::held_in(),
+    })
 }
 
-/// Resolve the same target before launching a carrier and under its creation lock.
+/// Resolve the same target before launch and under its creation lock.
 /// Without the checkout we cannot verify the fingerprint of a saved request.
 pub(crate) fn admission_target(
     sqlite: &SqliteStore,
@@ -164,7 +176,7 @@ pub(in crate::ops) async fn admit(
     let _launch = pause::admit_launch(sqlite, &task.id)?;
     let (task, ids, running, newly_ended, revision) = if let Some(receipt) = &receipt {
         let ids = receipt_ids(receipt)?;
-        let running = recover(sqlite, receipt, &task, &ids)?;
+        let running = recover(sqlite, repo, &task, &ids)?;
         (task, ids, running, false, None)
     } else {
         let opts = TaskProcessOptions::default();
@@ -203,7 +215,7 @@ pub(in crate::ops) async fn admit(
         let configured = selection.graph.configured_auto();
         let saved_auto = sqlite.task_auto(&task.id)?;
         let auto = saved_auto.as_ref().or(configured.as_ref());
-        let initial = initial_run(&selection, auto, merges)?;
+        let initial = initial_run(&selection, auto, merges, repo, &task, placement.as_ref())?;
         validate_agents(
             &selection,
             &initial,
@@ -231,7 +243,7 @@ pub(in crate::ops) async fn admit(
         (
             task,
             ids,
-            matches!(initial, InitialRun::Carried { .. }),
+            matches!(initial, InitialRun::Attempt { .. }),
             selection.start.is_none(),
             revision,
         )
@@ -279,22 +291,10 @@ fn receipt_ids(receipt: &CreationReceipt) -> Result<RunAdmissionIds> {
     Ok(serde_json::from_value(ids.clone())?)
 }
 
-fn recover(
-    sqlite: &SqliteStore,
-    receipt: &CreationReceipt,
-    task: &Task,
-    ids: &RunAdmissionIds,
-) -> Result<bool> {
+fn recover(sqlite: &SqliteStore, repo: &Path, task: &Task, ids: &RunAdmissionIds) -> Result<bool> {
     let current = sqlite
         .admitted_workspace(&task.id, ids)?
         .ok_or_else(replaced)?;
-    let Some(recorded) = receipt.launch.as_ref() else {
-        return Ok(false);
-    };
-    let original: AdmissionCarrier = serde_json::from_value(recorded.clone())?;
-    if sqlite.admission_carrier_registered(&task.id, &original.carrier_id)? {
-        return Ok(false);
-    }
     let loopflow_storage::sqlite::runs::RunPosition::Primary(primary) = &current.run.position
     else {
         return Err(replaced().into());
@@ -302,33 +302,21 @@ fn recover(
     if current.workspace.workspace.ended_at.is_some() {
         return Err(replaced().into());
     }
-    let (_, old) = primary
-        .saved
-        .run
-        .as_ref()
-        .filter(|(_, run)| run.id == original.carrier_id)
-        .ok_or_else(|| {
-            Error::unconfirmed(
-                "The admitted carrier changed before registration could be confirmed",
-            )
-        })?;
-    if carrier_may_run(old) {
-        return Err(Error::new(
-            ErrorCode::Busy,
-            "The admitted carrier has not registered its Graph yet",
-        )
-        .into());
+    // A receipt identifies the Run. Only a dead attempt that never started a
+    // step needs reattachment. All other retries report the current state.
+    let Some(old) = &primary.latest_attempt else {
+        return Ok(false);
+    };
+    if crate::process::os_process::run_evidence(&primary.open_processes)
+        != crate::store::ProcessIdentityEvidence::Dead
+        || sqlite.attempt_started_steps(&old.id)?
+    {
+        return Ok(false);
     }
     let ownership = crate::store::ownership::acquire(sqlite, sqlite.task_scope(&task.id)?)?;
-    let (id, begun) = carrier()?;
-    if !sqlite.reattach_admitted_run(
-        &task.id,
-        &receipt.creation_id,
-        &ids.run_id,
-        &old.id,
-        (&id, &begun),
-        &ownership,
-    )? {
+    let graph = serde_json::from_str(&primary.graph)?;
+    let attempt = launch(&graph, repo, task.worktree()?)?;
+    if !sqlite.reattach_admitted_run(&task.id, &ids.run_id, &old.id, &attempt, &ownership)? {
         return Err(replaced().into());
     }
     Ok(true)
@@ -364,33 +352,30 @@ fn project(
 
 /// The state, sentence and current step of the Work’s primary Run.
 pub(in crate::ops) fn primary_state(
-    primary: &loopflow_storage::sqlite::runs::PrimaryPosition,
+    primary: &loopflow_storage::sqlite::task_work::SavedTaskGraphRow,
 ) -> Result<(RunState, String, Option<String>)> {
-    let graph = decode_row(primary.saved.clone())?;
+    let graph = decode_row(primary.clone())?;
     let latest_attempt = primary.latest_attempt.as_ref();
-    if let Some((cursor, carrier)) = &graph.run {
+    if let Some((cursor, _)) = &graph.run {
         let at = graph
             .graph
             .step_name_of(cursor)
             .unwrap_or_else(|| graph.step.clone());
         use crate::store::ProcessIdentityEvidence::{Dead, Live, Unknown};
-        let (state, sentence) =
-            match crate::process::os_process::run_evidence(latest_attempt, &primary.steps) {
-                Dead if !carrier_may_run(carrier) => {
-                    super::read::stopped(&graph.graph.name, Some(&at), latest_attempt)
-                }
-                Unknown if !carrier_may_run(carrier) => (
-                    RunState::Running,
-                    format!(
-                        "Cannot confirm whether {at} on {} is still running.",
-                        graph.graph.name
-                    ),
+        let (state, sentence) = match graph.evidence {
+            Dead => super::read::stopped(&graph.graph.name, Some(&at), latest_attempt),
+            Unknown => (
+                RunState::Running,
+                format!(
+                    "Cannot confirm whether {at} on {} is still running.",
+                    graph.graph.name
                 ),
-                Live | Dead | Unknown => (
-                    RunState::Running,
-                    format!("Running {at} on {}.", graph.graph.name),
-                ),
-            };
+            ),
+            Live => (
+                RunState::Running,
+                format!("Running {at} on {}.", graph.graph.name),
+            ),
+        };
         return Ok((state, sentence, Some(at)));
     }
     if graph.step == crate::task_graph::END {
@@ -422,7 +407,7 @@ pub(super) fn validate_agents(
     placement: Option<&workspace::TaskPlacement>,
     revision: Option<&str>,
 ) -> Result<(), Error> {
-    let (InitialRun::Carried { .. }, Some(start)) = (initial, &selection.start) else {
+    let (InitialRun::Attempt { .. }, Some(start)) = (initial, &selection.start) else {
         return Ok(());
     };
     let skills = crate::task_graph::reachable_skills(&selection.graph.graph().steps, &start.place);
@@ -448,6 +433,9 @@ pub(super) fn initial_run(
     selection: &task::TaskRunSelection,
     auto: Option<&Auto>,
     merges: fn(&[String]) -> bool,
+    repo: &Path,
+    task: &Task,
+    placement: Option<&workspace::TaskPlacement>,
 ) -> Result<InitialRun> {
     let Some(start) = &selection.start else {
         return Ok(InitialRun::At(crate::task_graph::END.into()));
@@ -458,10 +446,12 @@ pub(super) fn initial_run(
             return Ok(InitialRun::At(step));
         }
     }
-    let (id, started) = carrier()?;
-    Ok(InitialRun::Carried {
+    let cwd = match placement {
+        Some(placement) => &placement.plan.worktree_path,
+        None => task.worktree()?,
+    };
+    Ok(InitialRun::Attempt {
         cursor: serde_json::to_string(&start.cursor)?,
-        id,
-        started,
+        launch: Box::new(launch(graph, repo, cwd)?),
     })
 }

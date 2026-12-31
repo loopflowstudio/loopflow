@@ -468,6 +468,12 @@ pub(super) fn set_step_in(
     )? > 0)
 }
 
+/// Candidates only. Recovery must still observe the attempt and any live steps.
+pub(super) const PRIMARY_WITHOUT_EXIT: &str =
+    "SELECT p.task_id FROM primary_runs p JOIN run_attempts g
+     ON g.lf_process_id=p.lf_process_id AND g.run_id=p.run_id
+     WHERE g.exit_code IS NULL AND g.error IS NULL";
+
 pub(super) const OPEN_GRAPHS: &str =
     "SELECT lf_process_id FROM run_attempts INDEXED BY run_attempts_unended WHERE ended_at IS NULL
              UNION
@@ -1025,13 +1031,11 @@ impl SqliteStore {
     /// Local primary attempts still running or settled without an observed exit.
     pub fn local_task_runs(&self) -> StoreResult<Vec<WorkId>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        let mut query = conn.prepare_cached(
-            "SELECT p.task_id FROM primary_runs p JOIN run_attempts g
-               ON g.lf_process_id=p.lf_process_id AND g.run_id=p.run_id
-             WHERE g.exit_code IS NULL AND g.error IS NULL
+        let mut query = conn.prepare_cached(&format!(
+            "{PRIMARY_WITHOUT_EXIT}
              AND NOT EXISTS(SELECT 1 FROM work_local l WHERE l.work_id=p.task_id AND l.paused_at IS NOT NULL)
-             AND p.task_id IN (SELECT work_id FROM workspaces WHERE ended_at IS NULL AND work_id IS NOT NULL)",
-        )?;
+             AND p.task_id IN (SELECT work_id FROM workspaces WHERE ended_at IS NULL AND work_id IS NOT NULL)"
+        ))?;
         let rows = query.query_map([], |row| row.get::<_, WorkId>(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }

@@ -16,7 +16,7 @@ use crate::store::SharedStore;
 
 pub use loopflow_storage::sqlite::runs::CONTINUE;
 
-/// What a reply did, and the run this process carries when it advanced one.
+/// What a reply did, and the Run this process drives when it advanced one.
 #[derive(Debug)]
 pub struct CheckpointReply {
     pub result: CheckpointReplyResult,
@@ -100,7 +100,7 @@ pub(in crate::ops) async fn reply(
         .answer_checkpoint(request, &from, by, &next)
         .map_err(written)?;
     let start = match (&result, &next) {
-        (CheckpointReplyResult::Accepted { .. }, InitialRun::Carried { .. }) => {
+        (CheckpointReplyResult::Accepted { .. }, InitialRun::Attempt { .. }) => {
             let graph = selection.graph.graph();
             let at = selection
                 .start
@@ -133,7 +133,7 @@ fn prepare(
     let task = sqlite
         .task(task)?
         .ok_or_else(|| Error::new(ErrorCode::NotFound, "the checkpoint's Work was removed"))?;
-    crate::repository::location::require_checkout(sqlite, &task.repository_id)?;
+    let repo = crate::repository::location::require_checkout(sqlite, &task.repository_id)?;
     let _admission = task::pause::admit_run(sqlite, &task)?;
     let options = TaskProcessOptions {
         at_arrival: Some(arrival),
@@ -153,7 +153,14 @@ fn prepare(
     )
     .map_err(|error| Error::refused(&error.into(), ErrorCode::Invalid))?;
     let auto = sqlite.task_auto(&task.id)?;
-    let next = super::admission::initial_run(&selection, auto.as_ref(), merges)?;
+    let next = super::admission::initial_run(
+        &selection,
+        auto.as_ref(),
+        merges,
+        repo.as_path(),
+        &task,
+        None,
+    )?;
     Ok((task, selection, next))
 }
 

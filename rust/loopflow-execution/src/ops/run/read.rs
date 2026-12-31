@@ -77,11 +77,11 @@ pub fn reading(header: &RunHeader) -> anyhow::Result<(RunState, String)> {
         RunPosition::Replaced(_) => (RunState::Ended, format!("A later Run replaced {name}.")),
         RunPosition::Standalone {
             attempt,
-            steps,
+            open_processes,
             waiting,
             saved_position,
             ..
-        } => match run_evidence(Some(attempt), steps) {
+        } => match run_evidence(open_processes) {
             ProcessIdentityEvidence::Live => (RunState::Running, format!("Running {name}.")),
             ProcessIdentityEvidence::Unknown => (
                 RunState::Running,

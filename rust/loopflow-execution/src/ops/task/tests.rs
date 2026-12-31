@@ -637,7 +637,7 @@ fn adopting_a_checkout_with_a_running_graph_prevents_another_run() {
     )
     .unwrap();
     assert_running(crate::ops::task_execution::TaskExecutionState::Unknown);
-    // Once the carrier ends, the adopted checkout has no live execution.
+    // Once the attempt ends, the adopted checkout has no live execution.
     conn.execute(
         "UPDATE run_attempts SET ended_at=started_at,exit_code=130 WHERE lf_process_id=?1",
         [&graph],
@@ -2817,6 +2817,56 @@ fn breakpoint_in_a_task_terminal_still_waits_for_its_conversation() {
     assert_eq!(super::TaskRunMode::Headless.next_stop(&graph, &start), None);
 }
 
+fn park_task(
+    fx: &TaskFixture,
+    step: &str,
+    verdict: Option<crate::graph::transitions::GraphVerdict>,
+) -> loopflow_model::id::LfProcessId {
+    use crate::store::task_work::{start_task_graph_run, task_graph_row, BreakpointArrival};
+    use loopflow_storage::graph_process::{ExecutionStart, RunOwner};
+
+    let store = &fx.store.sqlite;
+    let task = &fx.task.id;
+    let row = task_graph_row(store, task).unwrap().unwrap();
+    let mut cursor = row.graph.find(step).unwrap().cursor();
+    cursor.leaf_mut().progress.verdict = verdict;
+    let id = loopflow_model::id::LfProcessId::new();
+    assert!(start_task_graph_run(
+        store,
+        task,
+        &row,
+        &cursor,
+        (&id, &ExecutionStart::reserved(1))
+    )
+    .unwrap());
+    let arrival = BreakpointArrival {
+        graph_process: Some(id.clone()),
+        position: Some(crate::graph::compiled::location(&row.graph.steps, &cursor).unwrap()),
+        id: id.clone(),
+        cursor,
+    };
+    store
+        .arrive_task_graph(
+            task,
+            &id,
+            step,
+            Some((&serde_json::to_string(&arrival).unwrap(), "Review ready")),
+        )
+        .unwrap();
+    let reason = arrival
+        .blocked_reason()
+        .map(|summary| format!("{}{summary}", crate::process::GraphHeld::BLOCKED_PREFIX));
+    let code = if reason.is_some() {
+        i32::from(crate::process::GraphHeld::EXIT)
+    } else {
+        0
+    };
+    store
+        .finish_run(RunOwner::GraphRun, &id, 2, Some(code), reason.as_deref())
+        .unwrap();
+    id
+}
+
 #[tokio::test]
 async fn breakpoint_edges_cover_launch_failure_terminal_auto_race_and_named_restart() {
     let repo = loopflow_test_support::TestRepo::new();
@@ -2841,50 +2891,8 @@ async fn breakpoint_edges_cover_launch_failure_terminal_auto_race_and_named_rest
         .unwrap();
     crate::store::task_work::take_up_task_graph(&fx.store.sqlite, &fx.task.id, &graph).unwrap();
 
-    let park = |store: &crate::store::Store,
-                step: &str,
-                index: usize|
-     -> loopflow_model::id::LfProcessId {
-        let carrier = loopflow_model::id::LfProcessId::new();
-        {
-            let conn = store.sqlite.conn.lock().unwrap();
-            conn.execute(
-                "INSERT INTO processes(id,trace_id,started_at) VALUES(?1,'fixture',1)",
-                [&carrier],
-            )
-            .unwrap();
-            conn.execute(
-                "UPDATE runs SET lf_process_id=?2,run_start='{\"index\":0}' WHERE task_id=?1",
-                rusqlite::params![fx.task.id.as_str(), carrier.as_str()],
-            )
-            .unwrap();
-        }
-        let arrival = crate::store::task_work::BreakpointArrival {
-            graph_process: None,
-            position: None,
-            id: carrier.clone(),
-            cursor: crate::graph::runner::ExecutionCursor {
-                index,
-                ..Default::default()
-            },
-        };
-        store
-            .sqlite
-            .arrive_task_graph(
-                &fx.task.id,
-                &carrier,
-                step,
-                Some((
-                    &serde_json::to_string(&arrival).unwrap(),
-                    "Ready for review",
-                )),
-            )
-            .unwrap();
-        carrier
-    };
-
     // 1. Launch failure after accepting a reply retains the reply and next step for retry.
-    let first = park(&fx.store, "after-a", 1);
+    let first = park_task(&fx, "after-a", None);
     let reply = "Use the compact variant";
     let selection = super::select_task_run(
         &fx.store,
@@ -2902,8 +2910,8 @@ async fn breakpoint_edges_cover_launch_failure_terminal_auto_race_and_named_rest
     assert_eq!(start.cursor.index, 2);
     assert_eq!(start.cursor.progress.handoff.as_deref(), Some(reply));
     assert_eq!(start.cursor.progress.direction, None);
-    // Simulate carrier claiming the breakpoint then dying before running step 2.
-    let dead_carrier = loopflow_model::id::LfProcessId::new();
+    // Simulate attempt claiming the breakpoint then dying before running step 2.
+    let dead_attempt = loopflow_model::id::LfProcessId::new();
     let row = crate::store::task_work::task_graph_row(&fx.store.sqlite, &fx.task.id)
         .unwrap()
         .unwrap();
@@ -2913,7 +2921,7 @@ async fn breakpoint_edges_cover_launch_failure_terminal_auto_race_and_named_rest
         &row,
         &start.cursor,
         (
-            &dead_carrier,
+            &dead_attempt,
             &loopflow_storage::graph_process::ExecutionStart::reserved(1)
         ),
     )
@@ -2921,8 +2929,8 @@ async fn breakpoint_edges_cover_launch_failure_terminal_auto_race_and_named_rest
     fx.store
         .sqlite
         .finish_run(
-            loopflow_storage::graph_process::RunOwner::TaskCarrier,
-            &dead_carrier,
+            loopflow_storage::graph_process::RunOwner::GraphRun,
+            &dead_attempt,
             2,
             Some(1),
             Some("launch failed"),
@@ -2943,7 +2951,7 @@ async fn breakpoint_edges_cover_launch_failure_terminal_auto_race_and_named_rest
     assert_eq!(retry_start.cursor.progress.direction, None);
 
     // 2. Deliberate restart targeting a named occurrence with the arrival the primary saw.
-    let second = park(&fx.store, "after-a", 1);
+    let second = park_task(&fx, "after-a", None);
     let restart = super::select_task_run(
         &fx.store,
         &fx.task,
@@ -2966,8 +2974,8 @@ async fn breakpoint_edges_cover_launch_failure_terminal_auto_race_and_named_rest
     assert_eq!(restart_start.cursor.progress.direction, None);
 
     // 3. Auto racing a late reply at a repeated marker: only the winning transition claims it.
-    let visit_one = park(&fx.store, "after-a", 1);
-    let visit_two = park(&fx.store, "after-a", 1);
+    let visit_one = park_task(&fx, "after-a", None);
+    let visit_two = park_task(&fx, "after-a", None);
     assert_ne!(visit_one, visit_two);
     let late = super::select_task_run(
         &fx.store,
@@ -3015,9 +3023,20 @@ async fn breakpoint_edges_cover_launch_failure_terminal_auto_race_and_named_rest
     )
     .unwrap());
 
+    fx.store
+        .sqlite
+        .finish_run(
+            loopflow_storage::graph_process::RunOwner::GraphRun,
+            &winner,
+            2,
+            Some(130),
+            None,
+        )
+        .unwrap();
+
     // 4. Terminal settlement: continuing a terminal breakpoint reaches end, requests
     //    completion, and refuses a duplicate continuation of the same arrival.
-    let final_visit = park(&fx.store, "finish", 4);
+    let final_visit = park_task(&fx, "finish", None);
     let terminal = super::select_task_run(
         &fx.store,
         &fx.task,
@@ -3467,48 +3486,9 @@ async fn breakpoint_loop_decisions_follow_graph_topology_and_scope_replies() {
         .take_up_task_graph(&fx.task.id, &serde_json::to_string(&graph).unwrap())
         .unwrap();
 
-    let park_at = |step: &str, verdict: Option<crate::graph::transitions::GraphVerdict>| {
-        let place = graph.find(step).unwrap();
-        let mut cursor = place.cursor();
-        cursor.leaf_mut().progress.verdict = verdict;
-        let carrier = loopflow_model::id::LfProcessId::new();
-        {
-            let conn = fx.store.sqlite.conn.lock().unwrap();
-            conn.execute(
-                "INSERT INTO processes(id,trace_id,started_at) VALUES(?1,?2,1)",
-                rusqlite::params![
-                    carrier.as_str(),
-                    loopflow_model::id::TraceId::new().as_str()
-                ],
-            )
-            .unwrap();
-            conn.execute(
-                "UPDATE runs SET lf_process_id=?2, run_start='{}' WHERE task_id=?1",
-                rusqlite::params![fx.task.id.as_str(), carrier.as_str()],
-            )
-            .unwrap();
-        }
-        let arrival = crate::store::task_work::BreakpointArrival {
-            graph_process: None,
-            position: None,
-            id: carrier.clone(),
-            cursor,
-        };
-        fx.store
-            .sqlite
-            .arrive_task_graph(
-                &fx.task.id,
-                &carrier,
-                step,
-                Some((&serde_json::to_string(&arrival).unwrap(), "Review ready")),
-            )
-            .unwrap();
-        carrier
-    };
-
     // 1. CLI `--from after-ship-review` parks with `verdict: None`; `--decision iterate --reason`
     //    must still work because `after-ship-review` has a backward edge in the Graph topology.
-    let ship_arrival = park_at("after-ship-review", None);
+    let ship_arrival = park_task(&fx, "after-ship-review", None);
     let missing_reason = super::select_task_run(
         &fx.store,
         &fx.task,
@@ -3547,7 +3527,8 @@ async fn breakpoint_loop_decisions_follow_graph_topology_and_scope_replies() {
 
     // 2. `--decision advance --reason` at `after-ship-review` puts the reply into one-step
     //    `handoff` and clears `direction` so it never leaks past `deliver` into `verify`.
-    let ship_advance = park_at(
+    let ship_advance = park_task(
+        &fx,
         "after-ship-review",
         Some(crate::graph::transitions::GraphVerdict {
             decision: crate::graph::transitions::GraphDecision::Iterate,
@@ -3575,7 +3556,7 @@ async fn breakpoint_loop_decisions_follow_graph_topology_and_scope_replies() {
     );
 
     // 3. Non-loop breakpoint (`after-explore`) refuses `--decision iterate`.
-    let explore_arrival = park_at("after-explore", None);
+    let explore_arrival = park_task(&fx, "after-explore", None);
     let non_loop = super::select_task_run(
         &fx.store,
         &fx.task,
@@ -3630,76 +3611,6 @@ async fn task_snapshot_owns_breakpoint_actions_across_pr_phases_and_blocked_auto
         .unwrap();
     let local = fx.store.sqlite.saved_local_machine().unwrap().id;
 
-    let park = |step: &str,
-                verdict: Option<crate::graph::transitions::GraphVerdict>,
-                exit_blocked: bool| {
-        let mut cursor = graph.find(step).unwrap().cursor();
-        cursor.leaf_mut().progress.verdict = verdict.clone();
-        let carrier = loopflow_model::id::LfProcessId::new();
-        {
-            let conn = fx.store.sqlite.conn.lock().unwrap();
-            conn.execute(
-                "INSERT INTO processes(id,trace_id,started_at) VALUES(?1,?2,1)",
-                rusqlite::params![
-                    carrier.as_str(),
-                    loopflow_model::id::TraceId::new().as_str()
-                ],
-            )
-            .unwrap();
-            conn.execute(
-                "UPDATE runs SET lf_process_id=?2, run_start='{}' WHERE task_id=?1",
-                rusqlite::params![fx.task.id.as_str(), carrier.as_str()],
-            )
-            .unwrap();
-        }
-        let arrival = crate::store::task_work::BreakpointArrival {
-            graph_process: None,
-            position: None,
-            id: carrier.clone(),
-            cursor,
-        };
-        fx.store
-            .sqlite
-            .arrive_task_graph(
-                &fx.task.id,
-                &carrier,
-                step,
-                Some((&serde_json::to_string(&arrival).unwrap(), "Review ready")),
-            )
-            .unwrap();
-        if exit_blocked {
-            let graph_proc = loopflow_model::id::LfProcessId::new();
-            let compiled = crate::graph::compiled::compile("feature", &graph.steps);
-            fx.store
-                .sqlite
-                .record_graph(
-                    &graph_proc,
-                    &compiled,
-                    Some(&fx.task.id),
-                    &loopflow_storage::graph_process::ExecutionStart::reserved(1),
-                    Some(&checkout.display().to_string()),
-                    Some(&checkout.display().to_string()),
-                    None,
-                    None,
-                )
-                .unwrap();
-            let reason = verdict
-                .as_ref()
-                .map(|v| format!("{}{}", crate::process::GraphHeld::BLOCKED_PREFIX, v.summary))
-                .unwrap();
-            fx.store
-                .sqlite
-                .finish_run(
-                    loopflow_storage::graph_process::RunOwner::GraphRun,
-                    &graph_proc,
-                    2,
-                    Some(i32::from(crate::process::GraphHeld::EXIT)),
-                    Some(&reason),
-                )
-                .unwrap();
-        }
-    };
-
     // 1. Open PR + parked at after-ship-review recommends Run with breakpoint sentence, NOT `lf land`.
     let mut pr = fx.store.active_task_pr(&fx.task.id).await.unwrap().unwrap();
     pr.publication = Some(PrPublication {
@@ -3717,7 +3628,7 @@ async fn task_snapshot_owns_breakpoint_actions_across_pr_phases_and_blocked_auto
         merge: None,
     });
     fx.store.update_task_pr(&pr).await.unwrap();
-    park("after-ship-review", None, false);
+    park_task(&fx, "after-ship-review", None);
     let snap = super::snapshot::snapshot_here(&fx.store, fx.task.clone(), local.clone(), |_| false)
         .await
         .unwrap();
@@ -3734,7 +3645,7 @@ async fn task_snapshot_owns_breakpoint_actions_across_pr_phases_and_blocked_auto
     // Merging a PR while this Graph is parked leaves the review available.
     pr.merge_commit = Some("deadbeef".into());
     fx.store.update_task_pr(&pr).await.unwrap();
-    park("after-explore", None, false);
+    park_task(&fx, "after-explore", None);
     let snap = super::snapshot::snapshot_here(&fx.store, fx.task.clone(), local.clone(), |_| false)
         .await
         .unwrap();
@@ -3748,13 +3659,13 @@ async fn task_snapshot_owns_breakpoint_actions_across_pr_phases_and_blocked_auto
     //    and the worker's blocker on the position.
     pr.merge_commit = None;
     fx.store.update_task_pr(&pr).await.unwrap();
-    park(
+    park_task(
+        &fx,
         "after-ship-review",
         Some(crate::graph::transitions::GraphVerdict {
             decision: crate::graph::transitions::GraphDecision::Blocked,
             summary: "Two incompatible schema migrations".into(),
         }),
-        true,
     );
     let snap = super::snapshot::snapshot_here(&fx.store, fx.task.clone(), local, |_| false)
         .await

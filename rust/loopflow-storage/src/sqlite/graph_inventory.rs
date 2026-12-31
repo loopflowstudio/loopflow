@@ -218,6 +218,7 @@ pub struct OpenGraph {
 pub struct GraphExecutionFacts {
     pub open_graphs: HashMap<WorkId, Vec<OpenGraph>>,
     pub unrun: HashMap<WorkId, UnrunGraph>,
+    pub primary_without_exit: HashSet<WorkId>,
     pub inputs: HashMap<LfProcessId, (String, String, i64)>,
     pub unanswered_questions: HashMap<LfProcessId, String>,
     pub limit_recoveries: HashMap<LfProcessId, AgentLimitRecovery>,
@@ -775,7 +776,16 @@ impl SqliteStore {
         let unanswered_questions = super::turns::unanswered_questions_in(&conn, &steps)?;
         let limit_recoveries = limit_recoveries(&conn, &steps)?;
         let unrun = unrun_graphs_in(&conn, &ids)?;
+        // The most recent Graph can be a standalone launch after a primary crash.
+        let primary_without_exit = conn
+            .prepare_cached(&format!(
+                "{} AND p.task_id IN (SELECT value FROM json_each(?1))",
+                super::task_work::PRIMARY_WITHOUT_EXIT
+            ))?
+            .query_map([&ids], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
         Ok(GraphExecutionFacts {
+            primary_without_exit,
             open_graphs,
             unrun,
             inputs,

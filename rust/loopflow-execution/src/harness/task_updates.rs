@@ -518,7 +518,7 @@ mod tests {
     #[test]
     fn a_reading_saved_mid_run_stays_quiet_until_the_run_settles() {
         let (_home, store, task) = task_session();
-        let run = store.test_graph("feature", "/task-updates", &[("implement", None)], None);
+        let run = LfProcessId::new();
         let graph = crate::task_graph::CapturedGraph {
             name: "feature".into(),
             steps: Vec::new(),
@@ -540,7 +540,11 @@ mod tests {
                     arrival: None,
                 },
                 r#"{"index":0}"#,
-                (&run, &start),
+                &loopflow_storage::graph_process::GraphLaunch {
+                    started: start,
+                    cwd: Some("/task-updates".into()),
+                    ..loopflow_storage::test_fixture::graph_launch(&run, "feature")
+                },
             )
             .unwrap();
         let saved = serde_json::json!({
@@ -1109,26 +1113,26 @@ mod tests {
             },
         )
         .unwrap();
-        let carrier = LfProcessId::new();
+        let attempt = LfProcessId::new();
         {
             let conn = store.conn.lock().unwrap();
             conn.execute(
                 "INSERT INTO processes(id,trace_id,started_at) VALUES(?1,'fixture',1)",
-                [&carrier],
+                [&attempt],
             )
             .unwrap();
             conn.execute(
                 "UPDATE runs SET lf_process_id=?2,run_start='{\"index\":0}' WHERE task_id=?1",
-                rusqlite::params![child.as_str(), carrier.as_str()],
+                rusqlite::params![child.as_str(), attempt.as_str()],
             )
             .unwrap();
         }
         let record =
-            serde_json::json!({"id": carrier.as_str(), "cursor": {"index": 1}}).to_string();
+            serde_json::json!({"id": attempt.as_str(), "cursor": {"index": 1}}).to_string();
         store
             .arrive_task_graph(
                 &child,
-                &carrier,
+                &attempt,
                 "after-explore",
                 Some((&record, "Compare layouts")),
             )

@@ -13,7 +13,7 @@ mod macos;
 use std::sync::OnceLock;
 
 use crate::store::ProcessIdentityEvidence;
-use loopflow_storage::graph_process::{Execution, ExecutionResult, TaskCarrier};
+use loopflow_storage::graph_process::{Execution, ExecutionResult};
 use loopflow_storage::process::AttachmentHolder;
 use loopflow_storage::sqlite::SqliteStore;
 
@@ -382,7 +382,7 @@ fn select_environment<'a>(
 // ---------------------------------------------------------------------------
 // Owner liveness
 
-/// What an owner record (a Graph run or step, a carrier, a Session's agent or
+/// What an owner record (a Graph run or step, a Session's agent or
 /// attachment holder) says about the OS process it runs as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RecordedProcess {
@@ -455,10 +455,12 @@ pub(crate) fn process_identity_evidence(pid: u32, started_at: i64) -> ProcessIde
 
 /// Launched steps can outlive the attempt. A single live process is
 /// conclusive, and every process must be known dead before retry.
-pub fn run_evidence(attempt: Option<&Execution>, steps: &[Execution]) -> ProcessIdentityEvidence {
+pub fn run_evidence<'a>(
+    processes: impl IntoIterator<Item = &'a Execution>,
+) -> ProcessIdentityEvidence {
     use ProcessIdentityEvidence::{Dead, Live, Unknown};
     let mut result = Dead;
-    for process in attempt.into_iter().chain(steps) {
+    for process in processes {
         match RecordedProcess::from(process).evidence() {
             Live => return Live,
             Unknown => result = Unknown,
@@ -475,21 +477,6 @@ pub fn step_evidence(step: &Execution, graph: &Execution) -> ProcessIdentityEvid
         return RecordedProcess::from(graph).evidence();
     }
     RecordedProcess::from(step).evidence()
-}
-
-/// A Task carrier with no OS process ended, or was moved here from another
-/// Machine.
-pub fn carrier_evidence(carrier: &TaskCarrier) -> ProcessIdentityEvidence {
-    match carrier.pid {
-        Some(_) => RecordedProcess {
-            ended: false,
-            pid: carrier.pid,
-            os_started_at: carrier.os_started_at,
-            started_at: None,
-        }
-        .evidence(),
-        None => ProcessIdentityEvidence::Dead,
-    }
 }
 
 /// Only the lf holding a reserved Session agent starts it, so a reservation

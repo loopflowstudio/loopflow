@@ -10,10 +10,6 @@ fn exited_pid() -> u32 {
     child.id()
 }
 
-/// A Graph runner and a Task carrier killed without writing their ends: the
-/// next pass ends the run with no exit, so it reads `unknown`, and clears
-/// the carrier, so its Task stops reading moving and its run reads died. Live and pre-boot work is
-/// told apart by its own record.
 #[test]
 fn a_killed_runner_ends_unknown_and_its_task_stops_moving() {
     let (_home, store, task) = loopflow_storage::test_fixture::store_with_task();
@@ -37,26 +33,37 @@ fn a_killed_runner_ends_unknown_and_its_task_stops_moving() {
     let killed = "00000000-0000-4000-8000-000000000001";
     let live = "00000000-0000-4000-8000-000000000002";
     let before_boot = "00000000-0000-4000-8000-000000000003";
-    run(killed, Some(dead), Some(now - 5), now - 5);
-    run(live, Some(own), Some(own_start), now);
-    run(before_boot, None, None, now - 7_200);
-    let carrier = "00000000-0000-4000-8000-000000000004";
     conn.execute(
-        "INSERT INTO runs(task_id,graph,step,run_start,lf_process_id,run_pid,run_os_started_at,updated_at)
-         VALUES(?1,'{\"name\":\"test\",\"steps\":[]}','start','{\"index\":0}',?2,?3,?4,1)",
-        params![task.as_str(), carrier, dead, now - 5],
+        "INSERT INTO runs(run_id,task_id,graph,step,run_start,lf_process_id,updated_at)
+         VALUES('primary',?1,'{\"name\":\"test\",\"steps\":[]}','start','{\"index\":0}',?2,1)",
+        params![task.as_str(), killed],
     )
     .unwrap();
-    conn.execute("DELETE FROM run_attempts WHERE lf_process_id=?1", [live])
-        .unwrap();
+    conn.execute(
+        "INSERT INTO run_attempts(run_id,lf_process_id,graph,compiled,task_id,started_at,pid,os_started_at)
+         VALUES('primary',?1,'test','{}',?2,?3,?4,?3)",
+        params![killed, task.as_str(), now - 5, dead],
+    ).unwrap();
+    let died = || crate::ops::task::run_recovery::died_run(&store, &task).unwrap();
+    // Recorded state waits for retention. Observed state already sees the death.
     assert_eq!(store.task_state(&task).unwrap(), TaskState::Moving);
+    assert_eq!(died().unwrap().at, None);
+    let state = || {
+        crate::ops::machine_state::execution(&store, &task)
+            .unwrap()
+            .primary_run
+            .unwrap()
+            .state
+    };
+    assert_eq!(state(), loopflow_model::contract::RunState::Interrupted);
 
+    run(before_boot, None, None, now - 7_200);
     run(live, Some(own), Some(own_start), now);
     assert_eq!(
         prune(&path, now, super::retention::HistoryRetention::Forever)
             .unwrap()
             .ended_owners,
-        3
+        2
     );
 
     let result = |id: &str| {
@@ -84,23 +91,30 @@ fn a_killed_runner_ends_unknown_and_its_task_stops_moving() {
         (Some(now - 3_600), ExecutionResult::Unknown, None)
     );
     assert_eq!(result(live), (None, ExecutionResult::Running, Some(own)));
-    let carrier_pid: Option<u32> = conn
-        .query_row(
-            "SELECT run_pid FROM primary_runs WHERE task_id=?1",
-            [task.as_str()],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert_eq!(carrier_pid, None);
+    assert!(died().is_none(), "other live work prevents recovery");
     conn.execute("DELETE FROM run_attempts WHERE lf_process_id=?1", [live])
         .unwrap();
     assert_eq!(store.task_state(&task).unwrap(), TaskState::Idle);
-    // Clearing the carrier kept that it died, so the recovery pass still
-    // carries the run again.
-    let died = crate::ops::task::run_recovery::died_run(&store, &task)
-        .unwrap()
-        .expect("a carrier retention ended died");
-    assert_eq!(died.carrier.as_str(), carrier);
+    let death = died().unwrap();
+    assert_eq!(death.attempt.as_str(), killed);
+    assert_eq!(death.at, Some(now));
+    // A later standalone success does not resolve the primary crash.
+    conn.execute(
+        "INSERT INTO run_attempts(lf_process_id,task_id,graph,compiled,started_at,ended_at,exit_code)
+         VALUES(?1,?2,'other',?3,?4,?4,0)",
+        params![live, task.as_str(), r#"{"name":"other","steps":[]}"#, now],
+    ).unwrap();
+    let latest = store.latest_task_graph(&task).unwrap().unwrap();
+    assert_eq!(latest.id().as_str(), live);
+    let snapshot = crate::ops::task_execution::task_execution(
+        &store,
+        &store.task(&task).unwrap().unwrap(),
+        false,
+        Some(&latest),
+    )
+    .unwrap();
+    assert!(snapshot.died.is_some());
+    assert_eq!(state(), loopflow_model::contract::RunState::Interrupted);
 }
 
 #[test]
@@ -124,18 +138,18 @@ fn recovery_leaves_exits_to_spawners_until_the_whole_run_dies() {
     )
     .unwrap();
     conn.execute(
-        "INSERT INTO runs(run_id,task_id,graph,step,run_start,lf_process_id,run_pid,updated_at)
-         VALUES('run',?1,'{}','start','{}','carrier',?2,1)",
-        params![task.as_str(), live],
+        "INSERT INTO runs(run_id,task_id,graph,step,run_start,lf_process_id,updated_at)
+         VALUES('run',?1,'{}','start','{}','child',1)",
+        [task.as_str()],
     )
     .unwrap();
     conn.execute(
-        "INSERT INTO run_attempts(run_id,lf_process_id,graph,compiled,task_carrier_id,started_at,pid,os_started_at)
-         VALUES('run','child','code','{}','carrier',?1,?2,?1),
-               ('run','live','code','{}',NULL,?1,?3,?4),
-               ('run','standalone','code','{}',NULL,?1,?2,NULL)",
+        "INSERT INTO run_attempts(run_id,lf_process_id,graph,compiled,started_at,pid,os_started_at)
+         VALUES('run','child','code','{}',?1,?2,?1),
+               ('run','live','code','{}',?1,?3,?4)",
         params![now, dead, live, start],
-    ).unwrap();
+    )
+    .unwrap();
     conn.execute(
         "INSERT INTO run_steps(run_id,graph_lf_process_id,lf_process_id,node,iterations,started_at,pid,os_started_at)
          VALUES('run','child','killed',0,'[]',?1,?2,?1),
@@ -146,16 +160,7 @@ fn recovery_leaves_exits_to_spawners_until_the_whole_run_dies() {
         params![now, dead, live, start],
     ).unwrap();
 
-    // A carrier without an OS start is still a possible writer.
-    assert_eq!(settle(), 1);
-    assert!(!store
-        .running_owners()
-        .unwrap()
-        .iter()
-        .any(|o| o.id == "standalone"));
-    conn.execute("UPDATE runs SET run_pid=?1 WHERE run_id='run'", [dead])
-        .unwrap();
-    assert_eq!(settle(), 4);
+    assert_eq!(settle(), 3);
     let mut remaining: Vec<_> = store
         .running_owners()
         .unwrap()

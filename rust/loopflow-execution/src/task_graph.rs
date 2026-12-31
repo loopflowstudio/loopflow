@@ -1309,7 +1309,7 @@ pub(crate) mod tests {
 
             let run = TaskGraphRun {
                 cursor: &cursor,
-                lf_process_id: "carrier".into(),
+                lf_process_id: "attempt".into(),
                 running,
             };
             let reading = TaskGraph::read(
@@ -1363,7 +1363,7 @@ pub(crate) mod tests {
                 None,
                 Some(TaskGraphRun {
                     cursor,
-                    lf_process_id: "carrier".into(),
+                    lf_process_id: "attempt".into(),
                     running: false,
                 }),
                 auto,

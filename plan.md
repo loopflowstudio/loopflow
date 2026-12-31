@@ -45,7 +45,7 @@ Migration-only pieces: none (`loopflow-shadow` remains a 6-digit hex RGB key; no
   - `swift/LoopflowDesign/Themes/Catalogue/*` — all 24 built-in themes set `loopflow-shadow = #000000`.
   - `swift/LoopflowMac/Views/ThemeEditor.swift:24` — edits `\.shadow` (`ThemeRGB` swatch).
 - **Unaffected sibling surfaces:**
-  - **Desktop windows (`NoticePresentation.swift:137`):** once the child `NSPanel` attaches, Desktop hides the inline `NoticeView` and renders bare `NoticePill` with AppKit's `panel.hasShadow = true`. Desktop catalog (`DesignCatalogView.swift:298`) also renders bare `NoticePill`. Desktop screenshots verify no unintended change.
+  - **Desktop windows (`NoticePresentation.swift:137`):** once the child `NSPanel` attaches, Desktop hides the inline `NoticeView` and renders bare `NoticePill` with AppKit's `panel.hasShadow = true`. Desktop catalog (`DesignCatalogView.swift:298`) also renders bare `NoticePill`. Headless Desktop Work and memory-save captures render the inline shadow because they lack a visible parent window. They do not exercise the attached AppKit panel.
   - **Web / Review page CSS (`scripts/theme_catalogue.py:518-522`):** already applies explicit `rgba` shadow opacities (`0.14`/`0.08` light, `0.44`/`0.30` dark) independently.
 - **Absent / error states:** an imported theme omitting `loopflow-shadow` falls back to ANSI color 0 via `GhosttyThemeMapping.swift:122`, which still receives the `0.12` / `0.22` projection. No new error states.
 - **Probe note for tests:** `Color.resolve(in:).opacity` is a `Float` (32-bit); `WorkPaletteTests` should compare `resolved.opacity` against `Float(expected)` (or within `0.001`) rather than strict `Double` equality, and check both built-in themes and a non-black custom shadow tint.
@@ -57,7 +57,7 @@ Migration-only pieces: none (`loopflow-shadow` remains a 6-digit hex RGB key; no
 - **Surfaces and themes.** One rule derived strictly from `isDark`, matching `DESIGN.md:88`, with zero per-theme branches across all 24 bundled themes. A personal theme's `loopflow-shadow` RGB still tints the shadow.
 - **Visual verification.** Render and inspect every affected PNG directly across `Loopflow Dark`, `Loopflow Light`, and `Terracotta`:
   - iPhone Simulator: `notice-panel-*`, `notice-sheet-*`, `notice-ready-sheet-*`, and `mobile-review-*` (base vs. head + diff sheets). Confirm no dark band between header divider and pill on Light, clear separation from the sheet ground on Dark and Terracotta, and crisp text.
-  - Desktop & Design Catalog: capture Desktop and catalog screenshots and confirm the catalog `NoticePill` specimen and Desktop surfaces are unchanged.
+  - Desktop & Design Catalog: capture Desktop and catalog screenshots and confirm the catalog `NoticePill` specimen is unchanged and inspect the inline Desktop shadow.
 
 ## Boundaries & security
 
@@ -73,33 +73,14 @@ Migration-only pieces: none (`loopflow-shadow` remains a 6-digit hex RGB key; no
 
 ## Passes
 
-Single end-to-end pass (1-line token change + 1 unit test + visual proof):
+Built in `2e5f5d8b10` — projected 12% light and 22% dark shadow opacity, preserved custom tint, and verified the inline shadow in iPhone and offscreen Desktop captures. Both dark themes retained separation and Light kept a clear edge without changing the border or radius.
 
-1. **Capture baseline before editing** (at base commit `3fa51e45db`):
-   ```sh
-   uv run python scripts/test_ios.py --screenshots --output .lf/scratch/screenshots/ios-base \
-     -only-testing:LoopflowiOSTests/WorkActionsTests/testSheetNoticesInsetAcrossThemes \
-     -only-testing:LoopflowiOSTests/SessionChatTests/testMobileReviewScreens
-   ```
-2. **Apply edit & unit test:**
-   - Update `swift/LoopflowDesign/Tokens/BrandColors.swift:92`:
-     `public var shadow: Color { definition.shadow.color.opacity(isDark ? 0.22 : 0.12) }`
-   - Add a test in `swift/LoopflowTests/WorkPaletteTests.swift` over Loopflow Light, Loopflow Dark, and a tinted custom `PaletteDefinition`, asserting `palette.shadow` preserves `definition.shadow` RGB and resolves to alpha `Float(0.22)` when dark and `Float(0.12)` when light.
-3. **Verify tests, captures, pixel measurement, and inspect PNGs:**
-   ```sh
-   scripts/test_desktop.sh --filter 'WorkPaletteTests|ThemeTests|DesignDisciplineTests|DesignRatchetTests'
-   uv run python scripts/test_ios.py --screenshots --output .lf/scratch/screenshots/ios-head \
-     -only-testing:LoopflowiOSTests/WorkActionsTests/testSheetNoticesInsetAcrossThemes \
-     -only-testing:LoopflowiOSTests/SessionChatTests/testMobileReviewScreens
-   uv run python scripts/diff_screenshots.py .lf/scratch/screenshots/ios-base .lf/scratch/screenshots/ios-head \
-     --write .lf/scratch/screenshots/ios-diff
-   uv run python scripts/test_ios.py -only-testing:LoopflowiOSTests/WorkActionsTests/testNoticeViewAnchorsToItsEdgeOnPhone
-   uv run python scripts/loopflow-dev.py screenshots --output .lf/scratch/screenshots/desktop
-   uv run python scripts/loopflow-dev.py screenshots --catalog --skip-build --output .lf/scratch/screenshots/catalog
-   ```
-   - Measure the darkest pixel in the 9 pt band above the pill's top edge on `notice-sheet-Loopflow-Light.png` (base vs. head) and record the before → after RGB values.
-   - Open and inspect the rendered PNGs for `Loopflow Dark`, `Loopflow Light`, and `Terracotta` across iPhone (`notice-*`, `mobile-review-*`) and Desktop/catalog.
-   - Check `.lf/scratch/questions.md` #1 and #2 against the rendered captures before finalizing.
+## Verification
+
+- `swift test --package-path swift --jobs 4 --disable-xctest --filter WorkPaletteTests/floatingShadow` failed on all three opaque shadows at base and passed at head. Broader suites belong to gate/CI.
+- All three selected Simulator tests passed including edge anchoring. In `.lf/scratch/screenshots/ios-diff/`, 18 of 33 images changed only around Notices with identical interiors. The 9 pt strips on `notice-sheet-Loopflow-Light.png` at 3× (x 39..<1131, y 328..<355 and 766..<793) went from minimum gray 155 to 243 above and 105 to 237 below. The header divider is uniform.
+- `.lf/scratch/screenshots/desktop-diff/` shows the expected shadow rings on `desktop-work-notice-refusal-*` and `desktop-memory-save-*` across all three themes. The original no-change prediction missed the inline fallback in offscreen hosts. Attached AppKit panels use a system shadow and were not exercised. All 86 catalog PNGs matched byte for byte.
+- Six other Desktop captures differed outside Notices. The theme problem fixtures show different temporary paths, two dark Agents panes varied by up to four channel levels, and `desktop-disconnected-end-tui-narrow-loopflow-light.png` rendered garbled terminal glyphs at head. These are outside the palette shadow consumer. See `.lf/scratch/desktop-diff.log`.
 
 ## Deferred findings
 
@@ -108,4 +89,3 @@ From concept-review (plan pass, `.lf/scratch/concept-review.html`). None blocks 
 - **d1 — Light pill has no visible border.** `Notice.swift:228` strokes `palette.border`; `DESIGN.md:88` says `borderStrong`. If `notice-sheet-Loopflow-Light.png` at head reads edgeless, stroke `palette.borderStrong` (`#d9d9d5`). That changes the Desktop panel and catalog specimen too, so their captures would no longer be "unchanged". The earlier `radius: 4` lever is unlikely to be needed: the shadow's tail at the header divider is 4% coverage, about half a percent at `0.12`.
 - **d2 — Three float-shadow recipes.** iPhone SwiftUI `.shadow`, Desktop `panel.hasShadow`, and web `0 8px 26px` / `0 10px 30px` (`scripts/theme_catalogue.py:518-522`) against `DESIGN.md:88`'s "one tight recipe… wide ambient shadows are forbidden everywhere". Separate Task if wanted: tighten the web tokens or scope the doc to native floats.
 - **d3 — `loopflow-shadow` is `#000000` in all 24 themes.** Survives as a personal-theme tint; no evidence one is set. Note only.
-

@@ -1,0 +1,20 @@
+Another instance of SwiftPM (PID: 42280) is already running using '/Users/jack/.lf/workspaces/loopflow-306e2db2/6acf8c-soften-palette-shadow/swift/.build', waiting until that process has finished execution...[0/1] Planning build
+Building for debugging...
+[0/7] Write sources
+[1/7] Write swift-version--58304C5D6DBC2206.txt
+[3/9] Compiling LoopflowDesign BrandColors.swift
+[4/9] Emitting module LoopflowDesign
+[4/9] Write Objects.LinkFileList
+[5/9] Linking LoopflowMac
+[6/9] Applying LoopflowMac
+[7/9] Write Objects.LinkFileList
+[8/9] Linking LoopflowSwiftPackageTests
+Build complete! (20.87s)
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Desktop semantic colors" started.
+◇ Test "Floating shadows keep the theme tint at light and dark opacities" started.
+✔ Test "Floating shadows keep the theme tint at light and dark opacities" passed after 0.061 seconds.
+✔ Suite "Desktop semantic colors" passed after 0.061 seconds.
+✔ Test run with 1 test in 1 suite passed after 0.061 seconds.

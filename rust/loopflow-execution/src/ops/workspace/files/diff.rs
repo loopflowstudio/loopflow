@@ -67,34 +67,21 @@ impl<'a> CheckoutComparison<'a> {
         })
     }
 
-    fn append_diff_targets<'b>(
-        &'b self,
-        args: &mut Vec<&'b str>,
-        old_path: Option<&'b str>,
-        path: Option<&'b str>,
-    ) {
+    fn diff_args<'b>(&'b self, flags: &[&'b str]) -> Vec<&'b str> {
+        let mut args = vec!["diff", "--find-renames"];
+        args.extend(flags);
         args.push(&self.base_commit);
         args.extend(self.head_commit.as_deref());
         args.push("--");
-        args.extend(old_path);
         if self.head_commit.is_some() {
-            // Match the turn card even when a commit changed tracked Loopflow files.
-            args.push(path.unwrap_or("."));
+            // Git applies exclusions after matching any paths appended by the caller.
             args.extend(NON_SOURCE_PATHSPECS);
-        } else {
-            args.extend(path);
         }
+        args
     }
 
     fn net_changed_paths(&self) -> OpsResult<BTreeMap<String, Option<String>>> {
-        let mut args = vec![
-            "diff",
-            "--name-status",
-            "--no-ext-diff",
-            "--find-renames",
-            "-z",
-        ];
-        self.append_diff_targets(&mut args, None, None);
+        let args = self.diff_args(&["--name-status", "--no-ext-diff", "-z"]);
         let mut entries = git_paths(self.worktree, &args)?.into_iter();
         let mut paths = BTreeMap::new();
         while let Some(status) = entries.next() {
@@ -115,14 +102,14 @@ impl<'a> CheckoutComparison<'a> {
 
     // Counts need the full tracked patch, before truncation or untracked additions.
     fn tracked_patch(&self, relative: Option<&str>) -> OpsResult<Vec<u8>> {
-        let mut args = vec!["diff", "--find-renames"];
-        args.extend(PINNED_PATCH_FLAGS);
+        let mut args = self.diff_args(&PINNED_PATCH_FLAGS);
         // Both sides of a rename are needed for Git to preserve its identity.
         let old_path = match relative {
             Some(path) => self.net_changed_paths()?.remove(path).flatten(),
             None => None,
         };
-        self.append_diff_targets(&mut args, old_path.as_deref(), relative);
+        args.extend(old_path.as_deref());
+        args.extend(relative);
         git_output_bytes(self.worktree, &args)
     }
 
@@ -781,10 +768,14 @@ mod tests {
         git(&["add", "."]);
         git(&["commit", "-qm", "move a file out of .lf"]);
 
+        let working = CheckoutComparison::working_tree(root, &base);
+        let files = working.changes().unwrap().files;
+        assert!(files.iter().any(|file| file.path == ".lf/note"));
+        assert!(working.diff(None).unwrap().patch.contains("+++ b/.lf/note"));
+
         let committed = CheckoutComparison {
-            worktree: root,
-            base_commit: base.clone(),
             head_commit: Some(resolve_file_base(root, &base, "head").unwrap()),
+            ..working
         };
         let files = committed.changes().unwrap().files;
         assert_eq!(
@@ -801,15 +792,6 @@ mod tests {
         assert!(patch.contains("+++ b/sub/.lf/note"));
         let moved = committed.diff(Some("moved.txt")).unwrap();
         assert!(moved.patch.contains("--- /dev/null\n+++ b/moved.txt"));
-
-        let working = CheckoutComparison::working_tree(root, &base);
-        assert!(working
-            .changes()
-            .unwrap()
-            .files
-            .iter()
-            .any(|file| file.path == ".lf/note"));
-        assert!(working.diff(None).unwrap().patch.contains("+++ b/.lf/note"));
     }
 
     #[test]

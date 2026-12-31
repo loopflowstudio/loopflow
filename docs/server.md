@@ -1067,13 +1067,14 @@ just before the exchange.
 `workspace.changes` and `workspace.diff` serve any live Workspace on its
 hosting Machine, whether bound to Work or unbound. Both `base` and `head`
 accept `"parent"` (the Workspace’s `base_commit`), `"head"` (`HEAD`), or a
-40-hex commit SHA. Set `head: null` to include staged, unstaged, and untracked
-changes (including tracked `.lf/` edits). Whenever `head` is set—a 40-hex
-commit SHA, `"head"`, or `"parent"`—both `workspace.changes` and
-`workspace.diff` list source files only and exclude `.lf/` paths, matching
+40-hex commit SHA.
+
+With `head: null`, the comparison includes staged, unstaged, and untracked
+changes and keeps tracked `.lf/` edits. Any other `head` value, including
+`"head"`, excludes `.lf/` from both the file list and the patch, matching
 [Chat turn patches](#reading-turn-patches). Desktop’s **Open in Changes**
-compares a turn file by file using `before_oid` as `base` and `after_oid` as
-`head` from one `session.turn_diffs` entry.
+uses `before_oid` and `after_oid` from one `session.turn_diffs` entry as
+`base` and `head`.
 
 ```json
 {"type":"request","id":"wd-1","idempotency_key":null,"operation":{"kind":"workspace.diff","workspace_id":"ws_00000000000000000000000000000001","machine":null,"path":null,"base":"1111111111111111111111111111111111111111","draft":null,"head":"2222222222222222222222222222222222222222"}}
@@ -1106,9 +1107,7 @@ compares a turn file by file using `before_oid` as `base` and `after_oid` as
 `lf work diff <ID> [path] [--head <commit>] --json` resolves the Work’s live
 Workspace on its owning Machine with `workspace.ls`, then calls
 `workspace.diff`. With `--files`, it calls `workspace.changes` instead.
-Passing `--head <commit>` (including `head` or `parent`) sets `head` and
-excludes `.lf/` paths; omitting `--head` leaves `head: null` and keeps
-tracked `.lf/` edits.
+The CLI passes `--head` as `head` or sends `null` when omitted.
 
 ### Reading turn patches
 

@@ -1447,6 +1447,7 @@ fn headless_session_transcript_and_steering_follow_the_recorded_end() {
 fn turn_pair_matches_chat_for_a_bound_session_in_an_unbound_checkout() {
     use loopflow::lf::commands::read::Read;
     use loopflow_execution::machine::client::Connection;
+    use loopflow_execution::ops::workspace::files::WorkspaceChangesSnapshot;
     use loopflow_model::contract::SessionTurnDiff;
 
     let home = tempfile::tempdir().unwrap();
@@ -1522,29 +1523,26 @@ fn turn_pair_matches_chat_for_a_bound_session_in_an_unbound_checkout() {
     client
         .set_read_timeout(Some(Duration::from_secs(10)))
         .unwrap();
-    let request = Read::SessionTurnDiffs {
+    let mut query = |read: Read| client.query(read).unwrap().result;
+    let diffs: Vec<SessionTurnDiff> = serde_json::from_value(query(Read::SessionTurnDiffs {
         session_id: session.id.clone(),
         work_id: Some(registered.task.id.clone()),
         machine: None,
-    };
-    let diffs: Vec<SessionTurnDiff> =
-        serde_json::from_value(client.query(&request).unwrap().result).unwrap();
+    }))
+    .unwrap();
     let [diff] = diffs.as_slice() else {
         panic!("expected one diff: {diffs:?}")
     };
     assert_eq!((diff.files, diff.added, diff.removed), (2, 2, 1));
     let before = diff.before_oid.clone().unwrap();
     let after = diff.after_oid.clone().unwrap();
-    let card = client
-        .query(&Read::SessionTurnPatch {
-            session_id: session.id,
-            work_id: Some(registered.task.id),
-            machine: None,
-            before_oid: before.clone(),
-            after_oid: after.clone(),
-        })
-        .unwrap()
-        .result;
+    let card = query(Read::SessionTurnPatch {
+        session_id: session.id,
+        work_id: Some(registered.task.id),
+        machine: None,
+        before_oid: before.clone(),
+        after_oid: after.clone(),
+    });
     assert_eq!(card["head_commit"], after);
     let body = card["patch"].as_str().unwrap();
     assert!(body.contains("-before\n+after\n"));
@@ -1556,17 +1554,14 @@ fn turn_pair_matches_chat_for_a_bound_session_in_an_unbound_checkout() {
     assert_eq!(card_paths, ["new.txt", "source.txt"]);
 
     let mut patch = |path| {
-        client
-            .query(&Read::WorkspaceDiff {
-                base: before.clone(),
-                head: Some(after.clone()),
-                workspace_id: workspace.id.clone(),
-                machine: None,
-                path,
-                draft: None,
-            })
-            .unwrap()
-            .result
+        query(Read::WorkspaceDiff {
+            base: before.clone(),
+            head: Some(after.clone()),
+            workspace_id: workspace.id.clone(),
+            machine: None,
+            path,
+            draft: None,
+        })
     };
     assert_eq!(patch(None), card);
     let excluded = patch(Some(".lf/note".into()));
@@ -1574,36 +1569,30 @@ fn turn_pair_matches_chat_for_a_bound_session_in_an_unbound_checkout() {
     assert_eq!(excluded["binary"], false);
     assert_eq!(excluded["truncated"], false);
 
-    let mut changes = |base, head| {
-        client
-            .query(&Read::WorkspaceChanges {
-                workspace_id: workspace.id.clone(),
-                machine: None,
-                base,
-                head,
-            })
-            .unwrap()
-            .result
+    let mut changes = |base, head| -> WorkspaceChangesSnapshot {
+        serde_json::from_value(query(Read::WorkspaceChanges {
+            workspace_id: workspace.id.clone(),
+            machine: None,
+            base,
+            head,
+        }))
+        .unwrap()
     };
     let turn = changes(before, Some(after));
-    let paths: Vec<_> = turn["files"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|file| file["path"].as_str().unwrap())
-        .collect();
+    let paths: Vec<_> = turn.files.iter().map(|file| file.path.as_str()).collect();
     assert_eq!(paths.len() as u64, diff.files);
     assert_eq!(paths, card_paths);
 
     let all = changes("parent".into(), None);
-    assert_eq!(all["base_commit"], base);
-    let files = all["files"].as_array().unwrap();
-    assert!(files
+    assert_eq!(all.base_commit, base);
+    assert!(all
+        .files
         .iter()
-        .any(|file| file["path"] == ".lf/note" && file["committed"] == true));
-    assert!(files
+        .any(|file| file.path == ".lf/note" && file.committed));
+    assert!(all
+        .files
         .iter()
-        .any(|file| file["path"] == "later.txt" && file["untracked"] == true));
+        .any(|file| file.path == "later.txt" && file.untracked));
 }
 
 #[test]

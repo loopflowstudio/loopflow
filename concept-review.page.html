@@ -1,0 +1,77 @@
+<h1>Concept review — float shadow on Notices (plan, before code)</h1>
+
+<p>Area: the shadow under a floating Notice, from the theme file key <code>loopflow-shadow</code> to the pixels around the pill on an iPhone sheet. Setup it serves: one iPhone on Loopflow Light, Loopflow Dark or Terracotta, showing a Notice over a sheet. No code exists on this branch yet; this reviews <code>.lf/scratch/plan.md</code> against <code>HEAD</code> and against the previous Task's captures.</p>
+
+<p><strong>Verdict: the plan's model is right.</strong> One stored colour, one projected paint, one caller. The numbers below check the plan against real pixels and correct two of its claims.</p>
+
+<h2>Domain vs code concepts</h2>
+
+<table>
+<thead><tr><th>Domain concept</th><th>Code</th><th>Match</th></tr></thead>
+<tbody>
+<tr><td>Shadow <em>tint</em> a theme chooses</td><td><code>PaletteDefinition.shadow</code> (<code>ThemeRGB</code>), key <code>loopflow-shadow</code></td><td>Matches. Two readers: the Swift projection and the web page root (<code>scripts/theme_catalogue.py:508</code>). The plan listed only the first.</td></tr>
+<tr><td>Shadow <em>paint</em> a float casts (<code>DESIGN.md:88</code>: <code>0.12</code> light / <code>0.22</code> dark)</td><td><code>LoopflowPalette.shadow</code> returns the tint opaque</td><td><strong>Mismatch — the bug.</strong> The projection drops the half of the recipe that makes it a shadow. The plan fixes it where it lives.</td></tr>
+<tr><td>Float edge (<code>1 pt borderStrong</code>)</td><td><code>Notice.swift:228</code> strokes <code>palette.border</code></td><td>Mismatch, deferred. On Loopflow Light the stroke is <code>#e8e8e5</code> on a <code>#e9e9e6</code> fill: one level apart, so no visible border.</td></tr>
+<tr><td>"One tight recipe for floats"</td><td>SwiftUI <code>.shadow</code> on iPhone, AppKit <code>panel.hasShadow</code> on Desktop, <code>0 8px 26px</code> / <code>0 10px 30px</code> on web pages</td><td>Three recipes. Outside this change.</td></tr>
+</tbody>
+</table>
+
+<h2>Biggest mismatch &amp; recommendation</h2>
+
+<p>The stored tint and the cast paint are two concepts with one name, and the projection treated them as the same value. Keep both; give the projection the opacity rule. Proposed, not yet written:</p>
+
+<lf-component name="before-after">
+<div slot="before">
+<lf-file path="swift/LoopflowDesign/Tokens/BrandColors.swift" lines="76-92"></lf-file>
+</div>
+<div slot="after">
+<pre><code>// proposed — line 92 only
+public var shadow: Color { definition.shadow.color.opacity(isDark ? 0.22 : 0.12) }</code></pre>
+<p>Same shape as <code>stageEdge</code> on line 77. The sole caller stays as it is:</p>
+<lf-file path="swift/Loopflow/Services/Notice.swift" lines="157-160"></lf-file>
+</div>
+</lf-component>
+
+<h3>What the previous Task's captures say</h3>
+
+<p>Centre column of <code>notice-sheet-Loopflow-Light.png</code> from <code>9c661d</code> (3x, opaque shadow). Sheet ground <code>255</code>, pill border at row 355, header divider at row 318.</p>
+
+<img src="screenshots/prior/crop-light.png" alt="Loopflow Light sheet with an opaque black halo around the Notice pill, reaching the header divider">
+
+<table>
+<thead><tr><th>Where</th><th>Today (opaque)</th><th>Shadow coverage</th><th>Predicted at 0.12</th></tr></thead>
+<tbody>
+<tr><td>Row above the pill's top border</td><td><code>155</code></td><td>39%</td><td><code>243</code></td></tr>
+<tr><td>Row below the pill's bottom border</td><td><code>105</code></td><td>59%</td><td><code>237</code></td></tr>
+<tr><td>Just under the header divider (12 pt above the pill)</td><td><code>244</code></td><td>4%</td><td><code>254</code></td></tr>
+<tr><td>Pill border / fill</td><td><code>232</code> / <code>233</code></td><td>—</td><td>unchanged</td></tr>
+</tbody>
+</table>
+
+<ul>
+<li>The plan's gate (<code>&gt;= rgb(240)</code> in the 9 pt band above the pill) is reachable with a margin of three levels. The plan now records the predicted <code>243</code> so a miss reads as a real difference.</li>
+<li>The halo already touches the header divider today. At <code>0.12</code> that tail is half a percent, so <code>radius: 8</code> can stay; the "next lever is <code>radius: 4</code>" in <code>questions.md</code> #2 is unlikely to be needed.</li>
+<li>On Loopflow Dark the same arithmetic gives <code>43 → 39</code> at the top edge. The shadow is close to nothing there; fill (<code>62</code> on <code>43</code>) and border (<code>75</code>) carry the pill. That agrees with <code>questions.md</code> #1.</li>
+</ul>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="The Light pill has no visible border; the plan said it did" recommendation="Drop">
+<p><em>This work — corrected in the plan, no code.</em> The plan's Visual Intent said the pill is "separated first by <code>surfaceElement</code> ground and <code>1 pt</code> border". On Loopflow Light the border is one level from the fill, so after the change the pill is a <code>233</code> card on a <code>255</code> sheet with a faint shadow and no line. That is probably the quiet layer the outcome asks for.</p>
+<p>If the head capture reads edgeless, the lever is the other half of <code>DESIGN.md:88</code>: stroke <code>palette.borderStrong</code> (<code>#d9d9d5</code>, sixteen levels below the fill) at <code>Notice.swift:228</code>. Someone would see a thin grey outline on every Notice, including the Desktop panel and the catalog specimen. One token, reversible. Deferred to <code>ship-review</code> with the captures in hand.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="Three shadow recipes behind 'one tight recipe for floats'" recommendation="Drop">
+<p><em>Separate outcome, small Task each if wanted.</em> Desktop Notices take AppKit's panel shadow; web pages get <code>0 8px 26px</code> at <code>0.14</code> and <code>0 10px 30px</code> at <code>0.44</code> from <code>scripts/theme_catalogue.py:518-522</code>, which are the wide ambient shadows <code>DESIGN.md:88</code> forbids "everywhere". Nothing here blocks the Notice fix, and the plan already excludes the Desktop panel. Either the web tokens tighten or the doc says the recipe is for native floats.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="loopflow-shadow is #000000 in all 24 themes" recommendation="Drop">
+<p><em>Note.</em> Tested deleting it: the key has two readers, a Theme Editor swatch, and a Ghostty fallback to ANSI colour 0, and removal changes the theme file format for personal themes. It earns its place only as a tint a personal theme may set. No evidence anyone has. Not this work.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="The planned unit test restates the constant 24 times" recommendation="Drop">
+<p><em>Note.</em> What breaks when this breaks is "a float casts an opaque shadow" and "a theme's tint is lost". One light theme, one dark theme and one tinted custom definition cover both. The plan now says that instead of every built-in.</p>
+</lf-component>
+
+<h2>Open questions</h2>
+<p>None that cannot be undone. <code>questions.md</code> #1–#3 stand, with #2 updated by the measurements above.</p>

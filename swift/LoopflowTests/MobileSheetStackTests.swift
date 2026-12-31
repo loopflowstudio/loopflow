@@ -37,7 +37,7 @@ struct MobileSheetStackTests {
     }
 
     @Test func onlyTheTopPageShowsAChildConversation() {
-        let child = TaskSession(id: "child", title: "Review", interactive: false, checkout: nil, completedAt: nil)
+        let child = TaskSession(id: "child", title: "Review", interactive: false, completedAt: nil)
         let stack = MobileSheetStack()
         stack.present(.headlessSessions)
         stack.push(.headlessSession(child))

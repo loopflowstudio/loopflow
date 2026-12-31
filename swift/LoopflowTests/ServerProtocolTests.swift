@@ -166,6 +166,15 @@ struct ServerProtocolTests {
                 == value("session_turn_diffs_answer")["result"])
     }
 
+    @Test func sessionTurnPatchRequestMatchesTheWire() throws {
+        let read = ServedRead.sessionTurnPatch(
+            session: "session_00000000000000000000000000000001",
+            task: WorkId("task_00000000000040008000000000000015"), machine: nil,
+            before: "0123456789012345678901234567890123456789", after: "9876543210987654321098765432109876543210")
+        #expect(try encoded(.request(id: "tp-1", operation: .read(read), idempotencyKey: nil))
+            == value("session_turn_patch"))
+    }
+
     @Test func sessionTurnForkRequestAndAnswerMatchTheWire() throws {
         let write = ServedWrite.sessionTurnFork(
             session: "session_00000000000000000000000000000001",

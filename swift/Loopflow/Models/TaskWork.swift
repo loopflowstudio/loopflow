@@ -141,7 +141,6 @@ public struct TaskSession: Sendable, Hashable, Identifiable {
     public let id: String
     public let title: String
     public let interactive: Bool
-    public let checkout: WorkspaceAddress?
     public let completedAt: Int64?
 
     public var transcriptSession: TranscriptSession {
@@ -153,7 +152,6 @@ public struct TaskSession: Sendable, Hashable, Identifiable {
 extension TaskSession {
     /// An unfinished Session as `session.ls` lists it.
     public init(_ record: SessionRecord) {
-        self.init(id: record.id, title: record.title, interactive: record.interactive,
-                  checkout: record.workspace?.address, completedAt: nil)
+        self.init(id: record.id, title: record.title, interactive: record.interactive, completedAt: nil)
     }
 }

@@ -64,7 +64,7 @@ actor HeldServer: ServerCarrier {
     private(set) var fileReads: [(path: String, maxBytes: Int?)] = []
 
     private(set) var turnDiffReads: [JSONValue] = []
-    private(set) var patchReads: [(base: String, head: String, machine: String, workspace: String)] = []
+    private(set) var patchReads: [JSONValue] = []
     private let terminalTicket: Bool
     private var transcriptReaders: [String: String] = [:]
     private var deliveryReaders: [String: String] = [:]
@@ -338,11 +338,7 @@ actor HeldServer: ServerCarrier {
         answer(id, result: NSNull())
     }
     func showTheme(_ answer: RawJSON) { theme = answer }
-    func placeChat(in workspace: String) throws {
-        var sessions = try XCTUnwrap(executions[0]["sessions"] as? [[String: Any]])
-        sessions[0]["workspace_id"] = workspace
-        executions[0]["sessions"] = sessions
-    }
+    func removeChatWorkspace() { executions[0]["workspaces"] = [Any]() }
 
     func showTranscript(_ page: SessionTranscriptPage) { transcripts[page.sessionId] = page }
     func showWorkLink(_ link: JSONValue, url: String) { workLinks[url] = link }
@@ -699,11 +695,10 @@ actor HeldServer: ServerCarrier {
         case "request" where kind == "session.turn_diffs":
             turnDiffReads.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
             answer(id, result: turnDiffs)
-        case "request" where kind == "workspace.diff" && operation?["path"] is NSNull:
-            let base = try XCTUnwrap(operation?["base"] as? String)
-            let head = try XCTUnwrap(operation?["head"] as? String)
-            patchReads.append((base, head, try XCTUnwrap(operation?["machine"] as? String),
-                               try XCTUnwrap(operation?["workspace_id"] as? String)))
+        case "request" where kind == "session.turn_patch":
+            let base = try XCTUnwrap(operation?["before_oid"] as? String)
+            let head = try XCTUnwrap(operation?["after_oid"] as? String)
+            patchReads.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
             answer(id, result: [
                 "path": NSNull(),
                 "base_commit": base, "head_commit": head,

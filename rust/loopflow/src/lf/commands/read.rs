@@ -137,6 +137,18 @@ pub enum Read {
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
     },
+    /// The patch between one turn's two retained checkout captures.
+    #[serde(rename = "session.turn_patch")]
+    #[schemars(extend("x-result" = generator.subschema_for::<files::WorkspaceDiffSnapshot>()))]
+    SessionTurnPatch {
+        session_id: LfSessionId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        work_id: Option<WorkId>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+        before_oid: String,
+        after_oid: String,
+    },
     /// Live scratch pages, landed Work and follow-ups under this Work.
     #[serde(rename = "work.review")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::WorkReview>()))]
@@ -579,6 +591,9 @@ macro_rules! address_of {
             | Read::SessionTurnDiffs {
                 work_id, machine, ..
             }
+            | Read::SessionTurnPatch {
+                work_id, machine, ..
+            }
             | Read::SessionContinuity {
                 work_id, machine, ..
             }
@@ -639,6 +654,7 @@ impl Read {
             | Self::UsageReport { .. }
             | Self::SessionContinuity { .. }
             | Self::SessionTurnDiffs { .. }
+            | Self::SessionTurnPatch { .. }
             | Self::WorkCompletion { .. }
             | Self::WorkProof { .. }
             | Self::WorkLinkList { .. }
@@ -973,6 +989,10 @@ impl Read {
             Self::SessionTurnDiffs {
                 session_id: session,
                 ..
+            }
+            | Self::SessionTurnPatch {
+                session_id: session,
+                ..
             } => {
                 use loopflow_execution::{git::turn_snapshots, store::read_existing_registry};
                 let missing = || {
@@ -987,7 +1007,31 @@ impl Read {
                     .sqlite
                     .session(session.as_str())?
                     .ok_or_else(missing)?;
-                value(&turn_snapshots::session_turn_diffs(&store.sqlite, &record)?)
+                let Self::SessionTurnPatch {
+                    before_oid,
+                    after_oid,
+                    ..
+                } = self
+                else {
+                    return value(&turn_snapshots::session_turn_diffs(&store.sqlite, &record)?);
+                };
+                let patch =
+                    turn_snapshots::turn_patch(&store.sqlite, &record, before_oid, after_oid)?
+                        .ok_or_else(|| {
+                            not_found(
+                                "This turn's checkout snapshots are not kept on this Machine",
+                                serde_json::json!({
+                                    "session_id": session,
+                                    "before_oid": before_oid,
+                                    "after_oid": after_oid,
+                                }),
+                            )
+                        })?;
+                value(&files::WorkspaceDiffSnapshot::from_patch_bytes(
+                    before_oid.clone(),
+                    after_oid.clone(),
+                    &patch,
+                ))
             }
             Self::WorkReview {
                 work_id,
@@ -1364,6 +1408,7 @@ impl Read {
             | Self::SessionTranscriptChunk { .. }
             | Self::SessionContinuity { .. }
             | Self::SessionTurnDiffs { .. }
+            | Self::SessionTurnPatch { .. }
             | Self::WorkReview { .. }
             | Self::WorkReviewPage { .. }
             | Self::WorkReviewPr { .. }

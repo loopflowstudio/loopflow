@@ -1570,6 +1570,171 @@ fn workspace_turn_diff_and_changes_open_for_a_bound_session_in_an_unbound_checko
 }
 
 #[test]
+fn turn_patch_and_fork_survive_removing_the_last_workspace() {
+    use loopflow::lf::commands::{read::Read, write::Write};
+    use loopflow_execution::engine::{Error, ErrorCode};
+    use loopflow_execution::git::{
+        git_stdout,
+        turn_snapshots::{record, Boundary},
+    };
+    use loopflow_execution::machine::client::Connection;
+    use loopflow_execution::ops::{turn_fork::TurnFork, workspace::files::WorkspaceDiffSnapshot};
+    use loopflow_model::contract::SessionTurnDiff;
+    use serde_json::json;
+
+    let home = tempfile::tempdir().unwrap();
+    let _env = EnvGuard::with_home(&[], Some(home.path()));
+    std::env::set_var("LF_HOME", home.path().canonicalize().unwrap());
+    let root = tempfile::tempdir().unwrap();
+    let repo = TestRepo::new_in(root.path());
+    repo.create_file("source.txt", "before\n");
+    repo.create_file(".lf/note", "old\n");
+    repo.stage_all();
+    repo.commit("Track source and a Loopflow note");
+    let base = repo.head_sha();
+    let cwd = repo.create_named_worktree("turn").canonicalize().unwrap();
+    let registered = support::register_task_without_pr(home.path(), &cwd, "turn", &base);
+    let task = registered.task;
+    let store = loopflow_execution::store::open_sqlite(&registered.database).unwrap();
+    let session = store
+        .test_session(
+            "session_turn_patch",
+            &loopflow_storage::session_record::new_artifact_key(),
+        )
+        .id;
+    let db = rusqlite::Connection::open(&registered.database).unwrap();
+    db.execute(
+        "UPDATE agent_sessions SET task_id=?1, cwd=?2, repo=?3 WHERE id=?4",
+        rusqlite::params![
+            task.id.as_str(),
+            cwd.to_str(),
+            repo.path().to_str(),
+            session.as_str()
+        ],
+    )
+    .unwrap();
+
+    record(&store, &cwd, session.clone(), Boundary::Start, None);
+    // Commit the note so the two captured trees really differ inside .lf.
+    fs::write(cwd.join(".lf/note"), "new note\n").unwrap();
+    git_stdout(&cwd, &["commit", "-qm", "Update note", "--", ".lf/note"]).unwrap();
+    let head = git_stdout(&cwd, &["rev-parse", "HEAD"]).unwrap();
+    fs::write(cwd.join("source.txt"), "after\n").unwrap();
+    fs::write(cwd.join("new.txt"), "new\n").unwrap();
+    record(&store, &cwd, session.clone(), Boundary::End, None);
+    git_stdout(
+        repo.path(),
+        &["worktree", "remove", "--force", cwd.to_str().unwrap()],
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE workspaces SET ended_at=unixepoch() WHERE work_id=?1",
+        [task.id.as_str()],
+    )
+    .unwrap();
+    assert!(store.live_workspaces().unwrap().is_empty());
+
+    let _server = Server::start(root.path(), home.path());
+    let mut client = Connection::open().unwrap();
+    let [diff]: [SessionTurnDiff; 1] = serde_json::from_value(
+        client
+            .query(Read::SessionTurnDiffs {
+                session_id: session.clone(),
+                work_id: Some(task.id.clone()),
+                machine: None,
+            })
+            .unwrap()
+            .result,
+    )
+    .unwrap();
+    assert_eq!((diff.files, diff.added, diff.removed), (2, 2, 1));
+    let before = diff.before_oid.as_deref().unwrap();
+    let after = diff.after_oid.as_deref().unwrap();
+    let request = |session_id, before: &str, after: &str| Read::SessionTurnPatch {
+        session_id,
+        work_id: Some(task.id.clone()),
+        machine: None,
+        before_oid: before.to_owned(),
+        after_oid: after.to_owned(),
+    };
+    let patch: WorkspaceDiffSnapshot = serde_json::from_value(
+        client
+            .query(request(session.clone(), before, after))
+            .unwrap()
+            .result,
+    )
+    .unwrap();
+    assert_eq!(patch.base_commit, before);
+    assert_eq!(patch.head_commit.as_deref(), Some(after));
+    assert_eq!(patch.path, None);
+    assert!(patch.patch.contains("-before\n+after\n"));
+    assert!(patch.patch.contains("+++ b/new.txt\n"));
+    assert!(!patch.patch.contains(".lf/"));
+
+    let missing = client
+        .query(request("missing".into(), before, after))
+        .unwrap_err()
+        .downcast::<Error>()
+        .unwrap();
+    assert_eq!(missing.code, ErrorCode::NotFound);
+    assert_eq!(missing.data, Some(json!({"id": "missing"})));
+    let unretained = |client: &mut Connection, before: &str, after: &str| {
+        let error = client
+            .query(request(session.clone(), before, after))
+            .unwrap_err()
+            .downcast::<Error>()
+            .unwrap();
+        assert_eq!(error.code, ErrorCode::NotFound);
+        assert_eq!(
+            error.data,
+            Some(json!({
+                "session_id": session, "before_oid": before, "after_oid": after,
+            }))
+        );
+    };
+    unretained(&mut client, &base, after);
+    unretained(&mut client, before, head.trim());
+    unretained(&mut client, "unknown", "--stat");
+
+    let fork: TurnFork = serde_json::from_value(
+        client
+            .request(Write::SessionTurnFork {
+                session_id: session.clone(),
+                work_id: Some(task.id.clone()),
+                machine: None,
+                after_oid: after.to_owned(),
+            })
+            .unwrap()
+            .result,
+    )
+    .unwrap();
+    let child = store.task(&fork.work).unwrap().unwrap();
+    assert_eq!(child.parent_task_id.as_ref(), Some(&task.id));
+    assert_eq!(child.repository_id, task.repository_id);
+    let checkout = child.worktree().unwrap();
+    assert_eq!(git_stdout(checkout, &["rev-parse", "HEAD"]).unwrap(), head);
+    assert_eq!(
+        fs::read_to_string(checkout.join("source.txt")).unwrap(),
+        "after\n"
+    );
+    assert_eq!(
+        fs::read_to_string(checkout.join("new.txt")).unwrap(),
+        "new\n"
+    );
+    assert_eq!(
+        git_stdout(
+            checkout,
+            &["status", "--porcelain", "--", "source.txt", "new.txt"]
+        )
+        .unwrap(),
+        " M source.txt\n?? new.txt\n"
+    );
+
+    drop(repo);
+    unretained(&mut client, before, after);
+}
+
+#[test]
 fn session_live_tail_tracks_canonical_flushes_on_either_side_of_a_repaint() {
     use std::io::{Read as _, Write};
 
@@ -3319,7 +3484,10 @@ fn server_operations_match_their_lf_commands() {
         Read::SteerGet { .. } => unreachable!("steer.get is exercised over the wire"),
         Read::RepositoriesGet {} | Read::UsageRepositories { .. } => unreachable!("repository reads are exercised over the wire"),
         Read::UsageReport { .. } => unreachable!("the Work sync fixture reads usage over the wire"),
-        Read::SessionContinuity { .. } | Read::SessionLiveTail { .. } | Read::SessionTurnDiffs { .. } => {
+        Read::SessionContinuity { .. }
+        | Read::SessionLiveTail { .. }
+        | Read::SessionTurnDiffs { .. }
+        | Read::SessionTurnPatch { .. } => {
             unreachable!("ephemeral Session state is exercised over the wire")
         }
         Read::WorkReviewPage { .. } | Read::WorkReviewPr { .. } => unreachable!("compared after pruning a landed checkout"),
@@ -3482,7 +3650,8 @@ fn server_operations_match_their_lf_commands() {
         | Write::SteerRetract { .. }// step4_single_writer_e2e answers a migrated checkpoint and races two replies.
         | Write::RunAnswer { .. }// Opening answers from work_local; sqlite::work_local pins it.
         | Write::WorkAttend { .. }
-        | Write::SessionRename { .. }// Forking a turn files a Work with fresh IDs; turn_fork's own test covers its checkout.
+        | Write::SessionRename { .. }
+        // The turn patch test forks a child with fresh IDs over the wire.
         | Write::SessionTurnFork { .. }
         | Write::SessionBind { .. }// program_status_cli_observes_available_without_completing_work drives its spelling.
         | Write::SessionStatus { .. }

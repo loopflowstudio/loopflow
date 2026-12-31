@@ -237,6 +237,7 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_continuity.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_live_tail.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_turn_diffs.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_turn_patch.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_turn_fork.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_review.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_review_page.json"),
@@ -860,6 +861,16 @@ mod tests {
             (
                 "workspace_diff",
                 &["workspace_id", "machine", "base", "head", "path", "draft"][..],
+            ),
+            (
+                "session_turn_patch",
+                &[
+                    "session_id",
+                    "work_id",
+                    "machine",
+                    "before_oid",
+                    "after_oid",
+                ][..],
             ),
             ("checkpoint_get", &["work_id", "machine"][..]),
             ("harness_catalog", &["work_id", "machine"][..]),

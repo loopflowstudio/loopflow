@@ -919,7 +919,7 @@ pub async fn list(
         workspace::associate(&home, &mut session, summary.workspace.as_ref(), |cwd| {
             roots
                 .entry(cwd.to_owned())
-                .or_insert_with(|| workspace::observed_worktree_root(cwd))
+                .or_insert_with(|| crate::git::observed_worktree_root(cwd))
                 .clone()
         });
         sessions.push(session);
@@ -998,7 +998,7 @@ fn finish_card(
         &store.saved_local_machine()?.id,
         &mut session,
         summary.workspace.as_ref(),
-        workspace::observed_worktree_root,
+        crate::git::observed_worktree_root,
     );
     turns::read(store, std::slice::from_mut(&mut session))?;
     Ok(session)

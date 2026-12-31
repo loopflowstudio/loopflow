@@ -100,6 +100,7 @@ No existing files, symbols, or tests are retired. Explicit exclusions:
 ## Passes
 
 - Pass 1 complete in 965b8feec. Both uv versions accepted both locks with unchanged package versions. A temporary upgrade stopped at ruff 0.17.7 and held back 0.17.8.
+- Built concept review at f27bd7493: advance, no review targets; findings are under Deferred findings.
 - Pass 2 complete in f27bd7493. CI, checker and docs wired. Offline branch demo and all 21 age tests passed, workflow secrets and repository rules passed, live serde and Sparkle timestamp reads succeeded.
 
 ## Deferred findings
@@ -109,6 +110,12 @@ For `ship-review`; none block this Task.
 - **The website image never reads `website/uv.lock`.** `website/Dockerfile` copies only `pyproject.toml` and runs `uv pip install .`, so every deploy resolves fresh and no diff shows what changed. With this Task each deploy takes releases at least 14 days old, which is the only thing standing between a deploy and that morning's upload; installing from the lock would put website bumps under the same reviewed diff as everything else. Separate outcome: a Dockerfile change plus one verified deploy.
 - **Unpinned image tags.** `website/Dockerfile` uses `ghcr.io/astral-sh/uv:latest` and `python:3.12-slim-trixie`; release builds use `rust:trixie`. These are dependencies with no lock and no age floor. Separate outcome.
 - **Commit dates for Actions and SwiftPM are author-asserted.** A stronger source would be the GitHub release `published_at` for the tag in the `# vX.Y.Z` comment, at the cost of a tag-to-SHA check. Note, not planned.
-- **CI runs plain `uv sync`** (`ci.yml` lines 216 and 363), which relocks silently instead of failing on a stale lock. Separate outcome, small.
+- **CI runs plain `uv sync`** (`ci.yml` lines 221 and 368), which relocks silently instead of failing on a stale lock. Separate outcome, small.
 - **Local `stable` is `cargo 1.96.1`**, below the 1.100 that honours the Cargo floor; `rustup update` on the Machine makes local `cargo update` match CI. Note.
+- **A future `exclude-newer-package` date is an open-ended waiver** (built review, f27bd7493). `_configs` rejects `false` but accepts any timestamp, so `{ pkg = "2099-01-01T00:00:00Z" }` waives every young release of that package. Fix if wanted: fail when the cutoff is later than `now` (one comparison, one test case; only moves fail to pass). Below the bar because the entry is a reviewed diff line and the checker prints the tight value.
+- **`uv` waivers never go stale**, unlike `WAIVED`. Forgetting one holds the package at its ceiling. Note.
+- **Versions the check cannot see**: `uv==0.14.0` installed by `pip` at `ci.yml` line 345, `Brewfile`, `brew install xcodegen`. Separate outcome with the image tags above.
+- **`uv.lock` header went from `revision = 5` to `3`** (local `uv 0.11.26`). Both uv versions accept either; no package line changed. Note.
+- **Cargo's own floor is unobserved here**: local cargo 1.96.1 ignores `.cargo/config.toml`; the first CI run on 1.101 shows whether the key is accepted cleanly. Deferred to CI.
+- **A crate or pin bump in the merge queue fails closed when crates.io or the GitHub API is down.** Note.
 - **Challenged and kept**: 14 days for all four ecosystems (matches the hand rule from LOO-1120; no evidence for per-ecosystem values).

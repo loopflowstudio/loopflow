@@ -4,7 +4,7 @@ Headless kickoff — took the simpler/safer option on each open choice below; al
 
 1. **14-day floor across all four ecosystems.**
    - Chose `"14 days"` to match LOO-1120's two-week floor for GitHub Actions pins and Cargo RFC 3923's default example.
-   - Passed over: 7 days or ecosystem-specific durations. Reversible by updating the constant in `pyproject.toml`, `website/pyproject.toml`, `.cargo/config.toml`, `scripts/check_repo_rules.py`, and `scripts/check_dependency_age.py`.
+   - Passed over: 7 days or ecosystem-specific durations. Reversible by updating `pyproject.toml`, `website/pyproject.toml`, `.cargo/config.toml`, and `MIN_RELEASE_AGE_DAYS` in `scripts/check_dependency_age.py`.
 
 2. **Add a diff-scoped CI verifier (`scripts/check_dependency_age.py`) in addition to native `uv` and `Cargo` configs.**
    - Chose both resolver-time configs and a pre-merge diff check because: (a) local Cargo `< 1.100` (including `1.96.1` on this Machine) silently ignores `global-min-publish-age`, (b) Cargo `>= 1.100` does not yet verify `Cargo.lock` ages during `cargo build --locked`, (c) SwiftPM and GitHub Actions have no native cooldown, and (d) parent Task `LOO-1182` asks to catch too-new bumps before accepting them.

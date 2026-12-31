@@ -1153,115 +1153,124 @@ button.lf-mark-number {
 <main class="lf-page">
 <h1>Concept review: minimum release age for dependency bumps (LOO-1124)</h1>
 
-<p>Area: how a dependency version gets into Loopflow — <code>uv</code> (root and website), Cargo, SwiftPM, and GitHub Actions pins — for one person and their agents bumping by hand, merging through a squash-only merge queue. This is a plan review; no code exists on the branch yet. <code>.lf/scratch/plan.md</code> has been rewritten with the fixes below.</p>
+<p>Area: how a dependency version gets into Loopflow — <code>uv</code> (root and website), Cargo, SwiftPM, and GitHub Actions pins — for one person and their agents bumping by hand and merging through a squash-only merge queue. This is a built review at <code>f27bd7493</code>: three resolver settings, one checker, its tests, a CI step, and a Dependencies section in <code>.github/CI.md</code>.</p>
+
+<p><strong>Verdict: advance.</strong> The code carries the concepts the plan settled on, one owner each. Nothing found blocks the outcome; six items wait for <code>ship-review</code>.</p>
+
+<h2>What was run</h2>
+
+<table>
+  <thead><tr><th>Check</th><th>Result</th></tr></thead>
+  <tbody>
+    <tr><td><code>uv run python scripts/check_dependency_age.py --base origin/main</code></td><td>Exit 0, no lookups (the branch changes no pins).</td></tr>
+    <tr><td><code>uv run pytest python/tests/test_dependency_age.py</code></td><td>21 passed.</td></tr>
+    <tr><td><code>uv lock --check</code>, root and <code>website</code></td><td>Both pass on local <code>uv 0.11.26</code>; the root lock also passes on <code>uv 0.14.0</code>.</td></tr>
+    <tr><td>Live publish time for one real pin per ecosystem</td><td><code>cargo:aead@0.5.2</code> 2023-04-02 from the crates.io index; Sparkle and <code>Swatinem/rust-cache</code> commit dates from the GitHub API.</td></tr>
+    <tr><td>Every pin at <code>HEAD</code> is one the checker can date</td><td>446 crates, all crates.io; 54 + 47 Python packages, all with <code>upload-time</code>; 2 Swift pins and 9 action pins, all GitHub.</td></tr>
+  </tbody>
+</table>
+
+<p>Not run here: Cargo's own floor. Local <code>cargo</code> is 1.96.1, which ignores the key; CI's 1.101 is the first place it takes effect.</p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
-  <thead><tr><th>Domain concept</th><th>Planned code</th><th>Verdict</th></tr></thead>
+  <thead><tr><th>Domain concept</th><th>Code</th><th>Verdict</th></tr></thead>
   <tbody>
     <tr>
       <td>The floor: nothing younger than 14 days</td>
-      <td>Was: the number in three resolver configs and two scripts, with a duration parser accepting several formats and <code>&gt;= 14 days</code>.</td>
-      <td><strong>Split owner, fixed.</strong> <code>MIN_RELEASE_AGE_DAYS</code> lives in <code>scripts/check_dependency_age.py</code>; each resolver's copy must equal <code>"14 days"</code> exactly. No parser.</td>
+      <td><code>MIN_RELEASE_AGE_DAYS = 14</code> in <code>scripts/check_dependency_age.py</code>; each resolver's copy must equal <code>"14 days"</code> exactly.</td>
+      <td><strong>Matches.</strong> One number, three copies the resolvers require, one comparison that fails when a copy drifts.</td>
     </tr>
     <tr>
-      <td>A bump: a version change in a reviewed diff</td>
-      <td>Diff of the four lockfiles and workflow pins between <code>merge-base(HEAD, base)</code> and <code>HEAD</code>.</td>
-      <td><strong>Matches</strong> for the four locked ecosystems. Does not match the website image, which resolves at deploy time (finding 3).</td>
-    </tr>
-    <tr>
-      <td>The waiver: this one young version is allowed, and here is why</td>
-      <td>Was: an <code>Allow-Recent-Dependency:</code> commit trailer, plus a second entry in <code>pyproject.toml</code> for <code>uv</code>.</td>
-      <td><strong>Biggest mismatch, fixed.</strong> See below.</td>
+      <td>A bump: a pin at <code>HEAD</code> that the merge base did not have</td>
+      <td><code>_snapshot(HEAD) - _snapshot(merge-base)</code> over a single <code>Pin(kind, name, version, source)</code>.</td>
+      <td><strong>Matches.</strong> One type for all four ecosystems; set difference means a moved workflow line or a removed dependency costs nothing.</td>
     </tr>
     <tr>
       <td>Release time</td>
-      <td>PyPI <code>upload-time</code>, crates.io <code>pubtime</code>, Git <code>committer.date</code>.</td>
-      <td><strong>Two of three are attested.</strong> A commit date is whatever its author wrote (finding 4).</td>
+      <td><code>_published</code>: lockfile <code>upload-time</code>, crates.io <code>pubtime</code>, Git <code>committer.date</code>.</td>
+      <td><strong>Matches, with the limit stated.</strong> <code>.github/CI.md</code> says commit dates are author-asserted.</td>
     </tr>
     <tr>
-      <td>Who enforces</td>
-      <td>Was: <code>check_repo_rules.py</code> for config, a new script for the diff.</td>
-      <td><strong>Collapsed</strong> into the new script. <code>check_repo_rules.py</code> stays offline and untouched.</td>
+      <td>The waiver: this one young version is allowed, and here is why</td>
+      <td><code>WAIVED</code> for Cargo, SwiftPM and Actions; <code>exclude-newer-package</code> for <code>uv</code>.</td>
+      <td><strong>One concept, two shapes.</strong> The biggest remaining mismatch, below.</td>
+    </tr>
+    <tr>
+      <td>A dependency</td>
+      <td>Four lockfiles and workflow <code>uses:</code> lines.</td>
+      <td><strong>Narrower than the domain.</strong> Tool versions and images are outside (finding 3).</td>
     </tr>
   </tbody>
 </table>
 
-<h2>Biggest mismatch: the waiver was written where the merge queue cannot read it</h2>
+<h2>Biggest mismatch: a waiver means "this version" in three ecosystems and "this package until this date" in the fourth</h2>
 
-<p>The plan said a commit trailer would "work across <code>pull_request</code> and <code>merge_group</code>". It does not in this repository. Checked today:</p>
-
-<pre>$ gh api repos/{owner}/{repo} --jq '{squash_merge_commit_title,squash_merge_commit_message,allow_squash_merge,allow_merge_commit}'
-{"allow_merge_commit":false,"allow_squash_merge":true,"squash_merge_commit_message":"PR_BODY","squash_merge_commit_title":"PR_TITLE"}</pre>
-
-<p>The queue's commit is the PR title and description. Branch commit messages never reach <code>merge_group</code> or <code>main</code>. And a description edit does not rerun CI:</p>
-
-<div class="lf-codeblock" data-path=".github/workflows/ci.yml"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">.github/workflows/ci.yml</span><span class="lf-codeblock-range">:3-7</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="3"><td class="lf-ln lf-ln-single">3</td><td>on:</td></tr>
-<tr class="lf-code-row" data-line="4"><td class="lf-ln lf-ln-single">4</td><td>  push:</td></tr>
-<tr class="lf-code-row" data-line="5"><td class="lf-ln lf-ln-single">5</td><td>    branches: [main]</td></tr>
-<tr class="lf-code-row" data-line="6"><td class="lf-ln lf-ln-single">6</td><td>  pull_request:</td></tr>
-<tr class="lf-code-row" data-line="7"><td class="lf-ln lf-ln-single">7</td><td>    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]</td></tr>
+<div class="lf-codeblock" data-path="scripts/check_dependency_age.py"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">scripts/check_dependency_age.py</span><span class="lf-codeblock-range">:186-200</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="186"><td class="lf-ln lf-ln-single">186</td><td>        age = now - published</td></tr>
+<tr class="lf-code-row" data-line="187"><td class="lf-ln lf-ln-single">187</td><td>        if age &gt;= timedelta(days=MIN_RELEASE_AGE_DAYS):</td></tr>
+<tr class="lf-code-row" data-line="188"><td class="lf-ln lf-ln-single">188</td><td>            continue</td></tr>
+<tr class="lf-code-row" data-line="189"><td class="lf-ln lf-ln-single">189</td><td>        if pin.kind in UV_PROJECTS:</td></tr>
+<tr class="lf-code-row" data-line="190"><td class="lf-ln lf-ln-single">190</td><td>            if (cutoff := cutoffs.get((pin.kind, pin.name))) and published &lt; cutoff:</td></tr>
+<tr class="lf-code-row" data-line="191"><td class="lf-ln lf-ln-single">191</td><td>                continue</td></tr>
+<tr class="lf-code-row" data-line="192"><td class="lf-ln lf-ln-single">192</td><td>            limit = (published + timedelta(seconds=1)).strftime(&quot;%Y-%m-%dT%H:%M:%SZ&quot;)</td></tr>
+<tr class="lf-code-row" data-line="193"><td class="lf-ln lf-ln-single">193</td><td>            waiver = (</td></tr>
+<tr class="lf-code-row" data-line="194"><td class="lf-ln lf-ln-single">194</td><td>                f&quot;waive in {UV_PROJECTS[pin.kind]} [tool.uv]: &quot;</td></tr>
+<tr class="lf-code-row" data-line="195"><td class="lf-ln lf-ln-single">195</td><td>                f&#39;exclude-newer-package = {{ {pin.name} = &quot;{limit}&quot; }}&#39;</td></tr>
+<tr class="lf-code-row" data-line="196"><td class="lf-ln lf-ln-single">196</td><td>            )</td></tr>
+<tr class="lf-code-row" data-line="197"><td class="lf-ln lf-ln-single">197</td><td>        else:</td></tr>
+<tr class="lf-code-row" data-line="198"><td class="lf-ln lf-ln-single">198</td><td>            waiver = f&#39;waive in scripts/check_dependency_age.py WAIVED: &quot;{pin.id}&quot;: &quot;&lt;reason&gt;&quot;&#39;</td></tr>
+<tr class="lf-code-row" data-line="199"><td class="lf-ln lf-ln-single">199</td><td>        days = age / timedelta(days=1)</td></tr>
+<tr class="lf-code-row" data-line="200"><td class="lf-ln lf-ln-single">200</td><td>        display_age = (</td></tr>
 </tbody></table></div></div>
-
-<p>So an urgent fix would pass on the pull request (trailer read from the branch commit), fail in the queue (trailer gone), and the "git-audited" record would not exist on <code>main</code> unless the same line was also pasted into the PR description.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <h4>Before: trailer, plus a second entry for uv</h4>
-    <pre># urgent uv bump: two places
-[tool.uv]
-exclude-newer-package = { cryptography = "2026-12-31T00:00:00Z" }
+    <h4>Today</h4>
+    <pre># Cargo, SwiftPM, Actions: names one version
+WAIVED = {"cargo:openssl-src@300.5.0": "CVE-2026-XXXX"}
+# next bump of openssl-src -> "stale waiver ...: delete it"
 
-git commit -m "Bump cryptography
-
-Allow-Recent-Dependency: uv:cryptography@47.0.2 CVE-2026-XXXX"
-
-# urgent cargo bump: one place, lost on squash
-git commit -m "Bump openssl-src
-
-Allow-Recent-Dependency: cargo:openssl-src@300.5.0 CVE-2026-XXXX"</pre>
-    <p>Pull request: green. Merge queue: red. <code>main</code>: no record.</p>
+# uv: names a package and a date
+exclude-newer-package = { cryptography = "2099-01-01T00:00:00Z" }
+# accepted; every young cryptography release passes until 2099
+# nothing ever asks for the entry to be removed</pre>
+    <p>The checker rejects <code>false</code> because it switches the floor off for a package. A far-future date does the same thing and passes.</p>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <h4>After: the waiver is a line in the diff</h4>
-    <pre># urgent uv bump: the entry uv needs anyway is the waiver
-[tool.uv]
-exclude-newer-package = { cryptography = "2026-12-31T00:00:00Z" }
-
-# urgent cargo / swift / action bump: scripts/check_dependency_age.py
-WAIVED: dict[str, str] = {
-    "cargo:openssl-src@300.5.0": "CVE-2026-XXXX",
-}</pre>
-    <p>Same answer on the pull request, in the queue, and locally. Review sees it. A <code>WAIVED</code> ID no longer pinned at <code>HEAD</code> fails with <code>stale waiver … delete it</code>, so it leaves at the next bump; that test reads lockfiles, not the clock, so <code>main</code> never goes red by itself.</p>
+    <h4>Recommended (not applied)</h4>
+    <pre># uv: a cutoff later than the run time is not a fixed point in the past
+pyproject.toml: tool.uv.exclude-newer-package.cryptography
+  must not be in the future</pre>
+    <p>One comparison in <code>_configs</code>. It only moves from fail to pass as time goes on, like the age check itself. The checker's own suggestion (publish time plus one second) already satisfies it.</p>
   
   </div>
 </div>
 
 
-<p>This reverses reversible choice 3 in <code>.lf/scratch/questions.md</code>, which rejected a checked-in list because entries rot. The stale-waiver check answers the rot; the trailer's failure is structural.</p>
+<p>This stays below the bar. The entry is a line in a reviewed diff, the checker prints the tight value to paste, and <code>uv</code> has no per-version form to match <code>WAIVED</code> against. It is recorded for <code>ship-review</code>.</p>
 
 <h2>Review targets</h2>
 
-<p><code>plan.md</code> had no <code>## Review targets</code>. None are added: the fixes are in the plan itself, ready for <code>implement</code>.</p>
+<p><code>plan.md</code> has no <code>## Review targets</code>, and none are added. The three acceptance checks in its demo hold: the <code>uv</code> floor (pass 1, re-checked with <code>uv lock --check</code>), the tests, and the checker on the repository.</p>
 
 <h2>Findings</h2>
 
-<div class="lf-decision" data-decision-id="f1">
+<div class="lf-decision" data-decision-id="b1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. Waiver moves from commit trailer to the diff</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">1. A future exclude-newer-package date is an open-ended waiver</span>
+    <span class="lf-decision-rec">Recommended: Defer</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>This work — applied to the plan.</em> Evidence above. Reversible: the waiver's home can change later without touching any lockfile.</p>
+  <p><em>This work if wanted — one comparison and one test case. Deferred to <code>ship-review</code>.</em> Described above. Reversible either way.</p>
 </div>
-  <div data-choice="f1" data-label="1. Waiver moves from commit trailer to the diff">
+  <div data-choice="b1" data-label="1. A future exclude-newer-package date is an open-ended waiver">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1269,54 +1278,15 @@ WAIVED: dict[str, str] = {
 </div>
 
 
-<div class="lf-decision" data-decision-id="f2">
+<div class="lf-decision" data-decision-id="b2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. One script owns the rule; the duration parser, two flags, and the implicit skip go</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>This work — applied to the plan.</em> The config guard existed to stop the floor being weakened, then accepted five ways of spelling a duration. Exact equality with <code>"14 days"</code> is three comparisons. <code>--min-age-days</code> was a flag for lowering the floor with no caller; <code>--json</code> had no reader. "Skip when <code>origin/main</code> is missing" was copied from <code>_check_protocol_revision_bump</code>, which needs it because unit tests call it; this script is always given a base, so a base that does not resolve fails. The <code>uv.lock</code> <code>exclude-newer-span</code> check also goes: the diff check reads the packages themselves.</p>
-</div>
-  <div data-choice="f2" data-label="2. One script owns the rule; the duration parser, two flags, and the implicit skip go">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f3">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">3. The website image resolves at deploy time and never reads website/uv.lock</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>Separate outcome — a Dockerfile change and one verified deploy.</em></p>
-  <div class="lf-codeblock" data-path="website/Dockerfile"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">website/Dockerfile</span><span class="lf-codeblock-range">:8-11</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="8"><td class="lf-ln lf-ln-single">8</td><td>COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /usr/local/bin/</td></tr>
-<tr class="lf-code-row" data-line="9"><td class="lf-ln lf-ln-single">9</td><td></td></tr>
-<tr class="lf-code-row" data-line="10"><td class="lf-ln lf-ln-single">10</td><td>COPY pyproject.toml .</td></tr>
-<tr class="lf-code-row" data-line="11"><td class="lf-ln lf-ln-single">11</td><td>RUN uv pip install --system --no-cache .</td></tr>
-</tbody></table></div></div>
-  <p>Every deploy is a bump nobody reviewed. After this Task it takes releases at least 14 days old, and the <code>[tool.uv]</code> entry in <code>website/pyproject.toml</code> is the only thing enforcing that — which is why the config check stays rather than being dropped in favour of the diff check alone. Installing from the lock would make a website bump the same kind of thing as every other bump. <code>uv:latest</code> on line 8 is itself a dependency with no pin and no floor.</p>
-</div>
-  <div data-choice="f3" data-label="3. The website image resolves at deploy time and never reads website/uv.lock">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f4">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">4. For Actions and SwiftPM, the date checked is one the author wrote</span>
+    <span class="lf-decision-title">2. uv waivers never go stale</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Note — speculative as a fix.</em> A backdated commit passes. The plan now has <code>.github/CI.md</code> say what the check proves for each ecosystem instead of claiming one defence for all four. A stronger source (the release's <code>published_at</code> for the tag in the <code># vX.Y.Z</code> comment) costs a tag-to-SHA check for 11 distinct action pins and 2 Swift pins.</p>
+  <p><em>Note.</em> A <code>WAIVED</code> entry fails once its version is no longer pinned. A <code>uv</code> entry stays until someone removes it, and meanwhile holds that package at its ceiling, so the cost of forgetting is a stuck package rather than a hole. Making it fail by age would turn <code>main</code> red on a calendar day, which the plan rules out.</p>
 </div>
-  <div data-choice="f4" data-label="4. For Actions and SwiftPM, the date checked is one the author wrote">
+  <div data-choice="b2" data-label="2. uv waivers never go stale">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1324,15 +1294,20 @@ WAIVED: dict[str, str] = {
 </div>
 
 
-<div class="lf-decision" data-decision-id="f5">
+<div class="lf-decision" data-decision-id="b3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">5. CI uses plain uv sync, which relocks instead of failing</span>
+    <span class="lf-decision-title">3. Versions the check cannot see</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Separate outcome — small.</em> <code>ci.yml</code> lines 216 and 363 run <code>uv sync</code>; only release workflows pass <code>--locked</code>. A stale lock on a PR is silently replaced on the runner.</p>
+  <p><em>Separate outcome — small each.</em> These change what runs and have no floor:</p>
+  <ul>
+    <li><code>.github/workflows/ci.yml</code> line 345 installs <code>uv==0.14.0</code> with <code>pip</code>. A hand edit to that number is a bump with no age check.</li>
+    <li><code>website/Dockerfile</code> uses <code>uv:latest</code> and resolves at deploy time without reading <code>website/uv.lock</code> (carried from the plan review).</li>
+    <li><code>Brewfile</code> and <code>brew install xcodegen</code> take whatever Homebrew has that day; Rust floats on <code>stable</code> by recorded decision (LOO-1120).</li>
+  </ul>
 </div>
-  <div data-choice="f5" data-label="5. CI uses plain uv sync, which relocks instead of failing">
+  <div data-choice="b3" data-label="3. Versions the check cannot see">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1340,18 +1315,89 @@ WAIVED: dict[str, str] = {
 </div>
 
 
-<h2>Notes</h2>
+<div class="lf-decision" data-decision-id="b4">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">4. uv.lock went from revision 5 to revision 3</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+  <p><em>Note.</em> Local <code>uv 0.11.26</code> rewrote the header. No package line changed. Tried both ways today: <code>uv 0.11.26</code> and <code>uv 0.14.0</code> each accept the lock at revision 3 and at revision 5, and <code>uv 0.14.0 lock</code> leaves it at 3. The next relock by a newer <code>uv</code> may flip it back; that is diff noise only.</p>
+  <div class="lf-codeblock" data-path="uv.lock"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">uv.lock</span><span class="lf-codeblock-range">:1-16</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -1,5 +1,5 @@</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1" data-line="1"><td class="lf-ln lf-ln-old">1</td><td class="lf-ln lf-ln-new">1</td><td class="lf-sign"> </td><td>version = 1</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="2"><td class="lf-ln lf-ln-old">2</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>revision = 5</td></tr>
+<tr class="lf-add lf-code-row" data-line="2"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2</td><td class="lf-sign">+</td><td>revision = 3</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="3" data-line="3"><td class="lf-ln lf-ln-old">3</td><td class="lf-ln lf-ln-new">3</td><td class="lf-sign"> </td><td>requires-python = &quot;&gt;=3.8&quot;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="4" data-line="4"><td class="lf-ln lf-ln-old">4</td><td class="lf-ln lf-ln-new">4</td><td class="lf-sign"> </td><td>resolution-markers = [</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="5" data-line="5"><td class="lf-ln lf-ln-old">5</td><td class="lf-ln lf-ln-new">5</td><td class="lf-sign"> </td><td>    &quot;python_full_version &gt;= &#39;3.11&#39;&quot;,</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -9,6 +9,10 @@ resolution-markers = [</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="9" data-line="9"><td class="lf-ln lf-ln-old">9</td><td class="lf-ln lf-ln-new">9</td><td class="lf-sign"> </td><td>    &quot;python_full_version &lt; &#39;3.9&#39;&quot;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="10" data-line="10"><td class="lf-ln lf-ln-old">10</td><td class="lf-ln lf-ln-new">10</td><td class="lf-sign"> </td><td>]</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="11" data-line="11"><td class="lf-ln lf-ln-old">11</td><td class="lf-ln lf-ln-new">11</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="12"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">12</td><td class="lf-sign">+</td><td>[options]</td></tr>
+<tr class="lf-add lf-code-row" data-line="13"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">13</td><td class="lf-sign">+</td><td>exclude-newer = &quot;0001-01-01T00:00:00Z&quot; # This has no effect and is included for backwards compatibility when using relative exclude-newer values.</td></tr>
+<tr class="lf-add lf-code-row" data-line="14"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">14</td><td class="lf-sign">+</td><td>exclude-newer-span = &quot;P14D&quot;</td></tr>
+<tr class="lf-add lf-code-row" data-line="15"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">15</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="12" data-line="16"><td class="lf-ln lf-ln-old">12</td><td class="lf-ln lf-ln-new">16</td><td class="lf-sign"> </td><td>[[package]]</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="13" data-line="17"><td class="lf-ln lf-ln-old">13</td><td class="lf-ln lf-ln-new">17</td><td class="lf-sign"> </td><td>name = &quot;boto3&quot;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="14" data-line="18"><td class="lf-ln lf-ln-old">14</td><td class="lf-ln lf-ln-new">18</td><td class="lf-sign"> </td><td>version = &quot;1.37.38&quot;</td></tr>
+</tbody></table></div></div>
+</div>
+  <div data-choice="b4" data-label="4. uv.lock went from revision 5 to revision 3">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="b5">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">5. Cargo&#39;s floor has not been seen working in this repository</span>
+    <span class="lf-decision-rec">Recommended: Defer</span>
+  </div>
+  <div class="lf-decision-body">
+  <p><em>Deferred to CI.</em> <code>.cargo/config.toml</code> is new and the local toolchain ignores it. The diff check does not depend on it, so the outcome holds either way; the first CI run on 1.101 shows whether the key is accepted without a warning.</p>
+  <div class="lf-codeblock" data-path=".cargo/config.toml"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">.cargo/config.toml</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="1"><td class="lf-ln lf-ln-single">1</td><td>[registry]</td></tr>
+<tr class="lf-code-row" data-line="2"><td class="lf-ln lf-ln-single">2</td><td>global-min-publish-age = &quot;14 days&quot;</td></tr>
+</tbody></table></div></div>
+</div>
+  <div data-choice="b5" data-label="5. Cargo&#39;s floor has not been seen working in this repository">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="b6">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">6. A dependency bump in the merge queue needs crates.io or the GitHub API</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+  <p><em>Note.</em> A lookup failure fails the check rather than passing it. A queue entry that bumps a crate during a crates.io outage is rejected and has to be re-queued. Python bumps and every non-dependency change make no calls.</p>
+</div>
+  <div data-choice="b6" data-label="6. A dependency bump in the merge queue needs crates.io or the GitHub API">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<h2>Carried from the plan review</h2>
 <ul>
-  <li>The task brief points at a two-week floor in <code>.github/CI.md</code>, Dependencies. That section does not exist on <code>main</code>; the plan now adds it rather than updating it.</li>
-  <li>The verdict depends on the day CI runs. It only moves from fail to pass, so a rerun cannot break a green PR.</li>
-  <li>Local <code>stable</code> on this Machine is <code>cargo 1.96.1</code>, which ignores the Cargo floor. CI's diff check covers it; <code>rustup update</code> would make local <code>cargo update</code> agree.</li>
+  <li>CI runs plain <code>uv sync</code> at <code>ci.yml</code> lines 221 and 368, which relocks instead of failing on a stale lock. Separate outcome, small.</li>
+  <li>Commit dates for Actions and SwiftPM are author-asserted. Note.</li>
   <li>Kept after challenge: 14 days for all four ecosystems.</li>
 </ul>
 
 <h2>Open questions</h2>
 <p>None that cannot be undone. Nothing here changes a stored format, a wire shape, or a published artifact.</p>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1124"},"steer":{"kind":"work","work_id":"task_f068ffc30f344a6cbf7ec849ac2da5d4"},"operations":[],"images":[],"base":"33faabda3e4aa9b2c83c3914fb31be4e808427e2","head":"33faabda3","path":".lf/scratch/concept-review.html","build_id":"917ac114b1160012","controls":[{"kind":"choice","id":"f1","label":"1. Waiver moves from commit trailer to the diff","reference":"`.lf/scratch/concept-review.html` § 1. Waiver moves from commit trailer to the diff: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. One script owns the rule; the duration parser, two flags, and the implicit skip go","reference":"`.lf/scratch/concept-review.html` § 2. One script owns the rule; the duration parser, two flags, and the implicit skip go: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. The website image resolves at deploy time and never reads website/uv.lock","reference":"`.lf/scratch/concept-review.html` § 3. The website image resolves at deploy time and never reads website/uv.lock: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. For Actions and SwiftPM, the date checked is one the author wrote","reference":"`.lf/scratch/concept-review.html` § 4. For Actions and SwiftPM, the date checked is one the author wrote: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. CI uses plain uv sync, which relocks instead of failing","reference":"`.lf/scratch/concept-review.html` § 5. CI uses plain uv sync, which relocks instead of failing: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":65,"min_revision":65}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1124"},"steer":{"kind":"work","work_id":"task_f068ffc30f344a6cbf7ec849ac2da5d4"},"operations":[],"images":[],"base":"33faabda3e4aa9b2c83c3914fb31be4e808427e2","head":"f27bd7493","path":".lf/scratch/concept-review.html","build_id":"d6bd917e5422e1d6","controls":[{"kind":"choice","id":"b1","label":"1. A future exclude-newer-package date is an open-ended waiver","reference":"`.lf/scratch/concept-review.html` § 1. A future exclude-newer-package date is an open-ended waiver: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b2","label":"2. uv waivers never go stale","reference":"`.lf/scratch/concept-review.html` § 2. uv waivers never go stale: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b3","label":"3. Versions the check cannot see","reference":"`.lf/scratch/concept-review.html` § 3. Versions the check cannot see: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b4","label":"4. uv.lock went from revision 5 to revision 3","reference":"`.lf/scratch/concept-review.html` § 4. uv.lock went from revision 5 to revision 3: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b5","label":"5. Cargo's floor has not been seen working in this repository","reference":"`.lf/scratch/concept-review.html` § 5. Cargo's floor has not been seen working in this repository: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b6","label":"6. A dependency bump in the merge queue needs crates.io or the GitHub API","reference":"`.lf/scratch/concept-review.html` § 6. A dependency bump in the merge queue needs crates.io or the GitHub API: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":65,"min_revision":65}}</script>
 <script>
 (function () {
   "use strict";

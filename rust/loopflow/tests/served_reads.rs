@@ -5278,12 +5278,23 @@ fn work_completion_previews_abandon_despite_an_open_pr_and_rechecks_the_answer()
             seen: Some(before.descendants),
         }),
     ] {
+        let missing_choice = choice.is_none();
         let error = Connection::open()
             .unwrap()
             .request(Operation::Write(abandon(choice)))
             .unwrap_err()
             .downcast::<Error>()
             .unwrap();
+        if missing_choice {
+            let label = store.work_label(&parent.id).unwrap();
+            let refusal = error.to_string();
+            for policy in ["rehome", "abandon"] {
+                assert!(
+                    refusal.contains(&format!("lf work abandon {label} --children {policy}")),
+                    "{refusal}"
+                );
+            }
+        }
         assert_eq!(error.code, ErrorCode::Conflict);
         assert_eq!(
             error.data,

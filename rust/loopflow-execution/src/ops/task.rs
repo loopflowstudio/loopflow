@@ -58,7 +58,7 @@ use crate::ops::error::{OpsError, OpsResult};
 use crate::ops::task_actions::TaskActionModel;
 use crate::store::{open_existing_store, SharedStore, Store};
 use crate::work::wave::Wave;
-use loopflow_model::contract::RunAdmitRequest;
+use loopflow_model::contract::{RunAdmitRequest, WorkEnding};
 use loopflow_model::durable::WorkStatus;
 use loopflow_model::id::WorkId;
 use loopflow_storage::child::ChildRef;
@@ -2467,7 +2467,7 @@ pub fn task_complete(
                 .map_err(task_error)?;
             return Err(task_error(refusal));
         }
-        check_child_choice(&store, &task, children)?;
+        check_child_choice(&store, &task, WorkEnding::Complete, children)?;
         let completion = store
             .sqlite
             .complete_task_now(&task, note, children)
@@ -2491,6 +2491,7 @@ pub fn task_complete(
 fn check_child_choice(
     store: &SharedStore,
     task: &Task,
+    ending: WorkEnding,
     children: Option<&loopflow_storage::sqlite::children::ChildChoice>,
 ) -> OpsResult<()> {
     use loopflow_storage::sqlite::children::ChildPolicy;
@@ -2500,7 +2501,9 @@ fn check_child_choice(
         .check_completion_children(&task.id, children)
         .map_err(completion_error)?;
     if open && children.is_none() {
-        return Err(open_children_error(open_children_refusal(store, task)?));
+        return Err(open_children_error(open_children_refusal(
+            store, task, ending,
+        )?));
     }
     if open && children.is_some_and(|choice| choice.policy == ChildPolicy::Abandon) {
         if let Some(refusal) = live_abandon_refusal(store, task)? {
@@ -2540,8 +2543,12 @@ fn completion_error(error: loopflow_storage::StoreError) -> OpsError {
     }
 }
 
-/// Why bare completion refuses: the open tree, then both choices.
-fn open_children_refusal(store: &SharedStore, task: &Task) -> OpsResult<String> {
+/// Show the open tree and how to retry the requested ending.
+fn open_children_refusal(
+    store: &SharedStore,
+    task: &Task,
+    ending: WorkEnding,
+) -> OpsResult<String> {
     use loopflow_storage::sqlite::children::OpenDescendant;
 
     /// One row per descendant: indented identifier, title, standing.
@@ -2621,11 +2628,15 @@ fn open_children_refusal(store: &SharedStore, task: &Task) -> OpsResult<String> 
         ),
         None => "direct children move to the repository root".to_string(),
     };
+    let command = match ending {
+        WorkEnding::Complete => "complete",
+        WorkEnding::Abandon => "abandon",
+    };
     text.push(format!(
-        "  lf work complete {id} --children rehome    # {rehome}"
+        "  lf work {command} {id} --children rehome    # {rehome}"
     ));
     text.push(format!(
-        "  lf work complete {id} --children abandon   # merged descendants done, the rest abandoned"
+        "  lf work {command} {id} --children abandon   # merged descendants done, the rest abandoned"
     ));
     Ok(text.join("\n"))
 }

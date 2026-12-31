@@ -4,6 +4,7 @@ use std::path::Path;
 use crate::git::worktrees::main_repo_root;
 use crate::ops::{NullProgress, OpsResult, Progress};
 use crate::store::SharedStore;
+use loopflow_model::contract::WorkEnding;
 use loopflow_model::durable::{WorkRef, WorkStatus};
 use loopflow_storage::sqlite::children::ChildChoice;
 use loopflow_storage::sqlite::TaskRetirement;
@@ -109,7 +110,7 @@ async fn abandon(
     };
     // Read before ending: an ended Work's name is free, so its path falls back to the ID.
     let label = store.sqlite.work_label(&task.id).map_err(task_error)?;
-    super::check_child_choice(&store, &task, children)?;
+    super::check_child_choice(&store, &task, WorkEnding::Abandon, children)?;
     let settled = store
         .sqlite
         .abandon_task_now(

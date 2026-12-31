@@ -715,14 +715,14 @@ An unknown ticket and a ticket issued to another admission both return
 
 #### Session ownership
 
-`machine.state` lists open and parked Sessions in `works[].sessions`, and
+`machine.state` lists open and parked Sessions in `works[].sessions`.
 `work.show` returns the same list in `execution.sessions`. Open `session.ls`
-reads (`finished: false`, with `work_id`) and `lf session ls` (`--work`,
-`--orphan`) apply the same ownership rule. A Task or Wave binding takes
-precedence. Otherwise, the repository’s primary conversation appears under
-the checkout’s selected Repository Work. Without a selection it stays in
-`unbound_sessions` and `lf session ls --orphan`, alongside plain unbound
-chats.
+reads with `work_id` and `lf session ls --work` use the same ownership rule.
+
+A Task or Wave binding takes precedence. Otherwise, the repository’s primary
+conversation belongs to the checkout’s selected Repository Work. Without a
+selection it appears alongside plain unbound chats in `unbound_sessions`
+and `lf session ls --orphan`.
 
 `WorkExecution.primary_session_id` names a Task’s saved primary Session
 until completion, even when it drops out of `sessions`. Clients can still

@@ -374,12 +374,8 @@ pub(super) fn primary_scope_sql(s: &str) -> String {
     )
 }
 
-fn repository_owner_sql(s: &str) -> String {
-    format!(
-        "(SELECT r.id FROM repository_plans r
-          WHERE {s}.primary_scope='repository' AND r.repo={s}.repo AND r.selected=1)"
-    )
-}
+const REPOSITORY_OWNER: &str = "(SELECT r.id FROM repository_plans r
+    WHERE s.primary_scope='repository' AND r.repo=s.repo AND r.selected=1)";
 
 const SESSION_SELECT: &str = concat!("SELECT s.id,c.receipt_key AS artifact_key,s.title,s.title_source,
     s.completed_at,s.created_at,s.request,s.interactive,s.repo,
@@ -530,18 +526,17 @@ pub struct MachineSession {
 pub(super) fn listed_sessions_sql(active: &str, dormant: &str) -> String {
     let identity = format!("s.id AS id, {} AS workspace_id", session_workspace_sql("s"));
     let binding = "COALESCE(s.task_id,s.wave_id)";
-    let repository = repository_owner_sql("s");
     let open = "s.completed_at IS NULL AND s.agent_ended_at IS NULL";
     format!(
         "SELECT {active}, {identity}, {binding} AS work_id
          FROM agent_sessions s INDEXED BY machine_session_candidates
          WHERE {open} AND {binding} IS NOT NULL
          UNION ALL
-         SELECT {active}, {identity}, {repository} AS work_id
+         SELECT {active}, {identity}, {REPOSITORY_OWNER} AS work_id
          FROM agent_sessions s INDEXED BY machine_session_candidates
          WHERE {open} AND {binding} IS NULL
          UNION ALL
-         SELECT {dormant}, {identity}, COALESCE(s.task_id,s.wave_id,{repository}) AS work_id
+         SELECT {dormant}, {identity}, COALESCE(s.task_id,s.wave_id,{REPOSITORY_OWNER}) AS work_id
          FROM agent_sessions s INDEXED BY agent_sessions_dormant
          LEFT JOIN tasks t ON t.id=s.task_id
          WHERE {DORMANT_SESSION} AND s.agent_ended_at IS NOT NULL
@@ -654,19 +649,18 @@ fn inventory_query(
         let subtree = crate::work::ancestry::subtree(&work);
         sql = format!(
             "{subtree}, work_sessions(id) AS (
-                SELECT members.id FROM agent_sessions members
-                WHERE members.task_id IN (SELECT id FROM subtree)
-                UNION
-                SELECT members.id FROM agent_sessions members
-                WHERE members.wave_id IN (SELECT id FROM subtree)
-                  AND members.task_id IS NULL
-                UNION
-                SELECT members.id FROM agent_sessions members
-                WHERE members.primary_scope='repository' AND members.completed_at IS NULL
-                  AND members.task_id IS NULL AND members.wave_id IS NULL
-                  AND {owner} IN (SELECT id FROM subtree)
-            ) {sql} AND s.id IN work_sessions",
-            owner = repository_owner_sql("members"),
+                SELECT s.id FROM agent_sessions s
+                WHERE s.task_id IN (SELECT id FROM subtree)
+                UNION ALL
+                SELECT s.id FROM agent_sessions s
+                WHERE s.wave_id IN (SELECT id FROM subtree)
+                  AND s.task_id IS NULL
+                UNION ALL
+                SELECT s.id FROM agent_sessions s
+                WHERE s.primary_scope='repository' AND s.completed_at IS NULL
+                  AND s.task_id IS NULL AND s.wave_id IS NULL
+                  AND {REPOSITORY_OWNER} IN (SELECT id FROM subtree)
+            ) {sql} AND s.id IN work_sessions"
         );
     }
     if let Some(primary) = filter.primary {
@@ -681,8 +675,7 @@ fn inventory_query(
     }
     if filter.orphan {
         sql.push_str(&format!(
-            " AND s.wave_id IS NULL AND s.task_id IS NULL AND {} IS NULL",
-            repository_owner_sql("s")
+            " AND s.task_id IS NULL AND s.wave_id IS NULL AND {REPOSITORY_OWNER} IS NULL"
         ));
     }
     if let Some(search) = &filter.search {
@@ -2903,7 +2896,7 @@ mod metadata_tests {
                    ('primary','Primary','human',1,'/repo','/repo','repository',1,1),
                    ('unknown','Unknown','human',1,'/other','/other','repository',1,1)",
         );
-        let listed = |work: Option<&super::WorkId>| {
+        let listed = |work| {
             store
                 .machine_sessions(work)
                 .unwrap()
@@ -2912,28 +2905,10 @@ mod metadata_tests {
                 .collect::<Vec<_>>()
         };
         let check = |dormant| {
-            let inputs = store.session_projection_inputs(10, None).unwrap();
-            let inventory = |work: Option<super::WorkId>| {
-                let filter = crate::session::SessionFilter {
-                    orphan: work.is_none(),
-                    work,
-                    ..Default::default()
-                };
-                store
-                    .projected_session_summaries(
-                        &filter,
-                        &inputs,
-                        &super::SessionProjection::empty(10),
-                    )
-                    .unwrap()
-                    .unwrap()
-                    .into_iter()
-                    .map(|s| s.id)
-                    .collect::<Vec<_>>()
-            };
+            let all = listed(None);
             let primary = ("primary".into(), Some(repo.clone()), dormant);
             assert_eq!(
-                listed(None),
+                all,
                 [
                     ("plain".into(), None, dormant),
                     primary.clone(),
@@ -2942,13 +2917,27 @@ mod metadata_tests {
             );
             assert_eq!(listed(Some(&repo)), [primary]);
             assert!(listed(Some(&earlier)).is_empty());
+            let inputs = store.session_projection_inputs(10, None).unwrap();
+            let projection = super::SessionProjection::empty(10);
             for work in [None, Some(repo.clone()), Some(earlier.clone())] {
-                let expected = listed(work.as_ref())
-                    .into_iter()
+                let expected = all
+                    .iter()
                     .filter(|(_, owner, _)| *owner == work)
-                    .map(|(id, _, _)| id)
+                    .map(|(id, _, _)| id.clone())
                     .collect::<Vec<_>>();
-                assert_eq!(inventory(work), expected);
+                let filter = crate::session::SessionFilter {
+                    orphan: work.is_none(),
+                    work,
+                    ..Default::default()
+                };
+                let ids = store
+                    .projected_session_summaries(&filter, &inputs, &projection)
+                    .unwrap()
+                    .unwrap()
+                    .into_iter()
+                    .map(|s| s.id)
+                    .collect::<Vec<_>>();
+                assert_eq!(ids, expected);
             }
         };
         check(false);

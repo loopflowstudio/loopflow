@@ -1,0 +1,155 @@
+[0/1] Planning build
+Building for debugging...
+[0/6] Write sources
+[2/6] Write swift-version--58304C5D6DBC2206.txt
+[4/7] Emitting module Loopflow
+[5/9] Emitting module LoopflowMac
+[6/9] Compiling LoopflowMac WorkWindow.swift
+[6/11] Write Objects.LinkFileList
+[7/11] Linking LoopflowMac
+[8/11] Applying LoopflowMac
+[10/15] Compiling LoopflowTests OffscreenSnapshotHarnessTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/723ceb-report-retained-checkout/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1217:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1215 |                                alsoVisible: String? = nil,
+1216 |                                capture: (@MainActor (NSView) async throws -> NSBitmapImageRep)? = nil) async throws -> NSBitmapImageRep {
+1217 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1218 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+1219 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/723ceb-report-retained-checkout/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1707:44: warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1705 |             return nil
+1706 |         }
+1707 |         store.expandedReply = try #require(replies.first)
+     |                                            `- warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1708 |     }
+1709 | 
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[11/15] Compiling LoopflowTests WorkDesktopNavigationTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/723ceb-report-retained-checkout/swift/LoopflowTests/WorkDesktopNavigationTests.swift:1527:13: warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+1524 |         let png = try dropPNG()
+1525 |         let provider = NSItemProvider()
+1526 |         provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { reply in
+     |                                                                                                           `- note: calls to parameter 'reply' from outside of its actor context are implicitly asynchronous
+1527 |             reply(png, nil)
+     |             `- warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+1528 |             return nil
+1529 |         }
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[12/15] Compiling LoopflowTests LiveWorkTransportTests.swift
+[13/15] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/723ceb-report-retained-checkout/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1739:24: warning: no calls to throwing functions occur within 'try' expression
+1737 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1738 |             }
+1739 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1740 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1741 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/723ceb-report-retained-checkout/swift/LoopflowTests/TerminalFeedbackTests.swift:146:13: warning: no calls to throwing functions occur within 'try' expression
+144 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+145 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+146 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+147 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+148 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/723ceb-report-retained-checkout/swift/LoopflowTests/TerminalFeedbackTests.swift:151:13: warning: no calls to throwing functions occur within 'try' expression
+149 |         }
+150 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+151 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+152 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+153 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/723ceb-report-retained-checkout/swift/LoopflowTests/TerminalFeedbackTests.swift:239:13: warning: no calls to throwing functions occur within 'try' expression
+237 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+238 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+239 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+240 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+241 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/723ceb-report-retained-checkout/swift/LoopflowTests/TerminalFeedbackTests.swift:244:13: warning: no calls to throwing functions occur within 'try' expression
+242 |         }
+243 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+244 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+245 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+246 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[13/15] Write Objects.LinkFileList
+[14/15] Linking LoopflowSwiftPackageTests
+Build complete! (16.48s)
+Test Suite 'Selected tests' started at 2026-12-31 13:21:05.885.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-31 13:21:05.886.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-31 13:21:05.886.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-31 13:21:05.886.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite LiveWorkTransportTests started.
+◇ Suite DesignRatchetTests started.
+◇ Suite WorkDesktopNavigationTests started.
+◇ Suite "Design discipline" started.
+◇ Test abandonLeafRequiresConfirmation(dirty:) started.
+◇ Test abandonIsHiddenForIneligibleWorkAndDisabledOnlyInMenusWhenOffline() started.
+◇ Test countsMatchReviewedBaselines() started.
+◇ Test abandonIncludesUnmergedParentsAndWritesSelectedChildrenFirst(policy:) started.
+◇ Test abandonBatchReportsRetainedWorkEvenWhenAnotherWriteFails(failure:) started.
+◇ Test refusedAbandonWithoutRemainingChildrenDoesNotRetry() started.
+◇ Test childlessAbandonWritesOnlyEligibleWorkWithoutAnotherPreview() started.
+◇ Test case passing 1 argument dirty → false to abandonLeafRequiresConfirmation(dirty:) started.
+◇ Test abandonBatchCountsOnlyRetainedWork() started.
+◇ Test rowAbandonAsksOnlyAboutTheClickedWorkAndKeepsMarksOnCancel() started.
+◇ Test case passing 1 argument dirty → true to abandonLeafRequiresConfirmation(dirty:) started.
+◇ Test case passing 1 argument failure → nil to abandonBatchReportsRetainedWorkEvenWhenAnotherWriteFails(failure:) started.
+◇ Test "Failure callouts preserve guidance and diagnostics" started.
+◇ Test "No view draws a leading-edge stripe" started.
+◇ Test "Font sizes, padding, spacing and radii use design tokens" started.
+◇ Test "Ghostty routes terminal focus through GhosttyMetalView.requestFocus" started.
+◇ Test "LoopflowMac draws every empty or failed pane as StateView" started.
+◇ Test "The design module owns visuals independently of app and renderer modules" started.
+◇ Test "Shared and app views set every font from the ramp" started.
+◇ Test "Phone views draw buttons, states and spacing from the shared design" started.
+◇ Test "Work frame composition uses the scaffold and framed panes" started.
+◇ Test "Plain UI strings omit Markdown backticks" started.
+◇ Test "Shared and app views draw buttons from LoopflowButtonStyle" started.
+◇ Test "Serif is reserved for reading pages and repository titles" started.
+◇ Test "InputField owns SwiftUI text input with one external Mobile selection tint caller" started.
+◇ Test "Desktop and Mobile Work views compose strictly from shared Design controls" started.
+◇ Test case passing 1 argument policy → .rehome to abandonIncludesUnmergedParentsAndWritesSelectedChildrenFirst(policy:) started.
+◇ Test case passing 1 argument policy → .abandon to abandonIncludesUnmergedParentsAndWritesSelectedChildrenFirst(policy:) started.
+◇ Test case passing 1 argument failure → ServerError(code: Optional(Loopflow.ServerErrorCode.conflict), failure: Loopflow.FailureText.sentence("Write refused", machine: nil), data: Loopflow.JSONValue.null, revisions: nil) to abandonBatchReportsRetainedWorkEvenWhenAnotherWriteFails(failure:) started.
+◇ Test case passing 1 argument failure → ServerError(code: Optional(Loopflow.ServerErrorCode.conflict), failure: Loopflow.FailureText.sentence("Open children", machine: nil), data: Loopflow.JSONValue.object(["reason": Loopflow.JSONValue.string("open_children")]), revisions: nil) to abandonBatchReportsRetainedWorkEvenWhenAnotherWriteFails(failure:) started.
+✔ Test countsMatchReviewedBaselines() passed after 0.061 seconds.
+✔ Test "Ghostty routes terminal focus through GhosttyMetalView.requestFocus" passed after 0.061 seconds.
+✔ Suite DesignRatchetTests passed after 0.061 seconds.
+✔ Test "The design module owns visuals independently of app and renderer modules" passed after 0.110 seconds.
+✔ Test "LoopflowMac draws every empty or failed pane as StateView" passed after 0.128 seconds.
+✔ Test "Phone views draw buttons, states and spacing from the shared design" passed after 0.201 seconds.
+✔ Test abandonIsHiddenForIneligibleWorkAndDisabledOnlyInMenusWhenOffline() passed after 0.202 seconds.
+✔ Test "Desktop and Mobile Work views compose strictly from shared Design controls" passed after 0.265 seconds.
+✔ Test "Serif is reserved for reading pages and repository titles" passed after 0.276 seconds.
+✔ Test "Shared and app views draw buttons from LoopflowButtonStyle" passed after 0.279 seconds.
+✔ Test "Plain UI strings omit Markdown backticks" passed after 0.314 seconds.
+✔ Test rowAbandonAsksOnlyAboutTheClickedWorkAndKeepsMarksOnCancel() passed after 0.347 seconds.
+✔ Test abandonIncludesUnmergedParentsAndWritesSelectedChildrenFirst(policy:) with 2 test cases passed after 0.352 seconds.
+✔ Test refusedAbandonWithoutRemainingChildrenDoesNotRetry() passed after 0.353 seconds.
+✔ Test childlessAbandonWritesOnlyEligibleWorkWithoutAnotherPreview() passed after 0.355 seconds.
+✔ Test abandonBatchCountsOnlyRetainedWork() passed after 0.356 seconds.
+✔ Test abandonBatchReportsRetainedWorkEvenWhenAnotherWriteFails(failure:) with 3 test cases passed after 0.356 seconds.
+✔ Suite WorkDesktopNavigationTests passed after 0.356 seconds.
+✔ Test "Shared and app views set every font from the ramp" passed after 1.081 seconds.
+✔ Test "Font sizes, padding, spacing and radii use design tokens" passed after 1.183 seconds.
+✔ Test "No view draws a leading-edge stripe" passed after 1.267 seconds.
+✔ Test "InputField owns SwiftUI text input with one external Mobile selection tint caller" passed after 2.089 seconds.
+✔ Test "Work frame composition uses the scaffold and framed panes" passed after 2.096 seconds.
+✔ Test "Failure callouts preserve guidance and diagnostics" passed after 2.287 seconds.
+✔ Suite "Design discipline" passed after 2.287 seconds.
+✔ Test abandonLeafRequiresConfirmation(dirty:) with 2 test cases passed after 4.428 seconds.
+✔ Suite LiveWorkTransportTests passed after 4.428 seconds.
+✔ Test run with 23 tests in 4 suites passed after 4.428 seconds.

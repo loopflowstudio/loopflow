@@ -50,3 +50,9 @@ Assumptions taken headless; each is reversible before publish.
    fixture (`tests/fixtures/dto/abandon_outcome.json`) take the Rust name
    instead of `WorkAbandoned` / `work_abandoned.json`.
 
+
+10. **Use retirement evidence under the lock.** Instead of rereading the row
+    after releasing the lock as in #8, share the sweep's decision inside
+    `cleanup_abandoned`. It has the reconciled intent and the result of
+    `retire_missing_checkout`. No pending intent needs no release. This avoids
+    a racing read and keeps the sweep diagnostic for a merged PR.

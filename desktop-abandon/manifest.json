@@ -1,0 +1,35 @@
+[
+  {
+    "density" : "compact",
+    "file" : "desktop-work-notice-abandon-retained-narrow-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 1120,
+    "host" : "appkit",
+    "surface" : "desktop-work-notice-abandon-retained",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.WorkWindowView · Abandoned with cleanup pending",
+    "width" : 1680
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-work-notice-abandon-retained-narrow-loopflow-light.png",
+    "group" : "desktop",
+    "height" : 1120,
+    "host" : "appkit",
+    "surface" : "desktop-work-notice-abandon-retained",
+    "theme" : "Loopflow Light",
+    "view" : "LoopflowMac.WorkWindowView · Abandoned with cleanup pending",
+    "width" : 1680
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-work-notice-abandon-retained-narrow-terracotta.png",
+    "group" : "desktop",
+    "height" : 1120,
+    "host" : "appkit",
+    "surface" : "desktop-work-notice-abandon-retained",
+    "theme" : "Terracotta",
+    "view" : "LoopflowMac.WorkWindowView · Abandoned with cleanup pending",
+    "width" : 1680
+  }
+]

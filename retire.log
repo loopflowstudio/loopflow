@@ -1,0 +1,32 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/723ceb-report-retained-checkout/rust/loopflow-storage)
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/723ceb-report-retained-checkout/rust/loopflow-model)
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/723ceb-report-retained-checkout/rust/loopflow-definitions)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/723ceb-report-retained-checkout/rust/loopflow-execution)
+   Compiling loopflow-test-support v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/723ceb-report-retained-checkout/rust/loopflow-test-support)
+   Compiling loopflow-terminal v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/723ceb-report-retained-checkout/rust/loopflow-terminal)
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/723ceb-report-retained-checkout/rust/loopflow-harness)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 54.45s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-a875ce42a99a1668)
+
+running 17 tests
+test ops::task::retirement::tests::a_closed_tasks_conversations_reopen_in_the_main_checkout ... ok
+test ops::task::retirement::tests::conversation_cleanup_owns_grace_membership_and_work ... ok
+test ops::task::retirement::tests::live_checkout_defers_retirement_for_an_unrelated_terminal ... ok
+test ops::task::retirement::tests::retirement_ends_a_pr_less_tasks_conversations_and_keeps_its_checkout ... ok
+test ops::task::retirement::tests::retirement_lost_viewers_and_ended_terminals_expire_without_reopening ... ok
+test ops::task::retirement::tests::abandon_reports_retained_checkout_for_a_merged_pr ... ok
+test ops::task::retirement::tests::retirement_open_viewers_hold_completed_checkout_and_an_ordinary_shell_does_not ... ok
+test ops::task::retirement::tests::retirement_returning_viewer_and_reopen_cancel_closing_before_git_deletion ... ok
+test ops::task::retirement::tests::retirement_sweep_preserves_deleted_tasks_open_delivery ... ok
+test ops::task::retirement::tests::abandoned_checkout_retries_after_live_work_exits_and_keeps_dirty_files ... ok
+test ops::task::retirement::tests::cleanup_ends_a_done_tasks_held_conversation ... ok
+test ops::task::retirement::tests::retirement_sweep_resumes_an_interrupted_close ... ok
+test ops::task::retirement::tests::retirement_sweep_schedules_finished_checkouts_still_on_disk ... ok
+test ops::task::retirement::tests::retirement_waits_for_final_work_and_shell_job_settlement ... ok
+test ops::task::retirement::tests::retirement_retries_after_remote_deletion_and_worktree_failure ... ok
+test ops::task::retirement::tests::retirement_sweep_releases_missing_finished_checkouts_even_when_held ... ok
+test ops::task::retirement::tests::sweep_retries_dirty_abandoned_checkout_without_a_pr ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 2082 filtered out; finished in 27.65s
+

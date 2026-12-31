@@ -1,0 +1,40 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/723ceb-report-retained-checkout/rust/loopflow-storage)
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/723ceb-report-retained-checkout/rust/loopflow-model)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/723ceb-report-retained-checkout/rust/loopflow-execution)
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/723ceb-report-retained-checkout/rust/loopflow-definitions)
+   Compiling loopflow-test-support v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/723ceb-report-retained-checkout/rust/loopflow-test-support)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/723ceb-report-retained-checkout/rust/loopflow)
+   Compiling loopflow-terminal v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/723ceb-report-retained-checkout/rust/loopflow-terminal)
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/723ceb-report-retained-checkout/rust/loopflow-harness)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+warning: `loopflow` (lib test) generated 1 warning (1 duplicate)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 06s
+     Running unittests src/lib.rs (target/debug/deps/loopflow-2a256d5762033838)
+
+running 2 tests
+test server::schema::tests::the_checked_in_schema_is_what_describe_prints ... ok
+test server::schema::tests::work_abandon_returns_the_cleanup_outcome ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 795 filtered out; finished in 0.05s
+
+     Running tests/integration.rs (target/debug/deps/integration-fb5757f2ac6117a5)
+
+running 3 tests
+test dto_fixtures::abandon_outcome_requires_label_and_cleaned ... ok
+test task_abandonment::task_abandonment_cli_saves_offline_and_preserves_unresolved_work ... ok
+test worktree_tests::task_abandonment_without_a_pr_retires_checkout_and_backups ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 697 filtered out; finished in 13.57s
+
+     Running tests/served_reads.rs (target/debug/deps/served_reads-542f9f1adc1c2c8d)
+
+running 1 test
+test work_completion_previews_abandon_despite_an_open_pr_and_rechecks_the_answer ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 30 filtered out; finished in 1.03s
+

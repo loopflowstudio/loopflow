@@ -1,0 +1,92 @@
+[0/1] Planning build
+Building for debugging...
+[0/7] Write sources
+[1/7] Write swift-version--58304C5D6DBC2206.txt
+[3/8] Emitting module Loopflow
+[4/9] Emitting module LoopflowMac
+[4/8] Linking LoopflowMac
+[5/8] Applying LoopflowMac
+[7/10] Compiling LoopflowTests OffscreenSnapshotHarnessTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/723ceb-report-retained-checkout/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1210:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1208 |                                alsoVisible: String? = nil,
+1209 |                                capture: (@MainActor (NSView) async throws -> NSBitmapImageRep)? = nil) async throws -> NSBitmapImageRep {
+1210 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1211 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+1212 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/723ceb-report-retained-checkout/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1700:44: warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1698 |             return nil
+1699 |         }
+1700 |         store.expandedReply = try #require(replies.first)
+     |                                            `- warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1701 |     }
+1702 | 
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[8/10] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/723ceb-report-retained-checkout/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1732:24: warning: no calls to throwing functions occur within 'try' expression
+1730 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1731 |             }
+1732 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1733 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1734 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/723ceb-report-retained-checkout/swift/LoopflowTests/TerminalFeedbackTests.swift:146:13: warning: no calls to throwing functions occur within 'try' expression
+144 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+145 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+146 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+147 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+148 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/723ceb-report-retained-checkout/swift/LoopflowTests/TerminalFeedbackTests.swift:151:13: warning: no calls to throwing functions occur within 'try' expression
+149 |         }
+150 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+151 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+152 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+153 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/723ceb-report-retained-checkout/swift/LoopflowTests/TerminalFeedbackTests.swift:239:13: warning: no calls to throwing functions occur within 'try' expression
+237 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+238 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+239 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+240 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+241 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/723ceb-report-retained-checkout/swift/LoopflowTests/TerminalFeedbackTests.swift:244:13: warning: no calls to throwing functions occur within 'try' expression
+242 |         }
+243 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+244 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+245 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+246 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[8/10] Write Objects.LinkFileList
+[9/10] Linking LoopflowSwiftPackageTests
+Build complete! (20.93s)
+[0/1] Planning build
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Offscreen UI snapshots" started.
+◇ Test captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-notice-abandon-retained", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $110814014).Scene.workNoticeAbandonRetained, viewports: [(name: "narrow", width: 840, height: 560)]) to captureRequestedSnapshots(surface:) started.
+✘ Test captureRequestedSnapshots(surface:) recorded an issue with 1 argument surface → Surface(group: "desktop", name: "work-notice-abandon-retained", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $110814014).Scene.workNoticeAbandonRetained, viewports: [(name: "narrow", width: 840, height: 560)]) at OffscreenSnapshotHarnessTests.swift:50:29: Expectation failed: (ContinuousClock.now → Instant(_value: 1281999.9956358748 seconds)) < (deadline → Instant(_value: 1281999.894612791 seconds))
+↳ Timed out: window shows Resume the conversation after the laptop wakes. Complete the handshake before sending a saved draft, and keep the draft if the connection drops again. 
+✘ Test captureRequestedSnapshots(surface:) with 1 test case failed after 5.447 seconds with 1 issue.
+↳ // Bound each surface independently, as in the detailed PNG checks below.
+↳ // The serialized suite appends to one manifest in the command's fresh staging directory.
+✘ Suite "Offscreen UI snapshots" failed after 5.447 seconds with 1 issue.
+↳ // AppKit layout, WebKit painting and the shared Ghostty theme belong to one capture at a time.
+✘ Test run with 1 test in 1 suite failed after 5.447 seconds with 1 issue.
+Traceback (most recent call last):
+  File "/Users/jack/.lf/workspaces/loopflow-306e2db2/723ceb-report-retained-checkout/.lf/scratch/desktop-capture.py", line 10, in <module>
+    subprocess.run(['uv','run','python','scripts/loopflow-dev.py','screenshots','--themes','Loopflow Dark,Loopflow Light,Terracotta','--output','.lf/scratch/desktop-abandon'],check=True)
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/jack/.local/share/uv/python/cpython-3.14.2-macos-aarch64-none/lib/python3.14/subprocess.py", line 577, in run
+    raise CalledProcessError(retcode, process.args,
+                             output=stdout, stderr=stderr)
+subprocess.CalledProcessError: Command '['uv', 'run', 'python', 'scripts/loopflow-dev.py', 'screenshots', '--themes', 'Loopflow Dark,Loopflow Light,Terracotta', '--output', '.lf/scratch/desktop-abandon']' returned non-zero exit status 1.

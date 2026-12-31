@@ -164,11 +164,11 @@ pub(super) fn request_completion_in(
     Ok(())
 }
 
-pub(super) fn fail_completion_in(
+pub(super) fn set_completion_error_in(
     conn: &Connection,
     task: &WorkId,
     request: i64,
-    error: &str,
+    error: Option<&str>,
 ) -> StoreResult<()> {
     conn.execute(
         "UPDATE work_local SET completion_error=?3
@@ -195,6 +195,26 @@ mod tests {
     use crate::test_fixture::store_with_task;
 
     #[test]
+    fn requeueing_clears_only_the_current_error_and_keeps_the_request() {
+        let (_home, store, task) = store_with_task();
+        let queue = || store.request_task_completion(&task, None).unwrap().unwrap();
+        let request = queue();
+        store
+            .set_completion_error(&task, request, Some("old refusal"))
+            .unwrap();
+        assert_eq!(queue(), request);
+        assert_eq!(
+            store.task_completion_pending(&task).unwrap(),
+            Some((request, None))
+        );
+
+        let before = store.revision_map().unwrap();
+        assert_eq!(queue(), request);
+        store.set_completion_error(&task, request, None).unwrap();
+        assert_eq!(store.revision_map().unwrap(), before);
+    }
+
+    #[test]
     fn opening_work_changes_only_planning_and_keeps_its_hold_and_completion() {
         let (_home, store, task) = store_with_task();
         store
@@ -203,7 +223,7 @@ mod tests {
         store.settle_task_pause(&task, false).unwrap();
         let request = store.request_task_completion(&task, None).unwrap().unwrap();
         store
-            .fail_task_completion(&task, request, "Merge required")
+            .set_completion_error(&task, request, Some("Merge required"))
             .unwrap();
 
         for open in [true, false] {
@@ -220,7 +240,7 @@ mod tests {
                     assert!(store.is_task_held(&task).unwrap());
                     assert_eq!(
                         store.task_completion_pending(&task).unwrap(),
-                        Some((request, "Merge required".into()))
+                        Some((request, Some("Merge required".into())))
                     );
                 });
             });

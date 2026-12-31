@@ -270,6 +270,12 @@ fn rest_failure_is_retained_while_local_controls_continue() {
 
     let error = task_complete(repo.path(), "INF-123", None, None)
         .expect_err("GitHub failure leaves the Task open");
+    assert!(task
+        .store
+        .sqlite
+        .task_completion_pending(&task.task.id)
+        .unwrap()
+        .is_none());
     assert!(
         error.to_string().contains("Internal Server Error"),
         "{error}"

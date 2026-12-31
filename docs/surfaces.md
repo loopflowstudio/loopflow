@@ -1320,9 +1320,14 @@ failed to settle, or a new child arrived, Desktop checks the affected parents
 again. It shows any remaining choices or reports the refusal without retrying.
 Earlier successes stand. Failed rows stay selected.
 
-After a successful **Complete** batch, use the Notice’s **Reopen** action for
-parents whose children moved or ended. **⌘Z** reopens the other Tasks in the
-batch. You can also use `lf work reopen` for completed or abandoned Work.
+A leaf with an open or publishing PR stays open and selected. Desktop shows
+a Notice such as `LOO-12 will complete when PR #1979 merges`. To cancel the
+request, run `lf work reopen LOO-12`. A failed write in the same batch takes
+priority over the waiting Notice.
+
+When every Task in a **Complete** batch finishes, the Notice offers **Reopen**
+for parents whose children moved or ended. **⌘Z** reopens the other Tasks that
+completed. You can also use `lf work reopen` for completed or abandoned Work.
 Reopening restores planning state only. PRs stay closed and deleted branches
 aren’t restored.
 
@@ -1337,9 +1342,13 @@ The row stays in place until you choose. Completing a parent this way
 offers **Reopen**. If the check fails, Mobile posts a Notice and writes nothing.
 
 Completing a leaf skips the check and keeps offline queueing and **Undo**.
-If a new child blocks either action, Mobile clears any completion Notice
-and asks again with the updated list. If no children remain, Mobile shows
-the original refusal and stops.
+If the PR is open or publishing, Mobile replaces the completion Notice with
+the Machine’s waiting sentence. **Undo** cancels the request. The row returns
+open when the feed catches up.
+
+If a new child blocks either action, Mobile clears any completion Notice and
+asks again with the updated list. If no children remain, Mobile shows the
+original refusal and stops.
 
 On both platforms, abandoning Work closes its PRs and deletes its branches
 when [cleanup](work.md#end-work) succeeds. A dirty checkout or running Session

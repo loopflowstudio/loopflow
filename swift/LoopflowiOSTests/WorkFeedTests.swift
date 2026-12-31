@@ -358,6 +358,12 @@ actor HeldServer: ServerCarrier {
                  "sentence": "Children changed.", "data": ["reason": "open_children"], "revisions": NSNull()])
     }
 
+    func queueCompletion(_ pending: String) throws {
+        let id = try XCTUnwrap(heldWrites.first)
+        heldWrites.removeFirst()
+        answer(id, result: ["pending": pending, "children": [Any]()] as [String: Any])
+    }
+
     func acceptNextWrite() throws {
         let id = try XCTUnwrap(heldWrites.first)
         heldWrites.removeFirst()
@@ -1427,14 +1433,17 @@ final class WorkFeedTests: XCTestCase {
         XCTAssertEqual(feed.notices.current?.action?.title, "Undo")
         try await Self.until { await server.writes.count == 1 }
         XCTAssertEqual(identifiers(feed), ["LOO-2", "LOO-3"], "still gone while the Machine holds its answer")
-        feed.notices.current?.action?.perform()
+        let undo = try XCTUnwrap(feed.notices.current?.action)
+        feed.notices.dismiss()
+        undo.perform()
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"], "Undo restores the row in the tap")
         XCTAssertEqual(feed.shown(in: nil).agents, [working])
         await feed.refresh()
         let held = await server.writes
         XCTAssertEqual(held.count, 1, "Undo waits for the command answer even across a fresh reading")
-        try await server.acceptNextWrite()
+        try await server.queueCompletion("LOO-1 will complete when PR #912 merges")
         try await Self.until { await server.writes.count == 2 }
+        XCTAssertNil(feed.notices.event, "A late answer must not offer Undo a second time")
         let commands = await server.commands
         XCTAssertEqual(commands.map { $0["kind"] }, [.string("work.complete"), .string("work.reopen")])
         let keys = await server.writes
@@ -1617,10 +1626,39 @@ final class WorkFeedTests: XCTestCase {
         XCTAssertEqual(commands.first?["children"], .null)
     }
 
+    func testQueuedCompletionReturnsOpenWithUndo() async throws {
+        let (server, feed, leaf) = try await endingFixture(openChildren: 0)
+        feed.end(leaf, .complete)
+        let key = try XCTUnwrap(feed.notices.event?.key)
+        try await Self.until { await server.heldWrites.count == 1 }
+        let pending = "LOO-2 will complete when PR #912 merges"
+        try await server.queueCompletion(pending)
+        try await Self.until { feed.pendingChanges.changes.isEmpty }
+        XCTAssertEqual(feed.row(leaf.id)?.ended, false)
+        XCTAssertEqual(feed.notices.event?.key, key)
+        XCTAssertEqual(feed.notices.event?.text, pending)
+        let undo = try XCTUnwrap(feed.notices.event?.action)
+        XCTAssertEqual(undo.title, "Undo")
+
+        let root = MobileDeckView(feed: feed, machineMenu: .fixture)
+        root.deck.homePage = .work
+        for theme in [ThemeDefinition.dark, .light, try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })] {
+            try await capture(root.scene(theme), name: "notice-leaf-waiting-\(theme.name)", width: 375)
+        }
+
+        undo.perform()
+        try await Self.until { await server.writes.count == 2 }
+        let commands = await server.commands
+        XCTAssertEqual(commands.map { $0["kind"] }, [.string("work.complete"), .string("work.reopen")])
+        XCTAssertEqual(commands.last?["work_id"], .string(leaf.id.rawValue))
+        try await server.acceptNextWrite()
+        try await Self.until { feed.pendingChanges.changes.isEmpty }
+    }
+
     func testARefusedCompleteReturnsTheRowAndItsNoticeShowsTheTask() async throws {
         let machineID = "HOME_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: machineID)
-        await server.refuse("its PR #12 is open")
+        await server.refuse("its PR #12 was closed without merging")
         let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
@@ -1629,7 +1667,7 @@ final class WorkFeedTests: XCTestCase {
         feed.end(feed.shown(in: WorkId(HeldServer.repository)).rows[1], .complete) { shown = true }
         try await Self.until { feed.notices.current?.text.contains("couldn't be completed") == true }
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"])
-        XCTAssertEqual(feed.notices.current?.text, "LOO-2 couldn't be completed: its PR #12 is open")
+        XCTAssertEqual(feed.notices.current?.text, "LOO-2 couldn't be completed: its PR #12 was closed without merging")
         XCTAssertEqual(feed.notices.current?.action?.title, "Show")
         feed.notices.current?.action?.perform()
         XCTAssertTrue(shown)

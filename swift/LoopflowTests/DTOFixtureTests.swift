@@ -7,6 +7,18 @@ import Testing
 /// the Mac app.
 @Suite("DTO Fixtures")
 struct DTOFixtureTests {
+    @Test func completionReceiptRequiresPendingEvenWhenDone() throws {
+        let fixture = try loadFixture("work_completed.json")
+        for key in ["waiting", "done"] {
+            let fields = try #require(fixture[key] as? [String: Any])
+            let keys = ["pending", "children"]
+            try requireKeys(TaskCompletionReceipt.self, in: fields, keys)
+            let receipt = try roundTrip(TaskCompletionReceipt.self, fields.filter { keys.contains($0.key) })
+            #expect(receipt.pending == (key == "waiting" ? "INF-123 will complete when PR #912 merges" : nil))
+            #expect(receipt.children.isEmpty)
+        }
+    }
+
     @Test func workflowDeliveryIsRequiredEvenWhenNull() throws {
         let data = try loadFixtureData("graph_catalog.json")
         let entries = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])

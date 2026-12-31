@@ -1160,12 +1160,14 @@ pub(crate) async fn task_with_family(store: &SharedStore, task: &Task) -> Result
     })
 }
 
-/// `lf task complete --json`: the completed Task and what its completion did
-/// with each child. Wire type; no defaults.
+/// `lf work complete --json`: the Task, any wait, and what happened to its children. Wire type; no defaults.
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TaskCompleted {
     #[serde(flatten)]
     pub task: Task,
+    /// Waiting sentence for a queued request, null once completed.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub pending: Option<String>,
     /// One entry per Task filed from it that was open, in the order the
     /// command prints them.
     pub children: Vec<CompletedChild>,
@@ -1185,6 +1187,7 @@ pub struct CompletedChild {
 pub(crate) fn task_completed(
     completion: loopflow_execution::ops::task::TaskCompletion,
 ) -> Result<TaskCompleted> {
+    use loopflow_execution::ops::task::TaskCompletion;
     use loopflow_storage::sqlite::children::ChildCompletion;
 
     fn ids<'a>(children: &'a [ChildCompletion], into: &mut Vec<&'a WorkId>) {
@@ -1210,8 +1213,12 @@ pub(crate) fn task_completed(
             })
             .collect()
     }
+    let (task, pending, children) = match completion {
+        TaskCompletion::Waiting { task, wait } => (task, Some(wait), Vec::new()),
+        TaskCompletion::Done { task, settled, .. } => (task, None, settled.children),
+    };
     let mut settled = Vec::new();
-    ids(&completion.children, &mut settled);
+    ids(&children, &mut settled);
     let mut rows = HashMap::new();
     if !settled.is_empty() {
         loopflow_execution::runtime::block_on(async {
@@ -1230,8 +1237,9 @@ pub(crate) fn task_completed(
         })?;
     }
     Ok(TaskCompleted {
-        children: join(&completion.children, &mut rows)?,
-        task: completion.task,
+        task,
+        pending,
+        children: join(&children, &mut rows)?,
     })
 }
 
@@ -1886,10 +1894,18 @@ async fn snapshot_task_detail(
         graph,
         &reads.execution,
     )?;
-    let pending = facts
-        .completion_pending
-        .get(&task.id)
-        .map(|reason| loopflow_execution::ops::task::completion_pending_text(task, pr, reason));
+    let work_id = &task.id;
+    let work = facts
+        .work
+        .get(work_id)
+        .ok_or_else(|| anyhow!("Work {work_id} is unavailable"))?;
+    let pending = facts.completion_pending.get(&task.id).map(|reason| {
+        loopflow_execution::ops::task::completion_pending_text(
+            &work.identifier,
+            pr,
+            reason.as_deref(),
+        )
+    });
     let ownership = facts.ownership.get(&task.id);
     let owner = ownership.and_then(|ownership| ownership.owner.clone());
     let runs_on = ownership.and_then(|ownership| ownership.runs_on(&shared.local_machine));
@@ -2129,11 +2145,6 @@ async fn snapshot_task_detail(
         .get(&task.id)
         .cloned()
         .ok_or_else(|| anyhow!("Task {} has no graph", task.id))?;
-    let work_id = &task.id;
-    let work = facts
-        .work
-        .get(work_id)
-        .ok_or_else(|| anyhow!("Work {work_id} is unavailable"))?;
     let section = match TaskSection::of(lifecycle, runtime.owner.is_some(), runs_on.is_some(), held)
     {
         TaskSection::Backlog if work.short_name.is_some() => TaskSection::Area,

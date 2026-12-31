@@ -13,7 +13,54 @@ pub enum PrPhase {
     Abandoned,
 }
 
+/// How a published PR holds up completion. Only a live publication can wait.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CompletionHold {
+    Opening,
+    Open(Option<u32>),
+    Closed(Option<u32>),
+}
+
+impl CompletionHold {
+    pub fn wait(self, label: &str) -> Option<String> {
+        Some(match self {
+            Self::Opening => {
+                format!("{label} will complete when its pull request opens and merges")
+            }
+            Self::Open(Some(number)) => format!("{label} will complete when PR #{number} merges"),
+            Self::Open(None) => format!("{label} will complete when its pull request merges"),
+            Self::Closed(_) => return None,
+        })
+    }
+
+    pub fn refusal(self) -> String {
+        let describe = |number, reason: &str| match number {
+            Some(number) => format!("PR #{number} {reason}"),
+            None => format!("The pull request {reason}"),
+        };
+        match self {
+            Self::Opening => {
+                "The pull request has not opened; merge it once it does, or abandon the Task".into()
+            }
+            Self::Closed(number) => describe(
+                number,
+                "was closed without merging; publish again or abandon the Task",
+            ),
+            Self::Open(number) => describe(number, "has not merged; merge it or abandon the Task"),
+        }
+    }
+}
+
 impl PrPhase {
+    pub fn completion_hold(self, number: Option<u32>) -> Option<CompletionHold> {
+        match self {
+            Self::Working | Self::Merged => None,
+            Self::Publishing => Some(CompletionHold::Opening),
+            Self::Open => Some(CompletionHold::Open(number)),
+            Self::Abandoned => Some(CompletionHold::Closed(number)),
+        }
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Working => "working",

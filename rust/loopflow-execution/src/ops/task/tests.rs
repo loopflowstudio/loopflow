@@ -257,13 +257,15 @@ fn task_decision_preserves_unknown_history_and_live_process_protection() {
     .unwrap();
     assert_eq!(blockers.len(), 1, "{blockers:?}");
     assert!(blockers[0].contains(&format!("lf session show {graph} --history")));
-    let gate = runtime
-        .block_on(super::task_completion_refusal(
-            &fixture.store,
-            &fixture.task,
-        ))
-        .unwrap();
-    assert!(gate.is_none(), "{:?}", gate);
+    let gate = || {
+        let pr = fixture
+            .store
+            .sqlite
+            .active_task_pr(&fixture.task.id)
+            .unwrap();
+        super::recorded_completion_refusal(&fixture.store, pr.as_ref()).unwrap()
+    };
+    assert_eq!(gate(), None);
 
     // Exact live identity does not change the decision or confer stop authority.
     let pid = std::process::id();
@@ -280,13 +282,7 @@ fn task_decision_preserves_unknown_history_and_live_process_protection() {
             ],
         )
         .unwrap();
-    assert!(runtime
-        .block_on(super::task_completion_refusal(
-            &fixture.store,
-            &fixture.task
-        ))
-        .unwrap()
-        .is_none());
+    assert_eq!(gate(), None);
     for _ in 0..2 {
         runtime
             .block_on(
@@ -1542,10 +1538,11 @@ async fn watched_landing_completes_task_only_from_merged_pr_evidence() {
             .await
             .unwrap();
         assert_eq!(store.work_status(&work).await.unwrap(), WorkStatus::Ready);
-        assert!(super::task_completion_refusal(&store, &task)
-            .await
-            .unwrap()
-            .is_none());
+        let active = store.active_task_pr(&task.id).await.unwrap();
+        assert_eq!(
+            super::recorded_completion_refusal(&store, active.as_ref()).unwrap(),
+            None
+        );
         assert!(store.task_events_after(&task.id, 0).await.unwrap().iter().any(|event|
                 matches!(&event.kind, TaskEventKind::FollowUp { remaining: Some(saved), .. } if saved == &follow_up)
             ));
@@ -3145,7 +3142,7 @@ fn completion_settles_an_unpublished_request_and_keeps_local_work() {
         .unwrap()
         .unwrap();
     runtime
-        .block_on(super::reconcile_task_completion(&fx.store, &mut fx.task))
+        .block_on(super::settle_pending_completion(&fx.store, &mut fx.task))
         .unwrap();
     assert_eq!(
         runtime.block_on(fx.store.work_status(&fx.work)).unwrap(),
@@ -3162,14 +3159,34 @@ fn completion_pending_follows_publication_without_a_retry() {
     let ledger = crate::journal::TestLedgerGuard::new();
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let repo = loopflow_test_support::TestRepo::new();
-    let fx = runtime.block_on(task_fixture_at("WORK-1", repo.path().into()));
+    let mut fx = runtime.block_on(task_fixture_at("WORK-1", repo.path().into()));
     let _environment = no_github_pr(ledger.home());
     request_publication(&fx);
     std::env::set_var("LF_HOME", fx._database.path());
     ledger.set_db_path(fx.database_path.clone());
 
-    let error = super::task_complete(repo.path(), fx.task.id.as_str(), None, None).unwrap_err();
-    assert_eq!(error.to_string(), PUBLISHING);
+    let super::TaskCompletion::Waiting { wait, .. } =
+        super::task_complete(repo.path(), fx.task.id.as_str(), None, None).unwrap()
+    else {
+        panic!("publication should queue completion")
+    };
+    assert_eq!(
+        wait,
+        "WORK-1 will complete when its pull request opens and merges"
+    );
+    let store = &fx.store.sqlite;
+    let (request, error) = store.task_completion_pending(&fx.task.id).unwrap().unwrap();
+    assert_eq!(error, None);
+    store
+        .set_completion_error(&fx.task.id, request, Some(PUBLISHING))
+        .unwrap();
+    runtime
+        .block_on(super::settle_pending_completion(&fx.store, &mut fx.task))
+        .unwrap();
+    assert_eq!(
+        store.task_completion_pending(&fx.task.id).unwrap(),
+        Some((request, None))
+    );
     runtime.block_on(async {
         let mut pr = fx.store.active_task_pr(&fx.task.id).await.unwrap().unwrap();
         pr.publication = Some(publication(Some(1979)));
@@ -3178,7 +3195,47 @@ fn completion_pending_follows_publication_without_a_retry() {
     let snapshot = super::task_snapshot(&fx.task, |_| false).unwrap();
     assert_eq!(
         snapshot.completion_pending.as_deref(),
-        Some("Completion pending: PR #1979 has not merged; merge it or abandon the Task. Retry: lf task complete WORK-1")
+        Some("WORK-1 will complete when PR #1979 merges. After a merge outside Loopflow, run lf work complete WORK-1")
+    );
+}
+
+#[test]
+fn completion_of_a_closed_pr_is_refused_without_queueing() {
+    let ledger = crate::journal::TestLedgerGuard::new();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let repo = loopflow_test_support::TestRepo::new();
+    let fx = runtime.block_on(task_fixture_at("WORK-1", repo.path().into()));
+    let _environment = no_github_pr(ledger.home());
+    std::env::set_var("LF_HOME", fx._database.path());
+    ledger.set_db_path(fx.database_path.clone());
+    let store = &fx.store.sqlite;
+    let mut pr = store.active_task_pr(&fx.task.id).unwrap().unwrap();
+    pr.publication = Some(publication(None));
+    pr.abandoned_at = Some(pr.created_at);
+    store.update_task_pr(&pr).unwrap();
+    let refusal = super::task_complete(repo.path(), fx.task.id.as_str(), None, None).unwrap_err();
+    let error = crate::engine::Error::written(&refusal.into());
+    assert_eq!(error.code, crate::engine::ErrorCode::Conflict);
+    assert!(error.to_string().contains("closed without merging"));
+    assert!(store
+        .task_completion_pending(&fx.task.id)
+        .unwrap()
+        .is_none());
+    assert_eq!(
+        super::completion_pending_text("WORK-1", Some(&pr), None),
+        error.to_string()
+    );
+}
+
+#[test]
+fn completion_status_distinguishes_ready_from_failed_settlement() {
+    assert_eq!(
+        super::completion_pending_text("WORK-1", None, None),
+        "WORK-1 is ready to complete; run lf work complete WORK-1"
+    );
+    assert_eq!(
+        super::completion_pending_text("WORK-1", None, Some("blocked")),
+        "WORK-1 could not complete: blocked. Retry: lf work complete WORK-1"
     );
 }
 
@@ -3246,8 +3303,8 @@ fn completion_of_an_unmerged_leaf_is_requested_even_with_a_child_choice() {
         policy: ChildPolicy::Rehome,
         seen: Some(vec![]),
     };
-    let error = super::task_complete(repo.path(), id.as_str(), None, Some(&choice)).unwrap_err();
-    assert_eq!(error.to_string(), PUBLISHING);
+    let result = super::task_complete(repo.path(), id.as_str(), None, Some(&choice)).unwrap();
+    assert!(matches!(result, super::TaskCompletion::Waiting { .. }));
     let store = &fixture.store.sqlite;
     let pending = || store.task_completion_pending(id).unwrap();
     let request = pending().expect("a leaf waits for its merge");
@@ -3415,7 +3472,9 @@ fn abandoning_children_waits_for_live_work_but_not_an_idle_conversation() {
         ],
     )
     .unwrap();
-    let settled = complete(abandon).unwrap();
+    let super::TaskCompletion::Done { settled, .. } = complete(abandon).unwrap() else {
+        panic!("parent should settle with the chosen policy")
+    };
     assert_eq!(settled.children.len(), 1);
     assert_eq!(
         settled.children[0].outcome,

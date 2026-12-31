@@ -121,7 +121,7 @@ struct RegistryQueryTests {
                                                  delivery: .afterTurn, requestID: "request-1")
         #expect(saved.identifier == "MTG-419")
         #expect(saved.delivery.runsOn?.label == "mini")
-        #expect(try await query.change(write, requestID: "request-1") == revisions)
+        #expect(try await query.change(write, "request-1").revisions == revisions)
         let subscription = try query.subscribeSteer(steerID: saved.steerID, task: nil)
         subscription.cancel()
     }

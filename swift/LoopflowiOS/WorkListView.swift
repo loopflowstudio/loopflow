@@ -67,7 +67,7 @@ final class WorkFeed {
     init(client: RemoteMobileClient) {
         self.client = client
         sessionChats = SessionChats(client: client)
-        pendingChanges = PendingChanges(send: { try await client.change($0, requestID: $1) },
+        pendingChanges = PendingChanges(send: client.query.change,
                                         describe: machineConnectionMessage, transportReportsLink: true)
         ready = MobileReadyFeed(client: client, changes: pendingChanges, notices: notices)
     }
@@ -215,32 +215,42 @@ final class WorkFeed {
         let choice = question.children.flatMap { preview in
             policy.map { TaskChildChoice(policy: $0, seen: preview.descendants) }
         }
-        let write: ServedWrite
-        let verb: String
-        switch ending {
-        case .complete:
-            let action = Notice.Action(choice == nil ? "Undo" : "Reopen") { [weak self] in
-                self?.change(.workReopen(work: row.id), for: row, verb: "reopened")
-            }
-            notices.post(Notice("Completed \(row.noticeName)", key: key, action: action))
-            write = .workComplete(work: row.id, children: choice)
-            verb = "completed"
-        case .abandon:
-            write = .workAbandon(work: row.id, children: choice)
-            verb = "abandoned"
-        }
-        change(write, for: row, verb: verb, show: question.show) { [weak self] error, refusal in
+        let refused: @MainActor (any Error, Notice) -> Bool = { [weak self] error, refusal in
             guard let self, (error as? ServerError)?.openChildren == true else { return false }
             notices.clear(key: key)
             end(row, ending, after: refusal)
             return true
         }
+        switch ending {
+        case .complete:
+            var undone = false
+            let action = Notice.Action(choice == nil ? "Undo" : "Reopen") { [weak self] in
+                undone = true
+                self?.change(.workReopen(work: row.id), for: row, verb: "reopened")
+            }
+            notices.post(Notice("Completed \(row.noticeName)", key: key, action: action))
+            change(.workComplete(work: row.id, children: choice), for: row, verb: "completed",
+                   show: question.show, received: { [weak self] result in
+                guard let self, !undone else { return }
+                do {
+                    if let pending = try result.decode(TaskCompletionReceipt.self).pending {
+                        notices.post(Notice(pending, key: key, action: action))
+                    }
+                } catch {
+                    notices.post(Notice("Couldn’t read the completion result", failure: FailureText(error), key: key))
+                }
+            }, refused: refused)
+        case .abandon:
+            change(.workAbandon(work: row.id, children: choice), for: row, verb: "abandoned",
+                   show: question.show, refused: refused)
+        }
     }
 
     func change(_ write: ServedWrite, for row: MobileWorkRow, verb: String, show: Notice.Action? = nil,
+                received: @escaping @MainActor (RawJSON) -> Void = { _ in },
                 refused: @escaping @MainActor (any Error, Notice) -> Bool = { _, _ in false }) {
         pendingChanges.make(write, subject: row.noticeName, verb: verb, notices: notices,
-                            show: show, inline: ready.refusals, answered: { [weak self] in
+                            show: show, inline: ready.refusals, received: received, answered: { [weak self] in
             try? await self?.observation?.refresh()
         }, refused: refused)
     }

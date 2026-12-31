@@ -24,8 +24,8 @@ private extension ServedWrite {
 @MainActor
 @Observable
 public final class PendingChanges {
-    /// Sends a write under its request ID and returns the owner's planning revision.
-    public typealias Send = @MainActor (ServedWrite, String) async throws -> Revisions?
+    /// Sends a write under its request ID and returns the Machine’s answer.
+    public typealias Send = @MainActor (ServedWrite, String) async throws -> ServerAnswer
 
     public struct Change: Equatable, Sendable {
         public let requestID: String
@@ -87,6 +87,7 @@ public final class PendingChanges {
     @discardableResult
     public func make(_ write: ServedWrite, subject: String, verb: String, notices: NoticeCenter,
                      show: Notice.Action? = nil, inline refusals: LaunchRefusals? = nil,
+                     received: @escaping @MainActor (RawJSON) -> Void = { _ in },
                      answered: @escaping @MainActor () async -> Void = {},
                      refused: @escaping @MainActor (any Error, Notice) -> Bool = { _, _ in false }) -> Task<Void, Never> {
         guard !invalidated else { return Task {} }
@@ -110,9 +111,9 @@ public final class PendingChanges {
                 release(false)
                 return
             }
-            let revisions: Revisions?
+            let answer: ServerAnswer
             do {
-                revisions = try await deliver(write, requestID: requestID)
+                answer = try await deliver(write, requestID: requestID)
             } catch {
                 release(false)
                 guard !invalidated else { return }
@@ -129,6 +130,8 @@ public final class PendingChanges {
             }
             release(true)
             guard !invalidated else { return }
+            received(answer.result)
+            let revisions = answer.revisions
             if let launch = write.launchWork { refusals?.dismiss(launch) }
             // An earlier answer without revisions may still be refreshing. Its
             // preview must not resurface after this newer one is covered.
@@ -157,7 +160,7 @@ public final class PendingChanges {
     }
 
     /// The server remembers keyed answers for one day from execution.
-    private func deliver(_ write: ServedWrite, requestID: String) async throws -> Revisions? {
+    private func deliver(_ write: ServedWrite, requestID: String) async throws -> ServerAnswer {
         let expires = ContinuousClock.now + .seconds(24 * 60 * 60)
         var delay = Duration.milliseconds(250)
         while true {
@@ -166,9 +169,9 @@ public final class PendingChanges {
                 throw UnconfirmedWrite("Loopflow stopped retrying after a day.")
             }
             do {
-                let revisions = try await send(write, requestID)
+                let answer = try await send(write, requestID)
                 if !transportReportsLink { linkReturned() }
-                return revisions
+                return answer
             } catch let error as ServerError {
                 if !transportReportsLink { linkReturned() }
                 throw error

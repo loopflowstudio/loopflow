@@ -157,12 +157,24 @@ pub fn detail(
     Ok(Some(detail))
 }
 
-/// The auto mark on a Work, if anyone set one.
-pub fn auto(id: &WorkId) -> anyhow::Result<Option<loopflow_storage::sqlite::Auto>> {
+/// Local state printed alongside the Work detail in `lf work show`.
+pub fn local_status(
+    id: &WorkId,
+) -> anyhow::Result<(Option<loopflow_storage::sqlite::Auto>, Option<String>)> {
     let Some(store) = work_reader()? else {
-        return Ok(None);
+        return Ok((None, None));
     };
-    Ok(store.task_auto(id)?)
+    let _snapshot = store.read_snapshot()?;
+    let auto = store.task_auto(id)?;
+    let Some((_, error)) = store.task_completion_pending(id)? else {
+        return Ok((auto, None));
+    };
+    let pending = super::task::completion_pending_text(
+        &store.work_label(id)?,
+        store.active_task_pr(id)?.as_ref(),
+        error.as_deref(),
+    );
+    Ok((auto, Some(pending)))
 }
 
 fn work_reader() -> anyhow::Result<Option<SqliteStore>> {

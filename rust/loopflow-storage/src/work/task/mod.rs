@@ -264,11 +264,13 @@ impl<Owner> TaskPr<Owner> {
         }
     }
 
+    pub fn completion_hold(&self) -> Option<loopflow_model::delivery::CompletionHold> {
+        self.phase()
+            .completion_hold(self.github().map(|pr| pr.number))
+    }
+
     pub fn blocks_completion(&self) -> bool {
-        matches!(
-            self.phase(),
-            PrPhase::Publishing | PrPhase::Open | PrPhase::Abandoned
-        )
+        self.completion_hold().is_some()
     }
 
     pub fn github(&self) -> Option<&GithubPr> {
@@ -641,7 +643,7 @@ pub enum TaskEventKind {
     CompletionRequested {
         reason: Option<String>,
     },
-    /// History only: an earlier `lf task complete` that would settle the
+    /// History only: an earlier `lf work complete` that would settle the
     /// Task's children once it ran. Completion now settles children at once,
     /// by the policy given, and nothing writes this.
     FamilyCompletionRequested {

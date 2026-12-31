@@ -102,7 +102,7 @@ struct MobileControlConnectionTests {
         let client = RemoteMobileClient(
             savedMachine: SavedMachine(endpoint: try #require(URL(string: "https://machine.invalid")), machineID: "paired-machine"),
             endpoint: endpoint)
-        let changes = PendingChanges(send: { _, _ in nil }, transportReportsLink: true)
+        let changes = PendingChanges(send: { _, _ in ServerAnswer(result: RawJSON(Data("null".utf8)), revisions: nil) }, transportReportsLink: true)
         client.reportControlLink(to: changes)
         _ = try await client.machineTheme()
         #expect(changes.link == .connected)

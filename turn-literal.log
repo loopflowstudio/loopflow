@@ -1,0 +1,30 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/9fdcad-serve-turn-file/rust/loopflow)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/9fdcad-serve-turn-file/rust/loopflow-execution)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 18.60s
+     Running tests/served_reads.rs (target/debug/deps/served_reads-542f9f1adc1c2c8d)
+
+running 2 tests
+test turn_pair_matches_chat_for_a_bound_session_in_an_unbound_checkout ... ok
+test turn_patch_and_fork_survive_removing_the_last_workspace ... FAILED
+
+failures:
+
+---- turn_patch_and_fork_survive_removing_the_last_workspace stdout ----
+
+thread 'turn_patch_and_fork_survive_removing_the_last_workspace' (53045607) panicked at rust/loopflow/tests/served_reads.rs:1761:42:
+called `Option::unwrap()` on a `None` value
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    turn_patch_and_fork_survive_removing_the_last_workspace
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 28 filtered out; finished in 9.40s
+
+error: test failed, to rerun pass `-p loopflow --test served_reads`

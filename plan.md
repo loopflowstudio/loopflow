@@ -277,18 +277,9 @@ Probed output of `git diff --no-textconv <PINNED_PATCH_FLAGS> --numstat -z --fin
 
 ## Passes
 
-1–2. **Built in 59ce1d2451.** Session reads, protocol 69, Swift queries and explicit whole-turn calls passed snapshot, removed-checkout, schema and Swift fixture tests. Use `sessionTurnPatch(..., path:)` with an explicit argument and `sessionTurnChanges` in Companion next. Mobile simulator checks remain deferred.
-3. **Desktop wiring & screenshots.** Reshape `ViewAddress.Turn`, add
-   `Target.turn`, add `ChangesSource` and
-   `ChangesFileRow`, update `WorkSessionDeckView`, `WorkDetailView`,
-   `WorkChangesView`, `WorkCompanionTests`, `WorkReviewTests`,
-   `ChatTurnDiffTests`, `WorkFeedTests` (iOS), and
-   `OffscreenSnapshotHarnessTests` (new `work-turn-changes` scene). Inspect
-   rendered PNGs across Loopflow Dark, Loopflow Light, and Terracotta.
-4. **Unwind, docs & release note.** Remove `head.is_some()` `.lf/` exclusion
-   from `CheckoutComparison::diff_args` and its unit test; update `served_reads`
-   assertions for literal `workspace.changes` with `head`; update `--head` help
-   text in `rust/loopflow/src/lf/mod.rs`. Run affected checks.
+1–2. **59ce1d2451** added Session reads, protocol 69, Swift queries and explicit whole-turn calls. Snapshot, schema, Swift fixture and both focused iOS Simulator checks passed. Inspected all six Mobile PNGs under `.lf/scratch/screenshots/ios/`.
+3. **09608c35ef** switched Desktop to Session reads, with 55 focused tests passing and all nine PNGs inspected in `.lf/scratch/screenshots/desktop-work-{unbound-patch,turn-changes,unbound-changes}-wide-*.png`.
+4. **65b01b039a** restored literal Workspace comparisons and CLI help. Both served tests passed with directly published refs after the best-effort recorder missed a boundary under load.
 
 ## Edited docs
 
@@ -307,9 +298,6 @@ For `ship-review`; none block this outcome.
   capture commits, and `session.turn_patch` answers in a
   `WorkspaceDiffSnapshot` whose `base_commit` / `head_commit` carry them. A
   rename-only follow-up (`Capture::commit()`), separate outcome.
-- **Line notes on a pinned turn need a live checkout.** The note's Work is
-  resolved through `live`; the Session's Work from the projection could own it
-  instead. No real request yet; pairs with `session.turn_file`.
 - **Considered and rejected: no new reads, parse the whole-turn patch in
   Desktop.** Zero wire change, but the 1 MB cut on the whole patch makes the
   file list shorter than the card's count on a large turn.

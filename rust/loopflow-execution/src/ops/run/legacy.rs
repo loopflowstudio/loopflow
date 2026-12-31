@@ -54,8 +54,8 @@ pub(in crate::ops) async fn continue_run(
     let saved_auto = sqlite.task_auto(&task.id).map_err(task::task_error)?;
     let mark = selection.graph.configured_auto();
     let auto = saved_auto.as_ref().or(mark.as_ref());
-    let initial =
-        super::admission::initial_run(&selection, auto, merges).map_err(task::task_error)?;
+    let initial = super::admission::initial_run(&selection, auto, merges, main, &task, placement)
+        .map_err(task::task_error)?;
     super::admission::validate_agents(&selection, &initial, main, &task, placement, revision)
         .map_err(OpsError::Refused)?;
     let graph = serde_json::to_string(selection.graph.graph()).map_err(task::task_error)?;
@@ -98,7 +98,7 @@ pub(in crate::ops) async fn continue_run(
     let start = match (selection.start, initial) {
         (None, _) => TaskRunStart::Ended,
         (_, InitialRun::At(step)) => TaskRunStart::Waiting(step),
-        (Some(start), InitialRun::Carried { .. }) => {
+        (Some(start), InitialRun::Attempt { .. }) => {
             let graph = selection.graph.graph();
             let step = if arrival.is_none() && start.place == crate::task_graph::Place::default() {
                 format!("{} from start", graph.name)

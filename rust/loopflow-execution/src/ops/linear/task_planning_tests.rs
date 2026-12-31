@@ -115,7 +115,7 @@ fn run_admission_imports_unknown_work_through_the_task_entry() {
 
         let request = proof_admission(task::admission_work(repo, selector).unwrap());
 
-        // Even a Graph beginning at a breakpoint needs a carrier to record the
+        // Even a Graph beginning at a breakpoint needs a process to record the
         // arrival. Drive the admission under the same Process scope as the CLI.
         let admit = || {
             crate::journal::with_test_ledger(fixture.database.clone(), || {
@@ -139,10 +139,32 @@ fn run_admission_imports_unknown_work_through_the_task_entry() {
         assert_eq!(imported.work_id, saved.id);
         let calls = runtime.block_on(state.lock()).requests;
 
-        // The first Process ended before Graph registration. The next Process
-        // recovers the same Run without importing the Work again.
+        // A pre-upgrade receipt can still name an unrelated process. The
+        // first attempt exited before its first step, so retry takes over.
+        let sqlite = &fixture.store.sqlite;
+        let attempt = || {
+            sqlite
+                .task_graph_row(&saved.id)
+                .unwrap()
+                .unwrap()
+                .latest_attempt
+                .unwrap()
+                .id
+        };
+        let first = attempt();
+        assert!(sqlite
+            .creation_receipt(&request.creation_id)
+            .unwrap()
+            .unwrap()
+            .launch
+            .is_none());
+        sqlite.conn.lock().unwrap().execute(
+            "UPDATE creation_receipts SET launch=json_object('carrier_id',?2) WHERE request_id=?1",
+            rusqlite::params![request.creation_id, loopflow_model::id::LfProcessId::new()],
+        ).unwrap();
         let retry = admit();
         assert_eq!(retry, imported);
+        assert_ne!(attempt(), first);
         let changed = RunAdmitRequest {
             work_id: WorkId::new(),
             ..request

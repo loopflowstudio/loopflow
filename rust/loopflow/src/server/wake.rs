@@ -2435,26 +2435,7 @@ mod tests {
         store
             .take_up_task_graph(task, r#"{"name":"feature","steps":[]}"#)
             .unwrap();
-        let carrier = loopflow_model::id::LfProcessId::new();
-        {
-            let conn = store.conn.lock().unwrap();
-            conn.execute(
-                "INSERT INTO processes(id,trace_id,started_at) VALUES(?1,'fixture',1)",
-                [&carrier],
-            )
-            .unwrap();
-            conn.execute(
-                "UPDATE runs SET lf_process_id=?2,run_start='{\"index\":0}' WHERE task_id=?1",
-                rusqlite::params![task.as_str(), carrier.as_str()],
-            )
-            .unwrap();
-        }
-        let record =
-            serde_json::json!({"id": carrier.as_str(), "cursor": {"index": 1}}).to_string();
-        store
-            .arrive_task_graph(task, &carrier, step, Some((&record, text)))
-            .unwrap();
-        carrier
+        loopflow_storage::test_fixture::park_breakpoint(store, task, step, text)
     }
 
     #[test]

@@ -1182,17 +1182,16 @@ fn public_local_task_places_and_runs_without_a_planning_provider() {
         .unwrap()
         .starts_with(&format!("jack/{}-", &id.trim_start_matches("task_")[..6])));
     let _server = MachineServer::start(loopflow_test_support::lf_binary(), home.path());
-    // A bare run returns as its Graph registers. Its carrier can still make
-    // the Task read as moving after the Graph parks at the breakpoint.
+    // A bare run returns before the Graph parks at the breakpoint.
     lf(repo.path(), home.path(), &["task", "run", id]);
     let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     loop {
         let settled: bool = db
             .query_row(
-                "SELECT run_pid IS NULL AND EXISTS(
+                "SELECT EXISTS(
                     SELECT 1 FROM run_attempts WHERE task_id=?1 AND ended_at IS NOT NULL
-                 ) FROM primary_runs WHERE task_id=?1",
+                 )",
                 [id],
                 |row| row.get(0),
             )
@@ -1200,10 +1199,7 @@ fn public_local_task_places_and_runs_without_a_planning_provider() {
         if settled {
             break;
         }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "Graph carrier still running"
-        );
+        assert!(std::time::Instant::now() < deadline, "Graph still running");
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
     let status = lf(repo.path(), home.path(), &["work", "pane", id, "--json"]);

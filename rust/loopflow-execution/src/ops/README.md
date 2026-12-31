@@ -9,24 +9,24 @@ contracts that span processes, crash boundaries, and shared request budgets.
 `run.admit` and hidden `lf work admit` recover a Run under a request ID.
 `lf run` and `run.continue` can also continue a standing Run. Both paths use
 `admit_workspace_and_run` to reserve the Workspace and save the primary Run.
-`work.create --run` shares the same `admit_run_in` store writer.
+Batch `lf work create --run` starts `lf task run` after filing the Task.
 
 ```text
 Phase A  validate Work, fingerprint the request, prepare Git placement (no DB write lock)
-Phase B  one BEGIN IMMEDIATE commit: reserve task_checkouts, save task_graphs, write IDs-only receipt if requested
-Phase C  realize Git worktree if absent, start the Graph if needed
+Phase B  reserve the Workspace, save the Run and claim its attempt in one transaction
+Phase C  restore the checkout, report the launch and drive the Graph
 ```
 
 - **No external I/O under the write lock.** Git ref/worktree calls and tracker
-  fetches stay outside `BEGIN IMMEDIATE`. If a crash occurs after Phase B and
-  before worktree creation or carrier launch, retrying the same `request_id`
-  resumes Phase C without a second checkout or Run.
+  fetches stay outside `BEGIN IMMEDIATE`. If a crash interrupts checkout restoration,
+  retrying the same `request_id` resumes Phase C without a second checkout
+  or Run.
 - **IDs-only results.** The `run.admit` receipt stores `{workspace_id, run_id}`
   as its result, never a reply snapshot. Retries project live `Workspace`,
   `RunState`, and `sentence` from SQLite. If the Run was replaced, recovery
-  returns `outcome_unknown`. The receipt separately names the carrier that
-  must register the Graph. Registration checks that carrier atomically, so
-  a late child cannot start after recovery reattaches the Run.
+  returns `outcome_unknown`. A retry can claim a new attempt when the
+  previous process died before starting any steps. The transaction checks
+  both the Run's claim and the step ledger before replacing the attempt.
 - **Standing-Run policy.** `Refuse` (`run.admit`, hidden `lf work admit`) only
   returns a Run it created and rejects any standing primary Run with `conflict`.
   `Continue` (`lf run`, `run.continue`) preserves existing continue, `--from`,

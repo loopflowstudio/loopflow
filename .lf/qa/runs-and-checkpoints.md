@@ -30,3 +30,4 @@ $QA/lf run show <run_id>
 - `--subscribe` ends when stdin closes. Hold it open from a FIFO: `mkfifo $QA/in; sleep 600 > $QA/in &`, then `$QA/lf ready --json --subscribe < $QA/in`.
 - `lf run RUN_ID@N` works with the server stopped; a reply launches the next step, so never answer a checkpoint on a copy of the live store.
 - The live-store copy ([server.md](server.md)) is where `machine.state` volume shows: ~1,150 Works on an 860 MB store. Read it, never write it.
+- A blocking command step needs no provider: `- cmd: work wait <work> --until submitted`. `kill -9` the `lf run` Graph process and that step, then read `lf run show`; start the private server to watch recovery end the attempt and resume. `sqlite3 -readonly` on `run_attempts` shows the one row per process.

@@ -12,7 +12,7 @@ use super::creation::{self, CreationIdentity};
 use super::task_ownership::OwnershipFacts;
 use super::task_work::{self, END, START};
 use super::{Auto, AutoState, SqliteStore};
-use crate::graph_process::ExecutionStart;
+use crate::graph_process::GraphLaunch;
 use crate::work::task::TaskPr;
 use crate::{StoreError, StoreResult};
 
@@ -28,10 +28,9 @@ pub struct RunAdmissionIds {
 #[derive(Debug)]
 pub enum InitialRun {
     At(String),
-    Carried {
+    Attempt {
         cursor: String,
-        id: LfProcessId,
-        started: ExecutionStart,
+        launch: Box<GraphLaunch>,
     },
 }
 
@@ -102,24 +101,6 @@ fn replay_in(
         |row| row.get(0),
     )?;
     Ok(Some(serde_json::from_str(&result)?))
-}
-
-/// Registration has to belong to this carrier, not merely to the same Work.
-pub(super) fn registered_in(
-    conn: &Connection,
-    task: &WorkId,
-    carrier: &LfProcessId,
-) -> StoreResult<bool> {
-    Ok(conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM run_attempts WHERE task_carrier_id=?1 AND task_id=?2)",
-        params![carrier, task.as_str()],
-        |row| row.get(0),
-    )?)
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-pub struct AdmissionCarrier {
-    pub carrier_id: LfProcessId,
 }
 
 #[derive(Debug)]
@@ -230,7 +211,7 @@ impl SqliteStore {
 
         let initial_step = match initial {
             InitialRun::At(step) => step,
-            InitialRun::Carried { .. } => START,
+            InitialRun::Attempt { .. } => START,
         };
         if let Some(current) = &existing {
             tx.execute(
@@ -285,21 +266,17 @@ impl SqliteStore {
                     super::runs::complete_work_at_end(&tx, task)?;
                 }
             }
-            InitialRun::Carried {
-                cursor,
-                id,
-                started,
-            } => {
+            InitialRun::Attempt { cursor, launch } => {
                 let from = task_work::TaskGraphClaim {
                     graph: existing.as_ref().map_or(graph, |row| row.graph.as_str()),
                     step: existing.as_ref().map_or(START, |row| row.step.as_str()),
                     stopped: existing
                         .as_ref()
                         .and_then(|row| row.run.as_ref())
-                        .map(|(_, carrier)| &carrier.id),
+                        .map(|(_, id)| id),
                     arrival,
                 };
-                if !task_work::start_run_in(&tx, task, from, cursor, (id, started))? {
+                if !task_work::start_run_in(&tx, task, from, cursor, launch)? {
                     return Err(StoreError::Stale(
                         "The Work's Run changed while setting out".into(),
                     ));
@@ -323,51 +300,60 @@ impl SqliteStore {
                 "admitted",
                 Some(&serde_json::to_value(&ids)?),
             )?;
-            if let InitialRun::Carried { id, .. } = initial {
-                set_carrier_in(&tx, &identity.request_id, id)?;
-            }
         }
         tx.commit()?;
         Ok(ids)
     }
 
-    pub fn admission_carrier_registered(
-        &self,
-        task: &WorkId,
-        carrier: &LfProcessId,
-    ) -> StoreResult<bool> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        registered_in(&conn, task, carrier)
+    pub fn attempt_started_steps(&self, attempt: &LfProcessId) -> StoreResult<bool> {
+        started_steps_in(&self.conn.lock().expect("store mutex poisoned"), attempt)
     }
 
-    /// The caller observed the original carrier dead outside SQL. A Graph
-    /// registering on its behalf and this reattachment cannot both win.
+    /// The caller observed a dead attempt. Recheck the claim and step ledger
+    /// together so neither another recovery nor a late first step is lost.
     pub fn reattach_admitted_run(
         &self,
         task: &WorkId,
-        request: &str,
         run: &RunId,
         old: &LfProcessId,
-        (new, started): (&LfProcessId, &ExecutionStart),
+        launch: &GraphLaunch,
         ownership: &OwnershipFacts,
     ) -> StoreResult<bool> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if registered_in(&tx, task, old)? {
+        if started_steps_in(&tx, old)? {
             return Ok(false);
         }
         super::task_ownership::check_execution_in(&tx, task, ownership)?;
+        let now = crate::rows::now_unix();
         let changed = tx.execute(
-            "UPDATE runs SET lf_process_id=?4,run_pid=?5,run_os_started_at=?6,run_died_at=NULL,updated_at=?7
-             WHERE task_id=?1 AND run_id=?2 AND lf_process_id=?3 AND replaced_at IS NULL",
-            params![task.as_str(), run.as_str(), old, new, started.pid, started.os_started_at, crate::rows::now_unix()],
+            "UPDATE runs SET lf_process_id=?4,updated_at=?5
+             WHERE task_id=?1 AND run_id=?2 AND lf_process_id=?3 AND replaced_at IS NULL
+               AND EXISTS(SELECT 1 FROM run_attempts WHERE lf_process_id=?3 AND run_id=?2)",
+            params![task.as_str(), run.as_str(), old, launch.id, now],
         )? != 0;
         if changed {
-            set_carrier_in(&tx, request, new)?;
+            super::graph_inventory::finish_run_in(
+                &tx,
+                crate::graph_process::RunOwner::GraphRun,
+                old.as_str(),
+                now,
+                None,
+                None,
+            )?;
+            launch.insert_in(&tx, Some(task), run.as_str())?;
         }
         tx.commit()?;
         Ok(changed)
     }
+}
+
+fn started_steps_in(conn: &Connection, attempt: &LfProcessId) -> StoreResult<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM run_steps WHERE graph_lf_process_id=?1)",
+        [attempt],
+        |row| row.get(0),
+    )?)
 }
 
 fn require_new_run_in(conn: &Connection, task: &WorkId) -> StoreResult<()> {
@@ -383,19 +369,6 @@ fn require_new_run_in(conn: &Connection, task: &WorkId) -> StoreResult<()> {
             "Run {run} already stands on this Work. Use `lf run {task}` to continue."
         )));
     }
-    Ok(())
-}
-
-fn set_carrier_in(conn: &Connection, request: &str, carrier: &LfProcessId) -> StoreResult<()> {
-    conn.execute(
-        "UPDATE creation_receipts SET launch=?2 WHERE request_id=?1",
-        params![
-            request,
-            serde_json::to_string(&AdmissionCarrier {
-                carrier_id: carrier.clone()
-            })?
-        ],
-    )?;
     Ok(())
 }
 
@@ -434,13 +407,11 @@ mod tests {
             .unwrap();
         let me = fixture::ownership(&store, store.task_scope(&task.id).unwrap());
         let original = identity("original");
-        let carrier = LfProcessId::new();
-        let started = ExecutionStart::reserved(100);
+        let attempt = LfProcessId::new();
 
-        let invalid = InitialRun::Carried {
+        let invalid = InitialRun::Attempt {
             cursor: "invalid JSON".into(),
-            id: carrier,
-            started,
+            launch: Box::new(fixture::graph_launch(&attempt, "proof")),
         };
         let review = InitialRun::At("review".into());
         let elsewhere = InitialRun::At("elsewhere".into());
@@ -626,7 +597,7 @@ mod tests {
             .unwrap();
         let other = fixture::open(&home.path().join("loopflow.db")).unwrap();
         let barrier = std::sync::Barrier::new(2);
-        let launch = |store: &SqliteStore, request, carrier: LfProcessId| {
+        let launch = |store: &SqliteStore, request, attempt: LfProcessId| {
             barrier.wait();
             store.admit_workspace_and_run(PreparedRunAdmission {
                 task: &task,
@@ -634,19 +605,18 @@ mod tests {
                 ownership: &me,
                 placement: None,
                 graph: GRAPH,
-                initial: &InitialRun::Carried {
+                initial: &InitialRun::Attempt {
                     cursor: r#"{"index":0}"#.into(),
-                    id: carrier,
-                    started: ExecutionStart::reserved(100),
+                    launch: Box::new(fixture::graph_launch(&attempt, "proof")),
                 },
                 expected_auto: None,
                 auto: None,
             })
         };
-        let carriers = [LfProcessId::new(), LfProcessId::new()];
+        let attempts = [LfProcessId::new(), LfProcessId::new()];
         let results = std::thread::scope(|scope| {
-            let one = scope.spawn(|| launch(&store, "first", carriers[0].clone()));
-            let two = launch(&other, "second", carriers[1].clone());
+            let one = scope.spawn(|| launch(&store, "first", attempts[0].clone()));
+            let two = launch(&other, "second", attempts[1].clone());
             [one.join().unwrap(), two]
         });
         let winner = results.iter().position(Result::is_ok).unwrap();
@@ -656,8 +626,13 @@ mod tests {
         );
         assert_eq!(ids.workspace_id.as_str(), original_workspace);
         let row = store.task_graph_row(&task).unwrap().unwrap();
-        let (cursor, carrier) = row.run.unwrap();
-        assert_eq!(carrier.id, carriers[winner]);
+        let (cursor, attempt) = row.run.unwrap();
+        assert_eq!(attempt, attempts[winner]);
+        assert_eq!(row.latest_attempt.unwrap().id, attempt);
+        assert!(store
+            .run_id_for_attempt(&attempts[1 - winner])
+            .unwrap()
+            .is_none());
         assert_eq!(cursor, r#"{"index":0}"#);
         assert_eq!(
             ids_in(&store.conn.lock().unwrap(), task.as_str())
@@ -787,8 +762,7 @@ mod tests {
     fn run_admission_consumes_a_held_breakpoint_once() {
         let (_home, store, task) = fixture::store_with_task();
         let ownership = fixture::ownership(&store, store.task_scope(&task).unwrap());
-        let carrier = LfProcessId::new();
-        let start = ExecutionStart::reserved(1);
+        let attempt = LfProcessId::new();
         let first = store
             .admit_workspace_and_run(PreparedRunAdmission {
                 task: &task,
@@ -796,36 +770,14 @@ mod tests {
                 ownership: &ownership,
                 placement: None,
                 graph: GRAPH,
-                initial: &InitialRun::Carried {
+                initial: &InitialRun::Attempt {
                     cursor: r#"{"index":0}"#.into(),
-                    id: carrier.clone(),
-                    started: start.clone(),
+                    launch: Box::new(fixture::graph_launch(&attempt, "proof")),
                 },
                 expected_auto: None,
                 auto: None,
             })
             .unwrap();
-        let graph = crate::graph::CompiledGraph {
-            name: "proof".into(),
-            steps: vec![],
-        };
-        let before = LfProcessId::new();
-        let register = |id: &LfProcessId, carrier: &LfProcessId| {
-            store.record_graph(
-                id,
-                &graph,
-                Some(&task),
-                &start,
-                None,
-                None,
-                None,
-                Some(crate::graph_process::GraphContinuation::TaskCarrier(
-                    carrier,
-                )),
-            )
-        };
-        register(&before, &carrier).unwrap();
-        store.park_graph(&before, "{}").unwrap();
         store
             .begin_task_pause(
                 &task,
@@ -833,11 +785,11 @@ mod tests {
                 vec![],
             )
             .unwrap();
-        let parked = serde_json::json!({"id":carrier, "graph_process":before}).to_string();
+        let parked = serde_json::json!({"id":attempt, "graph_process":attempt}).to_string();
         store
             .arrive_task_graph(
                 &task,
-                &carrier,
+                &attempt,
                 "review",
                 Some((&parked, "Read the review")),
             )
@@ -845,10 +797,9 @@ mod tests {
         store.settle_task_pause(&task, false).unwrap();
         let expected = store.task_graph_row(&task).unwrap().unwrap();
         let successor = LfProcessId::new();
-        let continuation = InitialRun::Carried {
+        let continuation = InitialRun::Attempt {
             cursor: r#"{"index":2}"#.into(),
-            id: successor.clone(),
-            started: start.clone(),
+            launch: Box::new(fixture::graph_launch(&successor, "proof")),
         };
         let admit = |initial| {
             store.admit_workspace_and_run(PreparedRunAdmission {
@@ -856,7 +807,7 @@ mod tests {
                 primary: PrimaryRun::Continue {
                     expected: Some(&expected),
                     replace: false,
-                    arrival: Some(&carrier),
+                    arrival: Some(&attempt),
                     answer: None,
                 },
                 ownership: &ownership,
@@ -876,25 +827,19 @@ mod tests {
             .unwrap()
             .breakpoint
             .is_none());
-        assert!(matches!(
-            register(&LfProcessId::new(), &carrier),
-            Err(StoreError::Stale(_))
-        ));
-        let after = LfProcessId::new();
-        register(&after, &successor).unwrap();
         let conn = store.conn.lock().unwrap();
         let continued_by: LfProcessId = conn
             .query_row(
                 "SELECT continued_by FROM run_attempts WHERE lf_process_id=?1",
-                [&before],
+                [&attempt],
                 |row| row.get(0),
             )
             .unwrap();
-        assert_eq!(continued_by, after);
+        assert_eq!(continued_by, successor);
     }
 
     #[test]
-    fn run_admission_fences_registration_without_process_trace() {
+    fn reattachment_requires_the_same_attempt_and_no_steps() {
         let (home, store, mut task, pr) = fixture::task();
         task.worktree = Some(home.path().join("checkout"));
         task.workspace_slug = "checkout".into();
@@ -903,7 +848,6 @@ mod tests {
         let launch = identity("reattach");
         let old = LfProcessId::new();
         let new = LfProcessId::new();
-        let start = ExecutionStart::reserved(1);
         let ids = store
             .admit_workspace_and_run(PreparedRunAdmission {
                 task: &task.id,
@@ -911,22 +855,20 @@ mod tests {
                 ownership: &me,
                 placement: None,
                 graph: GRAPH,
-                initial: &InitialRun::Carried {
+                initial: &InitialRun::Attempt {
                     cursor: r#"{"index":0}"#.into(),
-                    id: old.clone(),
-                    started: start.clone(),
+                    launch: Box::new(fixture::graph_launch(&old, "proof")),
                 },
                 expected_auto: None,
                 auto: None,
             })
             .unwrap();
-        let attach = |old, new, ownership| {
+        let attach = |old: &LfProcessId, new: &LfProcessId, ownership| {
             store.reattach_admitted_run(
                 &task.id,
-                &launch.request_id,
                 &ids.run_id,
                 old,
-                (new, &start),
+                &fixture::graph_launch(new, "proof"),
                 ownership,
             )
         };
@@ -937,33 +879,39 @@ mod tests {
             attach(&old, &new, &teammate),
             Err(StoreError::TaskHeld { .. })
         ));
-        assert!(attach(&old, &new, &me).unwrap());
-        let record = |attempt, carrier| {
-            store.record_graph(
-                attempt,
-                &crate::graph::CompiledGraph {
-                    name: "proof".into(),
-                    steps: vec![],
-                },
-                Some(&task.id),
-                &start,
-                None,
-                None,
-                None,
-                Some(crate::graph_process::GraphContinuation::TaskCarrier(
-                    carrier,
-                )),
+        // Checkout restoration can fail after admission but before the first step.
+        store
+            .finish_run(
+                crate::graph_process::RunOwner::GraphRun,
+                &old,
+                2,
+                Some(1),
+                Some("checkout unavailable"),
             )
-        };
-        let attempt = LfProcessId::new();
-        assert!(matches!(record(&attempt, &old), Err(StoreError::Stale(_))));
-        assert!(!store.graph_run_recorded(&attempt).unwrap());
-        record(&attempt, &new).unwrap();
-        assert!(store.admission_carrier_registered(&task.id, &new).unwrap());
-        assert!(
-            !attach(&new, &old, &me).unwrap(),
-            "registration is durable without a Process row"
-        );
+            .unwrap();
+        assert!(attach(&old, &new, &me).unwrap());
+        assert!(!attach(&old, &LfProcessId::new(), &me).unwrap());
+        assert!(!store.attempt_started_steps(&new).unwrap());
+        store
+            .record_graph_step(
+                &new,
+                &LfProcessId::new(),
+                &crate::graph::GraphPosition {
+                    key: 0,
+                    iterations: vec![],
+                },
+                &crate::graph_process::ExecutionStart::reserved(2),
+            )
+            .unwrap();
+        assert!(store.attempt_started_steps(&new).unwrap());
+        assert!(!attach(&new, &LfProcessId::new(), &me).unwrap());
+
+        let receipt = || store.creation_receipt(&launch.request_id).unwrap().unwrap();
+        assert!(receipt().launch.is_none());
+        store.conn.lock().unwrap().execute(
+            "UPDATE creation_receipts SET launch=json_object('carrier_id',?1) WHERE request_id=?2",
+            params![LfProcessId::new(),launch.request_id]).unwrap();
+        assert_eq!(receipt().disposition, RecoveryDisposition::Continue);
         let traced = statements(&store, || {
             let live = store.admitted_workspace(&task.id, &ids).unwrap().unwrap();
             assert_eq!(live.workspace.workspace.id, ids.workspace_id);
@@ -973,7 +921,7 @@ mod tests {
             };
             assert_eq!(
                 primary.latest_attempt.as_ref().map(|run| &run.id),
-                Some(&attempt)
+                Some(&new)
             );
         });
         let scans = growing_scans(&store, &traced);

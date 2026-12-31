@@ -80,20 +80,11 @@ async fn resolve(issue: &str) -> OpsResult<(SharedStore, Task, File)> {
 fn draining(store: &SqliteStore, task: &WorkId) -> OpsResult<Option<String>> {
     for work in store.task_open_work(task).map_err(task_error)? {
         if let loopflow_storage::sqlite::OpenWork::Graph { run, steps, .. } = work {
-            if crate::process::os_process::run_evidence(Some(&run), &steps)
+            if crate::process::os_process::run_evidence(std::iter::once(&run).chain(&steps))
                 != crate::store::ProcessIdentityEvidence::Dead
             {
                 return Ok(Some(format!("Graph run {}", run.id)));
             }
-        }
-    }
-    if let Some((_, carrier)) = store
-        .task_graph_row(task)
-        .map_err(task_error)?
-        .and_then(|r| r.run)
-    {
-        if crate::store::task_work::carrier_may_run(&carrier) {
-            return Ok(Some(format!("Task run {}", carrier.id)));
         }
     }
     Ok(None)

@@ -4026,54 +4026,43 @@ mod tests {
                 decision: loopflow_execution::graph::transitions::GraphDecision::Blocked,
                 summary: "Two incompatible schema migrations".into(),
             });
-        let carrier = loopflow_model::id::LfProcessId::new();
-        {
-            let conn = store.sqlite.conn.lock().unwrap();
-            conn.execute(
-                "INSERT INTO processes(id,trace_id,started_at) VALUES(?1,?2,1)",
-                rusqlite::params![
-                    carrier.as_str(),
-                    loopflow_model::id::TraceId::new().as_str()
-                ],
+        let graph_proc = loopflow_model::id::LfProcessId::new();
+        let launch = loopflow_storage::graph_process::GraphLaunch {
+            compiled: loopflow_execution::graph::compiled::compile("feature", &graph.steps),
+            ..loopflow_storage::test_fixture::graph_launch(&graph_proc, "feature")
+        };
+        assert!(store
+            .sqlite
+            .start_task_graph_run(
+                &task.id,
+                loopflow_storage::sqlite::task_work::TaskGraphClaim {
+                    graph: &serde_json::to_string(&graph).unwrap(),
+                    step: "start",
+                    stopped: None,
+                    arrival: None,
+                },
+                &serde_json::to_string(&cursor).unwrap(),
+                &launch,
             )
-            .unwrap();
-            conn.execute(
-                "UPDATE runs SET lf_process_id=?2, run_start='{}' WHERE task_id=?1",
-                rusqlite::params![task.id.as_str(), carrier.as_str()],
-            )
-            .unwrap();
-        }
+            .unwrap());
         let arrival = loopflow_execution::store::task_work::BreakpointArrival {
-            graph_process: None,
-            position: None,
-            id: carrier.clone(),
+            graph_process: Some(graph_proc.clone()),
+            position: Some(
+                loopflow_execution::graph::compiled::location(&graph.steps, &cursor).unwrap(),
+            ),
+            id: graph_proc.clone(),
             cursor,
         };
         store
             .sqlite
             .arrive_task_graph(
                 &task.id,
-                &carrier,
+                &graph_proc,
                 "after-ship-review",
                 Some((&serde_json::to_string(&arrival).unwrap(), "Review ready")),
             )
             .unwrap();
         // Record the non-zero blocked GraphHeld exit that auto:on / -b leaves behind.
-        let graph_proc = loopflow_model::id::LfProcessId::new();
-        let compiled = loopflow_execution::graph::compiled::compile("feature", &graph.steps);
-        store
-            .sqlite
-            .record_graph(
-                &graph_proc,
-                &compiled,
-                Some(&task.id),
-                &loopflow_storage::graph_process::ExecutionStart::reserved(1),
-                Some(&checkout.display().to_string()),
-                Some(&checkout.display().to_string()),
-                None,
-                None,
-            )
-            .unwrap();
         store
             .sqlite
             .finish_run(
@@ -4102,7 +4091,7 @@ mod tests {
             .iter()
             .find(|item| item.task.identifier == task.identifier)
             .unwrap();
-        assert_eq!(row.breakpoint_arrival.as_ref(), Some(&carrier));
+        assert_eq!(row.breakpoint_arrival.as_ref(), Some(&graph_proc));
         assert_eq!(row.next_move.owner, NextMoveOwner::User);
         assert_eq!(
             row.next_move.reason,

@@ -1,20 +1,14 @@
 //! Task membership and saved Graph positions, with observed execution state.
 use crate::graph::runner::ExecutionCursor;
-use crate::store::{sqlite::SqliteStore, StoreResult};
+use crate::process::os_process::run_evidence;
+use crate::store::{sqlite::SqliteStore, ProcessIdentityEvidence, StoreResult};
 use crate::task_graph::{CapturedGraph, TaskGraph, TaskGraphPosition, TaskGraphRun};
 use crate::task_work::{TaskOverview, TaskWork};
 
 use loopflow_model::id::{LfProcessId, WorkId};
 #[cfg(test)]
 use loopflow_storage::graph_process::ExecutionStart;
-use loopflow_storage::graph_process::TaskCarrier;
 use loopflow_storage::sqlite::task_work::SavedTaskGraphRow;
-
-/// A carrier whose OS process cannot be read stays potentially running.
-pub(crate) fn carrier_may_run(carrier: &TaskCarrier) -> bool {
-    crate::process::os_process::carrier_evidence(carrier)
-        != crate::store::ProcessIdentityEvidence::Dead
-}
 
 fn read_saved_graph(
     row: Option<SavedTaskGraphRow>,
@@ -69,7 +63,7 @@ pub(crate) fn settled_task_position(
     let Some(row) = row else {
         return Ok(None);
     };
-    if run_in_progress {
+    if run_in_progress || run_evidence(&row.open_processes) != ProcessIdentityEvidence::Dead {
         return Ok(previous.cloned());
     }
     Ok(match row.run {
@@ -84,8 +78,7 @@ pub(crate) fn settled_task_position(
             }
             None => TaskGraphPosition::At { step: row.step },
         }),
-        Some((_, carrier)) if carrier_may_run(&carrier) => previous.cloned(),
-        Some((cursor, carrier)) => {
+        Some((cursor, attempt)) => {
             let graph: CapturedGraph = serde_json::from_str(&row.graph)?;
             let cursor = serde_json::from_str(&cursor)?;
             Some(TaskGraphPosition::Run {
@@ -93,7 +86,7 @@ pub(crate) fn settled_task_position(
                     .step_name_of(&cursor)
                     .unwrap_or_else(|| row.step.clone()),
                 step: row.step,
-                lf_process_id: carrier.id.to_string(),
+                lf_process_id: attempt.to_string(),
                 running: false,
             })
         }
@@ -103,8 +96,8 @@ pub(crate) fn settled_task_position(
 fn read_task_graph(row: TaskGraphRow, merges: impl FnMut(&[String]) -> bool) -> TaskGraph {
     let run = row.run.as_ref().map(|(cursor, process)| TaskGraphRun {
         cursor,
-        lf_process_id: process.id.to_string(),
-        running: carrier_may_run(process),
+        lf_process_id: process.to_string(),
+        running: row.evidence != ProcessIdentityEvidence::Dead,
     });
     TaskGraph::read(
         &row.graph,
@@ -125,12 +118,13 @@ pub struct TaskGraphRow {
     pub breakpoint: Option<BreakpointArrival>,
     pub graph: CapturedGraph,
     pub step: String,
-    pub run: Option<(ExecutionCursor, TaskCarrier)>,
+    pub run: Option<(ExecutionCursor, LfProcessId)>,
+    pub evidence: ProcessIdentityEvidence,
     pub auto: Option<loopflow_storage::sqlite::Auto>,
     pub pause: Option<loopflow_storage::sqlite::task_work::PauseStage>,
 }
 
-/// One visit to a breakpoint. A carrier can park only once. Its globally
+/// One visit to a breakpoint. An attempt can park only once. Its globally
 /// unique ID also identifies the arrival after a Graph replacement or move.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BreakpointArrival {
@@ -162,6 +156,7 @@ pub struct TaskGraphRecord {
 
 pub(crate) fn decode_row(row: SavedTaskGraphRow) -> StoreResult<TaskGraphRow> {
     Ok(TaskGraphRow {
+        evidence: run_evidence(&row.open_processes),
         breakpoint: row
             .breakpoint
             .as_deref()
@@ -246,101 +241,48 @@ pub fn start_task_graph_run(
     task: &WorkId,
     row: &TaskGraphRow,
     cursor: &ExecutionCursor,
-    carrier: (&LfProcessId, &ExecutionStart),
+    (id, started): (&LfProcessId, &ExecutionStart),
 ) -> StoreResult<bool> {
     store.start_task_graph_run(
         task,
         loopflow_storage::sqlite::task_work::TaskGraphClaim {
             graph: &serde_json::to_string(&row.graph)?,
             step: &row.step,
-            stopped: row.run.as_ref().map(|(_, carrier)| &carrier.id),
+            stopped: row.run.as_ref().map(|(_, id)| id),
             arrival: row.breakpoint.as_ref().map(|stop| &stop.id),
         },
         &serde_json::to_string(cursor)?,
-        carrier,
+        &loopflow_storage::graph_process::GraphLaunch {
+            started: started.clone(),
+            compiled: crate::graph::compiled::compile(&row.graph.name, &row.graph.steps),
+            ..loopflow_storage::test_fixture::graph_launch(id, &row.graph.name)
+        },
     )
 }
 pub fn advance_task_graph_run(
     store: &SqliteStore,
     task: &WorkId,
-    carrier: &LfProcessId,
+    attempt: &LfProcessId,
     cursor: &ExecutionCursor,
 ) -> StoreResult<()> {
-    store.advance_task_graph_run(task, carrier, &serde_json::to_string(cursor)?)
+    store.advance_task_graph_run(task, attempt, &serde_json::to_string(cursor)?)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::read_task_graph;
-    use super::TaskGraphRow;
-    use crate::task_graph::{CapturedGraph, TaskGraphPosition};
+    use crate::task_graph::CapturedGraph;
 
-    #[test]
-    fn a_run_reads_running_while_its_carrier_lives() {
-        let row = |pid: Option<u32>| TaskGraphRow {
-            breakpoint: None,
-            graph: CapturedGraph {
-                name: "proof".into(),
-                steps: Vec::new(),
-                ephemeral: false,
-                leaves_work_open: false,
-            },
-            step: "implement".into(),
-            run: Some((
-                Default::default(),
-                loopflow_storage::graph_process::TaskCarrier {
-                    id: loopflow_model::id::LfProcessId::new(),
-                    pid,
-                    os_started_at: pid.map(|pid| {
-                        crate::process::os_process::process_started_at(pid)
-                            .unwrap()
-                            .unwrap()
-                    }),
-                    died_at: None,
-                },
-            )),
-            auto: None,
-            pause: None,
-        };
-        let running = |row| match read_task_graph(row, |_| false).position {
-            TaskGraphPosition::Run { running, .. } => running,
-            TaskGraphPosition::Breakpoint { .. } | TaskGraphPosition::At { .. } => {
-                panic!("the Task is on a run")
-            }
-        };
-        assert!(running(row(Some(std::process::id()))));
-
-        let mut child = std::process::Command::new("sleep")
-            .arg("5")
-            .spawn()
-            .unwrap();
-        let dead = row(Some(child.id()));
-        child.kill().unwrap();
-        child.wait().unwrap();
-        assert!(!running(dead));
-        // Its end cleared the carrier's OS process: the run stopped.
-        assert!(!running(row(None)));
-    }
     #[test]
     fn moved_task_graph_json_keeps_nested_values_and_stored_bytes() {
         let home = tempfile::tempdir().unwrap();
         let store = crate::store::opening::open_ephemeral(&home.path().join("store.db")).unwrap();
         let task = loopflow_model::id::WorkId::new();
-        let carrier = loopflow_model::id::LfProcessId::new();
+        let attempt = loopflow_model::id::LfProcessId::new();
         {
             let conn = store.conn.lock().unwrap();
             conn.execute("INSERT INTO repository_plans(id,repo,selected) VALUES('repo_11111111111111111111111111111111','/repo',1)", []).unwrap();
             conn.execute("INSERT INTO tasks(id,repository_id,issue_identifier,created_at) VALUES(?1,'repo_11111111111111111111111111111111','GRAPH-1',1)", [task.as_str()]).unwrap();
         }
-        store
-            .conn
-            .lock()
-            .unwrap()
-            .execute(
-                "INSERT INTO processes(id,trace_id,started_at) VALUES(?1,?2,1)",
-                rusqlite::params![carrier, loopflow_model::id::TraceId::new()],
-            )
-            .unwrap();
         let record = super::TaskGraphRecord {
             breakpoint: None,
             graph: CapturedGraph {
@@ -357,7 +299,7 @@ mod tests {
             json["graph"],
             serde_json::json!({"name":"proof", "steps":[]})
         );
-        super::place_moved_task_graph(&store, &task, &record, Some(&carrier)).unwrap();
+        super::place_moved_task_graph(&store, &task, &record, Some(&attempt)).unwrap();
         assert_eq!(
             json["run_start"],
             serde_json::to_value(record.run_start.as_ref().unwrap()).unwrap()

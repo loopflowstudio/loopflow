@@ -84,7 +84,6 @@ pub(super) async fn snapshot_here(
                     sentence: graph.sentence.as_str(),
                 };
                 if evidence.owns_execution(execution.state) {
-                    // A run that parked ended its carrier; the Graph itself goes on.
                     execution.reason = if blocked || held {
                         graph.sentence.clone()
                     } else {

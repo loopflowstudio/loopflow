@@ -359,11 +359,16 @@ actor WorkFixtureTransport: WorkTransport {
 
     func pauseWork(_ work: WorkId, run: RunId) async throws { try await recordTriage("pause", work) }
 
-    private var merged: Set<WorkId> = []
-    private var unmerged: Set<WorkId> = []
+    private var prPhases: [WorkId: PrPhase] = [:]
 
-    func setMerged(_ ids: [WorkId]) { merged = Set(ids) }
-    func setUnmerged(_ ids: [WorkId]) { unmerged = Set(ids) }
+    func setPR(_ phase: PrPhase, for ids: [WorkId]) {
+        for id in ids { prPhases[id] = phase }
+    }
+
+    private func hasUnmergedPR(_ work: WorkId) -> Bool {
+        guard let phase = prPhases[work] else { return false }
+        return phase != .merged
+    }
 
     func completionPreview(_ selection: [WorkId]) throws -> CompletionPreview {
         if let error = failures[.completion] { throw error }
@@ -379,7 +384,7 @@ actor WorkFixtureTransport: WorkTransport {
             children(work.id).forEach(visit)
         }
         var parents: [CompletionParent] = []
-        for id in selection where !unmerged.contains(id) {
+        for id in selection where !hasUnmergedPR(id) {
             let direct = children(id)
             guard let parent = tree.works[id], parent.isOpen, !direct.isEmpty else { continue }
             direct.forEach(visit)
@@ -387,7 +392,7 @@ actor WorkFixtureTransport: WorkTransport {
             parents.append(CompletionParent(work: parent, children: direct, destination: destination))
         }
         return CompletionPreview(parents: parents, descendants: descendants,
-                                 allMerged: !descendants.isEmpty && merged.isSuperset(of: descendants),
+                                 allMerged: !descendants.isEmpty && descendants.allSatisfy { prPhases[$0] == .merged },
                                  openGrandchildren: descendants.count > parents.flatMap(\.children).count)
     }
 
@@ -430,7 +435,7 @@ actor WorkFixtureTransport: WorkTransport {
 
     private func recordTriage(_ action: String, _ work: WorkId, children: TaskChildChoice? = nil) async throws {
         try await triageWrite?(action, work)
-        if action == "complete", unmerged.contains(work), let parent = works[work] {
+        if action == "complete", hasUnmergedPR(work), let parent = works[work] {
             let sentence = "Task \(parent.displayName) cannot complete: its pull request has not merged; merge it or abandon the Task"
             throw ServerError(code: "conflict", failure: .sentence(sentence), data: .null)
         }

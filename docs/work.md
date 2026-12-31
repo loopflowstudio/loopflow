@@ -613,11 +613,10 @@ LOO-12 done
   LOO-16 abandoned: no merged PR
 ```
 
-If any descendant that `--children abandon` would abandon has live work — a
-running Flow, headless run, or active turn — the command refuses without
-writing, names each blocker, and suggests `lf run pause <run-id> --stop` or
-`--children rehome`. Idle Task conversations waiting at a checkpoint are closed
-cleanly and do not block.
+If a descendant that would be abandoned has a running Flow, headless run,
+or active turn, the command leaves the tree open. It names each blocker and
+suggests `lf work interrupt <WORK>` or `--children rehome`. Idle Task
+conversations waiting at a checkpoint close cleanly and do not block.
 
 Loopflow Desktop [asks about open children](surfaces.md#changes-show-at-once)
 once the parent’s PR allows completion. On iOS the same choices appear
@@ -1605,20 +1604,14 @@ once a PR merges on a Task that stays open (conducting children, or after
 `lf work reopen`), `lf run <ID> --from <step>` (or `lf submit`) starts
 the next pass and opens the next PR linked to the same issue.
 
-`lf work complete` updates status only on a leaf Task (or queues completion if
-the leaf's PR is still open). On a parent with open children, `lf work complete`
-checks the parent’s PR first. If it remains unmerged, the command refuses
-without queuing completion. Otherwise bare `lf work complete` lists the open
-descendants. Pass `--children rehome` to move
-direct open children up to the nearest open ancestor (or top level) or
-`--children abandon` to mark merged descendants `done` and abandon the rest
-(refusing without writing if any descendant it would abandon has a running
-Flow, headless run, or active turn).
+`lf work complete` can queue completion for a leaf awaiting a merge. For a
+parent with open children, it reports an unmerged PR first. Otherwise the
+bare command lists the open descendants and asks for [a child policy](#finish).
 `lf work complete --json` carries `children`: each affected child's row, its
 `outcome` (`done`, `abandoned`, or `rehomed`), and its own `children` (`[]`
 when none or when `rehomed`). `lf work abandon <WORK>` accepts the same
 `--children rehome|abandon` and `--reason` flags. See [End Work](#end-work)
-for checkout cleanup and `--force`, and [Finish](#finish) for reopening.
+for checkout cleanup and `--force`.
 
 **Idempotent creation (`--request-id`).** Scripts and Desktop can pass
 `--request-id <id>` to `lf work create` so a lost reply never creates a

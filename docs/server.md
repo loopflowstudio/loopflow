@@ -650,18 +650,15 @@ the first occurrence of each ID in request order and skips unknown IDs,
 ended Work, repositories and the personal root.
 
 The [preview](../rust/loopflow-execution/tests/fixtures/dto/server/work_completion_answer.json)
-groups open direct children under their selected `parents`. Each group includes
-the parent `work`, its `children` and the nearest open ancestor outside the
-selection as `destination` (`null` for top level). Selected children are handled
-separately. Parents without unselected open children, or with a recorded
-unmerged active PR, are omitted.
+omits parents whose active PR is recorded as unmerged. Each remaining
+parent with open children outside the selection appears in `parents` with
+its `work`, those direct `children` and the nearest open ancestor outside
+the selection as `destination` (`null` for top level).
 
-- `descendants` lists all open descendants reached from the kept `parents`,
-  stopping at selected Work.
-- `all_merged` is true when `descendants` is nonempty and every listed Work has
-  a recorded merged PR.
-- `open_grandchildren` is true when `descendants` extends beyond direct
-  children.
+- `descendants` lists open descendants of those parents, stopping at selected Work.
+- `all_merged` is true when the list is nonempty and every listed Work has a
+  recorded merged PR.
+- `open_grandchildren` is true when the list extends beyond direct children.
 
 An absent registry gives the same empty lists and false flags as a selection
 without open children.
@@ -674,11 +671,10 @@ policy completes merged descendants and abandons the rest. The CLI and iOS
 send `seen: null` to accept whatever is open. A leaf ignores the choice and
 can still queue completion while waiting for a merge.
 
-For `work.complete`, the Machine checks the active PR before `children`.
-It refreshes a published unmerged PR from GitHub and records the result.
-If the PR is still unmerged or GitHub is unreachable, a parent with open
-children fails with a plain `conflict` (`data: null`). The Machine leaves the
-children alone and queues no completion.
+Before checking `children`, `work.complete` refreshes a published unmerged
+PR from GitHub and records the result. If the active PR still blocks
+completion or GitHub is unreachable, a parent with open children returns
+`conflict` (`data: null`). The children stay open and no completion is queued.
 
 The Machine rechecks both the PR and the choice inside the write transaction.
 A missing choice or an affected ID omitted from `seen` returns

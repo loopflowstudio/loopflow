@@ -6,6 +6,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
 
 use loopflow_execution::durable::WorkStatus;
+use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::ops::task::{task_complete, task_snapshot, task_status};
 use loopflow_execution::ops::{
     commit_workflow, current_pr, CommitOptions, CommitPush, NullProgress, OpsError, PrOptions,
@@ -1014,10 +1015,10 @@ fn warm_open_pr(home: &std::path::Path, repo: &TestRepo) -> support::RegisteredT
     let branch = "jack/task-pr-proof";
     repo.create_branch(branch);
     point_origin_at_github(repo);
-    let task = register_task_with_pr(home, repo.path(), branch, &base);
+    let mut task = register_task_with_pr(home, repo.path(), branch, &base);
     let head = repo.head_sha();
     let now = time::OffsetDateTime::now_utc();
-    let mut pr = task.pr.clone();
+    let pr = &mut task.pr;
     pr.publication = Some(PrPublication {
         requested_at: now,
         presentation: Some(reviewer_copy(&head)),
@@ -1036,22 +1037,8 @@ fn warm_open_pr(home: &std::path::Path, repo: &TestRepo) -> support::RegisteredT
         checked_at: now,
         result: GithubObservationResult::Fresh,
     });
-    let runtime = tokio::runtime::Runtime::new().expect("task runtime");
-    runtime
-        .block_on(task.store.update_task_pr(&pr))
-        .expect("mark PR as completing");
-
+    task.store.sqlite.update_task_pr(pr).unwrap();
     task
-}
-
-fn add_open_child(task: &support::RegisteredTask) -> loopflow_model::id::WorkId {
-    let mut child = task.task.clone();
-    child.id = loopflow_model::id::WorkId::new();
-    child.identifier = "INF-124".into();
-    child.tracker_id = None;
-    child.parent_task_id = Some(task.task.id.clone());
-    task.store.sqlite.seed_unplaced_task(&child);
-    child.id
 }
 
 #[test]
@@ -1061,7 +1048,7 @@ fn task_complete_reports_the_open_pr_before_asking_about_children() {
     let _env = EnvGuard::with_lf_home(&[("gh", &gh)], home.path());
     let repo = TestRepo::new();
     let task = warm_open_pr(home.path(), &repo);
-    add_open_child(&task);
+    task.store.sqlite.seed_open_child(&task.task, "INF-124");
 
     let output = Command::new(loopflow_test_support::lf_binary())
         .current_dir(repo.path())
@@ -1085,7 +1072,6 @@ fn task_complete_reports_the_open_pr_before_asking_about_children() {
 
 #[test]
 fn task_complete_keeps_parent_and_children_open_when_github_is_unavailable() {
-    use loopflow_execution::engine::{Error, ErrorCode};
     let home = tempfile::tempdir().unwrap();
     let gh = r#"#!/bin/sh
 if [ "$1" = "--version" ]; then exit 0; fi
@@ -1095,7 +1081,7 @@ exit 1
     let _env = EnvGuard::with_lf_home(&[("gh", gh)], home.path());
     let repo = TestRepo::new();
     let task = warm_open_pr(home.path(), &repo);
-    add_open_child(&task);
+    task.store.sqlite.seed_open_child(&task.task, "INF-124");
 
     let refusal = task_complete(repo.path(), "INF-123", None, None).unwrap_err();
     let error = Error::written(&refusal.into());
@@ -1116,13 +1102,12 @@ exit 1
 
 #[test]
 fn task_complete_refreshes_a_parent_pr_before_asking_about_children() {
-    use loopflow_execution::engine::{Error, ErrorCode};
     let home = tempfile::tempdir().unwrap();
     let _env = EnvGuard::with_lf_home(&[("gh", gh_merged_pr_script())], home.path());
     let repo = TestRepo::new();
     let task = warm_open_pr(home.path(), &repo);
-    let child = add_open_child(&task);
     let store = &task.store.sqlite;
+    let child = store.seed_open_child(&task.task, "INF-124");
     let preview = || {
         store
             .completion_preview(std::slice::from_ref(&task.task.id))
@@ -1156,7 +1141,7 @@ fn task_complete_observes_a_manual_merge_despite_a_warm_open_pr_cache() {
     let _env = EnvGuard::with_lf_home(&[("gh", gh_merged_pr_script())], home.path());
     let repo = TestRepo::new();
     let task = warm_open_pr(home.path(), &repo);
-    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let store = &task.store.sqlite;
     let before = task_status(
         repo.path(),
         Some("INF-123"),
@@ -1167,8 +1152,8 @@ fn task_complete_observes_a_manual_merge_despite_a_warm_open_pr_cache() {
     .expect("execution");
     assert!(!before.status.is_terminal());
     assert_eq!(
-        runtime
-            .block_on(task.store.active_task_pr(&task.task.id))
+        store
+            .active_task_pr(&task.task.id)
             .unwrap()
             .unwrap()
             .phase(),
@@ -1177,12 +1162,10 @@ fn task_complete_observes_a_manual_merge_despite_a_warm_open_pr_cache() {
 
     task_complete(repo.path(), "INF-123", None, None).expect("complete hand-merged Task");
     assert_eq!(
-        task.store.sqlite.task_state(&task.task.id).unwrap(),
+        store.task_state(&task.task.id).unwrap(),
         loopflow_execution::durable::TaskState::Done
     );
-    let prs = runtime
-        .block_on(task.store.task_prs(&task.task.id))
-        .expect("read completing PR");
+    let prs = store.task_prs(&task.task.id).expect("read completing PR");
     assert_eq!(prs.len(), 1);
     assert_eq!(prs[0].phase(), PrPhase::Merged);
 }

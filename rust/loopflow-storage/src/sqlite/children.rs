@@ -555,6 +555,7 @@ impl SqliteStore {
         rows.collect::<rusqlite::Result<_>>().map_err(Into::into)
     }
 
+    /// Create or reuse a request only while the Task is an unfinished leaf.
     pub fn request_task_completion(
         &self,
         task: &WorkId,
@@ -598,9 +599,7 @@ impl SqliteStore {
             let children = preview_children(&mut child_ids, id, &selected)?;
             // The write checks for a recent merge before asking about these children.
             if children.is_empty()
-                || active_task_pr_on(&tx, id)?
-                    .as_ref()
-                    .is_some_and(TaskPr::blocks_completion)
+                || active_task_pr_on(&tx, id)?.is_some_and(|pr| pr.blocks_completion())
             {
                 continue;
             }
@@ -703,14 +702,7 @@ impl SqliteStore {
         if current != Some(request) {
             return Ok(CompletionSettlement::Superseded);
         }
-        if active_task_pr_on(&tx, &task.id)?
-            .as_ref()
-            .is_some_and(TaskPr::blocks_completion)
-        {
-            return Err(StoreError::InvalidAuthority(
-                "Task requires a verified merge".into(),
-            ));
-        }
+        require_verified_merge(&tx, &task.id)?;
         if state == TaskState::Abandoned {
             return Err(StoreError::InvalidData(format!(
                 "Task {} is abandoned and cannot be completed",
@@ -761,14 +753,7 @@ impl SqliteStore {
             }
             _ => {}
         }
-        if active_task_pr_on(&tx, &task.id)?
-            .as_ref()
-            .is_some_and(TaskPr::blocks_completion)
-        {
-            return Err(StoreError::InvalidAuthority(
-                "Task requires a verified merge".into(),
-            ));
-        }
+        require_verified_merge(&tx, &task.id)?;
         let open = check_completion_children(&tx, &task.id, children)?;
         if open && children.is_none() {
             return Err(StoreError::OpenChildren(format!(
@@ -2261,6 +2246,15 @@ fn check_completion_children(
     Ok(open)
 }
 
+fn require_verified_merge(conn: &Connection, task: &WorkId) -> StoreResult<()> {
+    if active_task_pr_on(conn, task)?.is_some_and(|pr| pr.blocks_completion()) {
+        return Err(StoreError::InvalidAuthority(
+            "Task requires a verified merge".into(),
+        ));
+    }
+    Ok(())
+}
+
 fn completion_request(conn: &Connection, task: &WorkId) -> StoreResult<(Option<i64>, bool)> {
     Ok(conn.query_row(
         "SELECT r.completion_request,t.planning_state IS 'completed' FROM tasks t
@@ -2276,11 +2270,11 @@ pub(super) fn request_completion_in(
     note: Option<&str>,
 ) -> StoreResult<Option<i64>> {
     let (pending, completed) = completion_request(conn, task)?;
-    if pending.is_some() {
-        return Ok(pending);
-    }
     if completed || open_task_child_count(conn, task)? > 0 {
         return Ok(None);
+    }
+    if pending.is_some() {
+        return Ok(pending);
     }
     let event = TaskEventKind::CompletionRequested {
         reason: note.map(str::to_string),
@@ -2530,6 +2524,18 @@ fn list_tasks_in(
 
 #[cfg(any(test, feature = "test-support"))]
 impl SqliteStore {
+    pub fn seed_open_child(&self, parent: &Task, identifier: &str) -> WorkId {
+        let child = Task {
+            id: WorkId::new(),
+            identifier: identifier.into(),
+            tracker_id: None,
+            parent_task_id: Some(parent.id.clone()),
+            ..parent.clone()
+        };
+        self.seed_unplaced_task(&child);
+        child.id
+    }
+
     pub fn seed_unplaced_task(&self, task: &Task) {
         let mut task = task.clone();
         task.worktree = None;

@@ -453,9 +453,9 @@ struct OffscreenSnapshotHarnessTests {
                 let task = try #require(tree.workID(for: window.canvas))
                 let transport = try #require(window.store.transport as? WorkFixtureTransport)
                 if surface.scene == .workNoticeParentPr {
-                    await transport.setUnmerged([task])
+                    await transport.setPR(.open, for: [task])
                 } else if surface.scene == .completeChildrenFinish {
-                    await transport.setMerged(tree.children(of: task).map(\.id))
+                    await transport.setPR(.merged, for: tree.children(of: task).map(\.id))
                 }
                 if surface.scene == .completeChildrenBatch {
                     let connections = try #require(tree.scopeParent(of: task))

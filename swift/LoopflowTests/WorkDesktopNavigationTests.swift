@@ -1033,7 +1033,7 @@ struct WorkDesktopNavigationTests {
         try await withLiveFixture(WorkFixtureTransport(workCount: 7, branchSize: 1)) { window, fixture in
             let tree = window.store.projection
             let parent = try #require(tree.catalog.first { $0.work.shortName == "fixture-4" }?.id)
-            await fixture.setUnmerged([parent])
+            await fixture.setPR(.open, for: [parent])
             window.setScope(tree.scopeParent(of: parent))
             window.selectSidebarWork(parent, ordered: window.sidebarEntries.map(\.id), extending: false, toggling: true)
             await window.triage(.complete, works: window.sidebarSelection)
@@ -1051,10 +1051,10 @@ struct WorkDesktopNavigationTests {
             let tree = window.store.projection
             let parent = try #require(tree.catalog.first { $0.work.shortName == "fixture-4" }?.id)
             let child = try #require(tree.children(of: parent).first?.id)
-            await fixture.setUnmerged([parent])
+            await fixture.setPR(.open, for: [parent])
             #expect(try await fixture.completionPreview([parent]).parents.isEmpty)
             await fixture.handleTriageWrites { [weak fixture] _, _ in
-                await fixture?.setUnmerged([])
+                await fixture?.setPR(.merged, for: [parent])
                 throw Self.openChildren
             }
             await window.triage(.complete, works: [parent])
@@ -1071,7 +1071,7 @@ struct WorkDesktopNavigationTests {
             let tree = window.store.projection
             let blocked = try #require(tree.catalog.first { $0.work.shortName == "fixture-4" }?.id)
             let other = try #require(tree.catalog.first { $0.work.shortName == "fixture-6" }?.id)
-            await fixture.setUnmerged([blocked])
+            await fixture.setPR(.open, for: [blocked])
             await window.triage(.complete, works: [blocked, other])
             let question = try #require(window.completing)
             #expect(question.preview.parents.map(\.work.id) == [other])
@@ -1223,7 +1223,7 @@ struct WorkDesktopNavigationTests {
             let child = try #require(tree.children(of: parent).first?.id)
             let leaf = try #require(tree.catalog.first { $0.work.shortName == "fixture-6" }?.id)
             let arriving = try #require(tree.catalog.first { $0.work.shortName == "fixture-7" }?.id)
-            await fixture.setMerged([child])
+            await fixture.setPR(.merged, for: [child])
             await window.triage(.complete, works: [parent, leaf])
             let original = try #require(window.completing)
             #expect(original.preview.allMerged)

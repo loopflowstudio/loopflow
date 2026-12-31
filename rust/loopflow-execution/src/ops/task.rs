@@ -2450,25 +2450,18 @@ pub fn task_complete(
             }
         }
         if let Some(refusal) = refusal.or_else(|| completion_refusal(pr.as_ref(), &label)) {
-            if store
-                .sqlite
-                .open_task_child_count(&task.id)
-                .map_err(task_error)?
-                > 0
-            {
-                return Err(refused(refusal));
-            }
-            // A leaf waits for its merge, as a Graph's `end` does.
-            if let Some(request) = store
+            // Only a leaf can wait for its merge.
+            let Some(request) = store
                 .sqlite
                 .request_task_completion(&task.id, note)
                 .map_err(task_error)?
-            {
-                store
-                    .sqlite
-                    .fail_task_completion(&task.id, request, &refusal)
-                    .map_err(task_error)?;
-            }
+            else {
+                return Err(refused(refusal));
+            };
+            store
+                .sqlite
+                .fail_task_completion(&task.id, request, &refusal)
+                .map_err(task_error)?;
             return Err(task_error(refusal));
         }
         let open = store

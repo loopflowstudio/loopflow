@@ -805,6 +805,44 @@ final class WorkFeedTests: XCTestCase {
         feed.shown(in: WorkId(HeldServer.repository)).rows.compactMap(\.identifier)
     }
 
+    private struct PhaseHost: View {
+        let activity: SceneActivity
+        let deck: MobileDeckView
+        var body: some View { deck.environment(\.scenePhase, activity.phase) }
+    }
+
+    func testDeckStopsFeedOnlyWhenLeavingActive() async throws {
+        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())")
+        let feed = WorkFeed(client: server.client())
+        defer { try? feed.forget() }
+        func workSubscriptions() async -> Int {
+            await server.subscriptions.filter { $0 == "work.ls" }.count
+        }
+
+        await feed.start()
+        try await Self.until { feed.reading > 0 }
+        let activity = SceneActivity()
+        let root = MobileDeckView(feed: feed, machineMenu: .fixture)
+        root.deck.homePage = .work // Waiting has its own work.ls subscription for titles.
+        let host = PhaseHost(activity: activity, deck: root)
+        var mounted = false
+        try await ViewHosting.host(host.task { mounted = true }) {
+            try await Self.until { mounted }
+            _ = try XCTUnwrap(feed.currentReadingLink, "Mounting inactive must leave the caller's feed running")
+            await feed.refresh()
+            let subscriptions = await workSubscriptions()
+            XCTAssertEqual(subscriptions, 1)
+
+            activity.phase = .active
+            try await Self.until { await workSubscriptions() == 2 && feed.currentReadingLink != nil }
+
+            activity.phase = .inactive
+            try await Self.until { feed.currentReadingLink == nil }
+            await feed.refresh()
+            try await Self.until { await workSubscriptions() == 3 }
+        }
+    }
+
     func testReplacementRetiresSuspendedWritersAndDependentUndoBeforeReadingThePairing() async throws {
         let id = "home_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: id)

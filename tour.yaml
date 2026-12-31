@@ -1,0 +1,9 @@
+at: 9b59fa2f6d994c7365c6c00441ddbbfce9d6b7ea
+first:
+  - path: release/unreleased/protocol-66-workspace-diffs.md
+    why: the wire change in words
+  - path: tests/fixtures/dto/server_schema.json
+    why: pinned protocol 66 surface
+hide:
+  - path: tests/fixtures/dto/
+    why: regenerated wire fixtures

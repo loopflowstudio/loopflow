@@ -14,6 +14,7 @@ pub mod history;
 pub mod instrumentation;
 #[cfg(test)]
 mod leaving_guard;
+mod legacy_interactive_graphs;
 pub mod lock_file;
 pub mod machine_records;
 #[cfg(test)]

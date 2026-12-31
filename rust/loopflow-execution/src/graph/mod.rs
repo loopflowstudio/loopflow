@@ -257,7 +257,7 @@ pub struct ConcreteSkill {
     pub skill: Skill,
     pub id: Option<String>,
     /// LOO-1100: an unconverted released interactive occurrence; its id is `id`, else the skill name.
-    #[serde(alias = "human")]
+    #[serde(default, alias = "human")]
     pub interactive: bool,
     /// Unique navigation name when composition repeats a released interactive occurrence.
     #[serde(default, skip_serializing_if = "Option::is_none")]

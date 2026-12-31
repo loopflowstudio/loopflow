@@ -2,35 +2,35 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use super::{task_error, validate_task_relative_path};
+use super::{task_error, validate_workspace_relative_path};
 use crate::ops::error::OpsResult;
 
 const PAGE_SIZE: usize = 500;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
-pub enum TaskFileKind {
+pub enum WorkspaceFileKind {
     File,
     Directory,
     Symlink,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct TaskFileEntry {
+pub struct WorkspaceFileEntry {
     pub path: String,
-    pub kind: TaskFileKind,
+    pub kind: WorkspaceFileKind,
 }
 
-impl TaskFileEntry {
+impl WorkspaceFileEntry {
     fn sort_key(&self) -> (bool, &str) {
-        (self.kind != TaskFileKind::Directory, &self.path)
+        (self.kind != WorkspaceFileKind::Directory, &self.path)
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct TaskDirectory {
+pub struct WorkspaceDirectory {
     pub path: String,
-    pub entries: Vec<TaskFileEntry>,
+    pub entries: Vec<WorkspaceFileEntry>,
     pub next_cursor: Option<String>,
 }
 
@@ -38,25 +38,25 @@ pub struct TaskDirectory {
 struct Cursor {
     directory: String,
     show_ignored: bool,
-    last: TaskFileEntry,
+    last: WorkspaceFileEntry,
 }
 
-pub fn task_files(
+pub fn workspace_files(
     worktree: &Path,
     directory: &str,
     cursor: Option<&str>,
     show_ignored: bool,
-) -> OpsResult<TaskDirectory> {
+) -> OpsResult<WorkspaceDirectory> {
     let directory = if directory == "." || directory.is_empty() {
         String::new()
     } else {
-        validate_task_relative_path(directory)?
+        validate_workspace_relative_path(directory)?
     };
     if Path::new(&directory)
         .components()
         .any(|part| part.as_os_str() == ".git")
     {
-        return Err(task_error("Git metadata is not a Task directory"));
+        return Err(task_error("Git metadata is not a Workspace directory"));
     }
     let cursor: Option<Cursor> = cursor
         .map(|value| {
@@ -75,7 +75,7 @@ pub fn task_files(
     let root = worktree.canonicalize()?;
     let absolute = root.join(&directory).canonicalize()?;
     if !absolute.starts_with(&root) || !absolute.is_dir() {
-        return Err(task_error("Directory must remain inside the Task worktree"));
+        return Err(task_error("Directory must remain inside the Workspace"));
     }
     let mut entries = Vec::new();
     for entry in std::fs::read_dir(&absolute)? {
@@ -86,14 +86,14 @@ pub fn task_files(
         let name = entry
             .file_name()
             .into_string()
-            .map_err(|_| task_error("Task directory contains a non-UTF-8 filename"))?;
+            .map_err(|_| task_error("Workspace directory contains a non-UTF-8 filename"))?;
         let kind = entry.file_type()?;
         let kind = if kind.is_symlink() {
-            TaskFileKind::Symlink
+            WorkspaceFileKind::Symlink
         } else if kind.is_dir() {
-            TaskFileKind::Directory
+            WorkspaceFileKind::Directory
         } else if kind.is_file() {
-            TaskFileKind::File
+            WorkspaceFileKind::File
         } else {
             continue;
         };
@@ -102,7 +102,7 @@ pub fn task_files(
         } else {
             format!("{directory}/{name}")
         };
-        entries.push(TaskFileEntry { path, kind });
+        entries.push(WorkspaceFileEntry { path, kind });
     }
     if !show_ignored && !entries.is_empty() {
         let ignored =
@@ -130,7 +130,7 @@ pub fn task_files(
     } else {
         None
     };
-    Ok(TaskDirectory {
+    Ok(WorkspaceDirectory {
         path: directory,
         entries,
         next_cursor,
@@ -139,10 +139,10 @@ pub fn task_files(
 
 #[cfg(test)]
 mod tests {
-    use super::{task_files, TaskFileKind};
+    use super::{workspace_files, WorkspaceFileKind};
 
     #[test]
-    fn task_files_lists_scratch_notes_even_when_git_ignores_them() {
+    fn workspace_files_lists_scratch_notes_even_when_git_ignores_them() {
         let repo = loopflow_test_support::TestRepo::new();
         repo.create_file(".gitignore", ".lf/\n");
         repo.create_file(".lf/scratch/nested/notes.md", "notes\n");
@@ -151,7 +151,7 @@ mod tests {
             (".lf", ".lf/scratch"),
             (".lf/scratch/nested", ".lf/scratch/nested/notes.md"),
         ] {
-            let snapshot = task_files(repo.path(), directory, None, false).unwrap();
+            let snapshot = workspace_files(repo.path(), directory, None, false).unwrap();
             assert!(
                 snapshot.entries.iter().any(|entry| entry.path == path),
                 "missing {path} from {snapshot:?}"
@@ -160,7 +160,7 @@ mod tests {
     }
 
     #[test]
-    fn task_files_pages_include_unchanged_untracked_and_bounded_links() {
+    fn workspace_files_pages_include_unchanged_untracked_and_bounded_links() {
         let repo = loopflow_test_support::TestRepo::new();
         let worktree = repo.path();
         std::fs::write(repo.path().join(".gitignore"), "ignored/\n").unwrap();
@@ -171,30 +171,30 @@ mod tests {
             std::fs::write(repo.path().join(format!("file-{index:03}")), "").unwrap();
         }
         std::os::unix::fs::symlink("nested", repo.path().join("link")).unwrap();
-        let first = task_files(worktree, "", None, false).unwrap();
+        let first = workspace_files(worktree, "", None, false).unwrap();
         assert_eq!(first.entries.len(), 500);
         assert_eq!(first.entries[0].path, "nested");
         assert!(!first
             .entries
             .iter()
             .any(|entry| entry.path == ".git" || entry.path == "ignored"));
-        let second = task_files(worktree, "", first.next_cursor.as_deref(), false).unwrap();
+        let second = workspace_files(worktree, "", first.next_cursor.as_deref(), false).unwrap();
         assert!(second.next_cursor.is_none());
         assert!(second
             .entries
             .iter()
-            .any(|entry| entry.path == "link" && entry.kind == TaskFileKind::Symlink));
+            .any(|entry| entry.path == "link" && entry.kind == WorkspaceFileKind::Symlink));
         assert!(first
             .entries
             .iter()
             .all(|entry| !second.entries.contains(entry)));
-        let visible = task_files(worktree, "", None, true).unwrap();
+        let visible = workspace_files(worktree, "", None, true).unwrap();
         assert!(visible.entries.iter().any(|entry| entry.path == "ignored"));
-        assert!(task_files(worktree, "nested", first.next_cursor.as_deref(), false).is_err());
-        assert!(task_files(worktree, "", first.next_cursor.as_deref(), true).is_err());
-        assert!(task_files(worktree, ".git", None, true).is_err());
+        assert!(workspace_files(worktree, "nested", first.next_cursor.as_deref(), false).is_err());
+        assert!(workspace_files(worktree, "", first.next_cursor.as_deref(), true).is_err());
+        assert!(workspace_files(worktree, ".git", None, true).is_err());
         let outside = tempfile::tempdir().unwrap();
         std::os::unix::fs::symlink(outside.path(), repo.path().join("outside")).unwrap();
-        assert!(task_files(worktree, "outside", None, true).is_err());
+        assert!(workspace_files(worktree, "outside", None, true).is_err());
     }
 }

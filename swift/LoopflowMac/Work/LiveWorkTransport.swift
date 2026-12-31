@@ -177,7 +177,7 @@ actor LiveWorkTransport: WorkTransport {
     }
 
     nonisolated func observeFiles(_ workspace: WorkspaceId, on machine: String)
-        -> AsyncThrowingStream<Reading<TaskFilesRevision>, any Error> {
+        -> AsyncThrowingStream<Reading<WorkspaceFilesRevision>, any Error> {
         readings(.workspaceFilesWatch(workspace, machine: machine))
     }
 

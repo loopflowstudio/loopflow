@@ -12,21 +12,21 @@ const LOCAL_PATH_LIMIT: usize = 2_000;
 const MATCH_LIMIT: usize = 100;
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct TaskFileInventory {
+pub struct WorkspaceFileInventory {
     pub paths: Vec<String>,
     pub truncated: bool,
 }
 
-pub fn task_find(
+pub fn workspace_find(
     worktree: &Path,
     query: Option<&str>,
     limit: Option<usize>,
-) -> OpsResult<TaskFileInventory> {
+) -> OpsResult<WorkspaceFileInventory> {
     let inventory = crate::observe::checkout_files(worktree)?;
     Ok(inventory.matches(query.unwrap_or(""), limit))
 }
 
-impl TaskFileInventory {
+impl WorkspaceFileInventory {
     pub(crate) fn scan(worktree: &Path) -> io::Result<Self> {
         let root = worktree.canonicalize()?;
         crate::observe::record_spawn();

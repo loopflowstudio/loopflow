@@ -5,15 +5,15 @@ import Loopflow
 @MainActor
 final class SessionChatCompletions {
     private struct SkillListEntry: Decodable { let name: String; let kind: String }
-    private var files: (key: AnyHashable, inventory: TaskFileInventory)?
+    private var files: (key: AnyHashable, inventory: WorkspaceFileInventory)?
     private var skills: (checkout: WorkspaceIdentity, names: [String])?
 
     /// Paths from one checkout, which `key` identifies and `find` searches.
     func files(matching text: String, key: AnyHashable?,
-               find: (String?) async throws -> TaskFileInventory) async -> ChatCompletions {
+               find: (String?) async throws -> WorkspaceFileInventory) async -> ChatCompletions {
         guard let key else { return ChatCompletions([], note: "File completion needs a Work checkout.") }
         do {
-            var inventory: TaskFileInventory
+            var inventory: WorkspaceFileInventory
             if let files, files.key == key {
                 inventory = files.inventory
             } else {

@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use sha2::{Digest, Sha256};
 
 use super::{
-    file_snapshot, git_output, task_error, validate_task_relative_path, TaskFileSnapshot,
-    TaskFileState, MAX_FILE_BYTES,
+    file_snapshot, git_output, task_error, validate_workspace_relative_path, WorkspaceFileSnapshot,
+    WorkspaceFileState, MAX_FILE_BYTES,
 };
 use crate::machine::files::{open_file, parent_directory};
 use crate::ops::error::OpsResult;
@@ -15,19 +15,21 @@ use crate::ops::error::OpsResult;
 #[derive(
     Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
-pub struct TaskFileRecovery {
+pub struct WorkspaceFileRecovery {
     pub directory: String,
     pub changed: bool,
-    pub message: String,
 }
 
 #[derive(
     Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
-pub struct TaskFileSave {
-    pub file: TaskFileSnapshot,
+pub struct WorkspaceFileSave {
+    pub file: WorkspaceFileSnapshot,
     pub published: bool,
     pub message: String,
+    /// The exchange made by this save, or null if refused before exchange.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub recovery: Option<WorkspaceFileRecovery>,
 }
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
@@ -44,43 +46,18 @@ fn recovery_root(worktree: &Path, path: &str) -> OpsResult<PathBuf> {
         .join(hex::encode(Sha256::digest(path.as_bytes()))))
 }
 
-fn inspect_recovery(directory: &Path, path: &str) -> TaskFileRecovery {
-    let receipt = fs::read(directory.join("receipt.json"))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<Receipt>(&bytes).ok());
-    let (changed, message) = match receipt {
-        Some(receipt) if receipt.path == path => match revision_at(&directory.join("displaced")) {
-            Ok(revision) if revision == receipt.expected_revision => (
-                false,
-                "Previous file retained; late writes remain recoverable.",
-            ),
-            Ok(revision) if revision == receipt.draft_revision => (
-                true,
-                "Save may not have published. Inspect the retained draft and file.",
-            ),
-            _ => (
-                true,
-                "Recovered file changed or has a different kind. Inspect before continuing.",
-            ),
-        },
-        _ => (
-            true,
-            "Incomplete save. Inspect retained files before continuing.",
-        ),
+fn recovery_matches(directory: &File, path: &str) -> bool {
+    let Ok(file) = open_file(directory, c"receipt.json") else {
+        return false;
     };
-    TaskFileRecovery {
-        directory: directory.to_string_lossy().into_owned(),
-        changed,
-        message: message.into(),
-    }
-}
-
-fn revision_at(path: &Path) -> OpsResult<String> {
-    let file = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)?;
-    revision_of(file)
+    let Ok(receipt) = serde_json::from_reader::<_, Receipt>(std::io::BufReader::new(file)) else {
+        return false;
+    };
+    let Ok(displaced) = open_file(directory, c"displaced") else {
+        return false;
+    };
+    receipt.path == path
+        && revision_of(displaced).is_ok_and(|revision| revision == receipt.expected_revision)
 }
 
 fn revision_of(file: File) -> OpsResult<String> {
@@ -96,13 +73,13 @@ fn revision_of(file: File) -> OpsResult<String> {
     Ok(hex::encode(Sha256::digest(bytes)))
 }
 
-pub fn task_save(
+pub fn workspace_file_save(
     worktree: &Path,
     path: &str,
     revision: &str,
     content: &str,
-) -> OpsResult<TaskFileSave> {
-    let path = validate_task_relative_path(path)?;
+) -> OpsResult<WorkspaceFileSave> {
+    let path = validate_workspace_relative_path(path)?;
     if Path::new(&path)
         .components()
         .any(|part| part.as_os_str() == ".git")
@@ -112,32 +89,29 @@ pub fn task_save(
     if content.len() > MAX_FILE_BYTES || content.contains('\0') {
         return Err(task_error("Save requires complete UTF-8 text at most 1 MB"));
     }
+    let refused = |file| WorkspaceFileSave {
+        file,
+        published: false,
+        message: "The file changed on disk. Keep your draft and reload the file.".into(),
+        recovery: None,
+    };
     let current = file_snapshot(worktree, &path, None)?;
-    if current.state != TaskFileState::Text || current.revision.as_deref() != Some(revision) {
-        return Ok(TaskFileSave {
-            file: current,
-            published: false,
-            message: "File changed on disk. Draft retained; reload or copy it before saving again."
-                .into(),
-        });
+    if current.state != WorkspaceFileState::Text || current.revision.as_deref() != Some(revision) {
+        return Ok(refused(current));
     }
     let (parent, name) = parent_directory(&File::open(worktree)?, Path::new(&path))?;
     let original = open_file(&parent, &name)?;
     let permissions = original.metadata()?.permissions();
     if revision_of(original)? != revision {
-        return Ok(TaskFileSave {
-            file: file_snapshot(worktree, &path, None)?,
-            published: false,
-            message: "File changed before Save. Draft retained.".into(),
-        });
+        return Ok(refused(file_snapshot(worktree, &path, None)?));
     }
 
     let receipt = Receipt {
-        path: path.clone(),
+        path,
         expected_revision: revision.into(),
         draft_revision: hex::encode(Sha256::digest(content.as_bytes())),
     };
-    let (directory, recovery) = stage_exchange(worktree, &receipt, content, permissions)?;
+    let (directory, recovery_dir) = stage_exchange(worktree, &receipt, content, permissions)?;
     #[cfg(any(test, feature = "test-support"))]
     BEFORE_EXCHANGE.with(|hook| {
         if let Some(hook) = hook.borrow_mut().take() {
@@ -145,7 +119,7 @@ pub fn task_save(
         }
     });
     if let Err(error) =
-        crate::platform::file_exchange::exchange(&parent, &name, &recovery, c"displaced")
+        crate::platform::file_exchange::exchange(&parent, &name, &recovery_dir, c"displaced")
     {
         return Err(task_error(format!(
             "Save failed: {error}. Draft and recovery retained at {}",
@@ -160,28 +134,30 @@ pub fn task_save(
         ))
     };
     parent.sync_all().map_err(after_exchange_error)?;
-    recovery.sync_all().map_err(after_exchange_error)?;
-    // Saving inspects only this exchange, independent of retained history size.
-    let retained = inspect_recovery(&directory, &path);
-    let mut file = file_snapshot(worktree, &path, None).map_err(|error| {
+    recovery_dir.sync_all().map_err(after_exchange_error)?;
+    let recovery = WorkspaceFileRecovery {
+        directory: directory.to_string_lossy().into_owned(),
+        changed: !recovery_matches(&recovery_dir, &receipt.path),
+    };
+    let file = file_snapshot(worktree, &receipt.path, None).map_err(|error| {
         task_error(format!(
             "Save exchanged files but readback failed: {error}. Inspect recovery at {}",
             directory.display()
         ))
     })?;
     let published = file.revision.as_deref() == Some(&receipt.draft_revision);
-    let message = if retained.changed {
+    let message = if recovery.changed {
         "Concurrent change retained in recovery. Inspect recovery; no automatic restore was attempted."
     } else if !published {
         "File changed again during Save. Submitted draft and previous file remain in recovery."
     } else {
         "Saved. Previous file retained in recovery."
     };
-    file.recoveries.push(retained);
-    Ok(TaskFileSave {
+    Ok(WorkspaceFileSave {
         file,
         published,
         message: message.into(),
+        recovery: Some(recovery),
     })
 }
 
@@ -239,11 +215,11 @@ mod tests {
     use std::os::unix::fs::{symlink, PermissionsExt};
     use std::path::Path;
 
-    use super::{inspect_recovery, recovery_root, task_save, BEFORE_EXCHANGE};
+    use super::{recovery_root, workspace_file_save, BEFORE_EXCHANGE};
     use crate::ops::task::{file_snapshot, git_output};
 
     #[test]
-    fn task_files_save_retains_late_descriptor_writes_and_refuses_stale_revision() {
+    fn workspace_file_save_retains_late_descriptor_writes_and_refuses_stale_revision() {
         let repo = tempfile::tempdir().unwrap();
         git_output(repo.path(), &["init", "-q"]).unwrap();
         let worktree = repo.path();
@@ -252,7 +228,7 @@ mod tests {
         fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
         let original = file_snapshot(worktree, "notes.txt", None).unwrap();
         let mut writer = OpenOptions::new().write(true).open(&path).unwrap();
-        let saved = task_save(
+        let saved = workspace_file_save(
             worktree,
             "notes.txt",
             original.revision.as_ref().unwrap(),
@@ -265,7 +241,9 @@ mod tests {
             fs::metadata(&path).unwrap().permissions().mode() & 0o777,
             0o640
         );
-        let directory = Path::new(&saved.file.recoveries[0].directory);
+        let recovery = saved.recovery.unwrap();
+        assert!(!recovery.changed);
+        let directory = Path::new(&recovery.directory);
         assert_eq!(
             fs::read_to_string(directory.join("displaced")).unwrap(),
             "\u{feff}notes\r\n"
@@ -279,8 +257,7 @@ mod tests {
             "late writer\n"
         );
         assert_eq!(fs::read_to_string(&path).unwrap(), "\u{feff}draft\r\n");
-        assert!(inspect_recovery(directory, "notes.txt").changed);
-        let refused = task_save(
+        let refused = workspace_file_save(
             worktree,
             "notes.txt",
             original.revision.as_ref().unwrap(),
@@ -288,6 +265,7 @@ mod tests {
         )
         .unwrap();
         assert!(!refused.published);
+        assert!(refused.recovery.is_none());
         assert_eq!(fs::read_to_string(&path).unwrap(), "\u{feff}draft\r\n");
         assert_eq!(
             fs::read_to_string(directory.join("draft")).unwrap(),
@@ -296,7 +274,7 @@ mod tests {
     }
 
     #[test]
-    fn task_files_save_preserves_racing_replacements_deletion_rename_and_symlink() {
+    fn workspace_file_save_preserves_racing_replacements_deletion_rename_and_symlink() {
         for schedule in ["in_place", "atomic", "delete", "rename", "symlink"] {
             let repo = tempfile::tempdir().unwrap();
             git_output(repo.path(), &["init", "-q"]).unwrap();
@@ -325,7 +303,7 @@ mod tests {
                     }
                 }))
             });
-            let result = task_save(
+            let result = workspace_file_save(
                 worktree,
                 "notes.txt",
                 original.revision.as_ref().unwrap(),
@@ -335,63 +313,58 @@ mod tests {
             let mut entries = fs::read_dir(root).unwrap();
             let directory = entries.next().unwrap().unwrap().path();
             assert!(entries.next().is_none());
-            assert!(inspect_recovery(&directory, "notes.txt").changed);
             assert_eq!(
                 fs::read_to_string(directory.join("draft")).unwrap(),
                 "draft"
             );
-            match schedule {
-                "delete" | "rename" => {
-                    assert!(result.is_err());
-                    assert!(!path.exists());
-                    if schedule == "rename" {
-                        assert_eq!(
-                            fs::read_to_string(repo.path().join("moved")).unwrap(),
-                            "original"
-                        );
-                    }
-                }
-                "symlink" => {
-                    assert!(result.unwrap().published);
-                    assert!(fs::symlink_metadata(directory.join("displaced"))
-                        .unwrap()
-                        .is_symlink());
+            if matches!(schedule, "delete" | "rename") {
+                assert!(result.is_err());
+                assert!(!path.exists());
+                if schedule == "rename" {
                     assert_eq!(
-                        fs::read_to_string(repo.path().join("destination")).unwrap(),
-                        "external"
+                        fs::read_to_string(worktree.join("moved")).unwrap(),
+                        "original"
                     );
                 }
-                _ => {
-                    assert!(result.unwrap().published);
-                    assert_eq!(
-                        fs::read_to_string(directory.join("displaced")).unwrap(),
-                        "external"
-                    );
-                }
+                continue;
+            }
+
+            let saved = result.unwrap();
+            assert!(saved.published);
+            let recovery = saved.recovery.unwrap();
+            assert!(recovery.changed);
+            assert_eq!(Path::new(&recovery.directory), directory);
+            let displaced = directory.join("displaced");
+            if schedule == "symlink" {
+                assert!(fs::symlink_metadata(displaced).unwrap().is_symlink());
+                assert_eq!(
+                    fs::read_to_string(worktree.join("destination")).unwrap(),
+                    "external"
+                );
+            } else {
+                assert_eq!(fs::read_to_string(displaced).unwrap(), "external");
             }
         }
     }
 
     #[test]
-    fn task_files_save_rejects_symlink_parents_and_nontext_without_writing() {
+    fn workspace_file_save_rejects_symlink_parents_and_nontext_without_writing() {
         let repo = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
         git_output(repo.path(), &["init", "-q"]).unwrap();
         let worktree = repo.path();
         fs::write(outside.path().join("notes"), "external").unwrap();
         symlink(outside.path(), repo.path().join("link")).unwrap();
-        assert!(task_save(worktree, "link/notes", "revision", "draft").is_err());
+        assert!(workspace_file_save(worktree, "link/notes", "revision", "draft").is_err());
         assert_eq!(
             fs::read_to_string(outside.path().join("notes")).unwrap(),
             "external"
         );
         fs::write(repo.path().join("binary"), [0, 255]).unwrap();
-        assert!(
-            !task_save(worktree, "binary", "revision", "draft")
-                .unwrap()
-                .published
-        );
+        let refused = workspace_file_save(worktree, "binary", "revision", "draft").unwrap();
+        assert!(!refused.published);
+        assert!(refused.recovery.is_none());
         assert_eq!(fs::read(repo.path().join("binary")).unwrap(), [0, 255]);
-        assert!(task_save(worktree, ".git/config", "revision", "draft").is_err());
+        assert!(workspace_file_save(worktree, ".git/config", "revision", "draft").is_err());
     }
 }

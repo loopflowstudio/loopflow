@@ -935,9 +935,9 @@ final class SessionChatTests: XCTestCase {
         let pages = ChatPages(
             comments: ReviewComments(),
             read: { filePath, _ in
-                TaskFileSnapshot(recoveries: [], path: filePath,
-                                 content: html, data: nil, state: .text, revision: "r", readOnlyReason: nil,
-                                 sizeBytes: UInt64(html.utf8.count))
+                WorkspaceFileSnapshot(path: filePath,
+                                      content: html, data: nil, state: .text, revision: "r", readOnlyReason: nil,
+                                      sizeBytes: UInt64(html.utf8.count))
             },
             open: { _ in }
         )

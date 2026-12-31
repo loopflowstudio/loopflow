@@ -4,7 +4,9 @@ pub use adoption::TaskAdoptionOptions;
 pub mod remote;
 pub use remote::TASK_SOURCE_ENV;
 mod workspace;
-pub use workspace::{TaskFilesReading, TaskFilesRevision, TaskFilesWatch, TaskScratchFile};
+pub use workspace::{
+    WorkspaceFilesReading, WorkspaceFilesRevision, WorkspaceFilesWatch, WorkspaceScratchFile,
+};
 mod planning_explain;
 pub use planning_explain::{
     explain_task_planning, TaskPlanningAction, TaskPlanningExplanation, TaskPlanningRequest,
@@ -20,9 +22,9 @@ mod directory;
 mod find;
 mod grep;
 mod symbols;
-pub use find::{task_find, TaskFileInventory};
-pub use grep::{task_grep, TaskGrepHit, TaskGrepResults};
-pub use symbols::{task_symbols, TaskSymbol, TaskSymbols};
+pub use find::{workspace_find, WorkspaceFileInventory};
+pub use grep::{workspace_grep, WorkspaceGrepHit, WorkspaceGrepResults};
+pub use symbols::{workspace_symbols, WorkspaceSymbol, WorkspaceSymbols};
 mod handoff;
 mod lifecycle;
 #[cfg(test)]
@@ -44,19 +46,20 @@ pub use delivery::{
 pub(super) mod snapshot;
 pub use snapshot::task_workspace_context;
 pub use snapshot::{
-    checkout_file_diff, task_changes, task_diff, task_file, task_snapshot, MAX_BINARY_DATA_BYTES,
-    MAX_FILE_BYTES,
+    checkout_file_diff, task_changes, task_diff, task_snapshot, workspace_file,
+    MAX_BINARY_DATA_BYTES, MAX_FILE_BYTES,
 };
 use snapshot::{
-    file_snapshot, git_output, read_task_snapshot, resolve_file_base, validate_task_relative_path,
+    file_snapshot, git_output, read_task_snapshot, resolve_file_base,
+    validate_workspace_relative_path,
 };
 pub mod auto;
 mod file_save;
 pub mod pause;
 pub mod run_recovery;
 pub(super) mod unassign;
-pub use directory::{task_files, TaskDirectory, TaskFileEntry, TaskFileKind};
-pub use file_save::{task_save, TaskFileRecovery, TaskFileSave};
+pub use directory::{workspace_files, WorkspaceDirectory, WorkspaceFileEntry, WorkspaceFileKind};
+pub use file_save::{workspace_file_save, WorkspaceFileRecovery, WorkspaceFileSave};
 
 use loopflow_model::comment::TaskComments;
 use std::path::{Path, PathBuf};
@@ -342,7 +345,7 @@ pub struct TaskDiffSnapshot {
     Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
 #[serde(rename_all = "snake_case")]
-pub enum TaskFileState {
+pub enum WorkspaceFileState {
     Text,
     Binary,
     UnsupportedEncoding,
@@ -353,15 +356,14 @@ pub enum TaskFileState {
 #[derive(
     Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
-pub struct TaskFileSnapshot {
-    pub recoveries: Vec<TaskFileRecovery>,
+pub struct WorkspaceFileSnapshot {
     pub path: String,
     #[serde(deserialize_with = "Option::deserialize")]
     pub content: Option<String>,
     /// A `binary` file's bytes, base64, up to `MAX_BINARY_DATA_BYTES`.
     #[serde(deserialize_with = "Option::deserialize")]
     pub data: Option<String>,
-    pub state: TaskFileState,
+    pub state: WorkspaceFileState,
     #[serde(deserialize_with = "Option::deserialize")]
     pub revision: Option<String>,
     #[serde(deserialize_with = "Option::deserialize")]

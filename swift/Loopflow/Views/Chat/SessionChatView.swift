@@ -22,11 +22,11 @@ public struct ChatPages {
     public typealias Destination = (title: String, open: () -> Void)
 
     let comments: ReviewComments
-    let read: (String, UInt64) async throws -> TaskFileSnapshot
+    let read: (String, UInt64) async throws -> WorkspaceFileSnapshot
     let open: (String) -> Void
     let destination: Destination?
 
-    public init(comments: ReviewComments, read: @escaping (String, UInt64) async throws -> TaskFileSnapshot,
+    public init(comments: ReviewComments, read: @escaping (String, UInt64) async throws -> WorkspaceFileSnapshot,
                 open: @escaping (String) -> Void, destination: Destination? = nil) {
         self.comments = comments
         self.read = read

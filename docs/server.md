@@ -16,8 +16,8 @@ running build (`executable_sha256`) and [Work readiness](#server-readiness-and-s
 Older servers that answer only the legacy probe report `unknown`.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 64 requires an exact match
-(`x-revision: 64`, `x-min-revision: 64`). Older clients receive `incompatible`.
+servers together. Protocol revision 65 requires an exact match
+(`x-revision: 65`, `x-min-revision: 65`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -295,9 +295,9 @@ before touching storage:
 | `work.diff` | `lf work diff <ID> [path] --json` returns the patch. Both diff commands report `work_id`, `identifier`, `base_commit`, and `head_commit`. For patches, `head_commit` and `path` can be `null`. |
 | `work.proof` | Takes `{ work_id, machine }` and returns up to 64 recent verification receipts across up to 24 Sessions (at most 500 tool items or 16 transcript pages per Session), with `outcome` (`passed`, `failed`, `running`, or `unknown`), `stale_after_edits`, and `truncated`. |
 | `workspace.*` | `workspace.ls` lists Workspaces for `{ work_id, machine }`. `workspace.{commit,sync}` commit and sync branch changes. `workspace.shell.{start,attach,close}` manage shells by `(workspace_id, shell_id)`. |
-| `workspace.files.{ls,find,grep,symbols,watch}`, `workspace.file.{read,save}` | The hosting Machine resolves `workspace_id` to its live checkout, bound or unbound. Use `max_bytes` to cap reads and the returned `revision` to save edits. |
-| `workspace.files.find` | Returns `{ paths, truncated }`. Search includes ignored files under `.lf/scratch/`. Use `work.review` for compiled pages and `workspace.files.watch` for change stamps in `scratch_files`. |
-| `workspace.files.watch` | Subscribes to file and scratch changes for `{ workspace_id, machine }`, returning `TaskFilesRevision`. Keeps the subscription open across filesystem watch refusals and absent checkouts. See [Watching Workspace files](#watching-workspace-files). |
+| `workspace.files.{ls,find,grep,symbols,watch}`, `workspace.file.{read,save}` | The hosting Machine resolves `workspace_id` to its live checkout, bound or unbound. Use `max_bytes` to cap reads and the returned `revision` to save edits. See [Saving Workspace files](#saving-workspace-files). |
+| `workspace.files.find` | Returns `WorkspaceFileInventory` (`{ paths, truncated }`). Search includes ignored files under `.lf/scratch/`. Use `work.review` for compiled pages and `workspace.files.watch` for change stamps in `scratch_files`. |
+| `workspace.files.watch` | Subscribes to file and scratch changes for `{ workspace_id, machine }`, returning `WorkspaceFilesRevision`. Keeps the subscription open across filesystem watch refusals and absent checkouts. See [Watching Workspace files](#watching-workspace-files). |
 | `machines.state` | Returns [`FleetState`](#machine-routing). The `status` filter (`waiting`, `working`, `stopped`, `idle`) applies to execution in `machines` and leaves `set_aside` intact. `lf machine state --json` passes `status: null` and `lf ready --json` passes `status: ["waiting"]`. |
 | `machine.{state,ls,doctor}` | `machine.state` returns local `MachineState` with `observed_at`, `read_at` (the `planning` revision read in the snapshot), `works`, `unbound_workspaces`, `unbound_sessions`, `provider_limits`, `disk` (`null` when healthy, or `{ condition: "warning" | "unknown", sentence }`), and `repositories` (each registered checkout's `repository_id`, `path`, `standing` — `current`, `earlier_id`, `not_selected`, `checkout_missing`, or `temporary` — `launchable`, `found_at`, and verbatim `sentence`). A `status` filter retains matching `works`, clears both unbound lists, and passes active provider waits, `disk`, and `repositories` through. `machine.ls` lists registered Machines; `machine.doctor` runs the ledger self-audit. |
 | `machine.file_access` | Returns [file access for a new holder](security.md#macos-file-access-tcc) on this Mac (`{ subject, full_disk, sentence, warning, settings_url }`) or `null` off macOS. |
@@ -377,8 +377,8 @@ Every `request` frame carries three distinct identities with separate roles:
   on `run.answer` (applied atomically by the write itself), expected revision on
   `session.reading.handoff` / `workspace.file.save` / `config.edit`, `request`
   on `session.open`, and `(workspace_id, shell_id)` on `workspace.shell.start`.
-  Resending the exact same body recovers the outcome without an envelope
-  `idempotency_key`.
+  Resend the same body without an envelope key. `workspace.file.save`
+  checks the revision again, so a retry can return a stale-revision refusal.
 
 Operations marked `x-replay: "never"` (such as `rental.*`) never accept an
 envelope `idempotency_key` and are not safe to retry automatically.
@@ -944,8 +944,8 @@ tracks working-tree and Git changes. Scratch pages carry independent stamps.
 {"machine_id":"home_peer","checkout":"/peer/checkout","revision":"r1","scratch_files":[{"path":".lf/scratch/notes.md","stamp":"1732500000.0:10"}]}
 ```
 
-`TaskFilesRevision` and `TaskFileSnapshot` omit Work identity. Every key is
-required, even when its value is `null`.
+`WorkspaceFilesRevision` and `WorkspaceFileSnapshot` omit Work identity. Every
+key is required, even when its value is `null`.
 
 Direct and relayed subscriptions stay open through these interruptions.
 
@@ -959,6 +959,47 @@ When watching resumes, the same stream delivers a fresh revision with
 `unavailable: null`. When the Workspace ends, the server sends the same empty
 reading as for a missing checkout and stops polling. Other errors, including
 store version mismatches, end the stream.
+
+### Saving Workspace files
+
+Pass the `revision` from `workspace.file.read` to `workspace.file.save` with
+`idempotency_key: null`. Keep the draft locally until the save succeeds.
+
+```json
+{"type":"request","id":"wfs-1","idempotency_key":null,"operation":{"kind":"workspace.file.save","workspace_id":"ws_00000000000000000000000000000001","machine":null,"path":".lf/scratch/notes.md","revision":"25718360e05d3c2d0963d1381e9dd4dae5fca789244ee4b9f861adcc0cc96218","content":"notes\n"}}
+```
+
+Only `WorkspaceFileSave` carries recovery data. Its `file` is the same
+`WorkspaceFileSnapshot` a read would return at that point.
+
+```json
+{
+  "file": {
+    "path": ".lf/scratch/notes.md",
+    "content": "notes\n",
+    "data": null,
+    "state": "text",
+    "revision": "444e0fffbd825e9610ff5b199485707a0c895339ae80c15cc8a8aee41b106fda",
+    "read_only_reason": null,
+    "size_bytes": 6
+  },
+  "published": true,
+  "message": "Saved. Previous file retained in recovery.",
+  "recovery": {
+    "directory": "/repo/.git/loopflow-file-recovery/<path-sha256>/<timestamp>-<uuid>",
+    "changed": false
+  }
+}
+```
+
+`recovery` is required. A stale revision or non-text file returns
+`published: false`, `recovery: null`, and the current file.
+
+After an exchange, `recovery.directory` holds `receipt.json`, `draft`, and
+`displaced`. Check both flags. `published` means the draft was live at readback.
+`recovery.changed` means the server could not verify that the displaced file
+matched the expected revision. Both can be true if a concurrent edit landed
+just before the exchange.
 
 ### Repositories and usage
 

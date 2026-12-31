@@ -9,7 +9,7 @@ use super::task_error;
 use crate::ops::OpsResult;
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct TaskSymbol {
+pub struct WorkspaceSymbol {
     pub path: String,
     pub name: String,
     pub kind: String,
@@ -19,19 +19,19 @@ pub struct TaskSymbol {
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct TaskSymbols {
-    pub hits: Vec<TaskSymbol>,
+pub struct WorkspaceSymbols {
+    pub hits: Vec<WorkspaceSymbol>,
     pub truncated: bool,
 }
 
-pub fn task_symbols(
+pub fn workspace_symbols(
     worktree: &Path,
     name: &str,
     path: Option<&str>,
     cancelled: &dyn Fn() -> bool,
-) -> OpsResult<TaskSymbols> {
+) -> OpsResult<WorkspaceSymbols> {
     let inventory = crate::observe::checkout_files(worktree)?;
-    let mut result = TaskSymbols {
+    let mut result = WorkspaceSymbols {
         hits: vec![],
         truncated: false,
     };
@@ -41,7 +41,9 @@ pub fn task_symbols(
     if name.contains(['\r', '\n']) {
         return Err(task_error("Search for a name on a single line."));
     }
-    let path = path.map(super::validate_task_relative_path).transpose()?;
+    let path = path
+        .map(super::validate_workspace_relative_path)
+        .transpose()?;
     let paths = inventory
         .paths
         .iter()
@@ -187,7 +189,7 @@ fn implementing_type<'a>(tokens: &[&'a str]) -> Option<&'a str> {
 }
 
 fn emit(
-    hits: &mut Vec<TaskSymbol>,
+    hits: &mut Vec<WorkspaceSymbol>,
     path: &str,
     name: &str,
     line: usize,
@@ -197,7 +199,7 @@ fn emit(
     if hits.len() == MAX_HITS {
         return false;
     }
-    hits.push(TaskSymbol {
+    hits.push(WorkspaceSymbol {
         path: path.into(),
         name: name.into(),
         kind: kind.into(),
@@ -207,7 +209,7 @@ fn emit(
     true
 }
 
-fn headings(path: &str, source: &str, name: &str, hits: &mut Vec<TaskSymbol>) -> bool {
+fn headings(path: &str, source: &str, name: &str, hits: &mut Vec<WorkspaceSymbol>) -> bool {
     let mut scopes: Vec<(usize, String)> = Vec::new();
     let mut fence = None;
     let mut html_comment = false;
@@ -264,7 +266,7 @@ fn headings(path: &str, source: &str, name: &str, hits: &mut Vec<TaskSymbol>) ->
     true
 }
 
-fn declarations(path: &str, source: &str, name: &str, hits: &mut Vec<TaskSymbol>) -> bool {
+fn declarations(path: &str, source: &str, name: &str, hits: &mut Vec<WorkspaceSymbol>) -> bool {
     let ext = Path::new(path)
         .extension()
         .and_then(|s| s.to_str())

@@ -8,11 +8,11 @@ final class WorkFilesTreeStore {
     let files: WorkspaceAddress
     private let query: RegistryQuery
     private(set) var expanded: Set<String> = [""]
-    private(set) var listings: [String: Reading<TaskDirectory>] = [:]
+    private(set) var listings: [String: Reading<WorkspaceDirectory>] = [:]
     private(set) var loading: Set<String> = []
     private(set) var generation = 0
     private(set) var failure: FailureText?
-    private var revision: TaskFilesRevision?
+    private var revision: WorkspaceFilesRevision?
     private var failedCursors: [String: String] = [:]
 
     init(files: WorkspaceAddress, query: RegistryQuery) {
@@ -40,7 +40,7 @@ final class WorkFilesTreeStore {
             var seen = Set(entries.map(\.path))
             entries += page.entries.filter { seen.insert($0.path).inserted }
             failedCursors[path] = nil
-            listings[path] = .available(TaskDirectory(path: path, entries: entries, nextCursor: page.nextCursor))
+            listings[path] = .available(WorkspaceDirectory(path: path, entries: entries, nextCursor: page.nextCursor))
         } catch {
             guard !Task.isCancelled, request == generation else { return }
             failedCursors[path] = cursor
@@ -64,7 +64,7 @@ final class WorkFilesTreeStore {
         }
     }
 
-    func receive(_ frame: Reading<TaskFilesRevision>) async {
+    func receive(_ frame: Reading<WorkspaceFilesRevision>) async {
         guard let next = frame.current else { failure = frame.failure; return }
         let changed = failure != nil || (revision != nil && revision != next)
         revision = next
@@ -92,7 +92,7 @@ struct WorkFilesView: View {
     let query: RegistryQuery
     @State private var tree: WorkFilesTreeStore
     @State private var term = ""
-    @State private var results: Reading<TaskFileInventory> = .loading
+    @State private var results: Reading<WorkspaceFileInventory> = .loading
     @State private var searchAttempt = 0
     @State private var watchAttempt = 0
     @FocusState private var searching: Bool
@@ -205,7 +205,7 @@ struct WorkFilesView: View {
         )
     }
 
-    private func row(_ entry: TaskFileEntry, depth: Int, title: String) -> some View {
+    private func row(_ entry: WorkspaceFileEntry, depth: Int, title: String) -> some View {
         let folder = entry.kind == .directory
         let toggle: () -> Void = { Task { await tree.toggle(entry.path) } }
         return WorkRow(title, depth: depth, expanded: folder ? tree.expanded.contains(entry.path) : nil,
@@ -227,16 +227,13 @@ struct WorkSourceView: View {
     let line: Int?
     let revision: String?
     var generation = 0
-    @State private var reading: Reading<TaskFileSnapshot> = .loading
+    @State private var reading: Reading<WorkspaceFileSnapshot> = .loading
     @State private var attempt = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             ReadingView(reading, loading: "Reading file…", unavailable: "File unavailable",
                         retry: { attempt += 1 }) { snapshot in
-                ForEach(snapshot.recoveries.filter(\.changed)) { recovery in
-                    InlineCallout(recovery.message, machine: recovery.directory, tone: .warning)
-                }
                 if snapshot.state != .text { StateView(snapshot.state.title) }
                 else if let source = snapshot.content, !source.isEmpty {
                     CodeSurface(source: source, path: path, line: line)

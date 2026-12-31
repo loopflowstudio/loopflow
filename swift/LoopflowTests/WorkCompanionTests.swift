@@ -225,7 +225,7 @@ struct WorkCompanionTests {
         await tree.load("", cursor: tree.listings[""]?.value?.nextCursor)
         #expect(tree.listings[""]?.value?.entries.map(\.path) == ["Sources", "README.md", "Package.swift"])
         await tree.toggle("Sources")
-        let frame = try JSONDecoder().decode(TaskFilesRevision.self, from: Data("""
+        let frame = try JSONDecoder().decode(WorkspaceFilesRevision.self, from: Data("""
             {"machine_id":"home_studio",
              "checkout":"path","revision":"1","scratch_files":[]}
             """.utf8))
@@ -949,12 +949,9 @@ enum CompanionFixture {
         }
         """
 
-    static func textFile(_ path: String, content: String, recovery: String?) throws -> ReadOutput {
-        let recoveries = recovery.map {
-            [TaskFileRecovery(directory: ".git/loopflow-file-recovery/ab12/34cd", changed: true, message: $0)]
-        } ?? []
-        let file = TaskFileSnapshot(recoveries: recoveries, path: path, content: content, data: nil,
-                                    state: .text, revision: "1", readOnlyReason: nil, sizeBytes: UInt64(content.utf8.count))
+    static func textFile(_ path: String, content: String) throws -> ReadOutput {
+        let file = WorkspaceFileSnapshot(path: path, content: content, data: nil,
+                                         state: .text, revision: "1", readOnlyReason: nil, sizeBytes: UInt64(content.utf8.count))
         return ReadOutput(try JSONEncoder().encode(file))
     }
 
@@ -969,7 +966,6 @@ enum CompanionFixture {
     }
 
     static func query(stage: WorkflowStage? = nil, binary: Bool = false, truncated: Bool = false,
-                      recovery: String? = nil,
                       willRead: @escaping @Sendable (ServedRead) async throws -> Void = { _ in },
                       subscribeRead: (@Sendable (ServedRead) -> ServerWatch<ServerSubscriptionUpdate>)? = nil) -> RegistryQuery {
         RegistryQuery(serve: { read in
@@ -1022,9 +1018,9 @@ enum CompanionFixture {
                     <h2>Two viewers</h2>
                     <p>Send once from the laptop. Both machines show the same message, with a single receipt.</p>
                     """
-                return try textFile(path, content: html, recovery: nil)
+                return try textFile(path, content: html)
             case .workspaceFileRead(_, _, path, _, _):
-                return try textFile(path, content: source, recovery: recovery)
+                return try textFile(path, content: source)
             case .workChanges where stage == .kickoff:
                 return ReadOutput("""
                     {"identifier":"LOO-12","work_id":"work_review","base_commit":"abc","head_commit":"abc",

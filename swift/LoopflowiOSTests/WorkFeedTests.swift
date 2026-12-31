@@ -678,12 +678,12 @@ actor HeldServer: ServerCarrier {
             default: "First line\nRequested line\nThird line"
             }
             let missing = path == "swift/\(Self.changedPath)"
-            let state: TaskFileState = missing ? .missing : (maxBytes == 0 ? .truncated : .text)
+            let state: WorkspaceFileState = missing ? .missing : (maxBytes == 0 ? .truncated : .text)
             answer(id, result: [
                 "path": path,
                 "state": state.rawValue, "content": state == .text ? content as Any : NSNull(),
                 "revision": "revision", "size_bytes": missing ? 0 : content.utf8.count,
-                "recoveries": [], "data": NSNull(), "read_only_reason": NSNull(),
+                "data": NSNull(), "read_only_reason": NSNull(),
             ])
         case "request" where kind == "session.turn_diffs":
             turnDiffReads.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])

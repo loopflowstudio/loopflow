@@ -13,7 +13,7 @@ use loopflow_execution::engine::creation::{self, TaskCreation};
 use loopflow_execution::ops::session::SessionRecord;
 
 use loopflow_model::id::WorkId;
-use loopflow_storage::graph_process::{Execution, ExecutionResult};
+use loopflow_storage::graph_process::{Execution, ExecutionResult, RunOwner};
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::task::Task;
 
@@ -273,48 +273,30 @@ pub fn create(
         print_filed(&receipt.task.id, io)?;
     }
     if *run && approve {
-        // The first Graph attempt identifies this launch's carrier. Batch callers
-        // wait for that run, including its retries, not just its first attempt.
+        // Retries share the attempt returned at creation. Later runs are independent.
         if let Some(launch) = creation::lookup(&id)?.and_then(|r| r.launch) {
             if let loopflow_execution::engine::task::TaskRun::Running { graph_process, .. } =
                 serde_json::from_value(launch)?
             {
                 let store = loopflow_execution::store::read_existing_registry()?
                     .ok_or_else(|| anyhow::anyhow!("Machine registry is unavailable"))?;
-                let task = loopflow_execution::store::children::resolve_task_id(
-                    &store.sqlite,
-                    &receipt.task.identifier,
-                    None,
-                )?
-                .ok_or_else(|| {
-                    anyhow::anyhow!("created Work {} is unknown", receipt.task.identifier)
-                })?;
-                // The carrier stays live between attempts. Successful arrival
-                // can clear it before the last Graph records its result.
-                let (last, result) = loop {
-                    let carrying = store
+                let result = loop {
+                    let attempt = store
                         .sqlite
-                        .task_graph_row(&task)?
-                        .and_then(|row| row.run)
-                        .is_some_and(|(_, carrier)| {
-                            loopflow_execution::process::os_process::carrier_evidence(&carrier)
-                                != loopflow_execution::store::ProcessIdentityEvidence::Dead
-                        });
-                    if !carrying {
-                        let last = store.sqlite.latest_task_graph(&task)?.ok_or_else(|| {
-                            anyhow::anyhow!("creation Graph {graph_process} is unavailable")
+                        .execution(RunOwner::GraphRun, &graph_process)?
+                        .with_context(|| {
+                            format!("creation Graph {graph_process} is unavailable")
                         })?;
-                        let result = graph_result(&store.sqlite, &last.run)?;
-                        if result != ExecutionResult::Running {
-                            break (last, result);
-                        }
+                    let result = graph_result(&store.sqlite, &attempt)?;
+                    if result != ExecutionResult::Running {
+                        break result;
                     }
                     std::thread::sleep(std::time::Duration::from_millis(50));
                 };
                 if result != ExecutionResult::Succeeded {
                     bail!(
                         "Work run ended: Graph {} {}",
-                        last.id(),
+                        graph_process,
                         result.outcome().unwrap_or("running")
                     );
                 }
@@ -374,8 +356,8 @@ fn graph_result(store: &SqliteStore, run: &Execution) -> Result<ExecutionResult>
         // The Graph can record its result and exit between our SQLite and OS reads.
         // Read that same run after observing its exit before reporting it as unknown.
         return Ok(store
-            .graph_process(run.id.as_str(), Execution::result)?
-            .map(|(graph, _)| graph.run.result())
+            .execution(RunOwner::GraphRun, &run.id)?
+            .map(|attempt| attempt.result())
             .filter(|result| *result != ExecutionResult::Running)
             .unwrap_or(ExecutionResult::Unknown));
     }
@@ -393,8 +375,7 @@ mod tests {
     use std::process::{Command, Stdio};
 
     use loopflow_model::id::LfProcessId;
-    use loopflow_storage::graph::CompiledGraph;
-    use loopflow_storage::graph_process::{Execution, ExecutionResult, ExecutionStart, RunOwner};
+    use loopflow_storage::graph_process::{ExecutionResult, ExecutionStart, RunOwner};
     use loopflow_storage::rows::now_unix;
 
     #[test]
@@ -418,36 +399,21 @@ mod tests {
             ),
             caller_session: None,
         };
-        store
-            .record_graph(
-                &id,
-                &CompiledGraph {
-                    name: "gate".into(),
-                    steps: vec![],
-                },
-                None,
-                &start,
-                None,
-                None,
-                None,
-                None,
-            )
-            .unwrap();
-        let (graph, _) = store
-            .graph_process(id.as_str(), Execution::result)
-            .unwrap()
-            .unwrap();
+        let mut launch = loopflow_storage::test_fixture::graph_launch(&id, "gate");
+        launch.started = start;
+        store.record_graph(&launch, None, None).unwrap();
+        let attempt = store.execution(RunOwner::GraphRun, &id).unwrap().unwrap();
         store
             .finish_run(RunOwner::GraphRun, &id, now_unix(), Some(0), None)
             .unwrap();
         assert!(child.wait().unwrap().success());
 
         assert_eq!(
-            loopflow_execution::process::os_process::observed_result(&graph.run),
+            loopflow_execution::process::os_process::observed_result(&attempt),
             ExecutionResult::Unknown
         );
         assert_eq!(
-            super::graph_result(&store, &graph.run).unwrap(),
+            super::graph_result(&store, &attempt).unwrap(),
             ExecutionResult::Succeeded
         );
     }

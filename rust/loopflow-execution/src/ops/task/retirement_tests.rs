@@ -1032,16 +1032,19 @@ fn conversation_cleanup_owns_grace_membership_and_work() {
     )
     .unwrap();
     assert_eq!(request(), Some(false));
-    let graph = store.test_lf_process();
+    let graph = loopflow_model::id::LfProcessId::new();
     conn.execute(
-        "INSERT INTO runs(task_id,graph,step,run_start,lf_process_id,run_pid,run_os_started_at,updated_at)
-        VALUES(?1,'{\"name\":\"test\",\"steps\":[]}','start','{\"index\":0}',?2,?3,?4,1)",
+        "INSERT INTO run_attempts(task_id,graph,compiled,lf_process_id,started_at,pid,os_started_at)
+        VALUES(?1,'test','{}',?2,1,?3,?4)",
         params![task.as_str(), graph, live.pid, live.started_at],
     )
     .unwrap();
     assert_eq!(request(), None);
-    conn.execute("UPDATE processes SET completed_at=1 WHERE id=?1", [&graph])
-        .unwrap();
+    conn.execute(
+        "UPDATE run_attempts SET ended_at=1,pid=NULL,os_started_at=NULL WHERE lf_process_id=?1",
+        [&graph],
+    )
+    .unwrap();
     assert_eq!(request(), Some(false));
     // Abandonment bypasses grace and pending work, but cleanup protects viewers.
     conn.execute("UPDATE session_activity SET yielded=0", [])

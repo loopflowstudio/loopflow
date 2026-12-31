@@ -112,13 +112,9 @@ impl TaskList {
         )
         .unwrap();
         db.execute(
-            "INSERT INTO run_attempts(lf_process_id,run_id,task_id,task_carrier_id,
-                                      graph,compiled,started_at,ended_at,exit_code)
-             SELECT ?1,run_id,task_id,lf_process_id,'code','{}',1,2,1 FROM runs WHERE task_id=?2",
-            [
-                LfProcessId::new().as_str(),
-                Self::id("Failed change").as_str(),
-            ],
+            "INSERT INTO run_attempts(lf_process_id,run_id,task_id,graph,compiled,started_at,ended_at,exit_code)
+             SELECT lf_process_id,run_id,task_id,'code','{}',1,2,1 FROM runs WHERE task_id=?1",
+            [Self::id("Failed change").as_str()],
         )
         .unwrap();
         db.execute(

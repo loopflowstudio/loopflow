@@ -43,7 +43,7 @@ fn a_task_launches_whatever_its_project_s_status() {
                 rusqlite::params![task.project_id.as_ref().unwrap().as_str(), status],
             )
             .unwrap();
-        store.require_task_launch(&task_id).unwrap();
+        store.require_task_run(&task_id).unwrap();
     }
     assert!(!store.task_owned(&task_id).unwrap());
 }

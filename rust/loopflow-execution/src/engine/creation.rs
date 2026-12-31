@@ -69,7 +69,7 @@ pub fn lock(id: &str) -> Result<File> {
 }
 
 /// Serialize gateway routing separately from the owner's (possibly local)
-/// detached admission carrier.
+/// detached admission process.
 pub fn dispatch_lock(id: &str) -> Result<File> {
     lock_in("creation-dispatch-locks", id)
 }
@@ -244,7 +244,7 @@ pub fn create(id: &str, mut input: TaskCreation, merges: fn(&[String]) -> bool) 
         RecoveryDisposition::Continue if !admits => {}
         _ => return Err(unknown(&recorded).into()),
     }
-    // `-b` runs without a conversation; its carrier reports the launch.
+    // In batch mode the Run process reports the launch.
     if recorded.milestone == "filed" {
         store.sqlite.advance_creation(id, "run_requested", None)?;
         let mut args = vec!["--batch".to_string()];

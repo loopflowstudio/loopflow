@@ -2345,9 +2345,7 @@ fn dispatch(cli: Cli, args: &[String]) -> anyhow::Result<()> {
             dispatch_launch(kind, cli, args, binding, None)
         });
     }
-    dispatch_here(cli, args, |cli, binding| {
-        execute_command(cli, args, binding)
-    })
+    dispatch_here(cli, args, |cli, _| execute_command(cli, args))
 }
 
 fn dispatch_here(
@@ -2580,8 +2578,7 @@ fn dispatch_here(
             print_task(&task, json)
         });
     }
-    // `lf work run` places the Task and fills its defaults; from here it is
-    // `lf --work ISSUE graph GRAPH`.
+    // Place the Task and drive its primary Run in this process.
     if let Some(Commands::Task {
         cmd:
             TaskCommand::Run(loopflow::lf::TaskRunArgs {
@@ -2605,7 +2602,7 @@ fn dispatch_here(
             .context("No Work selected")?;
         let directory = loopflow_execution::repo::working_directory()?;
         let repo = selected_task_repository(&cli, &directory, Some(issue))?;
-        return loopflow::lf::commands::graph::carry_task_run(
+        return loopflow::lf::commands::graph::run_task(
             &cli,
             &repo,
             issue,
@@ -2820,16 +2817,12 @@ fn dispatch_launch(
                     None => run_default_agent(kind, cli, args),
                 }
             }
-            _ => execute_command(cli, args, binding),
+            _ => execute_command(cli, args),
         },
     }
 }
 
-fn execute_command(
-    cli: &Cli,
-    args: &[String],
-    binding: Option<&loopflow_execution::ops::WorkBinding>,
-) -> anyhow::Result<()> {
+fn execute_command(cli: &Cli, args: &[String]) -> anyhow::Result<()> {
     let json = cli.json;
     match &cli.command {
         Some(Commands::Inline { .. }) => unreachable!("inline prompts dispatch as launches"),
@@ -2971,12 +2964,6 @@ fn execute_command(
             cmd: loopflow::lf::SelfCommand::Install { .. },
         }) => {
             unreachable!("install dispatches before home routing")
-        }
-        Some(Commands::CarryRun) => {
-            let repo_root = loopflow_execution::repo::working_directory()?;
-            with_runtime(&repo_root, args, || {
-                loopflow::lf::commands::graph::run_task_graph(cli, &repo_root, binding)
-            })
         }
         Some(Commands::Skill { .. } | Commands::External(_)) => {
             anyhow::bail!("a command target must name a builtin command")

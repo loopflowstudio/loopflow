@@ -13,7 +13,7 @@ use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBe
 use super::graph_inventory::{read_run, run_columns};
 use super::run_admission::{ArrivalAnswer, InitialRun};
 use super::sessions::DORMANT_SESSION;
-use super::task_work::{self, TaskGraphClaim, END};
+use super::task_work::{self, SavedTaskGraphRow, TaskGraphClaim, END};
 use super::SqliteStore;
 use crate::{StoreError, StoreResult};
 
@@ -149,7 +149,7 @@ impl SqliteStore {
     }
 
     /// Commit a prepared continuation and its answer together. The caller
-    /// prepares the next cursor outside the lock and starts the carrier only
+    /// prepares the next cursor outside the lock and starts the attempt only
     /// on Accepted. A concurrent caller sees the exact winning answer.
     pub fn answer_checkpoint(
         &self,
@@ -374,25 +374,16 @@ pub struct RunHeader {
 
 #[derive(Debug)]
 pub enum RunPosition {
-    Primary(Box<PrimaryPosition>),
+    Primary(Box<SavedTaskGraphRow>),
     Ended,
     Replaced(RunId),
     Standalone {
         attempt: Execution,
-        steps: Vec<Execution>,
+        open_processes: Vec<Execution>,
         waiting: bool,
         cwd: Option<String>,
         saved_position: Option<String>,
     },
-}
-
-/// A primary's saved position and the newest attempt carrying it.
-#[derive(Debug)]
-pub struct PrimaryPosition {
-    pub saved: task_work::SavedTaskGraphRow,
-    pub latest_attempt: Option<Execution>,
-    pub steps: Vec<Execution>,
-    pub external_wait: bool,
 }
 
 #[derive(Debug)]
@@ -512,10 +503,10 @@ impl SqliteStore {
             )?.query_map(params![before, limit + 1], |row| row.get::<_, String>(0))?
               .collect::<rusqlite::Result<Vec<_>>>()?,
         };
-        let steps = open_steps(&conn)?;
+        let processes = open_processes(&conn)?;
         let mut headers = Vec::with_capacity(ids.len().min(limit as usize));
         for id in ids.iter().take(limit as usize) {
-            headers.extend(read_header(&conn, &RunId::from_raw(id), &steps)?);
+            headers.extend(read_header(&conn, &RunId::from_raw(id), &processes)?);
         }
         let next = (ids.len() > limit as usize)
             .then(|| headers.last().map(|header| header.run_id.clone()))
@@ -556,13 +547,13 @@ impl SqliteStore {
 }
 
 pub(super) fn run_header_in(conn: &Connection, run_id: &RunId) -> StoreResult<Option<RunHeader>> {
-    read_header(conn, run_id, &open_steps(conn)?)
+    read_header(conn, run_id, &open_processes(conn)?)
 }
 
 fn read_header(
     conn: &Connection,
     run_id: &RunId,
-    steps: &OpenSteps,
+    processes: &OpenProcesses,
 ) -> StoreResult<Option<RunHeader>> {
     let Some((work, workspace_id, graph, displaced, is_primary, superseded)) = conn
         .prepare_cached(
@@ -595,7 +586,8 @@ fn read_header(
             RunPosition::Ended
         } else {
             let work = work.as_ref().ok_or(StoreError::NotFound)?;
-            let primary = primary_position_in(conn, work, steps)?.ok_or(StoreError::NotFound)?;
+            let primary =
+                primary_position_in(conn, work, processes)?.ok_or(StoreError::NotFound)?;
             RunPosition::Primary(Box::new(primary))
         }
     } else {
@@ -614,7 +606,7 @@ fn read_header(
             waiting,
             cwd,
             saved_position,
-            steps: steps.get(run_id).cloned().unwrap_or_default(),
+            open_processes: processes.get(run_id).cloned().unwrap_or_default(),
         }
     };
     Ok(Some(RunHeader {
@@ -627,57 +619,58 @@ fn read_header(
     }))
 }
 
-pub(super) const LATEST_PRIMARY_ATTEMPT: &str = "LEFT JOIN run_attempts g ON g.rowid=(
-         SELECT rowid FROM run_attempts
-         WHERE task_carrier_id=p.lf_process_id AND task_id=p.task_id
-         ORDER BY started_at DESC, lf_process_id DESC LIMIT 1
-     )";
+pub(super) const LATEST_PRIMARY_ATTEMPT: &str =
+    "LEFT JOIN run_attempts g ON g.lf_process_id=p.lf_process_id AND g.run_id=p.run_id";
 
 pub(super) const PRIMARY_EXTERNAL_WAIT: &str =
     "EXISTS(SELECT 1 FROM run_steps
             WHERE run_id=p.run_id AND stop_kind='external_wait' AND ended_at IS NULL) AS external_wait";
 
-pub(super) type OpenSteps = std::collections::HashMap<RunId, Vec<Execution>>;
+pub(super) type OpenProcesses = std::collections::HashMap<RunId, Vec<Execution>>;
 
-// A reserved step without a pid lives only as long as its attempt. Only
-// launched processes can survive it, including ones from earlier attempts.
-pub(super) fn open_steps(conn: &Connection) -> StoreResult<OpenSteps> {
-    let mut query = conn.prepare_cached(&format!(
+// A reserved step lives only as long as its attempt.
+fn launched_steps() -> String {
+    format!(
         "SELECT {},s.run_id FROM run_steps s INDEXED BY run_steps_unended
-         WHERE s.ended_at IS NULL AND s.lf_process_id IS NOT NULL
-           AND s.pid IS NOT NULL",
+         WHERE s.ended_at IS NULL AND s.lf_process_id IS NOT NULL AND s.pid IS NOT NULL",
         run_columns("s")
-    ))?;
-    let mut steps = OpenSteps::new();
+    )
+}
+
+pub(super) fn open_steps(conn: &Connection) -> StoreResult<OpenProcesses> {
+    read_processes(conn, &launched_steps())
+}
+
+// Read both partial indexes once per snapshot. Older launchers can still
+// hold the cursor under an ID other than their live attempt's.
+pub(super) fn open_processes(conn: &Connection) -> StoreResult<OpenProcesses> {
+    read_processes(
+        conn,
+        &format!(
+            "{} UNION ALL SELECT {},g.run_id FROM run_attempts g INDEXED BY run_attempts_unended
+         WHERE g.ended_at IS NULL",
+            launched_steps(),
+            run_columns("g")
+        ),
+    )
+}
+
+fn read_processes(conn: &Connection, sql: &str) -> StoreResult<OpenProcesses> {
+    let mut query = conn.prepare_cached(sql)?;
+    let mut processes = OpenProcesses::new();
     let mut rows = query.query([])?;
     while let Some(row) = rows.next()? {
         let run = RunId::from_raw(row.get::<_, String>(7)?);
-        steps.entry(run).or_default().push(read_run(row)?);
+        processes.entry(run).or_default().push(read_run(row)?);
     }
-    Ok(steps)
+    Ok(processes)
 }
 
-pub(super) fn read_primary_position(
-    steps: &OpenSteps,
-    row: &rusqlite::Row<'_>,
-) -> StoreResult<PrimaryPosition> {
-    let saved = task_work::read_saved_graph(row)?;
-    Ok(PrimaryPosition {
-        steps: steps.get(&saved.run_id).cloned().unwrap_or_default(),
-        saved,
-        latest_attempt: row
-            .get::<_, Option<LfProcessId>>(0)?
-            .map(|_| read_run(row))
-            .transpose()?,
-        external_wait: row.get("external_wait")?,
-    })
-}
-
-fn primary_position_in(
+pub(super) fn primary_position_in(
     conn: &Connection,
     work: &WorkId,
-    steps: &OpenSteps,
-) -> StoreResult<Option<PrimaryPosition>> {
+    processes: &OpenProcesses,
+) -> StoreResult<Option<SavedTaskGraphRow>> {
     let mut query = conn.prepare_cached(&format!(
         "SELECT {}, {}, {PRIMARY_EXTERNAL_WAIT}
          FROM primary_runs p
@@ -690,7 +683,7 @@ fn primary_position_in(
     ))?;
     let mut rows = query.query([work.as_str()])?;
     rows.next()?
-        .map(|row| read_primary_position(steps, row))
+        .map(|row| task_work::read_saved_graph(processes, row))
         .transpose()
 }
 
@@ -900,11 +893,7 @@ fn answer_in(
     // transaction that records the answer and advances the cursor.
     super::task_pause::clear_in(tx, &task)?;
     let advanced = match next {
-        InitialRun::Carried {
-            cursor,
-            id,
-            started,
-        } => task_work::start_run_in(
+        InitialRun::Attempt { cursor, launch } => task_work::start_run_in(
             tx,
             &task,
             TaskGraphClaim {
@@ -914,7 +903,7 @@ fn answer_in(
                 arrival: Some(&arrival),
             },
             cursor,
-            (id, started),
+            launch,
         )?,
         InitialRun::At(step) => {
             let advanced = task_work::set_step_in(tx, &task, step)?;
@@ -1008,9 +997,51 @@ mod tests {
     use loopflow_model::id::{RunId, RunStepId, WorkspaceId};
 
     use crate::graph::{CompiledGraph, GraphPosition};
-    use crate::graph_process::{ExecutionStart, GraphContinuation};
+    use crate::graph_process::ExecutionStart;
     use crate::migration_runner::{apply_before_migration, upgrade_from_migration};
     use crate::test_fixture;
+
+    #[test]
+    fn retiring_the_carrier_relinks_only_stopped_local_attempts() {
+        let conn = Connection::open_in_memory().unwrap();
+        let slug = "retire_task_run_carrier";
+        apply_before_migration(
+            &test_fixture::observers(),
+            &test_fixture::build(),
+            &conn,
+            slug,
+        );
+        conn.execute_batch(
+            "INSERT INTO repository_plans(id,repo,selected) VALUES('repo','/repo',1);
+             INSERT INTO tasks(id,issue_identifier,repository_id,created_at) VALUES
+                ('stopped','T-1','repo',1),('live','T-2','repo',1),('moved','T-3','repo',1);
+             INSERT INTO runs(run_id,task_id,graph,step,updated_at,lf_process_id,run_start,run_pid)
+             VALUES ('one','stopped','{}','start',1,'old','{}',NULL),
+                    ('two','live','{}','start',1,'current','{}',123),
+                    ('three','moved','{}','start',1,'arrival','{}',NULL);
+             INSERT INTO run_attempts(lf_process_id,run_id,graph,compiled,task_id,started_at,ended_at,task_carrier_id)
+             VALUES ('first','one','code','{}','stopped',1,2,'old'),
+                    ('last','one','code','{}','stopped',3,4,'old'),
+                    ('child','two','code','{}','live',1,NULL,'current');"
+        ).unwrap();
+        upgrade_from_migration(
+            &test_fixture::observers(),
+            &test_fixture::build(),
+            &conn,
+            slug,
+        );
+        let claim = |run: &str| {
+            conn.query_row(
+                "SELECT lf_process_id FROM primary_runs WHERE run_id=?1",
+                [run],
+                |row| row.get::<_, String>(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(claim("one"), "last");
+        assert_eq!(claim("two"), "current");
+        assert_eq!(claim("three"), "arrival");
+    }
 
     #[test]
     fn finished_work_migration_ends_only_live_primaries_and_open_views() {
@@ -1231,7 +1262,7 @@ mod tests {
                 else {
                     panic!("reopened Run should be primary ({how})");
                 };
-                assert_eq!(primary.saved.step, "ship-review");
+                assert_eq!(primary.step, "ship-review");
                 assert!(store.task_open_at(&task).unwrap().is_none());
                 assert!(
                     matches!(
@@ -1624,21 +1655,20 @@ mod tests {
     }
 
     #[test]
-    fn finished_work_refuses_late_carrier_arrival_and_distinguishes_supersession() {
+    fn finished_work_refuses_late_attempt_arrival_and_distinguishes_supersession() {
         use rusqlite::config::DbConfig::SQLITE_DBCONFIG_TRIGGER_EQP;
 
         let (_home, store, task) = test_fixture::unowned_task();
         let run = RunId::new();
-        let carrier = LfProcessId::new();
+        let process = LfProcessId::new();
         {
             let conn = store.conn.lock().unwrap();
             conn.set_db_config(SQLITE_DBCONFIG_TRIGGER_EQP, true)
                 .unwrap();
             conn.execute(
-                "INSERT INTO runs(run_id,task_id,graph,step,updated_at,run_start,lf_process_id,
-                                  run_pid,run_os_started_at)
-                 VALUES(?1,?2,'{}','start',2,'{}',?3,7,8)",
-                params![run.as_str(), task.as_str(), carrier.as_str()],
+                "INSERT INTO runs(run_id,task_id,graph,step,updated_at,run_start,lf_process_id)
+                 VALUES(?1,?2,'{}','start',2,'{}',?3)",
+                params![run.as_str(), task.as_str(), process.as_str()],
             )
             .unwrap();
         }
@@ -1658,7 +1688,7 @@ mod tests {
         let scans = crate::query_plans::growing_scans(&store, &sql);
         assert!(scans.is_empty(), "{scans:#?}");
         assert!(!store
-            .arrive_task_graph(&task, &carrier, "end", None)
+            .arrive_task_graph(&task, &process, "end", None)
             .unwrap());
         assert!(store.task_completion_pending(&task).unwrap().is_none());
         assert_eq!(
@@ -1667,17 +1697,12 @@ mod tests {
                 .lock()
                 .unwrap()
                 .query_row(
-                    "SELECT lf_process_id,step,run_pid,run_os_started_at FROM runs WHERE run_id=?1",
+                    "SELECT lf_process_id,step FROM runs WHERE run_id=?1",
                     [run.as_str()],
-                    |r| Ok((
-                        r.get::<_, String>(0)?,
-                        r.get::<_, String>(1)?,
-                        r.get::<_, i64>(2)?,
-                        r.get::<_, i64>(3)?
-                    )),
+                    |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
                 )
                 .unwrap(),
-            (carrier.to_string(), "start".into(), 7, 8)
+            (process.to_string(), "start".into())
         );
 
         // A newer primary, even naturally ended and written in the same
@@ -2009,10 +2034,9 @@ mod tests {
             value: value.into(),
         };
         let start = ExecutionStart::reserved(4);
-        let prepare = |id: &LfProcessId| InitialRun::Carried {
+        let prepare = |id: &LfProcessId| InitialRun::Attempt {
             cursor: r#"{"index":2}"#.into(),
-            id: id.clone(),
-            started: start.clone(),
+            launch: Box::new(test_fixture::graph_launch(id, "proof")),
         };
         assert!(matches!(
             store.answer_checkpoint(
@@ -2032,13 +2056,13 @@ mod tests {
                        generation,
                        value: &str,
                        from: &MachineId,
-                       carrier: &LfProcessId| {
+                       process: &LfProcessId| {
             barrier.wait();
             let mut result = None;
             let statements = crate::query_plans::statements(store, || {
                 result = Some(
                     store
-                        .answer_checkpoint(&reply(generation, value), from, None, &prepare(carrier))
+                        .answer_checkpoint(&reply(generation, value), from, None, &prepare(process))
                         .unwrap(),
                 );
             });
@@ -2081,8 +2105,8 @@ mod tests {
         let saved = store.task_graph_row(&task).unwrap().unwrap();
         assert_eq!(saved.run_id, run);
         assert!(saved.breakpoint.is_none());
-        let (cursor, carrier) = saved.run.unwrap();
-        assert_eq!((cursor.as_str(), &carrier.id), (r#"{"index":2}"#, &winner));
+        let (cursor, process) = saved.run.unwrap();
+        assert_eq!((cursor.as_str(), &process), (r#"{"index":2}"#, &winner));
         crate::query_plans::assert_no_empty_writes(&store, || {
             assert_eq!(
                 store
@@ -2097,28 +2121,12 @@ mod tests {
             );
         });
 
-        let record = |attempt: &LfProcessId, carrier: &LfProcessId| {
-            store.record_graph(
-                attempt,
-                &graph,
-                Some(&task),
-                &start,
-                None,
-                None,
-                None,
-                Some(GraphContinuation::TaskCarrier(carrier)),
-            )
-        };
-        assert!(matches!(
-            record(&LfProcessId::new(), &loser),
-            Err(StoreError::Stale(_))
-        ));
-        let next_attempt = LfProcessId::new();
+        assert!(store.run_id_for_attempt(&loser).unwrap().is_none());
+        assert_eq!(saved.latest_attempt.unwrap().id, winner);
         let next_step = LfProcessId::new();
-        record(&next_attempt, &winner).unwrap();
         store
             .record_graph_step(
-                &next_attempt,
+                &winner,
                 &next_step,
                 &GraphPosition {
                     key: 1,

@@ -554,7 +554,7 @@ pub(in crate::ops) async fn stop_graphs(
             .filter(|step| live(&step.run))
             .map(|step| step.label(&graph.compiled))
     });
-    let mut processes: Vec<(loopflow_model::id::LfProcessId, u32, i64)> = graphs
+    let processes: Vec<(loopflow_model::id::LfProcessId, u32, i64)> = graphs
         .into_iter()
         .flat_map(|graph| {
             std::iter::once(graph.run).chain(graph.steps.into_iter().map(|step| step.run))
@@ -567,30 +567,17 @@ pub(in crate::ops) async fn stop_graphs(
                 .map(|(pid, birth)| (process.id, pid, birth))
         })
         .collect();
-    if let Some(row) = crate::store::task_work::task_graph_row(&store.sqlite, &task.id)? {
-        if let Some((cursor, carrier)) = row.run {
-            if crate::process::os_process::carrier_evidence(&carrier)
-                == ProcessIdentityEvidence::Live
-            {
-                if step.is_none() {
-                    step = Some(
-                        row.graph
-                            .step_name_of(&cursor)
-                            .unwrap_or_else(|| row.step.clone()),
-                    );
-                }
-                if let Some((pid, birth)) = carrier.pid.zip(carrier.os_started_at) {
-                    if !processes.iter().any(|(id, existing_pid, existing_birth)| {
-                        *id == carrier.id || (*existing_pid == pid && *existing_birth == birth)
-                    }) {
-                        processes.push((carrier.id, pid, birth));
-                    }
-                }
-            }
-        }
-    }
     if processes.is_empty() {
         return Ok(None);
+    }
+    if step.is_none() {
+        if let Some(row) = crate::store::task_work::task_graph_row(&store.sqlite, &task.id)? {
+            if row.evidence == ProcessIdentityEvidence::Live {
+                step = row
+                    .run
+                    .map(|(cursor, _)| row.graph.step_name_of(&cursor).unwrap_or(row.step));
+            }
+        }
     }
     store.append_interrupt(&task.id).await?;
     for &(_, pid, birth) in &processes {
@@ -1312,7 +1299,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn stop_graphs_stops_live_unregistered_carrier_from_primary_runs() {
+    async fn stop_graphs_stops_a_live_attempt_even_when_the_claim_names_no_process() {
         let home = tempfile::tempdir().unwrap();
         let sqlite = crate::store::opening::open_ephemeral(&home.path().join("store.db")).unwrap();
         let store: crate::store::SharedStore =
@@ -1325,7 +1312,7 @@ mod tests {
                 id: loopflow_model::id::WorkId::new(),
                 repository_id: repo,
                 project_id: None,
-                title: "Unregistered carrier".into(),
+                title: "Starting Run".into(),
                 description: String::new(),
                 due_date: None,
             })
@@ -1350,7 +1337,7 @@ mod tests {
             index: 1,
             ..Default::default()
         };
-        let carrier_id = loopflow_model::id::LfProcessId::new();
+        let attempt_id = loopflow_model::id::LfProcessId::new();
         let mut child = std::process::Command::new("sleep")
             .arg("30")
             .spawn()
@@ -1364,26 +1351,46 @@ mod tests {
             &task.id,
             &crate::store::task_work::TaskGraphRecord {
                 breakpoint: None,
-                graph,
+                graph: graph.clone(),
                 step: "explore".into(),
                 run_start: Some(cursor),
             },
-            Some(&carrier_id),
+            None,
         )
         .unwrap();
         {
             let conn = store.sqlite.conn.lock().unwrap();
             conn.execute(
-                "UPDATE runs SET run_pid=?2, run_os_started_at=?3
-                 WHERE task_id=?1 AND is_primary=1 AND replaced_at IS NULL",
-                rusqlite::params![task.id.as_str(), pid, birth],
+                "INSERT INTO run_attempts(run_id,task_id,lf_process_id,graph,compiled,started_at,pid,os_started_at)
+                 SELECT run_id,task_id,?5,'proof',?4,?3,?2,?3 FROM primary_runs WHERE task_id=?1",
+                rusqlite::params![task.id.as_str(), pid, birth, serde_json::to_string(
+                    &crate::graph::compiled::compile(&graph.name, &graph.steps)
+                ).unwrap(), attempt_id],
             )
             .unwrap();
         }
-        assert!(store.sqlite.task_graphs(&task.id).unwrap().is_empty());
-
+        // A live pre-upgrade Graph can have a different ID from the cursor claim.
+        let state = || {
+            crate::ops::machine_state::execution(&store.sqlite, &task.id)
+                .unwrap()
+                .primary_run
+                .unwrap()
+                .state
+        };
+        assert_eq!(state(), loopflow_model::contract::RunState::Running);
+        assert!(
+            crate::ops::task_execution::open_graph_execution(&store.sqlite, &task.id)
+                .unwrap()
+                .is_some()
+        );
         let stopped = super::stop_graphs(&store, &task).await.unwrap();
         let _ = child.wait();
+        assert_eq!(state(), loopflow_model::contract::RunState::Interrupted);
+        assert!(
+            crate::ops::task::run_recovery::died_run(&store.sqlite, &task.id)
+                .unwrap()
+                .is_none()
+        );
         assert_eq!(
             stopped,
             Some(super::StoppedGraph {

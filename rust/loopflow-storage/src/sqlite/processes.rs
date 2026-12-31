@@ -661,7 +661,7 @@ impl SqliteStore {
         unfinished_processes(&self.conn.lock().expect("store mutex poisoned"))
     }
 
-    /// OS identities for unended runs, carriers, CI repairs, and Session
+    /// OS identities for unended runs, CI repairs, and Session
     /// attachment holders. A held Session records its terminal's child here.
     pub fn recorded_lfs(&self) -> StoreResult<Vec<RecordedLf>> {
         let mut connection = self.conn.lock().expect("store mutex poisoned");
@@ -680,9 +680,7 @@ impl SqliteStore {
             "SELECT 'Graph run',lf_process_id,pid,os_started_at,started_at
                  FROM run_attempts WHERE ended_at IS NULL AND pid IS NOT NULL
              UNION ALL SELECT 'Graph step',lf_process_id,pid,os_started_at,started_at
-                 FROM run_steps WHERE ended_at IS NULL AND lf_process_id IS NOT NULL AND pid IS NOT NULL
-             UNION ALL SELECT 'Task run',lf_process_id,run_pid,run_os_started_at,NULL
-                 FROM primary_runs WHERE lf_process_id IS NOT NULL AND run_pid IS NOT NULL"
+                 FROM run_steps WHERE ended_at IS NULL AND lf_process_id IS NOT NULL AND pid IS NOT NULL"
         } else {
             "SELECT 'Graph run',lf_process_id,pid,os_started_at,started_at
                  FROM graph_processes WHERE ended_at IS NULL AND pid IS NOT NULL
@@ -712,14 +710,12 @@ impl SqliteStore {
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
-    /// Whether any Graph run, Graph step, Task carrier, or Session agent is unfinished.
+    /// Whether any Graph run, Graph step, or Session agent is unfinished.
     pub fn has_unfinished_execution(&self) -> StoreResult<bool> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut query = conn.prepare_cached(
-            "SELECT EXISTS(SELECT 1 FROM run_attempts WHERE ended_at IS NULL)
-                 OR EXISTS(SELECT 1 FROM run_steps WHERE ended_at IS NULL AND lf_process_id IS NOT NULL)
-                 OR EXISTS(SELECT 1 FROM primary_runs WHERE lf_process_id IS NOT NULL AND run_pid IS NOT NULL)
-                 OR EXISTS(SELECT 1 FROM agent_sessions WHERE agent_process_id IS NOT NULL AND agent_ended_at IS NULL)",
+            &format!("SELECT EXISTS({})
+                 OR EXISTS(SELECT 1 FROM agent_sessions WHERE agent_process_id IS NOT NULL AND agent_ended_at IS NULL)",super::task_work::OPEN_GRAPHS),
         )?;
         Ok(query.query_row([], |row| row.get::<_, bool>(0))?)
     }
@@ -809,15 +805,6 @@ impl SqliteStore {
         {
             let mut stmt = conn.prepare_cached(
                 "SELECT lf_process_id FROM run_steps WHERE ended_at IS NULL AND lf_process_id IS NOT NULL",
-            )?;
-            let mut rows = stmt.query([])?;
-            while let Some(row) = rows.next()? {
-                owners.active_process_ids.insert(row.get(0)?);
-            }
-        }
-        {
-            let mut stmt = conn.prepare_cached(
-                "SELECT lf_process_id FROM primary_runs WHERE lf_process_id IS NOT NULL AND run_pid IS NOT NULL",
             )?;
             let mut rows = stmt.query([])?;
             while let Some(row) = rows.next()? {

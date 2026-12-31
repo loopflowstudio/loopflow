@@ -1,10 +1,10 @@
 //! The `task` namespace's core loop: run, auto, steer, report, wait and
 //! interrupt a Task, and claim or unassign it.
 //!
-//! In a terminal, `lf` carries the Run. For a served request, [`run`] starts
+//! In a terminal, `lf` drives the Run. For a served request, [`run`] starts
 //! the command detached on the Task's Machine with the caller's environment
 //! and returns the same result the CLI prints with `--json`. [`auto_on`]
-//! calls [`run`] only when the Task needs a new carrier.
+//! calls [`run`] only when the Task needs to start a Run.
 
 use super::steer::{SteerDelivery, SteerReached, SteerReceipt};
 use std::path::{Path, PathBuf};
@@ -106,8 +106,7 @@ pub fn run(
     launch::start_with(directory, &request.argv(issue), environment)
 }
 
-/// Start the request's own carrier. Its report is sent after the Graph
-/// registers, or after the admission reaches a stop without launching.
+/// Start the Run process. It reports after restoring the checkout, or after the admission reaches a stop without launching.
 pub fn admit(
     request: &loopflow_model::contract::RunAdmitRequest,
     environment: &[(String, String)],

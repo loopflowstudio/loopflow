@@ -1484,7 +1484,7 @@ esac
         use crate::store::task_work::{start_task_graph_run, task_graph_row};
         use loopflow_model::contract::WorkExecutionStatus;
         use loopflow_model::id::LfProcessId;
-        use loopflow_storage::graph_process::{ExecutionStart, GraphContinuation, RunOwner};
+        use loopflow_storage::graph_process::{ExecutionStart, RunOwner};
         for (code, word) in [(0, "Stopped"), (1, "Failed")] {
             let fixture = TitleFixture::new();
             fixture.park_after_explore();
@@ -1492,7 +1492,7 @@ esac
             let task = &fixture.task_id;
             let session = store.session(&fixture.session_id).unwrap().unwrap();
             let row = task_graph_row(store, task).unwrap().unwrap();
-            let carrier = LfProcessId::new();
+            let attempt = LfProcessId::new();
             let pid = std::process::id();
             let start = ExecutionStart {
                 pid: Some(pid),
@@ -1500,21 +1500,7 @@ esac
                 ..ExecutionStart::reserved(now_unix())
             };
             let cursor = row.graph.find("explore").unwrap().cursor();
-            assert!(start_task_graph_run(store, task, &row, &cursor, (&carrier, &start)).unwrap());
-            let attempt = LfProcessId::new();
-            let compiled = crate::graph::compiled::compile(&row.graph.name, &row.graph.steps);
-            store
-                .record_graph(
-                    &attempt,
-                    &compiled,
-                    Some(task),
-                    &start,
-                    None,
-                    None,
-                    None,
-                    Some(GraphContinuation::TaskCarrier(&carrier)),
-                )
-                .unwrap();
+            assert!(start_task_graph_run(store, task, &row, &cursor, (&attempt, &start)).unwrap());
             let check = |expected, word: &str| {
                 let execution = crate::ops::machine_state::execution(store, task).unwrap();
                 assert_eq!(execution.status, expected);
@@ -1533,9 +1519,6 @@ esac
             check(WorkExecutionStatus::Working, "Working");
             store
                 .finish_run(RunOwner::GraphRun, &attempt, now_unix(), Some(code), None)
-                .unwrap();
-            store
-                .finish_run(RunOwner::TaskCarrier, &carrier, now_unix(), None, None)
                 .unwrap();
             check(WorkExecutionStatus::Stopped, word);
         }

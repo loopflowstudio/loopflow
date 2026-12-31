@@ -519,7 +519,7 @@ mod tests {
             .unwrap();
         let run = other.task_graph_row(task).unwrap().unwrap().run_id;
 
-        // With no live carrier an interrupt has nothing to stop.
+        // An interrupt before the first attempt has nothing to stop.
         let before = other.planning_revision().unwrap();
         let interrupt = write(None, false, |_| {
             Ok(WriteResult::RunPause(Box::new(
@@ -542,7 +542,7 @@ mod tests {
             pause.revisions.unwrap()
         );
 
-        // The same admission as run.continue, with this test as the carrier.
+        // Continue through the same admission path as `lf run`.
         loopflow_execution::journal::with_runtime(
             repo.path(),
             &["lf".into(), "run".into()],

@@ -1,8 +1,29 @@
-//! A Graph process is one lf Process and the step Processes it starts. It writes
-//! a GraphExecution: the Graph's name and graph as compiled at launch, then one row
-//! per step it starts. The record is append-only and only the Graph process writes
-//! it. Each step is an ordinary command that knows nothing of its Graph; whether
-//! the Graph or a step is running, finished or failed is read from their Processes.
+//! One Graph attempt runs in this process and launches a child per step.
+
+use anyhow::{Context, Result};
+use loopflow_storage::graph_process::{GraphLaunch, RunOwner};
+
+use crate::journal;
+
+pub fn launch(
+    name: &str,
+    steps: &[crate::graph::ConcreteStep],
+    repo: Option<String>,
+    cwd: &std::path::Path,
+) -> Result<GraphLaunch> {
+    let (id, started) = journal::current_lf_process_id()
+        .zip(journal::current_execution_start())
+        .context("a Run requires a registered Process")?;
+    journal::mark_run_owner(RunOwner::GraphRun);
+    Ok(GraphLaunch {
+        id,
+        started,
+        compiled: crate::graph::compiled::compile(name, steps),
+        repo,
+        cwd: Some(cwd.display().to_string()),
+        held_terminal: crate::transport::held_in(),
+    })
+}
 
 /// A step's agent sees which Graph started it: the Graph process's id. Steps of
 /// one Graph can share notes under it. It configures nothing in lf.
@@ -38,10 +59,6 @@ pub fn in_graph() -> bool {
         false
     })
 }
-
-/// The Task's latest interrupt when its Task run began. Each Graph attempt
-/// compares later interrupts against it; steps never inherit it.
-pub const TASK_INTERRUPT_CURSOR_ENV: &str = "LF_TASK_INTERRUPT_CURSOR";
 
 /// The Task ID of a server recovery launch, which cannot lift a pause.
 pub const TASK_RECOVERY_RUN_ENV: &str = "LF_TASK_RECOVERY_RUN";

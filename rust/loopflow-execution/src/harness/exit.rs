@@ -330,13 +330,13 @@ mod tests {
     /// Make `launcher` a Graph's step, whose end the provider's exit writes.
     fn launcher_as_step(store: &crate::store::sqlite::SqliteStore, launcher: &LfProcessId) {
         let graph = LfProcessId::new();
-        let compiled = loopflow_storage::graph::CompiledGraph {
-            name: "fixture".into(),
-            steps: vec![],
-        };
         let start = ExecutionStart::reserved(1);
         store
-            .record_graph(&graph, &compiled, None, &start, None, None, None, None)
+            .record_graph(
+                &loopflow_storage::test_fixture::graph_launch(&graph, "fixture"),
+                None,
+                None,
+            )
             .unwrap();
         store
             .record_graph_step(

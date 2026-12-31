@@ -5451,10 +5451,11 @@ fn work_completion_previews_abandon_despite_an_open_pr_and_rechecks_the_answer()
 
     let refreshed = preview(WorkEnding::Abandon);
     assert_eq!(refreshed.descendants, [first.clone(), second.clone()]);
-    server_write(abandon(Some(ChildChoice {
+    let outcome = server_write(abandon(Some(ChildChoice {
         policy: ChildPolicy::Rehome,
         seen: Some(refreshed.descendants),
     })));
+    assert_eq!(outcome, serde_json::json!({"label":label,"cleaned":false}));
     assert_eq!(store.task_state(&parent.id).unwrap(), TaskState::Abandoned);
     assert_eq!(store.open_task_child_count(&parent.id).unwrap(), 0);
     for id in [&first, &second] {

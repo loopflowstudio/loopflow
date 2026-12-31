@@ -168,7 +168,7 @@ struct WorkOutlinerRegressionTests {
             let table = try #require(host.firstDescendant(ofType: NSTableView.self))
             @MainActor func menu(for id: WorkId) throws -> NSMenu {
                 let row = try #require(store.projection.portfolioRows(source.portfolioQuery).firstIndex { $0.id == id })
-                return try #require(table.menu(for: mouse(.rightMouseDown, on: table, row: row)))
+                return try tableMenu(table, row: row)
             }
             let sprint = WorkId("intermediate")
             #expect(try menu(for: sprint).item(withTitle: "Scope Window to “Sprint”") != nil)
@@ -203,6 +203,49 @@ struct WorkOutlinerRegressionTests {
         }
     }
 
+    @Test func sidebarAndTableMenusMatchBeforeAndAfterTheMachineGoesOffline() async throws {
+        try await withSyntheticOutliner(workCount: 6, live: true) { source, fixture, outliner, tableHost in
+            let repo = try #require(source.store.projection.catalog.first { $0.work.isRepository })
+            source.setScope(repo.id)
+            let row = try #require(source.sidebarEntries.first)
+            let (sidebar, host) = mountWindow(WorkSidebarView(window: source), size: CGSize(width: 244, height: 720))
+            defer { teardownWindow(sidebar) }
+
+            @MainActor func matchingMenu() throws -> NSMenu {
+                flushLayout(sidebar)
+                flushLayout(outliner)
+                let tree = try #require(host.tallestScrollView?.documentView)
+                let menu = try #require(host.menu(for: mouse(.rightMouseDown, on: tree, y: InterfaceDensity.compact.rowHeight / 2)))
+                let table = try #require(tableHost.firstDescendant(ofType: NSTableView.self))
+                let items = try tableMenu(table, row: 0).items
+                #expect(menu.items.map { $0.isSeparatorItem ? "-" : $0.title } ==
+                        items.map { $0.isSeparatorItem ? "-" : $0.title })
+                #expect(menu.items.map(\.isEnabled) == items.map(\.isEnabled))
+                #expect(menu.items.map(\.toolTip) == items.map(\.toolTip))
+                #expect(menu.item(withTitle: "Open in New Window")?.toolTip == nil)
+                #expect(menu.items.first?.toolTip == source.store.attendanceHelp(row.id))
+                return menu
+            }
+
+            let menu = try matchingMenu()
+            try #require(menu.items.first?.title == "Attend")
+            #expect(menu.items.last?.toolTip == nil)
+            menu.performActionForItem(at: 0)
+            try await awaitWorkChange { source.store.isAttended(row.id) && source.store.canSetAttended(row.id) }
+            let unattend = try #require(source.rowMenu(for: .work(row.id)).first?.first)
+            try #require(unattend.title == "Unattend" && unattend.enabled)
+            await fixture.disconnect(fixture.localMachine())
+            try await awaitWorkChange { !source.store.canSetAttended(row.id) }
+            unattend.perform(source)
+            #expect(source.store.isAttended(row.id))
+            let offline = try matchingMenu()
+            #expect(offline.items.first?.title == "Unattend")
+            #expect(offline.items.first?.isEnabled == false)
+            let abandon = try #require(offline.item(withTitle: "Abandon Work…"))
+            #expect(!abandon.isEnabled && abandon.toolTip == "This Mac is offline.")
+        }
+    }
+
     @Test func unboundSessionOpensInANewAllRepositoriesWindow() async throws {
         try await withSyntheticOutliner(workCount: 8) { source, _, _, host in
             let store = source.store
@@ -210,8 +253,7 @@ struct WorkOutlinerRegressionTests {
             _ = store.sceneAppeared(source.state.id) { opened.append($0) }
             let session = try #require(store.projection.unboundSessions.last)
             let table = try #require(host.firstDescendant(ofType: NSTableView.self))
-            let event = try mouse(.rightMouseDown, on: table, row: table.numberOfRows - 1)
-            let menu = try #require(table.menu(for: event))
+            let menu = try tableMenu(table, row: table.numberOfRows - 1)
             try #require(menu.items.map(\.title) == ["Open in New Window"])
             menu.performActionForItem(at: 0)
             let openedSession = store.sceneAppeared(try #require(opened.first)) { _ in }
@@ -231,20 +273,20 @@ struct WorkOutlinerRegressionTests {
             disclosure.performClick(nil)
             flushLayout(window)
             #expect(workWindow.state.expandedWork == [root.id])
-            let menu = try #require(table.menu(for: mouse(.rightMouseDown, on: table, row: 0)))
+            let menu = try tableMenu(table, row: 0)
             #expect(menu.items.first?.title == "Attend")
             #expect(menu.items.first?.toolTip == workWindow.store.attendanceHelp(root.id))
-            let staleMenu = try #require(table.menu(for: mouse(.rightMouseDown, on: table, row: 0)))
+            let staleMenu = try tableMenu(table, row: 0)
             menu.performActionForItem(at: 0)
             try await awaitWorkChange { workWindow.store.canSetAttended(root.id) && workWindow.store.isAttended(root.id) }
             staleMenu.performActionForItem(at: 0)
             #expect(workWindow.store.isAttended(root.id))
             #expect(workWindow.canvas == .portfolio)
             flushLayout(window)
-            let updated = try #require(table.menu(for: mouse(.rightMouseDown, on: table, row: 0)))
+            let updated = try tableMenu(table, row: 0)
             #expect(updated.items.first?.title == "Unattend")
             #expect(updated.items.first?.toolTip == workWindow.store.attendanceHelp(root.id))
-            let click = try mouse(.leftMouseDown, on: table, row: 0)
+            let click = try mouse(.leftMouseDown, on: table, y: table.rect(ofRow: 0).midY)
             let hit = try #require(host.hitTest(click.locationInWindow))
             #expect(hit === table)
             hit.mouseDown(with: click)
@@ -607,9 +649,14 @@ struct WorkOutlinerRegressionTests {
 
     // MARK: - Helpers
 
-    private func mouse(_ type: NSEvent.EventType, on table: NSTableView, row: Int) throws -> NSEvent {
-        let window = try #require(table.window)
-        let point = table.convert(NSPoint(x: 80, y: table.rect(ofRow: row).midY), to: nil)
+    private func tableMenu(_ table: NSTableView, row: Int) throws -> NSMenu {
+        let event = try mouse(.rightMouseDown, on: table, y: table.rect(ofRow: row).midY)
+        return try #require(table.menu(for: event))
+    }
+
+    private func mouse(_ type: NSEvent.EventType, on view: NSView, y: CGFloat) throws -> NSEvent {
+        let window = try #require(view.window)
+        let point = view.convert(NSPoint(x: 80, y: y), to: nil)
         return try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0,
             windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
     }
@@ -621,30 +668,15 @@ struct WorkOutlinerRegressionTests {
         _ body: (WorkWindow, WorkFixtureTransport, NSWindow, NSView) async throws -> Void
     ) async throws {
         let fixture = try WorkFixtureTransport(workCount: workCount, nestedTail: nestedTail)
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        try seedWorkCache(await fixture.snapshot(), in: directory)
-        let workWindow = WorkStore(transport: fixture, directory: directory).window()
-        workWindow.navigate(to: .init(place: .portfolio))
-
-        if live {
-            try await withThrowingTaskGroup(of: Void.self) { group in
-                group.addTask { await workWindow.store.observe() }
-                defer { group.cancelAll() }
-                try await awaitWorkChange {
-                    workWindow.store.machines.count == 2 && workWindow.store.machines.keys.allSatisfy { workWindow.store.isLive($0) }
-                }
-                let (window, host) = mountWindow(WorkOutlinerView(window: workWindow))
-                defer { teardownWindow(window) }
-                flushLayout(window)
-                try await body(workWindow, fixture, window, host)
-            }
-        } else {
+        @MainActor func mount(_ workWindow: WorkWindow, _ fixture: WorkFixtureTransport) async throws {
+            workWindow.navigate(to: .init(place: .portfolio))
             let (window, host) = mountWindow(WorkOutlinerView(window: workWindow))
             defer { teardownWindow(window) }
             flushLayout(window)
             try await body(workWindow, fixture, window, host)
         }
+        if live { try await withLiveFixture(fixture, mount) }
+        else { try await withFixture(fixture, mount) }
     }
 
     private func mountWindow<V: View>(_ view: V, size: CGSize = CGSize(width: 1150, height: 740)) -> (NSWindow, NSView) {

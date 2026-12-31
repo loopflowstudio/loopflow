@@ -70,8 +70,10 @@ actor LiveWorkTransport: WorkTransport {
         return (answer.revisions, try answer.result.decode(TaskCompletionReceipt.self))
     }
 
-    func abandonWork(_ work: WorkId, children: TaskChildChoice?) async throws -> Revisions? {
-        try await answer(.workAbandon(work: work, children: children), requestID: UUID().uuidString).revisions
+    func abandonWork(_ work: WorkId, children: TaskChildChoice?) async throws
+        -> (revisions: Revisions?, receipt: AbandonOutcome) {
+        let answer = try await answer(.workAbandon(work: work, children: children), requestID: UUID().uuidString)
+        return (answer.revisions, try answer.result.decode(AbandonOutcome.self))
     }
 
     func reopenWork(_ work: WorkId) async throws -> Revisions? {

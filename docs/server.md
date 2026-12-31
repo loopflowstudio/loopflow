@@ -16,8 +16,8 @@ running build (`executable_sha256`) and [Work readiness](#server-readiness-and-s
 Older servers that answer only the legacy probe report `unknown`.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 72 requires an exact match
-(`x-revision: 72`, `x-min-revision: 72`). Older clients receive `incompatible`.
+servers together. Protocol revision 73 requires an exact match
+(`x-revision: 73`, `x-min-revision: 73`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -686,6 +686,12 @@ queues completion and leaves the leaf open. The
 [`TaskCompleted` result](../tests/fixtures/dto/work_completed.json) includes
 the Task fields, `children`, and `pending`. While queued, `children` is empty
 and `pending` holds the waiting sentence. Once completed, `pending` is `null`.
+
+`work.abandon` returns an [`AbandonOutcome`](../tests/fixtures/dto/abandon_outcome.json)
+after cancellation, for example `{ "label": "LOO-19", "cleaned": false }`.
+Both fields are required and extra fields are rejected. `cleaned` is true
+when [cleanup](work.md#end-work) finished or there was nothing to retire.
+It covers only the named Work, even when the choice abandons descendants.
 
 The Machine checks the choice inside the transaction that settles the
 parent and its children. Completion also rechecks the PR. A missing choice

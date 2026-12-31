@@ -843,6 +843,20 @@ mod tests {
     }
 
     #[test]
+    fn work_abandon_returns_the_cleanup_outcome() {
+        let schema = describe();
+        let result = validator(&schema, &operations(&schema)["work.abandon"]["x-result"]);
+        let cases: Value = serde_json::from_str(include_str!(
+            "../../../../tests/fixtures/dto/abandon_outcome.json"
+        ))
+        .unwrap();
+        for case in ["cleaned", "retained"] {
+            assert!(result.is_valid(&cases[case]));
+        }
+        assert!(!result.is_valid(&cases["retained"]["label"]));
+    }
+
+    #[test]
     fn legacy_repository_requests_serialize_with_canonical_methods() {
         use crate::server::wire::ClientMessage;
 

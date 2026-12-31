@@ -100,10 +100,15 @@ struct WorkAction: Identifiable {
 struct WorkRowAction {
     let title: String
     var enabled = true
+    var help: String?
     let perform: @MainActor (WorkWindow) -> Void
 }
 
 extension WorkWindow {
+    func canChangeAttendance(_ id: WorkId) -> Bool {
+        !triaging && store.canSetAttended(id)
+    }
+
     func rowMenu(for place: ViewAddress.Place) -> [[WorkRowAction]] {
         var navigation = [
             WorkRowAction(title: "Open in New Window") { window in
@@ -115,15 +120,27 @@ extension WorkWindow {
         if let work = store.projection.work(id), store.projection.canScope(id) {
             navigation.append(WorkRowAction(title: "Scope Window to “\(work.displayName)”") { $0.setScope(id) })
         }
-        guard let abandon = abandonAction(for: id) else { return [navigation] }
-        return [navigation, [abandon]]
+        // The fleet can refresh while the menu is open. Honor the action shown.
+        let attend = !store.isAttended(id)
+        let attendance = WorkRowAction(title: attend ? "Attend" : "Unattend",
+                                       enabled: canChangeAttendance(id),
+                                       help: store.attendanceHelp(id)) { window in
+            guard window.canChangeAttendance(id) else { return }
+            window.store.setAttended(attend, for: id, notices: window.notices)
+        }
+        var sections = [[attendance], navigation]
+        if let abandon = abandonAction(for: id) { sections.append([abandon]) }
+        return sections
     }
 
     func abandonAction(for id: WorkId) -> WorkRowAction? {
-        let availability = store.triageAvailability(for: id)
-        guard availability != .ineligible else { return nil }
-        let enabled = canStartTriage && availability == .available
-        return WorkRowAction(title: "Abandon Work…", enabled: enabled) { window in
+        let reason: String?
+        switch store.triageAvailability(for: id) {
+        case .ineligible: return nil
+        case .offline(let message): reason = message
+        case .available: reason = canStartTriage ? nil : "Another triage action is in progress."
+        }
+        return WorkRowAction(title: "Abandon Work…", enabled: reason == nil, help: reason) { window in
             Task { await window.triage(.abandon, works: [id]) }
         }
     }

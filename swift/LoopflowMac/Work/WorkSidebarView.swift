@@ -387,8 +387,10 @@ private struct WorkSidebarRow: View {
                 ForEach(sections.indices, id: \.self) { index in
                     if index > 0 { Divider() }
                     ForEach(sections[index], id: \.title) { action in
-                        Button(action.title) { action.perform(window) }
+                        let button = Button(action.title) { action.perform(window) }
                             .disabled(!action.enabled)
+                        if let help = action.help { button.help(help) }
+                        else { button }
                     }
                 }
             }
@@ -410,7 +412,7 @@ private struct WorkSidebarRow: View {
             RexIconButton(attended ? "bell.slash" : "bell", window.store.attendanceHelp(entry.id)) {
                 window.store.setAttended(!attended, for: entry.id, notices: window.notices)
             }
-            .disabled(window.triaging || !window.store.canSetAttended(entry.id))
+            .disabled(!window.canChangeAttendance(entry.id))
         } else if window.store.isAttended(entry.id) {
             Image(systemName: "bell.fill")
                 .font(Typography.meta)

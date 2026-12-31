@@ -1090,12 +1090,14 @@ struct WorkDesktopNavigationTests {
             #expect(menu.last?.map(\.title) == ["Abandon Work…"])
             let abandon = try #require(menu.last?.first)
             try #require(abandon.enabled)
+            #expect(abandon.help == nil)
             abandon.perform(window)
             try await awaitWorkChange { window.asking != nil }
             let question = try #require(window.asking)
             #expect(question.ending == .abandon)
             #expect(question.works.map(\.id) == [clicked])
-            #expect(window.abandonAction(for: clicked)?.enabled == false)
+            let busy = try #require(window.abandonAction(for: clicked))
+            #expect(!busy.enabled && busy.help == "Another triage action is in progress.")
             try EndWorkSheet(window: window, question: question).inspect().find(button: "Cancel").tap()
             #expect(window.asking == nil)
             #expect(window.sidebarSelection == marked)
@@ -1120,8 +1122,12 @@ struct WorkDesktopNavigationTests {
                 if place == offline {
                     let abandon = try #require(menu.last?.first)
                     #expect(abandon.title == "Abandon Work…" && !abandon.enabled)
+                    #expect(abandon.help == "Away is offline.")
+                } else if case .work = place {
+                    #expect(menu.count == 2)
+                    #expect(menu.first?.map(\.title) == ["Attend"])
                 } else {
-                    #expect(menu.count == 1)
+                    #expect(menu.map { $0.map(\.title) } == [["Open in New Window"]])
                 }
                 window.navigate(to: .init(place: place))
                 #expect(window.canvas == place)
@@ -1133,8 +1139,25 @@ struct WorkDesktopNavigationTests {
 
             let id = WorkId("working")
             window.store.confirm(id, ended: true, at: Revisions(["planning": .max]))
-            #expect(window.rowMenu(for: .work(id)).count == 1)
+            #expect(window.rowMenu(for: .work(id)).count == 2)
             #expect(!window.canTriage(.abandon, selection: [id]))
+        }
+    }
+
+    @Test func abandonNamesTheOfflineOwnerEvenWhenAnotherMachineReportsTheWork() async throws {
+        let sample = try PortfolioFixture(largeCatalog: false) { records in
+            for (work, owner) in [("working", "away"), ("failed", "unknown")] {
+                let index = try #require(records.firstIndex { $0["id"] as? String == work })
+                records[index]["owner"] = ["person": "Maya", "machine_id": owner,
+                                           "person_key": NSNull(), "person_id": NSNull()]
+            }
+        }
+        var snapshot = sample.snapshot
+        snapshot.machines["second"] = snapshot.machines["away"]
+        try await withPalette(snapshot) { window, _ in
+            #expect(window.abandonAction(for: WorkId("working"))?.help == "Away is offline.")
+            #expect(window.abandonAction(for: WorkId("failed"))?.help == "The owning Machine is offline.")
+            #expect(window.abandonAction(for: WorkId("stale"))?.help == "No live Machine reports this Work.")
         }
     }
 
@@ -1155,8 +1178,11 @@ struct WorkDesktopNavigationTests {
             #expect(await fixture.triageWrites.isEmpty)
             await fixture.fail(.completion, with: RegistryQueryError("Unexpected second preview"))
             await fixture.handleTriageWrites { [weak window] _, id in
-                let enabled = await window?.abandonAction(for: id)?.enabled
-                #expect(enabled == false)
+                await MainActor.run {
+                    let action = window?.abandonAction(for: id)
+                    #expect(action?.enabled == false)
+                    #expect(action?.help == "Another triage action is in progress.")
+                }
             }
             await window.answer(question, with: nil)
             let writes = await fixture.triageWrites
@@ -1187,6 +1213,44 @@ struct WorkDesktopNavigationTests {
             #expect(writes.allSatisfy { $0.action == "abandon" })
             #expect(!window.canUndoTriage)
             #expect(window.notices.current == nil)
+        }
+    }
+
+    @Test(arguments: [nil, ServerError(code: "conflict", failure: .sentence("Write refused"), data: .null),
+                      WorkDesktopNavigationTests.openChildren])
+    func abandonBatchReportsRetainedWorkEvenWhenAnotherWriteFails(failure: ServerError?) async throws {
+        try await withLiveFixture { window, fixture in
+            let tree = window.store.projection
+            let first = try #require(tree.catalog.first { $0.work.shortName == "fixture-4" }?.id)
+            let second = try #require(tree.catalog.first { $0.work.shortName == "fixture-5" }?.id)
+            window.setScope(tree.scopeParent(of: first))
+            let ordered = window.sidebarEntries.map(\.id)
+            for id in [first, second] {
+                window.selectSidebarWork(id, ordered: ordered, extending: false, toggling: true)
+            }
+            await fixture.setRetainedAbandon(for: [second])
+            await fixture.handleTriageWrites { _, work in
+                if work == first, let failure { throw failure }
+            }
+            await window.triage(.abandon, works: window.sidebarSelection)
+            await window.answer(try #require(window.asking), with: nil)
+            #expect(window.sidebarSelection == (failure == nil ? [] : [first]))
+            #expect(window.notices.event?.text == "fixture-5 is canceled, but cleanup didn’t finish. Its checkout, branch or PR may remain.")
+            #expect(!window.canUndoTriage)
+        }
+    }
+
+    @Test func abandonBatchCountsOnlyRetainedWork() async throws {
+        try await withLiveFixture { window, fixture in
+            let works = window.store.projection.catalog.filter {
+                ["fixture-4", "fixture-5", "fixture-6"].contains($0.work.shortName)
+            }
+            await fixture.setRetainedAbandon(for: works.prefix(2).map(\.id))
+            await window.triage(.abandon, works: works.map(\.id))
+            await window.answer(try #require(window.asking), with: nil)
+            #expect(await fixture.triageWrites.count == 3)
+            #expect(window.notices.posted == 1)
+            #expect(window.notices.event?.text == "Canceled, but cleanup didn’t finish for 2 Work. Checkouts, branches or PRs may remain.")
         }
     }
 

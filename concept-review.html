@@ -1153,145 +1153,265 @@ button.lf-mark-number {
 <main class="lf-page">
 <h1>Concept review: slug migration order outside a full checkout (LOO-1026)</h1>
 
-<p>Area: how a build learns the order <code>origin/main</code> merged its slug migrations, for the three trees that have no full history: a GitHub tag archive, the CI container tarball, and a shallow clone on a QA Machine. This is a plan review; the branch has no code yet. The fixes below are already applied to <code>.lf/scratch/plan.md</code>.</p>
+<p>Area: how a build learns the order <code>origin/main</code> merged its slug migrations, for the three trees without full history: a GitHub tag archive, the CI container tarball, and a shallow clone on a QA Machine. This is a built review of the branch at <code>HEAD</code> (three commits over <code>origin/main</code>). Verdict: the code now matches the domain model in the area touched; nothing meets the bar for another pass. <code>plan.md</code> had no <code>## Review targets</code> section, so the outcome sentence and the noun inventory were the checklist.</p>
 
 <h2>Domain vs code</h2>
 
 <table>
-<thead><tr><th>Domain concept</th><th>Code today</th><th>Verdict</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Verdict</th></tr></thead>
 <tbody>
-<tr><td>Merge order: the first-parent order <code>origin/main</code> added each slug</td><td>Computed four times: <code>migration_build.rs</code>, <code>check_migrations.py::Catalog</code>, <code>test_task_installation.py::_migration_order</code>, <code>check_architecture.py</code></td><td>Mismatch. Plan now folds the three in its path into <code>Catalog</code>; <code>check_architecture.py</code> is deferred.</td></tr>
-<tr><td>Packaged snapshot of that order</td><td><code>rust/loopflow-storage/migration-order.txt</code>, 29 of 90 slugs; <code>v0.16.1</code> shipped with 29 of 52</td><td>Matches the domain, has no owner. Plan gives it one: release planning refuses a lagging tag.</td></tr>
-<tr><td>A build has history, or it has the snapshot</td><td>Three sources: full history, file, and a shallow blend of both</td><td><strong>Biggest mismatch</strong>, below.</td></tr>
-<tr><td>Unmerged slug: one <code>origin/main</code> has not added</td><td><code>merged: false</code> when absent from the order, sorted by name, refuses a release stamp</td><td>Matches, except where the shallow blend marks unlisted slugs merged.</td></tr>
-<tr><td>Container source package</td><td>Tarball writes <code>source/migration-order.txt</code> and points <code>LOOPFLOW_MIGRATION_ORDER</code> at it</td><td>Mismatch the plan already fixes: write the real path, drop the override, so CI exercises the packaged branch on every run.</td></tr>
+<tr><td>Merge order: the first-parent order <code>origin/main</code> added each slug</td><td>Rust: <code>migration_build::merged_order</code> returns <code>Option</code>, <code>None</code> for shallow or unreadable history. Python: <code>check_migrations._first_additions</code>, read by <code>Catalog</code>, <code>--write-package-order</code>, <code>check_package_order_at</code> and the container tarball.</td><td>Matches. One reader per language. <code>check_architecture.py</code> keeps a fourth copy (finding 2).</td></tr>
+<tr><td>Packaged snapshot of that order</td><td><code>rust/loopflow-storage/migration-order.txt</code>, 90 of 90 slugs. One writer (<code>--write-package-order</code>), which refuses a shallow repository.</td><td>Matches, and has an owner: <code>plan_release</code> refuses a cut whose file lags.</td></tr>
+<tr><td>A build has history, or it has the snapshot</td><td><code>build.rs</code>: override file, else full history, else the packaged file. <code>merged_order_with_packaged</code> is gone.</td><td>Matches. This was the biggest mismatch; shown below.</td></tr>
+<tr><td>Unmerged slug: one <code>origin/main</code> has not added</td><td><code>merged: false</code> when the order does not list it, sorted by name; a release stamp refuses it.</td><td>Matches. A shallow boundary can no longer mark an unlisted slug merged.</td></tr>
+<tr><td>Container source package</td><td>Tarball writes <code>source/rust/loopflow-storage/migration-order.txt</code>; both <code>LOOPFLOW_MIGRATION_ORDER</code> overrides are gone.</td><td>Matches. Every <code>task-installation</code> run now compiles through the packaged-file branch.</td></tr>
+<tr><td>Source root of a build</td><td>Both build scripts look for <code>.git</code> at <code>manifest/../..</code> only.</td><td>Matches. An archive extracted inside another repository reads its own file.</td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: a shallow clone invents merge order</h2>
+<h2>Biggest mismatch, now closed: a shallow clone invented merge order</h2>
 
-<p>In a shallow repository <code>git log --diff-filter=A</code> reports every file in the boundary commit as added, in path order. Probe on a depth-1 clone of <code>main</code>:</p>
-
-<pre>$ git clone --depth=1 --branch main file://…/loopflow s &amp;&amp; cd s
-$ git log origin/main --first-parent --diff-filter=A --reverse --name-only --format= -- …/migrations | grep -v '/[0-9]' | wc -l
-90
-$ … | sort -c &amp;&amp; echo ALPHABETICAL
-ALPHABETICAL</pre>
-
-<p>The original plan kept <code>merged_order_with_packaged</code>, which seeds from the file and appends that list. Every slug the file lacks lands after the seed in alphabetical order and is then marked <code>merged: true</code>. With the file 61 slugs behind, that either fails to apply (what QA hit on <code>graph_process_task</code>) or applies in a made-up order that passes the <code>LOOPFLOW_RELEASE_TAG</code> unmerged check. When <code>origin/main</code> is absent the same function returns an empty order and ignores the file.</p>
+<p>In a shallow repository <code>git log --diff-filter=A</code> reports every file in the boundary commit as added, in path order. The old code seeded from the file and appended that list, marking the tail merged. The file was 61 slugs behind, so the tail was 61 slugs in alphabetical order that passed the release-stamp check or failed to apply.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p><strong>Today: three sources, one of them a blend</strong></p>
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/migration_build.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/migration_build.rs</span><span class="lf-codeblock-range">:108-125</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="108"><td class="lf-ln lf-ln-single">108</td><td>pub fn merged_order_with_packaged(</td></tr>
-<tr class="lf-code-row" data-line="109"><td class="lf-ln lf-ln-single">109</td><td>    git_root: &amp;Path,</td></tr>
-<tr class="lf-code-row" data-line="110"><td class="lf-ln lf-ln-single">110</td><td>    directory: &amp;Path,</td></tr>
-<tr class="lf-code-row" data-line="111"><td class="lf-ln lf-ln-single">111</td><td>    packaged: &amp;[String],</td></tr>
-<tr class="lf-code-row" data-line="112"><td class="lf-ln lf-ln-single">112</td><td>) -&gt; Vec&lt;String&gt; {</td></tr>
-<tr class="lf-code-row" data-line="113"><td class="lf-ln lf-ln-single">113</td><td>    let Ok(relative) = directory.strip_prefix(git_root) else {</td></tr>
-<tr class="lf-code-row" data-line="114"><td class="lf-ln lf-ln-single">114</td><td>        return Vec::new();</td></tr>
-<tr class="lf-code-row" data-line="115"><td class="lf-ln lf-ln-single">115</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="116"><td class="lf-ln lf-ln-single">116</td><td>    let directories = migration_directories(relative);</td></tr>
-<tr class="lf-code-row" data-line="117"><td class="lf-ln lf-ln-single">117</td><td>    let shallow = Command::new(&quot;git&quot;)</td></tr>
-<tr class="lf-code-row" data-line="118"><td class="lf-ln lf-ln-single">118</td><td>        .args([&quot;rev-parse&quot;, &quot;--is-shallow-repository&quot;])</td></tr>
-<tr class="lf-code-row" data-line="119"><td class="lf-ln lf-ln-single">119</td><td>        .current_dir(git_root)</td></tr>
-<tr class="lf-code-row" data-line="120"><td class="lf-ln lf-ln-single">120</td><td>        .output()</td></tr>
-<tr class="lf-code-row" data-line="121"><td class="lf-ln lf-ln-single">121</td><td>        .is_ok_and(|output| String::from_utf8_lossy(&amp;output.stdout).trim() == &quot;true&quot;);</td></tr>
-<tr class="lf-code-row" data-line="122"><td class="lf-ln lf-ln-single">122</td><td>    if shallow &amp;&amp; packaged.is_empty() {</td></tr>
-<tr class="lf-code-row" data-line="123"><td class="lf-ln lf-ln-single">123</td><td>        return Vec::new();</td></tr>
-<tr class="lf-code-row" data-line="124"><td class="lf-ln lf-ln-single">124</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="125"><td class="lf-ln lf-ln-single">125</td><td>    let Ok(output) = Command::new(&quot;git&quot;)</td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/migration_build.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/migration_build.rs</span><span class="lf-codeblock-range">:147-151</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td>    let mut order: Vec&lt;String&gt; = if shallow {</td></tr>
-<tr class="lf-code-row" data-line="148"><td class="lf-ln lf-ln-single">148</td><td>        packaged.to_vec()</td></tr>
-<tr class="lf-code-row" data-line="149"><td class="lf-ln lf-ln-single">149</td><td>    } else {</td></tr>
-<tr class="lf-code-row" data-line="150"><td class="lf-ln lf-ln-single">150</td><td>        Vec::new()</td></tr>
-<tr class="lf-code-row" data-line="151"><td class="lf-ln lf-ln-single">151</td><td>    };</td></tr>
+<p><strong>origin/main: three sources, one a blend</strong></p>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/build.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/build.rs</span><span class="lf-codeblock-range">:42-83 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="42"><td class="lf-ln lf-ln-single">42</td><td>    let merged_order = match env::var_os(&quot;LOOPFLOW_MIGRATION_ORDER&quot;) {</td></tr>
+<tr class="lf-code-row" data-old-line="43"><td class="lf-ln lf-ln-single">43</td><td>        Some(path) =&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="44"><td class="lf-ln lf-ln-single">44</td><td>            println!(&quot;cargo:rerun-if-changed={}&quot;, Path::new(&amp;path).display());</td></tr>
+<tr class="lf-code-row" data-old-line="45"><td class="lf-ln lf-ln-single">45</td><td>            fs::read_to_string(&amp;path)</td></tr>
+<tr class="lf-code-row" data-old-line="46"><td class="lf-ln lf-ln-single">46</td><td>                .unwrap_or_else(|error| panic!(&quot;read LOOPFLOW_MIGRATION_ORDER: {error}&quot;))</td></tr>
+<tr class="lf-code-row" data-old-line="47"><td class="lf-ln lf-ln-single">47</td><td>                .lines()</td></tr>
+<tr class="lf-code-row" data-old-line="48"><td class="lf-ln lf-ln-single">48</td><td>                .map(str::trim)</td></tr>
+<tr class="lf-code-row" data-old-line="49"><td class="lf-ln lf-ln-single">49</td><td>                .filter(|line| !line.is_empty())</td></tr>
+<tr class="lf-code-row" data-old-line="50"><td class="lf-ln lf-ln-single">50</td><td>                .map(str::to_string)</td></tr>
+<tr class="lf-code-row" data-old-line="51"><td class="lf-ln lf-ln-single">51</td><td>                .collect()</td></tr>
+<tr class="lf-code-row" data-old-line="52"><td class="lf-ln lf-ln-single">52</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="53"><td class="lf-ln lf-ln-single">53</td><td>        None =&gt; match git_root {</td></tr>
+<tr class="lf-code-row" data-old-line="54"><td class="lf-ln lf-ln-single">54</td><td>            Some(root) =&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="55"><td class="lf-ln lf-ln-single">55</td><td>                let root = root</td></tr>
+<tr class="lf-code-row" data-old-line="56"><td class="lf-ln lf-ln-single">56</td><td>                    .canonicalize()</td></tr>
+<tr class="lf-code-row" data-old-line="57"><td class="lf-ln lf-ln-single">57</td><td>                    .expect(&quot;canonicalize Loopflow source root&quot;);</td></tr>
+<tr class="lf-code-row" data-old-line="58"><td class="lf-ln lf-ln-single">58</td><td>                let directory = directory</td></tr>
+<tr class="lf-code-row" data-old-line="59"><td class="lf-ln lf-ln-single">59</td><td>                    .canonicalize()</td></tr>
+<tr class="lf-code-row" data-old-line="60"><td class="lf-ln lf-ln-single">60</td><td>                    .expect(&quot;canonicalize migrations directory&quot;);</td></tr>
+<tr class="lf-code-row" data-old-line="61"><td class="lf-ln lf-ln-single">61</td><td>                let packaged_path = manifest_dir.join(&quot;migration-order.txt&quot;);</td></tr>
+<tr class="lf-code-row" data-old-line="62"><td class="lf-ln lf-ln-single">62</td><td>                println!(&quot;cargo:rerun-if-changed={}&quot;, packaged_path.display());</td></tr>
+<tr class="lf-code-row" data-old-line="63"><td class="lf-ln lf-ln-single">63</td><td>                let packaged: Vec&lt;String&gt; = fs::read_to_string(&amp;packaged_path)</td></tr>
+<tr class="lf-code-row" data-old-line="64"><td class="lf-ln lf-ln-single">64</td><td>                    .map(|text| {</td></tr>
+<tr class="lf-code-row" data-old-line="65"><td class="lf-ln lf-ln-single">65</td><td>                        text.lines()</td></tr>
+<tr class="lf-code-row" data-old-line="66"><td class="lf-ln lf-ln-single">66</td><td>                            .map(str::trim)</td></tr>
+<tr class="lf-code-row" data-old-line="67"><td class="lf-ln lf-ln-single">67</td><td>                            .filter(|line| !line.is_empty())</td></tr>
+<tr class="lf-code-row" data-old-line="68"><td class="lf-ln lf-ln-single">68</td><td>                            .map(str::to_string)</td></tr>
+<tr class="lf-code-row" data-old-line="69"><td class="lf-ln lf-ln-single">69</td><td>                            .collect()</td></tr>
+<tr class="lf-code-row" data-old-line="70"><td class="lf-ln lf-ln-single">70</td><td>                    })</td></tr>
+<tr class="lf-code-row" data-old-line="71"><td class="lf-ln lf-ln-single">71</td><td>                    .unwrap_or_default();</td></tr>
+<tr class="lf-code-row" data-old-line="72"><td class="lf-ln lf-ln-single">72</td><td>                migration_build::merged_order_with_packaged(&amp;root, &amp;directory, &amp;packaged)</td></tr>
+<tr class="lf-code-row" data-old-line="73"><td class="lf-ln lf-ln-single">73</td><td>            }</td></tr>
+<tr class="lf-code-row" data-old-line="74"><td class="lf-ln lf-ln-single">74</td><td>            None =&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="75"><td class="lf-ln lf-ln-single">75</td><td>                let path = manifest_dir.join(&quot;migration-order.txt&quot;);</td></tr>
+<tr class="lf-code-row" data-old-line="76"><td class="lf-ln lf-ln-single">76</td><td>                println!(&quot;cargo:rerun-if-changed={}&quot;, path.display());</td></tr>
+<tr class="lf-code-row" data-old-line="77"><td class="lf-ln lf-ln-single">77</td><td>                fs::read_to_string(path)</td></tr>
+<tr class="lf-code-row" data-old-line="78"><td class="lf-ln lf-ln-single">78</td><td>                    .expect(&quot;read packaged migration order&quot;)</td></tr>
+<tr class="lf-code-row" data-old-line="79"><td class="lf-ln lf-ln-single">79</td><td>                    .lines()</td></tr>
+<tr class="lf-code-row" data-old-line="80"><td class="lf-ln lf-ln-single">80</td><td>                    .map(str::to_string)</td></tr>
+<tr class="lf-code-row" data-old-line="81"><td class="lf-ln lf-ln-single">81</td><td>                    .collect()</td></tr>
+<tr class="lf-code-row" data-old-line="82"><td class="lf-ln lf-ln-single">82</td><td>            }</td></tr>
+<tr class="lf-code-row" data-old-line="83"><td class="lf-ln lf-ln-single">83</td><td>        },</td></tr>
 </tbody></table></div></div>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p><strong>Proposed (not written yet): two sources</strong></p>
-<pre>let merged_order = match env::var_os("LOOPFLOW_MIGRATION_ORDER") {
-    Some(path) =&gt; parse_order(&amp;read(path)),
-    None =&gt; match full_history_root {
-        // .git at manifest/../.. and not shallow
-        Some(root) =&gt; merged_order(&amp;root, &amp;directory),
-        // Git-free tree or shallow clone
-        None =&gt; parse_order(&amp;read(manifest.join("migration-order.txt"))),
-    },
-};</pre>
-<p>Slugs the file does not list are unmerged, by name. If the catalog then fails to apply, the panic names them and gives <code>git fetch --unshallow</code> or <code>LOOPFLOW_MIGRATION_ORDER</code>. <code>merged_order_with_packaged</code> is deleted.</p>
+<p><strong>HEAD: history or a file</strong></p>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/build.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/build.rs</span><span class="lf-codeblock-range">:42-68</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>    println!(&quot;cargo:rerun-if-env-changed=LOOPFLOW_MIGRATION_ORDER&quot;);</td></tr>
+<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>    let override_path = env::var_os(&quot;LOOPFLOW_MIGRATION_ORDER&quot;).map(PathBuf::from);</td></tr>
+<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>    let history = git_root</td></tr>
+<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>        .filter(|_| override_path.is_none())</td></tr>
+<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>        .and_then(|root| migration_build::merged_order(root, &amp;directory));</td></tr>
+<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>    let packaged = history.is_none() &amp;&amp; override_path.is_none();</td></tr>
+<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>    let merged_order = history.unwrap_or_else(|| {</td></tr>
+<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>        let path = override_path.unwrap_or_else(|| manifest_dir.join(&quot;migration-order.txt&quot;));</td></tr>
+<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td>        println!(&quot;cargo:rerun-if-changed={}&quot;, path.display());</td></tr>
+<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td>        let text = fs::read_to_string(&amp;path)</td></tr>
+<tr class="lf-code-row" data-line="52"><td class="lf-ln lf-ln-single">52</td><td>            .unwrap_or_else(|error| panic!(&quot;read migration order {}: {error}&quot;, path.display()));</td></tr>
+<tr class="lf-code-row" data-line="53"><td class="lf-ln lf-ln-single">53</td><td>        migration_build::parse_order(&amp;text)</td></tr>
+<tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>    });</td></tr>
+<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>    let catalog = migration_build::order_catalog(&amp;directory, &amp;merged_order)</td></tr>
+<tr class="lf-code-row" data-line="56"><td class="lf-ln lf-ln-single">56</td><td>        .unwrap_or_else(|error| panic!(&quot;order migrations: {error}&quot;));</td></tr>
+<tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td>    let unmerged: Vec&lt;_&gt; = catalog</td></tr>
+<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>        .iter()</td></tr>
+<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>        .filter(|entry| !entry.merged)</td></tr>
+<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>        .map(|entry| entry.version.clone())</td></tr>
+<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>        .collect();</td></tr>
+<tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td>    let connection = migration_build::apply_catalog(&amp;catalog)</td></tr>
+<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>        .unwrap_or_else(|error| {</td></tr>
+<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>            if packaged &amp;&amp; !unmerged.is_empty() {</td></tr>
+<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>                panic!(&quot;apply migration catalog: {error}. Packaged migration-order.txt may trail origin/main. Unlisted: {}. Run git fetch --unshallow or set LOOPFLOW_MIGRATION_ORDER to a complete order file.&quot;, unmerged.join(&quot;, &quot;));</td></tr>
+<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>            panic!(&quot;apply migration catalog: {error}&quot;);</td></tr>
+<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>        });</td></tr>
+</tbody></table></div></div>
 
   </div>
 </div>
 
 
-<p>What a person sees after the change: a depth-1 clone of a tag builds in merge order. A depth-1 clone of <code>main</code> a week after a tag reports the newer slugs as unmerged (<code>lf --version</code> says "schema work"), and if they do not apply by name the build error says which slugs and how to get real history.</p>
-
-<div class="lf-codeblock" data-path="rust/loopflow-storage/build.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/build.rs</span><span class="lf-codeblock-range">:42-84</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>    let merged_order = match env::var_os(&quot;LOOPFLOW_MIGRATION_ORDER&quot;) {</td></tr>
-<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>        Some(path) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>            println!(&quot;cargo:rerun-if-changed={}&quot;, Path::new(&amp;path).display());</td></tr>
-<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>            fs::read_to_string(&amp;path)</td></tr>
-<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>                .unwrap_or_else(|error| panic!(&quot;read LOOPFLOW_MIGRATION_ORDER: {error}&quot;))</td></tr>
-<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>                .lines()</td></tr>
-<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>                .map(str::trim)</td></tr>
-<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>                .filter(|line| !line.is_empty())</td></tr>
-<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td>                .map(str::to_string)</td></tr>
-<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td>                .collect()</td></tr>
-<tr class="lf-code-row" data-line="52"><td class="lf-ln lf-ln-single">52</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="53"><td class="lf-ln lf-ln-single">53</td><td>        None =&gt; match git_root {</td></tr>
-<tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>            Some(root) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>                let root = root</td></tr>
-<tr class="lf-code-row" data-line="56"><td class="lf-ln lf-ln-single">56</td><td>                    .canonicalize()</td></tr>
-<tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td>                    .expect(&quot;canonicalize Loopflow source root&quot;);</td></tr>
-<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>                let directory = directory</td></tr>
-<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>                    .canonicalize()</td></tr>
-<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>                    .expect(&quot;canonicalize migrations directory&quot;);</td></tr>
-<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>                let packaged_path = manifest_dir.join(&quot;migration-order.txt&quot;);</td></tr>
-<tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td>                println!(&quot;cargo:rerun-if-changed={}&quot;, packaged_path.display());</td></tr>
-<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>                let packaged: Vec&lt;String&gt; = fs::read_to_string(&amp;packaged_path)</td></tr>
-<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>                    .map(|text| {</td></tr>
-<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>                        text.lines()</td></tr>
-<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td>                            .map(str::trim)</td></tr>
-<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>                            .filter(|line| !line.is_empty())</td></tr>
-<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>                            .map(str::to_string)</td></tr>
-<tr class="lf-code-row" data-line="69"><td class="lf-ln lf-ln-single">69</td><td>                            .collect()</td></tr>
-<tr class="lf-code-row" data-line="70"><td class="lf-ln lf-ln-single">70</td><td>                    })</td></tr>
-<tr class="lf-code-row" data-line="71"><td class="lf-ln lf-ln-single">71</td><td>                    .unwrap_or_default();</td></tr>
-<tr class="lf-code-row" data-line="72"><td class="lf-ln lf-ln-single">72</td><td>                migration_build::merged_order_with_packaged(&amp;root, &amp;directory, &amp;packaged)</td></tr>
-<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>            None =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="75"><td class="lf-ln lf-ln-single">75</td><td>                let path = manifest_dir.join(&quot;migration-order.txt&quot;);</td></tr>
-<tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>                println!(&quot;cargo:rerun-if-changed={}&quot;, path.display());</td></tr>
-<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>                fs::read_to_string(path)</td></tr>
-<tr class="lf-code-row" data-line="78"><td class="lf-ln lf-ln-single">78</td><td>                    .expect(&quot;read packaged migration order&quot;)</td></tr>
-<tr class="lf-code-row" data-line="79"><td class="lf-ln lf-ln-single">79</td><td>                    .lines()</td></tr>
-<tr class="lf-code-row" data-line="80"><td class="lf-ln lf-ln-single">80</td><td>                    .map(str::to_string)</td></tr>
-<tr class="lf-code-row" data-line="81"><td class="lf-ln lf-ln-single">81</td><td>                    .collect()</td></tr>
-<tr class="lf-code-row" data-line="82"><td class="lf-ln lf-ln-single">82</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="83"><td class="lf-ln lf-ln-single">83</td><td>        },</td></tr>
-<tr class="lf-code-row" data-line="84"><td class="lf-ln lf-ln-single">84</td><td>    };</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/migration_build.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/migration_build.rs</span><span class="lf-codeblock-range">:97-160</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -94,35 +94,28 @@ pub fn render_catalog(catalog: &amp;[CatalogEntry]) -&gt; Result&lt;String, String&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="97"><td class="lf-ln lf-ln-old">97</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// Slugs in the order `origin/main`&#39;s first-parent history added them under</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="98"><td class="lf-ln lf-ln-old">98</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// `directory`, or an empty list when the history is unavailable (no Git, no</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="99"><td class="lf-ln lf-ln-old">99</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// `origin/main`, a shallow clone): every slug migration is then unmerged.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="100"><td class="lf-ln lf-ln-old">100</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>#[allow(dead_code)] // Exercised by library unit tests; build.rs uses merged_order_with_packaged.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="101"><td class="lf-ln lf-ln-old">101</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>pub fn merged_order(git_root: &amp;Path, directory: &amp;Path) -&gt; Vec&lt;String&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="102"><td class="lf-ln lf-ln-old">102</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    merged_order_with_packaged(git_root, directory, &amp;[])</td></tr>
+<tr class="lf-add lf-code-row" data-line="97"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">97</td><td class="lf-sign">+</td><td>pub fn parse_order(text: &amp;str) -&gt; Vec&lt;String&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="98"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">98</td><td class="lf-sign">+</td><td>    text.lines()</td></tr>
+<tr class="lf-add lf-code-row" data-line="99"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">99</td><td class="lf-sign">+</td><td>        .map(str::trim)</td></tr>
+<tr class="lf-add lf-code-row" data-line="100"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">100</td><td class="lf-sign">+</td><td>        .filter(|line| !line.is_empty())</td></tr>
+<tr class="lf-add lf-code-row" data-line="101"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">101</td><td class="lf-sign">+</td><td>        .map(str::to_owned)</td></tr>
+<tr class="lf-add lf-code-row" data-line="102"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">102</td><td class="lf-sign">+</td><td>        .collect()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="103" data-line="103"><td class="lf-ln lf-ln-old">103</td><td class="lf-ln lf-ln-new">103</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="104" data-line="104"><td class="lf-ln lf-ln-old">104</td><td class="lf-ln lf-ln-new">104</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="105"><td class="lf-ln lf-ln-old">105</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// Like [`merged_order`], but in a shallow clone seeds the base order from</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="106"><td class="lf-ln lf-ln-old">106</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// `packaged` (e.g. `migration-order.txt`) before appending slugs added by</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="107"><td class="lf-ln lf-ln-old">107</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// commits available in `origin/main`.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="108"><td class="lf-ln lf-ln-old">108</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>pub fn merged_order_with_packaged(</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="109"><td class="lf-ln lf-ln-old">109</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    git_root: &amp;Path,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="110"><td class="lf-ln lf-ln-old">110</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    directory: &amp;Path,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="111"><td class="lf-ln lf-ln-old">111</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    packaged: &amp;[String],</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="112"><td class="lf-ln lf-ln-old">112</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>) -&gt; Vec&lt;String&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="113"><td class="lf-ln lf-ln-old">113</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let Ok(relative) = directory.strip_prefix(git_root) else {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="114"><td class="lf-ln lf-ln-old">114</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        return Vec::new();</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="115"><td class="lf-ln lf-ln-old">115</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="105"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">105</td><td class="lf-sign">+</td><td>/// A shallow boundary reports every surviving file as newly added in path</td></tr>
+<tr class="lf-add lf-code-row" data-line="106"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">106</td><td class="lf-sign">+</td><td>/// order. Only a complete history can establish merge order.</td></tr>
+<tr class="lf-add lf-code-row" data-line="107"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">107</td><td class="lf-sign">+</td><td>pub fn merged_order(git_root: &amp;Path, directory: &amp;Path) -&gt; Option&lt;Vec&lt;String&gt;&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="108"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">108</td><td class="lf-sign">+</td><td>    let relative = directory.strip_prefix(git_root).ok()?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="116" data-line="109"><td class="lf-ln lf-ln-old">116</td><td class="lf-ln lf-ln-new">109</td><td class="lf-sign"> </td><td>    let directories = migration_directories(relative);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="117" data-line="110"><td class="lf-ln lf-ln-old">117</td><td class="lf-ln lf-ln-new">110</td><td class="lf-sign"> </td><td>    let shallow = Command::new(&quot;git&quot;)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="118" data-line="111"><td class="lf-ln lf-ln-old">118</td><td class="lf-ln lf-ln-new">111</td><td class="lf-sign"> </td><td>        .args([&quot;rev-parse&quot;, &quot;--is-shallow-repository&quot;])</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="119" data-line="112"><td class="lf-ln lf-ln-old">119</td><td class="lf-ln lf-ln-new">112</td><td class="lf-sign"> </td><td>        .current_dir(git_root)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="120" data-line="113"><td class="lf-ln lf-ln-old">120</td><td class="lf-ln lf-ln-new">113</td><td class="lf-sign"> </td><td>        .output()</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="121"><td class="lf-ln lf-ln-old">121</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .is_ok_and(|output| String::from_utf8_lossy(&amp;output.stdout).trim() == &quot;true&quot;);</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="122"><td class="lf-ln lf-ln-old">122</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    if shallow &amp;&amp; packaged.is_empty() {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="123"><td class="lf-ln lf-ln-old">123</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        return Vec::new();</td></tr>
+<tr class="lf-add lf-code-row" data-line="114"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">114</td><td class="lf-sign">+</td><td>        .ok()?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="115"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">115</td><td class="lf-sign">+</td><td>    if !shallow.status.success() || shallow.stdout != b&quot;false\n&quot; {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Anything other than a clean <code>false</code> means no history: shallow, Git missing, or not a repository.</td></tr>
+<tr class="lf-add lf-code-row" data-line="116"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">116</td><td class="lf-sign">+</td><td>        return None;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="124" data-line="117"><td class="lf-ln lf-ln-old">124</td><td class="lf-ln lf-ln-new">117</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="125"><td class="lf-ln lf-ln-old">125</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let Ok(output) = Command::new(&quot;git&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="118"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">118</td><td class="lf-sign">+</td><td>    let output = Command::new(&quot;git&quot;)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="126" data-line="119"><td class="lf-ln lf-ln-old">126</td><td class="lf-ln lf-ln-new">119</td><td class="lf-sign"> </td><td>        .args([</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="127" data-line="120"><td class="lf-ln lf-ln-old">127</td><td class="lf-ln lf-ln-new">120</td><td class="lf-sign"> </td><td>            &quot;log&quot;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="128" data-line="121"><td class="lf-ln lf-ln-old">128</td><td class="lf-ln lf-ln-new">121</td><td class="lf-sign"> </td><td>            &quot;origin/main&quot;,</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -138,17 +131,11 @@ pub fn merged_order_with_packaged(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="138" data-line="131"><td class="lf-ln lf-ln-old">138</td><td class="lf-ln lf-ln-new">131</td><td class="lf-sign"> </td><td>        .args(&amp;directories)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="139" data-line="132"><td class="lf-ln lf-ln-old">139</td><td class="lf-ln lf-ln-new">132</td><td class="lf-sign"> </td><td>        .current_dir(git_root)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="140" data-line="133"><td class="lf-ln lf-ln-old">140</td><td class="lf-ln lf-ln-new">133</td><td class="lf-sign"> </td><td>        .output()</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="141"><td class="lf-ln lf-ln-old">141</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    else {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="142"><td class="lf-ln lf-ln-old">142</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        return Vec::new();</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="143"><td class="lf-ln lf-ln-old">143</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="134"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">134</td><td class="lf-sign">+</td><td>        .ok()?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="144" data-line="135"><td class="lf-ln lf-ln-old">144</td><td class="lf-ln lf-ln-new">135</td><td class="lf-sign"> </td><td>    if !output.status.success() {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="145"><td class="lf-ln lf-ln-old">145</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        return Vec::new();</td></tr>
+<tr class="lf-add lf-code-row" data-line="136"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">136</td><td class="lf-sign">+</td><td>        return None;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="146" data-line="137"><td class="lf-ln lf-ln-old">146</td><td class="lf-ln lf-ln-new">137</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="147"><td class="lf-ln lf-ln-old">147</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let mut order: Vec&lt;String&gt; = if shallow {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="148"><td class="lf-ln lf-ln-old">148</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        packaged.to_vec()</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="149"><td class="lf-ln lf-ln-old">149</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    } else {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="150"><td class="lf-ln lf-ln-old">150</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        Vec::new()</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="151"><td class="lf-ln lf-ln-old">151</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="138"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">138</td><td class="lf-sign">+</td><td>    let mut order = Vec::new();</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="152" data-line="139"><td class="lf-ln lf-ln-old">152</td><td class="lf-ln lf-ln-new">139</td><td class="lf-sign"> </td><td>    for line in String::from_utf8_lossy(&amp;output.stdout).lines() {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="153" data-line="140"><td class="lf-ln lf-ln-old">153</td><td class="lf-ln lf-ln-new">140</td><td class="lf-sign"> </td><td>        let path = Path::new(line);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="154" data-line="141"><td class="lf-ln lf-ln-old">154</td><td class="lf-ln lf-ln-new">141</td><td class="lf-sign"> </td><td>        if !directories</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -169,7 +156,7 @@ pub fn merged_order_with_packaged(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="169" data-line="156"><td class="lf-ln lf-ln-old">169</td><td class="lf-ln lf-ln-new">156</td><td class="lf-sign"> </td><td>            order.push(stem.to_string());</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="170" data-line="157"><td class="lf-ln lf-ln-old">170</td><td class="lf-ln lf-ln-new">157</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="171" data-line="158"><td class="lf-ln lf-ln-old">171</td><td class="lf-ln lf-ln-new">158</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="159"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">159</td><td class="lf-sign">+</td><td>    Some(order)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="173" data-line="160"><td class="lf-ln lf-ln-old">173</td><td class="lf-ln lf-ln-new">160</td><td class="lf-sign"> </td><td>}</td></tr>
 </tbody></table></div></div>
+
+<p>What a person sees: a depth-1 clone or archive of a tag builds in merge order with no override. A depth-1 clone of <code>main</code> a week after a tag reports the newer slugs as unmerged; if they do not apply by name, the build error lists them and gives <code>git fetch --unshallow</code> or <code>LOOPFLOW_MIGRATION_ORDER</code>.</p>
+
+<h2>The release side</h2>
+
+<p>The same check at three commits, run in this checkout:</p>
+
+<pre>HEAD        ok
+origin/main FAIL rust/loopflow-storage/migration-order.txt at origin/main must match the complete migration order — run uv run python scripts/check_migrations.py --write-package-order
+v0.16.1     FAIL (same message)</pre>
+
+<div class="lf-codeblock" data-path="scripts/ci_release.py"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">scripts/ci_release.py</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -19,6 +19,7 @@ from datetime import datetime</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="19" data-line="19"><td class="lf-ln lf-ln-old">19</td><td class="lf-ln lf-ln-new">19</td><td class="lf-sign"> </td><td>from pathlib import Path</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="20" data-line="20"><td class="lf-ln lf-ln-old">20</td><td class="lf-ln lf-ln-new">20</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="21" data-line="21"><td class="lf-ln lf-ln-old">21</td><td class="lf-ln lf-ln-new">21</td><td class="lf-sign"> </td><td>import boto3</td></tr>
+<tr class="lf-add lf-code-row" data-line="22"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">22</td><td class="lf-sign">+</td><td>import check_migrations</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="22" data-line="23"><td class="lf-ln lf-ln-old">22</td><td class="lf-ln lf-ln-new">23</td><td class="lf-sign"> </td><td>from bundle_version import bundle_version</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="23" data-line="24"><td class="lf-ln lf-ln-old">23</td><td class="lf-ln lf-ln-new">24</td><td class="lf-sign"> </td><td>from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="24" data-line="25"><td class="lf-ln lf-ln-old">24</td><td class="lf-ln lf-ln-new">25</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -180,6 +181,7 @@ def plan_release(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="180" data-line="181"><td class="lf-ln lf-ln-old">180</td><td class="lf-ln lf-ln-new">181</td><td class="lf-sign"> </td><td>        [&quot;git&quot;, &quot;merge-base&quot;, &quot;--is-ancestor&quot;, commit, &quot;origin/main&quot;], cwd=ROOT, check=False</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="181" data-line="182"><td class="lf-ln lf-ln-old">181</td><td class="lf-ln lf-ln-new">182</td><td class="lf-sign"> </td><td>    ).returncode:</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="182" data-line="183"><td class="lf-ln lf-ln-old">182</td><td class="lf-ln lf-ln-new">183</td><td class="lf-sign"> </td><td>        raise ValueError(f&quot;{commit} is not an ancestor of origin/main&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="184"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">184</td><td class="lf-sign">+</td><td>    check_migrations.check_package_order_at(commit, root=ROOT)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="183" data-line="185"><td class="lf-ln lf-ln-old">183</td><td class="lf-ln lf-ln-new">185</td><td class="lf-sign"> </td><td>    if not candidate:</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="184" data-line="186"><td class="lf-ln lf-ln-old">184</td><td class="lf-ln lf-ln-new">186</td><td class="lf-sign"> </td><td>        _check_new_final(final_tag, releases if promote else _releases())</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="185" data-line="187"><td class="lf-ln lf-ln-old">185</td><td class="lf-ln lf-ln-new">187</td><td class="lf-sign"> </td><td>        _read_release_notes(final_tag)</td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path="scripts/check_migrations.py"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">scripts/check_migrations.py</span><span class="lf-codeblock-range">:598-613</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="598"><td class="lf-ln lf-ln-single">598</td><td>REFRESH = &quot;uv run python scripts/check_migrations.py --write-package-order&quot;</td></tr>
+<tr class="lf-code-row" data-line="599"><td class="lf-ln lf-ln-single">599</td><td></td></tr>
+<tr class="lf-code-row" data-line="600"><td class="lf-ln lf-ln-single">600</td><td></td></tr>
+<tr class="lf-code-row" data-line="601"><td class="lf-ln lf-ln-single">601</td><td>def check_package_order_at(commit: str, root: Path) -&gt; None:</td></tr>
+<tr class="lf-code-row" data-line="602"><td class="lf-ln lf-ln-single">602</td><td>    &quot;&quot;&quot;Validate the selected release tree independently of the dispatch checkout.&quot;&quot;&quot;</td></tr>
+<tr class="lf-code-row" data-line="603"><td class="lf-ln lf-ln-single">603</td><td>    names = [Path(path).name for path in _migration_paths(root, commit)]</td></tr>
+<tr class="lf-code-row" data-line="604"><td class="lf-ln lf-ln-single">604</td><td>    if not any(SLUG.match(name) for name in names):</td></tr>
+<tr class="lf-code-row" data-line="605"><td class="lf-ln lf-ln-single">605</td><td>        return</td></tr>
+<tr class="lf-code-row" data-line="606"><td class="lf-ln lf-ln-single">606</td><td>    expected = _ordered_slugs(names, _first_additions(root, commit))</td></tr>
+<tr class="lf-code-row" data-line="607"><td class="lf-ln lf-ln-single">607</td><td>    snapshot = subprocess.run(</td></tr>
+<tr class="lf-code-row" data-line="608"><td class="lf-ln lf-ln-single">608</td><td>        [&quot;git&quot;, &quot;show&quot;, f&quot;{commit}:{PACKAGE_ORDER}&quot;], cwd=root, capture_output=True, text=True</td></tr>
+<tr class="lf-code-row" data-line="609"><td class="lf-ln lf-ln-single">609</td><td>    )</td></tr>
+<tr class="lf-code-row" data-line="610"><td class="lf-ln lf-ln-single">610</td><td>    if snapshot.returncode or snapshot.stdout.splitlines() != expected:</td></tr>
+<tr class="lf-code-row" data-line="611"><td class="lf-ln lf-ln-single">611</td><td>        raise ValueError(</td></tr>
+<tr class="lf-code-row" data-line="612"><td class="lf-ln lf-ln-single">612</td><td>            f&quot;{PACKAGE_ORDER} at {commit} must match the complete migration order — run {REFRESH}&quot;</td></tr>
+<tr class="lf-code-row" data-line="613"><td class="lf-ln lf-ln-single">613</td><td>        )</td></tr>
+</tbody></table></div></div>
+
+<p>Ordinary CI only asks that the file is a prefix of the order, so migration PRs never touch it. That makes a refresh PR a standing step before nearly every cut (42 slugs merged in the last 30 days). <code>release/README.md</code> documents it, and the <code>plan</code> job fails in minutes with the command to run.</p>
 
 <h2>Findings</h2>
 
+<p>None blocks this outcome. All sit in <code>## Deferred findings</code> for <code>ship-review</code>.</p>
+
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. Shallow checkouts read the file only</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">1. Without origin/main, Python and Rust disagree</span>
+    <span class="lf-decision-rec">Recommended: Defer</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> Applied to the plan: two order sources, <code>merged_order_with_packaged</code> deleted, a named failure for unlisted slugs, and a depth-1 test where a file missing its last slug reports that slug unmerged. Reversible; a deepened-but-shallow clone loses recent real additions until <code>git fetch --unshallow</code>. Recorded in <code>questions.md</code>.</p>
+<p><em>Separate outcome, about half an hour.</em> In a full clone with no <code>origin/main</code> ref, <code>build.rs</code> reads the packaged file; <code>Catalog.of_checkout</code> ignores it and orders every slug by name. The container tarball would then carry an alphabetical file that marks all 90 slugs merged, and the build fails on <code>clear_confirmed_tracker_action_errors</code> with a plain SQLite error. No real case found: CI checks out with <code>fetch-depth: 0</code> and every lf Workspace has the ref. The simplest fix is to raise, as the shallow case already does.</p>
+<div class="lf-codeblock" data-path="scripts/check_migrations.py"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">scripts/check_migrations.py</span><span class="lf-codeblock-range">:369-376</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="369"><td class="lf-ln lf-ln-single">369</td><td>    @classmethod</td></tr>
+<tr class="lf-code-row" data-line="370"><td class="lf-ln lf-ln-single">370</td><td>    def of_checkout(cls, root: Path, ref: str = &quot;origin/main&quot;) -&gt; Catalog:</td></tr>
+<tr class="lf-code-row" data-line="371"><td class="lf-ln lf-ln-single">371</td><td>        files = {p.name: p.read_bytes() for p in (root / MIGRATION_DIRECTORIES[-1]).glob(&quot;*.sql&quot;)}</td></tr>
+<tr class="lf-code-row" data-line="372"><td class="lf-ln lf-ln-single">372</td><td>        if subprocess.run(</td></tr>
+<tr class="lf-code-row" data-line="373"><td class="lf-ln lf-ln-single">373</td><td>            [&quot;git&quot;, &quot;rev-parse&quot;, &quot;--verify&quot;, &quot;--quiet&quot;, ref], cwd=root, capture_output=True</td></tr>
+<tr class="lf-code-row" data-line="374"><td class="lf-ln lf-ln-single">374</td><td>        ).returncode:</td></tr>
+<tr class="lf-code-row" data-line="375"><td class="lf-ln lf-ln-single">375</td><td>            return cls(files, {})</td></tr>
+<tr class="lf-code-row" data-line="376"><td class="lf-ln lf-ln-single">376</td><td>        return cls(files, _first_additions(root, ref))</td></tr>
+</tbody></table></div></div>
 </div>
-  <div data-choice="f1" data-label="1. Shallow checkouts read the file only">
+  <div data-choice="f1" data-label="1. Without origin/main, Python and Rust disagree">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1301,75 +1421,11 @@ ALPHABETICAL</pre>
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. The outcome sentence promised more than the mechanism</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>This work.</em> The plan said shallow checkouts build with the complete order, while its own ordinary check allows the file to trail. 42 slugs merged in the last 30 days, so the file is behind within a day of any refresh. The outcome now says: complete at tags and in the container tarball; between tags, unlisted slugs are unmerged and fail by name.</p>
-</div>
-  <div data-choice="f2" data-label="2. The outcome sentence promised more than the mechanism">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f3">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">3. One Python owner for the order</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>This work.</em> <code>_migration_order</code> in <code>test_task_installation.py</code> computes the slug part of <code>Catalog.ordered()</code>. The plan now gives <code>Catalog</code> a root and ref and has the tarball, <code>--write-package-order</code> and <code>check_package_order_at</code> read it. <code>.lf/qa/installer.md</code>'s one-liner follows.</p>
-</div>
-  <div data-choice="f3" data-label="3. One Python owner for the order">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f4">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">4. No --check-package-order flag</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>This work.</em> The flag was a second entrance to a check only <code>ci_release.py plan</code> needs. Previewing is <code>--write-package-order</code> then <code>git diff --exit-code rust/loopflow-storage/migration-order.txt</code>. The ordinary rule also shrinks to one sentence: the file exists and is a prefix.</p>
-</div>
-  <div data-choice="f4" data-label="4. No --check-package-order flag">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f5">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">5. The file stays stale between tags</span>
+    <span class="lf-decision-title">2. check_architecture.py keeps its own order reader</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Separate outcome, about a day.</em> Keeping it current needs migration PRs to append their own slug (the plan rejects this: merge-queue conflicts at about 1.4 migration PRs a day) or a job that opens a refresh PR after each migration merge. Worth doing only if mid-cycle shallow builds of <code>main</code> matter; QA can deepen today.</p>
-</div>
-  <div data-choice="f5" data-label="5. The file stays stale between tags">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f6">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">6. check_architecture.py repeats the shallow blend</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>Separate outcome, about an hour.</em> <code>scripts/check_architecture.py</code> lines 440–475 seed from the file and append the same fabricated additions for its schema replay.</p>
+<p><em>Separate outcome, about an hour.</em> It still seeds from the file and appends boundary additions. The resulting order equals what <code>build.rs</code> now produces (file, then the rest by name), so the damage is duplication, not a wrong replay. Its CI job has full history. Point it at <code>check_migrations.Catalog</code>.</p>
 <div class="lf-codeblock" data-path="scripts/check_architecture.py"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">scripts/check_architecture.py</span><span class="lf-codeblock-range">:469-480</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="469"><td class="lf-ln lf-ln-single">469</td><td>    merged: list[str] = []</td></tr>
 <tr class="lf-code-row" data-line="470"><td class="lf-ln lf-ln-single">470</td><td>    packaged = root / &quot;rust/loopflow-storage/migration-order.txt&quot;</td></tr>
@@ -1385,7 +1441,23 @@ ALPHABETICAL</pre>
 <tr class="lf-code-row" data-line="480"><td class="lf-ln lf-ln-single">480</td><td>                merged.append(name)</td></tr>
 </tbody></table></div></div>
 </div>
-  <div data-choice="f6" data-label="6. check_architecture.py repeats the shallow blend">
+  <div data-choice="f2" data-label="2. check_architecture.py keeps its own order reader">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="f3">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">3. The file stays stale between tags</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
+  </div>
+  <div class="lf-decision-body">
+<p><em>Separate outcome, about a day.</em> Unchanged from the plan review. Keeping it current needs migration PRs to append their own slug (rejected: merge-queue conflicts at about 1.4 migration PRs a day) or a job that opens a refresh PR after each migration merge. It would also remove the refresh step before each cut. Worth doing if that step or mid-cycle shallow builds start to cost.</p>
+</div>
+  <div data-choice="f3" data-label="3. The file stays stale between tags">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1395,12 +1467,14 @@ ALPHABETICAL</pre>
 
 <h2>Notes</h2>
 <ul>
-<li>A refresh PR can lose a merge-queue race to a migration PR; the cut then needs one more refresh. Cost is one extra PR; the plan records it for <code>release/README.md</code>.</li>
-<li>Tag archives are the only published source package. If they stop mattering, the file and the release-plan check could both go, leaving the container tarball as sole writer. A challenge to a kept constraint, not a recommendation.</li>
+<li>The packaged-order panic suggests <code>git fetch --unshallow</code> even when the cause is a full clone missing <code>origin/main</code>, where <code>git fetch origin main</code> is the remedy. Wording only.</li>
+<li>A refresh PR can lose a merge-queue race to a migration PR; the cut then needs one more refresh. <code>release/README.md</code> says so.</li>
+<li>Tag archives are the only published source package. If they stop mattering, the file and the release-plan check could go, leaving the container tarball as sole writer. A challenge to a kept constraint, not a recommendation.</li>
+<li>Not run here, left to QA and CI: the stamped <code>git archive</code> build of <code>lf</code> from the plan's demo, and the Docker installation proofs.</li>
 <li>Nothing here is irreversible: no schema, wire shape or published artifact changes.</li>
 </ul>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1026"},"steer":{"kind":"work","work_id":"task_53936152f0b044799fd78298bc8593c1"},"operations":[],"images":[],"base":"a23d6370bfea59dd0344d8ae86e29db02a3c135c","head":"a23d6370b","path":".lf/scratch/concept-review.html","build_id":"ce3b508e4db93f96","controls":[{"kind":"choice","id":"f1","label":"1. Shallow checkouts read the file only","reference":"`.lf/scratch/concept-review.html` § 1. Shallow checkouts read the file only: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. The outcome sentence promised more than the mechanism","reference":"`.lf/scratch/concept-review.html` § 2. The outcome sentence promised more than the mechanism: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. One Python owner for the order","reference":"`.lf/scratch/concept-review.html` § 3. One Python owner for the order: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. No --check-package-order flag","reference":"`.lf/scratch/concept-review.html` § 4. No --check-package-order flag: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. The file stays stale between tags","reference":"`.lf/scratch/concept-review.html` § 5. The file stays stale between tags: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"6. check_architecture.py repeats the shallow blend","reference":"`.lf/scratch/concept-review.html` § 6. check_architecture.py repeats the shallow blend: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":65,"min_revision":65}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1026"},"steer":{"kind":"work","work_id":"task_53936152f0b044799fd78298bc8593c1"},"operations":[],"images":[],"base":"a23d6370bfea59dd0344d8ae86e29db02a3c135c","head":"56891b77d","path":".lf/scratch/concept-review.html","build_id":"9bf9fa68e939c960","controls":[{"kind":"choice","id":"f1","label":"1. Without origin/main, Python and Rust disagree","reference":"`.lf/scratch/concept-review.html` § 1. Without origin/main, Python and Rust disagree: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. check_architecture.py keeps its own order reader","reference":"`.lf/scratch/concept-review.html` § 2. check_architecture.py keeps its own order reader: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. The file stays stale between tags","reference":"`.lf/scratch/concept-review.html` § 3. The file stays stale between tags: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":65,"min_revision":65}}</script>
 <script>
 (function () {
   "use strict";

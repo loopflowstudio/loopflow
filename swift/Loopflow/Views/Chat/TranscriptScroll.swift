@@ -42,21 +42,34 @@ struct TranscriptScroll {
 
         static func dismantleNSView(_ view: MarkerView, coordinator: ()) {
             // Only the stack marker has no row target.
-            guard view.target == nil, let scroll = view.enclosingScrollView else { return }
-            view.model?.prepareChatRestore(in: scroll, leaving: view.windowID)
+            guard view.target == nil, let model = view.model, let scroll = view.enclosingScrollView else { return }
+            model.holdReadingPlace(in: view.windowID) {
+                // A replacement can mount first. Only refine its hold from a
+                // pane showing that passage, never from an interim tail layout.
+                if let place = model.pendingRestore?.place {
+                    guard let row = model.timeline.rowContaining(place) else { return nil }
+                    return model.transcriptScroll.viewport(in: scroll, containing: .row(row.id))
+                }
+                return model.transcriptScroll.viewport(in: scroll)
+            }
         }
     }
 
-    func viewport(in scroll: NSScrollView) -> SessionChatModel.SavedViewport? {
+    func viewport(in scroll: NSScrollView,
+                  containing required: ChatTimelineTarget? = nil) -> SessionChatModel.SavedViewport? {
         let clip = scroll.contentView
-        // The topmost visible row has the largest distance from its top to the clip's top.
-        return markers.allObjects.lazy.compactMap { view -> SessionChatModel.SavedViewport? in
-            guard view.enclosingScrollView === scroll, let target = view.target else { return nil }
+        var found = required == nil
+        var top: SessionChatModel.SavedViewport?
+        for view in markers.allObjects {
+            guard view.enclosingScrollView === scroll, let target = view.target else { continue }
             let row = view.convert(view.bounds, to: clip)
-            guard clip.bounds.intersects(row) else { return nil }
+            guard clip.bounds.intersects(row) else { continue }
+            if target == required { found = true }
+            // The topmost visible row has the largest distance from its top to the clip's top.
             let deltaY = clip.isFlipped ? clip.bounds.minY - row.minY : row.maxY - clip.bounds.maxY
-            return .init(target: target, deltaY: deltaY)
-        }.max { $0.deltaY < $1.deltaY }
+            if deltaY > (top?.deltaY ?? -.infinity) { top = .init(target: target, deltaY: deltaY) }
+        }
+        return found ? top : nil
     }
 
     func scrollView(in window: NSWindow) -> NSScrollView? {
@@ -65,13 +78,6 @@ struct TranscriptScroll {
 }
 
 extension SessionChatModel {
-    // A quick switch can unmount the initial tail layout before a pending restore lands.
-    fileprivate func prepareChatRestore(in scroll: NSScrollView, leaving window: UUID?) {
-        guard pendingRestore == nil, let place = detachedReadingPlace,
-              !hasChat(outside: window) else { return }
-        pendingRestore = (place, transcriptScroll.viewport(in: scroll))
-    }
-
     public func terminalReadingMatch() -> ((String) -> Bool)? {
         guard let key = detachedReadingPlace,
               let row = timeline.rowContaining(key) else { return nil }
@@ -96,18 +102,13 @@ extension SessionChatModel {
         // The returning pane will join the reader in the other window on mount.
         guard !hasChat(outside: window) else { return }
         let stayedPut = tuiEntry.map { $0.offset == offset || ($0.atBottom && atBottom) } ?? false
-        if offset != nil, !stayedPut {
-            if atBottom {
-                followLatest()
-                return
-            }
-            if let text = viewport(), let key = itemMatchingViewport(text) {
-                setFollowingLatest(false)
-                pendingRestore = (key, nil)
-                return
-            }
+        guard offset != nil, !stayedPut else { return }
+        if atBottom {
+            followLatest()
+        } else if let text = viewport(), let key = itemMatchingViewport(text) {
+            setFollowingLatest(false)
+            pendingRestore = (key, nil)
         }
-        if pendingRestore == nil, let place = detachedReadingPlace { pendingRestore = (place, nil) }
     }
 
     private func itemMatchingViewport(_ text: String) -> ChatItemKey? {

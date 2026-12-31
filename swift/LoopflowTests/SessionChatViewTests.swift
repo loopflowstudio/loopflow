@@ -398,14 +398,14 @@ struct SessionChatViewTests {
     }
 
     enum ChatSwitch: CaseIterable {
-        case removed, reidentified, interrupted, terminal
+        case removed, reidentified, interrupted, terminal, uncaptured
     }
 
     @Test(arguments: ChatSwitch.allCases)
     func unmountingChatRestoresTheExactOffset(_ change: ChatSwitch) async throws {
         let model = SessionChatModel()
-        var readingPlace: ChatItemKey?
-        model.restoreReadingPlace(nil, savedAt: .distantPast) { readingPlace = $0 }
+        var reported: [ChatItemKey?] = []
+        model.restoreReadingPlace(nil, savedAt: .distantPast) { reported.append($0) }
         let rows = (1...75).map { item($0, .message(body: ChatText("Reading passage \($0)"))) }
         let fullTranscript = ChatTranscript(source: .read, turns: rows.map { turn([$0]) })
         model.apply(.available(fullTranscript))
@@ -416,10 +416,10 @@ struct SessionChatViewTests {
         try #require(model.scrollTranscript(for: .pageUp, in: window))
         try await settle(window, "earlier reading place") {
             model.lastVisibleKey != nil && model.lastVisibleKey != rows.last?.key
-                && readingPlace == model.lastVisibleKey
+                && reported.last == model.lastVisibleKey
         }
         func viewport() -> SessionChatModel.SavedViewport? {
-            model.transcriptScroll.scrollView(in: window).flatMap(model.transcriptScroll.viewport)
+            model.transcriptScroll.scrollView(in: window).flatMap { model.transcriptScroll.viewport(in: $0) }
         }
         let original = try #require(viewport())
         let place = try #require(model.lastVisibleKey)
@@ -430,6 +430,11 @@ struct SessionChatViewTests {
             if change == .terminal { model.enteredTerminal(offset: 100, atBottom: true) }
             _ = window.measureFrame { mode.chatID = nil }
             try #require(model.transcriptScroll.scrollView(in: window) == nil)
+            if change == .uncaptured {
+                // Closing a Work window can detach the scroll view before dismantle.
+                model.pendingRestore = nil
+                reported.removeAll()
+            }
             if change == .interrupted {
                 // The saved row arrives on an earlier page after this mount leaves.
                 let latest = try #require(rows.last)
@@ -452,12 +457,32 @@ struct SessionChatViewTests {
             }
             mode.chatID = 0
         }
-        try await settle(window, "exact detached Chat offset \(original)", showing: {
-            "Restored viewport \(String(describing: viewport()))"
-        }) {
-            guard let current = viewport(),
-                  model.transcriptScroll.scrollView(in: window) !== scroll else { return false }
-            return current.target == original.target && abs(current.deltaY - original.deltaY) <= 0.5
+        if change == .uncaptured {
+            let passage = "Reading passage \(place.recordLocator)"
+            try await settle(window, "reopened Chat showing \(passage)", showing: {
+                "Reports \(reported), viewport \(String(describing: viewport())), visible \(String(describing: model.lastVisibleKey))"
+            }) {
+                guard let reopened = model.transcriptScroll.scrollView(in: window) else { return false }
+                return model.pendingRestore == nil && model.lastVisibleKey == place
+                    && messageIsVisible(passage, in: reopened) && !messageIsVisible("Reading passage 75", in: reopened)
+            }
+            let reply = item(76, .message(body: ChatText("New reply")))
+            _ = window.measureFrame {
+                model.apply(.available(ChatTranscript(source: .read, turns: fullTranscript.turns + [turn([reply])])))
+            }
+            let reopened = try #require(model.transcriptScroll.scrollView(in: window))
+            #expect(messageIsVisible(passage, in: reopened))
+            #expect(model.lastVisibleKey == place)
+            #expect(reported.last == place)
+            #expect(reported.allSatisfy { $0 == place })
+        } else {
+            try await settle(window, "exact detached Chat offset \(original)", showing: {
+                "Restored viewport \(String(describing: viewport()))"
+            }) {
+                guard let current = viewport(),
+                      model.transcriptScroll.scrollView(in: window) !== scroll else { return false }
+                return current.target == original.target && abs(current.deltaY - original.deltaY) <= 0.5
+            }
         }
         #expect(!model.isFollowingLatest)
         #expect(model.lastSeenKey == place)

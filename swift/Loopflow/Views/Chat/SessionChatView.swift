@@ -265,6 +265,7 @@ public struct SessionChatView: View {
         .chatReadingShortcuts(model: model)
         .onChange(of: windowID, initial: true) {
             joining = model.joinTarget(in: windowID) != nil
+            model.holdReadingPlace(in: windowID)
         }
         .onChange(of: activity, initial: true) { _, activity in model.activity = activity }
         .onChange(of: liveTailEnabled, initial: true) { _, enabled in model.liveTailEnabled = enabled }
@@ -426,12 +427,24 @@ public struct SessionChatView: View {
         let diffs = turnDiffs
         let targets = timeline.scrollTargets(diffs, hasOlder: hasOlder, includePages: pages != nil)
         // Wait for the initial bottom layout before asking the lazy stack to jump.
-        let viewport = model.pendingRestore?.viewport
+        let restore = model.pendingRestore
         let join = joining ? model.joinTarget(in: windowID) : nil
-        let waitingForLayout = (viewport != nil || join != nil) && visible.targets.isEmpty
+        let waitingForLayout = (restore != nil || join != nil) && visible.targets.isEmpty
         let target = waitingForLayout ? nil : (model.continuityScrollTarget ?? join)
-        let saved = viewport.flatMap { targets.contains($0.target) ? $0 : nil }
-        let materialize = saved.flatMap { visible.targets.contains($0.target) ? nil : $0.target }
+        let saved = restore?.viewport.flatMap { targets.contains($0.target) ? $0 : nil }
+        let passage = restore != nil && saved == nil
+        let materialize: ChatTimelineTarget?
+        if let saved {
+            materialize = visible.targets.contains(saved.target) ? nil : saved.target
+        } else if passage, let target {
+            // A page-up can leave the passage peeking out at the top of the tail.
+            // Align it at the bottom unless the start of history limits scrolling.
+            let row = ChatTimelineTarget.row(target)
+            let atStart = visible.targets.first == targets.first && visible.targets.contains(row)
+            materialize = atStart || visible.targets.last == row ? nil : row
+        } else {
+            materialize = nil
+        }
         return ScrollView {
             let commands = actions.commands()
             let copyShortcut = commands.first { $0.id == "chat-copy-turn" }?.keys
@@ -509,7 +522,7 @@ public struct SessionChatView: View {
         }
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         // Keep the binding aligned with the requested edge until the row lands.
-        .scrollPosition($position, anchor: joining ? .bottom : .top)
+        .scrollPosition($position, anchor: joining || passage ? .bottom : .top)
         .onScrollTargetVisibilityChange(idType: ChatTimelineTarget.self, threshold: 0.01) {
             visible.targets = $0
         }
@@ -534,17 +547,14 @@ public struct SessionChatView: View {
             }
             guard target == model.continuityScrollTarget else { return }
             joining = false
-            // Let the lazy stack lay out the saved card before measuring it.
+            // Keep the saved place authoritative until its row is visible.
             if case .item = target, let materialize {
-                position.scrollTo(id: materialize, anchor: .top)
+                position.scrollTo(id: materialize, anchor: passage ? .bottom : .top)
                 return
             }
             model.followContinuity(to: target)
             if case .item = target {
                 restoredViewport = saved
-                if saved == nil {
-                    position.scrollTo(id: ChatTimelineTarget.row(target), anchor: .bottom)
-                }
             } else {
                 position.scrollTo(id: ChatTimelineTarget.row(target), anchor: .top)
             }

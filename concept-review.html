@@ -1155,149 +1155,232 @@ button.lf-mark-number {
 
 <p>Area: the Notice — the one transient sentence at the bottom of a Desktop window or over the iPhone Work list —
 for one person completing, pausing and editing Work from a Mac at the 840 pt minimum Work window and from an iPhone.
-This is a plan review: <code>HEAD</code> is still the base commit, so every excerpt below is code as it stands today
-and every change is proposed.</p>
+This is a built review of <code>50fcc9cb2e</code> (four commits over <code>main</code>).</p>
 
-<p><strong>Verdict.</strong> The plan's two deletions are the right concept: a Notice is one thing, and whether it
-carries a diagnostic should change neither how long it can be read nor how much of it shows. Three things in the plan
-were off and are now fixed in <code>.lf/scratch/plan.md</code>: the 20 pt Desktop inset was about to get a second
-owner behind a new <code>#if</code>, the user doc that describes the hold was not in the plan, and the new capture was
-placed in the always-run test where it proves nothing about wrapping. One finding sits outside this Task: Desktop
-shows a refusal that tells you to pass a CLI flag.</p>
+<p><strong>Verdict: advance.</strong> The code now says what the domain says: a Notice is one thing, and carrying a
+diagnostic changes neither how long it can be read nor how much of it shows. Both forks are gone, the Desktop 20 pt
+inset has one owner, and no new predicate, flag or <code>#if</code> replaced them. Nothing found meets the bar for
+another pass. One mismatch remains outside this Task: the sentence Desktop now shows in full tells you to pass a CLI
+flag.</p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
-  <thead><tr><th>Domain concept</th><th>Code today</th><th>After the plan</th></tr></thead>
+  <thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Aligned?</th></tr></thead>
   <tbody>
     <tr>
       <td>A Notice stays while someone is reading it</td>
-      <td><code>NoticeCenter.held</code> is already about the event, not the diagnostic. Only the binding in
-        <code>NoticeHold</code> asks <code>notice.machine != nil</code>, twice.</td>
-      <td>Matches. Both guards go; <code>NoticeHold</code> on macOS is one line.</td>
+      <td><code>NoticeHold</code> takes only the Notice ID and the center; it cannot ask about a diagnostic any more.
+        <code>NoticeCenter.setHeld</code> still ignores anything that is not the current event.</td>
+      <td>Yes</td>
     </tr>
     <tr>
       <td>A Notice shows up to three lines of its sentence</td>
-      <td>iPhone 3 lines; Desktop 1 line, or 2 when a diagnostic is present. A refusal with no diagnostic gets the
-        least room on the device with the longest titles.</td>
-      <td>Matches. One <code>.lineLimit(3)</code>.</td>
+      <td>One <code>.lineLimit(3)</code> for the message, one for the diagnostic, on both devices.</td>
+      <td>Yes</td>
+    </tr>
+    <tr>
+      <td>The action stays whole beside a wrapped sentence</td>
+      <td><code>.layoutPriority(1)</code> moved out of the iOS branch. The remaining <code>#if</code> there is button
+        styling only.</td>
+      <td>Yes</td>
     </tr>
     <tr>
       <td>A Desktop Notice sits 20 pt inside its window</td>
-      <td>Owned by the child panel (<code>bounds.width - Spacing.xl * 2</code>). The inline fallback, shown until
-        the panel attaches and in every offscreen capture, has no inset.</td>
-      <td>Was a mismatch in the plan (second owner in <code>Notice.swift</code> behind a new <code>#if os(macOS)</code>).
-        Fixed: the inset moves next to the panel's, in the macOS <code>NoticePresentation</code>.</td>
+      <td>The macOS <code>NoticePresentation</code> pads the inline fallback; the panel budget
+        (<code>bounds.width - Spacing.xl * 2</code>) is in the same file. <code>Notice.swift</code> has no macOS fork.</td>
+      <td>Yes</td>
     </tr>
     <tr>
       <td>The six seconds restart when a hold ends</td>
-      <td><code>posted</code> counts posts <em>and</em> releases; the name only says the first.</td>
-      <td>Unchanged. Note only.</td>
+      <td><code>posted</code> counts posts and releases; the name says only the first.</td>
+      <td>Name only (note)</td>
     </tr>
     <tr>
       <td>Completing a parent asks what happens to its open children</td>
-      <td>iPhone asks (<code>TaskChildPolicy.question</code>). Desktop sends <code>children: nil</code> and shows
-        the storage refusal, CLI flags included.</td>
-      <td>Unchanged by this Task; see finding 4.</td>
+      <td>iPhone asks. Desktop sends <code>children: nil</code> and shows storage's refusal, CLI flags included.</td>
+      <td>No — separate outcome</td>
     </tr>
   </tbody>
 </table>
 
-<h2>Biggest mismatch: who owns the Desktop inset</h2>
+<h2>Review targets</h2>
 
-<p>The plan deleted two platform forks from <code>NoticePill</code> and then added a third to
-<code>NoticeView.inline</code>. The reason is sound — without it the inline fallback renders the pill flush to the
-window edges with 812 pt of text room instead of the panel's 772 pt, so a capture would not show what a person sees.
-The placement is what's wrong: the number would live in two files.</p>
+<p><code>plan.md</code> carried no <code>## Review targets</code> section into this pass. The three fixes the
+plan-stage review applied are all in the code:</p>
+
+<ul>
+  <li><strong>One owner for the inset — met.</strong> See the hunk below.</li>
+  <li><strong>The doc no longer ties the hold to diagnostics — met.</strong> <code>docs/surfaces.md</code> now
+    introduces the hold for any Notice and keeps Copy with the diagnostic.</li>
+  <li><strong>Capture on request — met.</strong> <code>work-notice-refusal</code> is in <code>Surface.all</code>,
+    not <code>Surface.detailed</code>.</li>
+</ul>
+
+<h2>Biggest mismatch, now closed: a plain refusal got the least room</h2>
+
+<p>Same Work window, 840 × 560, same refused completion. Before, a refusal without a diagnostic got one line on the
+device with the longest sentences, and could not be paused. After, it wraps and holds like every other Notice.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p><strong>Plan as written</strong> — a new fork in the shared file:</p>
-    <pre><code>// Notice.swift, NoticeView.inline
-pill
-    .shadow(color: palette.shadow, radius: 8, y: 2)
-    .padding(.bottom, Spacing.xl)
-    #if os(macOS)
-    .padding(.horizontal, Spacing.xl)
-    #endif</code></pre>
-    <p>and, 120 lines away in another file, the same budget:</p>
-    <div class="lf-codeblock" data-path="swift/Loopflow/Services/NoticePresentation.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/NoticePresentation.swift</span><span class="lf-codeblock-range">:117</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="117"><td class="lf-ln lf-ln-single">117</td><td>            pill.widthLimit = bounds.width - Spacing.xl * 2</td></tr>
-</tbody></table></div></div>
+    <p>One line; the reason is cut mid-ID. The pill runs to the window edges because the inline fallback had no inset.</p>
+    <img width="1680" height="1120" data-lf-src="screenshots/concept-before-light.png"  alt="Before: the refusal Notice is clipped to one line ending in an ellipsis inside the ID, and the pill touches the window edges">
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p><strong>Plan now</strong> — the macOS presentation owns both, in the file that is already macOS-only:</p>
-    <pre><code>// NoticePresentation.swift (macOS)
-ZStack(alignment: .bottom) {
-    if !hasWindow { content.padding(.horizontal, Spacing.xl) }
-    NoticeWindowHost(pill: pill, hasWindow: $hasWindow)
-        .allowsHitTesting(false)
-}</code></pre>
-    <p><code>Notice.swift</code> gains no <code>#if</code>. iPhone callers keep setting their own margins
-      (<code>MobileDeckView</code> pads <code>Spacing.md</code>), as today.</p>
+    <p>Two complete lines inside the 20 pt margins (capture rendered after the last code commit).</p>
+    <img width="1680" height="1120" data-lf-src="screenshots/concept-after-dark.png"  alt="After: the refusal Notice wraps to two full lines and ends with the words children abandon">
   
   </div>
 </div>
 
 
-<p>What this capture does and does not prove: an offscreen capture has no visible parent window, so it always renders
-the inline fallback, never the panel. With the inset in place it reproduces the panel's width by construction.
-The panel's own sizing — <code>NSHostingView.intrinsicContentSize</code> with <code>widthLimit</code> — is proved by
-<code>WorkPaletteTests.noticeSize</code>, which the plan already extends to a long plain Notice. That test is the one
-that fails if wrapping breaks; the PNG is for eyes.</p>
-
-<h2>The two forks that go</h2>
-
-<div class="lf-codeblock" data-path="swift/Loopflow/Services/Notice.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/Notice.swift</span><span class="lf-codeblock-range">:189-207</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="189"><td class="lf-ln lf-ln-single">189</td><td>                Text(notice.text)</td></tr>
-<tr class="lf-code-row" data-line="190"><td class="lf-ln lf-ln-single">190</td><td>                    #if os(iOS)</td></tr>
-<tr class="lf-code-row" data-line="191"><td class="lf-ln lf-ln-single">191</td><td>                    .lineLimit(3)</td></tr>
-<tr class="lf-code-row" data-line="192"><td class="lf-ln lf-ln-single">192</td><td>                    #else</td></tr>
-<tr class="lf-code-row" data-line="193"><td class="lf-ln lf-ln-single">193</td><td>                    .lineLimit(notice.machine == nil ? 1 : 2)</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">A refusal without a diagnostic gets one line on Desktop. Becomes a shared <code>.lineLimit(3)</code>.</td></tr>
-<tr class="lf-code-row" data-line="194"><td class="lf-ln lf-ln-single">194</td><td>                    #endif</td></tr>
-<tr class="lf-code-row" data-line="195"><td class="lf-ln lf-ln-single">195</td><td>                    .accessibilityIdentifier(&quot;notice&quot;)</td></tr>
-<tr class="lf-code-row" data-line="196"><td class="lf-ln lf-ln-single">196</td><td>                if let action = notice.action {</td></tr>
-<tr class="lf-code-row" data-line="197"><td class="lf-ln lf-ln-single">197</td><td>                    Button(action.title) {</td></tr>
-<tr class="lf-code-row" data-line="198"><td class="lf-ln lf-ln-single">198</td><td>                        center.dismiss()</td></tr>
-<tr class="lf-code-row" data-line="199"><td class="lf-ln lf-ln-single">199</td><td>                        action.perform()</td></tr>
-<tr class="lf-code-row" data-line="200"><td class="lf-ln lf-ln-single">200</td><td>                    }</td></tr>
-<tr class="lf-code-row" data-line="201"><td class="lf-ln lf-ln-single">201</td><td>                    #if os(iOS)</td></tr>
-<tr class="lf-code-row" data-line="202"><td class="lf-ln lf-ln-single">202</td><td>                    .buttonStyle(LoopflowButtonStyle(.quiet))</td></tr>
-<tr class="lf-code-row" data-line="203"><td class="lf-ln lf-ln-single">203</td><td>                    .layoutPriority(1)</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">Moves out of the <code>#if</code> so a wrapped sentence never squeezes "Undo" or "Open" on Desktop either.</td></tr>
-<tr class="lf-code-row" data-line="204"><td class="lf-ln lf-ln-single">204</td><td>                    #else</td></tr>
-<tr class="lf-code-row" data-line="205"><td class="lf-ln lf-ln-single">205</td><td>                    .buttonStyle(.plain)</td></tr>
-<tr class="lf-code-row" data-line="206"><td class="lf-ln lf-ln-single">206</td><td>                    .fontWeight(.semibold)</td></tr>
-<tr class="lf-code-row" data-line="207"><td class="lf-ln lf-ln-single">207</td><td>                    .foregroundStyle(palette.success)</td></tr>
+<div class="lf-codeblock" data-path="swift/Loopflow/Services/Notice.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/Notice.swift</span><span class="lf-codeblock-range"></span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -187,11 +187,7 @@ struct NoticePill: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="187" data-line="187"><td class="lf-ln lf-ln-old">187</td><td class="lf-ln lf-ln-new">187</td><td class="lf-sign"> </td><td>        return VStack(alignment: .leading, spacing: Spacing.xs) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="188" data-line="188"><td class="lf-ln lf-ln-old">188</td><td class="lf-ln lf-ln-new">188</td><td class="lf-sign"> </td><td>            HStack(spacing: Spacing.md) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="189" data-line="189"><td class="lf-ln lf-ln-old">189</td><td class="lf-ln lf-ln-new">189</td><td class="lf-sign"> </td><td>                Text(notice.text)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="190"><td class="lf-ln lf-ln-old">190</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    #if os(iOS)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="191" data-line="190"><td class="lf-ln lf-ln-old">191</td><td class="lf-ln lf-ln-new">190</td><td class="lf-sign"> </td><td>                    .lineLimit(3)</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">The only line limit for the message. The diagnostic's own three-line cap below is unchanged.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="192"><td class="lf-ln lf-ln-old">192</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    #else</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="193"><td class="lf-ln lf-ln-old">193</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    .lineLimit(notice.machine == nil ? 1 : 2)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="194"><td class="lf-ln lf-ln-old">194</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    #endif</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="195" data-line="191"><td class="lf-ln lf-ln-old">195</td><td class="lf-ln lf-ln-new">191</td><td class="lf-sign"> </td><td>                    .accessibilityIdentifier(&quot;notice&quot;)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="196" data-line="192"><td class="lf-ln lf-ln-old">196</td><td class="lf-ln lf-ln-new">192</td><td class="lf-sign"> </td><td>                if let action = notice.action {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="197" data-line="193"><td class="lf-ln lf-ln-old">197</td><td class="lf-ln lf-ln-new">193</td><td class="lf-sign"> </td><td>                    Button(action.title) {</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -200,12 +196,12 @@ struct NoticePill: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="200" data-line="196"><td class="lf-ln lf-ln-old">200</td><td class="lf-ln lf-ln-new">196</td><td class="lf-sign"> </td><td>                    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="201" data-line="197"><td class="lf-ln lf-ln-old">201</td><td class="lf-ln lf-ln-new">197</td><td class="lf-sign"> </td><td>                    #if os(iOS)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="202" data-line="198"><td class="lf-ln lf-ln-old">202</td><td class="lf-ln lf-ln-new">198</td><td class="lf-sign"> </td><td>                    .buttonStyle(LoopflowButtonStyle(.quiet))</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="203"><td class="lf-ln lf-ln-old">203</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    .layoutPriority(1)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="204" data-line="199"><td class="lf-ln lf-ln-old">204</td><td class="lf-ln lf-ln-new">199</td><td class="lf-sign"> </td><td>                    #else</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="205" data-line="200"><td class="lf-ln lf-ln-old">205</td><td class="lf-ln lf-ln-new">200</td><td class="lf-sign"> </td><td>                    .buttonStyle(.plain)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="206" data-line="201"><td class="lf-ln lf-ln-old">206</td><td class="lf-ln lf-ln-new">201</td><td class="lf-sign"> </td><td>                    .fontWeight(.semibold)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="207" data-line="202"><td class="lf-ln lf-ln-old">207</td><td class="lf-ln lf-ln-new">202</td><td class="lf-sign"> </td><td>                    .foregroundStyle(palette.success)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="208" data-line="203"><td class="lf-ln lf-ln-old">208</td><td class="lf-ln lf-ln-new">203</td><td class="lf-sign"> </td><td>                    #endif</td></tr>
+<tr class="lf-add lf-code-row" data-line="204"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">204</td><td class="lf-sign">+</td><td>                    .layoutPriority(1)</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Shared, so "Undo" and "Open" stay whole on Desktop too.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="209" data-line="205"><td class="lf-ln lf-ln-old">209</td><td class="lf-ln lf-ln-new">205</td><td class="lf-sign"> </td><td>                    .help(action.help ?? action.title)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="210" data-line="206"><td class="lf-ln lf-ln-old">210</td><td class="lf-ln lf-ln-new">206</td><td class="lf-sign"> </td><td>                    .accessibilityIdentifier(&quot;notice-action&quot;)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="211" data-line="207"><td class="lf-ln lf-ln-old">211</td><td class="lf-ln lf-ln-new">207</td><td class="lf-sign"> </td><td>                }</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -231,7 +227,7 @@ struct NoticePill: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="231" data-line="227"><td class="lf-ln lf-ln-old">231</td><td class="lf-ln lf-ln-new">227</td><td class="lf-sign"> </td><td>        .ground(.surfaceElement, in: shape)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="232" data-line="228"><td class="lf-ln lf-ln-old">232</td><td class="lf-ln lf-ln-new">228</td><td class="lf-sign"> </td><td>        .overlay(shape.strokeBorder(palette.border, lineWidth: 1))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="233" data-line="229"><td class="lf-ln lf-ln-old">233</td><td class="lf-ln lf-ln-new">229</td><td class="lf-sign"> </td><td>        .environment(\.palette, palette) // The Desktop panel has its own hosting view.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="234"><td class="lf-ln lf-ln-old">234</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .modifier(NoticeHold(notice: notice, center: center))</td></tr>
+<tr class="lf-add lf-code-row" data-line="230"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">230</td><td class="lf-sign">+</td><td>        .modifier(NoticeHold(id: notice.id, center: center))</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Passing the ID instead of the Notice removes the possibility of asking about <code>machine</code>.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="235" data-line="231"><td class="lf-ln lf-ln-old">235</td><td class="lf-ln lf-ln-new">231</td><td class="lf-sign"> </td><td>        .onDisappear { center.setHeld(false, for: notice.id) }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="236" data-line="232"><td class="lf-ln lf-ln-old">236</td><td class="lf-ln lf-ln-new">232</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="237" data-line="233"><td class="lf-ln lf-ln-old">237</td><td class="lf-ln lf-ln-new">233</td><td class="lf-sign"> </td><td>}</td></tr>
 </tbody></table></div></div>
 
-<div class="lf-codeblock" data-path="swift/Loopflow/Services/NoticePresentation.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/NoticePresentation.swift</span><span class="lf-codeblock-range">:10-14</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="10"><td class="lf-ln lf-ln-single">10</td><td>    func body(content: Content) -&gt; some View {</td></tr>
-<tr class="lf-code-row" data-line="11"><td class="lf-ln lf-ln-single">11</td><td>        content.onHover { hovering in</td></tr>
-<tr class="lf-code-row" data-line="12"><td class="lf-ln lf-ln-single">12</td><td>            if notice.machine != nil { center.setHeld(hovering, for: notice.id) }</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2"><code>setHeld</code> already ignores anything that isn't the current event, so the guard only ever excluded plain events.</td></tr>
-<tr class="lf-code-row" data-line="13"><td class="lf-ln lf-ln-single">13</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="14"><td class="lf-ln lf-ln-single">14</td><td>    }</td></tr>
+<div class="lf-codeblock" data-path="swift/Loopflow/Services/NoticePresentation.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/NoticePresentation.swift</span><span class="lf-codeblock-range"></span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -4,13 +4,11 @@ import AppKit</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="4" data-line="4"><td class="lf-ln lf-ln-old">4</td><td class="lf-ln lf-ln-new">4</td><td class="lf-sign"> </td><td>import SwiftUI</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="5" data-line="5"><td class="lf-ln lf-ln-old">5</td><td class="lf-ln lf-ln-new">5</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="6" data-line="6"><td class="lf-ln lf-ln-old">6</td><td class="lf-ln lf-ln-new">6</td><td class="lf-sign"> </td><td>struct NoticeHold: ViewModifier {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="7"><td class="lf-ln lf-ln-old">7</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let notice: Notice</td></tr>
+<tr class="lf-add lf-code-row" data-line="7"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">7</td><td class="lf-sign">+</td><td>    let id: Notice.ID</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="8" data-line="8"><td class="lf-ln lf-ln-old">8</td><td class="lf-ln lf-ln-new">8</td><td class="lf-sign"> </td><td>    let center: NoticeCenter</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="9" data-line="9"><td class="lf-ln lf-ln-old">9</td><td class="lf-ln lf-ln-new">9</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="10" data-line="10"><td class="lf-ln lf-ln-old">10</td><td class="lf-ln lf-ln-new">10</td><td class="lf-sign"> </td><td>    func body(content: Content) -&gt; some View {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="11"><td class="lf-ln lf-ln-old">11</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        content.onHover { hovering in</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="12"><td class="lf-ln lf-ln-old">12</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            if notice.machine != nil { center.setHeld(hovering, for: notice.id) }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="13"><td class="lf-ln lf-ln-old">13</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="11"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">11</td><td class="lf-sign">+</td><td>        content.onHover { center.setHeld($0, for: id) }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="14" data-line="12"><td class="lf-ln lf-ln-old">14</td><td class="lf-ln lf-ln-new">12</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="15" data-line="13"><td class="lf-ln lf-ln-old">15</td><td class="lf-ln lf-ln-new">13</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="16" data-line="14"><td class="lf-ln lf-ln-old">16</td><td class="lf-ln lf-ln-new">14</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -20,7 +18,7 @@ struct NoticePresentation: ViewModifier {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="20" data-line="18"><td class="lf-ln lf-ln-old">20</td><td class="lf-ln lf-ln-new">18</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="21" data-line="19"><td class="lf-ln lf-ln-old">21</td><td class="lf-ln lf-ln-new">19</td><td class="lf-sign"> </td><td>    func body(content: Content) -&gt; some View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="22" data-line="20"><td class="lf-ln lf-ln-old">22</td><td class="lf-ln lf-ln-new">20</td><td class="lf-sign"> </td><td>        ZStack(alignment: .bottom) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="23"><td class="lf-ln lf-ln-old">23</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            if !hasWindow { content }</td></tr>
+<tr class="lf-add lf-code-row" data-line="21"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">21</td><td class="lf-sign">+</td><td>            if !hasWindow { content.padding(.horizontal, Spacing.xl) }</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">The fallback inset beside the panel's width budget. An offscreen capture always renders this
+    path, so it reproduces the panel's text room by construction; <code>WorkPaletteTests.noticeSize</code> is the
+    test that fails if the panel's wrapping breaks.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="24" data-line="22"><td class="lf-ln lf-ln-old">24</td><td class="lf-ln lf-ln-new">22</td><td class="lf-sign"> </td><td>            NoticeWindowHost(pill: pill, hasWindow: $hasWindow)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="25" data-line="23"><td class="lf-ln lf-ln-old">25</td><td class="lf-ln lf-ln-new">23</td><td class="lf-sign"> </td><td>                .allowsHitTesting(false)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="26" data-line="24"><td class="lf-ln lf-ln-old">26</td><td class="lf-ln lf-ln-new">24</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -163,15 +161,11 @@ import SwiftUI</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="163" data-line="161"><td class="lf-ln lf-ln-old">163</td><td class="lf-ln lf-ln-new">161</td><td class="lf-sign"> </td><td>import UIKit</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="164" data-line="162"><td class="lf-ln lf-ln-old">164</td><td class="lf-ln lf-ln-new">162</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="165" data-line="163"><td class="lf-ln lf-ln-old">165</td><td class="lf-ln lf-ln-new">163</td><td class="lf-sign"> </td><td>struct NoticeHold: ViewModifier, UIGestureRecognizerRepresentable {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="166"><td class="lf-ln lf-ln-old">166</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let notice: Notice</td></tr>
+<tr class="lf-add lf-code-row" data-line="164"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">164</td><td class="lf-sign">+</td><td>    let id: Notice.ID</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="167" data-line="165"><td class="lf-ln lf-ln-old">167</td><td class="lf-ln lf-ln-new">165</td><td class="lf-sign"> </td><td>    let center: NoticeCenter</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="168" data-line="166"><td class="lf-ln lf-ln-old">168</td><td class="lf-ln lf-ln-new">166</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="169" data-line="167"><td class="lf-ln lf-ln-old">169</td><td class="lf-ln lf-ln-new">167</td><td class="lf-sign"> </td><td>    func body(content: Content) -&gt; some View {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="170"><td class="lf-ln lf-ln-old">170</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        if notice.machine != nil {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="171"><td class="lf-ln lf-ln-old">171</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            content.gesture(self)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="172"><td class="lf-ln lf-ln-old">172</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        } else {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="173"><td class="lf-ln lf-ln-old">173</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            content</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="174"><td class="lf-ln lf-ln-old">174</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="168"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">168</td><td class="lf-sign">+</td><td>        content.gesture(self)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="175" data-line="169"><td class="lf-ln lf-ln-old">175</td><td class="lf-ln lf-ln-new">169</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="176" data-line="170"><td class="lf-ln lf-ln-old">176</td><td class="lf-ln lf-ln-new">170</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="177" data-line="171"><td class="lf-ln lf-ln-old">177</td><td class="lf-ln lf-ln-new">171</td><td class="lf-sign"> </td><td>    func makeUIGestureRecognizer(context: Context) -&gt; NoticeTouchHoldRecognizer {</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -184,8 +178,8 @@ struct NoticeHold: ViewModifier, UIGestureRecognizerRepresentable {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="184" data-line="178"><td class="lf-ln lf-ln-old">184</td><td class="lf-ln lf-ln-new">178</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="185" data-line="179"><td class="lf-ln lf-ln-old">185</td><td class="lf-ln lf-ln-new">179</td><td class="lf-sign"> </td><td>    func changed(_ state: UIGestureRecognizer.State) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="186" data-line="180"><td class="lf-ln lf-ln-old">186</td><td class="lf-ln lf-ln-new">180</td><td class="lf-sign"> </td><td>        switch state {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="187"><td class="lf-ln lf-ln-old">187</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        case .began: center.setHeld(true, for: notice.id)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="188"><td class="lf-ln lf-ln-old">188</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        case .ended, .cancelled, .failed: center.setHeld(false, for: notice.id)</td></tr>
+<tr class="lf-add lf-code-row" data-line="181"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">181</td><td class="lf-sign">+</td><td>        case .began: center.setHeld(true, for: id)</td></tr>
+<tr class="lf-add lf-code-row" data-line="182"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">182</td><td class="lf-sign">+</td><td>        case .ended, .cancelled, .failed: center.setHeld(false, for: id)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="189" data-line="183"><td class="lf-ln lf-ln-old">189</td><td class="lf-ln lf-ln-new">183</td><td class="lf-sign"> </td><td>        default: break</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="190" data-line="184"><td class="lf-ln lf-ln-old">190</td><td class="lf-ln lf-ln-new">184</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="191" data-line="185"><td class="lf-ln lf-ln-old">191</td><td class="lf-ln lf-ln-new">185</td><td class="lf-sign"> </td><td>    }</td></tr>
 </tbody></table></div></div>
+
+<h2>What was and was not run</h2>
+
+<ul>
+  <li>Recorded in the plan: 70 Desktop tests, 90 screenshot cases, 13 <code>WorkActionsTests</code>; a live
+    Simulator touch held a plain refusal past expiry and it left 5.996 s after release.</li>
+  <li>Read in this pass: the diff, both Notice files, and the before and after captures above. No tests rerun here;
+    <code>gate</code> and CI own the suites.</li>
+  <li>Not run anywhere: a real pointer hovering the Desktop child panel. ViewInspector cannot drive
+    <code>onHover</code>. The diagnostic hold used this same modifier on the same panel before this change, so the
+    path is not new, but the plain-Notice case is unobserved until <code>qa</code>.</li>
+</ul>
 
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. One owner for the Desktop 20 pt inset</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">1. Desktop tells you to pass --children</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>This work.</em> Applied to the plan: the inline inset moves from <code>NoticeView.inline</code> to the macOS
-    <code>NoticePresentation.body</code>. Same pixels, one fewer fork, one file owning the number. Reversible.</p>
+  <p><em>Separate outcome</em>, small: one confirmation and one transport parameter on Desktop.
+    <code>LiveWorkTransport.completeWork</code> always sends <code>children: nil</code>:</p>
+  <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/LiveWorkTransport.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/LiveWorkTransport.swift</span><span class="lf-codeblock-range">:63-65</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>    func completeWork(_ work: WorkId) async throws -&gt; Revisions? {</td></tr>
+<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>        try await answer(.workComplete(work: work, children: nil), requestID: UUID().uuidString).revisions</td></tr>
+<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>    }</td></tr>
+</tbody></table></div></div>
+  <p>so storage answers with a sentence written for the CLI:</p>
+  <div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/children.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/children.rs</span><span class="lf-codeblock-range">:657-662</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="657"><td class="lf-ln lf-ln-single">657</td><td>        if children.is_none() &amp;&amp; open_task_child_count(&amp;tx, &amp;task.id)? &gt; 0 {</td></tr>
+<tr class="lf-code-row" data-line="658"><td class="lf-ln lf-ln-single">658</td><td>            return Err(StoreError::InvalidData(format!(</td></tr>
+<tr class="lf-code-row" data-line="659"><td class="lf-ln lf-ln-single">659</td><td>                &quot;{} has open children; pass --children rehome or --children abandon&quot;,</td></tr>
+<tr class="lf-code-row" data-line="660"><td class="lf-ln lf-ln-single">660</td><td>                task.identifier</td></tr>
+<tr class="lf-code-row" data-line="661"><td class="lf-ln lf-ln-single">661</td><td>            )));</td></tr>
+<tr class="lf-code-row" data-line="662"><td class="lf-ln lf-ln-single">662</td><td>        }</td></tr>
+</tbody></table></div></div>
+  <p>iPhone asks first through <code>TaskChildPolicy</code>; nothing under <code>swift/LoopflowMac</code> uses it.
+    This Task makes the sentence readable, not actionable. Read from code, not run.</p>
 </div>
-  <div data-choice="f1" data-label="1. One owner for the Desktop 20 pt inset">
+  <div data-choice="f1" data-label="1. Desktop tells you to pass --children">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1307,22 +1390,15 @@ that fails if wrapping breaks; the PNG is for eyes.</p>
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. The user doc still ties the hold to diagnostics</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">2. The capture shows a raw UUID where storage prints an identifier</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>This work.</em> <code>docs/surfaces.md</code> introduces hover and touch-hold inside the paragraph about
-    failure diagnostics, so after this change the doc under-describes what people see. Applied to the plan: say any
-    Notice stays while hovered or touched, and keep Copy with the diagnostic.</p>
-  <div class="lf-codeblock" data-path="docs/surfaces.md"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">docs/surfaces.md</span><span class="lf-codeblock-range">:1287-1291</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1287"><td class="lf-ln lf-ln-single">1287</td><td>Failure Notices name what failed and show diagnostics such as `database is</td></tr>
-<tr class="lf-code-row" data-line="1288"><td class="lf-ln lf-ln-single">1288</td><td>locked` in monospace below the guidance. On Desktop, hover to keep the Notice</td></tr>
-<tr class="lf-code-row" data-line="1289"><td class="lf-ln lf-ln-single">1289</td><td>open and right-click the diagnostic to **Copy** it. On iPhone, keep a finger</td></tr>
-<tr class="lf-code-row" data-line="1290"><td class="lf-ln lf-ln-single">1290</td><td>on the Notice while reading or selecting the diagnostic. Lifting your finger</td></tr>
-<tr class="lf-code-row" data-line="1291"><td class="lf-ln lf-ln-single">1291</td><td>restarts the six-second timer so you can tap **Copy**.</td></tr>
-</tbody></table></div></div>
+  <p><em>Note.</em> The fixture throws <code>work.rawValue</code>; storage formats <code>task.identifier</code>,
+    which is usually shorter. The capture is therefore a longer sentence than the real one, which is the useful
+    direction for a wrapping capture. No change proposed.</p>
 </div>
-  <div data-choice="f2" data-label="2. The user doc still ties the hold to diagnostics">
+  <div data-choice="f2" data-label="2. The capture shows a raw UUID where storage prints an identifier">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1332,17 +1408,15 @@ that fails if wrapping breaks; the PNG is for eyes.</p>
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">3. Capture on request, not on every test run</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">3. Longer than three lines still ends in an ellipsis</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>This work.</em> The plan put <code>desktop-work-notice-refusal</code> in <code>Surface.detailed</code>, which
-    <code>writesDetailedTwoTimesPNGInEachTheme</code> renders in every theme on every run. That test checks PNG size
-    and that backgrounds differ by theme; it cannot see a clipped sentence. Applied to the plan: the surface goes in
-    <code>Surface.all</code> (rendered by <code>loopflow-dev.py screenshots</code>), and the plan's constraint about
-    sampling <code>y = 1000</code> is dropped with it. Reversible by moving one line.</p>
+  <p><em>Note, deliberate constraint.</em> The longest iPhone guidance capture still truncates at line three. The
+    plan excludes expansion UI, and three lines is the bound that keeps a Notice from covering panes. The hold is what
+    this Task offers a slow reader; it does not reveal the cut text.</p>
 </div>
-  <div data-choice="f3" data-label="3. Capture on request, not on every test run">
+  <div data-choice="f3" data-label="3. Longer than three lines still ends in an ellipsis">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1352,32 +1426,14 @@ that fails if wrapping breaks; the PNG is for eyes.</p>
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">4. Desktop tells you to pass --children</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
+    <span class="lf-decision-title">4. A Notice that appears under a resting pointer</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Separate outcome</em>, small (one confirmation dialog and one transport parameter on Desktop).
-    <code>LiveWorkTransport.completeWork</code> always sends <code>children: nil</code>:</p>
-  <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/LiveWorkTransport.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/LiveWorkTransport.swift</span><span class="lf-codeblock-range">:63-65</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>    func completeWork(_ work: WorkId) async throws -&gt; Revisions? {</td></tr>
-<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>        try await answer(.workComplete(work: work, children: nil), requestID: UUID().uuidString).revisions</td></tr>
-<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>    }</td></tr>
-</tbody></table></div></div>
-  <p>so completing a parent with open children from Desktop is refused by storage with a sentence written for the CLI:</p>
-  <div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/children.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/children.rs</span><span class="lf-codeblock-range">:657-662</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="657"><td class="lf-ln lf-ln-single">657</td><td>        if children.is_none() &amp;&amp; open_task_child_count(&amp;tx, &amp;task.id)? &gt; 0 {</td></tr>
-<tr class="lf-code-row" data-line="658"><td class="lf-ln lf-ln-single">658</td><td>            return Err(StoreError::InvalidData(format!(</td></tr>
-<tr class="lf-code-row" data-line="659"><td class="lf-ln lf-ln-single">659</td><td>                &quot;{} has open children; pass --children rehome or --children abandon&quot;,</td></tr>
-<tr class="lf-code-row" data-line="660"><td class="lf-ln lf-ln-single">660</td><td>                task.identifier</td></tr>
-<tr class="lf-code-row" data-line="661"><td class="lf-ln lf-ln-single">661</td><td>            )));</td></tr>
-<tr class="lf-code-row" data-line="662"><td class="lf-ln lf-ln-single">662</td><td>        }</td></tr>
-</tbody></table></div></div>
-  <p>iPhone asks "Complete LOO-12? 3 children are open" first and sends the chosen policy. The comment on
-    <code>TaskChildPolicy.question</code> says Desktop asks too; nothing under <code>swift/LoopflowMac</code> calls it.
-    This Task makes that sentence fully readable, which is the honest worst case to capture, but it does not make it
-    actionable. Read from code, not run.</p>
+  <p><em>Note, speculative.</em> "Completed X · Undo" appearing where the pointer already rests stays once the
+    pointer moves inside it, until it leaves. Recorded for <code>qa</code> to try once.</p>
 </div>
-  <div data-choice="f4" data-label="4. Desktop tells you to pass --children">
+  <div data-choice="f4" data-label="4. A Notice that appears under a resting pointer">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1391,9 +1447,7 @@ that fails if wrapping breaks; the PNG is for eyes.</p>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Note.</em> <code>NoticeCenter.posted</code> is the expiry timer's restart token and is bumped when a hold
-    ends. The doc comment says so; the name does not. Renaming touches the public surface and three test files for
-    no behavior. Leave it.</p>
+  <p><em>Note.</em> The doc comment says so; the name does not. A rename touches three test files for no behavior.</p>
 </div>
   <div data-choice="f5" data-label="5. posted counts releases too">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1403,32 +1457,11 @@ that fails if wrapping breaks; the PNG is for eyes.</p>
 </div>
 
 
-<div class="lf-decision" data-decision-id="f6">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">6. A Notice that appears under a resting pointer</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>Note, speculative.</em> With every event holdable, a confirmation such as "Completed X · Undo" that appears
-    where the pointer already rests stays up once the pointer moves at all, until it leaves the pill. This is how
-    hover-to-pause behaves everywhere and was already true for diagnostics. Recorded for <code>qa</code> to try once
-    in the Work window; no change proposed.</p>
-</div>
-  <div data-choice="f6" data-label="6. A Notice that appears under a resting pointer">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
 <h2>Open questions</h2>
 
-<p>None that block. Nothing here is irreversible: no schema, wire shape or stored state changes. The earlier recorded
-choice that short confirmations hold too (question 2 in <code>questions.md</code>) stands; it is the zero-predicate
-option and is what makes <code>NoticeHold</code> a single line.</p>
+<p>None. Nothing here is irreversible: no schema, wire shape or stored state changed.</p>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"e37833"},"steer":{"kind":"work","work_id":"e378337f-f5b1-85a1-920c-167b6c667700"},"operations":[],"images":[],"base":"33faabda3e4aa9b2c83c3914fb31be4e808427e2","head":"33faabda3e","path":".lf/scratch/concept-review.html","build_id":"b00d36326f95d242","controls":[{"kind":"choice","id":"f1","label":"1. One owner for the Desktop 20 pt inset","reference":"`.lf/scratch/concept-review.html` § 1. One owner for the Desktop 20 pt inset: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. The user doc still ties the hold to diagnostics","reference":"`.lf/scratch/concept-review.html` § 2. The user doc still ties the hold to diagnostics: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Capture on request, not on every test run","reference":"`.lf/scratch/concept-review.html` § 3. Capture on request, not on every test run: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. Desktop tells you to pass --children","reference":"`.lf/scratch/concept-review.html` § 4. Desktop tells you to pass --children: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. posted counts releases too","reference":"`.lf/scratch/concept-review.html` § 5. posted counts releases too: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"6. A Notice that appears under a resting pointer","reference":"`.lf/scratch/concept-review.html` § 6. A Notice that appears under a resting pointer: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":65,"min_revision":65}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"e37833"},"steer":{"kind":"work","work_id":"e378337f-f5b1-85a1-920c-167b6c667700"},"operations":[],"images":[{"src":"screenshots/concept-after-dark.png","path":".lf/scratch/screenshots/concept-after-dark.png","sha256":"8595e2cac602d27928c23b4937bf6b1df576495d95deb21107b13728f6c31cba","width":1680,"height":1120,"mime":"image/png"},{"src":"screenshots/concept-before-light.png","path":".lf/scratch/screenshots/concept-before-light.png","sha256":"2b439e563588299c7e73e2253d43ea25af78918f04a24390e1535a60c12f9228","width":1680,"height":1120,"mime":"image/png"}],"base":"33faabda3e4aa9b2c83c3914fb31be4e808427e2","head":"50fcc9cb2e","path":".lf/scratch/concept-review.html","build_id":"03e4b4bcd408b93a","controls":[{"kind":"choice","id":"f1","label":"1. Desktop tells you to pass --children","reference":"`.lf/scratch/concept-review.html` § 1. Desktop tells you to pass --children: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. The capture shows a raw UUID where storage prints an identifier","reference":"`.lf/scratch/concept-review.html` § 2. The capture shows a raw UUID where storage prints an identifier: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Longer than three lines still ends in an ellipsis","reference":"`.lf/scratch/concept-review.html` § 3. Longer than three lines still ends in an ellipsis: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. A Notice that appears under a resting pointer","reference":"`.lf/scratch/concept-review.html` § 4. A Notice that appears under a resting pointer: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. posted counts releases too","reference":"`.lf/scratch/concept-review.html` § 5. posted counts releases too: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":65,"min_revision":65}}</script>
 <script>
 (function () {
   "use strict";

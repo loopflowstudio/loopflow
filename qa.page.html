@@ -1,0 +1,13 @@
+<h1>QA — hold non-diagnostic Notices, three-line refusals</h1>
+<h2>Walked</h2>
+<ul>
+<li>Desktop 840×560 Work window, open-children refusal: wraps to two full lines inside 20 pt margins (Dark, Light, Terracotta).</li>
+<li>Memory-save sheet and catalog <code>NoticePill</code>: short Notices stay compact.</li>
+<li>iPhone Simulator: plain refusal stays up while touched past expiry; leaves ~6 s after release.</li>
+<li>Desktop tests (70), screenshots (90 cases), WorkActions (13) passed in earlier passes.</li>
+</ul>
+<img src="screenshots/desktop-work-notice-refusal-narrow-terracotta.png" width="800">
+<h2>Not reached</h2>
+<ul><li>Native Mac pointer hover on a live Desktop window (headless run; ViewInspector cannot drive <code>onHover</code>).</li></ul>
+<h2>Still broken</h2>
+<ul><li>Nothing found. Desktop still shows the CLI-shaped refusal (separate outcome, noted in the plan).</li></ul>

@@ -2,153 +2,141 @@
 
 <p>Area: the Notice — the one transient sentence at the bottom of a Desktop window or over the iPhone Work list —
 for one person completing, pausing and editing Work from a Mac at the 840 pt minimum Work window and from an iPhone.
-This is a plan review: <code>HEAD</code> is still the base commit, so every excerpt below is code as it stands today
-and every change is proposed.</p>
+This is a built review of <code>50fcc9cb2e</code> (four commits over <code>main</code>).</p>
 
-<p><strong>Verdict.</strong> The plan's two deletions are the right concept: a Notice is one thing, and whether it
-carries a diagnostic should change neither how long it can be read nor how much of it shows. Three things in the plan
-were off and are now fixed in <code>.lf/scratch/plan.md</code>: the 20 pt Desktop inset was about to get a second
-owner behind a new <code>#if</code>, the user doc that describes the hold was not in the plan, and the new capture was
-placed in the always-run test where it proves nothing about wrapping. One finding sits outside this Task: Desktop
-shows a refusal that tells you to pass a CLI flag.</p>
+<p><strong>Verdict: advance.</strong> The code now says what the domain says: a Notice is one thing, and carrying a
+diagnostic changes neither how long it can be read nor how much of it shows. Both forks are gone, the Desktop 20 pt
+inset has one owner, and no new predicate, flag or <code>#if</code> replaced them. Nothing found meets the bar for
+another pass. One mismatch remains outside this Task: the sentence Desktop now shows in full tells you to pass a CLI
+flag.</p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
-  <thead><tr><th>Domain concept</th><th>Code today</th><th>After the plan</th></tr></thead>
+  <thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Aligned?</th></tr></thead>
   <tbody>
     <tr>
       <td>A Notice stays while someone is reading it</td>
-      <td><code>NoticeCenter.held</code> is already about the event, not the diagnostic. Only the binding in
-        <code>NoticeHold</code> asks <code>notice.machine != nil</code>, twice.</td>
-      <td>Matches. Both guards go; <code>NoticeHold</code> on macOS is one line.</td>
+      <td><code>NoticeHold</code> takes only the Notice ID and the center; it cannot ask about a diagnostic any more.
+        <code>NoticeCenter.setHeld</code> still ignores anything that is not the current event.</td>
+      <td>Yes</td>
     </tr>
     <tr>
       <td>A Notice shows up to three lines of its sentence</td>
-      <td>iPhone 3 lines; Desktop 1 line, or 2 when a diagnostic is present. A refusal with no diagnostic gets the
-        least room on the device with the longest titles.</td>
-      <td>Matches. One <code>.lineLimit(3)</code>.</td>
+      <td>One <code>.lineLimit(3)</code> for the message, one for the diagnostic, on both devices.</td>
+      <td>Yes</td>
+    </tr>
+    <tr>
+      <td>The action stays whole beside a wrapped sentence</td>
+      <td><code>.layoutPriority(1)</code> moved out of the iOS branch. The remaining <code>#if</code> there is button
+        styling only.</td>
+      <td>Yes</td>
     </tr>
     <tr>
       <td>A Desktop Notice sits 20 pt inside its window</td>
-      <td>Owned by the child panel (<code>bounds.width - Spacing.xl * 2</code>). The inline fallback, shown until
-        the panel attaches and in every offscreen capture, has no inset.</td>
-      <td>Was a mismatch in the plan (second owner in <code>Notice.swift</code> behind a new <code>#if os(macOS)</code>).
-        Fixed: the inset moves next to the panel's, in the macOS <code>NoticePresentation</code>.</td>
+      <td>The macOS <code>NoticePresentation</code> pads the inline fallback; the panel budget
+        (<code>bounds.width - Spacing.xl * 2</code>) is in the same file. <code>Notice.swift</code> has no macOS fork.</td>
+      <td>Yes</td>
     </tr>
     <tr>
       <td>The six seconds restart when a hold ends</td>
-      <td><code>posted</code> counts posts <em>and</em> releases; the name only says the first.</td>
-      <td>Unchanged. Note only.</td>
+      <td><code>posted</code> counts posts and releases; the name says only the first.</td>
+      <td>Name only (note)</td>
     </tr>
     <tr>
       <td>Completing a parent asks what happens to its open children</td>
-      <td>iPhone asks (<code>TaskChildPolicy.question</code>). Desktop sends <code>children: nil</code> and shows
-        the storage refusal, CLI flags included.</td>
-      <td>Unchanged by this Task; see finding 4.</td>
+      <td>iPhone asks. Desktop sends <code>children: nil</code> and shows storage's refusal, CLI flags included.</td>
+      <td>No — separate outcome</td>
     </tr>
   </tbody>
 </table>
 
-<h2>Biggest mismatch: who owns the Desktop inset</h2>
+<h2>Review targets</h2>
 
-<p>The plan deleted two platform forks from <code>NoticePill</code> and then added a third to
-<code>NoticeView.inline</code>. The reason is sound — without it the inline fallback renders the pill flush to the
-window edges with 812 pt of text room instead of the panel's 772 pt, so a capture would not show what a person sees.
-The placement is what's wrong: the number would live in two files.</p>
+<p><code>plan.md</code> carried no <code>## Review targets</code> section into this pass. The three fixes the
+plan-stage review applied are all in the code:</p>
+
+<ul>
+  <li><strong>One owner for the inset — met.</strong> See the hunk below.</li>
+  <li><strong>The doc no longer ties the hold to diagnostics — met.</strong> <code>docs/surfaces.md</code> now
+    introduces the hold for any Notice and keeps Copy with the diagnostic.</li>
+  <li><strong>Capture on request — met.</strong> <code>work-notice-refusal</code> is in <code>Surface.all</code>,
+    not <code>Surface.detailed</code>.</li>
+</ul>
+
+<h2>Biggest mismatch, now closed: a plain refusal got the least room</h2>
+
+<p>Same Work window, 840 × 560, same refused completion. Before, a refusal without a diagnostic got one line on the
+device with the longest sentences, and could not be paused. After, it wraps and holds like every other Notice.</p>
 
 <lf-component name="before-after">
   <div slot="before">
-    <p><strong>Plan as written</strong> — a new fork in the shared file:</p>
-    <pre><code>// Notice.swift, NoticeView.inline
-pill
-    .shadow(color: palette.shadow, radius: 8, y: 2)
-    .padding(.bottom, Spacing.xl)
-    #if os(macOS)
-    .padding(.horizontal, Spacing.xl)
-    #endif</code></pre>
-    <p>and, 120 lines away in another file, the same budget:</p>
-    <lf-file path="swift/Loopflow/Services/NoticePresentation.swift" lines="117-117"></lf-file>
+    <p>One line; the reason is cut mid-ID. The pill runs to the window edges because the inline fallback had no inset.</p>
+    <img src="screenshots/concept-before-light.png" alt="Before: the refusal Notice is clipped to one line ending in an ellipsis inside the ID, and the pill touches the window edges">
   </div>
   <div slot="after">
-    <p><strong>Plan now</strong> — the macOS presentation owns both, in the file that is already macOS-only:</p>
-    <pre><code>// NoticePresentation.swift (macOS)
-ZStack(alignment: .bottom) {
-    if !hasWindow { content.padding(.horizontal, Spacing.xl) }
-    NoticeWindowHost(pill: pill, hasWindow: $hasWindow)
-        .allowsHitTesting(false)
-}</code></pre>
-    <p><code>Notice.swift</code> gains no <code>#if</code>. iPhone callers keep setting their own margins
-      (<code>MobileDeckView</code> pads <code>Spacing.md</code>), as today.</p>
+    <p>Two complete lines inside the 20 pt margins (capture rendered after the last code commit).</p>
+    <img src="screenshots/concept-after-dark.png" alt="After: the refusal Notice wraps to two full lines and ends with the words children abandon">
   </div>
 </lf-component>
 
-<p>What this capture does and does not prove: an offscreen capture has no visible parent window, so it always renders
-the inline fallback, never the panel. With the inset in place it reproduces the panel's width by construction.
-The panel's own sizing — <code>NSHostingView.intrinsicContentSize</code> with <code>widthLimit</code> — is proved by
-<code>WorkPaletteTests.noticeSize</code>, which the plan already extends to a long plain Notice. That test is the one
-that fails if wrapping breaks; the PNG is for eyes.</p>
+<lf-diff path="swift/Loopflow/Services/Notice.swift">
+  <lf-note line="190">The only line limit for the message. The diagnostic's own three-line cap below is unchanged.</lf-note>
+  <lf-note line="204">Shared, so "Undo" and "Open" stay whole on Desktop too.</lf-note>
+  <lf-note line="230">Passing the ID instead of the Notice removes the possibility of asking about <code>machine</code>.</lf-note>
+</lf-diff>
 
-<h2>The two forks that go</h2>
+<lf-diff path="swift/Loopflow/Services/NoticePresentation.swift">
+  <lf-note line="21">The fallback inset beside the panel's width budget. An offscreen capture always renders this
+    path, so it reproduces the panel's text room by construction; <code>WorkPaletteTests.noticeSize</code> is the
+    test that fails if the panel's wrapping breaks.</lf-note>
+</lf-diff>
 
-<lf-file path="swift/Loopflow/Services/Notice.swift" lines="189-207">
-  <lf-note line="193">A refusal without a diagnostic gets one line on Desktop. Becomes a shared <code>.lineLimit(3)</code>.</lf-note>
-  <lf-note line="203">Moves out of the <code>#if</code> so a wrapped sentence never squeezes "Undo" or "Open" on Desktop either.</lf-note>
-</lf-file>
+<h2>What was and was not run</h2>
 
-<lf-file path="swift/Loopflow/Services/NoticePresentation.swift" lines="10-14">
-  <lf-note line="12"><code>setHeld</code> already ignores anything that isn't the current event, so the guard only ever excluded plain events.</lf-note>
-</lf-file>
+<ul>
+  <li>Recorded in the plan: 70 Desktop tests, 90 screenshot cases, 13 <code>WorkActionsTests</code>; a live
+    Simulator touch held a plain refusal past expiry and it left 5.996 s after release.</li>
+  <li>Read in this pass: the diff, both Notice files, and the before and after captures above. No tests rerun here;
+    <code>gate</code> and CI own the suites.</li>
+  <li>Not run anywhere: a real pointer hovering the Desktop child panel. ViewInspector cannot drive
+    <code>onHover</code>. The diagnostic hold used this same modifier on the same panel before this change, so the
+    path is not new, but the plain-Notice case is unobserved until <code>qa</code>.</li>
+</ul>
 
 <h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="1. One owner for the Desktop 20 pt inset" recommendation="Fix here">
-  <p><em>This work.</em> Applied to the plan: the inline inset moves from <code>NoticeView.inline</code> to the macOS
-    <code>NoticePresentation.body</code>. Same pixels, one fewer fork, one file owning the number. Reversible.</p>
-</lf-component>
-
-<lf-component name="decision" id="f2" title="2. The user doc still ties the hold to diagnostics" recommendation="Fix here">
-  <p><em>This work.</em> <code>docs/surfaces.md</code> introduces hover and touch-hold inside the paragraph about
-    failure diagnostics, so after this change the doc under-describes what people see. Applied to the plan: say any
-    Notice stays while hovered or touched, and keep Copy with the diagnostic.</p>
-  <lf-file path="docs/surfaces.md" lines="1287-1291"></lf-file>
-</lf-component>
-
-<lf-component name="decision" id="f3" title="3. Capture on request, not on every test run" recommendation="Fix here">
-  <p><em>This work.</em> The plan put <code>desktop-work-notice-refusal</code> in <code>Surface.detailed</code>, which
-    <code>writesDetailedTwoTimesPNGInEachTheme</code> renders in every theme on every run. That test checks PNG size
-    and that backgrounds differ by theme; it cannot see a clipped sentence. Applied to the plan: the surface goes in
-    <code>Surface.all</code> (rendered by <code>loopflow-dev.py screenshots</code>), and the plan's constraint about
-    sampling <code>y = 1000</code> is dropped with it. Reversible by moving one line.</p>
-</lf-component>
-
-<lf-component name="decision" id="f4" title="4. Desktop tells you to pass --children" recommendation="File Task">
-  <p><em>Separate outcome</em>, small (one confirmation dialog and one transport parameter on Desktop).
+<lf-component name="decision" id="f1" title="1. Desktop tells you to pass --children" recommendation="File Task">
+  <p><em>Separate outcome</em>, small: one confirmation and one transport parameter on Desktop.
     <code>LiveWorkTransport.completeWork</code> always sends <code>children: nil</code>:</p>
   <lf-file path="swift/LoopflowMac/Work/LiveWorkTransport.swift" lines="63-65"></lf-file>
-  <p>so completing a parent with open children from Desktop is refused by storage with a sentence written for the CLI:</p>
+  <p>so storage answers with a sentence written for the CLI:</p>
   <lf-file path="rust/loopflow-storage/src/sqlite/children.rs" lines="657-662"></lf-file>
-  <p>iPhone asks "Complete LOO-12? 3 children are open" first and sends the chosen policy. The comment on
-    <code>TaskChildPolicy.question</code> says Desktop asks too; nothing under <code>swift/LoopflowMac</code> calls it.
-    This Task makes that sentence fully readable, which is the honest worst case to capture, but it does not make it
-    actionable. Read from code, not run.</p>
+  <p>iPhone asks first through <code>TaskChildPolicy</code>; nothing under <code>swift/LoopflowMac</code> uses it.
+    This Task makes the sentence readable, not actionable. Read from code, not run.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. The capture shows a raw UUID where storage prints an identifier" recommendation="Drop">
+  <p><em>Note.</em> The fixture throws <code>work.rawValue</code>; storage formats <code>task.identifier</code>,
+    which is usually shorter. The capture is therefore a longer sentence than the real one, which is the useful
+    direction for a wrapping capture. No change proposed.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. Longer than three lines still ends in an ellipsis" recommendation="Drop">
+  <p><em>Note, deliberate constraint.</em> The longest iPhone guidance capture still truncates at line three. The
+    plan excludes expansion UI, and three lines is the bound that keeps a Notice from covering panes. The hold is what
+    this Task offers a slow reader; it does not reveal the cut text.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. A Notice that appears under a resting pointer" recommendation="Drop">
+  <p><em>Note, speculative.</em> "Completed X · Undo" appearing where the pointer already rests stays once the
+    pointer moves inside it, until it leaves. Recorded for <code>qa</code> to try once.</p>
 </lf-component>
 
 <lf-component name="decision" id="f5" title="5. posted counts releases too" recommendation="Drop">
-  <p><em>Note.</em> <code>NoticeCenter.posted</code> is the expiry timer's restart token and is bumped when a hold
-    ends. The doc comment says so; the name does not. Renaming touches the public surface and three test files for
-    no behavior. Leave it.</p>
-</lf-component>
-
-<lf-component name="decision" id="f6" title="6. A Notice that appears under a resting pointer" recommendation="Drop">
-  <p><em>Note, speculative.</em> With every event holdable, a confirmation such as "Completed X · Undo" that appears
-    where the pointer already rests stays up once the pointer moves at all, until it leaves the pill. This is how
-    hover-to-pause behaves everywhere and was already true for diagnostics. Recorded for <code>qa</code> to try once
-    in the Work window; no change proposed.</p>
+  <p><em>Note.</em> The doc comment says so; the name does not. A rename touches three test files for no behavior.</p>
 </lf-component>
 
 <h2>Open questions</h2>
 
-<p>None that block. Nothing here is irreversible: no schema, wire shape or stored state changes. The earlier recorded
-choice that short confirmations hold too (question 2 in <code>questions.md</code>) stands; it is the zero-predicate
-option and is what makes <code>NoticeHold</code> a single line.</p>
+<p>None. Nothing here is irreversible: no schema, wire shape or stored state changed.</p>

@@ -103,7 +103,7 @@ Desktop and iPhone share one Notice behavior. One PR on the `desktop` flow.
 | `NoticeView` | `swift/Loopflow/Services/Notice.swift` | survives | Hosts `NoticePresentation` and `inline` fallback; unchanged. |
 | `NoticePill` | `swift/Loopflow/Services/Notice.swift` | survives | Shared floating pill; collapses line-limit fork to `.lineLimit(3)` and shares `.layoutPriority(1)` on the action button. |
 | `NoticeLayout` | `swift/Loopflow/Services/Notice.swift` | survives | Proposes `widthLimit ?? proposal.width` and claims only intrinsic text size so short Notices stay compact. |
-| `NoticeHold` | `swift/Loopflow/Services/NoticePresentation.swift` | survives | Holds active event Notice on hover (macOS) or touch (iOS); loses both `notice.machine != nil` guards. |
+| `NoticeHold` | `swift/Loopflow/Services/NoticePresentation.swift` | survives (built) | Holds active event Notice on hover (macOS) or touch (iOS). Takes only `id` and `center`, so it cannot ask about a diagnostic. |
 | `NoticeTouchHoldRecognizer` | `swift/Loopflow/Services/NoticePresentation.swift` | survives | 0-duration simultaneous iOS gesture recognizer that never cancels/delays Copy or action taps. |
 | `NoticePresentation` / `NoticeWindowHost` | `swift/Loopflow/Services/NoticePresentation.swift` | survives | macOS non-activating child `NSPanel` sized from `hosting.intrinsicContentSize` (`widthLimit = bounds.width - Spacing.xl * 2`). Sole owner of the Desktop 20 pt inset: also pads the inline fallback. |
 | `notice.machine != nil` hold guard | `swift/Loopflow/Services/NoticePresentation.swift` | deleted | Prevented plain 3-line refusals from pausing while hovered or touched. |
@@ -186,14 +186,14 @@ No migration-only pieces. No SQL, storage, or wire DTO changes.
 
 ## Passes
 
-1. Built in `67281869d8`. The 840 × 560 capture in `.lf/scratch/before/` clips mid-ID and hides the entire open-children reason. The live stage already clears `short_name`, so the fixture edits only its title.
+1. Built in `67281869d8`. The 840 × 560 capture in `.lf/scratch/before/` clips mid-ID and hides the entire open-children reason. The live stage already clears `short_name`; since `50fcc9cb2e` the capture uses the live title unedited (question 6).
 2. Built in `1a15001b14`. `NoticeHold` receives only the Notice ID and center. WorkActionsTests exercises the modifier from each plain and diagnostic pill via ViewInspector. The earlier `docs/surfaces.md` edit in `4148c1d4fa` matches the behavior.
 3. Verified `67281869d8` and `1a15001b14` with 70 Desktop tests, 90 screenshot cases, and 13 WorkActions tests. Inspected the 840 pt refusal, Memory sheet, catalog controls in both densities, and all 15 iPhone images in `.lf/scratch/screenshots/`. The Desktop refusal wraps to two complete lines. The longest iPhone guidance still ends with an ellipsis at line three. Native Mac hover remains for interactive QA.
 
 ## Deferred findings
 
-From the plan-stage concept review (`.lf/scratch/concept-review.html`), for
-`ship-review`:
+From the concept reviews (`.lf/scratch/concept-review.html`, built review at
+`50fcc9cb2e`: no `## Review targets`, decision advance), for `ship-review`:
 
 - **Desktop shows a CLI-shaped refusal (separate outcome, small).**
   `LiveWorkTransport.completeWork` always sends `children: nil`, so completing
@@ -207,6 +207,15 @@ From the plan-stage concept review (`.lf/scratch/concept-review.html`), for
 - **Notice appearing under a resting pointer (note, for `qa`).** Any event now
   holds once the pointer moves inside the pill, including "Completed X · Undo".
   Try once in the Work window; no change proposed.
+
+- **Capture shows a raw UUID (note).** The fixture throws `work.rawValue`;
+  storage formats `task.identifier`. The captured sentence is longer than the
+  real one, the useful direction for a wrapping capture.
+- **Past three lines still truncates (note, deliberate).** The longest iPhone
+  guidance ends in an ellipsis at line three; the hold does not reveal it.
+  Alternative if challenged: expansion UI, excluded by this plan.
+- **Desktop hover on a plain Notice is unobserved (for `qa`).** Same modifier
+  and panel as the earlier diagnostic hold; no real pointer has driven it.
 
 ## Implementation observations
 

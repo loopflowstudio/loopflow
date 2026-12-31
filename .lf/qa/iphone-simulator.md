@@ -37,12 +37,35 @@ count even when the 8-bit previews match.
 uv run python scripts/diff_screenshots.py .lf/scratch/base .lf/scratch/head --write .lf/scratch/diff
 ```
 
-In `interact`, use `Self.until` for fetches, sheet transitions and scrolls.
+`capture` and `capturePixels` run `interact` immediately after mounting the
+view, with no mount pause. Start view lookups with `Self.mounted` (accepting a
+`UIWindow` or subtree `UIView` and an optional `matching:` predicate) and use
+`Self.until` for fetches, sheet transitions, and scrolls — the one async waiter
+across `LoopflowiOSTests` (10 s default, 10 ms poll). On timeout both record a
+failure at the caller's line and throw `UntilTimeout`, stopping the test before
+later assertions cascade:
+
+```swift
+try await capture(picker, name: "model-filter") { window in
+    let field = try await Self.mounted(UITextField.self, in: window)
+    try await Self.until { field.isFirstResponder }
+    field.insertText("17")
+    try await Self.until { selection.highlighted == "pi:model-17" }
+}
+```
+
+Because `interact` starts at no fixed point in SwiftUI's lifecycle, do not call
+`feed.start()` on a `MobileDeckView` mounted `.active` (the view's `.task`
+starts it); under `phase: .inactive`, wait for an observable effect of the
+mounted view before starting `feed` yourself so `.task(id: scenePhase == .active)`
+does not race and stop it.
+
 `HeldServer` starts with no snapshots. Call `showTurnDiffs(joining: turnKey)`
 to attach the patch to a visible turn. Without a key, only the skipped row
 appears. Pass the returned interval’s ID to `model.toggleExpanded(_:)` and
 wait for the `work.diff` revisions in `patchReads` before scrolling.
-The harness hides keyboards and blinking cursors and waits for 600 ms of
+The harness suppresses the software keyboard when a `UITextField` or
+`UITextView` takes focus, hides blinking cursors, and waits for 600 ms of
 identical pixels. After 4 s it fails and exports the last frame.
 
 For recovery selectors: `rg 'func test.*(Offline|Recovered|Hold|Winner)' swift/LoopflowiOSTests/SessionChatTests.swift`.

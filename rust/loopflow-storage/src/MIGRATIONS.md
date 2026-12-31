@@ -18,7 +18,7 @@ uv run python scripts/schema_page.py                            # regenerate SCH
 - `build.rs` orders slugs by full `origin/main` first-parent history. Without that history it reads `migration-order.txt` and applies unlisted slugs last, by name, as unmerged. If replay fails in a shallow clone, run `git fetch --unshallow` or set `LOOPFLOW_MIGRATION_ORDER` to a complete order file.
 - Leave the snapshot alone in migration PRs to avoid merge conflicts. CI checks that it remains a prefix of the merged order. [Release planning](../../../release/README.md#packaged-migration-order) requires the complete order at the cut commit.
 - Once on `origin/main`, a migration is immutable: fix forward.
-- Destructive changes are staged: mark retired members `-- leaving: <table>[.<column>] <Task ID>` in the Task that stops using them, wait `STAGING_DAYS`, then export and drop in a contract migration (`-- expand: <migration>`, `-- exports: <where>`).
+- Destructive changes are staged: mark retired members `-- leaving: <table>[.<column>] <Task ID>` in the Task that stops using them, wait `STAGING_DAYS`, then export and drop in a contract migration (`-- expand: <migration>`, `-- exports: <where>`). A contract migration (`-- expand: <migration>`) may also add a `UNIQUE INDEX` on a table that existed before `<migration>` once that expand step ages; `-- exports:` is only required when dropping tables, columns, or views (for example, `-- expand: remove_chapters` adding `CREATE UNIQUE INDEX idx_projects_wave ON projects(wave_id)` records `reader_floor = 'remove_chapters'`).
 - Keep backups of `~/.lf/loopflow.db` while older `lf` processes may still run during upgrades; avoid `INSERT OR REPLACE` on tables with foreign-key children or extended columns.
 
 ## Reader compatibility

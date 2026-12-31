@@ -39,7 +39,9 @@ Assumptions taken headless; each is reversible.
    `url()` and late-inserted elements, so it was a floor shown as a total, and
    because yes/no removes the set, cap and plural sentences. Reopen if the
    number itself is wanted; it returns as one property on
-   `ReviewPageMissedFiles`.
+   `ReviewPageFileNotice`.
 
 8. The detail leads with embedding files directly so inline styles and scripts
    have an actionable remedy too. It keeps the data URI and PNG/JPEG guidance.
+
+9. Desktop and Mobile share the notice layout and keep the handler scoped to each rendered document. The guide uses “Review pages” for the HTML retained by `is_compiled_page`, including hand-written pages.

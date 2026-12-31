@@ -48,25 +48,25 @@ Probed directly on both `WebPage` and `WKWebView` with the offline `WKContentRul
 
 | Noun | Status | Role / reason |
 |---|---|---|
-| `ReviewPageMissedFiles` (new, `swift/Loopflow/Views/ReviewPageRules.swift`) | `added` | One per loaded document. `@MainActor @Observable`, `WKScriptMessageHandler` in `.defaultClient`; `private(set) var found: Bool`; `install(in:)` registers `reviewMissedFile` and the user script; `static let sentence` / `detail`. Distinct behavior: document lifetime, where `ReviewPageLinks` has view lifetime. |
+| `ReviewPageFileNotice` (new, `swift/Loopflow/Views/ReviewPageRules.swift`) | `added` | One per loaded document. `@MainActor @Observable`, `WKScriptMessageHandler` in `.defaultClient`; `private var isVisible: Bool`; `install(in:)` registers `reviewMissedFile` and the user script; `above(_:)` renders the notice. Distinct behavior: document lifetime, where `ReviewPageLinks` has view lifetime. |
 | `ReviewPageLinks` (`swift/Loopflow/Views/ReviewPageRules.swift`) | `survives` | Unchanged. Stays the link and fragment policy only. |
-| `TaskHTMLView` (`swift/LoopflowMac/Views/TaskHTMLView.swift`) | `survives` | `show(_:)` creates a `ReviewPageMissedFiles` beside the `WebPage` and assigns both together; renders the neutral `InlineCallout` above `WebView(page)` when `found`. |
-| `MobileReviewPage` (`swift/LoopflowiOS/MobileReviewPage.swift`) | `survives` | Holds one `ReviewPageMissedFiles` per `html` (same identity scope as `Browser`'s `.id(html)`), installs it in `makeUIView`, renders the same callout above `Browser`. |
+| `TaskHTMLView` (`swift/LoopflowMac/Views/TaskHTMLView.swift`) | `survives` | `show(_:)` creates a `ReviewPageFileNotice` beside the `WebPage` and assigns both together; renders the neutral `InlineCallout` above `WebView(page)` when `isVisible`. |
+| `MobileReviewPage` (`swift/LoopflowiOS/MobileReviewPage.swift`) | `survives` | Holds one `ReviewPageFileNotice` per `html` (same identity scope as `Browser`'s `.id(html)`), installs it in `makeUIView`, renders the same callout above `Browser`. |
 | `WorkFileView` (`swift/LoopflowiOS/WorkPanelsView.swift`) | `survives` | Adds `.padding(Spacing.sm)` around its `MobileReviewPage` branch to match `MobileReviewView` and `WorkReviewView` so the callout never touches sheet edges. |
 | `PageReader` (`swift/Loopflow/Views/PageReader.swift`) | `survives` | Unchanged. Keeps ownership of file reads, watch reloads, and the *Machine is away* callout. |
 | `InlineCallout` (`swift/LoopflowDesign/Signals/InlineCallout.swift`) | `survives` | Reused unchanged with `tone: .neutral`, `sentence`, and selectable `detail` (no actions). |
-| Missed-file count: `missedFiles` set, 201 cap, `missedFilesNotice(count:)` | `deleted` | Collapsed into `found: Bool`; the count was a lower bound. |
+| Missed-file count: `missedFiles` set, 201 cap, `missedFilesNotice(count:)` | `deleted` | Collapsed into `isVisible: Bool`; the count was a lower bound. |
 | `activeController` check, `missedFilesChanged` callback, count reset, `uninstall(from:)` | `deleted` | Document lifetime makes each unnecessary: a stale document's object is no longer read. |
-| `PageReader` missed-file callback / separate `MissedFilesCallout` view | `collapsed` | `InlineCallout` directly in `TaskHTMLView` and `MobileReviewPage`. |
+| `PageReader` missed-file callback / separate `MissedFilesCallout` view | `collapsed` | `ReviewPageFileNotice.above(_:)` shared by both hosts. |
 | Unstamped sibling-file capture bridge | `deleted` | Explicitly not built; preserves one stamped-capture rule. |
 | `review_evidence.rs` comment `"A compiled page contains its images"` | `deleted` | False since captures became stamped siblings; corrected in place. |
 
 ## Source of truth & affected surfaces
 
-**Canonical source of truth:** the live main-frame DOM in WebKit. The `.defaultClient` script posts one `reviewMissedFile` message the first time either a capture-phase `error` event or the `DOMContentLoaded` sweep finds a relative sibling reference, then removes its listener. `ReviewPageMissedFiles.found` records it for that document.
+**Canonical source of truth:** the live main-frame DOM in WebKit. The `.defaultClient` script posts one `reviewMissedFile` message the first time either a capture-phase `error` event or the `DOMContentLoaded` sweep finds a relative sibling reference, then removes its listener. `ReviewPageFileNotice.isVisible` records it for that document.
 
-- `found == false` → no callout.
-- `found == true` → `InlineCallout(ReviewPageMissedFiles.sentence, detail: ReviewPageMissedFiles.detail, tone: .neutral)`:
+- `isVisible == false` → no callout.
+- `isVisible == true` → a neutral `InlineCallout` above the browser:
   - sentence: `"Files beside this page did not load"`
   - detail: `"Embed files directly or use data: URIs. For PNG and JPEG files under .lf/scratch/, use lf page build."` (plain text — `InlineCallout` renders `Text(verbatim:)`, no Markdown backticks).
 
@@ -82,7 +82,7 @@ Probed directly on both `WebPage` and `WKWebView` with the offline `WKContentRul
 **Absent / error states:**
 - No missed sibling files → notice absent.
 - `ReviewPageRules.offline()` failure or `PageReader` read failure / empty HTML → web view not mounted, notice absent.
-- Late message from a replaced document → sets `found` on an object no view reads.
+- Late message from a replaced document → sets `isVisible` on an object no view reads.
 
 ## Boundaries & security
 
@@ -121,6 +121,6 @@ Probed directly on both `WebPage` and `WKWebView` with the offline `WKContentRul
 
 For `ship-review`. None blocks this work.
 
-- **"Compiled page" means two things.** `scratch::is_compiled_page` accepts every `.html` that is not `.page.html`, so retention and `lf work review` carry hand-written pages while `docs/surfaces.md` says "copies compiled pages". Separate outcome, about an hour: rename `is_compiled_page` / `compiled_page_paths` / `CompiledPage` toward "review page" and fix the docs sentence.
+- **"Compiled page" means two things.** `scratch::is_compiled_page` accepts every `.html` that is not `.page.html`, so retention and `lf work review` carry hand-written pages despite the name. Separate outcome, about an hour: rename `is_compiled_page` / `compiled_page_paths` / `CompiledPage` toward "review page".
 - **Unfollowable remedy on landed pages.** A retained page of merged Work has no checkout to rewrite, yet shows "use data: URIs, or lf page build…". Telling live from retained needs a new parameter on both hosts (`bridge: nil` also describes a live hand-written page). The real fix is retention copying captures (`questions.md` #4). Real case: the 37 retained catalogs.
 - **Note (speculative): the author is an agent, the reader is a person.** A static detector in `lf page show` would reach the author but duplicates the DOM as source of truth. Wait for a real page that it would have fixed.

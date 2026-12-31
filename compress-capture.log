@@ -1,0 +1,17 @@
+[0/1] Planning build
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Offscreen UI snapshots" started.
+◇ Test captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-review-missed-files", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $110433858).Scene.reviewMissedFiles, viewports: [(name: "narrow", width: 520, height: 720), (name: "wide", width: 1000, height: 720)]) to captureRequestedSnapshots(surface:) started.
+✔ Test captureRequestedSnapshots(surface:) with 1 test case passed after 2.668 seconds.
+✔ Suite "Offscreen UI snapshots" passed after 2.668 seconds.
+✔ Test run with 1 test in 1 suite passed after 2.668 seconds.
+/Users/jack/.lf/workspaces/loopflow-306e2db2/2e4a72-decide-sibling-asset/.lf/scratch/compress-desktop/desktop-work-review-missed-files-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/2e4a72-decide-sibling-asset/.lf/scratch/compress-desktop/desktop-work-review-missed-files-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/2e4a72-decide-sibling-asset/.lf/scratch/compress-desktop/desktop-work-review-missed-files-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/2e4a72-decide-sibling-asset/.lf/scratch/compress-desktop/desktop-work-review-missed-files-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/2e4a72-decide-sibling-asset/.lf/scratch/compress-desktop/desktop-work-review-missed-files-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/2e4a72-decide-sibling-asset/.lf/scratch/compress-desktop/desktop-work-review-missed-files-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/2e4a72-decide-sibling-asset/.lf/scratch/compress-desktop/manifest.json

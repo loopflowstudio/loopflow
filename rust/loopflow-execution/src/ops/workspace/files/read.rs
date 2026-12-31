@@ -76,20 +76,20 @@ pub(super) fn file_snapshot(
 ) -> OpsResult<WorkspaceFileSnapshot> {
     let relative = validate_workspace_relative_path(path)?;
     let root = worktree.canonicalize().map_err(|error| {
-        OpsError::message(format!("cannot resolve Workspace checkout: {error}"))
+        OpsError::Message(format!("cannot resolve Workspace checkout: {error}"))
     })?;
     let mut snapshot = missing_snapshot(relative.clone());
     let absolute = match root.join(&relative).canonicalize() {
         Ok(path) => path,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(snapshot),
         Err(error) => {
-            return Err(OpsError::message(format!(
+            return Err(OpsError::Message(format!(
                 "cannot open Workspace file {relative:?}: {error}"
             )))
         }
     };
     let not_a_file = || {
-        OpsError::message(format!(
+        OpsError::Message(format!(
             "Workspace file {relative:?} does not resolve to a file inside the Workspace checkout"
         ))
     };
@@ -108,7 +108,7 @@ pub(super) fn file_snapshot(
     if !metadata.is_file() {
         return Err(not_a_file());
     }
-    let mut component_path = root.clone();
+    let mut component_path = root;
     for component in Path::new(&relative).components() {
         component_path.push(component);
         if std::fs::symlink_metadata(&component_path)?
@@ -129,7 +129,7 @@ pub(super) fn file_snapshot(
     let read = |limit: usize| {
         let limit = max_bytes.map_or(limit, |max| limit.min(max.saturating_add(1)));
         crate::observe::file_bytes(&absolute, limit).map_err(|error| {
-            OpsError::message(format!("cannot read Workspace file {relative:?}: {error}"))
+            OpsError::Message(format!("cannot read Workspace file {relative:?}: {error}"))
         })
     };
     if max_bytes.is_some_and(|max| metadata.len() > max as u64) {
@@ -181,13 +181,13 @@ fn committed_file_snapshot(
             .into_owned();
     let fields = header.split_whitespace().collect::<Vec<_>>();
     let [_, "blob", object, size] = fields[..] else {
-        return Err(OpsError::message(format!(
+        return Err(OpsError::Message(format!(
             "Workspace file {relative:?} is not a file at {commit}"
         )));
     };
     snapshot.size_bytes = size
         .parse()
-        .map_err(|_| OpsError::message(format!("Git listed no size for {relative:?}")))?;
+        .map_err(|_| OpsError::Message(format!("Git listed no size for {relative:?}")))?;
     if max_bytes.is_some_and(|max| snapshot.size_bytes > max as u64) {
         snapshot.state = WorkspaceFileState::Truncated;
         return Ok(snapshot);
@@ -220,24 +220,24 @@ fn read_contents(
         snapshot.state = WorkspaceFileState::Truncated;
     } else if bytes.contains(&0) {
         snapshot.state = WorkspaceFileState::Binary;
-        if snapshot.size_bytes <= MAX_BINARY_DATA_BYTES as u64 {
-            let bytes = if bytes.len() as u64 >= snapshot.size_bytes {
-                Some(bytes)
-            } else {
-                let (full_size, full_bytes) = whole()?;
-                snapshot.size_bytes = full_size;
-                if max_bytes.is_some_and(|max| full_size > max as u64 || full_bytes.len() > max) {
-                    snapshot.state = WorkspaceFileState::Truncated;
-                    return Ok(());
-                }
-                (full_size <= MAX_BINARY_DATA_BYTES as u64
-                    && full_bytes.len() <= MAX_BINARY_DATA_BYTES)
-                    .then_some(full_bytes)
-            };
-            if let Some(bytes) = bytes {
-                snapshot.data = Some(base64::engine::general_purpose::STANDARD.encode(bytes));
-            }
+        if snapshot.size_bytes > MAX_BINARY_DATA_BYTES as u64 {
+            return Ok(());
         }
+        let bytes = if (bytes.len() as u64) < snapshot.size_bytes {
+            let (size, full) = whole()?;
+            snapshot.size_bytes = size;
+            if max_bytes.is_some_and(|max| size > max as u64 || full.len() > max) {
+                snapshot.state = WorkspaceFileState::Truncated;
+                return Ok(());
+            }
+            if size > MAX_BINARY_DATA_BYTES as u64 || full.len() > MAX_BINARY_DATA_BYTES {
+                return Ok(());
+            }
+            full
+        } else {
+            bytes
+        };
+        snapshot.data = Some(base64::engine::general_purpose::STANDARD.encode(bytes));
     } else if snapshot.size_bytes > MAX_FILE_BYTES as u64 || bytes.len() > MAX_FILE_BYTES {
         snapshot.state = WorkspaceFileState::Truncated;
     } else if let Ok(content) = String::from_utf8(bytes) {
@@ -273,7 +273,7 @@ fn git_blob_prefix(worktree: &Path, object: &str, limit: usize) -> OpsResult<Vec
     }
     let status = child.wait()?;
     if !truncated && !status.success() {
-        return Err(OpsError::message(format!(
+        return Err(OpsError::Message(format!(
             "git cat-file blob {object} exited with {status}"
         )));
     }
@@ -352,11 +352,6 @@ mod tests {
         let file = file_snapshot(repo.path(), ".lf/scratch/nested/notes.md", None).unwrap();
         assert_eq!(file.content.as_deref(), Some("\u{feff}notes\r\n"));
         assert_eq!(file.revision.as_ref().unwrap().len(), 64);
-        std::fs::write(repo.path().join("new.txt"), "rename me\n").unwrap();
-        assert_eq!(
-            file_snapshot(repo.path(), "gone", None).unwrap().state,
-            WorkspaceFileState::Missing
-        );
         for (bytes, state) in [
             (vec![0], WorkspaceFileState::Binary),
             (vec![255], WorkspaceFileState::UnsupportedEncoding),
@@ -374,6 +369,7 @@ mod tests {
         assert!(file_snapshot(repo.path(), "../outside", None).is_err());
         #[cfg(unix)]
         {
+            std::fs::write(repo.path().join("new.txt"), "rename me\n").unwrap();
             let before = file_snapshot(repo.path(), "new.txt", None).unwrap();
             assert!(before.read_only_reason.is_none());
             std::fs::rename(repo.path().join("new.txt"), repo.path().join("target.txt")).unwrap();

@@ -19,7 +19,7 @@ use loopflow_execution::engine::{launch, Error, ErrorCode};
 use loopflow_execution::machine::client::{Connection, PeerScope, RequestError, Response};
 use loopflow_execution::machine::task::task_source;
 use loopflow_execution::machine::wire::{Secrets, Selection, Sender};
-use loopflow_execution::ops::work;
+use loopflow_execution::ops::{work, workspace::files};
 use loopflow_execution::repository::location;
 use loopflow_model::contract::{
     CheckpointReplyRequest, CheckpointReplyResult, RunAdmitRequest, RunAdmitResult, SteerTarget,
@@ -774,7 +774,7 @@ writes! {
         path: String,
         revision: String,
         content: String,
-    } => loopflow_execution::ops::workspace::files::WorkspaceFileSave;
+    } => files::WorkspaceFileSave;
     {
         workspace_id,
         path,
@@ -783,7 +783,7 @@ writes! {
         ..
     } => {
         let workspace = loopflow_execution::ops::workspace::live(workspace_id)?;
-        loopflow_execution::ops::workspace::files::workspace_file_save(&workspace.path, path, revision, content)?
+        files::workspace_file_save(&workspace.path, path, revision, content)?
     },
 
     /// `lf -b [--agent <agent>] graph <name> [message]`, started detached: the

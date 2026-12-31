@@ -22,10 +22,10 @@ pub(super) fn git_output(worktree: &Path, args: &[&str]) -> OpsResult<String> {
 
 pub(super) fn git_output_bytes(worktree: &Path, args: &[&str]) -> OpsResult<Vec<u8>> {
     let output = crate::observe::git(worktree, args).map_err(|error| {
-        OpsError::message(format!("failed to run git {}: {error}", args.join(" ")))
+        OpsError::Message(format!("failed to run git {}: {error}", args.join(" ")))
     })?;
     if !output.status.success() {
-        return Err(OpsError::message(format!(
+        return Err(OpsError::Message(format!(
             "git {} failed: {}",
             args.join(" "),
             String::from_utf8_lossy(&output.stderr).trim()

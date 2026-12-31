@@ -124,14 +124,14 @@ pub fn workspace_file_save(
     if let Err(error) =
         crate::platform::file_exchange::exchange(&parent, &name, &recovery_dir, c"displaced")
     {
-        return Err(OpsError::message(format!(
+        return Err(OpsError::Message(format!(
             "Save failed: {error}. Draft and recovery retained at {}",
             directory.display()
         )));
     }
     // Any failure after exchange must leave a discoverable receipt and both files.
     let after_exchange_error = |error| {
-        OpsError::message(format!(
+        OpsError::Message(format!(
             "Save exchanged files but could not confirm completion: {error}. Inspect recovery at {}",
             directory.display()
         ))
@@ -143,7 +143,7 @@ pub fn workspace_file_save(
         changed: !recovery_matches(&recovery_dir, &receipt.path),
     };
     let file = file_snapshot(worktree, &receipt.path, None).map_err(|error| {
-        OpsError::message(format!(
+        OpsError::Message(format!(
             "Save exchanged files but readback failed: {error}. Inspect recovery at {}",
             directory.display()
         ))
@@ -182,8 +182,7 @@ fn stage_exchange(
     // displaced inode: an arbitrary writer can still hold an open descriptor.
     write_new(
         &directory.join("receipt.json"),
-        &serde_json::to_vec_pretty(receipt)
-            .map_err(|error| OpsError::message(error.to_string()))?,
+        &serde_json::to_vec_pretty(receipt).map_err(OpsError::message)?,
     )?;
     write_new(&directory.join("draft"), content.as_bytes())?;
     let displaced = directory.join("displaced");

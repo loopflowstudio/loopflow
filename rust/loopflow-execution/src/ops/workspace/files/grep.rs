@@ -142,7 +142,7 @@ pub(super) fn scan_checkout<'a>(
             Ok(None) => continue,
             Err(error) if skip_search_error(&error) => continue,
             Err(error) => {
-                return Err(OpsError::message(format!(
+                return Err(OpsError::Message(format!(
                     "Cannot search {path:?}: {error}"
                 )))
             }

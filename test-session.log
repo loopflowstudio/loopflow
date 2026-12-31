@@ -1,0 +1,40 @@
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/24ab2c-add-workspace-keyed/rust/loopflow-storage)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/24ab2c-add-workspace-keyed/rust/loopflow-execution)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 59.26s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-a875ce42a99a1668)
+
+running 1 test
+test ops::session::workspace::tests::cards_and_machine_follow_the_same_live_workspace ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2084 filtered out; finished in 0.51s
+
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/24ab2c-add-workspace-keyed/rust/loopflow-storage)
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/24ab2c-add-workspace-keyed/rust/loopflow-model)
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/24ab2c-add-workspace-keyed/rust/loopflow-definitions)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/24ab2c-add-workspace-keyed/rust/loopflow-execution)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/24ab2c-add-workspace-keyed/rust/loopflow)
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/24ab2c-add-workspace-keyed/rust/loopflow-harness)
+   Compiling loopflow-terminal v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/24ab2c-add-workspace-keyed/rust/loopflow-terminal)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4m 49s
+     Running `target/debug/lf server describe --json`
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/24ab2c-add-workspace-keyed/rust/loopflow-definitions)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/24ab2c-add-workspace-keyed/rust/loopflow)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/24ab2c-add-workspace-keyed/rust/loopflow-execution)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 56s
+     Running tests/integration.rs (target/debug/deps/integration-fb5757f2ac6117a5)
+
+running 1 test
+test dto_fixtures::session_workspace_requires_nullable_workspace_and_work_ids ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 697 filtered out; finished in 0.00s
+

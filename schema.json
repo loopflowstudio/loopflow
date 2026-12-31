@@ -14743,6 +14743,13 @@
     },
     "SessionWorkspace": {
       "properties": {
+        "id": {
+          "description": "Display roots outside a live Workspace have no address.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "machine_id": {
           "type": "string"
         },
@@ -14767,6 +14774,7 @@
         }
       },
       "required": [
+        "id",
         "machine_id",
         "worktree",
         "task_id",
@@ -21330,6 +21338,7 @@
             "work": "task_00000000000000000000000000000001",
             "work_path": "product / LOO-291",
             "workspace": {
+              "id": "ws_00000000000000000000000000000001",
               "machine_id": "home_00000000000000000000000000000001",
               "task_id": "task_00000000000000000000000000000001",
               "unavailable": null,

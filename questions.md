@@ -69,3 +69,13 @@
     The iOS application views belong to the Xcode target and stay in pass 3.
     Files and Changes share the Workspace picker and clear the other mode’s
     saved target on a pick so a stale file or pinned turn cannot undo it.
+12. **Session listing (pass 3).** SessionWorkspace has a Machine and display
+    path but no ID. Expose the existing summary membership as required-nullable
+    workspace.id in protocol 66. Keep its Machine with it in TaskSession as
+    WorkspaceAddress so a headless sheet never guesses the host from Work.
+13. **Ready preview (pass 3).** MobileReadyView also opens a Session chat.
+    It already has a SessionStatus and hosting Machine, so it uses the same
+    turn reader as Work panels. A known Machine with no Session address and
+    no unique checkout gets no disclosure. TaskSession is a local projection,
+    so its two tests now construct it directly instead of maintaining a second
+    JSON shape.
